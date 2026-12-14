@@ -83,12 +83,14 @@ import {
   PROGRAM_TEXT_TARGET,
   PR_TIME_TRIGGER_EVENTS,
   RAN_FLAG,
+  BASE_FLAG,
   REPO_FLAG,
   REPO_ROOT_WALK_SPELLINGS,
   ROOT,
   ROOT_WALK_RESIDUE_REASONS,
   RUN_RECORD_EXIT_PREFIX,
   RUN_RECORD_KILL_EXITS,
+  RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT,
   RUN_RECORD_NOT_MEASURED_KILL_SOURCE,
   RUN_RECORD_REASON_SEPARATOR,
   RUN_RECORD_UNMEASURED_MARKER,
@@ -259,6 +261,7 @@ import {
   runReconciliation,
   runReconciliationLines,
   runRecordKillLabel,
+  runRecordUnmeasuredLabel,
   runnableInvocation,
   scratchDirSitesInSource,
   selfTestCaseLines,
@@ -6982,8 +6985,17 @@ export function selfTest({ tier = 'full' } = {}) {
   // i18n gate's own self-test says it (its `staleForDetail` fallback exists for
   // exactly this). Ablating the entry now reddens these three and nothing else.
   const formKindLine = formHit[0] ?? '';
-  t('the measured incident paths now emit the metadata-form section', formHit.length === 2 && formKindLine.includes('metadata form module'));
+  t('the measured incident paths now emit the metadata-form section', formHit.length === 3 && formKindLine.includes('metadata form module'));
   t('that section names check:i18n exactly, runnably', formHit.some((l) => l.includes('- pnpm check:i18n   —')));
+  // #38122: the same section names the lint test that pins the predicates the shipped forms carry. A form module
+  // that adds a predicate moved its counts, and only a hand amendment of the claim ran it before CI did.
+  const FORM_LINT = 'pnpm --filter @objectstack/lint exec vitest run src/validate-predicate-path-refs.test.ts';
+  // A resolver with `derive`'s shape: a family by its `pnpm` spelling, a CI-job gate by its own name.
+  const formResolved = (name, gate = null) => (gate?.ciJob ? name : `pnpm ${name}`);
+  const formLintHit = changeKindLines(['packages/spec/src/data/object.metadata-form.ts'], formResolved, i18nRows);
+  t('#38122: that section names the predicate-path lint test, runnably, anchored on the delimiter', formLintHit.some((l) => l.includes(`- ${FORM_LINT}   —`)));
+  t('#38122: a single form module alone derives it into the runnable union', commandsFor({ kindGroups: changeKindGates(['packages/spec/src/ai/agent.metadata-form.ts'], formResolved) }).includes(FORM_LINT));
+  t('#38122: …and a spec schema next door to a form does not', !changeKindLines(['packages/spec/src/data/filter.zod.ts'], resolved).some((l) => l.includes('validate-predicate-path-refs')));
   t('and it names both incident paths, not just the first', formKindLine.includes('object.metadata-form.ts') && formKindLine.includes('field.metadata-form.ts'));
   // The over-trigger direction, which the card demanded in its own right: a spec
   // change that touches no form must NOT be pushed into this gate. Both a schema
@@ -9647,7 +9659,7 @@ export function selfTest({ tier = 'full' } = {}) {
   }
   const censusRows = liveMarkerCensus.map((r) => `${r.file}:${r.line} ${r.key}`).sort();
   t(
-    `the live tree carries the twelve declarations measured for this census, and no others (${censusRows.join(' · ') || 'none'})`,
+    `the live tree carries the eleven declarations measured for this census, and no others (${censusRows.join(' · ') || 'none'})`,
     censusRows.join(' · ') === [
       // Seventh row, added with the declaration it names: `checklist-status.yml`
       // is paths-filtered (its `pull_request:` trigger is filtered to itself) and
@@ -9669,11 +9681,6 @@ export function selfTest({ tier = 'full' } = {}) {
       // is paths-filtered (its own file and the three ui scripts it loads) and
       // runs a generator's select and merge, so it discovers no `check:` family.
       '.github/workflows/ui-test-timings-refresh.yml:64 no-check-families',
-      // Twelfth row, added with the declaration it names: `upgrade-source-gate.yml`
-      // is paths-filtered (the migration tool, the conversion entries, the template
-      // and its own files) and runs one install/build/migrate/boot walk, so it
-      // discovers no `check:` family.
-      '.github/workflows/upgrade-source-gate.yml:28 no-check-families',
       // Eighth row, added with the declaration it names (#20278): the checker's
       // bare diff-scoped run declares the two step-`env:` values it does not need.
       'scripts/check-issue-citations.mjs:204 local-env',
@@ -9689,7 +9696,7 @@ export function selfTest({ tier = 'full' } = {}) {
       // 753 -> 755 (the FieldSchema key-set row): the data import and its re-export each gained FIELD_SCHEMA_KEY_DECLARATIONS.
       // 755 -> 757 (the served key-set rows): that name became SERVED_KEY_SET_DECLARATIONS and SERVED_KEY_SET_PINS, in both.
       // 757 -> 759 (the spec export-origins row): the data import and its re-export each gained SPEC_EXPORT_ORIGINS_PIN_ROOTS.
-      'scripts/pm/dispatch-gates.mjs:759 inherited-population',
+      'scripts/pm/dispatch-gates.mjs:760 inherited-population',
       // Ninth row, added with the declaration it names: the recogniser's mailbox
       // doorbell battery pins the seven key templates verbatim in the pm-dispatch
       // references' project-forms.md, a population claim on a governed file, so
@@ -9701,7 +9708,7 @@ export function selfTest({ tier = 'full' } = {}) {
   const censusCut = liveMarkerCensus.filter((r) => !r.whole).map((r) => `${r.file}:${r.line} ${r.key}`);
   t(
     `every live reason on those markers ENDS on its own marker line (cut: ${censusCut.join(', ') || 'none'})`,
-    censusCut.length === 0 && liveMarkerCensus.length === 12,
+    censusCut.length === 0 && liveMarkerCensus.length === 11,
   );
   t(
     'and every one of them carries a non-empty reason — whole is not the same claim as present, and both are owed',
@@ -13056,6 +13063,36 @@ export function selfTest({ tier = 'full' } = {}) {
     }
     t('an unresolvable base ref is refused on its own terms', !!missingBaseErr && /does not resolve/.test(missingBaseErr.message));
 
+    // ── A branch cut from a TRUNK names the trunk as its base (`--base`) ──
+    // Three levels: main, a trunk cut from it, a slice cut from the trunk. The
+    // CONTROL reproduces the measured inflation (the default base counts the
+    // trunk's file as the slice's own); the trunk as base drops it.
+    const trunked = nodePath.join(gitTmp, 'trunked');
+    mkdirSync(trunked, { recursive: true });
+    g(['init', '--initial-branch=main', '.'], trunked);
+    commit(trunked, 'packages/spec/base.ts', 'root');
+    g(['checkout', '-b', 'trunk'], trunked);
+    commit(trunked, 'packages/runtime/trunk-own.ts', 'the trunk own work');
+    g(['checkout', '-b', 'slice'], trunked);
+    commit(trunked, 'packages/objectql/slice-own.ts', 'the slice own work');
+    g(['update-ref', 'refs/remotes/origin/main', g(['rev-parse', 'main'], trunked)], trunked);
+    g(['update-ref', 'refs/remotes/origin/trunk', g(['rev-parse', 'trunk'], trunked)], trunked);
+    const offMain = changedPathsFromGit({ cwd: trunked });
+    const offTrunk = changedPathsFromGit({ cwd: trunked, base: 'origin/trunk' });
+    t(
+      'CONTROL: off the default base, a slice cut from a trunk counts the trunk file as its own diff — the inflation is real',
+      offMain.paths.join('|') === 'packages/objectql/slice-own.ts|packages/runtime/trunk-own.ts' && offMain.base === DEFAULT_BASE_REF,
+    );
+    t(
+      '⭐ with the trunk as base, the slice derives its OWN file only, and the provenance names that base',
+      offTrunk.paths.join('|') === 'packages/objectql/slice-own.ts' && offTrunk.base === 'origin/trunk'
+        && derivationProvenance(offTrunk).some((l) => l.includes("of 'origin/trunk'")),
+    );
+    t(
+      'no base passed is the default base, byte for byte — the unchanged run',
+      JSON.stringify(changedPathsFromGit({ cwd: trunked })) === JSON.stringify(changedPathsFromGit({ cwd: trunked, base: DEFAULT_BASE_REF })),
+    );
+
     // ── A name git would C-quote still reaches the tier and the gates (#33847)
     //
     // Without `-z` git prints a path holding a non-ASCII byte or a control
@@ -15291,7 +15328,7 @@ export function selfTest({ tier = 'full' } = {}) {
     );
     t(
       '…and every mode the argv chain accepts is still named in it, so the fix narrowed the grammar and dropped no flag',
-      ['--tier', '--residue', '--commands', '--json', '--ran', '--repo', '--changed', '--self-test']
+      ['--tier', '--residue', '--commands', '--json', '--ran', '--repo', '--base', '--changed', '--self-test']
         .every((flag) => USAGE_LINE.includes(flag)),
     );
     // ⭐ #14870 — the mirror-image fix: `--changed` sat OUTSIDE the alternation
@@ -15350,6 +15387,20 @@ export function selfTest({ tier = 'full' } = {}) {
     // The changed-line reading on a DERIVED run, end to end (2026-09-18
     // ruling): stdout carries the measured line beside the tier verdict and
     // stderr's provenance carries the count — or the same no-diff refusal.
+    // `--base` reaches the derivation: an unresolvable ref is refused by
+    // `changedPathsFromGit` naming THAT ref — which only the derivation can
+    // print — and beside explicit paths it is refused by argv instead.
+    const missingBaseRun = runCli(['--tier', BASE_FLAG, 'refs/remotes/origin/no-such-base-ref']);
+    t(
+      `⭐ ${BASE_FLAG} reaches the derivation: an unresolvable ref is refused there, naming the ref passed`,
+      missingBaseRun.status === 2 && (missingBaseRun.stderr ?? '').includes("base ref 'refs/remotes/origin/no-such-base-ref' does not resolve"),
+      { status: missingBaseRun.status, err: (missingBaseRun.stderr ?? '').slice(0, 300) },
+    );
+    const basePathsRun = runCli([BASE_FLAG, 'origin/main', 'packages/spec/src/index.ts']);
+    t(
+      `${BASE_FLAG} beside explicit paths is refused by argv — paths carry no diff, so the flag is never dropped silently`,
+      basePathsRun.status === 2 && (basePathsRun.stderr ?? '').includes(`${BASE_FLAG} names the ref the change set is derived against`),
+    );
     const tierDerivedRun = runCli(['--tier']);
     t(
       '--tier with no paths derives the change set and prints the MEASURED changed-lines line beside the tier verdict'
@@ -15686,6 +15737,56 @@ export function selfTest({ tier = 'full' } = {}) {
       bothChannels.notMeasured.length === 1 && bothChannels.notMeasured[0].source === 'exit-code' && bothChannels.conflicts.length === 1,
     );
 
+    // ── The verify lock's exit 99: the command never ran ────────────────────
+    // ONE world recorded with every code a gate run here can carry: 0 and 1 are
+    // verdicts and stay run, 3 stays the prerequisite refusal, 99 (the lock was
+    // never acquired) joins it as DERIVED NOT-MEASURED, and 98 is the control —
+    // a neighbouring number with no meaning here still reads as run.
+    const lockWorld = ['pnpm check:a', 'pnpm check:b', 'pnpm check:c', 'pnpm check:d', 'pnpm check:e'];
+    const lockRun = runReconciliation({
+      derived: lockWorld,
+      record: parseRunRecord(['pnpm check:a :: exit 0', 'pnpm check:b :: exit 1', 'pnpm check:c :: exit 3', 'pnpm check:d :: exit 99', 'pnpm check:e :: exit 98'].join('\n')),
+    });
+    const lockLanded = (command) => lockRun.notMeasured.find((e) => e.command === command);
+    t(
+      `⭐ a recorded ${RUN_RECORD_EXIT_PREFIX}${RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT} reads NOT-MEASURED, derived from the code, and its reason names the lock queue-timeout`,
+      lockLanded('pnpm check:d')?.source === 'exit-code' && lockLanded('pnpm check:d')?.exitCode === RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT
+        && /verify lock was never acquired/.test(lockLanded('pnpm check:d')?.reason ?? '') && /queue-timeout/.test(lockLanded('pnpm check:d')?.reason ?? ''),
+    );
+    t(
+      '…while 0 and 1 stay run and 3 stays the prerequisite refusal, exactly as before',
+      lockRun.ran.join('|') === 'pnpm check:a|pnpm check:b|pnpm check:e' && /PREREQUISITE NOT MET/.test(lockLanded('pnpm check:c')?.reason ?? '')
+        && lockRun.notMeasured.length === 2 && lockRun.unrun.length === 0 && lockRun.ok,
+    );
+    t(
+      'CONTROL: a neighbouring code (98) is a verdict and reads as run, and the label answers null for every verdict code',
+      lockRun.ran.includes('pnpm check:e') && [0, 1, 2, 98, 100].every((c) => runRecordUnmeasuredLabel(c) === null)
+        && runRecordUnmeasuredLabel(RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT) !== null && runRecordUnmeasuredLabel(EXIT_PREREQUISITE_NOT_MET) !== null,
+    );
+    const lockText = runReconciliationLines(lockRun).join('\n');
+    t(
+      'the rendering names BOTH codes the derived rows were read off, on the block and on the verdict line',
+      lockText.includes(`${marker} · DERIVED (2)`) && lockText.includes('exit 3 or 99 for these')
+        && runReconciliationLines(lockRun).at(-1).includes('2 NOT-MEASURED (2 DERIVED from a recorded exit 3 or 99)'),
+    );
+    const lockOnly = runReconciliation({ derived: ['pnpm check:a'], record: parseRunRecord(`pnpm check:a${sep}exit 99`) });
+    t(
+      '…and a record whose only refusal is the lock names 99 alone, never the prerequisite number',
+      runReconciliationLines(lockOnly).at(-1).includes('1 NOT-MEASURED (1 DERIVED from a recorded exit 99)')
+        && !runReconciliationLines(lockOnly).join('\n').includes('refusing its own prerequisite'),
+    );
+    for (const [first, second] of [['exit 0', 'exit 99'], ['exit 99', 'exit 0']]) {
+      const lockTwo = runReconciliation({
+        derived: ['pnpm check:a'],
+        record: parseRunRecord([`pnpm check:a${sep}${first}`, `pnpm check:a${sep}${second}`].join('\n')),
+      });
+      t(
+        `a family recorded '${first}' then '${second}' reads as ${marker} — the rerun reading, as for exit 3 — and the rendering says 99`,
+        lockTwo.notMeasured.length === 1 && lockTwo.exitContradictions.length === 1
+          && runReconciliationLines(lockTwo).join('\n').includes(`Read as ${RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT}`),
+      );
+    }
+
     // ── A KILL is not a verdict (#18074) ────────────────────────────────────
     // ⭐ The four readings on the card are four readings of ONE instrument: the
     // same command, the same derivation, and ONLY the record's spelling differs
@@ -15990,7 +16091,7 @@ export function selfTest({ tier = 'full' } = {}) {
     const noRefusalVerdict = verdictOf(noRefusal);
     t(
       '⭐ NEGATIVE CONTROL, rendered: a run genuinely without a refusal still ends in a zero — and it is a DERIVED zero, with no ⛔',
-      noRefusalVerdict.endsWith('3 run, 0 NOT-MEASURED (a DERIVED zero — all 3 recorded an exit code and none of them is 3).')
+      noRefusalVerdict.endsWith('3 run, 0 NOT-MEASURED (a DERIVED zero — all 3 recorded an exit code and none of them is 3 or 99).')
         && !noRefusalVerdict.includes('⛔'),
     );
     t(
@@ -16182,6 +16283,12 @@ export function selfTest({ tier = 'full' } = {}) {
     t('and the two value-taking flags coexist', splitArgv([RAN_FLAG, 'ran.list', REPO_FLAG, 'an-owner/a-repo']).assertion === 'an-owner/a-repo');
     t('the joined spelling parses to the same thing', splitArgv([`${RAN_FLAG}=ran.list`]).runRecord === 'ran.list');
     t('no run record passed stays null, so every other run is untouched', splitArgv(['packages/spec/src/index.ts']).runRecord === null);
+    t(
+      'the derivation base parses in both spellings, beside the other value flags, and never falls into the path list',
+      splitArgv([BASE_FLAG, 'origin/trunk', RAN_FLAG, 'ran.list']).base === 'origin/trunk' && splitArgv([BASE_FLAG, 'origin/trunk']).paths.length === 0
+        && splitArgv([`${BASE_FLAG}=origin/trunk`]).base === 'origin/trunk' && splitArgv(['packages/spec/src/index.ts']).base === null,
+    );
+    t('a valueless base is malformed, with its own hint', (splitArgv([BASE_FLAG]).malformed ?? '').includes('derived against'));
     // ⭐ The message that would LIE: with one value-taking flag the hint was a
     // constant, and a second flag turned that constant into a sentence naming
     // the wrong argument.
@@ -16244,7 +16351,7 @@ export function selfTest({ tier = 'full' } = {}) {
       );
       t(
         'and the zero is marked DERIVED — the reward for recording the evidence is the clean line',
-        codedOut.includes(`(a DERIVED zero — all ${rows.length} recorded an exit code and none of them is 3)`),
+        codedOut.includes(`(a DERIVED zero — all ${rows.length} recorded an exit code and none of them is 3 or 99)`),
       );
       const refusedPath = nodePath.join(ranTmp, 'ran-refused.list');
       const refused = rows[0];

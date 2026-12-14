@@ -138,6 +138,7 @@
  */
 
 import { isExpired } from '@objectstack/core';
+import { MAX_BULK_PER_ROW_HOOK_ROWS } from '@objectstack/spec/data';
 import { SystemObjectName } from '@objectstack/spec/system';
 import { isMissingTableError, isObjectAbsentError } from '@objectstack/types';
 import type { USER_KEYED_STORES } from './invitation-mailbox-proof.js';
@@ -189,11 +190,24 @@ export interface ApiKeyStore {
 export interface OAuthGrantRows {
   findMany(query: {
     model: string;
-    where: Array<{ field: string; value: unknown; operator?: 'in' }>;
+    where: Array<{ field: string; value: unknown; operator?: 'in' | 'gt' }>;
     limit?: number;
     offset?: number;
+    sortBy?: { field: string; direction: 'asc' | 'desc' };
   }): Promise<unknown[]>;
   delete(query: { model: string; where: Array<{ field: string; value: unknown }> }): Promise<unknown>;
+  /**
+   * How many `model` rows the `where` selects. Absent ⇒ a store holding a
+   * row of the account fails to end ({@link endGrantRows}).
+   */
+  count?(query: { model: string; where: Array<{ field: string; value: unknown }> }): Promise<unknown>;
+  /**
+   * Delete every `model` row the `where` selects, answering how many it
+   * deleted: {@link storedOAuthGrants} over an engine that can delete offers
+   * it, and the vendor's adapter where it does. Absent ⇒ a store holding a
+   * row of the account fails to end ({@link endGrantRows}).
+   */
+  deleteMany?(query: { model: string; where: Array<{ field: string; value: unknown; operator?: 'in' }> }): Promise<unknown>;
 }
 
 /** The OAuth grants {@link endOAuthGrants} ended: counts of rows really deleted. */
@@ -381,25 +395,111 @@ async function unrevokedApiKeys(engine: ApiKeyStore, userId: string, offset?: nu
 }
 
 /**
- * Delete every `model` row that names `userId` through the vendor's adapter,
- * reading again until a read answers none; `deleted` is called once for each
- * row deleted, as it is deleted. A row a pass deleted and the next read still
- * answers was not deleted, which is a failure, never a loop.
+ * Most grant rows one read of {@link endGrantRows} takes and one of its
+ * deletes names: 500, the batch the engine's own reference probes and cascade
+ * deletes name ids in (ObjectQL's `REFERENCE_PROBE_BATCH`). Two ceilings bound
+ * it, and it sits well inside both:
+ *
+ *  - every id is one bound parameter of the delete's statement, beside the
+ *    account's column, and the SQL dialects the engine serves cap them: SQL
+ *    Server at 2,100 parameters in one request
+ *    (`MSSQL_MAX_REQUEST_PARAMETERS`, `sql-driver-in-list-ceiling.ts`; the
+ *    driver refuses a longer `$in` list before it builds the statement),
+ *    Oracle at 1,000 members in one IN list, and SQLite's older builds at 999
+ *    bound variables. A chunk of 500 leaves every one of them room for the
+ *    statement's other binds;
+ *  - the engine refuses a predicate write that would run per-row hooks over
+ *    more than `MAX_BULK_PER_ROW_HOOK_ROWS` rows, and a served deployment
+ *    binds a delete hook on every object (plugin-auth's identity write
+ *    guard).
  */
-async function endGrantRows(store: OAuthGrantRows, model: string, userId: string, deleted: () => void): Promise<void> {
-  const ids = new Set<string>();
-  for (;;) {
-    const rows = (await store.findMany({ model, where: [{ field: 'userId', value: userId }] })) ?? [];
-    if (rows.length === 0) return;
-    for (const row of rows) {
-      const id: unknown = (row as { id?: unknown } | null)?.id;
-      if (typeof id !== 'string' || id.length === 0) throw new Error(`a ${model} row carries no id`);
-      if (ids.has(id)) throw new Error(`${model} row ${id} still reads after it was deleted`);
-      await store.delete({ model, where: [{ field: 'id', value: id }] });
-      ids.add(id);
-      deleted();
+export const GRANT_ROWS_PER_WRITE = Math.min(500, MAX_BULK_PER_ROW_HOOK_ROWS);
+
+/** A count a store answered, or `undefined` when the answer is not one. */
+function countOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+/**
+ * End every `model` row that names `userId`. The store is counted once, and
+ * the account's ids are taken once, walked by key in id order, a read of
+ * {@link GRANT_ROWS_PER_WRITE} rows at a time, until a short page or until
+ * the walk holds as many ids as the count answered: the snapshot. Its ids
+ * are then deleted by id, {@link GRANT_ROWS_PER_WRITE} at a time, so no
+ * delete matches more rows than the engine's per-row hook ceiling, and the reads
+ * and deletes are bounded by the count, never by what the store adds while
+ * they run. Then the store is read once more: a row that read answers is one
+ * the deletes did not end (kept, or added after the snapshot), which is a
+ * failure. A static store of any size ends whole.
+ *
+ * `deleted` is handed the count each delete answers; an answer that is not a
+ * count is a failure, since what it ended is then unknown. A delete that
+ * fails does not stop the deletes after it. A per-row hook that refuses one
+ * row refuses the delete it is in, so every row of that chunk is kept and
+ * the closing read fails the store; the other chunks stay deleted. A store
+ * that cannot count, take ids in order or delete by id
+ * ({@link OAuthGrantRows.count}, {@link OAuthGrantRows.deleteMany}) ends
+ * nothing: holding a row of the account, it is a failure.
+ */
+async function endGrantRows(
+  store: OAuthGrantRows,
+  model: string,
+  userId: string,
+  deleted: (count: number) => void,
+): Promise<void> {
+  const own = [{ field: 'userId', value: userId }];
+  if (typeof store.deleteMany !== 'function' || typeof store.count !== 'function') {
+    const held = (await store.findMany({ model, where: own, limit: 1 })) ?? [];
+    if (held.length > 0) throw new Error(`the ${model} store cannot count and delete the account's rows by id`);
+    return;
+  }
+  const total = countOf(await store.count({ model, where: own }));
+  if (total === undefined) throw new Error(`the ${model} store answered no count of the account's rows`);
+
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  let unfinished = false;
+  let after: string | undefined;
+  while (ids.length < total) {
+    const page = ((await store.findMany({
+      model,
+      where: after === undefined ? own : [...own, { field: 'id', value: after, operator: 'gt' }],
+      sortBy: { field: 'id', direction: 'asc' },
+      limit: GRANT_ROWS_PER_WRITE,
+    })) ?? []) as Array<{ id?: unknown } | null>;
+    let fresh = 0;
+    for (const row of page) {
+      const id = typeof row?.id === 'string' ? row.id : '';
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      ids.push(id);
+      fresh += 1;
+    }
+    if (page.length < GRANT_ROWS_PER_WRITE) break;
+    const last = page[page.length - 1]?.id;
+    // A full page that brings no id not already taken: the store is not paging.
+    if (fresh === 0 || typeof last !== 'string') {
+      unfinished = true;
+      break;
+    }
+    after = last;
+  }
+
+  const failures: unknown[] = [];
+  for (let at = 0; at < ids.length; at += GRANT_ROWS_PER_WRITE) {
+    const chunk = ids.slice(at, at + GRANT_ROWS_PER_WRITE);
+    try {
+      const count = countOf(await store.deleteMany({ model, where: [...own, { field: 'id', value: chunk, operator: 'in' }] }));
+      if (count === undefined) throw new Error(`the ${model} store deleted the account's rows and answered no count of them`);
+      if (count > 0) deleted(count);
+    } catch (error) {
+      failures.push(error);
     }
   }
+  const left = (await store.findMany({ model, where: own, limit: 1 })) ?? [];
+  if (failures.length > 0) throw failures[0];
+  if (left.length > 0) throw new Error(`${model} rows of the account still read after they were deleted`);
+  if (unfinished) throw new Error(`the ${model} store did not page the account's rows by id`);
 }
 
 /**
@@ -410,31 +510,44 @@ async function endGrantRows(store: OAuthGrantRows, model: string, userId: string
  * {@link resetOAuthGrantStore} chooses: the project database's stores
  * ({@link storedOAuthGrants}), which count every plugin as mounted, so a reset
  * ends every grant whatever plugins are mounted now, or, with no data engine
- * that can read, the vendor's own adapter. Counts each row into
- * `ended` as it is deleted, so a caller that hands its own tally still holds
- * what was ended when a later store fails. Throws when a read or a delete
- * fails, a mounted plugin's store cannot be reached, or a row survives its
- * delete.
+ * that can read, the vendor's own adapter. Each store is ended by
+ * {@link endGrantRows}, a chunk of ids at a time, and the count each chunk's
+ * delete answers is added to `ended` when that delete returns, so a caller
+ * that hands its own tally still holds what was ended when a later chunk or
+ * another store fails. A store that fails does not stop the stores after it:
+ * every store is tried, then the first failure is thrown (a count, read or
+ * delete that fails, a mounted plugin's store that cannot be reached, or a
+ * row still read after the deletes).
  */
 export async function endOAuthGrants(
   oauth: MountedOAuthGrants | undefined,
   userId: string,
   ended: EndedOAuthGrants = { authorizedApps: 0, oauthTokens: 0, deviceCodes: 0 },
 ): Promise<EndedOAuthGrants> {
+  const failures: unknown[] = [];
   for (const grant of OAUTH_GRANT_STORES) {
     if (!oauth?.mounted(grant.plugin)) continue;
     const store = oauth.store;
-    if (!store) throw new Error(`the ${grant.model} store of a mounted ${grant.plugin} cannot be reached`);
-    await endGrantRows(store, grant.model, userId, () => {
-      ended[grant.counts] += 1;
-    });
+    if (!store) {
+      failures.push(new Error(`the ${grant.model} store of a mounted ${grant.plugin} cannot be reached`));
+      continue;
+    }
+    try {
+      await endGrantRows(store, grant.model, userId, (count) => {
+        ended[grant.counts] += count;
+      });
+    } catch (error) {
+      failures.push(error);
+    }
   }
+  if (failures.length > 0) throw failures[0];
   return ended;
 }
 
 /** The slice of the data engine {@link storedOAuthGrants} reads and deletes the grant stores through. */
 export interface OAuthGrantEngine {
   find(object: string, query?: unknown, opts?: unknown): Promise<unknown>;
+  count?(object: string, query?: unknown, opts?: unknown): Promise<unknown>;
   delete?(object: string, options?: unknown): Promise<unknown>;
 }
 
@@ -456,16 +569,36 @@ export function storedOAuthGrants(engine: OAuthGrantEngine): MountedOAuthGrants 
   };
   const valueOf = (where: Array<{ field: string; value: unknown }>, field: string): unknown =>
     where.find((clause) => clause.field === field)?.value;
+  // The clauses `endGrantRows` spells, as the engine's `where`: the account's
+  // column, and the id past a key (`gt`) or in a list (`in`). Any other is
+  // refused rather than read as equality.
+  const whereOf = (column: string, where: Array<{ field: string; value: unknown; operator?: string }>): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    for (const clause of where) {
+      if (clause.field === 'userId' && !clause.operator) out[column] = clause.value;
+      else if (clause.field === 'id' && (clause.operator === 'gt' || clause.operator === 'in')) out.id = { [`$${clause.operator}`]: clause.value };
+      else throw new Error(`the OAuth grant store reads no ${clause.field} ${clause.operator ?? 'eq'} clause`);
+    }
+    return out;
+  };
+  const refuseSort = (field: string): never => {
+    throw new Error(`the OAuth grant store sorts by id only, not ${field}`);
+  };
   return {
     mounted: () => true,
     store: {
-      async findMany({ model, where, limit }) {
+      async findMany({ model, where, limit, sortBy }) {
         const { object, column } = placeOf(model);
         try {
           return rowsOf(
             await engine.find(
               object,
-              { where: { [column]: valueOf(where, 'userId') }, fields: ['id'], limit: limit ?? API_KEY_PAGE },
+              {
+                where: whereOf(column, where),
+                fields: ['id'],
+                limit: limit ?? API_KEY_PAGE,
+                ...(sortBy ? { orderBy: [{ field: sortBy.field === 'id' ? 'id' : refuseSort(sortBy.field), order: sortBy.direction }] } : {}),
+              },
               { context: SYSTEM_CTX },
             ),
           );
@@ -479,6 +612,31 @@ export function storedOAuthGrants(engine: OAuthGrantEngine): MountedOAuthGrants 
         if (typeof engine.delete !== 'function') throw new Error(`the data engine cannot delete ${object} rows`);
         return engine.delete(object, { where: { id: valueOf(where, 'id') }, context: SYSTEM_CTX });
       },
+      // The account's rows by id: the engine answers the count it deleted. An
+      // engine that cannot count or delete offers neither, so a store of it
+      // holding a row of the account fails to end.
+      ...(typeof engine.delete === 'function' && typeof engine.count === 'function'
+        ? {
+            async count({ model, where }: { model: string; where: Array<{ field: string; value: unknown }> }) {
+              const { object, column } = placeOf(model);
+              try {
+                return await engine.count!(object, { where: whereOf(column, where) }, { context: SYSTEM_CTX });
+              } catch (error) {
+                if (isMissingTableError(error, object)) return 0;
+                throw error;
+              }
+            },
+            async deleteMany({ model, where }: { model: string; where: Array<{ field: string; value: unknown; operator?: 'in' }> }) {
+              const { object, column } = placeOf(model);
+              try {
+                return await engine.delete!(object, { where: whereOf(column, where), multi: true, context: SYSTEM_CTX });
+              } catch (error) {
+                if (isMissingTableError(error, object)) return 0;
+                throw error;
+              }
+            },
+          }
+        : {}),
     },
   };
 }

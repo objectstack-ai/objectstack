@@ -9,7 +9,7 @@
 // ## The two positions
 //
 // - The inbox's `payload_display`, which maps a snapshot's lookup keys to the
-//   referenced records' titles (`ApprovalService.enrichRows`).
+//   referenced records' titles (`ApprovalDisplay.enrichRows`).
 // - The tracked-change summary of an activity row, which names the referenced
 //   records by title, composed at write time (`resolveLookupTitles`).
 //

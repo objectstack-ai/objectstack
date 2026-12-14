@@ -564,8 +564,9 @@ function collectionRemedy(value: string, tokens: readonly Token[]): string {
  * filter operands"):
  *
  *  - `'placeholder'` — the whole string is ONE query placeholder the query
- *    engine resolves on the server, a context token or a date macro
- *    (`isKnownFilterToken`), in the wrapped spelling its resolver recognises
+ *    engine resolves on the server, a context token, a date macro or a period
+ *    key such as `{current_iso_week}` (`isKnownFilterToken`), in the wrapped
+ *    spelling its resolver recognises
  *    (`FILTER_TOKEN_WRAPPED_RE`: `{today}`, `${today}`). Handed to the query
  *    untouched, as the 17.x executor handed a placeholder no flow variable
  *    resolved — and now whatever the run's variables hold: no flow token is

@@ -124,8 +124,8 @@ export type AttributionSink = (batch: { object: string; assignments: Attribution
 
 /**
  * A database beside the primary that the deployment keeps objects in — the
- * `telemetry` sibling a development boot (or an `OS_TELEMETRY_DB` deployment)
- * keeps its lifecycle-classed objects in (ADR-0057 §3.6). The plan reads its
+ * `telemetry` sibling an `OS_TELEMETRY_DB` deployment keeps its
+ * lifecycle-classed objects in (ADR-0057 §3.6). The plan reads its
  * tables with their own fates, through their own reader.
  */
 export interface PlanSibling {
@@ -181,8 +181,8 @@ export interface TablePlan {
   object: string;
   /**
    * The database the object lives in, when it is not the primary: the
-   * `telemetry` sibling a development boot (or an `OS_TELEMETRY_DB`
-   * deployment) keeps its lifecycle-classed objects in ({@link PlanSibling}).
+   * `telemetry` sibling an `OS_TELEMETRY_DB` deployment keeps its
+   * lifecycle-classed objects in ({@link PlanSibling}).
    */
   database?: string;
   fate: OrganizationOwnershipFate;
@@ -465,7 +465,7 @@ export interface OrganizationOwnershipPlan {
   siblings?: Array<{ name: string; database: string }>;
   /**
    * Tables in a database the object does not live in — left by a boot from
-   * before the object moved (a lifecycle-classed object a development boot now
+   * before the object moved (a lifecycle-classed object `OS_TELEMETRY_DB` now
    * keeps in the `telemetry` sibling, say). Nothing reads them, so the ceremony
    * neither attributes nor drops them; each is warned about.
    */

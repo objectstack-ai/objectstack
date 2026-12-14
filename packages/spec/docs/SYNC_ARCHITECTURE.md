@@ -231,7 +231,13 @@ Complete, production-grade integration with external systems. Includes authentic
 >   query parameter (for an `openapi` connector, an `in: query` parameter of the
 >   operation): once the target holds a value, a pull whose action does not declare it
 >   is refused, and the first pull, which sends no starting point, logs a warning
->   naming it.
+>   naming it. Only an action with an `inputSchema` is judged. An `openapi` operation
+>   has one once it declares a request body, or a `path`, `query` or `header` parameter
+>   the connector does not fill itself; cookie parameters, the `Accept` /
+>   `Content-Type` / `Authorization` headers and the parameters its `auth` or an
+>   `apiKey` security scheme fills do not count. An unresolved `$ref` parameter leaves
+>   every parameter location open, so the watermark passes undeclared there. An
+>   operation with none of these is not judged until it gains one.
 > - ⚠️ **One response per pull.** The connector's paging is not followed — no paging
 >   convention is declared. A paged endpoint yields its first page only, and an
 >   incremental pull over a newest-first paged endpoint moves its starting point past

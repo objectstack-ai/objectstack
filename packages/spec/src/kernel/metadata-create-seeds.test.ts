@@ -48,6 +48,19 @@ describe('metadata create seeds validate against their spec schemas', () => {
     expect((getMetadataCreateSeed('dashboard') as { widgets: unknown[] }).widgets).toHaveLength(0);
   });
 
+  it('seeds no type whose schema-valid seed would save a placeholder reference the create flow keeps', () => {
+    // `knowledge_source` (`source.object`, `source.content`) and `tool`
+    // (`binding`): the create flow takes placeholder identity out only at the
+    // top level, so a seed for either would carry a reference into a saved
+    // record. The exclusion list below does not fail when a seed comes back;
+    // this does.
+    const seeded = new Set(listMetadataCreateSeedTypes());
+    for (const t of ['knowledge_source', 'tool']) {
+      expect({ type: t, seeded: seeded.has(t) }).toEqual({ type: t, seeded: false });
+      expect(getMetadataCreateSeed(t), `${t} has a create seed`).toBeUndefined();
+    }
+  });
+
   it('surfaces schema-backed authorable types still missing a seed (no silent cap)', () => {
     // Types that have a runtime-editable schema but no create seed yet. Canvas-
     // create types (report builds its dataset on the canvas) and code-only /
@@ -55,7 +68,7 @@ describe('metadata create seeds validate against their spec schemas', () => {
     const KNOWN_UNSEEDED = new Set([
       'report',        // canvas-create: dataset/measures picked interactively
       'app', 'seed', 'job', 'datasource', 'doc', 'book',
-      'permission', 'position', 'agent', 'tool', 'skill', 'ai_context', 'email_template',
+      'permission', 'position', 'agent', 'skill', 'ai_context', 'email_template',
       // [#7893] `field` is code-only by declaration as of 2026-08-12
       // (`allowRuntimeCreate: false` + `allowEnvironmentOverlay: false`, ADR-0049
       // remove side): a standalone `field` write minted a row no read path
@@ -106,6 +119,15 @@ describe('metadata create seeds validate against their spec schemas', () => {
       // source. Until the form builds `source` from the author's input, a
       // source is created by a `/meta` or MCP save, or shipped in a package.
       'knowledge_source',
+      // [ADR-0109 amendment A4] `tool` lost its create seed for the same
+      // reason: an authored tool record must name the action or flow it runs
+      // in `binding`, so a seed that passes the schema carries a placeholder
+      // reference there, and the create flow keeps `binding` whole (it is not
+      // placeholder identity), so it would save that reference into a new
+      // tool. Studio's create form cannot complete a tool yet: until the form
+      // builds `binding` and `parameters` from the author's input (#40519), a
+      // tool is created by a `/meta` or MCP save, or shipped in a package.
+      'tool',
     ]);
     const seeded = new Set(listMetadataCreateSeedTypes());
     const missing = listMetadataTypeSchemaTypes().filter((t) => !seeded.has(t) && !KNOWN_UNSEEDED.has(t));

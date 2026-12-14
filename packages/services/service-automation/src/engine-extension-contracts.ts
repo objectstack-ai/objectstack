@@ -277,7 +277,7 @@ export type FlowFunctionResolver = (
  * unchanged (syntax + bare-ref only). What it surfaces on a CONDITION is
  * advisory (logged as a warning, never thrown). One verdict is not: on a flow
  * VALUE envelope it adds the date-text family's refusal (#34451,
- * {@link AutomationEngine.valueEnvelopeRefusals}), an expression that faults on
+ * `FlowEvaluation#valueEnvelopeRefusals`), an expression that faults on
  * every run, so a flow carrying one stops registering once a resolver is wired —
  * on a record-triggered flow or a time-relative sweep of the typed object that
  * rebinds neither `record` nor `previous` itself, the flows whose `record` is
@@ -376,7 +376,7 @@ export interface FlowUserGrants {
  *    so its data nodes enforce RLS exactly as that user rather than the bare
  *    member/everyone fallback (#3356, follow-up to #1888). Unread grants leave
  *    the run with whatever identity the trigger already carried (see
- *    {@link AutomationEngine.resolveRunContext}); when unwired, the
+ *    `FlowEvaluation#resolveRunContext`); when unwired, the
  *    trigger-supplied context is used verbatim.
  *  - **A dry run's admission** reads `systemPermissions` to judge the draft's
  *    `requiredPermissions` ({@link AutomationEngine.dryRun}).

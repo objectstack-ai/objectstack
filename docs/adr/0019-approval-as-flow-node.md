@@ -1,6 +1,6 @@
 # ADR-0019: Collapse Approval into Flow — one engine, approval as a durable-pause node
 
-**Status**: Accepted (2026-05-31) — fully implemented (A1–A5)
+**Status**: Accepted (2026-05-31) — fully implemented (A1–A5) · **Amended** (2026-12-11, #40399 — the approval node restores the pre-submission values when a request is rejected or recalled; in force from the maintainer's merge of the PR that carries it, declared and not yet built: see the amendment at the end of this record)
 **Shares its number with**: [`0019-app-as-consumer-unit`](./0019-app-as-consumer-unit.md) (App as the Consumer-Facing Unit) — an unrelated decision under the same number. Numbers are never reassigned (AGENTS.md Prime Directive 13); cite this record unambiguously as `ADR-0019-approval-as-flow-node`.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0018](./0018-unified-node-action-registry.md) (open action registry — approval becomes a consumer), [ADR-0009](./0009-execution-pinned-metadata.md) (execution pinning — reconcile to one mechanism), [ADR-0012](./0012-notification-platform.md) (outbox / `notify`), [ADR-0010](./0010-nl-to-flow-authoring.md) + [ADR-0011](./0011-actions-as-ai-tools.md) (AI authoring — the design center)
@@ -69,7 +69,7 @@ There is **one** execution loop: the Flow engine. The engine core owns a generic
 The Approval node is registered through the **ADR-0018 open registry** (`registerNodeExecutor`), by a slimmed-down approval plugin — **not** baked into `service-automation` core. Rationale:
 
 - It is the ADR-0018 thesis applied to ourselves: the engine is the substrate, capabilities are contributed nodes.
-- **Layering.** Approver resolution depends on the org / sharing model — `sys_team`, `sys_department` (recursive BFS), `sys_user.manager_id`, `sys_department_member` ([`packages/plugins/plugin-approvals/src/approval-service.ts#sys_team`](../../packages/plugins/plugin-approvals/src/approval-service.ts)). The Flow engine core must **not** depend on the org model; the approval plugin may. So approval cannot live in core.
+- **Layering.** Approver resolution depends on the org / sharing model — `sys_team`, `sys_department` (recursive BFS), `sys_user.manager_id`, `sys_department_member` ([`packages/plugins/plugin-approvals/src/approval-service/approver-holders.ts#sys_team`](../../packages/plugins/plugin-approvals/src/approval-service/approver-holders.ts)). The Flow engine core must **not** depend on the org model; the approval plugin may. So approval cannot live in core.
 - `service-automation` stays lean; approval becomes a well-behaved node provider that rides the engine instead of a parallel engine.
 
 ### D3 — Deprecate `ApprovalProcessSchema` as a top-level authoring type; re-home its concepts
@@ -318,3 +318,583 @@ into one variable map (`output` prefixed, `variables` bare, and the engine's own
   keys, and unreachable from a transport. Deliberately *not* `RESUME_AUTHORITY_SERVICE`: that marker
   answers "the owning service authorized this decision", and a service still has no business writing
   engine internals. Two different questions, two different markers.
+
+## Amendment (2026-12-11, #40399) — the approval node restores the pre-submission values when a request is rejected or recalled
+
+**Standing.** Proposed 2026-12-11, written for
+[#40399](https://github.com/objectstack-ai/objectstack/issues/40399) (p2, `area:workflow`) on the
+maintainer's order of 2026-12-08. The order was made in the owner walkthrough (segment 7,
+approvals), on a comparison of mainstream platforms, verbatim and untranslated: 「A」. The card
+carries the order and the comparison, and its triage record repeats both
+([`7515131337`](https://github.com/objectstack-ai/objectstack/issues/40399#issuecomment-7515131337)).
+`docs/adr/**` is Tier H (AGENTS.md Prime Directive 14): this amendment is accepted by the
+maintainer's merge of the PR that carries it, and is in force from that merge. **It declares; it
+implements nothing**: no schema key, no field, no engine code, no changeset. The card's items 2 to
+4 build it after the merge ([Execution](#execution-after-the-merge)).
+
+**What the merge confirms.** The order settles the direction: the platform puts the values back,
+and no author has to draw it. Everything narrower is a proposal. The card proposes five defaults;
+[The card's five defaults](#the-cards-five-defaults) restates them and says where each stands.
+This amendment chose eleven further points where the card's words stop. Each is marked ▲ where it
+stands, and all eleven are listed in
+[Points the card's words do not settle](#points-the-cards-words-do-not-settle). A point that is
+struck in review is rewritten before the merge.
+
+### The gap
+
+Take a record-triggered approval of a discount. The flow starts when `discount` is saved above a
+threshold, and its approval node locks the record and mirrors the request's status onto a field. An
+employee saves 25%. The owner rejects. The record keeps **25%**, and the only trace of the
+rejection is the status field. A recall leaves the saved value in the same way. Reports, other
+flows and every reader of the record then see a rejected value as if it were in force.
+
+Today the only remedy is the flow author's: draw a revert on the `reject` edge. An owner who is not
+a developer does not draw it. And it cannot cover a recall inside the revise window, which cancels
+the run and runs nothing on the `reject` edge.
+
+The platform cannot do it either, as it is built. A request stores the record as it was submitted,
+in `payload_json`. The values the record held before the save exist in one place only: the
+`previous` variable of the run, which the record-change trigger builds from the row the engine read
+ahead of the write. The one precedent is narrow: on a recall, the status mirror puts its own field
+back to the value it held at submit. [Readings](#readings-for-the-restore) has
+the positions.
+
+### R1 — The rule, and the transitions it acts on
+
+**A request that ends without its approval puts the record back.** Where a request holds prior
+values ([R3](#r3--what-a-request-holds-the-prior-values)) and its node has not switched the restore
+off ([R6](#r6--the-node-key-and-what-validate-says)), the approvals plugin writes the fields the
+triggering save changed ([R2](#r2--which-values-the-fields-the-triggering-save-changed)) back to
+the values they held before that save ([R4](#r4--the-restore-write)).
+
+It acts on three kinds of transition (*proposed*, the card's default ③).
+
+- **A reject**: every reject that ends a request, at any approval node of the flow. In an approval
+  of several steps, a reject at a later step puts the record back to the original values, the ones
+  before the triggering save, and not to what an earlier step left. Who or what rejected does not
+  matter: an approver, the revision limit's automatic reject
+  ([ADR-0044](./0044-approval-send-back-for-revision.md) D2), or an escalation whose action is
+  `auto_reject` ([ADR-0042](./0042-approval-sla-escalation.md)).
+- **A recall**: the submitter's recall of a pending request, an administrator's override recall of
+  a pending request, and the recall of a returned request inside the revise window (ADR-0044 D6).
+- **An approval the platform abandons.** The card names one case: the sweep that releases a record
+  held by a dead run. It closes the request as `recalled`, with no actor. ▲11 This amendment
+  proposes two more that the card does not name, because the platform abandons an approval in them
+  as it does in the sweep.
+  - **The close of a request whose run the engine ended.** When the engine fails or cancels a run
+    under a pending request, the plugin closes that request at once, with the close the sweep
+    makes. The sweep remains the recovery for a run that dies where no release is told.
+  - **An approval abandoned between two steps**, on an object that declares `closedStates`
+    ([ADR-0162](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md)
+    D5): its run ended where a step could still follow. No request is open then. The plugin writes
+    what a recall would have written, and the restore is part of that, read off the approval's
+    latest request.
+
+It does not act on an **approve**. It does not act on a **send-back for revision**: the request is
+`returned`, the run is alive in the revise window, and the submitted values are what the submitter
+revises there. And it does not act on a request that is **`cancelled`**: the record was deleted, or
+the opening was voided.
+
+▲1 **The restore is written at the transition.** It is written with the status mirror's write of
+the same transition, and before the run, where it still lives, is resumed or cancelled. A node on
+the `reject` branch that reads the record from the store therefore reads the restored values. The
+run's own `record` variable is the copy taken when the run started, and it still carries the
+submitted ones. The restore does not wait for the approval to be over, also where the `reject` edge
+leads on to further nodes ([R6](#r6--the-node-key-and-what-validate-says) has the finding for an
+edge that leads to more approval).
+
+### R2 — Which values: the fields the triggering save changed
+
+*Proposed*, the card's default ②: the scope is every field the triggering save changed.
+
+**The triggering save** is the one update of the record that started the approval's run. **The
+fields it changed** are the record's own stored fields whose value in the row as saved differs from
+the value in the row as it stood before. A run already holds both rows: the record-change trigger
+hands it the record and its pre-image.
+
+▲2 Four things follow from reading the scope off those two rows. They are this amendment's reading
+of the card's words.
+
+- **The save as it landed.** A value the object's own hooks derived inside that write is part of
+  the save. Where saving `discount` made a hook recompute `net_price`, both go back.
+- **Not the status mirror field.** The field the request's node mirrors onto
+  (`approvalStatusField`) is never in the set. The mirror owns it at every transition
+  ([R7](#r7--beside-adr-0162-a-restore-never-writes-a-closed-value)).
+- **Not what the platform computes or stamps.** A formula, a summary and the stamps the engine
+  writes on every update are not put back. No write sets the first two, and the restore is itself
+  an update that is stamped as one.
+- **Not what the run does not hold.** A credential-class field and an `internal` field are never in
+  the set. The trigger hands the run both rows with the first masked and the second left out
+  ([ADR-0100](./0100-credential-field-channels.md)), so the run holds neither value and cannot tell
+  that one changed. And the unit is the one record the request is about: a `master_detail` line, a
+  parent, or any record the same user action changed in another write is not put back. A line's
+  edit is its own save with its own pre-image, and this run holds only the record's.
+
+### R3 — What a request holds: the prior values
+
+The card's item 2. **When a request opens, it stores the prior values of the set**: for each field
+of [R2](#r2--which-values-the-fields-the-triggering-save-changed), the value before the triggering
+save. They are one new field of `sys_approval_request`, beside the submit snapshot `payload_json`
+(proposed name `prior_values_json`, ▲10). The restore reads them. So does the approver's view,
+which can then show what stood before beside what was submitted.
+
+- **Every request of the approval on the record carries the same originals.** A later step's
+  request and a later round's request hold what the first held, and not a comparison with the
+  record as it stands when they open. That is what makes a reject at any step a return to the
+  original values. The revise window adds to the set
+  ([R8](#r8--beside-adr-0044-the-revise-window)).
+- ▲4 **A request also holds a reading of the record as it opens.** The tests of
+  [R4](#r4--the-restore-write) and [R8](#r8--beside-adr-0044-the-revise-window) ask what the
+  record held when a request opened. The submit snapshot does not answer that at a later step or a
+  later round. At every opening it is drawn from the run's own copy of the record, which is taken
+  when the run starts and is not read again. So as each request opens, the plugin reads the stored
+  record, and keeps that reading on the request with the prior values: the fields of
+  [R2](#r2--which-values-the-fields-the-triggering-save-changed)'s kind. A request that is sent
+  back takes one more reading, as the revise window opens
+  ([R8](#r8--beside-adr-0044-the-revise-window)). `payload_json` stays as it is, and so does
+  everything that reads it, the status mirror's "value at submit" above all. The approver's view
+  can read the opening reading too: at a later round it is what was submitted then, which the
+  snapshot is not.
+- **They are stored whatever the node's key says.** The key decides whether a transition restores
+  ([R6](#r6--the-node-key-and-what-validate-says)). The approver reads the prior values either
+  way.
+- **They are served as the snapshot is.** The values come from the pre-image the run holds, which
+  is masked and trimmed as [R2](#r2--which-values-the-fields-the-triggering-save-changed) says, and
+  a reader is served them under the same field-level redaction as the snapshot.
+- **Holding none is a recorded fact.** A request tells "no prior values" apart from "a set that is
+  empty", which is an update that changed nothing the restore could put back. The approver's view
+  and the answers of [R5](#r5--what-is-told-and-to-whom) read that difference.
+
+*Proposed*, the card's defaults ① and ⑤: a request holds prior values only where **an update of
+the record the request is about started the approval's run**, through a record-change trigger that
+fired on an update. A run that a create started has none. Neither has a manual submit: a screen
+flow, an action, an API or a schedule start. Neither has a request about another record than the
+one whose update started the run, such as an item of a `map` over other records. They restore
+nothing.
+
+▲3 **The run the update started, and the runs under it.** An approval node may sit in a flow that
+the triggered flow calls through a `subflow` node. Its request is about the same record, and it
+holds the prior values as a request of the triggered run itself does. The automation service
+already hands the approval node its tree's root run and the run that carries its record; it hands
+the pre-image of the triggering save in the same way. A request opened before this is released
+holds none, and an approval in flight is not judged again.
+
+### R4 — The restore write
+
+The card's item 3.
+
+**Which fields a transition writes.** Every field of the stored set, with three exceptions. Each
+is recorded on the request ([R5](#r5--what-is-told-and-to-whom)).
+
+- **A value that moved** (*proposed*, the card's default ④). When a request is closed while it is
+  `pending`, a field whose value no longer equals what the record held as that request opened is
+  skipped. Someone changed it after the request opened, the approval did not judge that change,
+  and the restore does not discard it. ▲4 Two things here are this amendment's.
+  - **The comparison is with the reading taken as the request opened**
+    ([R3](#r3--what-a-request-holds-the-prior-values)), and not with the request's submit
+    snapshot. At a later step or round the snapshot is still the run's copy from its start, and
+    against it every field a revision changed would read as moved.
+  - **The test is on the value, and not on the node's `lockRecord`.** Under `lockRecord: false`
+    any caller who may edit the record can have moved a value, and that is the case the card
+    names. Under a node that locks, only a write the lock lets through can have, a system
+    context's above all, and that write is not discarded either.
+
+  Where the platform abandons an approval with no request open
+  ([R1](#r1--the-rule-and-the-transitions-it-acts-on)), the test is made against the reading of
+  the approval's latest request.
+- **A closed value** ([R7](#r7--beside-adr-0162-a-restore-never-writes-a-closed-value)).
+- **A value already there.** A field that holds its prior value is not written.
+
+**How it is written.** One update of the record, made by the approvals plugin in a system context
+and attributed as the status mirror's write of the same transition is attributed. As for the
+mirror's write, the pending-approval lock and a closed state do not bind it, and **no rule or hook
+of the app is set aside for it**. A validation rule, a `state_machine` rule that does not allow the
+move back, or a hook of the app can refuse it.
+
+**It is marked as the approval's own write.** The context of the write carries, as provenance, that
+it is the restore of this approval. Only server code can set the mark, and it grants nothing, as
+the run id a flow's write carries grants nothing. ▲5 The record-change trigger reads it for one
+thing: **the write does not start a run of the approval's own flow**, the flow the triggering save
+started. Without the mark, an approved 30% that was raised to 40% and rejected would be written
+back to 30% and meet `discount > 20` again. Every other flow bound to the object, every hook, the
+audit log and every recompute see an ordinary update of the record. That is deliberate, and it is
+why the restore does not use `skipTriggers`: a flow that carried the submitted value somewhere
+else, a sync or a notice of the new price, has to see it go back.
+
+**A refusal is not lost, and it undoes nothing.** ▲6 The engine refuses the update whole, so a
+refused restore puts back no field. The transition stands: the request keeps its status, the record
+is released, the mirror writes and the run moves on. The record keeps the submitted values, and
+[R5](#r5--what-is-told-and-to-whom) says who is told. A value that does not land without a refusal
+is caught as well. A `readonlyWhen` that holds on a field drops the field's value from a system
+context's write and does not refuse the write. One whose predicate faults does refuse it, and is
+then a refusal like any other. So the plugin compares the record after the write with the prior
+values, and records a field that does not hold its prior value as not restored. No verb runs a
+restore again.
+After a refused restore the way on is the app's own: change the rule or the hook, and edit the
+record.
+
+### R5 — What is told, and to whom
+
+The card's items 3 and 4.
+
+- **One line on the request's trail.** A transition that had prior values to put back leaves one
+  row on the request's audit trail, with no actor: the platform wrote it, and the row above it
+  carries the person who rejected or recalled. It is a new audit kind (proposed name `restore`,
+  ▲10). It names the fields that were put back and the fields that were skipped, each with its
+  reason: the value moved, the prior value is a closed value, or the value did not land. Where the
+  write was refused, it carries the refusal, with the refusing rule's own message. A request that
+  holds no prior values, or an empty set, leaves no such row.
+- **One entry on the record's activity.** The record's activity stream draws that row as one
+  entry, 「已恢复为提交前的值」, naming the fields by their labels in the reader's language, as the
+  stream draws the other approval steps from the same trail. A reader is named only the fields they
+  may read. Where the restore was refused, the entry says that the values were not put back.
+- **The person at the door.** The answer to a decision or a recall carries the outcome as fields:
+  what was put back, what was skipped, and a refusal with its message. The console can then tell an
+  approver in one message that the request is rejected and that the values could not be put back.
+- **Where nobody is at the door**: the sweep, an ended run, a reject made by the platform's clock.
+  A refused restore is then told to the organization's administrators, as a refused write of the
+  status mirror is told on a field the object closes on.
+
+### R6 — The node key, and what `validate` says
+
+*Proposed*, the card's default ①. **The approval node's config gains one key, a boolean that is on
+by default** (proposed name `restorePriorValues`, ▲10). It is declared on the node, beside
+`lockRecord`, and it is judged on the node whose request ends: in an approval of several steps,
+each node says for its own requests whether a reject, a recall or an abandonment of them restores.
+Where the platform abandons an approval with no request open
+([R1](#r1--the-rule-and-the-transitions-it-acts-on)), the key is judged on the node of the
+approval's latest request. `false` switches the restore off for that node. Its requests still
+store the prior values ([R3](#r3--what-a-request-holds-the-prior-values)).
+
+"On by default for record-update-triggered approvals" is met by two halves together. The key is on
+wherever it is not written, and it acts only where a request holds prior values. An author who
+wants what the platform does today, a rejected proposal that keeps its proposed values so that it
+can be edited and submitted again, writes `false`.
+
+*Proposed*, the card's default ⑤, "`validate` says so". ▲7 The flow lint that `os validate`,
+`os build`, `os lint` and the publish gate run reports two things. Both are findings that refuse
+nothing.
+
+- **A key that cannot act where it is written.** An approval node that writes the key as `true`, in
+  a flow whose own start is not a record update. The flow restores nothing when it is started that
+  way, and the finding says which start it has. A node that leaves the key out is not reported:
+  every create-triggered approval would otherwise carry a finding its author can do nothing about.
+- **A reject that leads to more approval.** An approval node whose restore is on and whose `reject`
+  edge reaches an approval node, itself included. The next request would be asked to approve the
+  values the reject has just put back. The finding names the two ways out: send the record back for
+  revision through the `revise` edge (ADR-0044), or switch the restore off on that node.
+
+### R7 — Beside ADR-0162: a restore never writes a closed value
+
+The card asks this amendment to settle its rule against
+[ADR-0162](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md)
+D5, which carries the maintainer's ruling of 2026-11-26, verbatim and untranslated:
+「平台堵住：撤回不恢复关闭值」 (ruling record
+[`7201405662`](https://github.com/objectstack-ai/objectstack/issues/36253#issuecomment-7201405662)).
+**That rule stands as written, and this amendment re-reads none of its words.** The two are settled
+as follows.
+
+- **They put back different fields.** ADR-0162's rule is about the approval's status field: what
+  the mirror writes there when a request is abandoned, in the order that record gives, and never a
+  closed value. The restore puts back the fields the triggering save changed, and the status mirror
+  field is never one of them
+  ([R2](#r2--which-values-the-fields-the-triggering-save-changed)). So that order remains the only
+  thing that chooses the status field's value, and the two writes never contend for a field.
+- ▲8 **The restore keeps the same rule on its own fields.** A triggering save can itself have
+  moved a state field out of a closed value: an elevated action that reopens a signed contract and
+  changes its amount in one write is such a save. Putting that field back would close the record
+  again. The restore does not do that: **it never writes a value the object declares closed for
+  that field** (`closedStates`). The field is skipped, the skip is recorded
+  ([R5](#r5--what-is-told-and-to-whom)), every other field of the set is put back, and the record
+  stays open, as a document an approval opened stays open under ADR-0162. The app's own action
+  closes it again. The reason is that record's own. The restore puts back the set, and not every
+  edit, so a record that was edited in a revise window, or under a node that does not lock, would
+  be closed over edits no approval has seen. The ruling's words name a recall. This amendment
+  applies the rule to every transition of [R1](#r1--the-rule-and-the-transitions-it-acts-on), a
+  reject included, for that same reason. The extension is this amendment's, and not the ruling's.
+- **Nothing here waits for the approval to be over.** On a field an object closes on, ADR-0162
+  holds each step's decision back until the approval is over for the record. That concerns the
+  mirror's write of the outcome. The restore is written at the transition
+  ([R1](#r1--the-rule-and-the-transitions-it-acts-on)) on such an object as on any other, in a
+  system context, which neither the hold nor a closed state binds.
+
+### R8 — Beside ADR-0044: the revise window
+
+[ADR-0044](./0044-approval-send-back-for-revision.md) is unchanged: its statuses, its verbs, its
+lock table (D6) and its `maxRevisions` guard stand. This amendment adds what the restore does
+around the window.
+
+- **A send-back restores nothing** ([R1](#r1--the-rule-and-the-transitions-it-acts-on)).
+- ▲9 **A revision joins the set.** In the window the submitter may change fields the triggering
+  save did not touch. The plugin takes a reading of the record when a request is sent back, as the
+  window opens ([R3](#r3--what-a-request-holds-the-prior-values)). When the returned request is
+  resubmitted, or recalled from the window, every field of
+  [R2](#r2--which-values-the-fields-the-triggering-save-changed)'s kind that **is not yet in the
+  set**, and whose value differs from that reading, joins the set. Its prior value is the
+  reading's value: what the field held when the window opened. **A prior value the set already
+  holds never changes.** A field the triggering save changed keeps its original through every
+  round, however often it is revised. The next round's request carries the grown set. A reject of
+  any round therefore puts back what the submission changed across its rounds, to the originals,
+  and the record does not keep a revision no approval approved.
+  - **Only the window counts.** A change made while the round was pending, under a node that does
+    not lock or by a system context, is already in the send-back reading. On a field outside the
+    set it does not join, so no restore puts it back, after a send-back as before one. On a field
+    of the set, the test of [R4](#r4--the-restore-write) decides, for each request against its own
+    opening reading.
+  - **Inside the window, writers are not told apart.** ADR-0044 D6 opens the record to every
+    editor there, and two readings name no writer. A change another writer makes inside the
+    window, an integration's sync or another flow's write, joins as the submitter's revision
+    does. The resubmission opens the next round on the record with that change in it, and a
+    reject of that round puts it back with the rest. A recall from the window puts it back too.
+    The restore's row names every field it put back ([R5](#r5--what-is-told-and-to-whom)), and
+    that writer's own flows see the restore as an update ([R4](#r4--the-restore-write)).
+    [Consequences](#consequences-of-the-restore) says what an app with such writers does.
+- ▲9 **A recall inside the window restores without the moved-value test.** The request is
+  `returned`, not `pending`, and nothing tells a revision of a field of the set from another
+  writer's change to it inside the window: what the window holds is taken as the revision. The
+  recall cancels the run, as today, and the restore is written before it does.
+- **The revision limit's automatic reject is a reject**
+  ([R1](#r1--the-rule-and-the-transitions-it-acts-on)).
+
+### The card's five defaults
+
+The card proposes them "for the maintainer to confirm in that PR". Each is quoted as the card words
+it.
+
+| | The card's words | Where it stands |
+|---|---|---|
+| ① | "on by default for record-update-triggered approvals, with a node key to switch it off" | [R6](#r6--the-node-key-and-what-validate-says), [R3](#r3--what-a-request-holds-the-prior-values) |
+| ② | "scope: every field the triggering save changed" | [R2](#r2--which-values-the-fields-the-triggering-save-changed) |
+| ③ | "restore on reject (any step of a multi-step approval, back to the original values) and on recall (including recall inside the revise window) and on the dead-run sweep; no restore on approve or on send-back for revision" | [R1](#r1--the-rule-and-the-transitions-it-acts-on), [R8](#r8--beside-adr-0044-the-revise-window) |
+| ④ | "with `lockRecord: false`, a field whose current value no longer equals the submitted value is skipped and the skip is recorded" | [R4](#r4--the-restore-write), [R5](#r5--what-is-told-and-to-whom) |
+| ⑤ | "create-triggered and manual submits have no prior values: no restore, and `validate` says so" | [R3](#r3--what-a-request-holds-the-prior-values), [R6](#r6--the-node-key-and-what-validate-says) |
+
+### Points the card's words do not settle
+
+Each is this amendment's choice inside the order. Where another reading was weighed, it is in
+[Alternatives considered](#alternatives-considered-for-the-restore), under the same mark.
+
+| | Where | What this amendment chose |
+|---|---|---|
+| ▲1 | R1 | The restore is written at the transition, before the run moves on. It does not wait for the approval to be over. |
+| ▲2 | R2 | The scope is read off the saved row and its pre-image. Values a hook derived in the save are in. The status mirror field, computed and stamped fields, credential-class and internal fields, and other records are out. |
+| ▲3 | R3 | A request opened in a `subflow` under the triggered run holds the prior values too. |
+| ▲4 | R3, R4 | The moved-value test is on the value, for every request closed while `pending`, whatever `lockRecord` says. It compares with a reading of the record taken as that request opens, which the request keeps, and not with the submit snapshot. |
+| ▲5 | R4 | "The same flow" is the flow the triggering save started. Every other flow, hook and log sees the restore as an ordinary update. |
+| ▲6 | R4, R5 | A refused restore puts back nothing and undoes nothing. No verb runs it again. It is told to the person at the door, or to the administrators where nobody is. |
+| ▲7 | R6 | `validate` reports a `true` that cannot act, and a `reject` edge that leads to more approval. Both findings refuse nothing. |
+| ▲8 | R7 | The restore never writes a closed value, at a reject as at a recall. |
+| ▲9 | R8 | Fields first changed inside the revise window join the set, measured from a reading taken at the send-back. A prior value the set already holds never changes. Writers are not told apart inside the window, so another writer's change there joins and is put back too. A recall inside the window restores without the moved-value test. |
+| ▲10 | R3, R5, R6 | Three names: the request field `prior_values_json`, the audit kind `restore`, the node key `restorePriorValues`. The build's PRs carry them, with their declarations. |
+| ▲11 | R1 | Beside the dead-run sweep the card names, the restore acts on two more abandonments: the close of a request whose run the engine ended, and an approval abandoned between two steps on an object that declares `closedStates`. |
+
+### What this amendment does not reach
+
+- **Lines and other records** ([R2](#r2--which-values-the-fields-the-triggering-save-changed)). An
+  approval that gates a document through its lines, in a flow that starts on a summary of them,
+  has no stored field of the record to put back.
+- **An approval that opens no request.** Where the first step fails to open, on a policy of `fail`
+  with no approver or on a refused `pending` that voids the opening, the saved values stay, as
+  today. The run's failure is what tells.
+- **A run that ends while its request is `returned`.** The sweep and the ended-run close act on
+  `pending` requests, and the revise window's node pairs no release with its pause. A run that
+  ends while it stands in the window therefore leaves the returned request, and the record's
+  values, as they are. This amendment adds no writer for that case. A card that adds one restores
+  as a recall from the window does ([R8](#r8--beside-adr-0044-the-revise-window)).
+- **A second approval started from inside the revise window.** ADR-0044's Consequences warn that an
+  edit in the window can fire the flow's trigger again and open a parallel run. That run's prior
+  values are what the record held before that edit: the first submission's values, and not the
+  originals. ADR-0044's advice stands and matters more now: gate the start condition on the
+  mirrored status field.
+- **A run that ends between two steps on an object that declares no `closedStates`.** Nothing
+  judges there whether an approval is over, so nothing abandons it. The record keeps the
+  submitted values and the earlier step's outcome.
+- **What the approval's own flow writes between two steps.** A node that updates the record after
+  one step and before the next changes it outside the triggering save and outside a revise
+  window. Those fields do not join the set, and a reject at the later step leaves them. Where
+  such a write touched a field of the set, the next request's opening reading has it, and the
+  reject puts that field back to its original.
+- **What other automation already did with the submitted values.** A message that was sent stays
+  sent. A flow that pushed the value elsewhere sees the restore as an update and can push it back
+  ([R4](#r4--the-restore-write)). Nothing here does that for it.
+- **An approved request.** Its prior values stay on the request as its history. No verb undoes an
+  approval.
+
+### Consequences of the restore
+
+- **Published flows change behaviour when the build is released.** From then on, every approval
+  that a record update starts restores on a reject or a recall, with no edit to the flow. The
+  release says so, with the one-key way out. The build's PR declares what kind of protocol change
+  it is under [ADR-0087](./0087-metadata-protocol-upgrade-contract.md); this amendment expects a
+  change of meaning, since a default now acts on metadata that is already published, and not only
+  an added key.
+- **An author's own revert on the `reject` edge becomes redundant.** It writes the values the
+  restore has already written, and it can be removed. The skill text that teaches a rollback
+  through a back-edge on `reject` is rewritten with the build: with the restore on, that back-edge
+  is the second finding of [R6](#r6--the-node-key-and-what-validate-says).
+- **Flows bound to the object see two updates**, the save and the restore, where they saw one.
+- **A change another writer makes inside a revise window is put back with the revision**
+  ([R8](#r8--beside-adr-0044-the-revise-window)), by a later reject or by a recall from the
+  window, also on a field the submission did not concern. The request's trail and the record's
+  activity name the field. An app whose integrations or flows write a record while it is sent
+  back either gates those writes on the mirrored status field or switches the restore off on the
+  node. A change made while a request is pending never joins the set.
+- **Each request stores one more JSON value**: the prior values, and the reading of the record at
+  its opening. The approver's view can show before and after.
+- **Under a node that does not lock, a skipped field keeps a value no approval approved.** That is
+  `lockRecord: false` as it is today. The difference is that the request and the activity now say
+  which field.
+- **Two published vocabularies grow**: the node's config by one key, and the audit kinds by one
+  value. The second has two sources that move together, the trap ADR-0044's Consequences name.
+- **The console follows**: the key in the node inspector, the prior values in the approver's view,
+  and the restore's outcome in the answer to a decision. Each is a card of the build.
+
+### Alternatives considered for the restore
+
+The card compares three families of platform. None of them leaves a rejected value stored, ungated
+and unrestored, which is what ObjectStack does today.
+
+- **Leave the revert to the flow's author**, as rejection field updates the author configures
+  (Salesforce, Zoho, ServiceNow). Not chosen, by the order. It is today's remedy: an owner who is
+  not a developer does not draw it, and no edge runs on a recall inside the revise window.
+- **Gate the stored value on a status** (Odoo, HubSpot, Dynamics Business Central, SAP). The value
+  stays stored and every reader has to honour the gate: each report, each flow, each integration.
+  One reader that does not is the present defect again.
+- **Apply the change only when it is approved** (Workday, 飞书项目). The save would not land until
+  the approval does. That is a second write path beside the record, with a store for pending
+  changes and a reading of "the current value" for every surface. The order chose the restore.
+- **Put the whole pre-image back.** Not chosen: it would overwrite every edit made since, on fields
+  the approval never concerned.
+- **Restore when the approval is over, and not at the transition** (▲1). Nodes on the `reject`
+  branch would read the rejected values, and "over" is judged today only on objects that declare
+  `closedStates`. The card's words are a reject at "any step".
+- **Hold prior values only in the triggered run itself** (▲3). An approval kept in a shared flow
+  and called from several triggered flows, a common way to reuse one, would restore nothing, and
+  nothing in its definition would say why.
+- **Run the moved-value test only under `lockRecord: false`** (▲4), as the card words it. Under a
+  node that locks, a value a system context moved would be overwritten with nothing said.
+- **Compare with the request's submit snapshot** (▲4), which is already stored. At a later step or
+  round it is the run's copy from the run's start. A reject of round two would find every revised
+  field moved and skip it, and the record would keep the revision. Taking the snapshot from a read
+  at each opening instead was not chosen either: the status mirror reads its "value at submit"
+  from the snapshot, and at a later step that read would return a status the mirror itself wrote.
+- **Restore on the dead-run sweep alone** (▲11), as the card words it. The ended-run close is the
+  sweep's close made at once, for a run whose end the engine tells. Which of the two closes a
+  request depends on how the run died, and the record would keep or lose the rejected value by
+  that. Between two steps the approval is abandoned as surely, with no request left to close.
+- **Mark the restore with `skipTriggers`** (▲5). It withholds every flow, and a flow that carried
+  the submitted value elsewhere would never see it go back.
+- **Refuse the reject or the recall when the restore is refused** (▲6). A submitter must be able
+  to withdraw, the sweep cannot be refused at all, and a rule of the app would then decide who may
+  reject.
+- **Report every approval that cannot restore** (▲7). Every create-triggered approval would carry
+  a finding with nothing to fix.
+- **Put a closed value back as well** (▲8), on the reasoning that the restore undoes the change
+  that opened the record. It does not undo the edits of a revise window or of a node that does not
+  lock, and the option the maintainer chose on 2026-11-26 reads
+  「ADR 加一条：撤回永远不把状态写回关闭值」.
+- **Measure the revision from the round's opening** (▲9), with the reading the request already
+  holds. The span would take in the round's pending time. A change another writer made then would
+  join and be put back after a send-back, where a reject of the same round would have kept it.
+- **Join only what the submitter wrote inside the window** (▲9). The plugin would have to follow
+  every update of a record while its request is returned, and note the writer. A colleague's fix
+  made for the submitter would stay after a reject. And the submitter of a record-triggered
+  approval is whoever made the triggering save, which can be an integration's account and not the
+  person who revises. Two readings need no follower, and they take in every revision.
+- **Keep the scope to the triggering save through every round** (▲9). A record rejected at round
+  two would keep what the revision changed, which no approval approved.
+
+### Execution (after the merge)
+
+Nothing below is claimed before the merge. Each item is a build card under the card this amendment
+was written for, with its own claim, and none publishes a key ahead of its enforcement
+([ADR-0078](./0078-no-silently-inert-metadata.md)).
+
+1. **Prior values on the request** (the card's item 2). The automation service hands the pre-image
+   to the approval node. The plugin computes the set and stores it as each request opens, with a
+   reading of the record at that opening and one more at a send-back, carries it across steps and
+   rounds, and grows it at a resubmission or a recall from the window
+   ([R2](#r2--which-values-the-fields-the-triggering-save-changed),
+   [R3](#r3--what-a-request-holds-the-prior-values), [R8](#r8--beside-adr-0044-the-revise-window)).
+   The approver's read serves the prior values and the opening reading under the snapshot's
+   redaction.
+2. **The restore** (item 3). The node key, with its form row, its reference docs and its runtime
+   proof ([ADR-0054](./0054-runtime-proof-for-authorable-surface.md)). The write at each transition
+   of [R1](#r1--the-rule-and-the-transitions-it-acts-on), with the exceptions of
+   [R4](#r4--the-restore-write) and
+   [R7](#r7--beside-adr-0162-a-restore-never-writes-a-closed-value). The moved-value read and
+   the update are made so that no edit lands between them unseen: in one unit of work, or as an
+   update conditional on the values read, and the build's PR says which. The own-write mark, and the
+   record-change trigger's reading of it. The outcome on the answer, on the trail and in the
+   administrators' notice ([R5](#r5--what-is-told-and-to-whom)). The two lint findings
+   ([R6](#r6--the-node-key-and-what-validate-says)).
+3. **The activity entry** (item 4). The audit kind in both of its sources, the stream's entry, and
+   its sentence in every locale the plugin ships.
+4. **The words.** The automation skill's approval reference, the approval docs, and the release's
+   note on the changed default.
+
+The tests are the cost, as in ADR-0044: a reject at the first and at a later step × a recall while
+pending, by override and inside the revise window × the dead-run sweep, an ended run and an
+abandonment between two steps × a revision that touches new fields and one that revises a field of
+the set, rejected at the next round × another writer's change while a round is pending (kept) and
+inside the window (put back) × `lockRecord` on and off with a moved value × a closed prior
+value × a refused restore and a dropped value × a start that is not an update × a request in a
+`subflow` × the restore write starting no run of its own flow while it still starts another
+flow's.
+
+### Readings for the restore
+
+Read on `objectstack-ai/objectstack` `main` at `a0a6aea859`, the commit this amendment's branch
+starts from. They read the same at `ae81901a07`, the commit of `main` the branch carries: no file
+named below moved between the two.
+
+- A request stores the submitted record and nothing of what stood before:
+  `packages/plugins/plugin-approvals/src/approval-service.ts#openNodeRequest`,
+  `packages/plugins/plugin-approvals/src/approval-service.ts#snapshotRecord`,
+  `packages/plugins/plugin-approvals/src/sys-approval-request.object.ts#payload_json`. At every
+  step and round the node hands the request the run's own copy of the record, `$record`:
+  `packages/plugins/plugin-approvals/src/approval-node.ts#registerApprovalNode`. A reader is served
+  the snapshot under field-level redaction:
+  `packages/plugins/plugin-approvals/src/payload-redaction.ts`.
+- The pre-image reaches a run as its `previous` variable, masked and trimmed as the record is:
+  `packages/triggers/trigger-record-change/src/record-change-trigger.ts#buildContext`,
+  `packages/services/service-automation/src/dag-traversal.ts#seedRunVariables`.
+- Which trigger tokens start a flow on an update:
+  `packages/spec/src/automation/record-change-trigger-events.ts#recordChangeTriggerFiresOnUpdate`.
+- The transitions. A decision: `packages/plugins/plugin-approvals/src/approval-service.ts#decide`.
+  A recall, which inside the revise window cancels the run:
+  `packages/plugins/plugin-approvals/src/approval-service.ts#recall`,
+  `packages/services/service-automation/src/run-resume.ts#cancelRun`. A request the platform
+  abandons: `packages/plugins/plugin-approvals/src/approval-service.ts#abandonForDeadRun`, reached
+  from `packages/plugins/plugin-approvals/src/approval-service.ts#releaseDeadRunRequests` and from
+  `packages/plugins/plugin-approvals/src/approval-ended-run-close.ts#closeRequestForEndedRun`. A
+  send-back and a resubmission:
+  `packages/plugins/plugin-approvals/src/approval-service.ts#sendBack`,
+  `packages/plugins/plugin-approvals/src/approval-service.ts#resubmit`. The revise window's
+  pause, which arms nothing and pairs no release:
+  `packages/plugins/plugin-approvals/src/approval-revise-node.ts`.
+- The status mirror, what it puts back when a request is abandoned, how its write is attributed and
+  how a refused write is told:
+  `packages/plugins/plugin-approvals/src/approval-service.ts#mirrorStatusField`,
+  `packages/plugins/plugin-approvals/src/approval-service.ts#mirroredStatusValue`,
+  `packages/plugins/plugin-approvals/src/approval-service.ts#abandonedValueOnClosingField`,
+  `packages/plugins/plugin-approvals/src/approval-service.ts#attributedMirrorContext`,
+  `packages/plugins/plugin-approvals/src/approval-service.ts#reportRefusedMirror`.
+- What the automation service hands the approval node today:
+  `packages/plugins/plugin-approvals/src/approval-node.ts#rootRunOf`,
+  `packages/plugins/plugin-approvals/src/approval-node.ts#recordRunOf`.
+- The node's config: `packages/spec/src/automation/approval.zod.ts#lockRecord`,
+  `packages/spec/src/automation/approval.zod.ts#approvalStatusField`,
+  `packages/spec/src/automation/approval.zod.ts#maxRevisions`.
+- Provenance on a write, and the flag that withholds every flow:
+  `packages/spec/src/kernel/execution-context.zod.ts#flowRunId`,
+  `packages/spec/src/kernel/execution-context.zod.ts#skipTriggers`.
+- A `readonlyWhen` that holds drops the value from a system context's write without refusing it,
+  and one whose predicate faults refuses the write:
+  `packages/objectql/src/validation/rule-validator.ts#stripReadonlyWhenFields`.
+- The audit kinds and the activity stream that draws them:
+  `packages/spec/src/contracts/approval-service.ts#APPROVAL_ACTION_KINDS`,
+  `packages/plugins/plugin-approvals/src/approval-activity-feed.ts#bindApprovalActivityFeed`.
+- The flow lint: `packages/lint/src/lint-flow-patterns.ts#lintFlowPatterns`.
+- The author's remedy today, as the automation skill teaches it:
+  `skills/objectstack-automation/references/state-machines-and-approvals.md`.

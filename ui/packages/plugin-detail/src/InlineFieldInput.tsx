@@ -20,6 +20,7 @@ import {
   AvatarField,
   SignatureField,
   TextAreaField,
+  RichTextField,
   AddressField,
   LocationField,
   GeolocationField,
@@ -418,7 +419,17 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
   // while `textarea` still edited there. `html` / `richtext` take the same
   // branch since objectstack#40011: their value is HTML source, edited as text
   // and read back through the sanitizing read renderer.
-  if (editType === 'markdown' || editType === 'html' || editType === 'richtext' || editType === 'textarea') {
+  //
+  // `markdown` left that branch in objectstack#40590: it edits in the record
+  // form's own widget, `RichTextField`, which mounts the visual / source editor
+  // (objectstack#40474) with its pre-check and source fallback, so every
+  // surface of the record page edits a markdown field in the one editor the
+  // form does. That editor writes nothing on open, and its source mode is a
+  // multi-line textarea too, so nothing the reason above protects is lost.
+  if (editType === 'markdown') {
+    return <RichTextField field={field as any} value={value} onChange={(v) => onChange(v)} autoFocus={autoFocus} error={error} />;
+  }
+  if (editType === 'html' || editType === 'richtext' || editType === 'textarea') {
     return <TextAreaField field={field as any} value={value} onChange={(v) => onChange(v)} autoFocus={autoFocus} error={error} />;
   }
   // Reference fields (lookup / master_detail / tree / user / owner) store an id

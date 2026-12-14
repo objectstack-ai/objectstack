@@ -4,8 +4,9 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
  * Live e2e: the record header in two rows (objectstack-ai/objectstack#35853).
  *
  * Row 1, the navigation row (40 px): ↑ / ↓ and 「第 N 条，共 M 条 · 视图名」 when
- * the record was opened from a list, the object when it was not, and ✕ at the
- * far right on every face (with 「整页打开」 before it in the drawer). Row 2, the
+ * the record was opened from a list, the object when it was not, with ✕ first,
+ * at the row's left, on every face (objectstack#36603), and 「整页打开」 at the
+ * right in the drawer. Row 2, the
  * record row (48 px): the icon, the record's name one size larger, its chips,
  * and its actions — three authored buttons by default, folding into ⋯ when the
  * row is too narrow for them. The page's first row of content (its tab row)
@@ -51,7 +52,7 @@ async function actionsOnOneLine(scope: Locator) {
 test.describe('record header at 1280 px', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  test('a page opened from a list: navigation row over record row, ✕ at the far right', async ({ page }) => {
+  test('a page opened from a list: navigation row over record row, ✕ first at the left', async ({ page }) => {
     const name = await openFromList(page, 'showcase_account');
     const bar = page.locator(BAR);
     const nav = bar.locator(NAV);
@@ -71,11 +72,11 @@ test.describe('record header at 1280 px', () => {
     await expect(nav.locator('[data-record-top-bar-scope]')).toHaveText('All Records');
     await expect(nav).not.toContainText(name);
 
-    // ✕ is the last thing on row 1, at its right edge.
-    const close = nav.getByTestId('record-page-close');
+    // ✕ is the first thing on row 1, at its left edge (objectstack#36603).
+    const close = nav.locator('[data-record-top-bar-close]').getByTestId('record-page-close');
     await expect(close).toBeVisible();
     const closeBox = await box(close);
-    expect(navBox.x + navBox.width - (closeBox.x + closeBox.width)).toBeLessThanOrEqual(12);
+    expect(closeBox.x - navBox.x).toBeLessThanOrEqual(12);
 
     // Row 2 holds the record: its name, one size larger (16 px), and its actions.
     const title = record.locator('[data-record-top-bar-title]');
@@ -121,7 +122,7 @@ test.describe('record header at 1280 px', () => {
     expect(await actionsOnOneLine(record)).toBe(true);
   });
 
-  test('in the drawer: the same two rows, 「整页打开」 and ✕ at the far right, the tabs right under', async ({ page }) => {
+  test('in the drawer: the same two rows, ✕ first at the left, 「整页打开」 at the right, the tabs right under', async ({ page }) => {
     await page.goto(`/apps/${APP}/showcase_account`);
     const row = page.locator(NAME).nth(1);
     const name = (await row.textContent())!.trim();
@@ -137,11 +138,15 @@ test.describe('record header at 1280 px', () => {
     await expect(bar.locator(RECORD).locator('[data-record-top-bar-title]')).toContainText(name);
 
     const frame = nav.locator('[data-record-top-bar-frame] button');
-    await expect(frame).toHaveCount(2);
-    await expect(frame.nth(0)).toHaveAttribute('data-testid', 'record-pane-open-page');
+    await expect(frame).toHaveCount(1);
+    await expect(frame.first()).toHaveAttribute('data-testid', 'record-pane-open-page');
     const navBox = await box(nav);
-    const closeBox = await box(frame.nth(1));
-    expect(navBox.x + navBox.width - (closeBox.x + closeBox.width)).toBeLessThanOrEqual(12);
+    const close = nav.locator('[data-record-top-bar-close] button');
+    await expect(close).toHaveCount(1);
+    const closeBox = await box(close);
+    expect(closeBox.x - navBox.x).toBeLessThanOrEqual(12);
+    const openPageBox = await box(frame.first());
+    expect(navBox.x + navBox.width - (openPageBox.x + openPageBox.width)).toBeLessThanOrEqual(12);
 
     const tabs = card.locator('[data-record-tab-row]').first();
     await expect(tabs).toBeVisible();

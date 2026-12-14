@@ -146,6 +146,7 @@ export const zhHans: TranslationData = {
     },
   },
   permissions: {
+    biz_member: { label: '入门示例成员', description: '查看、新建并编辑公司、联系人与知识文章。' },
     biz_staff: { label: '入门示例员工', description: '查看并导出公司、联系人与知识文章。' },
   },
 };

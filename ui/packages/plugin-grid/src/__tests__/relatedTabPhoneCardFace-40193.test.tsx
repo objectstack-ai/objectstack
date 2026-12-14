@@ -69,6 +69,17 @@ const cards = () => Array.from(document.querySelectorAll<HTMLElement>('[data-tes
 const titleOf = (card: HTMLElement) => within(card).getByTestId('grid-card-title').textContent;
 const partsOf = (card: HTMLElement) => within(card).queryAllByTestId('grid-card-subtitle-part');
 
+/**
+ * What the narrow card shows of an element: its text without the nodes hidden
+ * below the card's wide width (`hidden`, shown again only by an `@lg:` class).
+ * jsdom applies no stylesheet, so the class is the visibility.
+ */
+function narrowText(el: HTMLElement): string {
+  const clone = el.cloneNode(true) as HTMLElement;
+  for (const hidden of Array.from(clone.querySelectorAll('.hidden'))) hidden.remove();
+  return clone.textContent ?? '';
+}
+
 /** A number part is drawn whole: no truncation on it or the box that holds it. */
 function expectWhole(part: HTMLElement) {
   expect(part).toHaveAttribute('data-part-kind', 'numeric');
@@ -160,8 +171,9 @@ describe('a list page\'s phone card keeps every subtitle value readable (objects
     expect(account).toHaveAttribute('title', LONG_ACCOUNT);
     expect(account).toHaveAttribute('aria-label', LONG_ACCOUNT);
     expectWraps(card);
-    // The separators still read between the parts.
-    expect(within(card).getByTestId('grid-card-subtitle').textContent).toBe(`${LONG_ACCOUNT} · Quantity 35 · Probability 60%`);
+    // The separators still read between the parts (the narrow line: the
+    // highlight card's wide-only column label is hidden there).
+    expect(narrowText(within(card).getByTestId('grid-card-subtitle'))).toBe(`${LONG_ACCOUNT} · Quantity 35 · Probability 60%`);
   });
 
   it('a host\'s cardTitleField titles the card, and the subtitle no longer repeats that field', async () => {
@@ -308,5 +320,216 @@ describe('a related tab\'s phone card is not titled by the page\'s own record (o
     for (const label of ['Opportunity', 'Quantity', 'Sales Price', 'Total']) {
       expect(headers.some((hd) => hd.includes(label)), `a ${label} column`).toBe(true);
     }
+  });
+});
+
+// ── objectstack#39024: plain percent parts, and the highlight card's spread ─
+/**
+ * objectstack#39024 — a card's percent part is plain text, never the table's
+ * progress-bar cell; and a card that follows `highlightFields` spreads into
+ * columns once its own box is wide (`@container`, `@lg`): each label above
+ * its value, the amount the last column under its field label. A zero
+ * percent is left out of the narrow line and drawn as a grey dash in its
+ * wide column. A card that does not follow `highlightFields` keeps the
+ * objectstack#40193 face: the narrow line and the amount line, no columns.
+ *
+ * jsdom applies no container queries, so the spread is pinned by its
+ * structure and classes; the two widths are photographed on the PR.
+ */
+const ORDER_LINE_OBJECT = 'crm_sales_order_line_39024';
+const ORDER_LINE_FIELDS = {
+  id: { type: 'text' },
+  product_title: { type: 'text', label: 'Product Title' },
+  sku: { type: 'text', label: 'SKU' },
+  quantity: { type: 'number', label: 'Quantity', scale: 0 },
+  unit_price: { type: 'currency', label: 'Sales Price' },
+  discount: { type: 'percent', label: 'Discount %', scale: 2 },
+  margin: { type: 'formula', label: 'Margin', returnType: 'percent', scale: 1, expression: 'record.discount' },
+  total_price: {
+    type: 'formula',
+    label: 'Total',
+    returnType: 'currency',
+    expression: 'record.quantity * record.unit_price * (1 - record.discount)',
+  },
+};
+const ORDER_LINES = [
+  { id: 'l1', product_title: 'Admin Training Workshop', sku: 'TRN-ADM', quantity: 2, unit_price: 6000, discount: 0.1, margin: 0.25, total_price: 10800 },
+  { id: 'l2', product_title: 'AI Agent Seat (Annual)', sku: 'SEAT-AI', quantity: 10, unit_price: 1000, discount: 0, margin: 0.4, total_price: 10000 },
+];
+const ORDER_LINE_HIGHLIGHTS = ['total_price', 'quantity', 'unit_price', 'discount'];
+
+async function orderLineCards(columns: string[], highlightFields?: string[], rows: Array<Record<string, unknown>> = ORDER_LINES) {
+  setWidth(390);
+  const dataSource = {
+    find: vi.fn(async () => ({ data: rows, total: rows.length, hasMore: false, pageSize: 50 })),
+    getObjectSchema: async (name: string) => ({
+      name,
+      nameField: 'product_title',
+      ...(highlightFields ? { highlightFields } : {}),
+      fields: structuredClone(ORDER_LINE_FIELDS),
+    }),
+  } as never;
+  render(
+    <LocalizationProvider value={{ currency: 'USD', locale: 'en' }}>
+      <ActionProvider>
+        <SchemaRendererProvider dataSource={dataSource}>
+          <ObjectGrid
+            schema={{ type: 'object-grid', objectName: ORDER_LINE_OBJECT, columns: columns.map((field) => ({ field })), pagination: { pageSize: 50 } } as never}
+            dataSource={dataSource}
+          />
+        </SchemaRendererProvider>
+      </ActionProvider>
+    </LocalizationProvider>,
+  );
+  await waitFor(() => expect(cards()).toHaveLength(rows.length));
+  await waitFor(() => expect(document.body.textContent).toContain('$10,800.00'));
+  expect(document.querySelector('table'), 'the card layout, not the table').toBeNull();
+  const byTitle = (title: string) => cards().find((card) => titleOf(card) === title)!;
+  return { first: byTitle('Admin Training Workshop'), second: byTitle('AI Agent Seat (Annual)'), byTitle };
+}
+/** The wide line's columns: the subtitle's slots, one per highlighted part. */
+const slotsOf = (card: HTMLElement) => {
+  const line = within(card).getByTestId('grid-card-subtitle').firstElementChild as HTMLElement;
+  return Array.from(line.children) as HTMLElement[];
+};
+const partByLabel = (card: HTMLElement, label: string) =>
+  partsOf(card).find((p) => within(p).queryByTestId('grid-card-subtitle-label')?.textContent?.trim() === label)!;
+
+describe('a card\'s percent part is plain text, and a highlight card spreads when wide (objectstack#39024)', () => {
+  it('draws the percent part as its percentage alone: no progress bar on the card', async () => {
+    const { first } = await orderLineCards(['product_title', 'quantity', 'unit_price', 'discount', 'total_price'], ORDER_LINE_HIGHLIGHTS);
+    expect(partByLabel(first, 'Discount %').textContent).toMatch(/^Discount % 10\.00\s?%$/);
+    expect(within(first).queryByRole('progressbar')).toBeNull();
+  });
+
+  it('a percent part on a card that does not follow highlightFields is plain text too', async () => {
+    const { first } = await orderLineCards(['product_title', 'quantity', 'discount', 'total_price']);
+    expect(partsOf(first).map((p) => p.textContent)).toEqual(['2', expect.stringMatching(/^10\.00\s?%$/)]);
+    expect(within(first).queryByRole('progressbar')).toBeNull();
+  });
+
+  it('a formula that returns a percent is plain text as well, at its own scale', async () => {
+    const { first } = await orderLineCards(['product_title', 'quantity', 'margin', 'total_price'], ['total_price', 'quantity', 'margin']);
+    expect(partByLabel(first, 'Margin').textContent).toMatch(/^Margin 25\.0\s?%$/);
+    expect(within(first).queryByRole('progressbar')).toBeNull();
+  });
+
+  it('spreads by the card\'s own width: columns with the label above the value, the amount last under its label', async () => {
+    const { first } = await orderLineCards(['product_title', 'quantity', 'unit_price', 'discount', 'total_price'], ORDER_LINE_HIGHLIGHTS);
+    const subtitle = within(first).getByTestId('grid-card-subtitle');
+    const figures = within(first).getByTestId('grid-card-figures');
+    // The container is the card's text block, so the spread reads the card's
+    // width, not the window's.
+    expect(figures.closest('.\\@container')).toBe(within(first).getByTestId('grid-card-title').parentElement);
+    expect(figures).toHaveClass('@lg:flex');
+    expect(figures).toContainElement(subtitle);
+    expect(figures).toContainElement(within(first).getByTestId('grid-card-amount-line'));
+    // The parts become equal columns and lose their separators.
+    const line = partsOf(first)[0].parentElement?.parentElement as HTMLElement;
+    expect(line).toHaveClass('@lg:grid', '@lg:grid-flow-col', '@lg:auto-cols-fr', '@lg:ml-0');
+    for (const part of partsOf(first)) {
+      expect(part.parentElement?.firstElementChild).toHaveClass('@lg:hidden');
+      expect(within(part).getByTestId('grid-card-subtitle-label')).toHaveClass('@lg:block');
+    }
+    // The amount: right-aligned, bold, under the field label shown only wide.
+    const column = within(first).getByTestId('grid-card-amount-column');
+    expect(column).toHaveClass('ml-auto', 'items-end');
+    expect(within(column).getByTestId('grid-card-amount-label')).toHaveTextContent('Total');
+    expect(within(column).getByTestId('grid-card-amount-label')).toHaveClass('hidden', '@lg:block');
+    // Bold through the cell's own weight: a currency cell draws medium.
+    expect(within(column).getByTestId('grid-card-amount')).toHaveClass('font-semibold', '**:font-semibold');
+    expect(within(column).getByTestId('grid-card-amount').textContent).toBe('$10,800.00');
+    // The narrow line reads as before: the label is the same element.
+    expect(subtitle.textContent).toMatch(/^Quantity 2 · Sales Price \$6,000\.00 · Discount % 10\.00\s?%$/);
+  });
+
+  it('a zero percent is left out of the narrow line and drawn as a grey dash in its wide column', async () => {
+    const { second } = await orderLineCards(['product_title', 'quantity', 'unit_price', 'discount', 'total_price'], ORDER_LINE_HIGHLIGHTS);
+    const discount = partByLabel(second, 'Discount %');
+    const slot = discount.parentElement as HTMLElement;
+    expect(slot).toHaveAttribute('data-zero-percent', 'true');
+    expect(slot).toHaveClass('hidden', '@lg:flex');
+    expect(within(discount).getByTestId('grid-card-subtitle-zero')).toHaveTextContent('—');
+    expect(discount).toHaveClass('text-muted-foreground', '@lg:text-sm');
+    expect(discount.textContent).not.toMatch(/0\.00/);
+    // The other parts are untouched.
+    expect(partByLabel(second, 'Quantity').parentElement).not.toHaveClass('hidden');
+  });
+
+  it('CONTROL: a card that does not follow highlightFields keeps the narrow face: no columns, no amount label, a zero shown', async () => {
+    const { first, second } = await orderLineCards(['product_title', 'quantity', 'discount', 'total_price']);
+    for (const card of [first, second]) {
+      expect(within(card).queryByTestId('grid-card-figures')).toBeNull();
+      expect(within(card).queryByTestId('grid-card-amount-column')).toBeNull();
+      expect(card.querySelector('.\\@container')).toBeNull();
+      expect(card.innerHTML).not.toMatch(/@lg:/);
+      expectWraps(card);
+    }
+    const line = within(first).getByTestId('grid-card-amount-line');
+    expect([...line.children]).toEqual([within(first).getByTestId('grid-card-amount')]);
+    expect(partsOf(second).map((p) => p.textContent)).toEqual(['10', expect.stringMatching(/^0\.00\s?%$/)]);
+    expect(partsOf(second)[1].parentElement).not.toHaveAttribute('data-zero-percent');
+  });
+  // objectstack#39024 L1 rework — a row with an empty value keeps that column,
+  // so stacked cards line up; an empty amount keeps the amount column too.
+  it('an empty value keeps its slot on a spread card: every card draws the same columns, a grey dash wide and nothing narrow', async () => {
+    const rows = [
+      ORDER_LINES[0],
+      { ...ORDER_LINES[1], discount: null },
+      { id: 'l3', product_title: 'Implementation Days', sku: 'IMP-D', quantity: null, unit_price: 1200, discount: 0.05, margin: 0.1, total_price: null },
+    ];
+    const { first, second, byTitle } = await orderLineCards(
+      ['product_title', 'quantity', 'unit_price', 'discount', 'total_price'],
+      ORDER_LINE_HIGHLIGHTS,
+      rows,
+    );
+    const third = byTitle('Implementation Days');
+    // One slot per highlighted part on every card, whatever the row holds.
+    expect([first, second, third].map((card) => slotsOf(card).length)).toEqual([3, 3, 3]);
+    // The empty discount: hidden on the narrow line, a grey dash in its wide
+    // column under its label, the dash named for assistive technology.
+    const discount = slotsOf(second)[2];
+    expect(discount).toHaveAttribute('data-empty-value', 'true');
+    expect(discount).toHaveClass('hidden', '@lg:flex');
+    expect(within(discount).getByTestId('grid-card-subtitle-label')).toHaveTextContent('Discount %');
+    const dash = within(discount).getByTestId('grid-card-subtitle-empty');
+    expect(dash.querySelector('[aria-hidden="true"]')).toHaveTextContent('—');
+    expect(dash.querySelector('.sr-only')).toHaveTextContent('Empty');
+    expect(narrowText(within(second).getByTestId('grid-card-subtitle'))).toBe('Quantity 10 · Sales Price $1,000.00');
+    // The empty quantity is a slot the same way, first in its line.
+    expect(slotsOf(third)[0]).toHaveAttribute('data-empty-value', 'true');
+    expect(narrowText(within(third).getByTestId('grid-card-subtitle'))).toMatch(/^ · Sales Price \$1,200\.00 · Discount % 5\.00\s?%$/);
+    // The empty amount keeps the amount column wide (a dash under its label)
+    // and draws nothing narrow; every amount column shares one minimum width.
+    const amountColumns = [first, second, third].map((card) => within(card).getByTestId('grid-card-amount-column'));
+    for (const column of amountColumns) expect(column).toHaveClass('@lg:min-w-28');
+    expect(amountColumns[2]).toHaveClass('hidden', '@lg:flex');
+    expect(within(amountColumns[2]).getByTestId('grid-card-amount-label')).toHaveTextContent('Total');
+    expect(within(amountColumns[2]).getByTestId('grid-card-subtitle-empty')).toBeInTheDocument();
+    expect(within(third).queryByTestId('grid-card-amount')).toBeNull();
+    // A value draws tabular and at the other values' weight when spread.
+    expect(partByLabel(first, 'Sales Price')).toHaveClass('@lg:tabular-nums', '@lg:**:font-normal');
+  });
+
+  it('every wide column has a label: a part the narrow line leaves unlabelled gets one shown wide only', async () => {
+    const { first } = await orderLineCards(
+      ['product_title', 'sku', 'quantity', 'discount', 'total_price'],
+      ['total_price', 'sku', 'quantity', 'discount'],
+    );
+    const [sku, quantity, discount] = slotsOf(first);
+    const columnLabel = within(sku).getByTestId('grid-card-subtitle-column-label');
+    expect(columnLabel).toHaveTextContent('SKU');
+    expect(columnLabel).toHaveClass('hidden', '@lg:block');
+    // Outside the part: the text part's full text is still its value alone.
+    const part = within(sku).getByTestId('grid-card-subtitle-part');
+    expect(part).not.toContainElement(columnLabel);
+    expect(part).toHaveAttribute('title', 'TRN-ADM');
+    // The numeric parts keep the label the narrow line already draws.
+    for (const slot of [quantity, discount]) {
+      expect(within(slot).queryByTestId('grid-card-subtitle-column-label')).toBeNull();
+      expect(within(slot).getByTestId('grid-card-subtitle-label')).toHaveClass('@lg:block');
+    }
+    // The narrow line reads as before: no label before the text part.
+    expect(narrowText(within(first).getByTestId('grid-card-subtitle'))).toMatch(/^TRN-ADM · Quantity 2 · Discount % 10\.00\s?%$/);
   });
 });

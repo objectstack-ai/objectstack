@@ -134,7 +134,7 @@ describe(`${ID} — a declared actionLayout.selection`, () => {
     const { out, applied, todos } = run(storedStack(names, arm));
     expect(applied).toEqual([]);
     expect(todos.map((t) => t.path)).toEqual(['views[0].list.bulkActions']);
-    expect(todos[0]!.reason).toContain(`the arm it declares, ${JSON.stringify(arm)}, is not`);
+    expect(todos[0]!.reason).toContain(`the arm it declares, ${JSON.stringify(arm)}, does not`);
     expect(out.views[0]!.list.bulkActions).toEqual(names);
     expect(out.objects[0]!.actionLayout).toEqual({ selection: arm });
   });

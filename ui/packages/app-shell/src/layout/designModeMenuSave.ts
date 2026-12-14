@@ -433,8 +433,13 @@ async function writeMenuTranslation(
   const navigation: Record<string, unknown> = { ...(isRecord(app.navigation) ? app.navigation : {}) };
   for (const [id, label] of Object.entries(write.labels)) {
     const node = isRecord(navigation[id]) ? navigation[id] : {};
-    if (label !== null) navigation[id] = { ...node, label };
-    else {
+    if (label !== null) {
+      // A set label keeps the node's keywords, but never re-saves an empty
+      // list: the translation save door refuses `keywords: []`, so a node
+      // hand-written with one would block every later label save.
+      const { keywords, ...rest } = node;
+      navigation[id] = Array.isArray(keywords) && keywords.length === 0 ? { ...rest, label } : { ...node, label };
+    } else {
       // objectstack#39210 — a cleared label drops the label, not the node: a
       // node may carry only this locale's `keywords` (#39146), and those stay.
       // A node left with no keywords translates nothing and is deleted.

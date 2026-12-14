@@ -50,6 +50,7 @@ const ja = {
     remove: '{{label}} を削除',
     selectFirst: 'まず {{fields}} を選択してください',
     selectRecord: 'レコードを選択',
+    multipleSelection: '（複数選択可）',
     recordCount: '{{count}} 件のレコード',
     recordCount_one: '{{count}} 件のレコード',
     recordCount_other: '{{count}} 件のレコード',
@@ -393,6 +394,20 @@ const ja = {
         linkRemove: "削除",
         clearFormatting: "書式をクリア",
         sourceNotice: "このテキストにはエディターで表示できない書式が含まれているため、HTML として開きます。保存しても何も削除されません。",
+        mode: "編集モード",
+        modeVisual: "ビジュアル",
+        modeSource: "ソース",
+        markdownSourceNotice: "このコンテンツにはビジュアルエディターで保持できない書式が含まれているため、ソースモードで開きました。",
+        imageDropped: "ここではまだ画像に対応していないため、貼り付けた画像は除外されました。",
+        forceVisualTitle: "ビジュアルエディターで開きますか？",
+        forceVisualBody: "ビジュアルエディターではこの書式の一部を保持できません。そこで最初に編集すると書式が書き換えられ、保持できない部分は削除されます。",
+        forceVisualCancel: "ソースのままにする",
+        forceVisualConfirm: "ビジュアルで開く",
+        sectionHeading: "セクション見出し",
+        subsectionHeading: "サブセクション見出し",
+        codeBlock: "コードブロック",
+        table: "表を挿入",
+        horizontalRule: "区切り線",
       },
     },
     options: {
@@ -850,6 +865,13 @@ const ja = {
       invalidOption: "「{{value}}」は許可された選択肢に含まれていません",
       requiredValue: "この項目は必須です",
       matchAmbiguous: "既存の複数レコードに一致します — 一意の値かレコード ID を使用してください",
+      invalidEmail: "メールアドレスの形式が正しくありません",
+      invalidPhone: "電話番号の形式が正しくありません — + で始まる国際形式を使用してください",
+      identityMissing: "この行にはメールアドレスか電話番号が必要です",
+      phoneNotEnabled: "ここでは電話番号でのサインインが有効になっていないため、電話番号はインポートできません",
+      inviteNeedsEmail: "招待にはこの行のメールアドレスが必要です — 追加するか、別のサインイン設定を選択してください",
+      inviteNeedsMailService: "招待には配信できるメールサービスが必要です — 設定するか、別のサインイン設定を選択してください",
+      userExists: "このメールアドレスまたは電話番号のユーザーは既に存在します",
       history: "履歴",
       historyBack: "インポートに戻る",
       historyDescription: "このオブジェクトの最近のインポート。",
@@ -1160,6 +1182,12 @@ const ja = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "編集可",
+    },
+    readOnly: {
+      short: "読み取り専用",
+    },
     systemWritable: {
       short: "組み込み · 編集可",
       title: "プラットフォーム定義・管理者が編集可能",
@@ -1893,6 +1921,7 @@ const ja = {
     showEmptyFields_other: "{{count}} 件の空フィールドを表示",
     hideEmptyFields: "空フィールドを非表示",
     noValue: "値なし",
+    longTextTabAdd: '{{field}}を追加',
     unresolvedReference: "未解決の参照: {{value}} はユーザーとして解決されませんでした",
     unresolvedLookupReference: "未解決の参照: {{value}} はこの画面でレコードとして解決されませんでした",
     restrictedLookupReference: "制限付きレコード",
@@ -2346,6 +2375,12 @@ const ja = {
       positionsHint: "役職：役職のマシン名の列をマッピングできます（複数は「;」で区切ります）。各役職は Setup と同じルールで割り当てられます。存在しない役職や割り当て権限のない役職はその行にエラーとして表示され、ユーザーは作成されます。",
       managerHint: "上司：各ユーザーの上司を示す列をマッピングできます（メールアドレス、電話番号ログインが有効な場合は電話番号）。上司はすべての行の取り込み後に関連付けられるため、ファイルの後方にいる上司も有効です。見つからない、または関連付けできない上司はその行にエラーとして表示され、ユーザーは作成されます。",
       passwordsDownload: "CSV をダウンロード",
+      deliveryTitle: "作成した各ユーザーのサインイン方法",
+      delivery: {
+        email: "メール招待",
+        sms: "SMS 招待",
+        temporary: "ワンタイムパスワード",
+      },
     },
     ai: {
       pendingDrafts: {
@@ -3271,6 +3306,26 @@ const ja = {
       twoFactorUseBackupCodeText: "バックアップコードを使用する",
       twoFactorUseAuthenticatorText: "認証アプリを使用する",
       twoFactorBackText: "サインインに戻る",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "パスワードの変更が必要です",
+      forcedPasswordChangeDescription: "管理者が一時パスワードを設定しました。続行するには、ご自身の新しいパスワードを設定してください。",
+      forcedPasswordChangeNewPasswordLabel: "新しいパスワード",
+      forcedPasswordChangeConfirmPasswordLabel: "新しいパスワード（確認）",
+      forcedPasswordChangeRuleText: "{min}文字以上で入力してください。",
+      forcedPasswordChangeSubmitButton: "パスワードを変更して続行",
+      forcedPasswordChangeSubmittingButton: "更新しています…",
+      forcedPasswordChangeMismatchError: "新しいパスワードが一致しません。",
+      forcedPasswordChangeSameAsTemporaryError: "仮パスワードとは異なる新しいパスワードを設定してください。",
+      forcedPasswordChangeTooShortError: "パスワードが短すぎます。{min}文字以上にしてください。",
+      forcedPasswordChangeTooLongError: "パスワードが長すぎます。{max}文字以下にしてください。",
+      forcedPasswordChangeServerTooShortError: "このパスワードは、このシステムの最小文字数より短いです。より長いパスワードを設定するか、最小文字数を管理者に確認してください。",
+      forcedPasswordChangeServerTooLongError: "このパスワードは、このシステムで使用できる長さを超えています。より短いパスワードを設定してください。",
+      forcedPasswordChangeWrongPasswordError: "入力したパスワードが正しくありません。確認してもう一度お試しください。",
+      forcedPasswordChangeFailedError: "パスワードを変更できませんでした。",
+      forcedPasswordChangeSignOutText: "代わりにサインアウト",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "おかえりなさい",
@@ -3299,8 +3354,17 @@ const ja = {
         terms: "利用規約",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "{{min}}文字以上で入力してください。",
+      tooShort: "パスワードが短すぎます。{{min}}文字以上にしてください。",
+      tooLong: "パスワードが長すぎます。{{max}}文字以下にしてください。",
+    },
     register: {
       title: "アカウントを作成",
+      byInvitationTitle: '登録は招待制です',
       description: "情報を入力して始めましょう",
       invitationTitle: "アカウントを作成して参加する",
       invitationDescription: "招待を受け取ったメールアドレスで登録してください。招待はそのアドレスでのみ承諾できます。",
@@ -3310,11 +3374,11 @@ const ja = {
       emailLabel: "メールアドレス",
       emailPlaceholder: "name@example.com",
       passwordLabel: "パスワード",
-      passwordPlaceholder: "パスワードを作成（8文字以上）",
+      passwordPlaceholder: "パスワードを作成（{min}文字以上）",
       confirmPasswordLabel: "パスワード確認",
       confirmPasswordPlaceholder: "パスワードを再入力",
       passwordMismatchError: "パスワードが一致しません",
-      passwordTooShortError: "パスワードは8文字以上必要です",
+      passwordTooShortError: "パスワードは{min}文字以上必要です",
       nameRequiredError: '名前を入力してください',
       emailRequiredError: 'メールアドレスを入力してください',
       emailInvalidError: 'name@example.com のようなメールアドレスを入力してください',
@@ -3372,6 +3436,7 @@ const ja = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "電話番号",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "電話番号を入力してください。SMS で確認コードをお送りします。",
       otpCodeLabel: "確認コード",
       otpCodePlaceholder: "6 桁のコード",
       sendOtpButton: "コードを取得",
@@ -3577,6 +3642,8 @@ const ja = {
       upload: "アップロード",
       replace: "変更",
       remove: "削除",
+      updated: '写真を更新しました。',
+      removed: '写真を削除しました。',
     },
     info: {
       title: "個人情報",
@@ -3626,6 +3693,13 @@ const ja = {
     unauthorized: "この操作を実行する権限がありません。",
     forbidden: "アクセスが拒否されました。",
     unknown: "予期しないエラーが発生しました。",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "ここでは新しい{{object}}レコードを作成できません：アプリが{{object}}レコードの作成を許可していません。必要な場合は管理者に問い合わせてください。",
+      update: "ここでは{{object}}レコードを変更できません：アプリが{{object}}レコードの編集を許可していません。必要な場合は管理者に問い合わせてください。",
+      delete: "ここでは{{object}}レコードを削除できません：アプリが{{object}}レコードの削除を許可していません。必要な場合は管理者に問い合わせてください。",
+    },
   },
   refusalDetails: {
     more: "詳細",
@@ -4231,6 +4305,7 @@ const ja = {
     description: "続行するために必要な情報を入力してください。",
     selectPlaceholder: "{{label}} を選択",
     requiredError: "{{label}} は必須です",
+    placementIncomplete: "{{label}}も選択してください。配置には事業部門と1つ以上の役職の両方が必要です（どちらも選ばない場合は不要）。",
     unresolvedParam: 'このパラメーターは表示できません。参照元のフィールドがオブジェクトのメタデータに存在しないため、必要なコントロールを生成できません。管理者にアクション定義の修正を依頼してください。',
     carryOverHint: 'そのまま引き継ぎ（読み取り専用）',
     preflight: {
@@ -4626,6 +4701,9 @@ const ja = {
       accepted: "招待を承諾しました",
       joinedDescription: "{{orgName}} へようこそ。{{role}} として参加しました。",
       joinedWelcome: "{{orgName}} へようこそ。",
+      alreadyJoinedTitle: "招待は承諾済みです",
+      alreadyJoinedDescription: "{{orgName}} に参加しています。",
+      openOrganization: "組織を開く",
       verifyEmailTitle: "メールアドレスを確認してください",
       verifyEmailDescription: "このアカウントのメールアドレスは招待されたアドレスで、確認済みである必要があります。確認してから、メールボックスの招待リンクをもう一度開いてください。",
       proofInvalid: "この招待リンクはもう使用できません。新しい招待を依頼するか、既存のアカウントにサインインしてください。",
@@ -4654,6 +4732,8 @@ const ja = {
   },
   notifications: {
     regionLabel: "通知",
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: "通知を閉じる",
     groupCount: "通知 {{count}} 件",
     groupUnread: "未読 {{count}} 件",
     groupUnread_one: "未読 {{count}} 件",
@@ -4801,6 +4881,10 @@ const ja = {
     cannotOpen: '{{object}}を開けません',
     remedy: 'このユーザーは{{object}}のレコードを開けません。どの権限セットも{{object}}の参照を許可していないため、レコードを共有しても効果がありません。{{object}}の参照を許可する権限セットを割り当ててください。',
   },
+  sharingRuleRef: {
+    deleted: '削除されたルール',
+    deletedHint: 'この値に対応する共有ルールはもうありません。ルールは削除されました。保存値：{{value}}',
+  },
   cloudWorkspaceTimezoneNotice: {
     seeded: "環境のタイムゾーンは、作成時にブラウザーに合わせて {{zone}} に設定されました。「セットアップ → 会社設定 → 言語と地域」で変更できます。",
   },
@@ -4932,6 +5016,8 @@ const ja = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'メッセージを送信',
     scrollToBottom: '最新のメッセージまでスクロール',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: '{{time}} に読み込んだ行',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "現在の返信が終わると送信されます",
@@ -5110,6 +5196,7 @@ const ja = {
       create_seed: "オブジェクトのサンプルデータを生成する",
       delete_field: "項目を削除する",
       delete_package: "パッケージを削除する",
+      describe_flow: "フローの定義を確認する",
       describe_metadata: "メタデータの内容を確認する",
       describe_object: "オブジェクトの構造を確認する",
       get_active_package: "現在のパッケージを確認する",
@@ -5119,6 +5206,7 @@ const ja = {
       get_record_history: "このレコードの履歴を読む",
       list_flow_runs: "フローの実行履歴を確認する",
       list_metadata: "既存のメタデータを一覧表示する",
+      list_my_approvals: "自分の承認待ちを確認する",
       list_objects: "既存のオブジェクトを一覧表示する",
       list_packages: "既存のパッケージを一覧表示する",
       load_tools: "ほかのツールを読み込む",
@@ -5252,8 +5340,8 @@ const ja = {
       details: "詳細",
     },
     uninstall: {
-      confirm: "このランタイムから {{manifestId}} v{{version}} をアンインストールしますか？\n\nアプリは実行中のカーネルから直ちに削除され、その権限セットと権限セットの付与も併せて削除されます。キャッシュされたマニフェストも削除されます。オブジェクトに保存されたレコードはデータベースに残ります。",
-      confirmNotLoaded: "このランタイムから {{manifestId}} v{{version}} をアンインストールしますか？\n\nキャッシュされたマニフェストが削除されます。このランタイムはこのパッケージを読み込んでいないため、実行中の部分はありません。",
+      confirm: "このランタイムから {{name}} v{{version}} をアンインストールしますか？\n\nアプリは実行中のカーネルから直ちに削除され、その権限セットと権限セットの付与も併せて削除されます。キャッシュされたマニフェストも削除されます。オブジェクトに保存されたレコードはデータベースに残ります。",
+      confirmNotLoaded: "このランタイムから {{name}} v{{version}} をアンインストールしますか？\n\nキャッシュされたマニフェストが削除されます。このランタイムはこのパッケージを読み込んでいないため、実行中の部分はありません。",
       successInList: "{{manifestId}} を削除しました。アプリは実行中のカーネルから削除され、その権限セットと権限セットの付与も削除されました。オブジェクトに保存されたレコードはデータベースに残ります。",
       successNotLoaded: "{{manifestId}} を削除しました。読み込まれていなかったため、再起動は不要です。",
     },
@@ -5268,8 +5356,8 @@ const ja = {
         unreadableDeclaration: "{{packageId}} の依存関係の宣言を読み取れません。パッケージ ID からバージョン範囲へのマップとして記述し、パッケージを再公開してください。",
       },
       protocolCheckSkipped: {
-        noRange: "{{packageId}} は対応するプラットフォームプロトコルを宣言していないため、互換性チェックなしでプロトコル {{protocolVersion}} の下にインストールされました。このプラットフォームバージョンでは正しく動作しない可能性があります。対応プロトコル（engines.protocol）を宣言したパッケージのビルドはインストール時にチェックされます。",
-        unparsedRange: "{{packageId}} はプラットフォームプロトコルを {{requiredRange}} と宣言していますが、このランタイムでは解釈できないため、互換性チェックなしでプロトコル {{protocolVersion}} の下にインストールされました。このプラットフォームバージョンでは正しく動作しない可能性があります。解釈可能な範囲（engines.protocol）を宣言したパッケージのビルドはインストール時にチェックされます。",
+        noRange: "{{name}} は対応するプラットフォームのバージョンを示していないため、互換性を確認せずにインストールしました。一部が正しく動作しない可能性があります。動作しない機能がある場合は、発行元に更新版を依頼してください。",
+        unparsedRange: "{{name}} が示す対応プラットフォームのバージョン（{{requiredRange}}）をこのシステムは読み取れないため、互換性を確認せずにインストールしました。一部が正しく動作しない可能性があります。動作しない機能がある場合は、発行元に更新版を依頼してください。",
       },
     },
   },
@@ -6116,7 +6204,7 @@ const ja = {
     clientReplace: "保存済みのクライアントを置き換える",
   },
   setupAssignments: {
-    positionsTitle: "役職の保持者",
+    positionsTitle: "ポジションのメンバー",
     positionsSubtitle: "役職を選んで保持者を確認し、保持者を追加または削除します。役職が付与する内容は役職そのものに定義されています。",
     positionsList: "役職",
     positionsFilter: "役職を絞り込む",
@@ -6124,7 +6212,7 @@ const ja = {
     positionsEmptyBody: "この環境にはまだ役職が定義されていません。",
     positionsPick: "役職を選ぶと保持者が表示されます。",
     positionsLoadFailed: "役職を読み込めませんでした。",
-    setsTitle: "権限セットの割り当て",
+    setsTitle: "権限セットの付与",
     setsSubtitle: "権限セットを選んで、直接または役職を通じて保持しているユーザーを確認し、ユーザーを割り当てまたは割り当て解除します。セットが付与する内容はセットそのものに定義されています。",
     setsList: "権限セット",
     setsFilter: "権限セットを絞り込む",
@@ -6138,6 +6226,23 @@ const ja = {
     notFound: "「{{name}}」はこの一覧にありません。",
     retry: "再試行",
     refresh: "更新",
+    holders: {
+      title: "役職の保持者",
+      add: "保持者を追加",
+      remove: "削除",
+      empty: "この役職の保持者はまだいません。",
+      pickTitle: "この役職を割り当てる組織メンバーを選択してください（すでにこの役職を保持している人は表示されません）",
+      nameColumn: "名前",
+      emailColumn: "メールアドレス",
+      noMembers: "この組織には割り当てられるメンバーがまだいません。",
+      allMembersHold: "この組織のメンバーは全員すでにこの役職を保持しています。",
+      membersFailed: "この組織のメンバーを読み込めませんでした。",
+      removeTitle: "{{name}} をこの役職から削除しますか？",
+      removeBody: "{{name}} はこの役職を保持しなくなり、この役職が付与する権限セットも受け取らなくなります。後で再び追加できます。",
+      addFailed: "割り当てに失敗しました。もう一度お試しください。",
+      removeFailed: "削除に失敗しました。もう一度お試しください。",
+      loadFailed: "この役職の保持者を読み込めませんでした。",
+    },
   },
   element: {
     number: {
@@ -6357,6 +6462,13 @@ const ja = {
     noSwitchPermission: "フォームのオン/オフにはアプリ構成を変更する権限が必要ですが、お持ちではありません。",
     shippedOff: "オフ（アプリによりオフ）",
     statusUnknown: "不明（所属アプリのこのフォームを読み込めませんでした）",
+    afterSubmit: "送信後: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "割り当てルールなし",
+    afterSubmitRules: "割り当てルール {{names}}",
+    afterSubmitNoFlow: "通知フローなし",
+    afterSubmitFlows: "通知フロー {{names}}",
+    afterSubmitUnreadable: "送信後: 読み込めません",
+    afterSubmitHowTo: "設定方法",
   },
   slackSetup: {
     title: "Slack のダイレクトメッセージ",

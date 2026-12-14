@@ -32,7 +32,9 @@ import { SysMetadataActivation, SysPlatformSetting, SysSetting } from '@objectst
 
 import { SecurityPlugin } from './security-plugin.js';
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
-import { interpolate } from '@objectstack/service-messaging';
+import { interpolate, NotificationTextRenderer } from '@objectstack/service-messaging';
+import { FileI18nAdapter } from '@objectstack/service-i18n';
+import { SecurityTranslations } from './translations/index.js';
 import { UPGRADE_IMPACT_TOPIC } from './upgrade-impact-report.js';
 import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notification-topics.js';
 import { expectDeclaredVariablesRender } from './upgrade-report-topic-variables.testkit.js';
@@ -230,6 +232,41 @@ describe('[#24447] the upgrade impact report, wired at kernel:bootstrapped', () 
     const { upgradeInput } = await boot('single', true);
     expectDeclaredVariablesRender(UPGRADE_REPORT_NOTIFICATION_TOPICS.find((d) => d.topic === UPGRADE_IMPACT_TOPIC)!, upgradeInput.payload, interpolate);
     expect(upgradeInput.payload.counts.settingOrphans).toBe(1);
+  });
+
+  // [#40531] The notice an administrator reads lists each affected item
+  // itself, in their language, rendered the way the messaging service renders
+  // it at delivery (`keyedText` through its own renderer, over this package's
+  // own bundle), and never points to the server log.
+  it('[#40531] the notice lists every item with its step, in each console locale, and names no server log', async () => {
+    const { upgradeInput } = await boot('single', true);
+    const i18n = new FileI18nAdapter({ defaultLocale: 'en' });
+    for (const [locale, data] of Object.entries(SecurityTranslations)) i18n.loadTranslations(locale, data as Record<string, unknown>);
+    const renderer = new NotificationTextRenderer({ getData: () => undefined, getI18n: () => i18n as never });
+    const literal = { title: upgradeInput.payload.title, body: upgradeInput.payload.body };
+    const rendered = (locale: string) => renderer.render(upgradeInput.keyedText, literal, locale);
+    const ITEMS = ['u3_lead_router', 'u3_convert', 'u3_lead_routing', 'u3_deal_won', 'u3_pipeline', 'rating', 'u3_invoice',
+      'u3_tools', 'mail.sender_address'];
+
+    // The literal English is the `en` catalog rendered: one text whichever path delivered it.
+    expect(rendered('en')).toEqual(literal);
+    expect(literal.title).toBe('An upgrade changed what your customizations cover');
+    for (const locale of ['en', 'zh-CN', 'ja-JP', 'es-ES']) {
+      const { title, body } = rendered(locale);
+      const lines = body.split('\n');
+      expect(lines.slice(1), locale).toHaveLength(ITEMS.length);
+      ITEMS.forEach((item, i) => expect(lines[i + 1], `${locale} item ${i}`).toContain(item));
+      expect(body, locale).not.toMatch(/server log|\[security\]|日志|ログ|registro del servidor/);
+      if (locale !== 'en') {
+        expect(title, locale).not.toBe(literal.title);
+        expect(body, locale).not.toContain('Nothing was changed');
+      }
+    }
+    const zh = rendered('zh-CN');
+    expect(zh.title).toBe('升级改变了你的自定义内容所覆盖的范围');
+    expect(zh.body.split('\n')[0]).toBe('软件包升级重命名、移除了你的自定义内容所指向的项，或与其同名冲突。系统未做任何更改。请逐项查看下列内容，并按建议处理：');
+    expect(zh.body.split('\n')).toContain('• 流程「u3_lead_routing」：此处存储的流程与软件包 com.acme.u3 提供的流程同名，因此运行的是软件包中的流程，'
+      + '存储的流程永远不会运行。请把存储的流程另存为新名称；如果软件包中的流程不应运行，请将其停用。');
   });
 
   it('the logged findings keep every value through the core logger\'s redaction — a setting key is named, not hidden', async () => {

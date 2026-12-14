@@ -111,9 +111,10 @@ import { bindRecordShareCascade } from './record-share-cascade.js';
 import { createDeclaredSharingRuleSource } from './declared-sharing-rules.js';
 import { normalizeTenancyPosture, postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { inProcessSessionReadInput } from '@objectstack/types';
-import type { ShareLinkLabelProtocol } from '@objectstack/types';
+import type { ShareLinkLabelProtocol, ShareLinkShapeSecurity } from '@objectstack/types';
 import { backfillStoredDeclarationPackagesAtBoot } from './stored-declaration-package-backfill.js';
 import { registeredObjectNames, reportInertShareGrantHolders, shareGrantRegistrationRefusal } from './share-arm-boot.js';
+import { reportPrimaryRecordArmAtBoot } from './primary-record-read-arm.js';
 
 /**
  * One page of the boot's organization enumeration. A PAGE size, not a cap: the
@@ -797,7 +798,7 @@ export class SharingServicePlugin implements Plugin {
           priority: 200,
           items: [
             { id: 'nav_sharing_rules', type: 'object', label: 'Sharing Rules', objectName: 'sys_sharing_rule', icon: 'share-2', requiresObject: 'sys_sharing_rule', requiredPermissions: ['manage_platform_settings'] },
-            { id: 'nav_record_shares', type: 'object', label: 'Record Shares', objectName: 'sys_record_share', viewName: 'all_shares', icon: 'link', requiresObject: 'sys_record_share', requiredPermissions: ['manage_platform_settings'] },
+            { id: 'nav_record_shares', type: 'object', label: 'Sharing Details', keywords: ['Record Shares'], objectName: 'sys_record_share', viewName: 'all_shares', icon: 'link', requiresObject: 'sys_record_share', requiredPermissions: ['manage_platform_settings'] },
           ],
         },
         {
@@ -806,7 +807,7 @@ export class SharingServicePlugin implements Plugin {
           priority: 200,
           items: [
             { id: 'nav_assignment_rules', type: 'object', label: 'Assignment Rules', objectName: 'sys_assignment_rule', icon: 'route', requiresObject: 'sys_assignment_rule', requiredPermissions: ['manage_platform_settings'] },
-            { id: 'nav_queues', type: 'object', label: 'Queues', objectName: 'sys_queue', icon: 'inbox', requiresObject: 'sys_queue', requiredPermissions: ['manage_platform_settings'] },
+            { id: 'nav_queues', type: 'object', label: 'Work Queues', keywords: ['Queues'], objectName: 'sys_queue', icon: 'inbox', requiresObject: 'sys_queue', requiredPermissions: ['manage_platform_settings'] },
             { id: 'nav_queue_members', type: 'object', label: 'Queue Members', objectName: 'sys_queue_member', icon: 'users', requiresObject: 'sys_queue_member', requiredPermissions: ['manage_platform_settings'] },
           ],
         },
@@ -1347,6 +1348,16 @@ export class SharingServicePlugin implements Plugin {
                   return undefined;
                 }
               },
+              // The security service the public answers are shaped through:
+              // capped to the link owner's readable fields, shaped for a
+              // reader who holds nothing. Read per request, like the two above.
+              security: () => {
+                try {
+                  return ctx.getService<ShareLinkShapeSecurity>('security');
+                } catch {
+                  return undefined;
+                }
+              },
             });
             ctx.logger.info(
               'SharingServicePlugin: share-link routes mounted at ' +
@@ -1384,6 +1395,20 @@ export class SharingServicePlugin implements Plugin {
       if (!this.service) return;
       const refusal = shareGrantRegistrationRefusal(this.engine as any, ctx.logger as any);
       if (refusal) throw refusal;
+    });
+
+    // [ADR-0139 D7.2, D7.3, D7.4] Where a task or a note derives no read
+    // access from its primary record, said once and refusing nothing. Judged
+    // here for the reason above: every registration is final. An instrument
+    // only; the arm is judged again on every read. See
+    // `primary-record-read-arm.ts`.
+    ctx.hook('kernel:bootstrapped', async () => {
+      if (!this.service) return;
+      try {
+        reportPrimaryRecordArmAtBoot(this.engine as any, ctx.logger as any);
+      } catch (err: any) {
+        ctx.logger.warn('SharingServicePlugin: the primary-record read report (kernel:bootstrapped) failed', { error: err?.message });
+      }
     });
 
     // [#2926 ③] Materialize sharing grants for rows already present at boot.

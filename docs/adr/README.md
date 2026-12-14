@@ -13,12 +13,12 @@
 
 ## Summary
 
-164 records under `docs/adr/` (159 numbers), 11 under `ui/docs/adr/` (listed separately below).
+166 records under `docs/adr/` (161 numbers), 11 under `ui/docs/adr/` (listed separately below).
 
 | Status | Records |
 |---|---|
 | Accepted | 140 |
-| Proposed | 10 |
+| Proposed | 12 |
 | Superseded | 4 |
 | Draft | 3 |
 | Deferred | 2 |
@@ -26,7 +26,7 @@
 | Amended | 1 |
 | Partially implemented | 1 |
 | Revised | 1 |
-| **Total** | **164** |
+| **Total** | **166** |
 
 ## Shared numbers
 
@@ -54,7 +54,7 @@ A bare `ADR-0006` names the decision; its current text is [0006-project-environm
 | Cite as | File | Title | Status | Date |
 |---|---|---|---|---|
 | `ADR-0019-app-as-consumer-unit` | [0019-app-as-consumer-unit.md](./0019-app-as-consumer-unit.md) | App as the Consumer-Facing Unit | Accepted — 2026-10-27 (ruled on objectstack#26553, ADR batch 1; proposed 2… | 2026-05-31 |
-| `ADR-0019-approval-as-flow-node` | [0019-approval-as-flow-node.md](./0019-approval-as-flow-node.md) | Collapse Approval into Flow — one engine, approval as a durable-pause node | Accepted — 2026-05-31 — fully implemented (A1–A5) | 2026-05-31 |
+| `ADR-0019-approval-as-flow-node` | [0019-approval-as-flow-node.md](./0019-approval-as-flow-node.md) | Collapse Approval into Flow — one engine, approval as a durable-pause node | Accepted — 2026-05-31 — fully implemented (A1–A5) · Amended (2026-12-11, #… | 2026-05-31 |
 
 ### ADR-0057 — 2 unrelated decisions — a collision
 
@@ -89,7 +89,7 @@ A bare `ADR-0006` names the decision; its current text is [0006-project-environm
 | [ADR-0017](./0017-object-has-many-view.md) | Object has-many View (Independent View Entities) | Accepted — · Implemented Phases 1–4 (2026-05-30) · Phase 5 (Studio designe… | 2026-05-30 | — | — |
 | [ADR-0018](./0018-unified-node-action-registry.md) | Unified Node/Action Registry across Flow, Workflow-Rule & Approval | Accepted — 2026-05-31 — M1–M3 implemented; M4 framework-side complete (des… | 2026-05-31 | — | — |
 | [ADR-0019-app-as-consumer-unit](./0019-app-as-consumer-unit.md) | App as the Consumer-Facing Unit | Accepted — 2026-10-27 (ruled on objectstack#26553, ADR batch 1; proposed 2… | 2026-05-31 | — | — |
-| [ADR-0019-approval-as-flow-node](./0019-approval-as-flow-node.md) | Collapse Approval into Flow — one engine, approval as a durable-pause node | Accepted — 2026-05-31 — fully implemented (A1–A5) | 2026-05-31 | — | — |
+| [ADR-0019-approval-as-flow-node](./0019-approval-as-flow-node.md) | Collapse Approval into Flow — one engine, approval as a durable-pause node | Accepted — 2026-05-31 — fully implemented (A1–A5) · Amended (2026-12-11, #… | 2026-05-31 | — | — |
 | [ADR-0020](./0020-state-machine-converge-and-enforce.md) | State Machine — converge three declaration forms to one enforced `statemachine` | Accepted — Implemented (2026-05-31) | 2026-05-31 | — | — |
 | [ADR-0021](./0021-analytics-dataset-semantic-layer.md) | Analytics — one semantic `dataset` layer, `report` / `dashboard` become pure presentation | Accepted — & shipped — Phase 2 closed 2026-06-10. The author-surface conve… | 2026-06-10 | — | — |
 | [ADR-0022](./0022-connectors-vs-messaging-channels.md) | Connectors vs Messaging Channels — Where "Push to Slack" Lives | Accepted — 2026-10-27 (ruled on objectstack#26553, ADR batch 1; proposed 2… | 2026-10-27 | — | — |
@@ -153,7 +153,7 @@ A bare `ADR-0006` names the decision; its current text is [0006-project-environm
 | [ADR-0080](./0080-ai-authored-ui-jsx-source.md) | AI-authored UI pages — JSX source compiled to the SDUI tree (parse ≠ execute); the component registry is the… | Accepted — 2026-10-28 (ruled on objectstack#26553, ADR batch 4; proposed 2… | 2026-10-28 | — | ADR-0065 |
 | [ADR-0081](./0081-trusted-react-page-tier.md) | A trusted `kind:'react'` page tier — real React executed in the main tree, gated by a host capability; and re… | Accepted — 2026-06-30 — framework scope implemented (`html`/`react` page k… | 2026-06-30 | — | ADR-0065 |
 | [ADR-0082](./0082-react-component-contract-governance.md) | Governing the react-tier component contract — spec is the protocol source of truth, the registry is a designe… | Accepted — 2026-06-30 | 2026-06-30 | — | — |
-| [ADR-0084](./0084-application-builder-information-architecture.md) | Application-builder information architecture — six domain groups in a left menu (was: four content pillars) | Accepted — 2026-07-01 · Amended in place (2026-11-24, card #36891 of epic… | 2026-07-01 | — | — |
+| [ADR-0084](./0084-application-builder-information-architecture.md) | Application-builder information architecture — six domain groups in a left menu (was: four content pillars) | Accepted — 2026-07-01 · Amended in place (2026-11-24, card #36891 of epic… | 2026-07-01 | — | ADR-0146 |
 | [ADR-0085](./0085-object-semantic-roles-over-surface-hint-blocks.md) | Presentation intent on an object is declared as cross-surface semantic roles, never as per-surface hint block… | Accepted — 2026-07-16 — proposed 2026-07-02; execution complete through PR… | 2026-07-16 | *the `detail.` passthrough-block approac…* | — |
 | [ADR-0086](./0086-authz-metadata-config-boundary-and-cross-package-composition.md) | Authorization metadata↔config boundary + cross-package composition — DEFINITION travels, ASSIGNMENT stays, pa… | Accepted — 2026-07-04 — substantially implemented; parts refined/supersede… | 2026-07-04 | — | ADR-0090, ADR-0094 |
 | [ADR-0087](./0087-metadata-protocol-upgrade-contract.md) | Metadata protocol upgrades for AI consumers — conversion over notification, executable migrations, machine-ve… | Accepted — 2026-07-04, #2582 · trued up to as-built 2026-07-15 (see Addend… | 2026-07-04 | — | — |
@@ -213,7 +213,7 @@ A bare `ADR-0006` names the decision; its current text is [0006-project-environm
 | [ADR-0143](./0143-outbound-connector-auth-is-open-tier.md) | Outbound connector auth is open tier — OAuth2 grants, vendor app-credential exchange and request signing in o… | Accepted — 2026-10-28. Proposed 2026-10-27 (#26833, which also landed the… | 2026-10-28 | — | — |
 | [ADR-0144](./0144-multi-currency-record-currency-dated-rates-write-time-home-projection.md) | Multi-currency — a record currency in a sibling code field, dated exchange rates, and a home-currency amount… | Accepted — 2026-10-28, ruled on objectstack#27119 (ruling `6465431966`, de… | 2026-10-28 | — | — |
 | [ADR-0145](./0145-ui-deprecation-tombstones-retire-on-the-spec-window.md) | A `?: never` tombstone on the ui authoring face retires on the spec's own window — one major after the retire… | Accepted — 2026-10-28, #27251 · Amended (2026-10-28, #27291 — one clause e… | 2026-10-28 | — | — |
-| [ADR-0146](./0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md) | Package-level override — every customization of an installed package lives in its paired `.custom` package, t… | Accepted — 2026-10-31 — rewritten in place from the Proposed draft of 2026… | 2026-10-31 | ADR-0126, ADR-0131, ADR-0005, ADR-0048, ADR-0141, ADR-0070 | — |
+| [ADR-0146](./0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md) | Package-level override — every customization of an installed package lives in its paired `.custom` package, t… | Accepted — 2026-10-31 — rewritten in place from the Proposed draft of 2026… | 2026-10-31 | ADR-0126, ADR-0131, ADR-0005, ADR-0048, ADR-0141, ADR-0070, ADR-0084 | — |
 | [ADR-0147](./0147-membership-scoped-rls-lowers-to-an-engine-internal-org-member-semi-join-leaf.md) | Membership-scoped RLS (`FIELD in currentuser.orguserids`) lowers to an engine-internal organization-member se… | Proposed — 2026-11-02. `docs/adr/` is Tier H (Prime Directive #14): the re… | 2026-11-02 | — | — |
 | [ADR-0148](./0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md) | The recycle bin is a separate store — one entry per delete operation, restore under the original ids, retenti… | Accepted — 2026-11-05, recording the maintainer's ruling of 2026-11-04 on… | 2026-11-05 | — | — |
 | [ADR-0149](./0149-ai-answers-business-questions-through-the-dataset-semantic-layer.md) | The AI answers business questions through the dataset semantic layer — synonyms and descriptions on measures… | Accepted — 2026-11-08, recording two rulings of the maintainer: the placem… | 2026-11-08 | — | — |
@@ -231,6 +231,8 @@ A bare `ADR-0006` names the decision; its current text is [0006-project-environm
 | [ADR-0161](./0161-knowledge-platform-boundary-platform-owns-assembly-sync-split-record-return-knowledge-source-is-a-governed-type.md) | The knowledge platform boundary — the platform owns document assembly, sync and reconcile, structural split a… | Proposed — 2026-11-24, written for objectstack#37001 on the maintainer's r… | 2026-11-24 | — | — |
 | [ADR-0162](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md) | An object declares its closed states — in them the record and its master-detail lines are closed to change fo… | Proposed — 2026-11-26, written for objectstack#36253 on the maintainer's r… | 2026-11-26 | — | — |
 | [ADR-0163](./0163-field-write-locks-two-tiers-two-forms-two-levels-ui-prefix-admission.md) | A field's write lock has two tiers, two forms and two levels — `readonly` / `readonlyWhen` keep every client… | Accepted — 2026-11-26 — maintainer ruling on #36806, ruling record `718046… | 2026-11-28 | — | — |
+| [ADR-0164](./0164-customer-agents.md) | A customer builds agents in its own package — authored by an administrator, never overridden, run from the St… | Proposed — 2026-12-11 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-11 | — | — |
+| [ADR-0165](./0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-agent-chain-that-bounds-hand-overs.md) | An agent's record trigger — what fires it, what the dispatch promises, a background run as its AI service acc… | Proposed — 2026-12-11 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-11 | — | — |
 
 ## ObjectUI registry — `ui/docs/adr/` (`ui-` prefix)
 

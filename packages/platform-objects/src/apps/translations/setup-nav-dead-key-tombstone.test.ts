@@ -103,6 +103,11 @@
 //                           Source filter on the page (objectstack#36834). The
 //                           declaring side is pinned in that package's
 //                           `marketplace-installed-ui-entry.pin.test.ts`.
+//   nav_approvals_inbox     Setup › Approvals Inbox (`approvals:inbox`): it left
+//                           Setup when the navigation was regrouped (epic
+//                           #39050, ruling D2); a person decides in the
+//                           approvals app. The declaring side is pinned in
+//                           plugin-approvals' `nav-contribution.test.ts`.
 //
 // ---------------------------------------------------------------------------
 // What to do when this test goes red
@@ -137,6 +142,10 @@ const LOCALES = { en, 'zh-CN': zhCN, 'ja-JP': jaJP, 'es-ES': esES, 'zh-Hant': zh
 const DEAD_SETUP_NAV_IDS = [
   'nav_accounts',
   'nav_approval_processes',
+  // The approvals inbox left Setup's navigation (epic #39050, ruling D2): the
+  // approvals app is where a person decides; plugin-approvals' own test pins
+  // that no Setup contribution carries the id.
+  'nav_approvals_inbox',
   'nav_audit_log_browser',
   'nav_capabilities',
   'nav_declared_sharing_rules',

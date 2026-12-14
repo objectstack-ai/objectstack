@@ -20,8 +20,10 @@ import type { SettingsManifest } from '@objectstack/spec/system';
  *  - `logo_url` → `branding.logoUrl`: the sign-in page, the loading screen and
  *    the home header.
  *  - `accent_color` → `branding.brandColor`: the browser and installed-app
- *    (PWA) theme colour. It is not an app's colour: each app keeps the colours
- *    its own `AppBranding` declares, and no precedence between the two exists.
+ *    (PWA) theme colour, and the primary colour of the sign-in, sign-up and
+ *    password pages, which belong to no app (#40330). It is not an app's
+ *    colour: each app keeps the colours its own `AppBranding` declares, and no
+ *    precedence between the two exists.
  *
  * A value nobody saved (`source: 'default'`) is not served: the deployment's
  * own branding applies (`OS_PRODUCT_NAME`, `OS_LOGO_URL`, `OS_BRAND_COLOR`, or
@@ -84,9 +86,13 @@ export const brandingSettingsManifest: SettingsManifest = {
         'This is not the organization\'s own name, which is the Name on the Organization record.' },
 
     { type: 'group', id: 'appearance', label: 'Appearance', required: false },
-    { type: 'color', key: 'accent_color', label: 'Accent colour', required: false,
-      description: 'The browser and installed-app theme colour. Each app keeps its own colours.' },
     { type: 'url', key: 'logo_url', label: 'Logo URL', required: false,
       description: 'Shown on the sign-in page, the loading screen and the home header. Example: https://…/logo.svg' },
+    // #40330 — named for what it colours (it read as "the system's colour",
+    // and a save that changed nothing in the console looked broken), and
+    // after the logo. The key keeps its name: stored rows and the runtime
+    // config's `brandColor` reader are unchanged.
+    { type: 'color', key: 'accent_color', label: 'Browser and sign-in colour', required: false,
+      description: 'The colour of the browser tab bar and the installed app, and the main colour of the sign-in, sign-up and password pages. Each app keeps its own colours.' },
   ],
 };

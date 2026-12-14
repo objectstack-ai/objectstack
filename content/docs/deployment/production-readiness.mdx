@@ -17,7 +17,8 @@ defaults, adapter recipes, go-live checklist) follow the deep-dive links.
 | :--- | :--- | :--- |
 | Security response headers (CSP / XCTO / X-Frame-Options / …) | **On** | [HARDENING.md](https://github.com/objectstack-ai/objectstack/blob/main/docs/HARDENING.md) |
 | HSTS | Off (opt-in once TLS is confirmed) | HARDENING.md |
-| Inbound rate limit (token bucket) | Built in, off until `server.security.rateLimit.enabled` | [HARDENING.md § Rate limiting](https://github.com/objectstack-ai/objectstack/blob/main/docs/HARDENING.md#rate-limiting) |
+| Authenticated API answers sent `Cache-Control: private, no-store` with `Vary` on the credential | **On** | [HARDENING.md § Authenticated answers](https://github.com/objectstack-ai/objectstack/blob/main/docs/HARDENING.md#authenticated-answers-are-private-to-the-caller) |
+| Inbound rate limit (token bucket) | Built in, off until `server.security.rateLimit.enabled` (`objectstack serve`) or `createHonoApp({ rateLimit })` (`@objectstack/hono`) | [HARDENING.md § Rate limiting](https://github.com/objectstack-ai/objectstack/blob/main/docs/HARDENING.md#rate-limiting) |
 | CSRF | Adapter-layer (bearer-auth = N/A) | HARDENING.md |
 | Auth / session / JWT lifecycle | On via `@objectstack/plugin-auth` (better-auth) | HARDENING.md |
 | Metrics (counter / histogram / gauge) | Noop (no adapter) | [OBSERVABILITY.md](https://github.com/objectstack-ai/objectstack/blob/main/docs/OBSERVABILITY.md) |
@@ -97,8 +98,8 @@ send budget). Declare none and the family sits at 0 under normal traffic, so
 treat a cache hit-rate panel as reporting on your configuration before you
 treat it as reporting on your cache.
 
-Rate limiting is built into the runtime and needs no adapter code — it is
-off until the stack declares a budget:
+Rate limiting is built into the runtime. Under `objectstack serve` it needs
+no adapter code — it is off until the stack declares a budget:
 
 ```ts
 export default defineStack({
@@ -136,6 +137,16 @@ count until a shared `cache` service is registered. Key rules, multi-node
 and per-class budgets:
 [HARDENING.md § Rate limiting](https://github.com/objectstack-ai/objectstack/blob/main/docs/HARDENING.md#rate-limiting).
 
+A server you build with `@objectstack/hono`'s `createHonoApp` takes the same
+budget on that app: `createHonoApp({ kernel, rateLimit: { budget, trustProxy } })`,
+`budget` and `trustProxy` in the shapes above. A budget handed only to the
+dispatcher plugin meters the kernel's own `http.server`, not an app
+`createHonoApp` builds. On a runtime without a Node socket (Bun, Deno, edge),
+also pass `transportPeerAddress` so anonymous callers are keyed by their own
+address; prefer it to `trustProxy: true`. There the counters are per isolate
+unless the kernel registers a shared `cache` service. See the
+[`@objectstack/hono` README](https://github.com/objectstack-ai/objectstack/blob/main/packages/adapters/hono/README.md#inbound-rate-limit).
+
 ## Go-live checklist
 
 - [ ] HSTS enabled (after TLS is confirmed and you accept the lock-in).
@@ -146,7 +157,8 @@ and per-class budgets:
 - [ ] CSP tuned for your serving topology (deny-all API, looser for
       SPA-on-same-origin).
 - [ ] `server.security.rateLimit` enabled with a budget sized for your
-      traffic; the boot log shows `Inbound rate limit armed`. Sign-in can take its
+      traffic; the boot log shows `Inbound rate limit armed`. A server built
+      with `createHonoApp` passes the budget as its `rateLimit` option. Sign-in can take its
       own tighter budget (`rate_limit_max` / `rate_limit_window_seconds` in
       Setup → Login & Security → Sign-in Methods).
 - [ ] `server.trustProxy` matches the topology: behind reverse proxies, the

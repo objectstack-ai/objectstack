@@ -65,7 +65,7 @@
  * several permission sets.
  */
 
-import type { AudienceCaller, Book, DocAudienceReader, ResolvedBook, ResolverDoc } from '@objectstack/spec/system';
+import type { AudienceCaller, Book, DocAudienceReader, ResolvedBook, ResolverDoc, UnreachedBookDoc } from '@objectstack/spec/system';
 import { preferredLocaleFromHeader, renderOperationMessage, resolveBundleLocale } from '@objectstack/spec/system';
 import { apiExposureDenialReason } from '@objectstack/spec/data';
 import { resolveObjectSortability } from '@objectstack/spec/api';
@@ -91,6 +91,7 @@ import { deriveViewContainerObject } from '@objectstack/metadata/view-container'
 import type { ExpandedViewItem } from '@objectstack/spec/ui';
 import { isEndpointMatchAuthority, selectServedEndpoints } from './served-endpoints.js';
 import { logError, logWarn } from './log.js';
+import { warnUnreachedBookDocs } from './book-unreached-docs.js';
 import { metaRepresentationCaching } from './meta-representation-validator.js';
 // [#23072] The recognition sentence and the arity rule's portable halves, for
 // the by-name doors' query decision ({@link metaItemQueryRefusal}).
@@ -98,7 +99,7 @@ import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
 import { readSingleQueryValue, repeatedQueryParamMessage } from './query-multiplicity.js';
 import {
     metaListFilterNotServedRefusal,
-    metaListItemObject,
+    metaListItemBindsObject,
     metaListObjectBindingType,
     metaListServesObjectFilter,
 } from './meta-list-object-filter.js';
@@ -460,12 +461,15 @@ export interface DocsAudience {
      * audience has admitted the caller. Its *Uncategorized* group holds only
      * the docs NO book of this audience claims (#27091), so a sibling book's
      * pages never land there. `canRead` is a {@link docReader} over
-     * the same `docs` when the caller already holds one.
+     * the same `docs` when the caller already holds one. `tellUnreached`, when
+     * given, is handed the docs a `'public'` book names but does not reach
+     * (`BookPlacement.unreached`, listed only when asked).
      */
     readableTree(
         book: Book & { _packageId?: string },
         docs: ResolverDoc[],
         canRead?: DocAudienceReader,
+        tellUnreached?: (unreached: readonly UnreachedBookDoc[]) => void,
     ): ResolvedBook;
     /**
      * The book's PAGES this caller may read: the names `book` claims over
@@ -838,11 +842,12 @@ export async function resolveDocsAudience(
             books.find((b: any) => b && b.name === name) ?? deriveImplicitPackageBook(name, name),
         admitsBook: (book: Book) => audienceAllows(book?.audience, caller),
         docReader,
-        readableTree: (book, docs, canRead) => {
+        readableTree: (book, docs, canRead, tellUnreached) => {
             // [#27091] Every book this audience was built over judges the
             // *Uncategorized* catch-all, so a doc a sibling book places is not
             // this book's orphan (ADR-0046 §6.4).
             const placement = resolveBookPlacement(book, docs, book._packageId, books);
+            tellUnreached?.(placement.unreached);
             const tree = placement.tree;
             // The fast path serves the tree whole — no entry can fail an
             // audience every doc passes, and the empty-group drop below is
@@ -1060,6 +1065,60 @@ export function withheldListViewNames(stored: unknown, served: unknown): string[
     const kept = new Set(keysOf(after.listViews));
     for (const key of keysOf(before.listViews)) if (!kept.has(key)) out.push(`listViews.${key}`);
     return out.sort();
+}
+
+// ── The skill instructions strip ──────────────────────────────────────────────
+
+/**
+ * [#40942] The capabilities that admit a caller to a `skill` item's
+ * `instructions` — the maintainer's decision
+ * 「只对成员藏技能指令」. The same pair `RestServer`'s authoring-trail admission
+ * (`AUTHORING_TRAIL_READ_CAPABILITIES`) reads: `setup.access`, which
+ * organization administrators hold by role, is not one. Every caller the
+ * `/meta` save door admits by capability (`manage_metadata`) is, so a skill
+ * loaded to be edited and saved back is always read whole.
+ */
+export const SKILL_INSTRUCTIONS_READ_CAPABILITIES: readonly string[] = Object.freeze(['manage_metadata', 'studio.access']);
+
+/**
+ * [#40942] May this caller read a skill's `instructions`? A holder of one of
+ * {@link SKILL_INSTRUCTIONS_READ_CAPABILITIES}, read through
+ * {@link callerSystemPermissions}, the one caller reading every arm of these
+ * gates asks — so a caller with no signed-in user is the system caller it is
+ * on every arm (an anonymous request is refused before any `/meta` read of a
+ * skill, on both transports) and reads the skill whole. Anything else — a
+ * member, a `setup.access`-only administrator — is served it without.
+ */
+export function mayReadSkillInstructions(caller: unknown): boolean {
+    const sysPerms = callerSystemPermissions(caller as MetaReadGateCaller | undefined);
+    return !sysPerms || SKILL_INSTRUCTIONS_READ_CAPABILITIES.some((p) => sysPerms.has(p));
+}
+
+/**
+ * [#40942] A skill as a caller {@link mayReadSkillInstructions} does not admit
+ * is served it: without its `instructions` key, every other key as stored. The
+ * same object when it carries none; the input is never mutated, so the store
+ * and the runtime that loads skills from it (the `ask` prompt assembly,
+ * package skills) read the whole item, as before.
+ */
+export function withoutSkillInstructions<T>(document: T): T {
+    if (!document || typeof document !== 'object' || Array.isArray(document)) return document;
+    if (!Object.prototype.hasOwnProperty.call(document, 'instructions')) return document;
+    const { instructions: _withheld, ...rest } = document as Record<string, unknown>;
+    return rest as T;
+}
+
+/**
+ * [#40942] What the skill strip withheld from `stored` when the gate served
+ * `served`: `['instructions']`, or empty. The plain read's cached arm folds it
+ * into its shared validator beside {@link withheldListViewNames}, so a member
+ * and an author are never answered one `ETag` for two different bodies.
+ */
+export function withheldSkillInstructions(stored: unknown, served: unknown): string[] {
+    if (!stored || typeof stored !== 'object' || stored === served) return [];
+    if (!Object.prototype.hasOwnProperty.call(stored, 'instructions')) return [];
+    const kept = !!served && typeof served === 'object' && Object.prototype.hasOwnProperty.call(served, 'instructions');
+    return kept ? [] : ['instructions'];
 }
 
 // ── The app and dashboard filters ─────────────────────────────────────────────
@@ -1754,6 +1813,8 @@ const DOCS_HOLDER_MESSAGE = 'This documentation is limited to holders of a permi
  *    it made the doc unclaimed, i.e. `org`, and served it to every member.
  *    Refused `401 UNAUTHENTICATED` anonymous, `403 PERMISSION_DENIED`
  *    otherwise; holdings that cannot be resolved deny (ADR-0049).
+ *  - `skill` — [#40942] served without its `instructions` to a caller
+ *    {@link mayReadSkillInstructions} does not admit; never refused.
  *
  * One audience resolution, the docs reads' own ({@link resolveDocsAudience}),
  * for every door — ⛔ no second resolver. NOT here: the ADR-0106 object mask,
@@ -1873,6 +1934,16 @@ export function createMetaItemReadGate(
     // three documents, `/diff` up to three, against one caller.
     let callerOnce: Promise<MetaReadGateCaller | undefined> | undefined;
     const resolveCallerOnce = (): Promise<MetaReadGateCaller | undefined> => (callerOnce ??= sources.resolveCaller());
+
+    if (metaType === 'skill') {
+        // [#40942] Served whole to an author, and without `instructions` to
+        // anyone else ({@link mayReadSkillInstructions}), on every door and
+        // under both `arms`: a per-caller projection that refuses nothing.
+        return async (document) => {
+            if (document == null) return serve(document);
+            return serve(mayReadSkillInstructions(await resolveCallerOnce()) ? document : withoutSkillInstructions(document));
+        };
+    }
 
     if (metaType === 'dashboard') {
         return async (document) => {
@@ -2047,6 +2118,8 @@ export function createMetaItemReadGate(
  *    identity, so a listed doc reads exactly as its by-name read does. The
  *    fast path (no set-gated book anywhere) serves an authenticated caller
  *    every doc.
+ *  - `skill` — [#40942] each skill without its `instructions` for a caller
+ *    {@link mayReadSkillInstructions} does not admit — the item arm's rule.
  *
  * Every other type is returned as given. One audience resolution, the docs
  * reads' own ({@link resolveDocsAudience}) — ⛔ no second resolver.
@@ -2148,6 +2221,21 @@ export function createMetaListReadGate(
                 const gated = filterObjectListViewsForUser(it, sysPerms);
                 if (gated !== it) changed = true;
                 return gated;
+            });
+            return changed ? out : items;
+        };
+    }
+
+    if (metaType === 'skill') {
+        // [#40942] The list face of the `skill` arm above: each skill without
+        // its `instructions` for a caller who may not read them.
+        return async (items) => {
+            if (items.length === 0 || mayReadSkillInstructions(await sources.resolveCaller())) return items;
+            let changed = false;
+            const out = items.map((it: any) => {
+                const served = withoutSkillInstructions(it);
+                if (served !== it) changed = true;
+                return served;
             });
             return changed ? out : items;
         };
@@ -2970,8 +3058,8 @@ export const META_LIST_QUERY_PARAMS: readonly string[] = Object.freeze([
  * The bracketed spellings (`param[`…) the list judges with its own located
  * sentence, by the type whose step reads `param`: `package` on every type, at
  * the door's arity step ({@link metaBracketedFilterRefusal}); `id` on `app` and
- * `object` on `view`, [#39612] `form` and [#39708] every type whose items bind
- * one object (`metaListServesObjectFilter`, asked of the canonical type), in the chain
+ * `object` on `view`, [#39612] `form` and [#39708, #40386] every type whose items
+ * state their object in their own keys (`metaListServesObjectFilter`, asked of the canonical type), in the chain
  * ({@link refuseBracketedListFilter}).
  * Recognition leaves exactly these to that sentence, which names the one
  * spelling the filter takes; every other bracketed key — `names[]`, `id[]` on a
@@ -3027,9 +3115,10 @@ export function metaListUnknownParamRefusal(metaType: string, query: unknown): M
     // and `?id=` on any ruled type but `app`: admitted by the closed set, read
     // by no step, so they answered every item. Refused here, before any read,
     // on both transports, asked of the segment's canonical type. A type whose
-    // items reach objects but not one at one key
-    // (`META_LIST_OBJECT_FILTER_UNRULED`), and a type in none of the tables (a
-    // plugin-registered type, a segment that is no type), are left as they were.
+    // items reach objects only through other items, or whose object is not on
+    // the listed item (`META_LIST_OBJECT_FILTER_UNRULED`), and a type in none
+    // of the tables (a plugin-registered type, a segment that is no type), are
+    // left as they were.
     return metaListFilterNotServedRefusal(metaType, query);
 }
 
@@ -4955,16 +5044,20 @@ async function describeMetaPositionList(sources: MetaListAnswerSources, list: an
  *  4a. `form` — `?object=<object>` keeps the forms bound to that object,
  *     sorted by `name` (ADR-0159 D2); [#39612] an EMPTY value or a bracketed
  *     key is refused as step 4 refuses it.
- *  4b. [#39708] every other type whose items bind ONE object
- *     (`META_LIST_OBJECT_BINDINGS` in `./meta-list-object-filter.ts`, asked
- *     of the segment's canonical type, `metaListObjectBindingType`) —
- *     `?object=<object>` keeps the items bound to that object, in the list's
- *     order; an EMPTY value or a bracketed key is refused as step 4 refuses
- *     it. On a type whose items reach no object, at any key or through the
- *     items they name (and on the object list, whose items are objects),
- *     `?object=` — and `?id=` on any ruled type but `app` — was refused before
- *     the read, by the list's recognition step (`metaListFilterNotServedRefusal`);
- *     a type whose items reach objects but not one at one key
+ *  4b. [#39708, #40386] every other type whose items state their object in
+ *     their own keys — ONE object at one key (`META_LIST_OBJECT_BINDINGS` in
+ *     `./meta-list-object-filter.ts`), or none, several or the `'*'` wildcard
+ *     (`META_LIST_OBJECT_STATEMENTS`: hook, flow, api, app, permission,
+ *     translation, analytics_cube), asked of the segment's canonical type,
+ *     `metaListObjectBindingType` — `?object=<object>` keeps the items that
+ *     state that object (or the wildcard), in the list's order
+ *     (`metaListItemBindsObject`); an EMPTY value or a bracketed key is
+ *     refused as step 4 refuses it. On a type whose items reach no object, at
+ *     any key or through the items they name (and on the object list, whose
+ *     items are objects), `?object=` — and `?id=` on any ruled type but `app`
+ *     — was refused before the read, by the list's recognition step
+ *     (`metaListFilterNotServedRefusal`); a type whose items reach objects
+ *     only through other items, or whose object is not on the listed item
  *     (`META_LIST_OBJECT_FILTER_UNRULED`), and a type in none of the tables,
  *     read neither step.
  *  5. `doc` — the ADR-0046 locale collapse (the request's own preference; the
@@ -5093,16 +5186,19 @@ export function createMetaListAnswer(
             }
         }
 
-        // 4b. [#39708] `?object=<object>` on every other type whose items
-        // bind ONE object (`META_LIST_OBJECT_BINDINGS`), asked of the
-        // segment's canonical type, so every spelling the list is read under
-        // narrows alike: keeps the items bound to that object, in the list's
-        // order; an item that binds none, and an object no item names, answer
-        // the empty list. An EMPTY one, and a bracketed spelling of the key,
-        // are refused as step 4 refuses them. A type whose items reach no
-        // object refused the parameter at the list's recognition step, before
-        // any read; an unruled type (`META_LIST_OBJECT_FILTER_UNRULED`), and a
-        // type in none of the tables, reach neither.
+        // 4b. [#39708, #40386] `?object=<object>` on every other type whose
+        // items state their object in their own keys: ONE object at one key
+        // (`META_LIST_OBJECT_BINDINGS`), or none, several or the `'*'`
+        // wildcard (`META_LIST_OBJECT_STATEMENTS`), asked of the segment's
+        // canonical type, so every spelling the list is read under narrows
+        // alike: keeps the items that state that object (or the wildcard), in
+        // the list's order, read off the listed item alone; an item that
+        // states none, and an object no item names, answer the empty list. An
+        // EMPTY one, and a bracketed spelling of the key, are refused as step
+        // 4 refuses them. A type whose items reach no object refused the
+        // parameter at the list's recognition step, before any read; an
+        // unruled type (`META_LIST_OBJECT_FILTER_UNRULED`), and a type in none
+        // of the tables, reach neither.
         const objectBoundType = metaListObjectBindingType(metaType);
         if (objectBoundType !== undefined) {
             refuseBracketedListFilter(query, 'object', 'object', objectBoundType);
@@ -5111,7 +5207,7 @@ export function createMetaListAnswer(
                 const obj = query.object;
                 const list = listItemsOf(visible);
                 if (list) {
-                    const bound = list.filter((it: unknown) => metaListItemObject(objectBoundType, it) === obj);
+                    const bound = list.filter((it: unknown) => metaListItemBindsObject(objectBoundType, it, obj));
                     if (bound.length !== list.length) visible = withItems(visible, bound);
                 }
             }
@@ -5746,6 +5842,13 @@ export interface MetaBookTreeSources
     listTreeInput(type: 'book' | 'doc', packageId: string | undefined): Promise<unknown>;
     /** This request's locale, as {@link MetaItemAnswerSources.requestLocale} reads it. */
     requestLocale(i18n?: unknown): string | undefined;
+    /**
+     * The environment this request resolved to, asked only when the book
+     * names a doc it does not reach, so the diagnostic names it and each
+     * environment is told ({@link warnUnreachedBookDocs}). Absent, or an
+     * answer that is not a string: the line names no environment.
+     */
+    resolveEnvironmentId?(): Promise<unknown>;
 }
 
 /**
@@ -5830,5 +5933,11 @@ export async function createMetaBookTreeAnswer(
         'book',
         book,
     );
-    return { ok: true, tree: audience.readableTree(served as typeof book, docs) };
+    let unreached: readonly UnreachedBookDoc[] = [];
+    const tree = audience.readableTree(served as typeof book, docs, undefined, (u) => { unreached = u; });
+    if (unreached.length > 0) {
+        const environmentId = await sources.resolveEnvironmentId?.().catch(() => undefined);
+        warnUnreachedBookDocs(typeof environmentId === 'string' ? environmentId : undefined, book.name, unreached);
+    }
+    return { ok: true, tree };
 }

@@ -149,7 +149,7 @@ describe('[#19098] the retirement door is the ledger, read before routing and be
   it('`os g agent` with no name gets the agent retirement, not "Missing required argument"', () => {
     expect(agentNoName.code).toBe(1);
     expect(agentNoName.stdout).toContain('`os g agent` was retired');
-    expect(agentNoName.stdout).toContain('ADR-0063');
+    expect(agentNoName.stdout).toContain('ADR-0164');
     expect(agentNoName.stdout).not.toContain('Missing required argument');
   });
 

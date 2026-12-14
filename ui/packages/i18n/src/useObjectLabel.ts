@@ -15,6 +15,7 @@
  * | Object description | {ns}.objects.{objectName}.description             | objectDef.description |
  * | Field label        | {ns}.fields.{objectName}.{fieldName}              | field.label           |
  * | Picklist label     | {ns}.picklists.{picklistName}.label              | the caller's fallback |
+ * | Picklist description | {ns}.picklists.{picklistName}.description      | the caller's fallback |
  * | Picklist option    | {ns}.picklists.{picklistName}.options.{value}    | the caller's fallback |
  *
  * @module useObjectLabel
@@ -226,11 +227,14 @@ export function useObjectLabel() {
    * `@objectstack/spec`'s `translatePicklist` (`system/i18n-resolver`), which
    * indexes both and strips no namespace prefix.
    */
-  const picklistAttr = (picklistName: string, optionValue?: string): string | undefined =>
+  const picklistAttr = (
+    picklistName: string,
+    leaf: { attr: 'label' | 'description' } | { optionValue: string },
+  ): string | undefined =>
     typeof picklistName === 'string' && picklistName
       ? readDirect((node) => {
           const entry = node?.picklists?.[picklistName];
-          return optionValue === undefined ? entry?.label : entry?.options?.[optionValue];
+          return 'optionValue' in leaf ? entry?.options?.[leaf.optionValue] : entry?.[leaf.attr];
         })
       : undefined;
 
@@ -582,7 +586,16 @@ export function useObjectLabel() {
      * Pass `''` to learn whether a translation exists.
      */
     picklistLabel: (picklistName: string, fallback: string) =>
-      picklistAttr(picklistName) || fallback,
+      picklistAttr(picklistName, { attr: 'label' }) || fallback,
+
+    /**
+     * A shared picklist's description — what the list enumerates — for the
+     * active language: `{ns}.picklists.{picklistName}.description`, else
+     * `fallback`. The key `translatePicklist` applies to the served list.
+     * Pass `''` to learn whether a translation exists.
+     */
+    picklistDescription: (picklistName: string, fallback: string) =>
+      picklistAttr(picklistName, { attr: 'description' }) || fallback,
 
     /**
      * The label of a shared picklist's option for the active language:
@@ -592,7 +605,7 @@ export function useObjectLabel() {
      * extends, so it reads the same way.
      */
     picklistOptionLabel: (picklistName: string, optionValue: string, fallback: string) =>
-      (typeof optionValue === 'string' ? picklistAttr(picklistName, optionValue) : undefined) || fallback,
+      (typeof optionValue === 'string' ? picklistAttr(picklistName, { optionValue }) : undefined) || fallback,
 
     /**
      * Resolve translated dashboard label, falling back to dashboardDef.label.

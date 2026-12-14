@@ -16,7 +16,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { useAuth } from '@object-ui/auth';
+import { readPasswordLengthRule, servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { passwordDoorRefusalMessages } from '@object-ui/app-shell';
 import {
@@ -31,6 +31,9 @@ import {
 } from '@object-ui/components';
 import { AuthLayout } from './AuthLayout';
 
+/** The line under the new-password field stating the served minimum. */
+const RULE_HINT_ID = 'new-password-rule';
+
 /** Only same-origin app paths are safe redirect targets. */
 function safeNext(raw: string | null): string {
   if (!raw) return '/';
@@ -44,6 +47,20 @@ export function SetPasswordPage() {
   const [params] = useSearchParams();
   const next = safeNext(params.get('next'));
   const { user, isLoading, setInitialPassword } = useAuth();
+  // The length rule the server serves (objectstack#40443): stated under the
+  // field and checked before submit; absent, the field keeps the minimum of 8.
+  const { rule: servedRule } = usePasswordLengthRule();
+  // A server length refusal means the rule read is stale: from then on the
+  // form states and checks no number, as when none is served.
+  const [ruleStale, setRuleStale] = useState(false);
+  const rule = ruleStale ? readPasswordLengthRule(null) : servedRule;
+  // The check before submit names the served bounds. A server length refusal
+  // means the rule moved since the config was read, so it names no number.
+  const ruleRefusals = passwordDoorRefusalMessages(t, rule);
+  const refusals = passwordDoorRefusalMessages(t);
+  const ruleHint = rule.served
+    ? t('auth.passwordRule.atLeast', { defaultValue: 'Use at least {{min}} characters.', min: rule.min })
+    : undefined;
 
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -55,6 +72,13 @@ export function SetPasswordPage() {
       toast.error(
         t('auth.setPassword.passwordsMismatch'),
       );
+      return;
+    }
+    const lengthProblem = servedPasswordLengthProblem(newPassword, rule);
+    const lengthRefusal =
+      lengthProblem && ruleRefusals[lengthProblem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_TOO_LONG'];
+    if (lengthRefusal) {
+      toast.error(lengthRefusal);
       return;
     }
     setSubmitting(true);
@@ -69,9 +93,10 @@ export function SetPasswordPage() {
       // cloud-managed runtime refuses this door with 409 RESOURCE_CONFLICT
       // (objectstack#34171). Any other refusal keeps the server's text.
       const code = (err as Error & { code?: string }).code;
+      if (code === 'PASSWORD_TOO_SHORT' || code === 'PASSWORD_TOO_LONG') setRuleStale(true);
       toast.error(
         t('auth.setPassword.failed'),
-        { description: (code && passwordDoorRefusalMessages(t)[code]) || (err as Error).message },
+        { description: (code && refusals[code]) || (err as Error).message },
       );
     } finally {
       setSubmitting(false);
@@ -126,10 +151,16 @@ export function SetPasswordPage() {
                   type="password"
                   autoComplete="new-password"
                   required
-                  minLength={8}
+                  minLength={rule.min}
+                  aria-describedby={ruleHint ? RULE_HINT_ID : undefined}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                 />
+                {ruleHint ? (
+                  <p id={RULE_HINT_ID} className="text-xs text-muted-foreground">
+                    {ruleHint}
+                  </p>
+                ) : null}
               </div>
               <div className="flex flex-col gap-2">
                 <Label htmlFor="confirm-password">
@@ -140,7 +171,7 @@ export function SetPasswordPage() {
                   type="password"
                   autoComplete="new-password"
                   required
-                  minLength={8}
+                  minLength={rule.min}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                 />

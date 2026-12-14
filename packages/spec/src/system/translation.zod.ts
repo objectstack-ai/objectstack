@@ -468,7 +468,7 @@ const actionTranslationSchema = (surface: string) => strictObject({
   // than shipped as a translation nothing selects. Overlaid by
   // `translateAction` key by key, only for outcomes the action declares.
   outcomeMessages: z.record(SnakeCaseIdentifierSchema, z.string()).optional()
-    .describe('Translated success copy per handler outcome, keyed by the snake_case outcome name the action\'s `outcomeMessages` declares'),
+    .describe('Translated result copy per handler outcome, keyed by the snake_case outcome name the action\'s `outcomeMessages` declares'),
   // [#39182] `ActionSchema.notices` — each notice's title and body, keyed by
   // the same snake_case notice name the action declares, so a bundle key that
   // names no declared notice is refused by the translation-reference lint
@@ -1324,6 +1324,7 @@ const appTranslationDataShape = () => ({
    * `data/picklist.zod.ts`).
    *
    *   picklists.<name>.label            → the picklist's own `label`
+   *   picklists.<name>.description      → the picklist's own `description`
    *   picklists.<name>.options.<value>  → the label of the option whose `value` matches
    *
    * Every field that references the picklist (`Field.select({ picklist })`)
@@ -1337,6 +1338,9 @@ const appTranslationDataShape = () => ({
     aliases: { name: 'label', title: 'label', values: 'options', choices: 'options' },
   }, {
     label: z.string().optional().describe('Translated picklist label'),
+    description: z.string().optional().describe(
+      'Translated picklist description — what the list enumerates, shown to authors choosing one',
+    ),
     options: z.record(z.string(), z.string()).describe(
       'Option value to translated label map — inherited by every field that references the picklist',
     ),

@@ -34,6 +34,12 @@
 // for each, and a menu of companies, contacts and the platform's tasks and
 // notes in the same `src/apps/main.app.ts`.
 //
+// Card #40334 split the two: the Blank is empty again except for that app,
+// with the platform's tasks and notes in its menu, and the Starter (the
+// default template) lays the platform's Starter app over it from its one
+// source, the example package — whose own menu `starter-compose.test.ts`
+// reads. The Blank's Console still lists the project's app.
+//
 // The assertion is deliberately BIDIRECTIONAL. A one-way "README must say X"
 // check rots the moment someone adds an app to the template — the README would
 // keep claiming an empty starting point and the test would stay green on a
@@ -70,10 +76,11 @@ describe('blank template — tree and README agree about the Console', () => {
   // tree, so a test that read the wrong directory would silently assert
   // nothing. This proves the tree really was read.
   it('reads the real template tree', () => {
-    expect(srcFiles).toContain(path.join('objects', 'company.object.ts'));
+    expect(srcFiles).toContain(path.join('apps', 'main.app.ts'));
+    expect(srcFiles).toContain(path.join('objects', 'index.ts'));
   });
 
-  it('ships the app and the companies\' and contacts\' list views', () => {
+  it('ships the app, and no object or view of its own', () => {
     // The measured starting point the README section is written against:
     // the first Console visit lists this project's app. Removing it is a
     // product decision, and the failure message says so rather than inviting
@@ -85,8 +92,7 @@ describe('blank template — tree and README agree about the Console', () => {
         '"The Console" to describe what actually renders, then update this ' +
         'expectation.',
     ).toEqual([path.join('apps', 'main.app.ts')]);
-    expect(srcFiles).toContain(path.join('views', 'company.view.ts'));
-    expect(srcFiles).toContain(path.join('views', 'contact.view.ts'));
+    expect(srcFiles.filter((f) => /\.(object|view)\.ts$/.test(f))).toEqual([]);
   });
 
   it('discloses that no app means no Console navigation', () => {
@@ -147,8 +153,8 @@ describe('blank template — tree and README agree about the Console', () => {
       for (const m of text.matchAll(/\b(?:objectName|object|list|requiresObject):\s*'([a-z0-9_]+)'/g)) references.push(m[1]);
       for (const m of text.matchAll(/Field\.lookup\('([a-z0-9_]+)'/g)) references.push(m[1]);
     }
-    // Vacuity guard: the menu, the views, the lookup and the related list were read.
-    expect(references.length).toBeGreaterThanOrEqual(8);
+    // Vacuity guard: the menu's tasks and notes were read.
+    expect(references.length).toBeGreaterThanOrEqual(2);
     expect(references.filter((r) => !r.startsWith(`${namespace}_`) && !r.startsWith('sys_'))).toEqual([]);
   });
 

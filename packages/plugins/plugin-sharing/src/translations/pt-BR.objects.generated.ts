@@ -64,7 +64,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "ID da origem",
+        label: "Concedido via",
         help: "Nome da regra / ID da equipe quando source != manual"
       },
       granted_by: {
@@ -313,7 +313,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_queues: {
-        label: "Todos"
+        label: "Todos",
+        emptyState: {
+          title: "Ainda não há filas",
+          message: "Uma fila é um grupo de pessoas que dividem o trabalho que chega: um registro espera na fila até que uma delas o assuma. Crie uma fila e depois adicione os membros."
+        }
       }
     },
     _validations: {
@@ -353,7 +357,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_queue: {
-        label: "Por fila"
+        label: "Por fila",
+        emptyState: {
+          title: "Ainda não há membros de fila",
+          message: "Cada linha coloca em uma fila um usuário, uma equipe, um cargo ou uma unidade de negócios; essas pessoas podem ver, editar e assumir os registros que esperam ali. Crie uma fila primeiro."
+        }
       }
     }
   },
@@ -415,7 +423,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_object: {
-        label: "Por objeto"
+        label: "Por objeto",
+        emptyState: {
+          title: "Ainda não há regras de atribuição",
+          message: "Uma regra de atribuição envia cada novo registro que atende à sua condição para uma fila ou uma pessoa. As regras de um objeto são testadas em ordem; a primeira que corresponder é aplicada."
+        }
       }
     },
     _validations: {

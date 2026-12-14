@@ -22,7 +22,8 @@
  * - An unchanged value writes nothing.
  * - A `markdown`, `html` or `richtext` value is edited in the long-content
  *   panel (`LongContentEditorPanel`, objectstack#40011): its own size, the
- *   source beside a preview, Save and Cancel in a footer, and an Expand to the
+ *   type's editor (for `markdown`, the record form's visual / source editor,
+ *   objectstack#40590), Save and Cancel in a footer, and an Expand to the
  *   fullscreen dialog. Esc over a changed value asks "Discard changes?" in the
  *   footer first.
  *

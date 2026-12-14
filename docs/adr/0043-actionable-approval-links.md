@@ -1,6 +1,6 @@
 # ADR-0043: Actionable approval links — single-use tokens with a session-less confirm page
 
-**Status**: Accepted — implemented (proposed 2026-06-12 · calibrated 2026-06-12) · **Amended** (2026-10-10, #22631 — open-time notification is the approvals service's own `approval.requested` topic, not a flow-authored `notify` node; see the Issue bullet under Mechanics. One-tap links stay `remind()`-only; the token table and every decision below are unchanged)
+**Status**: Accepted — implemented (proposed 2026-06-12 · calibrated 2026-06-12) · **Amended** (2026-10-10, #22631 — open-time notification is the approvals service's own `approval.requested` topic, not a flow-authored `notify` node; see the Issue bullet under Mechanics. One-tap links stay `remind()`-only; the token table and every decision below are unchanged) · **Amended** (2026-12-11, #35844 — absolute links are built under the deployment's one public origin, read from the kernel's `public-origin` resolver; `publicBaseUrl` registers that origin and is no longer a source of its own; see the URLs bullet under Mechanics. Relative-by-default, the token table and every decision below are unchanged)
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0042](./0042-approval-sla-escalation.md) (reserved system actors, audit-first discipline), thread interactions (#1740), [ADR-0012/0030](./0030-notification-platform-convergence.md) (messaging + outbox)
 **Closes**: [#1743](https://github.com/objectstack-ai/objectstack/issues/1743)
@@ -54,7 +54,30 @@ GET-executes design gets requests approved by robots.
   to a distinct, non-enumerable result page.
 - **URLs**: relative by default (works inside Console/IM webviews);
   deployments set `publicBaseUrl` (plugin option) for absolute links in
-  outbound email.
+  outbound email. (Amended 2026-12-11, #35844: a deployment has ONE
+  public origin, and every absolute link these messages carry is built
+  under it — the e-mail's link to the request, the action links, and the
+  link a channel outside the Console, such as the Slack DM, makes
+  absolute when it sends. The origin is asked of the kernel's
+  `public-origin` resolver (`publicOriginService`, `@objectstack/core`),
+  never copied from one plugin into another, at two moments: a channel
+  outside the Console asks on every send, and this plugin asks once, in
+  its `start()`, and builds the e-mail's link and the action links
+  under that answer for as long as it runs. `publicBaseUrl` REGISTERS
+  that origin, in the plugin's `init()`; it is one registrant, not a
+  source private to this plugin, so a host that sets only this option
+  gets the same absolute destination in the e-mail and in the DM. With
+  nothing registered the resolver answers the deployment's configured
+  address — `OS_AUTH_URL`, legacy `BETTER_AUTH_URL`, then `OS_BASE_URL`,
+  the fallback the option has had since #30509 — normalised the same
+  way for every reader, and never a guessed `localhost`; with none of
+  them set, links stay relative, as above. Two registrants naming
+  different origins are an error that fails the boot and names both
+  settings, and so is a registration that arrives after the origin was
+  read and would change it, which is what lets the plugin's one reading
+  in `start()` stand. A notification's own `actionUrl` stays relative:
+  a channel outside the Console makes it absolute under this origin and
+  the Console's mount.)
 
 ## Non-goals (v1)
 

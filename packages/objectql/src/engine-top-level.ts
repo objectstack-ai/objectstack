@@ -965,7 +965,8 @@ export function lowerWhereFilterArray<T extends object | undefined>(
     // string (`INVALID_FILTER` / 400) and narrows a numeric one to its number,
     // copy-on-write, by `@objectstack/spec/data`'s grammar and verdict. Before
     // the token resolver, like the temporal door: a `{placeholder}` resolves to
-    // an id or a date, never a number, so it is refused here unresolved.
+    // an id, a date or an ISO week key, never a number, so it is refused here
+    // unresolved.
     // [#20546] Its walk carries a second arm, asked first at every field: a
     // plain object with no `$` key where a scalar column's value belongs
     // (`{ amount: { a: 1 } }`) is refused `INVALID_FILTER` / 400. Memory

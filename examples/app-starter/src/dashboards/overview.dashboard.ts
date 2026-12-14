@@ -4,7 +4,7 @@ import { Dashboard } from '@objectstack/spec/ui';
 
 /**
  * Overview: how many companies and contacts there are, and how they split.
- * Every widget binds to one of the two datasets (ADR-0021).
+ * Every widget binds to one of the two datasets in `src/datasets/`, by name.
  */
 export const OverviewDashboard = Dashboard.create({
   name: 'biz_overview_dashboard',

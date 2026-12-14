@@ -374,6 +374,16 @@
  * dialog is gone, so a failure is told by its toast alone. On any other screen
  * the link closes as Cancel does and resumes nothing; while a resume is in
  * flight, or after one has failed, it only closes, as the close button does.
+ *
+ * ## A host keeps this dialog mounted across its own redraws (objectstack#36951)
+ *
+ * This component is the one holder of a run's current step, so a host must
+ * never unmount it while a run is open: it would come back from the launch
+ * state above. The record page draws it beside the page, at the same place in
+ * its skeleton, early states and page alike, so a route change the dialog did
+ * not make (the browser's Back or Forward) leaves the step, its values and its
+ * Next where they were. Following a record link still ends the dialog as the
+ * section above says: there the user chose to leave the run.
  */
 import { Suspense, useEffect, useState } from 'react';
 import {

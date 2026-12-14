@@ -200,7 +200,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       // Per-entry, not cumulative: the node re-runs (and logs a fresh step) on
       // every re-entry, so a running total would be counted once per item. An
       // item that PAUSED is credited to this entry's step by the engine when its
-      // child run bubbles back (AutomationEngine.creditChildRun).
+      // child run bubbles back (`RunModule#creditChildRun`).
       let selected = 0;
       let acted = 0;
       let unmeasured = false;
@@ -220,7 +220,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       // from its steps) names a value an item's write did not store. Same
       // per-entry rule as the totals: a PAUSED item's drops are credited to
       // this step by the engine when its run bubbles back
-      // (AutomationEngine.creditChildRun). A failed or refused item's answer
+      // (`RunModule#creditChildRun`). A failed or refused item's answer
       // carries none.
       const itemDrops: unknown[] = [];
       // [ADR-0162 Execution item 8] The item runs THIS entry started, in order,
@@ -301,7 +301,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
             // The pausing item has done nothing yet; what rides out here is what
             // the items BEFORE it contained. The engine credits the pausing
             // item's own totals to this same step when its child run bubbles
-            // back (AutomationEngine.creditChildRun).
+            // back (`RunModule#creditChildRun`).
             metrics: { selected, acted, ...(unmeasured ? { unmeasuredEffect: true } : {}), ...rolledFailures() },
             ...rolledDrops(),
             ...rolledRuns(),

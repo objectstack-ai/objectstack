@@ -133,12 +133,14 @@ describe('#16746 — Connect an Agent reaches the per-user Account app', () => {
 
   it('names the page and both entries Connect an AI Assistant (#30895)', () => {
     // "Agent" already names what Studio builds; this page connects the AI
-    // assistant a person uses. One name for the page, its header and its doors.
+    // assistant a person uses. One name for the page and its doors.
     expect(CONNECT_AGENT_UI_BUNDLE.pages.map((p) => p.label)).toEqual(['Connect an AI Assistant']);
+    // The console draws the page's label in its page header; the page carries
+    // no `page:header` that would repeat it (#39047).
     const header = (CONNECT_AGENT_UI_BUNDLE.pages[0].regions ?? [])
       .flatMap((r) => (r.components ?? []) as AnyRec[])
-      .find((c) => c.type === 'page:header') as AnyRec | undefined;
-    expect((header?.properties as AnyRec | undefined)?.title).toBe('Connect an AI Assistant');
+      .find((c) => c.type === 'page:header');
+    expect(header).toBeUndefined();
     expect(contributions.flatMap((c) => itemsOf(c).map((i) => i.label)))
       .toEqual(['Connect an AI Assistant', 'Connect an AI Assistant']);
   });

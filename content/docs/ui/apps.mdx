@@ -103,15 +103,18 @@ Three optional target fields refine where the entry lands. They are **mutually e
 A fourth optional field composes with any **list** landing (`viewName`,
 `filters`, or the default view) instead of choosing one:
 
-- `runAction` — deep-link auto-run ("navigate = run action"): after the entry
-  lands on the object's list surface, the shell runs this declared action once
-  (e.g. the create dialog is already open on arrival). The name must resolve to
-  an action defined in the stack — `defineStack` and lint reject a reference to
-  nothing — and it cannot be combined with `recordId` (a record detail has no
-  list toolbar to auto-run). The console shell consumes the declared slot: the
-  navigation renderer encodes it onto the list href and the shell runs it once
-  on arrival, through the ordinary execute path — so param dialogs, confirms
-  and entitlement gates all still apply.
+- `runAction` — deep-link open ("navigate = open action"): after the entry
+  lands on the object's list surface, the shell opens the action's dialog or
+  confirmation on arrival (e.g. the create dialog is already open). The person
+  still fills in the dialog or confirms, and cancelling runs nothing. An action
+  with no params and no `confirmText` opens nothing and is not run: an address
+  opens a dialog or a confirmation, it never runs an action directly. The name
+  must resolve to an action defined in the stack — `defineStack` and lint
+  reject a reference to nothing — and it cannot be combined with `recordId` (a
+  record detail has no list toolbar to open it from). The console shell
+  consumes the declared slot: the navigation renderer encodes it onto the list
+  href and the shell opens it once on arrival, through the ordinary execute
+  path — so param dialogs, confirms and entitlement gates all still apply.
 
 ```typescript
 { id: 'nav_envs', type: 'object', label: 'Environments', objectName: 'sys_environment',
@@ -340,7 +343,8 @@ rejected — a divider has nothing to label, gate, or badge.)
 
 `label` is optional. An entry without one shows its target's **current** label,
 resolved when the navigation renders: the view's label for an entry that names a
-labelled view, else the object's, dashboard's, report's or page's label, else the
+labelled view, else the object's plural label (`pluralLabel`, else its `label` when
+it declares none), else the dashboard's, report's or page's label, else the
 target's machine name. A renamed object, view, dashboard, report or page therefore
 shows its new name on the next load with no navigation edit. Other entries fall
 back to their target's name (the `url`, the `componentRef`, the action's name) and
@@ -359,7 +363,9 @@ palette finds an `object`, `dashboard`, `page`, `report`, `component` or `url` e
 by any of them, and when only one of these words matched it shows that word beside
 the entry ("Formerly …"). A `group`'s label and `keywords` find the entries under
 it, so a renamed group is still found by its old name. An `action` or `doc` entry
-accepts `keywords`, but nothing reads them there yet.
+accepts `keywords`, but nothing reads them there yet. A `keywords` list, on the entry or
+in a translation bundle, takes at least one word: never write an empty one, leave the
+key out instead.
 
 ## Designing the navigation
 

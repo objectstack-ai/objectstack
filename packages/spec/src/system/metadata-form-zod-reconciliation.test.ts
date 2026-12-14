@@ -344,6 +344,22 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     why: "unset means offered as an MCP prompt and only `false` withholds the skill, so the key's meaning lives in its absence, and it deliberately has no schema default (an undeclared skill parses byte-identical). The form's boolean control is a switch that draws unset as off, so every offered skill would read as withheld; a select writes its option value as a string, which this boolean key refuses. Authored in source or through the metadata API, where the describe text says what `false` does",
   },
 
+  // A true-only flag: the form's boolean control would write the value the schema refuses.
+  {
+    kind: 'omit',
+    type: 'tool',
+    path: ROOT_PATH,
+    key: 'requiresConfirmation',
+    why: "a tool record's own confirmation flag takes `true` alone: it only tightens (ADR-0109 amendment, 'Not decided by this amendment' point 5), so the schema refuses `false` rather than parse a value that lowers nothing. The form's boolean control is a switch that writes `false` when it is turned off, so a record switched on and then off would be refused at save. Authored in source or through the metadata API, where the describe text says what `true` does",
+  },
+
+  // cloud#5023 slice 1: controls withdrawn from the agent form, keys still declared.
+  // (`access` / `permissions` were withdrawn with it; their keys are retired now,
+  // #40906, and a retired key is excused automatically.)
+  ...([
+    ['surface', "the agent form no longer offers the product-surface pick (cloud#5023 slice 1, the card's item 3): an administrator's agent takes the schema default 'ask'. The key stays declared and authorable in source or through the metadata API"],
+  ] as const).map(([key, why]): OmitEntry => ({ kind: 'omit', type: 'agent', path: ROOT_PATH, key, why })),
+
   // Platform-written, never authored.
   {
     kind: 'omit',

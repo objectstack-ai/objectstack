@@ -23,23 +23,26 @@
  * patches and layout) and saves and publishes it through the ensure door with
  * the top bar's Save. A rule edit is one more key of that buffer.
  *
- * ## Which served rules are the package's
+ * ## Which served rules are the package's, and which customer rules do not run
  *
  * A customer rule never replaces or switches off a package rule: the registry
  * leaves a pair rule under a name a package ships out, and serves the
- * package's rule under that name. So the object as served carries every
- * package rule, and beside them the pair's PUBLISHED rules whose names no
- * package holds. A served rule is the pair's only when the published extension
- * declares its name AND the served rule is that published copy, compared as
- * the rules run ({@link sameRule}). Every other served rule is the package's,
- * a draft-only name included: a draft is not served. The served object names
- * no package per rule, so this comparison is the only witness the panel has;
- * a pair copy identical to the package's rule reads as the pair's, and the
- * extension door still refuses its name at Save.
+ * package's rule under that name. Which package each served rule comes from,
+ * and which of the pair's rules it holds, are the registry fold's own
+ * decisions, and the served object read reports them
+ * (`_validationRuleProvenance`, objectstack#39738): each served rule with its
+ * package, and each held pair copy with the package whose rule runs instead.
+ * The panel reads that ({@link pairRuleProvenance}) and never compares rule
+ * bodies: a served rule is the pair's only when the server names the pair as
+ * its package, so a pair copy identical to a package rule, or an extender's
+ * rule, can no longer read as the customer's.
  *
- * A customer rule under a name a package rule holds is held: it does not run
- * while the package's does. The panel lists it beside the package's rule,
- * named as taken (`ObjectValidationsPanel`), until it is renamed or deleted.
+ * A customer rule the server reports as held does not run while the package's
+ * does. The panel lists it beside the package's rule and says so, naming that
+ * package (`ObjectValidationsPanel`), until it is renamed or deleted. A rule
+ * of the pair's draft that is not published yet is not served, so the server
+ * says nothing of it; the panel only refuses a package rule's name for it, as
+ * the extension door does at Save.
  *
  * ## Why a package rule's name is refused, and a customer rule ends in `__c`
  *
@@ -54,7 +57,8 @@
  */
 
 import * as React from 'react';
-import { EXTENSION_FIELD_SUFFIX, ValidationRuleSchema } from '@objectstack/spec/data';
+import { EXTENSION_FIELD_SUFFIX } from '@objectstack/spec/data';
+import type { MetadataReadDecoration } from '@objectstack/spec/kernel';
 import type { ObjectExtensionBody } from './customizeOverride.js';
 
 /**
@@ -71,52 +75,48 @@ function ruleNameOf(rule: unknown): string | undefined {
   return typeof name === 'string' ? name : undefined;
 }
 
-/** Each rule in `list` by its `name`; a member with no string name is skipped, the first of a name kept. */
-export function rulesByName(list: unknown): ReadonlyMap<string, unknown> {
-  const out = new Map<string, unknown>();
-  if (!Array.isArray(list)) return out;
-  for (const rule of list) {
-    const name = ruleNameOf(rule);
-    if (name !== undefined && !out.has(name)) out.set(name, rule);
-  }
-  return out;
+/** objectstack#39738 — the served object read's rule provenance key (a read decoration, never saved). */
+export const VALIDATION_RULE_PROVENANCE_DECORATION = '_validationRuleProvenance' satisfies MetadataReadDecoration;
+
+/** objectstack#39738 — what the server reports of the pair's rules on one object. */
+export interface PairRuleProvenance {
+  /** The served rules whose package is the pair: the customer's, running. */
+  readonly pairOwned: ReadonlySet<string>;
+  /** The pair's rules the fold holds, each with the package whose rule runs under its name (`undefined`: unnamed). */
+  readonly held: ReadonlyMap<string, string | undefined>;
 }
 
-/** `value` with an expression read as its source, `_`-prefixed stamps and unset keys dropped, keys in order. */
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (!value || typeof value !== 'object') return value;
-  const record = value as Record<string, unknown>;
-  if (typeof record.dialect === 'string' && typeof record.source === 'string') return record.source;
-  const out: Record<string, unknown> = {};
-  for (const key of Object.keys(record).sort()) {
-    if (key.startsWith('_') || record[key] === undefined) continue;
-    out[key] = canonical(record[key]);
-  }
-  return out;
-}
-
-/** A rule as it runs: parsed by the spec (its defaults filled), stamps dropped; as written when it does not parse. */
-function runningForm(rule: unknown): string {
-  const bare = canonical(rule);
-  const parsed = ValidationRuleSchema.safeParse(bare);
-  return JSON.stringify(canonical(parsed.success ? parsed.data : bare));
-}
-
-/** Whether two rule bodies run the same: a stored body and the body the registry serves for it. */
-export function sameRule(a: unknown, b: unknown): boolean {
-  return runningForm(a) === runningForm(b);
-}
+/** No provenance served: every served rule is the package's, and nothing of the pair's is held. */
+export const NO_PAIR_RULE_PROVENANCE: PairRuleProvenance = { pairOwned: new Set(), held: new Map() };
 
 /**
- * The served rules that belong to the package: every one except the pair's
- * own published copies (see "Which served rules are the package's").
+ * The pair's part of a served object's `_validationRuleProvenance`: the
+ * served rules the server names the pair's, and the pair's copies it holds.
+ * An object the decoration is absent from is one no package extends, so every
+ * served rule is the package's ({@link NO_PAIR_RULE_PROVENANCE}); so is any
+ * read with no pair named.
  */
-export function packageRulesOf(served: unknown, published: ReadonlyMap<string, unknown>): unknown[] {
+export function pairRuleProvenance(served: unknown, pairId: string | null | undefined): PairRuleProvenance {
+  const entries = served && typeof served === 'object' ? (served as Record<string, unknown>)[VALIDATION_RULE_PROVENANCE_DECORATION] : undefined;
+  if (!pairId || !Array.isArray(entries)) return NO_PAIR_RULE_PROVENANCE;
+  const pairOwned = new Set<string>();
+  const held = new Map<string, string | undefined>();
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue;
+    const { name, packageId, state, heldBy } = entry as Record<string, unknown>;
+    if (typeof name !== 'string' || packageId !== pairId) continue;
+    if (state === 'active') pairOwned.add(name);
+    else if (state === 'held') held.set(name, typeof heldBy === 'string' ? heldBy : undefined);
+  }
+  return { pairOwned, held };
+}
+
+/** The served rules that belong to the package: every one the server does not name the pair's. */
+export function packageRulesOf(served: unknown, provenance: PairRuleProvenance): unknown[] {
   if (!Array.isArray(served)) return [];
   return served.filter((rule) => {
     const name = ruleNameOf(rule);
-    return !(name !== undefined && published.has(name) && sameRule(rule, published.get(name)));
+    return name === undefined || !provenance.pairOwned.has(name);
   });
 }
 
@@ -131,8 +131,8 @@ export function extensionWithRules(body: ObjectExtensionBody, rules: unknown): O
 /** The pillar's extension buffer, as far as this module reads it. */
 export interface PairRulesBuffer {
   readonly body: ObjectExtensionBody;
-  /** The rules the pair's published extension declares, by name ({@link rulesByName}). */
-  readonly publishedRules: ReadonlyMap<string, unknown>;
+  /** What the served object read reports of the pair's rules ({@link pairRuleProvenance}). */
+  readonly ruleProvenance: PairRuleProvenance;
 }
 
 /** What the Validations panel is mounted with for an installed object. */
@@ -143,6 +143,8 @@ export interface PairRulesPanel {
   readonly onPatch: (patch: Record<string, unknown>) => void;
   /** The package's own rules, shown read-only. */
   readonly packageRules: readonly unknown[];
+  /** The customer's rules the server holds, each with the package whose rule runs instead. */
+  readonly heldRules: ReadonlyMap<string, string | undefined>;
   /** The extension is not writable here (walled). */
   readonly disabled: boolean;
 }
@@ -155,7 +157,7 @@ export interface PairRulesPanel {
 export function usePairRules<T extends PairRulesBuffer>(input: {
   open: T | null;
   writable: boolean;
-  /** The object as served: the package's rules plus the pair's published ones. */
+  /** The object as served: the package's rules plus the pair's published ones (its bodies; ownership is `open.ruleProvenance`). */
   served: Record<string, unknown>;
   /** The object as the pillar shows it, the extension's fields folded in. */
   shown: Record<string, unknown>;
@@ -172,15 +174,15 @@ export function usePairRules<T extends PairRulesBuffer>(input: {
     [writable, setBuffer, setDirty],
   );
   const body = open?.body ?? null;
-  const publishedRules = open?.publishedRules ?? null;
+  const ruleProvenance = open?.ruleProvenance ?? null;
   const packageRules = React.useMemo(() => {
-    if (!body || !publishedRules) return [];
-    return packageRulesOf(served.validations, publishedRules);
-  }, [served.validations, body, publishedRules]);
+    if (!body || !ruleProvenance) return [];
+    return packageRulesOf(served.validations, ruleProvenance);
+  }, [served.validations, body, ruleProvenance]);
   const draft = React.useMemo(
     () => ({ ...shown, validations: Array.isArray(body?.validations) ? body.validations : [] }),
     [shown, body],
   );
   if (!open) return null;
-  return { draft, onPatch, packageRules, disabled: !writable };
+  return { draft, onPatch, packageRules, heldRules: open.ruleProvenance.held, disabled: !writable };
 }

@@ -18,5 +18,11 @@ export default defineConfig({
   onSuccess: async () => {
     // Copy template files to dist/ so they sit alongside the bundled JS
     cpSync('src/templates', 'dist/templates', { recursive: true });
+    // The Starter app's one source, the example package: its `src/` and the
+    // config its namespace and package id are read from (starter-compose.ts).
+    // Beside `dist/templates/`, not in it, like the project overlay below.
+    cpSync('../../examples/app-starter/src', 'dist/starter-app/src', { recursive: true });
+    cpSync('../../examples/app-starter/objectstack.config.ts', 'dist/starter-app/objectstack.config.ts');
+    cpSync('src/starter-layer', 'dist/starter-layer', { recursive: true });
   },
 });

@@ -3,7 +3,7 @@
 import { defineDataset } from '@objectstack/spec/ui';
 
 /**
- * Contact counts (ADR-0021): the dashboard's contact tiles bind here.
+ * Contact counts, as a dataset: the dashboard's contact tiles bind here.
  */
 export const ContactDataset = defineDataset({
   name: 'biz_contact_metrics',

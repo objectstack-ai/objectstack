@@ -35,6 +35,7 @@
  * re-exports this module, so the published surface does not move.
  */
 
+import { pairToolRecordRoute } from './protocol-pair-tool-record-route.js';
 import { projectViewForms } from '@objectstack/spec/ui';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import {
@@ -1286,7 +1287,8 @@ export function judgeOverrideWrite(
                 return refuse('declared_action_widens_access',
                     `${item} declares an override of '${base}' that widens who may run the action: ${widened.join('; ')}. `
                     + 'An action override may add a gate and never remove one: keep the base\'s gates in the override, '
-                    + 'or add the action under a new name in the paired .custom package (ADR-0146 D9, ADR-0066 D4).');
+                    + 'or add the action under a new name in the paired .custom package (ADR-0146 D9, ADR-0066 D4).'
+                    + pairToolRecordRoute(closure.baseItemOf?.(base), subject.item, name));
             }
         }
         return { verdict: 'admit', base };

@@ -72,10 +72,17 @@ function createMockClient(
     session: { token: 'tok' },
   }),
 ): AuthClient {
+  // The session a sign-in opens: a typed sign-in reads it once before the
+  // form lets the page go on (objectstack#40898).
+  let signedIn: unknown = null;
   return {
-    getSession: vi.fn().mockResolvedValue(null),
+    getSession: vi.fn(async () => signedIn),
     getConfig: vi.fn().mockResolvedValue(config),
-    signIn,
+    signIn: vi.fn(async (credentials: Parameters<AuthClient['signIn']>[0]) => {
+      const answer = await signIn(credentials);
+      if ('user' in answer && answer.user) signedIn = { user: answer.user, session: answer.session ?? { token: 'tok' } };
+      return answer;
+    }),
   } as unknown as AuthClient;
 }
 

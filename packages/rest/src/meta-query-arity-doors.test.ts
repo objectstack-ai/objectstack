@@ -332,9 +332,11 @@ describe('[#29236] the list\'s closed query set — recognition before arity', (
         // `id[` on `app` and `object[` on `view` are the chain's: recognition passes them on.
         expect(metaListQueryRefusal('app', { 'id[]': 'crm' })).toBeUndefined();
         expect(metaListQueryRefusal('view', { 'object[0]': 'lead' })).toBeUndefined();
+        // [#40386] …and `object[` on `app`, whose step 4b now reads `object`.
+        expect(metaListQueryRefusal('app', { 'object[]': 'lead' })).toBeUndefined();
         // Anywhere else no step reads them, so they are names the list does not read.
         expect(metaListQueryRefusal('object', { 'id[]': 'crm' })?.message).toBe(unknownListParam('id[]'));
-        expect(metaListQueryRefusal('app', { 'object[]': 'lead' })?.message).toBe(unknownListParam('object[]'));
+        expect(metaListQueryRefusal('agent', { 'object[]': 'lead' })?.message).toBe(unknownListParam('object[]'));
         expect(metaListQueryRefusal('object', { 'names[]': 'a' })?.message).toBe(unknownListParam('names[]'));
     });
 

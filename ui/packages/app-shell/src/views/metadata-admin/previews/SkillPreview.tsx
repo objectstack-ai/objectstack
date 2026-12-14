@@ -181,8 +181,9 @@ export function SkillPreview({ name, draft, locale }: MetadataPreviewProps) {
           {/* `permissions` was REMOVED from SkillSchema (framework#3686): skill
               invocation was never gated by it, and showing a "Required
               Permissions" panel for an unenforced list taught the wrong model.
-              Access is gated at the AGENT (`access`/`permissions`) or on the
-              underlying actions the skill's tools call. */}
+              Access is gated by the permissions of the person who runs the
+              agent, on the underlying actions the skill's tools call: an agent
+              carries no gate of its own. */}
         </div>
       </PreviewErrorBoundary>
     </PreviewShell>

@@ -122,6 +122,7 @@ import {
 // objectui#11773 — the draft save's optimistic-concurrency guard and its dialog.
 import {
   draftReceiptVersion,
+  isDraftVersionConflict,
   isPublishConflictKeptEditing,
   publishedPinOf,
   readDraftForSave,
@@ -132,6 +133,7 @@ import { usePackageCreateAsk } from './PackageCreateAsk.js';
 import { isAiDraft, publishDetailSave } from './detailSaveAtOnce.js';
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
 import { publishFailureOf, publishRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
+import { publishCreated } from '../studio-design/studioSaveBar.js';
 import { emitMetadataRefresh, subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 // objectstack#29148 — the one strip a Studio editor draws for a refused draft read.
 import { StudioRefusalStrip } from '../studio-design/StudioRefusalStrip.js';
@@ -152,6 +154,7 @@ import {
 } from './preview-registry.js';
 import { readFields } from './previews/object-fields-io.js';
 import { declaredFieldOptions } from './previews/useObjectFields.js';
+import { usePicklistAddOptionOffered } from './previews/PicklistPreview.js';
 import { useRegisterAssistantEditor, type AssistantEditorContext } from '../../assistant/assistantBus.js';
 import { useRegisteredMetadataInspector } from './inspector-registry.js';
 import { useRegisteredMetadataDefaultInspector } from './default-inspector-registry.js';
@@ -292,7 +295,7 @@ function ActionItemLedgerSwitch({
 /**
  * objectstack ADR-0146 D1/D7 (#28561) — the same sections under Studio's "All
  * metadata" area, which draws no assignment: who holds a position is Setup's
- * Position holders page, linked in its place. What each set grants stays, a
+ * Position Members page, linked in its place. What each set grants stays, a
  * read of the definition.
  *
  * N-28 (M-1 ruling A) — and the item's active switch, first: Setup's catalog
@@ -1960,6 +1963,11 @@ function MetadataResourceEditPageImpl({
   // package's item of an overlay-allowed type. Outside the area, no change.
   const areaHost = useMetadataAreaHost();
   const hostReadOnly = !!areaHost?.readOnly;
+  // objectstack#40208 (ruling 7406020670, term 3) — on a shared picklist whose
+  // page offers Add option, the package's reason names that add, never "switch
+  // packages": the preview's own predicate decides, so the two cannot disagree.
+  const picklistAddOption = usePicklistAddOptionOffered(type === 'picklist' ? draft : null);
+  const hostReadOnlyHintKey = picklistAddOption ? 'engine.studio.pkg.picklistAddOptionHint' : 'engine.studio.pkg.readonlyHint';
   // objectstack#39472 — a read-only package's app is customized in the
   // console's design mode: under the area the page says so and links there.
   const appDesignMode = useAppDesignModeTarget(name, type === 'app' && hostReadOnly && !createMode);
@@ -2269,9 +2277,12 @@ function MetadataResourceEditPageImpl({
               ...(draftVersion ? { draftVersion } : {}),
             },
             hadDraft,
-            // objectstack#36601 — pinned to the published row the load read; a
-            // create read nothing, and its draft's first-write pin stands.
-            createMode ? undefined : publishPinned,
+            // objectstack#36601 — pinned to the published row the load read.
+            // objectstack#36963 — a create read nothing, so its publish asserts
+            // there is none (`If-None-Match: *`, `publishCreated`) beside the
+            // draft pin: an item another writer published under the name since
+            // the check is refused, never replaced.
+            createMode ? publishCreated : publishPinned,
           );
         } finally {
           if (reviewedChecks) clearPublishChecksShown(type, savedName);
@@ -2285,6 +2296,16 @@ function MetadataResourceEditPageImpl({
             setHasDraft(false);
             setDraftChanges(null);
             if (!createMode) recordDraftRead(type, savedName, activePackage, { ifNoneMatch: '*' });
+          }
+          // objectstack#36963 — a create's publish refused `409
+          // METADATA_CONFLICT` (the code, never the prose): another writer
+          // holds the name, published since the check or in the create's own
+          // draft. Said in the translated taken-name sentence, naming the
+          // holder's label as the check reads it, as the draft write's refusal is.
+          if (createMode && isDraftVersionConflict(live.error)) {
+            const held = await findTakenIdentifier(client, type, savedName, locale, activePackage ? { packageId: activePackage } : {}).catch(() => null);
+            setError(createTakenSentence(type, translateMetadataType(type, locale, entry?.label ?? type), held ?? { name: savedName, label: '' }, locale));
+            return;
           }
           setPublishRefused(
             isPublishConflictKeptEditing(live.error)
@@ -3039,7 +3060,7 @@ function MetadataResourceEditPageImpl({
           apiName={createMode ? undefined : name}
           typeLabel={translateMetadataType(type, locale, entry?.label ?? type)}
           packageLabel={packageLabel}
-          meta={<WritabilityBadge entry={entry} readOnly={hostReadOnly} locale={locale} compact />}
+          meta={<WritabilityBadge entry={entry} readOnly={hostReadOnly} locale={locale} compact readOnlyHint={t(hostReadOnlyHintKey, locale)} />}
           primaryAction={extras.actions ? <div className="flex items-center gap-1">{extras.actions}</div> : undefined}
           tabs={extras.tabs}
           // objectstack#36892 — the header's Esc is document-wide and yields
@@ -3166,7 +3187,7 @@ function MetadataResourceEditPageImpl({
       });
     }
     if (!readOnly) return undefined;
-    if (hostReadOnly) return t(appDesignMode ? 'engine.edit.appDesignModeHint' : 'engine.studio.pkg.readonlyHint', locale);
+    if (hostReadOnly) return t(appDesignMode ? 'engine.edit.appDesignModeHint' : hostReadOnlyHintKey, locale);
     if (isLocked) return [lockBannerTitle(layered?.lock, locale), lockReason].filter(Boolean).join(' ');
     if (declarationOnly) return t(`engine.catalog.declaredOnly.hint.${type}`, locale);
     if (!canAuthor) return t('engine.edit.capabilityReadOnly', locale);
@@ -3581,7 +3602,7 @@ function MetadataResourceEditPageImpl({
                 className="text-xs text-amber-800 border border-amber-300/70 bg-amber-50/70 rounded-md px-3 py-2.5 dark:text-amber-200 dark:border-amber-700/40 dark:bg-amber-950/20 flex items-start gap-2"
               >
                 <Lock className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                <span>{t('engine.studio.pkg.readonlyHint', locale)}</span>
+                <span>{t(hostReadOnlyHintKey, locale)}</span>
               </div>
             )}
             {hostReadOnly && !createMode && type === 'action' && areaHost?.packageId && (

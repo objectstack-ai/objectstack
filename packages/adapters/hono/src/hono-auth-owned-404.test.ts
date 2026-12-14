@@ -258,3 +258,66 @@ describe('#32637: the auth service is handed the transport peer', () => {
     expect(transport).toEqual({});
   });
 });
+
+describe('a host on a runtime without a Node socket supplies the transport peer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockDispatcher.dispatch.mockResolvedValue(DISPATCH_ANSWERED);
+    mockDispatcher.handleAuth.mockResolvedValue({ handled: false });
+  });
+
+  const unauthorized = () => new Response('{}', { status: 401 });
+
+  it('hands the auth service the peer the host reader reports, with no Node socket present', async () => {
+    const svc = authServiceOwning([], unauthorized);
+    const reader = vi.fn((c: any) => c.env?.remoteAddr?.hostname as string | undefined);
+    const app: Hono = createHonoApp({ kernel: kernelWith(svc), prefix: PREFIX, transportPeerAddress: reader });
+
+    // A Deno-shaped env: the runtime reports the peer, and there is no `incoming`.
+    await app.request(`http://localhost${PREFIX}/auth/get-session`, {}, { remoteAddr: { hostname: '198.51.100.23' } });
+
+    expect(reader).toHaveBeenCalledTimes(1);
+    const [, transport] = svc.handleRequest.mock.calls[0] as unknown as [Request, unknown];
+    expect(transport).toEqual({ remoteAddress: '198.51.100.23' });
+  });
+
+  it('reads only the host reader once supplied, the Node socket included', async () => {
+    const svc = authServiceOwning([], unauthorized);
+    const app: Hono = createHonoApp({ kernel: kernelWith(svc), prefix: PREFIX, transportPeerAddress: () => '198.51.100.24' });
+
+    await app.request(`http://localhost${PREFIX}/auth/get-session`, {}, { incoming: { socket: { remoteAddress: '203.0.113.7' } } });
+
+    const [, transport] = svc.handleRequest.mock.calls[0] as unknown as [Request, unknown];
+    expect(transport).toEqual({ remoteAddress: '198.51.100.24' });
+  });
+
+  it('passes no peer when the host reader reports none, answers a non-string or throws', async () => {
+    for (const reader of [() => undefined, () => null, () => '', () => 42 as unknown as string, () => { throw new Error('no peer'); }]) {
+      const svc = authServiceOwning([], unauthorized);
+      const app: Hono = createHonoApp({ kernel: kernelWith(svc), prefix: PREFIX, transportPeerAddress: reader });
+
+      await app.request(`http://localhost${PREFIX}/auth/get-session`, {}, { incoming: { socket: { remoteAddress: '203.0.113.7' } } });
+
+      const [, transport] = svc.handleRequest.mock.calls[0] as unknown as [Request, unknown];
+      expect(transport).toEqual({});
+    }
+  });
+
+  it('keeps the Node socket as the peer when the host supplies no reader (control)', async () => {
+    const svc = authServiceOwning([], unauthorized);
+    const app: Hono = createHonoApp({ kernel: kernelWith(svc), prefix: PREFIX, transportPeerAddress: undefined });
+
+    await app.request(`http://localhost${PREFIX}/auth/get-session`, {}, { incoming: { socket: { remoteAddress: '203.0.113.7' } } });
+
+    const [, transport] = svc.handleRequest.mock.calls[0] as unknown as [Request, unknown];
+    expect(transport).toEqual({ remoteAddress: '203.0.113.7' });
+  });
+
+  it('refuses a reader that is not a function when the app is created', () => {
+    const svc = authServiceOwning([], unauthorized);
+    for (const bad of [null, '127.0.0.1', { address: '127.0.0.1' }]) {
+      expect(() => createHonoApp({ kernel: kernelWith(svc), prefix: PREFIX, transportPeerAddress: bad as any }))
+        .toThrow(TypeError);
+    }
+  });
+});

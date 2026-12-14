@@ -11,12 +11,15 @@ import { PROTOCOL_MAJOR } from '../kernel/protocol-version.js';
 import {
   applyMetaMigrations,
   composeMigrationChain,
+  countMinorReplay,
   MigrationFloorError,
+  semanticShippedAfter,
 } from './chain.js';
 import {
   MIGRATIONS_BY_MAJOR,
   MIGRATION_MAJORS,
   MIGRATION_SUPPORT_FLOOR,
+  SEMANTIC_FIRST_SHIPPED,
 } from './registry.js';
 import {
   composeReleaseChanges,
@@ -814,5 +817,129 @@ describe('flow-record-read-and-decision-type-mismatch-refused names the object a
   it('the surface names config.timeRelative.object as the swept object', () => {
     expect(entry()).toBeDefined();
     expect(entry()!.surface).toMatch(/sweeping config\.timeRelative\.object/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The minor-aware from-version: `--from N.m` also replays step N, filtered to
+// what an app on N.m could still owe. A bare major keeps today's chain.
+// ---------------------------------------------------------------------------
+
+describe('composeMigrationChain / applyMetaMigrations — a from-version naming a minor', () => {
+  type T = [number, number, number];
+  const triple = (v: string): T => v.split('.').map(Number) as T;
+  const after = (a: T, b: T): boolean => a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] > b[2];
+  const conversion = new Map(ALL_CONVERSIONS.map((c) => [c.id, c]));
+  /** The from-major step an app on `at` owes, computed here from the rule's own words. */
+  const owed = (major: number, at: T) => {
+    const step = MIGRATIONS_BY_MAJOR[major]!;
+    return {
+      semantic: step.semantic
+        .filter((s) => SEMANTIC_FIRST_SHIPPED[s.id] === undefined || after(triple(SEMANTIC_FIRST_SHIPPED[s.id]!), at))
+        .map((s) => s.id),
+      conversions: step.conversionIds.filter((id) => {
+        const ra = conversion.get(id)?.retiredAfter;
+        return ra === undefined || !after(at, triple(ra));
+      }),
+    };
+  };
+
+  it('a bare major is unchanged: the registry\'s own steps above it, and no fromVersion on the result', () => {
+    const chain = composeMigrationChain(18, 19);
+    expect(chain).toEqual(MIGRATION_MAJORS.filter((m) => m > 18 && m <= 19).map((m) => MIGRATIONS_BY_MAJOR[m]));
+    for (const step of chain) expect(step).toBe(MIGRATIONS_BY_MAJOR[step.toMajor]);
+    const result = applyMetaMigrations({}, 18, 19);
+    expect(Object.keys(result)).toEqual(['fromMajor', 'toMajor', 'stack', 'applied', 'todos', 'absentTodos', 'hops']);
+  });
+
+  it('18.0 leads with step 18 cut to what shipped after 18.0.0, then the bare chain', () => {
+    const chain = composeMigrationChain({ major: 18, minor: 0 }, 19);
+    const expected = owed(18, [18, 0, 0]);
+    expect(chain[0]!.toMajor).toBe(18);
+    expect(chain[0]!.semantic.map((s) => s.id)).toEqual(expected.semantic);
+    expect(chain[0]!.conversionIds).toEqual(expected.conversions);
+    // Published history the card is about: step 18 grew after 18.0.0.
+    expect(expected.semantic.length).toBeGreaterThan(0);
+    expect(expected.conversions.length).toBeGreaterThan(0);
+    expect(chain.slice(1)).toEqual(composeMigrationChain(18, 19));
+    // A copy: the registry's step is never cut.
+    expect(chain[0]).not.toBe(MIGRATIONS_BY_MAJOR[18]);
+    expect(MIGRATIONS_BY_MAJOR[18]!.semantic.length).toBeGreaterThan(chain[0]!.semantic.length);
+  });
+
+  it('each minor replays only what first shipped after it: 18.2 holds the 18.3 notes, 18.3 does not', () => {
+    const ids = (minor: number) => composeMigrationChain({ major: 18, minor }, 19)[0]?.semantic.map((s) => s.id) ?? [];
+    // `page-slots-tabs-retired` arrived at 18.3.0 (published tarballs and tag agree).
+    expect(SEMANTIC_FIRST_SHIPPED['page-slots-tabs-retired']).toBe('18.3.0');
+    expect(ids(2)).toContain('page-slots-tabs-retired');
+    expect(ids(3)).not.toContain('page-slots-tabs-retired');
+    // A conversion stamped retiredAfter X.Y.Z is owed by an app on X.Y.Z, not by one past it.
+    const stamped = MIGRATIONS_BY_MAJOR[18]!.conversionIds.filter((id) => conversion.get(id)?.retiredAfter === '18.1.0');
+    expect(stamped.length).toBeGreaterThan(0);
+    for (const id of stamped) {
+      expect(composeMigrationChain({ major: 18, minor: 1 }, 19)[0]!.conversionIds).toContain(id);
+      expect(composeMigrationChain({ major: 18, minor: 2 }, 19)[0]!.conversionIds).not.toContain(id);
+      expect(composeMigrationChain({ major: 18, minor: 1, patch: 1 }, 19)[0]!.conversionIds).not.toContain(id);
+    }
+  });
+
+  it('a minor past everything the step shipped elides the hop: the chain is the bare one', () => {
+    const chain = composeMigrationChain({ major: 18, minor: 999 }, 19);
+    const unreleased = MIGRATIONS_BY_MAJOR[18]!.semantic.filter((s) => SEMANTIC_FIRST_SHIPPED[s.id] === undefined);
+    if (unreleased.length === 0) expect(chain).toEqual(composeMigrationChain(18, 19));
+    else expect(chain[0]!.semantic).toEqual(unreleased);
+    expect(countMinorReplay({ major: 18, minor: 999 }, 19).conversions).toBe(0);
+  });
+
+  it('an id the census never saw is unreleased: replayed for every minor', () => {
+    const map = { shipped: '18.3.0' };
+    expect(semanticShippedAfter('shipped', [18, 2, 9], map)).toBe(true);
+    expect(semanticShippedAfter('shipped', [18, 3, 0], map)).toBe(false);
+    expect(semanticShippedAfter('unreleased', [18, 999, 999], map)).toBe(true);
+    // Not an own key (`constructor`, `toString`) reads as unreleased, never as a release.
+    expect(semanticShippedAfter('constructor', [18, 999, 999], map)).toBe(true);
+    for (const major of MIGRATION_MAJORS) {
+      const head = composeMigrationChain({ major, minor: 999 }, major)[0];
+      for (const s of MIGRATIONS_BY_MAJOR[major]!.semantic) {
+        if (SEMANTIC_FIRST_SHIPPED[s.id] === undefined) expect(head?.semantic).toContain(s);
+      }
+    }
+  });
+
+  it('countMinorReplay is the cut step\'s size, and zero where nothing is owed', () => {
+    const head = composeMigrationChain({ major: 18, minor: 0 }, 19)[0]!;
+    expect(countMinorReplay({ major: 18, minor: 0 }, 19)).toEqual({
+      semantic: head.semantic.length,
+      conversions: head.conversionIds.length,
+    });
+    // Above toMajor, or a major with no step: nothing.
+    expect(countMinorReplay({ major: 19, minor: 0 }, 18)).toEqual({ semantic: 0, conversions: 0 });
+    const stepless = MIGRATION_SUPPORT_FLOOR - 1;
+    expect(MIGRATIONS_BY_MAJOR[stepless]).toBeUndefined();
+    expect(countMinorReplay({ major: stepless, minor: 0 })).toEqual({ semantic: 0, conversions: 0 });
+  });
+
+  it('applyMetaMigrations replays the cut hop and names the normalised fromVersion', () => {
+    const result = applyMetaMigrations({}, { major: 18, minor: 2 }, 19);
+    expect(result.fromMajor).toBe(18);
+    expect(result.fromVersion).toEqual({ major: 18, minor: 2, patch: 0 });
+    expect(result.hops.map((h) => h.toMajor)).toEqual([18, ...composeMigrationChain(18, 19).map((s) => s.toMajor)]);
+    expect(result.hops[0]!.todos.map((t) => t.id)).toEqual(owed(18, [18, 2, 0]).semantic);
+    const bare = applyMetaMigrations({}, 18, 19);
+    expect(result.todos.slice(result.hops[0]!.todos.length)).toEqual(bare.todos);
+  });
+
+  it('the floor is judged on the major, and a malformed from-version is refused', () => {
+    expect(() => applyMetaMigrations({}, { major: MIGRATION_SUPPORT_FLOOR - 1, minor: 5 })).toThrow(MigrationFloorError);
+    for (const bad of [
+      { major: 18, minor: -1 },
+      { major: 18, minor: 1.5 },
+      { major: 18, minor: Number.NaN },
+      { major: 18, minor: 0, patch: -2 },
+    ]) {
+      expect(() => composeMigrationChain(bad)).toThrow(RangeError);
+      expect(() => applyMetaMigrations({}, bad)).toThrow(RangeError);
+      expect(() => countMinorReplay(bad)).toThrow(RangeError);
+    }
   });
 });

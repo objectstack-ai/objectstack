@@ -24,9 +24,14 @@
  *    read refuses (ADR-0150 D5: a holder in code counts, so two packages
  *    shipping the name are two holders while only one has saved a row): the
  *    registry's resolver (`resolveItem`, the one the plain read asks) throws
- *    that read's own refusal, naming its holders. A name one holder holds, or
- *    none, answers as on `main`: its whole log, and its bare rollback
- *    restores any of its versions;
+ *    that read's own refusal, naming its holders. A name no holder holds
+ *    answers as on `main`. A name one holder holds is that holder's slot,
+ *    sole (`addressed: false`): its bare history reads its whole log, and its
+ *    bare rollback and diff address only that slot's versions (its own, the
+ *    environment's, and those attributed to no package), so a version
+ *    recorded as another package's (a holder whose row was deleted) is
+ *    refused `404 VERSION_NOT_FOUND` naming that package, nothing written
+ *    (ruling 7517889498 on the extension types' sibling, the same rule);
  *  - **naming package `P`** (`?package=P`, the `/layers?package=` spelling):
  *    the slot of the row a read naming `P` serves — `P`'s own row, its
  *    `.custom` pair's declared override of `P` (ADR-0146 D2), or the
@@ -192,7 +197,10 @@ function refuseDisabledHoldersOnlyRead(
  *
  * @returns `undefined` for a type not stored per `(package, name)` named
  *   bare, and for a bare request of a name no row holds: the door answers as
- *   before.
+ *   before. A bare request of a name one row slot holds answers that slot,
+ *   `sole` and not `addressed`: the rollback and diff doors still judge each
+ *   version they address against it (`isVersionOf`), the history read lists
+ *   the whole log.
  * @throws a `400 VALIDATION_ERROR` for `?package=` on a type not stored per
  *   `(package, name)`.
  * [#34681, epic ruling 6781691009] A bare request of a name whose rows at the

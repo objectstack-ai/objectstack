@@ -299,6 +299,7 @@ model: opus
 - 两种读法通向两种架构时同此;⛔ 不写投机代码。
 - 返回 `status: "needs_decision"`,每个问题带选项、真实代价与工作量、推荐,写进 `open_questions`。
 - 需维护者裁的事 dev ⛔ 不直接问他:报 `needs_decision`,席位转决策线程。
+- 维护者直接答了你 ⇒ 同轮把原话、出处、时间贴到决策卡(`post-stamped.mjs`,写预算外一笔),先于依赖 push;PR 正文行首 `Ruling-ref:` 引之,PR 已开则报席代写;速读末行请裁而缺该行 ⇒ `check:pm-pr-ruling-ref` 红。
 - 派发词标只读读数 ⇒ 不 commit、不开 PR,`status: "reading"` 贴决策卡;要实测才建闭包跑测。
 - 框架唯一副本在 pm-dispatch SKILL.md 〈升级与决策〉;派发词逐字粘贴,dev ⛔ 不留副本。
 - 每个方案逐轴分析,推荐也按那些轴给理由;派发词没带,停下向 PM 索取,⛔ 不自拟一套轴。

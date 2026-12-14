@@ -1679,7 +1679,7 @@ export default defineConfig({
             // `core.ts` closure belongs in its list.
             {
               name: 'plugin-form-core',
-              test: /[\\/]packages[\\/]plugin-form[\\/]src[\\/](core|autoLayout|sanitize|deriveMasterDetail|schemaDefaults|sectionGroups|fieldGroups|initialFieldFocus|formOwnerLineContext|createKeepsField|fieldWriteGate|stateMachineOptions|recordFormStamp)\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-form[\\/]src[\\/](core|autoLayout|sanitize|deriveMasterDetail|schemaDefaults|sectionGroups|fieldGroups|initialFieldFocus|formOwnerLineContext|createKeepsField|fieldWriteGate|stateMachineOptions|recordFormStamp|recordPointerPair)\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },
@@ -1691,7 +1691,7 @@ export default defineConfig({
             },
             {
               name: 'plugin-detail-core',
-              test: /[\\/]packages[\\/]plugin-detail[\\/]src[\\/](core|autoLayout|relatedListCompact|relatedListSort|relatedParentScope|queueClaim|ConcurrentUpdateDialog|useDetailTranslation|recordFieldAccess|useRecordEditable|useRelatedCounts|fieldChangeText|renderers[\\/](recordActivityFeed|fieldValuePlainText)|synth[\\/](relatedListEntry|relatedArrangement|buildDefaultPageSchema))\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-detail[\\/]src[\\/](core|autoLayout|relatedListCompact|relatedListSort|relatedParentScope|queueClaim|ConcurrentUpdateDialog|useDetailTranslation|recordFieldAccess|useRecordEditable|useRelatedCounts|fieldChangeText|renderers[\\/](recordActivityFeed|fieldValuePlainText)|synth[\\/](relatedListEntry|relatedArrangement|buildDefaultPageSchema|longTextFieldTabs))\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },

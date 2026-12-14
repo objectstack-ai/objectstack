@@ -84,6 +84,14 @@ import { loaded } from './loadState';
 
 afterEach(cleanup);
 
+// `tool-binding` reads its package's action and flow lists itself
+// (objectstack#40519). One double for the whole file, never torn down, so no
+// read can reach a real socket; it serves both lists empty.
+vi.stubGlobal(
+  'fetch',
+  vi.fn(async () => new Response(JSON.stringify({ items: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })),
+);
+
 /** The HTML elements a `<label for>` can actually address. */
 const LABELABLE = new Set(['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'METER', 'OUTPUT', 'PROGRESS']);
 
@@ -182,6 +190,8 @@ const CASES: Case[] = [
   { key: 'secret', schema: { type: 'string', title: TITLE }, value: 's3cr3t' },
   { key: 'field-history', schema: { type: 'boolean', title: TITLE }, formData: { type: 'json' }, value: false },
   { key: 'knowledge-retrieval-mode', schema: { type: 'string', title: TITLE, enum: ['vector', 'keyword', 'hybrid'] }, value: 'keyword' },
+  { key: 'tool-binding', schema: { type: 'object', title: TITLE }, value: { type: 'flow', name: 'notify_owner' } },
+  { key: 'tool-parameters', schema: { type: 'object', title: TITLE }, value: { type: 'object', properties: { query: { type: 'string' } } } },
   { key: 'dynamic-config', schema: { type: 'object', title: TITLE }, spec: { dependsOn: 'driver' }, formData: { driver: 'pg' }, ctx: { dynamicSchemas: { pg: { properties: { host: { type: 'string' } } } } }, value: {} },
   { key: 'dynamic-config', variant: 'unconfigured', schema: { type: 'object', title: TITLE }, spec: { dependsOn: 'driver' }, formData: { driver: '' }, value: {} },
 ];

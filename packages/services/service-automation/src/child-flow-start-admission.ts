@@ -87,7 +87,7 @@
  * ## Which child is judged
  *
  * The flow `execute` runs for the same name and context: the name resolves
- * for the calling flow's package (ADR-0150 D3) exactly as `RunFacet.execute`
+ * for the calling flow's package (ADR-0150 D3) exactly as `RunModule#execute`
  * resolves it. A name that resolves to no flow, or that is refused, is not
  * judged here: `execute` answers it as it always did.
  *
@@ -108,12 +108,24 @@ import {
 import type { FlowParsed } from '@objectstack/spec/automation';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { FlowInnerRefusal } from '@objectstack/spec/api';
-import type { RunHost } from './engine-run-facet.js';
+import type { AutomationEngine } from './engine.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 import { isSlotKeySpelling } from './flow-slots.js';
 import { runOnBehalfOf, runPrincipalKind } from './runtime-identity.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
-/** The `AutomationEngine` members {@link childFlowStartRefusal} reads: the run facet's host (`engine-run-facet.ts`). */
-export type ChildFlowStartAdmissionHost = Pick<RunHost, 'resolveFlowKey' | 'flowCallerPackage' | 'flows' | 'userGrantsResolver'>;
+/**
+ * The `AutomationEngine` members {@link childFlowStartRefusal} reads, each typed
+ * off the engine member it is read from, the user-grants resolver off the
+ * engine's collaborators holder (#38905 item 6); the run module
+ * (`engine-run.ts`) builds this host over the engine's members.
+ */
+export interface ChildFlowStartAdmissionHost {
+    readonly resolveFlowKey: FlowSlotsModule['resolveFlowKey'];
+    readonly flowCallerPackage: FlowSlotsModule['flowCallerPackage'];
+    readonly flows: AutomationEngine['flows'];
+    readonly userGrantsResolver: EngineCollaborators['userGrantsResolver'];
+}
 
 /**
  * The refusal a guest-origin run, or a run that names no user and carries no

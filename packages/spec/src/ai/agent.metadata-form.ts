@@ -19,17 +19,12 @@ export const agentForm = defineMetadataForm({
       fields: [
         { field: 'name', required: true, colSpan: 1, helpText: 'Unique identifier (snake_case)' },
         { field: 'label', required: true, colSpan: 1, helpText: 'Display name (e.g., "Sales Assistant")' },
-        { field: 'role', required: true, colSpan: 2, helpText: 'Agent persona (e.g., "Customer Support Specialist")' },
+        { field: 'role', colSpan: 2, helpText: 'Agent persona shown in the agent picker (e.g., "Customer Support Specialist"). Optional; defaults to "A helpful assistant."' },
+        { field: 'description', widget: 'textarea', colSpan: 2, helpText: 'What this agent does, for the administrators who choose, review or switch it off' },
         { field: 'avatar', colSpan: 1, helpText: 'Avatar image URL' },
         { field: 'active', colSpan: 1, helpText: 'Enable/disable this agent' },
-        // #19331 — `surface` is declared by AgentSchema and was offered by no
-        // control. An explicit `options` list rather than the derived enum: the
-        // two members are product surfaces, not words, and the copy has to say
-        // what the binding DOES (skill compatibility) rather than name it again.
-        { field: 'surface', type: 'select', colSpan: 1, helpText: "Product surface this agent binds (ADR-0063 §1). Only skills whose own surface matches — or is 'both' — attach, and the agent's tool set is the union of those skills' tools. Default 'ask'.", options: [
-          { label: 'Ask (conversational surfaces)', value: 'ask' },
-          { label: 'Build (authoring surfaces)', value: 'build' },
-        ] },
+        // `surface` is no longer offered (cloud#5023 slice 1): the key stays
+        // declared and defaults to 'ask'.
       ],
     },
     {
@@ -57,14 +52,26 @@ export const agentForm = defineMetadataForm({
       ],
     },
     {
+      name: 'write_back',
+      label: 'Write-back',
+      description: "Where a run writes its answer on the record it ran against.",
+      fields: [
+        { field: 'writeBack', type: 'composite', helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type." },
+      ],
+    },
+    {
+      // The section kept its `access` name, which keys its translations; its
+      // title no longer advertises who may use the agent, a control that left
+      // with the retired `access` / `permissions` keys (#40906). An agent acts
+      // as the person who runs it; this section holds its safeguards only.
       name: 'access',
-      label: 'Access & Security',
-      description: 'Who can use this agent and what safeguards apply.',
+      label: 'Safety',
+      description: 'Safeguards and content policies the agent applies on every run.',
       collapsible: true,
       collapsed: true,
       fields: [
-        { field: 'access', widget: 'string-tags', helpText: 'User IDs or role names who can chat with this agent' },
-        { field: 'permissions', widget: 'string-tags', helpText: 'Required permissions to use this agent' },
+        // `access` / `permissions` are not offered: both keys are retired
+        // (#40906, ADR-0049) — an agent acts as the person who runs it.
         { field: 'guardrails', type: 'composite', helpText: 'Safety rules and content policies' },
       ],
     },

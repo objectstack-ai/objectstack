@@ -62,8 +62,9 @@ export interface IEmbedder {
  * Plugins that need an embedder (e.g. `@objectstack/knowledge-turso`,
  * `@objectstack/knowledge-sqlite-vec`) SHOULD prefer resolving this
  * service over taking the embedder as a constructor option, so
- * operators can configure the embedder once (in `Settings → AI &
- * Embedder`) and have every knowledge adapter pick it up.
+ * operators can configure the embedder once, under
+ * `Setup → Apps & AI → AI Model Service`, and have every knowledge
+ * adapter pick it up.
  *
  * Registered by `@objectstack/service-ai` when the operator selects a
  * non-`none` embedder provider in settings. If absent, knowledge

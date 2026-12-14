@@ -74,12 +74,29 @@
  * address, from the server's answer ({@link refusedAddressHolderOf}), never
  * from a second copy of the server's rule (objectstack#37087, #38626).
  *
+ * ## Where a submission goes
+ *
+ * A submission is a record of the form's object, written by an anonymous
+ * visitor, so it arrives with no owner and tells nobody unless the object's
+ * automation routes it: an assignment rule picks an owner, and a flow started
+ * by the record's creation tells someone (#39527 ruling C; the recipe is
+ * `content/docs/automation/queues-and-assignment-rules.mdx`, "Tell the person
+ * who received it"). Each row says which of the two the object has
+ * ({@link afterSubmitOf}, objectstack#40327), by what is configured, never by
+ * outcome: a code hook may still set an owner, and the console cannot see it.
+ * A rule counts as the evaluator runs it, a package's declared rule or the
+ * organization's own record, with its switches; a flow counts when the engine
+ * reports it running (`GET /automation/_status`), never by its definition's
+ * status alone.
+ *
  * Not listed here: when a form last took a submission. A submission is an
  * ordinary record of the form's object and records no form, so there is
  * nothing to read.
  */
 
 import { anonymousFormIntakeSlug, formExplicitlyWithdraws } from '@objectstack/spec/ui';
+import { recordChangeTriggerHookEvents } from '@objectstack/spec/automation';
+import { createAuthenticatedFetch } from '@object-ui/auth';
 import { errorCodeIs } from '@object-ui/types';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import {
@@ -93,6 +110,9 @@ import {
 } from '../runtime-metadata-persistence.js';
 import { declaredOverrideOf, overrideDraftBody } from '../studio-design/customizeOverride.js';
 import { fetchListedPackageManifests } from '../studio-design/packages-io.js';
+import { apiBase } from '../../utils/apiBase.js';
+import { ledgerPageTruncated, readDataRecords } from './packagedActions.js';
+import { activationReading, envelopeRefused, readRuntimeStates, type FlowRuntimeStateRow } from './packagedFlows.js';
 
 type FormDoc = Record<string, any>;
 
@@ -132,19 +152,22 @@ function withSwitch(form: FormDoc, on: boolean): FormDoc {
 
 const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined);
 
+/** The label of an object, by its name; `undefined` when it has none. */
+export type ObjectLabelOf = (objectName: string) => string | undefined;
+
 /**
- * The name a form is shown by, in the words its author gave it: the served
- * (translated) label, else the form's title, else the label of its first
- * section (what the form's own page heads it with), else its name without
- * the object prefix (`crm_lead.web_to_lead` → `web_to_lead`).
+ * The name a form is shown by: the served (translated) label, else the form's
+ * title, else the label of the object it creates records of (objectstack#40303:
+ * a section's heading names a part of the form, not the form), else its name
+ * without the object prefix (`crm_lead.web_to_lead` → `web_to_lead`).
  */
-function shownName(item: FormDoc): string {
-  const first = Array.isArray(item.sections) ? item.sections.find(isDoc) : undefined;
+function shownName(item: FormDoc, objectLabelOf?: ObjectLabelOf): string {
   const dot = item.name.lastIndexOf('.');
+  const object = typeof item.object === 'string' && item.object ? item.object : undefined;
   return (
     text(item.label) ??
     text(item.title) ??
-    text(first?.label) ??
+    (object && objectLabelOf ? text(objectLabelOf(object)) : undefined) ??
     (dot >= 0 && dot < item.name.length - 1 ? item.name.slice(dot + 1) : item.name)
   );
 }
@@ -157,14 +180,14 @@ const openSlug = (form: FormDoc): string | null => anonymousFormIntakeSlug(form.
  * whose `sharing` the rule opens once its switch is on. A `form` item carries
  * its body at the top level, the projection of an old shape included.
  */
-export function publicFormRowOf(item: unknown): PublicFormRow | null {
+export function publicFormRowOf(item: unknown, objectLabelOf?: ObjectLabelOf): PublicFormRow | null {
   if (!isDoc(item) || typeof item.name !== 'string' || !item.name) return null;
   const slug = openSlug(withSwitch(item, true));
   if (slug === null) return null;
   const packageId = typeof item._packageId === 'string' && item._packageId ? item._packageId : null;
   return {
     name: item.name,
-    title: shownName(item),
+    title: shownName(item, objectLabelOf),
     ...(typeof item.object === 'string' && item.object ? { object: item.object } : {}),
     slug,
     on: openSlug(item) !== null,
@@ -173,14 +196,184 @@ export function publicFormRowOf(item: unknown): PublicFormRow | null {
 }
 
 /** Every public form of a `GET /meta/form` answer (`{ items }`, or a bare array), sorted by name shown. */
-export function publicFormRowsOf(answer: unknown): PublicFormRow[] {
-  const items: unknown[] = Array.isArray(answer) ? answer : isDoc(answer) && Array.isArray(answer.items) ? answer.items : [];
+export function publicFormRowsOf(answer: unknown, objectLabelOf?: ObjectLabelOf): PublicFormRow[] {
   const rows: PublicFormRow[] = [];
-  for (const item of items) {
-    const row = publicFormRowOf(item);
+  for (const item of itemsOf(answer)) {
+    const row = publicFormRowOf(item, objectLabelOf);
     if (row) rows.push(row);
   }
   return rows.sort((a, b) => a.title.localeCompare(b.title) || a.name.localeCompare(b.name));
+}
+
+/** The items of a `GET /meta/<type>` answer (`{ items }`, or a bare array). */
+function itemsOf(answer: unknown): unknown[] {
+  return Array.isArray(answer) ? answer : isDoc(answer) && Array.isArray(answer.items) ? answer.items : [];
+}
+
+/** One assignment rule or flow a row names: its machine name and the words it is shown by. */
+export interface AfterSubmitItem {
+  name: string;
+  label: string;
+}
+
+/**
+ * What happens to a submission of a form on an object (module header, "Where a
+ * submission goes"): the assignment rules that route the object's new records
+ * to an owner, and the flows that tell someone when one is created.
+ */
+export interface AfterSubmit {
+  /** Assignment rules on the object that the evaluator runs. */
+  rules: AfterSubmitItem[];
+  /** Running flows started by a record of the object being created that send a `notify`. */
+  flows: AfterSubmitItem[];
+}
+
+/**
+ * The five reads {@link afterSubmitOf} judges from, each as its door answers:
+ *
+ * - `declaredRules`: `GET /meta/assignment_rule`, the rules a package declares;
+ * - `ruleActivation`: the activation ledger's `assignment_rule` rows by name
+ *   (`sys_metadata_activation`, no row = on), which switch a declared rule off;
+ * - `organizationRules`: the organization's own `sys_assignment_rule` records
+ *   (Setup › Assignment rules);
+ * - `flows`: `GET /meta/flow`, for each flow's start node and nodes;
+ * - `flowStates`: `GET /automation/_status`, whether the engine runs each flow.
+ */
+export interface AfterSubmitSources {
+  declaredRules: unknown;
+  ruleActivation: ReadonlyMap<string, boolean>;
+  organizationRules: readonly Record<string, unknown>[];
+  flows: unknown;
+  flowStates: readonly FlowRuntimeStateRow[];
+}
+
+const itemOf = (name: string, label: unknown): AfterSubmitItem => ({ name, label: text(label) ?? name });
+const byLabel = (a: AfterSubmitItem, b: AfterSubmitItem) => a.label.localeCompare(b.label) || a.name.localeCompare(b.name);
+const switchedOff = (v: unknown) => v === false || v === 0 || v === '0' || v === 'false';
+
+/**
+ * The assignment rules the evaluator runs on `object`, read as the platform's
+ * own reader reads them (`ownership-queue-service.ts`, plugin-sharing): a
+ * declared rule unless `active: false` or the activation ledger switches it
+ * off; an organization's rule unless its `active` is off, skipping one under a
+ * declared rule's name (that name is the declared rule's).
+ */
+function rulesOn(object: string, sources: AfterSubmitSources): AfterSubmitItem[] {
+  const declared = itemsOf(sources.declaredRules).filter(
+    (r): r is FormDoc => isDoc(r) && typeof r.name === 'string' && !!r.name,
+  );
+  const declaredNames = new Set(declared.map((r) => r.name as string));
+  const out: AfterSubmitItem[] = [];
+  for (const r of declared) {
+    if (r.object !== object || switchedOff(r.active)) continue;
+    if (sources.ruleActivation.get(r.name) === false) continue;
+    out.push(itemOf(r.name, r.label));
+  }
+  for (const r of sources.organizationRules) {
+    const name = typeof r.name === 'string' ? r.name : '';
+    if (r.object_name !== object || switchedOff(r.active) || (name && declaredNames.has(name))) continue;
+    out.push(itemOf(name || String(r.id ?? ''), r.label));
+  }
+  return out.sort(byLabel);
+}
+
+/**
+ * The flows that tell someone when a record of `object` is created: the flow's
+ * start node binds `object` with a token that fires on insert (the engine's own
+ * reading, `recordChangeTriggerHookEvents`: `create`, `insert`, `write`), one
+ * of its nodes is a `notify`, and the engine reports it running
+ * ({@link activationReading} `'on'`: switched on, by its status and the
+ * ledger, with its trigger armed). A flow the engine reports nothing for is
+ * not running.
+ */
+function notifyingFlowsOn(object: string, sources: AfterSubmitSources): AfterSubmitItem[] {
+  const running = new Set<string>();
+  for (const state of sources.flowStates) {
+    if (typeof state.name !== 'string' || !state.name) continue;
+    const unboundCause = typeof state.unboundCause === 'string' && state.unboundCause ? state.unboundCause : undefined;
+    if (activationReading({ enabled: state.enabled !== false, unboundCause }) === 'on') running.add(state.name);
+  }
+  const out: AfterSubmitItem[] = [];
+  for (const flow of itemsOf(sources.flows)) {
+    if (!isDoc(flow) || typeof flow.name !== 'string' || !running.has(flow.name)) continue;
+    const nodes: unknown[] = Array.isArray(flow.nodes) ? flow.nodes : [];
+    const start = nodes.find((n): n is FormDoc => isDoc(n) && n.type === 'start');
+    const config = isDoc(start?.config) ? start.config : {};
+    if (config.objectName !== object || typeof config.triggerType !== 'string') continue;
+    if (!recordChangeTriggerHookEvents(config.triggerType).some((event) => event.endsWith('Insert'))) continue;
+    if (!nodes.some((n) => isDoc(n) && n.type === 'notify')) continue;
+    out.push(itemOf(flow.name, flow.label));
+  }
+  return out.sort(byLabel);
+}
+
+/** {@link AfterSubmit} for a form on `object`, from the reads {@link AfterSubmitSources} names. */
+export function afterSubmitOf(object: string | undefined, sources: AfterSubmitSources): AfterSubmit {
+  if (!object) return { rules: [], flows: [] };
+  return { rules: rulesOn(object, sources), flows: notifyingFlowsOn(object, sources) };
+}
+
+/** How many records one data-door read asks for; a truncated answer is refused, never read as complete. */
+const AFTER_SUBMIT_PAGE_SIZE = 1000;
+
+/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  return createAuthenticatedFetch()(input, init);
+}
+
+/** One GET of a console door, parsed; a refusal or a truncated page rejects. */
+async function readDoor(path: string): Promise<unknown> {
+  const res = await authFetch(`${apiBase()}${path}`, {
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok || envelopeRefused(json)) throw new Error(`GET ${path}: HTTP ${res.status}`);
+  if (ledgerPageTruncated(json)) throw new Error(`GET ${path}: more than ${AFTER_SUBMIT_PAGE_SIZE} rows`);
+  return json;
+}
+
+/**
+ * The activation ledger's `assignment_rule` rows by name: `false` / `0` is off,
+ * anything else on, no row on (the reading `readCatalogActivationRows` in
+ * `metadata-admin/catalog-activation.ts` applies to the catalog types). Read
+ * here rather than imported: that module reaches a lazy `@objectstack/spec`
+ * import this page has no use for (`check:test-source-alias`).
+ */
+function ruleActivationOf(records: readonly Record<string, unknown>[]): Map<string, boolean> {
+  const out = new Map<string, boolean>();
+  for (const row of records) {
+    if (row?.metadata_type !== 'assignment_rule' || typeof row.name !== 'string' || !row.name) continue;
+    out.set(row.name, !(row.active === false || row.active === 0));
+  }
+  return out;
+}
+
+/** The metadata reads {@link readAfterSubmitSources} needs of the console's client. */
+export interface AfterSubmitMetaClient {
+  meta: { getItems(type: string): Promise<unknown> };
+}
+
+/**
+ * Read every {@link AfterSubmitSources} at once. Any one failing rejects: a row
+ * then says its line cannot be read, never that nothing routes its submissions.
+ */
+export async function readAfterSubmitSources(client: AfterSubmitMetaClient): Promise<AfterSubmitSources> {
+  const [declaredRules, ledger, organizationRules, flows, status] = await Promise.all([
+    client.meta.getItems('assignment_rule'),
+    readDoor(`/data/sys_metadata_activation?top=${AFTER_SUBMIT_PAGE_SIZE}`),
+    readDoor(`/data/sys_assignment_rule?top=${AFTER_SUBMIT_PAGE_SIZE}`),
+    client.meta.getItems('flow'),
+    readDoor('/automation/_status'),
+  ]);
+  return {
+    declaredRules,
+    ruleActivation: ruleActivationOf(readDataRecords(ledger)),
+    organizationRules: readDataRecords(organizationRules),
+    flows,
+    flowStates: readRuntimeStates(status),
+  };
 }
 
 /** The server's code for a form left open on an address another form holds (`409`). */

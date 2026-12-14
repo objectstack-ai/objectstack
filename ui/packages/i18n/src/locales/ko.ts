@@ -50,6 +50,7 @@ const ko = {
     remove: '{{label}} 제거',
     selectFirst: '먼저 {{fields}}을(를) 선택하세요',
     selectRecord: '레코드 선택',
+    multipleSelection: '(다중 선택)',
     recordCount: '레코드 {{count}}개',
     recordCount_one: '레코드 {{count}}개',
     recordCount_other: '레코드 {{count}}개',
@@ -393,6 +394,20 @@ const ko = {
         linkRemove: "제거",
         clearFormatting: "서식 지우기",
         sourceNotice: "이 텍스트에는 편집기에서 표시할 수 없는 서식이 있어 HTML로 열립니다. 저장해도 아무것도 제거되지 않습니다.",
+        mode: "편집 모드",
+        modeVisual: "시각적",
+        modeSource: "소스",
+        markdownSourceNotice: "이 콘텐츠에는 시각적 편집기에서 유지할 수 없는 서식이 있어 소스 모드로 열렸습니다.",
+        imageDropped: "아직 이곳에서는 이미지를 지원하지 않아 붙여 넣은 이미지는 제외되었습니다.",
+        forceVisualTitle: "시각적 편집기로 여시겠습니까?",
+        forceVisualBody: "시각적 편집기는 이 서식의 일부를 유지할 수 없습니다. 그곳에서 처음 편집하면 서식이 다시 작성되고, 유지할 수 없는 부분은 제거됩니다.",
+        forceVisualCancel: "소스 유지",
+        forceVisualConfirm: "시각적으로 열기",
+        sectionHeading: "섹션 제목",
+        subsectionHeading: "하위 섹션 제목",
+        codeBlock: "코드 블록",
+        table: "표 삽입",
+        horizontalRule: "구분선",
       },
     },
     options: {
@@ -850,6 +865,13 @@ const ko = {
       invalidOption: "\"{{value}}\"은(는) 허용된 선택지에 없습니다",
       requiredValue: "필수 필드입니다",
       matchAmbiguous: "기존 레코드 여러 건과 일치합니다 — 고유한 값이나 레코드 ID를 사용하세요",
+      invalidEmail: "올바른 이메일 주소가 아닙니다",
+      invalidPhone: "올바른 전화번호가 아닙니다 — +로 시작하는 국제 형식을 사용하세요",
+      identityMissing: "이 행에는 이메일 또는 전화번호가 필요합니다",
+      phoneNotEnabled: "이곳에서는 전화번호 로그인이 활성화되어 있지 않아 전화번호를 가져올 수 없습니다",
+      inviteNeedsEmail: "초대에는 이 행의 이메일이 필요합니다 — 이메일을 추가하거나 다른 로그인 설정을 선택하세요",
+      inviteNeedsMailService: "초대에는 발송 가능한 메일 서비스가 필요합니다 — 설정하거나 다른 로그인 설정을 선택하세요",
+      userExists: "이 이메일 또는 전화번호를 사용하는 사용자가 이미 있습니다",
       history: "기록",
       historyBack: "가져오기로 돌아가기",
       historyDescription: "이 객체의 최근 가져오기입니다.",
@@ -1160,6 +1182,12 @@ const ko = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "편집 가능",
+    },
+    readOnly: {
+      short: "읽기 전용",
+    },
     systemWritable: {
       short: "기본 제공 · 편집 가능",
       title: "플랫폼 정의, 관리자 쓰기 가능",
@@ -1893,6 +1921,7 @@ const ko = {
     showEmptyFields_other: "{{count}}개의 빈 필드 표시",
     hideEmptyFields: "빈 필드 숨기기",
     noValue: "값 없음",
+    longTextTabAdd: '{{field}} 추가',
     unresolvedReference: "확인되지 않은 참조: {{value}}을(를) 사용자로 확인하지 못했습니다",
     unresolvedLookupReference: "확인되지 않은 참조: {{value}}을(를) 이 화면에서 레코드로 확인하지 못했습니다",
     restrictedLookupReference: "제한된 레코드",
@@ -2346,6 +2375,12 @@ const ko = {
       positionsHint: "직위: 직위 머신 이름 열을 매핑할 수 있습니다(여러 개는 \";\"로 구분). 각 직위는 Setup과 같은 규칙으로 할당됩니다. 존재하지 않거나 할당 권한이 없는 직위는 해당 행에 오류로 표시되며, 사용자는 그대로 생성됩니다.",
       managerHint: "관리자: 각 사용자의 관리자를 나타내는 열을 매핑할 수 있습니다(이메일 주소, 전화번호 로그인이 켜져 있으면 전화번호). 관리자는 모든 행을 가져온 뒤 연결되므로 파일 뒤쪽에 있는 관리자도 인정됩니다. 찾을 수 없거나 연결할 수 없는 관리자는 해당 행에 오류로 표시되며, 사용자는 그대로 생성됩니다.",
       passwordsDownload: "CSV 다운로드",
+      deliveryTitle: "생성된 각 사용자의 로그인 방법",
+      delivery: {
+        email: "이메일 초대",
+        sms: "SMS 초대",
+        temporary: "일회용 비밀번호",
+      },
     },
     ai: {
       pendingDrafts: {
@@ -3269,6 +3304,26 @@ const ko = {
       twoFactorUseBackupCodeText: "백업 코드 사용하기",
       twoFactorUseAuthenticatorText: "인증 앱 사용하기",
       twoFactorBackText: "로그인으로 돌아가기",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "비밀번호를 변경해야 합니다",
+      forcedPasswordChangeDescription: "관리자가 임시 비밀번호를 설정했습니다. 계속하려면 본인의 새 비밀번호를 설정하세요.",
+      forcedPasswordChangeNewPasswordLabel: "새 비밀번호",
+      forcedPasswordChangeConfirmPasswordLabel: "새 비밀번호 확인",
+      forcedPasswordChangeRuleText: "{min}자 이상 입력하세요.",
+      forcedPasswordChangeSubmitButton: "비밀번호 변경 후 계속",
+      forcedPasswordChangeSubmittingButton: "업데이트 중…",
+      forcedPasswordChangeMismatchError: "새 비밀번호가 일치하지 않습니다.",
+      forcedPasswordChangeSameAsTemporaryError: "임시 비밀번호와 다른 새 비밀번호를 설정하세요.",
+      forcedPasswordChangeTooShortError: "비밀번호가 너무 짧습니다. {min}자 이상 입력하세요.",
+      forcedPasswordChangeTooLongError: "비밀번호가 너무 깁니다. {max}자 이하로 입력하세요.",
+      forcedPasswordChangeServerTooShortError: "이 비밀번호는 이 시스템의 최소 길이보다 짧습니다. 더 긴 비밀번호를 사용하거나 관리자에게 최소 길이를 문의하세요.",
+      forcedPasswordChangeServerTooLongError: "이 비밀번호는 이 시스템에서 허용하는 길이보다 깁니다. 더 짧은 비밀번호를 사용하세요.",
+      forcedPasswordChangeWrongPasswordError: "입력한 비밀번호가 올바르지 않습니다. 확인 후 다시 시도하세요.",
+      forcedPasswordChangeFailedError: "비밀번호를 변경할 수 없습니다.",
+      forcedPasswordChangeSignOutText: "대신 로그아웃",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "다시 오신 것을 환영합니다",
@@ -3297,8 +3352,17 @@ const ko = {
         terms: "이용약관",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "{{min}}자 이상 입력하세요.",
+      tooShort: "비밀번호가 너무 짧습니다. {{min}}자 이상 입력하세요.",
+      tooLong: "비밀번호가 너무 깁니다. {{max}}자 이하로 입력하세요.",
+    },
     register: {
       title: "계정 만들기",
+      byInvitationTitle: '초대를 받아야 가입할 수 있습니다',
       description: "정보를 입력하여 시작하세요",
       invitationTitle: "계정을 만들고 참여하기",
       invitationDescription: "초대를 받은 이메일 주소로 가입하세요. 초대는 해당 주소로만 수락할 수 있습니다.",
@@ -3308,11 +3372,11 @@ const ko = {
       emailLabel: "이메일",
       emailPlaceholder: "name@example.com",
       passwordLabel: "비밀번호",
-      passwordPlaceholder: "비밀번호 생성 (최소 8자)",
+      passwordPlaceholder: "비밀번호 생성 (최소 {min}자)",
       confirmPasswordLabel: "비밀번호 확인",
       confirmPasswordPlaceholder: "비밀번호를 다시 입력하세요",
       passwordMismatchError: "비밀번호가 일치하지 않습니다",
-      passwordTooShortError: "비밀번호는 최소 8자 이상이어야 합니다",
+      passwordTooShortError: "비밀번호는 최소 {min}자 이상이어야 합니다",
       nameRequiredError: '이름을 입력하세요',
       emailRequiredError: '이메일 주소를 입력하세요',
       emailInvalidError: 'name@example.com 같은 이메일 주소를 입력하세요',
@@ -3370,6 +3434,7 @@ const ko = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "전화번호",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "전화번호를 입력하시면 문자 메시지로 인증 코드를 보내드립니다.",
       otpCodeLabel: "인증 코드",
       otpCodePlaceholder: "6자리 코드",
       sendOtpButton: "코드 받기",
@@ -3575,6 +3640,8 @@ const ko = {
       upload: "업로드",
       replace: "변경",
       remove: "제거",
+      updated: '사진이 업데이트되었습니다.',
+      removed: '사진이 삭제되었습니다.',
     },
     info: {
       title: "개인 정보",
@@ -3624,6 +3691,13 @@ const ko = {
     unauthorized: "이 작업을 수행할 권한이 없습니다.",
     forbidden: "접근이 거부되었습니다.",
     unknown: "예기치 않은 오류가 발생했습니다.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "여기서는 새 {{object}} 레코드를 만들 수 없습니다. 앱이 {{object}} 레코드 생성을 허용하지 않습니다. 필요하면 관리자에게 문의하세요.",
+      update: "여기서는 {{object}} 레코드를 변경할 수 없습니다. 앱이 {{object}} 레코드 편집을 허용하지 않습니다. 필요하면 관리자에게 문의하세요.",
+      delete: "여기서는 {{object}} 레코드를 삭제할 수 없습니다. 앱이 {{object}} 레코드 삭제를 허용하지 않습니다. 필요하면 관리자에게 문의하세요.",
+    },
   },
   refusalDetails: {
     more: "더보기",
@@ -4228,6 +4302,7 @@ const ko = {
     description: "계속하려면 필요한 정보를 입력하세요.",
     selectPlaceholder: "{{label}} 선택",
     requiredError: "{{label}}은(는) 필수입니다",
+    placementIncomplete: "{{label}}도 선택하세요. 배치에는 사업부와 하나 이상의 직위가 모두 필요하며, 둘 다 비워 둘 수도 있습니다.",
     unresolvedParam: '이 매개변수는 표시할 수 없습니다. 기반이 되는 필드가 개체 메타데이터에 없어 필요한 컨트롤을 만들 수 없습니다. 관리자에게 작업 정의를 수정하도록 요청하세요.',
     carryOverHint: '그대로 전달됨(읽기 전용)',
     preflight: {
@@ -4623,6 +4698,9 @@ const ko = {
       accepted: "초대를 수락함",
       joinedDescription: "{{orgName}}에 오신 것을 환영합니다. {{role}}(으)로 참여했습니다.",
       joinedWelcome: "{{orgName}}에 오신 것을 환영합니다.",
+      alreadyJoinedTitle: "이미 수락한 초대입니다",
+      alreadyJoinedDescription: "{{orgName}}에 가입했습니다.",
+      openOrganization: "조직 열기",
       verifyEmailTitle: "이메일 주소를 인증하세요",
       verifyEmailDescription: "이 계정의 이메일 주소는 초대받은 주소여야 하며 인증되어 있어야 합니다. 인증한 다음 메일함에서 초대 링크를 다시 여세요.",
       proofInvalid: "이 초대 링크는 더 이상 사용할 수 없습니다. 새 초대를 요청하거나 기존 계정으로 로그인하세요.",
@@ -4651,6 +4729,8 @@ const ko = {
   },
   notifications: {
     regionLabel: "알림",
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: "알림 닫기",
     groupCount: "알림 {{count}}건",
     groupUnread: "읽지 않음 {{count}}건",
     groupUnread_one: "읽지 않음 {{count}}건",
@@ -4798,6 +4878,10 @@ const ko = {
     cannotOpen: '{{object}}을(를) 열 수 없음',
     remedy: '이 사용자는 {{object}} 레코드를 열 수 없습니다. 어떤 권한 세트도 {{object}} 읽기를 허용하지 않으므로 레코드를 공유해도 효과가 없습니다. {{object}} 읽기를 허용하는 권한 세트를 할당하세요.',
   },
+  sharingRuleRef: {
+    deleted: '삭제된 규칙',
+    deletedHint: '이 값에 해당하는 공유 규칙이 더 이상 없습니다. 규칙이 삭제되었습니다. 저장된 값: {{value}}',
+  },
   cloudWorkspaceTimezoneNotice: {
     seeded: "환경 시간대는 생성 시 브라우저에 맞춰 {{zone}}(으)로 설정되었습니다. '설정 → 회사 설정 → 언어 및 지역'에서 변경할 수 있습니다.",
   },
@@ -4929,6 +5013,8 @@ const ko = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: '메시지 보내기',
     scrollToBottom: '최신 메시지로 스크롤',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: '{{time}}에 읽은 행',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "현재 응답이 끝나면 전송됩니다",
@@ -5107,6 +5193,7 @@ const ko = {
       create_seed: "오브젝트 샘플 데이터 만들기",
       delete_field: "필드 삭제하기",
       delete_package: "패키지 삭제하기",
+      describe_flow: "플로우 정의 확인하기",
       describe_metadata: "메타데이터 내용 확인하기",
       describe_object: "오브젝트 구조 살펴보기",
       get_active_package: "현재 패키지 확인하기",
@@ -5116,6 +5203,7 @@ const ko = {
       get_record_history: "이 레코드의 변경 기록 읽기",
       list_flow_runs: "플로우 실행 기록 확인하기",
       list_metadata: "기존 메타데이터 나열하기",
+      list_my_approvals: "내 승인 대기 확인하기",
       list_objects: "기존 오브젝트 나열하기",
       list_packages: "기존 패키지 나열하기",
       load_tools: "다른 도구 불러오기",
@@ -5249,8 +5337,8 @@ const ko = {
       details: "세부 정보",
     },
     uninstall: {
-      confirm: "이 런타임에서 {{manifestId}} v{{version}}을(를) 제거하시겠습니까?\n\n앱이 실행 중인 커널에서 즉시 제거되며, 앱의 권한 세트와 그 부여 내역도 함께 제거됩니다. 캐시된 매니페스트도 삭제됩니다. 앱의 객체에 저장된 레코드는 데이터베이스에 남습니다.",
-      confirmNotLoaded: "이 런타임에서 {{manifestId}} v{{version}}을(를) 제거하시겠습니까?\n\n캐시된 매니페스트가 삭제됩니다. 이 런타임은 이 패키지를 로드하지 않았으므로 실행 중인 부분이 없습니다.",
+      confirm: "이 런타임에서 {{name}} v{{version}}을(를) 제거하시겠습니까?\n\n앱이 실행 중인 커널에서 즉시 제거되며, 앱의 권한 세트와 그 부여 내역도 함께 제거됩니다. 캐시된 매니페스트도 삭제됩니다. 앱의 객체에 저장된 레코드는 데이터베이스에 남습니다.",
+      confirmNotLoaded: "이 런타임에서 {{name}} v{{version}}을(를) 제거하시겠습니까?\n\n캐시된 매니페스트가 삭제됩니다. 이 런타임은 이 패키지를 로드하지 않았으므로 실행 중인 부분이 없습니다.",
       successInList: "{{manifestId}} 제거됨. 앱이 실행 중인 커널에서 제거되었으며, 권한 세트와 그 부여 내역도 함께 제거되었습니다. 앱의 객체에 저장된 레코드는 데이터베이스에 남습니다.",
       successNotLoaded: "{{manifestId}} 제거됨. 로드되지 않았으므로 재시작할 필요가 없습니다.",
     },
@@ -5265,8 +5353,8 @@ const ko = {
         unreadableDeclaration: "{{packageId}}의 종속성 선언 형식을 읽을 수 없습니다. 패키지 ID에서 버전 범위로의 맵으로 작성한 뒤 패키지를 다시 게시하세요.",
       },
       protocolCheckSkipped: {
-        noRange: "{{packageId}}은(는) 지원하는 플랫폼 프로토콜을 명시하지 않아 호환성 검사 없이 프로토콜 {{protocolVersion}}에서 설치되었으며, 이 플랫폼 버전에서 작동하지 않을 수 있습니다. 지원 프로토콜(engines.protocol)을 명시한 패키지 빌드는 설치 시 검사됩니다.",
-        unparsedRange: "{{packageId}}은(는) 플랫폼 프로토콜을 {{requiredRange}}(으)로 명시했지만 이 런타임이 읽을 수 없어 호환성 검사 없이 프로토콜 {{protocolVersion}}에서 설치되었으며, 이 플랫폼 버전에서 작동하지 않을 수 있습니다. 읽을 수 있는 범위(engines.protocol)를 명시한 패키지 빌드는 설치 시 검사됩니다.",
+        noRange: "{{name}}은(는) 지원하는 플랫폼 버전을 밝히지 않아 호환성 확인 없이 설치되었으며, 일부가 제대로 작동하지 않을 수 있습니다. 작동하지 않는 기능이 있으면 게시자에게 업데이트된 버전을 요청하세요.",
+        unparsedRange: "{{name}}이(가) 밝힌 지원 플랫폼 버전({{requiredRange}})을 이 시스템이 읽을 수 없어 호환성 확인 없이 설치되었으며, 일부가 제대로 작동하지 않을 수 있습니다. 작동하지 않는 기능이 있으면 게시자에게 업데이트된 버전을 요청하세요.",
       },
     },
   },
@@ -6113,7 +6201,7 @@ const ko = {
     clientReplace: "저장된 클라이언트 교체",
   },
   setupAssignments: {
-    positionsTitle: "직책 보유자",
+    positionsTitle: "직위 구성원",
     positionsSubtitle: "직책을 선택해 보유자를 확인하고 보유자를 추가하거나 제거하세요. 직책이 부여하는 권한은 직책 자체에 정의되어 있습니다.",
     positionsList: "직책",
     positionsFilter: "직책 필터",
@@ -6121,7 +6209,7 @@ const ko = {
     positionsEmptyBody: "이 환경에는 아직 정의된 직책이 없습니다.",
     positionsPick: "직책을 선택하면 보유자가 표시됩니다.",
     positionsLoadFailed: "직책을 읽을 수 없습니다.",
-    setsTitle: "권한 집합 할당",
+    setsTitle: "권한 세트 부여",
     setsSubtitle: "권한 집합을 선택해 직접 또는 직책을 통해 보유한 사용자를 확인하고 사용자를 할당하거나 할당 해제하세요. 집합이 부여하는 권한은 집합 자체에 정의되어 있습니다.",
     setsList: "권한 집합",
     setsFilter: "권한 집합 필터",
@@ -6135,6 +6223,23 @@ const ko = {
     notFound: "\"{{name}}\"은(는) 이 목록에 없습니다.",
     retry: "다시 시도",
     refresh: "새로 고침",
+    holders: {
+      title: "직책 보유자",
+      add: "보유자 추가",
+      remove: "제거",
+      empty: "아직 이 직책을 보유한 사람이 없습니다.",
+      pickTitle: "이 직책을 할당할 조직 구성원을 선택하세요(이미 이 직책을 보유한 사람은 목록에 없습니다)",
+      nameColumn: "이름",
+      emailColumn: "이메일",
+      noMembers: "이 조직에는 아직 할당할 구성원이 없습니다.",
+      allMembersHold: "이 조직의 모든 구성원이 이미 이 직책을 보유하고 있습니다.",
+      membersFailed: "이 조직의 구성원을 읽을 수 없습니다.",
+      removeTitle: "{{name}}을(를) 이 직책에서 제거할까요?",
+      removeBody: "{{name}}은(는) 더 이상 이 직책을 보유하지 않으며 이 직책이 부여하는 권한 집합도 받지 않습니다. 나중에 다시 추가할 수 있습니다.",
+      addFailed: "할당하지 못했습니다. 다시 시도하세요.",
+      removeFailed: "제거하지 못했습니다. 다시 시도하세요.",
+      loadFailed: "이 직책의 보유자를 읽을 수 없습니다.",
+    },
   },
   element: {
     number: {
@@ -6354,6 +6459,13 @@ const ko = {
     noSwitchPermission: "양식을 켜거나 끄려면 앱 구성을 변경할 권한이 필요하지만 권한이 없습니다.",
     shippedOff: "꺼짐(앱에서 꺼짐)",
     statusUnknown: "알 수 없음(앱의 이 양식을 읽지 못했습니다)",
+    afterSubmit: "제출 후: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "할당 규칙 없음",
+    afterSubmitRules: "할당 규칙 {{names}}",
+    afterSubmitNoFlow: "알림 플로 없음",
+    afterSubmitFlows: "알림 플로 {{names}}",
+    afterSubmitUnreadable: "제출 후: 읽을 수 없음",
+    afterSubmitHowTo: "설정 방법",
   },
   slackSetup: {
     title: "Slack 다이렉트 메시지",

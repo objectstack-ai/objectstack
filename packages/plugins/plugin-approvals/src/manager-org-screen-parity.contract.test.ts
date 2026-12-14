@@ -7,7 +7,7 @@
  *
  *   | package           | entry point                                   | screen                        |
  *   | ----------------- | --------------------------------------------- | ----------------------------- |
- *   | `plugin-approvals`| `ApprovalService.lookupManager` (#10153)       | private method, `this.engine`  |
+ *   | `plugin-approvals`| `ApproverHolders.lookupManager` (#10153)       | module method, `this.engine`   |
  *   | `plugin-sharing`  | `TeamGraphService.managerOf`,                 | module function, engine param  |
  *   |                   | `BusinessUnitGraphService.managerOf` (#10231)  |                                |
  *
@@ -233,10 +233,11 @@ describe('#11286 manager org screen parity — plugin-approvals vs plugin-sharin
   it('GUARD — both screens are reachable and callable', () => {
     expect(typeof sharingScreen).toBe('function');
     const svc = new ApprovalService({ engine: makeMemberEngine(rows(), [], []) as never });
-    // Reached through `any` because it is a PRIVATE method — deliberately, and
-    // this guard exists so that a rename on either side fails HERE with a
-    // readable message instead of as a TypeError inside every row below.
-    expect(typeof (svc as unknown as Record<string, unknown>).managerIsProvablyOutsideOrg).toBe('function');
+    // Reached through `any` because the service holds its `ApproverHolders`
+    // in a PRIVATE field — deliberately, and this guard exists so that a
+    // rename on either side fails HERE with a readable message instead of as
+    // a TypeError inside every row below.
+    expect(typeof (svc as unknown as { holders: Record<string, unknown> }).holders.managerIsProvablyOutsideOrg).toBe('function');
   });
 
   for (const row of MATRIX) {
@@ -259,8 +260,8 @@ describe('#11286 manager org screen parity — plugin-approvals vs plugin-sharin
         logger: { warn: (m: string) => void warns.push(String(m)) } as never,
       });
       const approvalsVerdict: boolean = await (
-        svc as unknown as { managerIsProvablyOutsideOrg(m: string, o?: string | null): Promise<boolean> }
-      ).managerIsProvablyOutsideOrg(MGR, row.org);
+        svc as unknown as { holders: { managerIsProvablyOutsideOrg(m: string, o?: string | null): Promise<boolean> } }
+      ).holders.managerIsProvablyOutsideOrg(MGR, row.org);
 
       console.log(
         `[${row.id}] ${describeInputs(row)}\n`

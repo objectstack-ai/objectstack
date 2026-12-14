@@ -43,6 +43,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { getCurrentSuite } from 'vitest/suite';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -603,9 +604,101 @@ export function declareDialectCell<C extends DialectCell | FederationDialectCell
     measure(cell);
     return;
   }
+  installLiveCellHookBudget();
   describe(`live cell budget (${LIVE_CELL_TIMEOUT_MS} ms)`, { timeout: LIVE_CELL_TIMEOUT_MS }, () => {
+    const budgetSuite = getCurrentSuite().suite;
+    if (budgetSuite) LIVE_CELL_SUITES.add(budgetSuite);
     measure(cell);
   });
+}
+
+// ── The same budget for HOOKS in a live cell ────────────────────────────────
+//
+// The suite option above reaches TESTS only. A hook — `beforeAll`, `afterAll`,
+// `beforeEach`, `afterEach` — takes no suite option at all: vitest 4 resolves an
+// argument-less hook's timeout ONCE, when the hook is REGISTERED, by reading
+// `runner.config.hookTimeout` (`getDefaultHookTimeout()` in `@vitest/runner`),
+// and closes over the number. So a hook doing live DDL in a live cell ran under
+// the 10_000 ms hook default while the tests beside it had 60_000 ms, and timed
+// out on a loaded runner (`Error: Hook timed out in 10000ms`).
+//
+// Two things rule out the obvious routes:
+//
+//  - ⛔ a package-wide `hookTimeout` has the same lack of cell discrimination
+//    the comment above refuses `testTimeout` for;
+//  - `vi.setConfig({ hookTimeout })` around `measure(cell)` would miss most of
+//    them: vitest collects a nested `describe`'s body AFTER its parent's factory
+//    returns, so the consumer's own describes — where nearly every hook lives —
+//    register their hooks after any restore written here has already run.
+//
+// So the default is made to answer by WHERE the hook is being registered:
+// `hookTimeout` on the runner's config becomes an accessor that returns
+// LIVE_CELL_TIMEOUT_MS while the suite collecting right now sits inside a
+// live-cell budget suite (an ancestor walk, so every nested describe, at any
+// depth and whenever it is collected, is covered), and the runner's own value
+// everywhere else — the SQLite cell, file-level hooks, and run time, when no
+// suite is being collected. Writes still land (`vi.setConfig`, a runner reset)
+// and are what "everywhere else" then reads. An explicit timeout argument on a
+// hook never reaches the default at all, so it keeps the value its site chose —
+// exactly the precedence the suite option has over a per-`it` budget.
+//
+// `live-dialect-matrix.budget.test.ts` pins both halves against the timeout the
+// RUNNER resolved for a registered hook, not against this accessor.
+
+/** The live-cell budget suites `declareDialectCell` opened in this worker. */
+const LIVE_CELL_SUITES = new WeakSet<object>();
+
+/** Runner configs already carrying the accessor (one per worker state). */
+const BUDGETED_CONFIGS = new WeakSet<object>();
+
+/** Is the suite being collected right now inside a live-cell budget suite? */
+function collectingInsideLiveCell(): boolean {
+  let suite: { suite?: unknown } | undefined;
+  try {
+    suite = getCurrentSuite().suite as { suite?: unknown } | undefined;
+  } catch {
+    return false; // no runner context at all: nothing is being collected
+  }
+  for (let s = suite; s; s = s.suite as { suite?: unknown } | undefined) {
+    if (LIVE_CELL_SUITES.has(s)) return true;
+  }
+  return false;
+}
+
+/**
+ * Make the runner's hook default answer LIVE_CELL_TIMEOUT_MS inside a live cell.
+ *
+ * Installed lazily, from the live branch of {@link declareDialectCell}, and once
+ * per config OBJECT rather than once per module: this module is cached per
+ * worker (see `vitest.config.ts`), and a later file in that worker may run
+ * against a config object this module has not seen.
+ *
+ * The config is the worker state's — the one object both `vi.setConfig` writes
+ * and the runner reads (`resolveTestRunner` hands the runner that same config).
+ * A missing worker state throws rather than leaving live hooks on the default in
+ * silence.
+ */
+function installLiveCellHookBudget(): void {
+  const state = (globalThis as { __vitest_worker__?: { config?: Record<string, unknown> } })
+    .__vitest_worker__;
+  const config = state?.config;
+  if (!config) {
+    throw new Error(
+      'declareDialectCell: no vitest worker config to install the live-cell hook budget on — ' +
+        'hooks in this live cell would silently keep the 10000 ms hook default',
+    );
+  }
+  if (BUDGETED_CONFIGS.has(config)) return;
+  let runnerDefault = config.hookTimeout;
+  Object.defineProperty(config, 'hookTimeout', {
+    configurable: true,
+    enumerable: true,
+    get: () => (collectingInsideLiveCell() ? LIVE_CELL_TIMEOUT_MS : runnerDefault),
+    set: (value: unknown) => {
+      runnerDefault = value;
+    },
+  });
+  BUDGETED_CONFIGS.add(config);
 }
 
 /** What a server reports about its own timezone. */

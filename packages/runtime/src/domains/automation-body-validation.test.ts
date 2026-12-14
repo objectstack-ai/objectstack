@@ -148,7 +148,7 @@ describe('POST /automation/:name/toggle refuses a body without `enabled`', () =>
             dispatcher.handleAutomation('/welcome_flow/toggle', 'POST', body, CTX),
             JSON.stringify(body ?? null),
         );
-        return { details: validationFailureDetails(thrown), spies };
+        return { details: validationFailureDetails(thrown), spies, thrown };
     }
 
     it.each([
@@ -161,6 +161,23 @@ describe('POST /automation/:name/toggle refuses a body without `enabled`', () =>
         expect(VALIDATION_FAILED_STATUS).toBe(400);
         expect(details?.code).toBe('VALIDATION_FAILED');
         expect(details?.fields).toMatchObject([{ field: 'enabled', code: 'required' }]);
+        expect(spies.toggleFlow).not.toHaveBeenCalled();
+    });
+
+    // [#40504] The sentence names the expected type for EVERY non-boolean, not
+    // "not a string" for a number.
+    it.each([
+        ['a number', { enabled: 0 }, 'a number'],
+        ['a string', { enabled: 'no' }, 'a string'],
+        ['null', { enabled: null }, 'null'],
+        ['an array', { enabled: [true] }, 'an array'],
+        ['an object', { enabled: {} }, 'an object'],
+    ])('a non-boolean `enabled` (%s) is refused 400 VALIDATION_FAILED naming boolean and the received type', async (_label, body, received) => {
+        const { details, spies, thrown } = await refusalOf(body);
+        expect(details?.code).toBe('VALIDATION_FAILED');
+        expect(VALIDATION_FAILED_STATUS).toBe(400);
+        expect(details?.fields).toMatchObject([{ field: 'enabled', code: 'invalid_type' }]);
+        expect(thrown.message).toBe(`\`enabled\` must be a boolean (JSON true or false), not ${received}`);
         expect(spies.toggleFlow).not.toHaveBeenCalled();
     });
 

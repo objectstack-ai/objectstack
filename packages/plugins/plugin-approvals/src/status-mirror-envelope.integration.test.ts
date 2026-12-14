@@ -357,6 +357,29 @@ describe("the status mirror hands a runAs:'user' cascade the person's own reques
     await expectPersonInOrg(await cascade(before), 'approver', ORG_A);
   });
 
+  it("[ruling 6271152775] the action link: the decision's own context names the approver in the request's organisation, with no grants of its own", async () => {
+    // The context the decision door is handed is what a consumer reading as the
+    // decider meets (a decision admission's `context`, the notifier): the
+    // person, the request's organisation, and no carried arrays, so it resolves
+    // that person's own envelope there, the one the request path gives them.
+    await seedDeal('d_link_ctx');
+    const requestId = await openNode('d_link_ctx', 'submitter', ['approver']);
+    const admitted: any[] = [];
+    const off = svc.registerDecisionAdmission({ flow: FLOW_NAME, check: async (input: any) => { admitted.push(input.context); return null; } } as any);
+    try {
+      const { approve } = await svc.issueActionTokens(requestId, 'approver');
+      const before = mark();
+      expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
+      await cascade(before);
+    } finally {
+      off();
+    }
+    expect(admitted).toHaveLength(1);
+    expectAttributedWrite(admitted[0], 'approver', ORG_A);
+    const g = await resolveUserAuthzGrants(ql, admitted[0].userId, { tenantId: admitted[0].tenantId, bypassGrantsCache: true });
+    expect(g.permissions, 'the approver holds the A-scoped set in the organisation the context names').toContain(EXTRA_SET);
+  });
+
   it("an approver from another organisation's directory acts in the record's organisation", async () => {
     await seedDeal('d_xorg');
     const requestId = await openNode('d_xorg', 'submitter', ['xorg']);

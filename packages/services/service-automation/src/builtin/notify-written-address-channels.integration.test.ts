@@ -48,11 +48,16 @@ function silentLogger(): any {
 
 interface Row { [key: string]: unknown; id: string }
 
+function isInList(v: unknown): v is { $in: unknown[] } {
+    return typeof v === 'object' && v !== null && Object.keys(v).length === 1 && Array.isArray((v as { $in?: unknown }).$in);
+}
+
 /**
  * A data engine holding the users and their memberships, and recording every
- * row the stack writes. `find` answers the membership read an organization-wide
- * audience makes (equality on plain fields, then offset / limit, projected to
- * the fields asked); every other `find` answers nothing, as before.
+ * row the stack writes. `find` answers the membership reads an organization-wide
+ * audience and a named recipient make (equality or `$in` on plain fields, then
+ * offset / limit, projected to the fields asked); every other `find` answers
+ * nothing, as before.
  */
 function dataEngine(users: Row[], members: Row[] = []) {
     const written: Array<{ object: string; row: Record<string, unknown> }> = [];
@@ -66,8 +71,9 @@ function dataEngine(users: Row[], members: Row[] = []) {
         },
         async find(object: string, query?: { where?: Record<string, unknown>; fields?: string[]; offset?: number; limit?: number }) {
             if (object !== 'sys_member') return [];
-            // Equality on plain fields only, as `findOne` below: a combinator or operator is refused.
+            // Equality, or `$in` over a list, on plain fields only: a combinator or any other operator is refused.
             const hits = members.filter((r) => Object.entries(query?.where ?? {}).every(([k, v]) => {
+                if (!k.startsWith('$') && isInList(v)) return v.$in.includes(r[k]);
                 if (k.startsWith('$') || (typeof v === 'object' && v !== null)) {
                     throw new Error(`this double matches equality on plain fields only: ${JSON.stringify(query?.where)}`);
                 }
@@ -94,6 +100,8 @@ function dataEngine(users: Row[], members: Row[] = []) {
 }
 
 const EXEC = { id: 'usr_exec', email: 'exec@company.example' };
+/** A user of the install whose one membership is in `org_2`. */
+const ELSEWHERE = { id: 'usr_elsewhere', email: 'elsewhere@company.example' };
 
 /** Two members of the run's organization (`org_1`, see {@link runOnce}) and one of another. */
 const MEMBERS: Row[] = [
@@ -104,7 +112,7 @@ const MEMBERS: Row[] = [
 
 /** The stack: messaging with the inbox and email channels, and the notify node over them. */
 function boot(opts: { withData?: boolean } = {}) {
-    const { engine: data, written } = dataEngine([EXEC], MEMBERS);
+    const { engine: data, written } = dataEngine([EXEC, ELSEWHERE], MEMBERS);
     const getData = () => (opts.withData === false ? undefined : (data as any));
     const mailed: unknown[] = [];
     const messaging = new MessagingService({ logger: silentLogger(), getData });
@@ -251,7 +259,7 @@ describe('#25758 — a computed address on a node that does not name email', () 
         const stack = boot();
         const { run, step } = await runOnce(stack, { recipients: [CEL('record.contact')], channels: ['inbox', 'email'] }, LEAD);
         expect(run.success).toBe(false);
-        expect(step?.error?.message).toContain('no user holds it');
+        expect(step?.error?.message).toContain("no member of organization 'org_1' holds it");
         expect(step?.error?.message).toContain("`recipients: { emailField: 'FIELD' }`");
     });
 });
@@ -276,5 +284,62 @@ describe('[#32445] an org: recipient is an audience selector, never a written-ou
         expect(step?.error?.message ?? '').not.toContain('`org:exec@company.example`');
         expect(stack.mailed).toHaveLength(0);
         expect(rowsOf(stack, INBOX_OBJECT)).toHaveLength(0);
+    });
+});
+
+describe('the node judges an address by the members of the notification\'s organization alone, with one answer', () => {
+    const CEL = (source: string) => ({ dialect: 'cel', source });
+    /** Two addresses no member of `org_1` holds: one no user of the install holds, and {@link ELSEWHERE}'s. */
+    const NOT_A_MEMBERS = ['nobody@company.example', ELSEWHERE.email] as const;
+    const ONE_ANSWER = "no member of organization 'org_1' holds";
+
+    it('on a node that does not name email, an address no member holds fails the node with the same message, and nothing is written', async () => {
+        const answers: string[] = [];
+        for (const address of NOT_A_MEMBERS) {
+            const stack = boot();
+            const { run, step } = await runOnce(stack, { recipients: address });
+            expect(run.success).toBe(false);
+            const message = step?.error?.message ?? '';
+            expect(message).toContain(`\`${address}\` (${ONE_ANSWER} that address)`);
+            answers.push(message.split(address).join('ADDRESS'));
+            expect(rowsOf(stack, NOTIFICATION_EVENT_OBJECT)).toHaveLength(0);
+            expect(rowsOf(stack, INBOX_OBJECT)).toHaveLength(0);
+            expect(stack.mailed).toHaveLength(0);
+        }
+        expect(answers[1]).toBe(answers[0]);
+    });
+
+    it('on a node that names email and inbox, an address no member holds is mailed as written and handed to no other channel', async () => {
+        for (const address of NOT_A_MEMBERS) {
+            const stack = boot();
+            const { run } = await runOnce(stack, { recipients: [address], channels: ['inbox', 'email'] });
+            expect(run.success).toBe(true);
+            expect(stack.mailed).toEqual([address]);
+            expect(rowsOf(stack, INBOX_OBJECT)).toHaveLength(0);
+        }
+    });
+
+    it('on a node that names email, a computed address no member holds fails the node with the same message, naming no address', async () => {
+        const answers: string[] = [];
+        for (const address of NOT_A_MEMBERS) {
+            const stack = boot();
+            const lead = { id: 'lead_1', owner_email: address };
+            const { run, step } = await runOnce(stack, { recipients: [CEL('record.owner_email')], channels: 'email' }, lead);
+            expect(run.success).toBe(false);
+            const message = step?.error?.message ?? '';
+            expect(message).toContain(`${ONE_ANSWER} it`);
+            expect(message).not.toContain(address);
+            expect(stack.mailed).toHaveLength(0);
+            answers.push(message);
+        }
+        expect(answers[1]).toBe(answers[0]);
+    });
+
+    it('an address a member holds reaches that member, as before', async () => {
+        const stack = boot();
+        const { run } = await runOnce(stack, { recipients: 'exec@company.example' });
+        expect(run.success).toBe(true);
+        expect(rowsOf(stack, INBOX_OBJECT).map((r) => r.user_id)).toEqual(['usr_exec']);
+        expect(run.summary).toMatchObject({ selected: 1, acted: 1 });
     });
 });

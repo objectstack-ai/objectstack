@@ -21,6 +21,7 @@
     "src"
   ],
   "exclude": [
-    "src/templates"
+    "src/templates",
+    "src/starter-layer"
   ]
 }

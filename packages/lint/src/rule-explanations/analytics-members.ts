@@ -133,3 +133,39 @@ export const MEASURE_DURATION_FIELD_TYPE_REFUSED_EXPLANATION: RuleExplanation = 
       'is `dataset-field-unknown`\'s finding, and a field with no declared type is not judged.',
   ],
 };
+
+export const MEASURE_RECORD_MODE_UNGROUPED_REFUSED_EXPLANATION: RuleExplanation = {
+  rule: 'measure-record-mode-ungrouped-refused',
+  covers: 'a total over a per-record currency amount or unit quantity',
+  paragraphs: [
+    'An amount declared `currencyConfig: { currencyMode: \'record\', currencyField }` is a bare number whose ' +
+      'currency lives in another field, one per record; a quantity declared `unitConfig: { unitMode: ' +
+      '\'record\', unitField }` is the same with a unit. A `sum`, `avg`, `min` or `max` over it that does not ' +
+      'group by that field adds numbers in different currencies or units (100 USD and 100 EUR summed to 200), ' +
+      'so every query of such a measure must group by the code or unit field, and a query can only group by a ' +
+      'dimension the dataset declares.',
+    'So a dataset measure like that is refused unless the dataset declares a dimension over the code or unit ' +
+      'field; the query then selects it with the measure and answers one row per currency or unit. For one ' +
+      'total in the home currency, point the measure at the amount\'s home field ' +
+      '(`currencyConfig.homeAmount.field`) instead. An amount whose currency follows its parent (`currencyField` ' +
+      'is a path to the parent\'s code) has no grouping remedy: a dimension over that path groups by the ' +
+      'parent\'s column, so only the home field gives one total.',
+    'The dataset compile refuses the same dataset with `400 DATASET_INVALID`, and then the whole dataset, its ' +
+      'other measures included, stops answering. This rule makes the same refusal where the author is standing. ' +
+      'A measure along an `include` path is judged on the object the path reaches: a sum of `order.amount` needs ' +
+      'a dimension over `order.currency_code`, and a dimension over the base object\'s own code does not group it.',
+  ],
+};
+
+export const MEASURE_DERIVED_UNIT_MIXED_REFUSED_EXPLANATION: RuleExplanation = {
+  rule: 'measure-derived-unit-mixed-refused',
+  covers: 'adding a per-record-unit quantity to a value in another unit',
+  paragraphs: [
+    'A derived measure computes on the numbers its operands answer, with no units: a `sum` or `difference` ' +
+      'of a quantity whose unit is per record (`unitMode: \'record\'`) and a measure in another unit field, a ' +
+      '`fixed` unit or no declared unit adds kilograms to pounds or to plain counts, a number in no unit.',
+    'So such a derived measure is refused. Derive it from measures over the same unit field, or drop the other ' +
+      'operand. A `ratio` or `product` is not judged (a quantity per item is a real ratio), and neither is a ' +
+      '`count` operand. The dataset compile refuses the same dataset with `400 DATASET_INVALID`.',
+  ],
+};

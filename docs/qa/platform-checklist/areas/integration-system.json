@@ -845,6 +845,86 @@
       }
     },
     {
+      "id": "integration-system.webhook-test-send",
+      "title": "Setup's Send Test button on a webhook sends one test delivery through the outbox (egress guard, signing, custom headers, the delivery ledger) via POST /api/v1/webhooks/test and tells the operator whether the receiver accepted it",
+      "since": "v19",
+      "status": "active",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "mixed",
+      "personas": [
+        "seeded admin (admin@objectos.ai / admin123), in Setup and over REST",
+        "a signed-in member without webhook administration (no edit access to sys_webhook)"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a reachable webhook receiver (local echo server on the run's own port range) that can be switched between answering 200 and 500, with OS_EGRESS_ALLOWED_TARGETS=127.0.0.1 so the egress guard admits it",
+          "a SCRATCH webhook authored inside the showcase organization pointing at the receiver (Setup → Integrations → Webhooks → New), with a signing secret and one custom header set"
+        ]
+      },
+      "steps": [
+        "open the scratch webhook's record in Setup and press Send Test; confirm the dialog",
+        "read the toast; read the receiver's captured request (method, X-Objectstack-Event, the custom header, X-Objectstack-Signature, body); read the new sys_http_delivery row in HTTP Deliveries",
+        "switch the receiver to answer 500 and press Send Test again; read the toast and the row",
+        "over REST as the admin: POST /api/v1/webhooks/test with {} and with an unknown webhookId; anonymously; and as the member without webhook administration",
+        "point the scratch webhook at http://127.0.0.1:<receiver port> with OS_EGRESS_ALLOWED_TARGETS unset, press Send Test, read the toast and the row"
+      ],
+      "acceptance": [
+        {
+          "clause": "a test is a real delivery: one signed POST carrying the synthetic test body, the webhook's custom headers and X-Objectstack-Event: webhook.test, recorded as one sys_http_delivery row of that webhook whose Event column reads the translated 'Test send'",
+          "oracle": "api",
+          "verify": "the receiver got one POST whose body is { id, type: 'webhook.test', test: true, webhook: { id, name }, object, recordId: null, action: 'test', timestamp } and whose signature verifies with the signing secret over the received bytes; the row has source webhook, ref_id the webhook's id, label and event webhook.test, the webhook's organization (packages/plugins/plugin-webhooks/src/webhook-test-send.ts)",
+          "evidence": "the captured request and the row"
+        },
+        {
+          "clause": "the operator is told the result: delivered with the receiver's status, or not delivered with the reason",
+          "oracle": "dom",
+          "verify": "after a 200 the toast reads 'Test delivered: the receiving system answered 200.'; after a 500 it reads 'Test not delivered. See HTTP Deliveries for every attempt. Reason: HTTP 500', and the row stays on the retry schedule (sys-webhook.object.ts send_test outcomeMessages)",
+          "evidence": "a screenshot of each toast"
+        },
+        {
+          "clause": "the door admits only a webhook administrator of the webhook's organization, and refuses in the declared envelope",
+          "oracle": "api",
+          "verify": "anonymous → 401 UNAUTHENTICATED; the member without webhook administration → 403 PERMISSION_DENIED; {} → 400 MISSING_REQUIRED_FIELD; an unknown or another organization's webhookId → 404 RESOURCE_NOT_FOUND; none of them adds a sys_http_delivery row (webhook-outbox-plugin.ts serveTestSend, admitWebhookAdministrator)",
+          "evidence": "each refusal's status and body, and the row count before and after"
+        },
+        {
+          "clause": "the egress guard applies to a test as to any delivery",
+          "oracle": "api",
+          "verify": "with no allowlist a loopback URL is refused before a byte is sent: the toast reads 'Test not delivered. See HTTP Deliveries for every attempt. Reason: EGRESS_REFUSED: …', the receiver got nothing, and the row is dead with that error",
+          "evidence": "the toast, the receiver's empty log, the row"
+        }
+      ],
+      "negative": [
+        "a test that reaches the receiver unsigned while the webhook has a signing secret is a FAIL",
+        "a test sent with a hand-built request that leaves no sys_http_delivery row is a FAIL"
+      ],
+      "traps": [
+        "stale-dist"
+      ],
+      "automated": {
+        "kind": "integration",
+        "ref": "packages/plugins/plugin-webhooks/src/webhook-test-send.test.ts (real engine, SQL outbox, dispatcher and receiver), packages/plugins/plugin-webhooks/src/webhook-test-member.test.ts, packages/qa/http-conformance/src/hono-webhooks-test.conformance.test.ts; no live spec presses the button in Setup"
+      },
+      "source": [
+        "packages/plugins/plugin-webhooks/src/webhook-test-send.ts",
+        "packages/plugins/plugin-webhooks/src/webhook-outbox-plugin.ts#serveTestSend",
+        "packages/plugins/plugin-webhooks/src/sys-webhook.object.ts (send_test action)",
+        "packages/runtime/src/domains/webhooks.ts (/webhooks/test)",
+        "packages/spec/src/contracts/webhook-service.ts#handleTest",
+        "#40711"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-11",
+          "change": "initial — the webhook test-send door and Setup button (#40711)",
+          "ref": "claude/project-thread-7y248p"
+        }
+      ]
+    },
+    {
       "id": "integration-system.job-scheduled-run",
       "title": "Job metadata schedules through every ScheduleSchema variant, executes with retry/timeout enforced, records sys_job/sys_job_run truth, and refuses the closed doors (id key, runtime create, missing handler)",
       "since": "v15",
@@ -1212,7 +1292,7 @@
       "title": "The flow notify node delivers to the recipient's inbox (sys_inbox_message + receipt), readable and markable over /notifications, recipient-scoped — with unimplemented channels dead-lettering, never faking delivery",
       "since": "v15",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -1276,7 +1356,7 @@
         {
           "clause": "an unimplemented channel never fakes delivery: the ['push'] probe produces NO inbox row and NO delivery row — emit refuses the delivery up front and says so in a WARN naming the channel ('[messaging] emit: channel 'push' is not registered; refused N delivery row(s) the dispatcher could only dead-letter …', packages/services/service-messaging/src/messaging-service.ts) — declared-but-unimplemented channels must stay visible failures (#3197)",
           "oracle": "log",
-          "verify": "no sys_inbox_message row and no sys_notification_delivery row for the probe run — read as a before/after count of each table AS THE ADMIN (a member's read of sys_notification_delivery answers 403), or filtered on the probe's notification id, never as 'the table is empty'. sys_notification and sys_notification_delivery are telemetry-class objects, so on a file-DB dev boot they live in the telemetry file beside the primary (trigger.db → trigger.telemetry.db, packages/cli/src/utils/telemetry-datasource.ts#resolveTelemetryDbPath): a count read from a DB file reads that file, not the primary: inbox deliveries DO write sys_notification_delivery rows (emit enqueues one per registered channel × recipient, packages/services/service-messaging/src/messaging-service.ts, QA run #24575) — and the WARN refusal naming channel 'push' in the server log. A delivery row for the probe reported success, or an inbox row, is the FAIL",
+          "verify": "no sys_inbox_message row and no sys_notification_delivery row for the probe run — read as a before/after count of each table AS THE ADMIN (a member's read of sys_notification_delivery answers 403), or filtered on the probe's notification id, never as 'the table is empty'. sys_notification and sys_notification_delivery are telemetry-class objects: on a file-DB boot, dev or start, they live in the primary (trigger.db) unless the boot ran with OS_TELEMETRY_DB=PATH, which moves them to PATH (packages/cli/src/utils/telemetry-datasource.ts#resolveTelemetryDbPath), so a count read from a DB file reads the file the boot composed; a trigger.telemetry.db an earlier release's `os dev` left is not read by a current boot: inbox deliveries DO write sys_notification_delivery rows (emit enqueues one per registered channel × recipient, packages/services/service-messaging/src/messaging-service.ts, QA run #24575) — and the WARN refusal naming channel 'push' in the server log. A delivery row for the probe reported success, or an inbox row, is the FAIL",
           "evidence": "absence check + log excerpt"
         }
       ],
@@ -1343,6 +1423,12 @@
           "date": "2026-11-14",
           "change": "acceptance[4].verify: count sys_notification_delivery as the admin (a member's read answers 403), and read sys_notification / sys_notification_delivery from the telemetry DB file when counting from a file (both declare lifecycle class 'telemetry': packages/services/service-messaging/src/objects/notification-delivery.object.ts, packages/platform-objects/src/audit/sys-notification.object.ts; the file name from packages/cli/src/utils/telemetry-datasource.ts#resolveTelemetryDbPath). No clause changed. Read from source at base 87330e89. Source records: QA records #32949 and #33096 (comment 6851700388) on #32908. Batch E of the #32908 close-out, card #33331",
           "ref": "#33331"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-09",
+          "change": "acceptance[4].verify re-pointed to ruling 7535247132 on #40440 (PR #40527, ADR-0057 §3.6 amended): no boot provisions a telemetry sibling by default any more, so a file count of sys_notification and sys_notification_delivery reads the primary (trigger.db), or the OS_TELEMETRY_DB file when the boot sets one, never trigger.telemetry.db as revision 8 said. No clause changed. Read from source at base 85c3a4cc (packages/cli/src/utils/telemetry-datasource.ts), not driven live",
+          "ref": "#40529"
         }
       ]
     },

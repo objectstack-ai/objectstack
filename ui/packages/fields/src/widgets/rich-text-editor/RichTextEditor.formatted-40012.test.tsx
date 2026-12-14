@@ -10,9 +10,9 @@
  * `richtext` is edited as formatted text with a toolbar (objectstack#40012),
  * read through the widget the record form draws (`RichTextField`).
  *
- *   - `richtext` opens the formatted editor; `markdown` and `html` keep the
- *     source textarea; the grid cell panel (`RichTextSourceField`) keeps it
- *     for all three.
+ *   - `richtext` opens the formatted editor; `html` keeps the source
+ *     textarea; the grid cell panel (`RichTextSourceField`) keeps it for all
+ *     three.
  *   - Toolbar commands write the marks the read face draws.
  *   - Opening writes nothing; a value the editor cannot keep opens as source
  *     with a notice, and is saved untouched.
@@ -25,7 +25,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { Editor } from '@tiptap/react';
-import type { HtmlFieldMetadata, MarkdownFieldMetadata, RichtextFieldMetadata } from '@object-ui/types';
+import type { HtmlFieldMetadata, RichtextFieldMetadata } from '@object-ui/types';
 import { RichTextField, RichTextSourceField } from '../RichTextField';
 // The editor sits behind `import()`: load it at module scope so the lazy
 // boundary resolves at once (ui/AGENTS.md, test discipline).
@@ -60,10 +60,10 @@ describe('RichTextField — richtext is edited as formatted text (objectstack#40
     expect(editable.innerHTML).toBe('<p>hello</p>');
   });
 
-  it.each([
-    ['markdown', { type: 'markdown', name: 'notes' } as MarkdownFieldMetadata],
-    ['html', { type: 'html', name: 'body' } as HtmlFieldMetadata],
-  ])('%s keeps the source textarea', (_type, field) => {
+  // `markdown` has its own visual / source editor (objectstack#40474,
+  // `MarkdownEditor.test.tsx`).
+  it('html keeps the source textarea', () => {
+    const field: HtmlFieldMetadata = { type: 'html', name: 'body' };
     render(<RichTextField value="<p>hi</p>" onChange={() => {}} field={field} />);
     expect(document.querySelector('textarea')).not.toBeNull();
     expect(screen.queryByTestId('richtext-editor')).toBeNull();

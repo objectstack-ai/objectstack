@@ -41,24 +41,14 @@ export const CloudConnectionSettingsPage: Page = {
     type: 'app',
     template: 'default',
     kind: 'full',
+    // The console draws the page's label and description in its own page
+    // header (and the page renderer draws them where no host does), so the
+    // page carries no `page:header` that would repeat its name (#39047).
+    description:
+        'Connect this runtime to an ObjectStack control plane to browse your '
+        + 'organization\'s private packages and install them here.',
     isDefault: false,
     regions: [
-        {
-            name: 'header',
-            width: 'full',
-            components: [
-                {
-                    type: 'page:header',
-                    properties: {
-                        title: 'Cloud Connection',
-                        subtitle:
-                            'Connect this runtime to an ObjectStack control plane to browse your '
-                            + 'organization\'s private packages and install them here.',
-                        // `icon` removed here (#6946): `page:header` never drew one — retired from the spec.
-                    },
-                },
-            ],
-        },
         {
             name: 'main',
             components: [

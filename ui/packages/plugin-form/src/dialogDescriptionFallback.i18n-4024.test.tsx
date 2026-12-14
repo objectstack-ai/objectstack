@@ -64,7 +64,7 @@ const ds: any = {
 };
 
 const EN_FALLBACK = 'Complete the form fields, then submit or cancel.';
-const ZH_FALLBACK = '填写表单字段,然后提交或取消。';
+const ZH_FALLBACK = '填写表单字段，然后提交或取消。';
 
 function inLocale(language: string, body: React.ReactElement) {
   return render(

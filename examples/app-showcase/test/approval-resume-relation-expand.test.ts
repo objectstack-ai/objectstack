@@ -111,7 +111,7 @@ const MEI = { id: 'usr_showcase_phone_demo', email: 'phone.demo@example.com', na
 
 /**
  * [#25758] The directory a dev boot has: the admin, an `owner` member of the
- * Default Organization, and a provisioned persona. An inbox-only `notify`
+ * Default Organization, and a provisioned persona that is a `member` of it. An inbox-only `notify`
  * delivers an address only to the user who holds it, and `role:owner` expands
  * through `sys_member`. The seeded invoice owners (grace@example.com here) are
  * deliberately not users, as on a dev boot. Seeded through the driver, like
@@ -155,6 +155,18 @@ async function installDirectory(engine: any): Promise<void> {
       id: 'mem_admin_owner',
       user_id: ADMIN.id,
       role: 'owner',
+      organization_id: DEFAULT_ORGANIZATION_ID,
+    });
+  }
+  // The persona is a plain member of the admin's organization, as
+  // `seed-approval-demo.ts` (`ensureDemoMembership`) binds it on a dev boot:
+  // an in-app message reaches members of its own organization only.
+  const personaMembership = `mem_showcase_${MEI.id}`;
+  if (!(await members.findOne('sys_member', { where: { id: personaMembership } }))) {
+    await members.create('sys_member', {
+      id: personaMembership,
+      user_id: MEI.id,
+      role: 'member',
       organization_id: DEFAULT_ORGANIZATION_ID,
     });
   }

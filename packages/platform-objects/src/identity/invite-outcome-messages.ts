@@ -22,11 +22,19 @@
  *
  * `{{ result.email }}` is an `outcomeMessages` `template` hole over `result`,
  * the payload invite-member answers (#27948): the invitee's address on the row.
+ *
+ * ⛔ The `sent` copy never says the mail was sent either. `sent` describes the
+ * transport, not the one send: the answer leaves before a queued send is
+ * delivered, and an inline send that fails is swallowed by the vendor's
+ * callback, so the toast cannot know. What the send did is the invitation's
+ * own `delivery_status` (Sending, Sent, Failed with its reason), which
+ * plugin-auth mirrors from the invitation mail's `sys_email` row
+ * (`invitation-delivery-outcome.ts`); the copy points there.
  */
 
 /** `invite_user.outcomeMessages`, on all four mirrors. */
 export const INVITE_USER_OUTCOME_MESSAGES = {
-  sent: 'Invitation sent to {{ result.email }}',
+  sent: 'Invitation created for {{ result.email }}. The email is being sent; its delivery status shows on the invitation.',
   link_only:
     'Invitation created for {{ result.email }}. Mail is not configured on this server, so no email went out. '
     + 'Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in '
@@ -35,11 +43,22 @@ export const INVITE_USER_OUTCOME_MESSAGES = {
 
 /** `sys_invitation.resend_invitation.outcomeMessages`. */
 export const RESEND_INVITATION_OUTCOME_MESSAGES = {
-  sent: 'Invitation resent to {{ result.email }}',
+  sent: 'Invitation renewed for {{ result.email }}. The email is being sent; its delivery status shows on the invitation.',
   link_only:
     'Invitation renewed for {{ result.email }}. Mail is not configured on this server, so no email went out. '
     + 'Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in '
     + 'verifies the address can accept. For anyone else, a platform administrator creates the account.',
+} as const;
+
+/**
+ * [#40960, ruling B, record 7636978050] The toast tone of the outcomes above
+ * (`ActionSchema.outcomeSeverity`), on the four `invite_user` mirrors and on
+ * `sys_invitation.resend_invitation`: `link_only` is done-but-take-note — the
+ * invitation exists, yet no email went out — so it is a warning, not a green
+ * success. `sent` is left out and stays success.
+ */
+export const INVITE_OUTCOME_SEVERITY = {
+  link_only: 'warning',
 } as const;
 
 /**

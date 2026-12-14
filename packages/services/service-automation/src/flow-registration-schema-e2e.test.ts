@@ -85,8 +85,8 @@ describe('AutomationServicePlugin — object-schema resolver wired end-to-end (#
   });
 
   it('bridges the resolver to objectql.registry.getObject (fields + types)', () => {
-    const resolver = (engine as unknown as { objectSchemaResolver: ((n: string) => unknown) | null })
-      .objectSchemaResolver;
+    const resolver = (engine as unknown as { collaborators: { objectSchemaResolver: ((n: string) => unknown) | null } })
+      .collaborators.objectSchemaResolver;
     expect(typeof resolver).toBe('function');
     const schema = resolver!('crm_opportunity') as { fields: string[]; fieldTypes: Record<string, string> };
     expect(schema.fields.slice().sort()).toEqual(['amount', 'is_active', 'stage', 'title']);

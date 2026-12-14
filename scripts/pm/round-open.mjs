@@ -8,7 +8,17 @@
  *   node scripts/pm/round-open.mjs --seat repo:objectstack@ACCOUNT --session session_01… [--own session_01…,…]
  *                                  [--post N] [--intake area:fleet,epic:#N] [--round-minutes 60] [--repo OWNER/NAME]
  *                                  [--json] [--fixture FILE] [--now ISO]
+ *   node scripts/pm/round-open.mjs --writes [--ledger FILE]   # the round's `Writes: N · refused: M (…)` line
+ *   node scripts/pm/round-open.mjs --gap --seat LANE@ACCOUNT --post N   # minutes since the newest round record; LATE / MISSED
  *   node scripts/pm/round-open.mjs --self-test          # offline, no network at all
+ *
+ * ## The round's write ledger and the round gap — two sibling modules
+ *
+ * `round-open.write-ledger.mjs`: the four pm write tools append one line per invocation to the file
+ * `PM_WRITE_LEDGER` names, through the ONE writer there (`withWriteLedger`, re-exported here), and `--writes`
+ * prints the line the triage round record must carry. `round-open.gap.mjs`: `--gap`. Each header is the
+ * authority; this file owns the two flags, still writes nothing to GitHub, and appends to the ledger only when
+ * a write tool imports that writer.
  *
  * ## Why this file exists
  *
@@ -82,6 +92,7 @@ import {
   markerMatches,
   readSignatureLine,
   SEAT_MARK_SOURCE,
+  stripSignatureLine,
   seatMark,
   seatTitleAccount,
   seatIntakeKeys,
@@ -89,6 +100,47 @@ import {
   withSeatNumbers,
 } from './check-half-states.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
+import {
+  ROUND_RECORD_HEADING,
+  WRITES_KEY,
+  WRITES_LINE,
+  WRITES_REASON_CHARS,
+  WRITE_LEDGER_ENV,
+  isTriageRoundRecord,
+  ledgerDelegated,
+  ledgerEntry,
+  parseWritesLine,
+  prescriptionLine,
+  readWriteLedger,
+  roundRecordLedgerRefusal,
+  roundRecordWritesRefusal,
+  roundRecordWritesText,
+  safeRecordText,
+  withWriteLedger,
+  writesLine,
+  writesReader,
+} from './round-open.write-ledger.mjs';
+import { GAP_PHRASES, LATE_AFTER_MINUTES, LATE_TOKEN_PLACE, MISSED_AFTER_MINUTES, gapReading } from './round-open.gap.mjs';
+export {
+  ROUND_RECORD_HEADING,
+  WRITES_KEY,
+  WRITES_LINE,
+  WRITES_REASON_CHARS,
+  WRITE_LEDGER_ENV,
+  isTriageRoundRecord,
+  ledgerDelegated,
+  ledgerEntry,
+  parseWritesLine,
+  prescriptionLine,
+  readWriteLedger,
+  roundRecordLedgerRefusal,
+  roundRecordWritesRefusal,
+  roundRecordWritesText,
+  safeRecordText,
+  withWriteLedger,
+  writesLine,
+};
+export { GAP_PHRASES, LATE_AFTER_MINUTES, LATE_TOKEN_PLACE, MISSED_AFTER_MINUTES };
 
 const REPO_ROOT = new URL('../../', import.meta.url);
 
@@ -488,6 +540,18 @@ export function fixtureGet(fixture, repo) {
 }
 
 // ---------------------------------------------------------------------------
+// The write ledger (`round-open.write-ledger.mjs`) and the round gap (`round-open.gap.mjs`), handed what this
+// file owns; every name they hold is re-exported above.
+// ---------------------------------------------------------------------------
+
+export const writesMain = writesReader({ EXIT_CLEAR, EXIT_USAGE, EXIT_PREREQUISITE });
+
+/** The rule file the gap battery pins (`GAP_PHRASES`, `round-open.gap.mjs`). */
+export const TRIAGE_DUTIES_PATH = '.claude/skills/pm-dispatch/references/triage-duties.md';
+
+export const { roundGap, gapText, gapMain } = gapReading({ ROUND_MINUTES, EXIT_CLEAR, EXIT_USAGE, EXIT_PREREQUISITE, EXIT_INCOMPLETE, stampOf, iso, at, fixtureGet });
+
+// ---------------------------------------------------------------------------
 // CLI
 // ---------------------------------------------------------------------------
 
@@ -497,6 +561,8 @@ const USAGE = [
   '  node scripts/pm/round-open.mjs --seat LANE@ACCOUNT --session SESSION [--own SESSION,…] [--post N]   (an old LANE#N still reads)',
   '                                 [--intake area:NAME,epic:#N] [--round-minutes N] [--repo OWNER/NAME]',
   '                                 [--json] [--fixture FILE] [--now ISO]',
+  '  node scripts/pm/round-open.mjs --writes [--ledger FILE]   # the round record\'s `Writes:` line, read off PM_WRITE_LEDGER',
+  `  node scripts/pm/round-open.mjs --gap --seat LANE@ACCOUNT --post N [--now ISO] [--json]   # minutes since the newest round record: LATE >${LATE_AFTER_MINUTES}, MISSED >${MISSED_AFTER_MINUTES}`,
   '  node scripts/pm/round-open.mjs --self-test',
   '',
   '  --seat    this executing seat (repo:NAME@ACCOUNT, epic:#N@ACCOUNT; an old repo:NAME#N or epic:#N#k still reads); the director and the review chains hold no round mutex.',
@@ -559,6 +625,8 @@ export function parseArgs(argv) {
 }
 
 export function main(argv, deps = {}) {
+  if (argv.includes('--writes')) return writesMain(argv, deps);
+  if (argv.includes('--gap')) return gapMain(argv, deps);
   const parsed = parseArgs(argv);
   if (parsed.error) {
     console.error(`round-open: ${parsed.error}`);
@@ -608,8 +676,10 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'reading 4: the first closed lane card with a claim of this seat, timed by its session': 4,
   'the verdict: foreign, un-clocked-out and under a round yields; own, clocked-out or older does not; a gap is never clear': 8,
   'the CLI: usage, exits and the footer': 9,
+  'the write ledger: one line per invocation, the round record\'s `Writes:` line read off it, and the two refusals': 16,
+  'the round gap: minutes since this seat\'s newest round record — on time, LATE past 75, MISSED n fire(s) past 120 with the covering --since': 12,
 });
-const SELF_TEST_BATTERY_FLOOR = 6;
+const SELF_TEST_BATTERY_FLOOR = 8;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 const batteryCases = new Map();
 let openBattery = null;
@@ -617,6 +687,20 @@ const battery = (name) => {
   openBattery = name;
 };
 let selfTestReachedVerdict = false;
+
+const quietAsync = async (fn) => {
+  const log = console.log;
+  const err = console.error;
+  const out = [];
+  console.log = (...a) => out.push(a.join(' '));
+  console.error = (...a) => out.push(a.join(' '));
+  try {
+    return { code: await fn(), out: out.join('\n') };
+  } finally {
+    console.log = log;
+    console.error = err;
+  }
+};
 
 const quiet = (fn) => (...args) => {
   const log = console.log;
@@ -632,7 +716,7 @@ const quiet = (fn) => (...args) => {
   }
 };
 
-export function selfTest() {
+export async function selfTest() {
   const cases = [];
   const t = (name, actual, expected = true) => {
     const key = openBattery ?? UNATTRIBUTED_BATTERY;
@@ -798,6 +882,101 @@ export function selfTest() {
     t('a post title naming no intake is a gap naming --intake; --intake supplies it', [noIntake.v.exit, noIntake.gaps[0]?.includes('--intake'), run({ issues: [{ ...POST, title: '[PM seat] repo:objectstack · seat 8 — 🟢' }], comments: { 37865: [] } }, { intake: ['area:fleet'] }).v.exit], [EXIT_INCOMPLETE, true, EXIT_CLEAR]);
   }
 
+  battery('the write ledger: one line per invocation, the round record\'s `Writes:` line read off it, and the two refusals');
+  {
+    const L = 'scratch/round.jsonl';
+    const env = { [WRITE_LEDGER_ENV]: L };
+    const appended = [];
+    const append = (p, line) => appended.push([p, line]);
+    const refusing = async () => {
+      console.log('[2026-12-08T02:19Z] ① 取现集 — o/r#40245 (open)');
+      console.log('[2026-12-08T02:19Z] ② REFUSED — the target parks the card in `pm:queue` and still assigns it to `os-bob`');
+      return 2;
+    };
+    const run1 = await quietAsync(() => withWriteLedger({ tool: 'label-write', argv: ['--issue', '40245'], target: 'objectstack-ai/objectstack#40245', exits: { 2: 'refused' } }, refusing, { env, append, now: () => new Date('2026-12-08T02:19:30Z') }));
+    const row = JSON.parse(appended[0]?.[1] ?? '{}');
+    t('⭐ a refused invocation appends ONE line: tool, target, exit, class, and the refusal line with stamp and step mark stripped', [run1.code, appended.length, appended[0]?.[0], row.tool, row.target, row.exit, row.class, row.dry_run, row.prescription], [2, 1, L, 'label-write', 'objectstack-ai/objectstack#40245', 2, 'refused', false, 'REFUSED — the target parks the card in `pm:queue` and still assigns it to `os-bob`']);
+    t('…and the tool\'s own output still reaches the console unchanged (teed, never swallowed)', run1.out.includes('② REFUSED'), true);
+    appended.length = 0;
+    const unset = await quietAsync(() => withWriteLedger({ tool: 'label-write', argv: [], target: 'x#1' }, async () => 2, { env: {}, append }));
+    const selfTestRun = await quietAsync(() => withWriteLedger({ tool: 'label-write', argv: ['--self-test'], target: 'x#1' }, async () => 0, { env, append }));
+    t('⛔ the variable unset: nothing appended and the exit unchanged; --self-test never appends', [unset.code, selfTestRun.code, appended.length], [2, 0, 0]);
+    const delegated = await quietAsync(() => withWriteLedger({ tool: 'post-stamped', argv: [], target: 'x#1' }, async () => ledgerDelegated(4), { env, append }));
+    t('a run handed to its re-exec child (`ledgerDelegated`) appends nothing here — the child holds the output', [delegated.code, appended.length], [4, 0]);
+    const broken = await quietAsync(() => withWriteLedger({ tool: 'issue-create', argv: [], target: 'x#new' }, async () => 0, { env, append: () => { throw Object.assign(new Error('no'), { code: 'EACCES' }); } }));
+    t('⛔ an unwritable ledger never moves the answer: exit 0 stands, one stderr line names the variable and ⛔ never its value', [broken.code, broken.out.includes(WRITE_LEDGER_ENV), broken.out.includes(L)], [0, true, false]);
+    let thrown = null;
+    try {
+      await quietAsync(() => withWriteLedger({ tool: 'close-cards', argv: [], target: 'x#2' }, async () => { throw new Error('boom'); }, { env, append }));
+    } catch (e) {
+      thrown = e.message;
+    }
+    t('a run that throws is appended as `crashed` and the error rethrown', [thrown, JSON.parse(appended[0]?.[1] ?? '{}').class], ['boom', 'crashed']);
+    const rows = readWriteLedger([
+      JSON.stringify({ tool: 'label-write', target: 'objectstack-ai/objectstack#40245', exit: 2, class: 'refused', dry_run: false, prescription: 'REFUSED — parked and assigned' }),
+      JSON.stringify({ tool: 'post-stamped', target: 'objectstack-ai/objectstack#39279', exit: 0, class: 'ok', dry_run: false, prescription: null }),
+      JSON.stringify({ tool: 'post-stamped', target: 'o/r#9', exit: 2, class: 'refused', dry_run: true, prescription: 'x' }),
+      JSON.stringify({ tool: 'label-write', target: 'objectui#3', exit: 2, class: 'refused', dry_run: false, prescription: 'set by `a` at 2026-12-08T05:08Z {{NOW}} <b>' }),
+      'not json',
+    ].join('\n'));
+    const line = writesLine(rows);
+    t('⭐ the line counts writes (dry runs excluded) and names every refusal; the board\'s own repo prints as a bare #N', line.startsWith('Writes: 4 · refused: 3 (#40245 refused: REFUSED — parked and assigned, objectui#3 refused: '), true);
+    t('…a reason carries no stamp, no brace token and no less-than (post-stamped would refuse or eat them); an unparsable ledger line is a refused row', [line.includes('2026-12-08T05:08Z'), line.includes('{{'), line.includes('<'), line.includes('TIME'), line.endsWith('line 5 unreadable: a ledger line that is not one JSON row)')], [false, false, false, true, true]);
+    t('an empty ledger reads `Writes: 0 · refused: 0`, with no parenthesis', writesLine([]), 'Writes: 0 · refused: 0');
+    t('the parser reads its own output back, bulleted or not, and refuses a typed variant', [parseWritesLine(`x\n${line}`).state, parseWritesLine('- Writes: 2 · refused: 0').writes, parseWritesLine('- **Writes:** 3, none refused').state, parseWritesLine('Writes: 2 · refused: 1').state, parseWritesLine('Writes: 1 · refused: 2 (a, b)').state, parseWritesLine('no key here').state], ['read', 2, 'unreadable', 'unreadable', 'unreadable', 'absent']);
+    const SIGT = `triage@hotlong · hotlong · ${ME}`;
+    const rec = (extra) => `${SIGT}\n\n## R1686 round record\n\n{{NOW}} · main \`abc1234\`\n${extra}`;
+    t('⭐ a triage round record with no `Writes:` line is refused (`missing`); an unreadable one (`unreadable`); the pasted line passes', [roundRecordWritesRefusal(rec('- **Mutex:** clear'))?.kind, roundRecordWritesRefusal(rec('- **Writes:** 4'))?.kind, roundRecordWritesRefusal(rec('Writes: 0 · refused: 0'))], ['missing', 'unreadable', null]);
+    t('⛔ not a round record: another lane\'s record, a triage audit comment, an unsigned heading — untouched', [roundRecordWritesRefusal(`repo:objectstack@os-bob · os-bob · ${ME}\n\n## R12 round record`), roundRecordWritesRefusal(`${SIGT}\n\nTriage: lands in area:fleet`), roundRecordWritesRefusal('## R390 round record (objectstack) · triage seat')], [null, null, null]);
+    const reads = (text) => () => text;
+    t('⭐ with the ledger set, a line that is not the ledger\'s reading is `mismatch`, naming both; the ledger\'s own line passes', [roundRecordLedgerRefusal(rec('Writes: 0 · refused: 0'), { env, read: reads(rows.length ? [JSON.stringify(rows[1])].join('\n') : '') })?.kind, roundRecordLedgerRefusal(rec('Writes: 1 · refused: 0'), { env, read: reads(JSON.stringify(rows[1])) })], ['mismatch', null]);
+    t('…a ledger not created yet is no write this round; the variable unset checks nothing', [roundRecordLedgerRefusal(rec('Writes: 0 · refused: 0'), { env, read: () => { throw Object.assign(new Error('x'), { code: 'ENOENT' }); } }), roundRecordLedgerRefusal(rec('Writes: 9 · refused: 0'), { env: {} })], [null, null]);
+    t('each refusal text says nothing was written and names the reader to run', ['missing', 'unreadable', 'mismatch', 'ledger-unread'].every((kind) => { const x = roundRecordWritesText({ kind, line: 'Writes: x', got: 'a', want: 'b', why: 'EACCES' }); return x.includes('REFUSED') && x.includes('Nothing was written') && (kind === 'ledger-unread' || x.includes('round-open.mjs --writes')); }), true);
+    const cli = quiet(main)(['--writes', '--ledger', L], { read: reads(JSON.stringify(rows[0])) });
+    const noLedger = quiet(main)(['--writes'], { env: {} });
+    t('the CLI: `--writes --ledger FILE` prints the line (exit 0); with no ledger named it is usage (2)', [cli.code, cli.out, noLedger.code], [EXIT_CLEAR, 'Writes: 1 · refused: 1 (#40245 refused: REFUSED — parked and assigned)', EXIT_USAGE]);
+  }
+
+  battery('the round gap: minutes since this seat\'s newest round record — on time, LATE past 75, MISSED n fire(s) past 120 with the covering --since');
+  {
+    const T = 'triage@hotlong';
+    const SIGT = `${T} · hotlong · ${ME}`;
+    const rec = (n, min, sig = SIGT) => c(`${sig}\n\n## R${n} round record\n\nWrites: 0 · refused: 0`, min);
+    const thread = (newest) => [rec(1677, newest + 130), c(`${SIGT}\n\nTriage: lands in area:fleet`, newest - 5 > 0 ? newest - 5 : 0), rec(1678, newest), rec(1699, 1, `triage@os-warren · os-warren · ${OTHER}`)];
+    const gapAt = (newest) => roundGap({ rows: thread(newest), seat: T, nowMs: NOW });
+    const on = gapAt(60);
+    const late = gapAt(80);
+    const missed = gapAt(190);
+    t('⭐ on time: 60 min since the newest record of THIS seat (another triage seat\'s newer record and a non-record comment ignored)', [on.verdict, on.minutes, on.fires, on.record.heading], ['on-time', 60, 0, 'R1678 round record']);
+    t('the edges: 75 min is on time, 76 is LATE; 120 is LATE, 121 is MISSED 1 fire', [gapAt(75).verdict, gapAt(76).verdict, gapAt(120).verdict, gapAt(121).verdict, gapAt(121).fires], ['on-time', 'late', 'late', 'missed', 1]);
+    t('⭐ LATE at 80 min, no fire counted missed', [late.verdict, late.minutes, late.fires], ['late', 80, 0]);
+    t('⭐ MISSED at 190 min: 2 fires, and the covering --since is the newest record\'s own time', [missed.verdict, missed.fires, missed.since], ['missed', 2, ago(190).replace(/:\d\d\.\d{3}Z$/u, 'Z')]);
+    const missedLine = gapText(missed, { seat: T, post: 39279 });
+    t('the MISSED line opens with the token the record repeats and prints the sweep with that --since', [missedLine.startsWith('round-gap: MISSED 2 fire(s) — 190 min since R1678 round record'), missedLine.endsWith(`node scripts/pm/first-touch-sweep.mjs --since=${missed.since}`)], [true, true]);
+    t('the LATE line names LATE and the sweep; the on-time line names no sweep', [gapText(late, { seat: T, post: 1 }).startsWith('round-gap: LATE — 80 min'), gapText(late, { seat: T, post: 1 }).includes('--since='), gapText(on, { seat: T, post: 1 }).includes('--since')], [true, true, false]);
+    // A late round's own record: the token on the first line UNDER the heading is read by both recognisers; above it, by neither.
+    const lateRec = (above, writes = 'Writes: 0 · refused: 0') => c(above ? `${SIGT}\n\nLATE — 80 min since R1678\n## R1700 round record\n\n${writes}` : `${SIGT}\n\n## R1700 round record\nLATE — 80 min since R1678\n\n${writes}`, 2);
+    const under = roundGap({ rows: [...thread(82), lateRec(false)], seat: T, nowMs: NOW });
+    const above = roundGap({ rows: [...thread(82), lateRec(true)], seat: T, nowMs: NOW });
+    t('⭐ a LATE record with the token on the first line under its heading is a round record: post-stamped holds it to `Writes:`, and the next --gap reads it (on time)', [isTriageRoundRecord(lateRec(false).body), roundRecordWritesRefusal(lateRec(false, '- **Mutex:** clear').body)?.kind, under.verdict, under.record.heading], [true, 'missing', 'on-time', 'R1700 round record']);
+    t('⛔ the token on a line ABOVE the heading hides the record from both: no `Writes:` hold, and --gap reads the older record (LATE again); the LATE line names the place', [isTriageRoundRecord(lateRec(true).body), roundRecordWritesRefusal(lateRec(true, '- **Mutex:** clear').body), above.verdict, above.record.heading, gapText(late, { seat: T, post: 1 }).includes('on the first line UNDER this round record\'s `## RN round record` heading'), GAP_PHRASES.includes(LATE_TOKEN_PLACE)], [false, null, 'late', 'R1678 round record', true, true]);
+    t('no record of this seat on the post is `none`, never on time', [roundGap({ rows: [rec(5, 10, `triage@os-warren · os-warren · ${OTHER}`)], seat: T, nowMs: NOW }).verdict, roundGap({ rows: [], seat: T, nowMs: NOW }).verdict], ['none', 'none']);
+    const fx = { issues: [], comments: { 39279: thread(190) } };
+    const cli = quiet(main)(['--gap', '--seat', T, '--post', '39279'], { get: fixtureGet(fx, REPO), nowMs: NOW });
+    const none = quiet(main)(['--gap', '--seat', 'triage@nobody', '--post', '39279'], { get: fixtureGet(fx, REPO), nowMs: NOW });
+    const down = quiet(main)(['--gap', '--seat', T, '--post', '39279'], { get: fixtureGet({ comments: { 39279: null } }, REPO), nowMs: NOW });
+    t('the CLI: --gap reads the post and prints the MISSED line (exit 0); no record is INCOMPLETE (4); an unread post is PREREQUISITE (3)', [cli.code, cli.out.startsWith('round-gap: MISSED 2 fire(s)'), none.code, down.code], [EXIT_CLEAR, true, EXIT_INCOMPLETE, EXIT_PREREQUISITE]);
+    const usage = [quiet(main)(['--gap', '--post', '1']).code, quiet(main)(['--gap', '--seat', T]).code, quiet(main)(['--gap', '--seat', T, '--post', '1', '--bogus']).code];
+    t('usage: no --seat, no --post, or an unknown flag is exit 2', usage, [EXIT_USAGE, EXIT_USAGE, EXIT_USAGE]);
+    let duties = '';
+    try {
+      duties = readFileSync(new URL(TRIAGE_DUTIES_PATH, REPO_ROOT), 'utf8');
+    } catch {
+      duties = '';
+    }
+    t('⭐ the rule line is in triage-duties.md, thresholds included: a changed 75 or 120 on either side is red', GAP_PHRASES.filter((ph) => !duties.includes(ph)), []);
+  }
+
   const failed = cases.filter((x) => !x.ok);
   for (const f of failed) console.error(`  ✗ ${f.name} — ${f.detail}`);
   const floor = [];
@@ -821,7 +1000,7 @@ export function selfTest() {
 
 if (isEntrypoint(import.meta.url)) {
   if (process.argv.includes('--self-test')) {
-    const code = selfTest();
+    const code = await selfTest();
     if (!selfTestReachedVerdict) {
       console.error('✗ round-open self-test: selfTest() returned without reaching its verdict — not a pass.');
       process.exit(1);

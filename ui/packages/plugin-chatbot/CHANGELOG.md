@@ -1,481 +1,6 @@
 # @object-ui/plugin-chatbot
 
-## 19.0.0-next.6
-
-### Patch Changes
-
-- ee43199: fix(plugin-chatbot): a refused AI approve or reject says why, not "HTTP 403"
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The approve and reject doors answer a refusal with the error envelope `{ success: false, error: { code, message, details: { reason } } }`. The chat's inline confirmation card read `error` only when it was a bare string, so every refusal drew `Approval failed: HTTP <status>`, a rejection included.
-  
-  - `details.reason: 'pending_action_session_required'` (the request was not admitted by the person's own signed-in session) now draws a localized sentence, new key `aiApprovals.sessionRequired`, in the chat card and in the AI Approvals inbox alike.
-  - Any other refusal draws the server's own `error.message`; a bare-string `error` is still shown as it was.
-  - With no usable body the fallback names the button pressed: a failed rejection reads `Rejection failed: HTTP <status>`, never `Approval failed`.
-  - `ToolDecisionState`'s `error` arm gains an optional `reason`, the server's `details.reason`, for a host that draws its own card.
-  - The `headers` option docs of `useHitlInChat` and `usePendingActions` no longer offer `Authorization` as an example: the decision doors refuse an API key or service token there, whoever it resolves to.
-- ee972c1: chore(chatbot): a stored `cite_records` result is read through `parseResultEnvelope` alone
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  No behaviour change. Reading a stored message's verified citations back off its last `cite_records` result had a second unwrap of the `{ type: 'text', value }` envelope. `parseResultEnvelope` already removes that envelope, so the extra unwrap is gone.
-- 789893a: **Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
-  
-  feat(console): a cited passage opens where the answer quotes it, in a body reader beside the conversation
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  Who sees it: anyone reading an AI answer that cites records (ADR-0160 D9, as amended for objectstack-ai/objectstack#39505). What is drawn as a citation is the turn's verified list, no more and no fewer: a passage the answer quotes that the turn did not cite stays plain text.
-  
-  - **The passages the answer quotes are the links** (`@object-ui/plugin-chatbot`, inside `ChatbotEnhanced`). Once the answer has finished, each passage of the answer that quotes a verified citation, whole or as an excerpt inside quotation marks, is underlined; a click opens that citation's record at the passage through the host's `onOpenRecord`, which now also receives `quote`, `context` and `siblingQuotes` (the answer's other cited passages of the same record). An ellipsis, or the `｜` of a quoted table row, splits an excerpt into pieces that each must be in the passage; the block quoting the most of a passage is the one marked. A record link in a cited answer opens its record with every passage of it the answer cites. A citation the answer does not quote is listed as a chip under it, as before. A turn's citations are drawn once, under its answer.
-  - **Citations survive a reload.** The chat (`@object-ui/plugin-chatbot`, internally) reads a stored message's verified list back off its last `cite_records` result when the message carries no citation part. The exported `hydratedMessagesToChatMessages` (`@object-ui/app-shell`) now moves a turn's `recordCitations` to the turn's last assistant message and removes them from the turn's earlier rows.
-  - **The body reader** (`@object-ui/app-shell`, internal to the console's chat). A cited open shows the record's body alone, beside the conversation: the field its context pack declares as `body` (else a long-text field that holds the passage), scrolled to the passage and marked, with the answer's other cited passages of that record marked lightly. Its inner edge resizes it (remembered per browser), and it closes when the page changes. The `ai:chat` page opens it on the right, the assistant drawer's rail on the left (the right in its full window); on a phone there is no reader. Only a cited open goes to the reader; every other record link and the `open_record` card open as before.
-  - `@object-ui/i18n`: `chatbot.recordReader.*` and `chatbot.toolCalls.cite_records` in every pack.
-- cadf919: fix(plugin-chatbot): a chart in the chat fits its column; a turn says its answer is being written; a one-question card offers no Send beside its options
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  - A chart in an assistant answer is now as wide as the message column, at most 520px. It was sized from the viewport (`min(520px, 80vw)`), so in the docked chat it ran past the column and its last bars were clipped. A bubble that carries a chart takes its column's full width (`MESSAGE_CONTENT_WITH_CHART_CLASS`), as a bubble with a diagram already did, so the chart keeps a definite width.
-  - While a turn is still streaming, every tool it called has finished and no answer text has arrived, the message shows "Writing the answer…" under its finished step line instead of nothing. New key `chatbot.phase.writing`, in every shipped locale.
-  - A clarifying card with one question answers on the pick, so it no longer draws a Send button beside the options; Send appears once the "type something else" row holds text. "Pick, then Send" used to send the answer, close the card and land the second click on the composer's Stop. To retry a pick after a failed send, pick the option again. Cards with several questions keep Next and Send.
-- 715cb7f: fix(ai-chat): authoring step titles, the page chip and answer-source filters no longer show internal names
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: anyone using the in-app assistant, most visibly in a non-English console.
-  
-  - **Step titles.** The seven tools of an in-app build turn (`start_app_building`, `read_skill`, `list_metadata_items`, `get_metadata_item`, `list_drafts`, `save_metadata_draft`, `delete_metadata_draft`) now have a step title in every shipped language pack. Before, they read as English title-case (`Save metadata draft`) beside localized steps. The label-coverage test now also reads the light authoring door's tool list, so a tool the door gains fails it until every pack titles it.
-  - **Page chip.** On a dashboard, report or page the chip reads the label that page's menu entry shows ("Viewing: System overview"), as an object page already did. While a label is still loading the chip shows nothing; it never prints the internal `type · name` pair, which stays on the chip's tooltip.
-  - **Answer source.** A filter on a reference field (a lookup, a master-detail or a user field) in "How this was computed" names the record it compares with ("account Equals Acme Corp") instead of its id. The names are read as the viewer, one read per referenced object; the id stays on the name's tooltip, and a record the viewer cannot read keeps its id.
-- 60d2e0f: docs(plugin-chatbot): the README documents `rateAnswers`, `saveAnswers` and their route bases
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  No behaviour change. The package README gains a section, "Rate and save an answer", for four `ChatbotEnhanced` props that shipped undocumented: `rateAnswers` and `answerFeedbackApiBase`, `saveAnswers` and `answerSaveApiBase`. It gives each prop's type and default, the server routes each control calls, when a control is not drawn, and what the chat does when the server refuses a draft action with `report_authoring_requires_manage_metadata`. The docs page `frontend/plugins/plugin-chatbot` carries the same section.
-- f652abc: feat(plugin-chatbot): the composer's accept list, size limit and refusal notice on the `/core` entry; the workbench ask box refuses a file in the composer's words
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  Who sees it: everyone who attaches a file in the ask box under the workbench greeting.
-  
-  - **Workbench ask box:** a picked file the AI drawer's composer would refuse (a type it does not take, or over its 10 MB limit) is now refused in the box too, with the composer's amber notice naming the files; the other files of the pick still attach. Sending the question, or the notice's close button, clears it. The box reads the composer's accept list and size limit instead of keeping its own copy.
-  - **Developer note:** `@object-ui/plugin-chatbot/core` now exports `CHAT_COMPOSER_ACCEPTED_FILE_TYPES`, `CHAT_COMPOSER_MAX_FILE_SIZE`, `useAttachmentRefusalNotice`, `AttachmentRefusedNotice` and the `ComposerAttachmentRefusal` type (all already exported from the package root), plus the new `sortComposerFiles(files, { acceptedFileTypes, maxFileSize })`, which sorts a native file pick the way `PromptInput` does and returns the refusals ready for the notice's `report`. A host can import them without loading the chat UI.
-- a095b32: fix(plugin-chatbot): after Stop, the console chat shows the stopped turn's answer once the server has stored it, so it is not asked for twice
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  - `useObjectChat` takes a new `onStopped` callback (API mode). It fires after the person's Stop ends a turn and names that turn (`StoppedTurn`, exported): a resume's `resume.turnId`, otherwise the request's top-level `turnId`. The AI SDK's Stop never reaches `onError`, so a host that reconciles the thread with the store only on errors never learned of it. It fires from the first render that shows the chat idle (`isLoading` false), not from the SDK's `onFinish`, which runs before React re-renders: a host that reads its own loading state then sees the chat as the person does. The stop the SDK makes itself when the chat unmounts does not fire it, and a new request before that render drops the report.
-  - The stop `useObjectChat` returns in API mode is now that tracked Stop; it still stops the request as before.
-  - The console chat pane looks for the stopped turn's answer in the stored conversation, at once and then at about 2, 7, 17, 37 and 77 seconds after the Stop while the server may still be finishing it, and shows it once it is there. It takes only an answer stored under the stopped turn's id, and stops looking when the person sends again or another request (Regenerate, Continue) runs.
-- 784e769: feat(spec,console): the chat protocol carries an explicit stop for a turn, and the console's Stop sends it
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: added
-  
-  Stop in the AI chat used to close the stream only. The server was never told, so the turn kept running its remaining rounds, stored them and drew on the AI allowance. Ruled on objectstack-ai/objectstack#39750 (ruling A, 「A 真停(推荐)」): Stop really stops.
-  
-  - **Spec (`@objectstack/spec/api`)**: new `POST /api/v1/ai/conversations/:id/turns/:turnId/stop`, declared in `ai-turn-stop.zod.ts`. Success `data` is `StopAiTurnResponseSchema` (`conversationId`, `turnId`, `outcome`), with `outcome` one of `stopped`, `already_stopped`, `already_ended`. Idempotent, and safe to race the turn: a stop that arrives before the turn starts holds it stopped (kept at least 10 minutes). A stopped turn is never run again: a retry by its `turnId` or a resume by `resume.turnId` runs nothing and answers a stream carrying only the stopped turn end. A stop of a turn that ended resumable answers `stopped` and takes the resume away; `already_ended` answers only a turn that ended for good. Refusals use standard codes only (`AiTurnStopErrorCodeSchema`): 403 for a conversation that is not the caller's, 404 for one that does not exist, plus the AI door's 401, 501 and 503. The route is served by the cloud AI service; until it ships, the console's stop gets no `stopped` answer and nothing changes on screen.
-  - **Spec (`@objectstack/spec/ai`)**: `TurnEndSchema` gains optional `stopped`. The server stores the stopped turn's end with `stopped: true` and `resumable: false` on the turn's last stored message, whatever its role (`AiConversationMessageSchema.turnEnd`): with no answer stored after the stop, that can be the person's own message or a `tool` row. A reloaded conversation still shows the turn as stopped. Absent reads as `false`. An older console that still reads `TurnEndSchema` closed treats a turn end carrying the key as no turn end: on that turn it draws no Continue.
-  - **Console**: with `turnStopApiBase` (the AI page and dock pass the AI service base), Stop first sends the stop for the turn in flight, through the host's authenticated `apiFetch` with cookies, then closes the stream. Until cloud#5516 serves the route, the turn still runs on the server as before. The turn's last message shows "Stopped · Changes already made are not undone." only when the server answers `stopped` or `already_stopped`, or the stored turn end says `stopped: true`. The history reload reads a stored turn end from the person's message or a `tool` row too, so the label survives a reload when no answer was stored. New keys `chatbot.turnStopped.label` and `chatbot.turnStopped.note`, in every shipped locale.
-- bc7e63a: fix(plugin-chatbot): cited passages are no longer listed before the answer has begun
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  - An answer's verified record citations reach the chat before its first word. Until then the message listed every cited passage as a chip, and the list went away once the answer quoted them. A turn now lists its citations only once it draws an answer: text, a question card, or, when the turn has ended, a chart or a draft review. The same holds for a conversation opened while its turn still runs.
-- b82e007: feat(spec,console): a round's text can stream live and be taken back as narration
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: added
-  
-  - `AiAgentChatRequestSchema` gains an optional `streamRounds`. `true` says the client can take text back, so the server may send the text of a round that can call tools as the model writes it. Absent or `false`, the stream is unchanged, and a server that does not know the field ignores it.
-  - `@objectstack/spec/ai` exports `ROUND_NARRATION_PROVIDER_METADATA`, the mark on a text part whose round went on to call tools, and its reader `isRoundNarrationPart`.
-  - The console's chat sends `streamRounds: true`. Marked text leaves the answer, is drawn with the turn's steps when they are expanded, and is not sent back to the agent. "How this was computed" is drawn once the answer has ended.
-  - After a dropped stream the console keeps looking for the turn's stored answer, as it does after Stop, and shows it in place of the error.
-- 10141e4: fix(console): the record reader no longer freezes on a body with a large table
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  - Opening a cited passage in a body of several thousand table cells blocked the page for seconds: every text block was compared with every other one, once per cited passage. Each block is now asked only about its own subtree, and the same blocks are found.
-  - Clicking another passage of the same body moves the mark without drawing the body again.
-- Updated dependencies [80ff391]
-- Updated dependencies [37c9ccb]
-- Updated dependencies [43ae80e]
-- Updated dependencies [d769237]
-- Updated dependencies [9e0ca91]
-- Updated dependencies [147f389]
-- Updated dependencies [1a3eb7f]
-- Updated dependencies [ee43199]
-- Updated dependencies [1e0063f]
-- Updated dependencies [726956e]
-- Updated dependencies [d6508b1]
-- Updated dependencies [54e71e9]
-- Updated dependencies [e15e96e]
-- Updated dependencies [4b7826d]
-- Updated dependencies [789893a]
-- Updated dependencies [fcfe54b]
-- Updated dependencies [5796b9b]
-- Updated dependencies [9979315]
-- Updated dependencies [538565c]
-- Updated dependencies [7642f26]
-- Updated dependencies [b88d069]
-- Updated dependencies [ef4e8c5]
-- Updated dependencies [c9a2c40]
-- Updated dependencies [cadf919]
-- Updated dependencies [715cb7f]
-- Updated dependencies [8e8b136]
-- Updated dependencies [8b98deb]
-- Updated dependencies [40bc109]
-- Updated dependencies [c5e4900]
-- Updated dependencies [aa37e2d]
-- Updated dependencies [2f640d9]
-- Updated dependencies [b9be251]
-- Updated dependencies [ec852d7]
-- Updated dependencies [b37e2a0]
-- Updated dependencies [b4fe7d7]
-- Updated dependencies [b8b7727]
-- Updated dependencies [9d033b7]
-- Updated dependencies [43b0afa]
-- Updated dependencies [3d1482a]
-- Updated dependencies [04c6bb7]
-- Updated dependencies [7e7f128]
-- Updated dependencies [c8bd98f]
-- Updated dependencies [ac67006]
-- Updated dependencies [b1df2c9]
-- Updated dependencies [4bdc776]
-- Updated dependencies [a817739]
-- Updated dependencies [478d982]
-- Updated dependencies [111b057]
-- Updated dependencies [28ed967]
-- Updated dependencies [d89b4a4]
-- Updated dependencies [b0478d0]
-- Updated dependencies [adfb29e]
-- Updated dependencies [51ec127]
-- Updated dependencies [10023a6]
-- Updated dependencies [e913b3b]
-- Updated dependencies [14fce1d]
-- Updated dependencies [b9183ea]
-- Updated dependencies [08f57e2]
-- Updated dependencies [3591ecf]
-- Updated dependencies [6eb313c]
-- Updated dependencies [c385d91]
-- Updated dependencies [e4ac351]
-- Updated dependencies [e5d395d]
-- Updated dependencies [39f28e8]
-- Updated dependencies [a7886d3]
-- Updated dependencies [81c37c2]
-- Updated dependencies [9804d81]
-- Updated dependencies [af545ea]
-- Updated dependencies [d4e6020]
-- Updated dependencies [296c0e9]
-- Updated dependencies [01503f8]
-- Updated dependencies [95469b0]
-- Updated dependencies [eb7cce2]
-- Updated dependencies [5d570e0]
-- Updated dependencies [784e769]
-- Updated dependencies [1602a49]
-- Updated dependencies [a660413]
-- Updated dependencies [57bffa6]
-- Updated dependencies [cf323ff]
-- Updated dependencies [59afb6c]
-- Updated dependencies [af29db1]
-- Updated dependencies [40b59f0]
-- Updated dependencies [03e32b3]
-- Updated dependencies [b82e007]
-- Updated dependencies [3fd287b]
-- Updated dependencies [a071255]
-- Updated dependencies [4a1e898]
-- Updated dependencies [793e077]
-- Updated dependencies [57357ab]
-- Updated dependencies [0defe10]
-- Updated dependencies [425b0ab]
-- Updated dependencies [d5be690]
-  - @objectstack/spec@19.0.0-next.6
-  - @object-ui/i18n@19.0.0-next.6
-  - @object-ui/components@19.0.0-next.6
-  - @object-ui/types@19.0.0-next.6
-  - @object-ui/core@19.0.0-next.6
-  - @object-ui/react@19.0.0-next.6
-
-## 19.0.0-next.5
-
-### Patch Changes
-
-- 96aa479: fix(console): a reloaded user turn draws the person's words and their attachments, and is sent to the agent again as it was first sent
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  After a reload, a user turn that carried an attachment drew the text the agent read: the person's words, the model note and one `[Attached file …]` line per file, joined, with no image or file chip. The conversation store now keeps the turn as sent beside that text (cloud#5401, returned as `AiMessageSchema.parts`), and the console draws from it:
-  
-  - server history: a user row's `parts` are rebuilt into the turn's words, its marked model note and one `file` part per stored attachment (`storedUserTurnParts`); a part with no stored-file id, an address the bubble may not draw, or any other type is left out. A row without `parts` (stored before) draws its `content` as before;
-  - the message cache keeps a user turn's files, model note and local attachments, so a cache restore draws the same bubble;
-  - a restored user turn carries `attachments`, `localAttachments` and the new `modelNote`, and the chat store is seeded from them with the send's own builder (`userTurnPartsOf`), so the bubble draws them and the agent is sent the turn again as it was first sent.
-- 640e2f9: fix(plugin-chatbot,app-shell): the AI chat composer takes images and spreadsheets only
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The composer's default accept list offered PDF and Word files. A PDF was uploaded and sent to the model as a file part, which failed the whole turn on OpenAI-compatible providers that refuse an inline PDF (objectstack-ai/cloud#5428); a Word file was never read at all. The default list is now `image/*,.txt,.csv,.tsv,.xlsx,.xlsm`: images are uploaded as before, spreadsheets are parsed in the page as before, and a PDF, Word or any other file picked, pasted or dropped is refused with the composer's notice. The console's upload no longer takes a PDF either, so a host with its own accept list cannot send one.
-- Updated dependencies [1cbcf46]
-- Updated dependencies [38f702c]
-- Updated dependencies [a549983]
-- Updated dependencies [af457fe]
-- Updated dependencies [3af1b4b]
-- Updated dependencies [301a378]
-- Updated dependencies [c19307a]
-- Updated dependencies [f32b7d6]
-- Updated dependencies [c9ea363]
-- Updated dependencies [d07ece7]
-- Updated dependencies [37a2151]
-- Updated dependencies [5c00c57]
-- Updated dependencies [f00ab66]
-- Updated dependencies [eb947b6]
-- Updated dependencies [bb2c500]
-- Updated dependencies [05e97de]
-- Updated dependencies [531d132]
-- Updated dependencies [91954d3]
-- Updated dependencies [31a291a]
-- Updated dependencies [dee265e]
-- Updated dependencies [6aa7b9f]
-- Updated dependencies [bc67b32]
-- Updated dependencies [d7ac4ab]
-- Updated dependencies [4868231]
-- Updated dependencies [5c2a41a]
-- Updated dependencies [79d7153]
-- Updated dependencies [801dda1]
-- Updated dependencies [9e6a192]
-- Updated dependencies [bbc6411]
-- Updated dependencies [c335a23]
-- Updated dependencies [64188fb]
-- Updated dependencies [3787cb6]
-- Updated dependencies [526d87e]
-- Updated dependencies [8f241d4]
-- Updated dependencies [91d5e9b]
-- Updated dependencies [09a1d7b]
-- Updated dependencies [3c0e8b4]
-- Updated dependencies [4494911]
-- Updated dependencies [5f55f96]
-- Updated dependencies [3e83ef2]
-- Updated dependencies [6477f39]
-- Updated dependencies [0b9a11b]
-- Updated dependencies [e57fb78]
-- Updated dependencies [44cf0fc]
-- Updated dependencies [42bf4c9]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [f61773f]
-- Updated dependencies [d11b7fd]
-- Updated dependencies [1177710]
-- Updated dependencies [8d081ed]
-- Updated dependencies [259cc46]
-- Updated dependencies [ec3df88]
-- Updated dependencies [14de0ff]
-- Updated dependencies [347998b]
-- Updated dependencies [6e07cd8]
-- Updated dependencies [458575c]
-- Updated dependencies [fcdb79d]
-- Updated dependencies [fb26c1c]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [5baf187]
-- Updated dependencies [04eba3d]
-- Updated dependencies [69dd4b0]
-- Updated dependencies [69dd4b0]
-  - @objectstack/spec@19.0.0-next.5
-  - @object-ui/types@19.0.0-next.5
-  - @object-ui/components@19.0.0-next.5
-  - @object-ui/i18n@19.0.0-next.5
-  - @object-ui/core@19.0.0-next.5
-  - @object-ui/react@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Patch Changes
-
-- 84d209d: feat(console): the chat's draft review card publishes a draft, pinned to the version the turn saved
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: added
-  
-  Widened: `DraftReviewItemSchema` (`@objectstack/spec/ai`, the row of the `data-draft-review` stream part) gains the optional `version`, the draft's version token as the turn's last save of it wrote it (the save receipt's `version`). `DraftReviewCardProps` and `ChatbotEnhancedProps` gain the optional `onPublishDraft`, and `@object-ui/plugin-chatbot` exports the type `DraftReviewPublishResult`; the card's Publish strings are added to every shipped locale pack.
-  
-  The contract that nothing is published from the chat changes. The review card under an ask turn's answer now carries a Publish button per draft: one click publishes that one draft as the signed-in person, through the item's own publish (`POST /meta/:type/:name/publish?package=`), with the row's `version` sent as the body's `draftVersion`. A draft changed after the turn saved it is refused `409 METADATA_CONFLICT`, nothing is published, and the row says the draft changed since the turn. Any other refusal (a member who may not publish gets `PERMISSION_DENIED`) is shown on the row with the platform's code and sentence. Publish is offered only on a row that carries a `version` and whose verdict is `publishable`; a refused, withheld or unversioned row shows it disabled with the reason and is published in Studio through the review links, as before. The agent is given no publish: the click is always the person's. Nothing is discarded from the chat.
-  
-  `verdictWithheld`'s description now also covers a draft the door left unjudged under a bound such as `MAX_RECORDS_EXCEEDED`, not only a verdict the person may not read; its shape is unchanged.
-  
-  A host that fills the `data-draft-review` part must state each row's `version` for the button to be enabled; a part without it draws the card as before, with Publish disabled.
-  
-  Why the protocol line reads added: `DraftReviewItem` is on the authorable surface the ratchet records (`packages/spec/authorable-surface/ai.json`), and `version` is a key that enters it. Nothing a released version accepts is refused now.
-- 06d5dff: feat(chatbot): a mermaid block in a chat answer is drawn as a diagram the reader can enlarge, reorient and download
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A fenced `mermaid` block in an assistant answer used to show as a code box of arrow syntax. It is now drawn by `AnswerDiagram`, registered for the `mermaid` language through streamdown's `plugins.renderers` in `CHAT_MARKDOWN_PLUGINS`:
-  
-  - A flowchart reads left to right when the answer column is at least 560px wide and top to bottom when it is narrower, whatever direction the model wrote; a control beside the diagram switches it by hand.
-  - The inline view is capped at `min(180px, 25vh)` and fades out when cropped; a click, Enter or Space opens the full diagram in a dialog. The wheel and a drag still scroll the conversation.
-  - Download saves a PNG in the light theme on white at 2x, named after the diagram's `accTitle` when it has one.
-  - Mermaid loads on the first diagram and renders with `securityLevel: "strict"`. A source it cannot parse shows its text under a short notice; an incomplete block while the answer streams shows a placeholder.
-  - An answer that carries a diagram takes the full column width.
-  
-  `@object-ui/plugin-chatbot` now depends on `mermaid` directly. Its strings are the new `chatbot.answer.diagram*` keys, added to every shipped locale pack.
-- 1d82054: fix(plugin-chatbot): a long link in an assistant answer wraps in place instead of dropping below its list bullet
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  With link safety on, streamdown draws every link in an answer as a `<button>`, and a browser lays a button out as one unbreakable inline-block whatever its `display` says. A link longer than the rest of its line (a long policy or record title in a list of sources) dropped below the bullet onto a line of its own, and the text after it moved down a line too. The answer now gives a link button `display: contents`, so its label flows and wraps as ordinary inline text after the bullet. The color, underline and click handling are unchanged.
-- 55f73f0: fix(app-shell): the first question box on an app's AI inquiry page (`ai:chat`) takes attachments
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The question box an app's AI inquiry page shows before its first question now takes the same files as the conversation composer: any image, PDF, Word (.doc, .docx), text (.txt) and spreadsheet (.csv, .tsv, .xlsx, .xlsm) files, up to 10 MiB each. A file can be pasted (a screenshot from the clipboard), dropped on the box, or picked with the new attach button beside the send button. The attached files show in the box before the send, each with a remove button, and are sent with the first question, a suggested question included. A question made of a file alone can be sent, as in the conversation. A file the box refuses is named in the same notice the conversation composer shows, with the accepted types or the size limit.
-  
-  Before, the box took text only: a pasted image was dropped with nothing said, and the only way to send a file was to ask something first and attach it in the conversation.
-  
-  `@object-ui/plugin-chatbot` exports what its composer accepts and how it refuses a file, for a host that draws its own question box from `AIElements.PromptInput`: `CHAT_COMPOSER_ACCEPTED_FILE_TYPES`, `CHAT_COMPOSER_MAX_FILE_SIZE`, `useAttachmentRefusalNotice`, `AttachmentRefusedNotice` and `promptMessageFiles`. `ChatbotEnhanced` uses the same ones, and its defaults and refusal wording are unchanged. `ChatDockConversation`'s `renderEmptyState` hands the host an `ask` that also takes the files.
-  
-  Nothing to migrate.
-- 1b8349f: fix(console): the AI chat user bubble shows the person's words and the files they attached, not the note written for the model
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A turn sent with attachments used to draw, in the person's own bubble, the line written for the model (`(Files the user attached (1): image.png — sent as files with this message.)`, or its Chinese form), and drew no sign of the files themselves; an image sent with no words showed only that line.
-  
-  The bubble now draws only what the person typed, plus the turn's files: a stored image as a thumbnail and any other stored file as a chip with its name, each opening the stored file in a new tab. A spreadsheet read in the page is a chip with no link (its bytes never leave the page). A file that was not sent (over the size cap, of a type the chat does not read, or whose upload failed) is a muted chip, with one sentence per reason in the console's language; a spreadsheet that could not be read says so the same way.
-  
-  What the model is sent is unchanged in substance. A file that was sent is no longer named in the turn's text, because the chat route names each file part to the model itself. The spreadsheet brief and the lines about files that were not sent ride the turn as a separate text part marked as a model note (`MODEL_NOTE_PROVIDER_METADATA`), which the server joins to the turn's text like any other text part and the bubble does not draw.
-  
-  `@object-ui/plugin-chatbot`: `useObjectChat().sendMessage` takes an optional fourth argument, `ChatTurnExtras` (`modelNote`, `localAttachments`), and a turn with no words now sends when it carries a file part or a model note. `ChatbotEnhancedMessage` gains the optional `attachments` and `localAttachments`. New exports: `MODEL_NOTE_PROVIDER_METADATA`, `LOCAL_ATTACHMENTS_PART_TYPE`, and the types `ChatTurnExtras`, `ChatLocalAttachment`, `ChatLocalAttachmentState`, `ChatMessageAttachment`. `@object-ui/i18n` adds `chatbot.attachment.uploadFailed` and `chatbot.attachment.notRead` to every shipped locale pack.
-  
-  A reloaded conversation still shows the stored text of the user's turn, which the server keeps as the text parts joined plus one reference line per file; that half is not changed here.
-- 291563f: fix(console): the chat's record-write card names the files on a file or image field, and a kept file no longer reads as removed
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The card the chat shows before it creates or updates one record drew a file or image field as raw data. A new value read as the bare file id, and on an update the stored value read as struck-through JSON followed by the new ids, so files the write keeps looked removed. The card now reads the field type it carries and draws each file by name on both sides, in the same form. On an update, a file present on both sides reads plainly, only a file the write removes is struck through, and a file it adds is marked. A file the card cannot name, such as a fresh attachment the proposal holds only as an id, reads as a neutral label and never as the id. When the proposed value already carries a file's name, that name is used. Other fields still read old → new.
-  
-  `ChatbotEnhancedProps` gains the optional `recordWriteUnnamedFileLabel` (default "Attached file"). The console passes `console.ai.recordWriteUnnamedFileLabel`, which is added to every shipped locale pack.
-- 211c1aa: fix(console): the chat's record-write card header badge says what the card says about the decision, not "Awaiting approval" after a Confirm
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  After a person confirmed the record the chat proposed and the write succeeded, the card body read "Written" with a link to the record, but the badge in the card header still read "Awaiting approval" until the page was reloaded. The badge followed the tool call's pending state, which a Confirm or Cancel on the card does not change. The badge now reads the same decision the body reads: "Writing…" while the Confirm or Cancel is being sent, "Written" after a successful write, and "Cancelled" after a Cancel or "Open the full form". A write held for another approver reads "Waiting for approval", a lapsed one "Expired", and a refused one "Error", with the reason in the body. Before any decision, the badge still reads "Awaiting approval". No new strings: the badge uses the card's existing labels.
-- 279d3e6: fix(plugin-chatbot): on the app AI page, the "Response failed" banner and the composer's other notices line up with the input
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  On the plain surface (the app's `ai:chat` page) the composer is a centred, width-capped column, but the notices above it — the "Response failed / Retry" banner, the "message not sent" notice and the refused-attachment notice — spanned the whole panel from its left edge. They now sit in the composer's centred column, edge to edge with the input. The rail keeps its full-width notices, and a pane with no notice draws no extra column.
-- 303dfb0: fix(app-shell): the app AI page's first question box offers the model picker
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  When two or more AI models are offered, the conversation composer shows a model picker, but the first question box on an app's AI page (`componentRef: 'ai:chat'`) did not, so the first question always went to the default model. The box now shows the same picker under the same rule (no picker for a single model), and the model picked there is the one the conversation that follows keeps. `@object-ui/plugin-chatbot` now exports `ModelPicker` and the `ChatbotModelOption` type, and `ChatDockConversation`'s `renderEmptyState` receives the held model choice as a second argument.
-- f808641: fix(plugin-chatbot): a user turn's images are drawn whole, above the bubble, and open in a preview
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A user turn's images were cropped to a fixed 96×96 square, framed inside the message bubble (an empty bubble for a turn that was only files), and a click opened them in a new browser tab. Now:
-  
-  - an image is drawn whole at its own proportions: one image up to 240px tall, several as a row of smaller tiles (up to 112px tall) that wraps;
-  - the files sit above the bubble, and a turn that was only files draws no bubble;
-  - a plain click on an image opens a preview over the page (Esc or a click outside closes it); a modified click still opens a tab, and other files (a PDF) keep opening in a tab.
-- Updated dependencies [c7478b3]
-- Updated dependencies [a8fddca]
-- Updated dependencies [be2df75]
-- Updated dependencies [0f2778c]
-- Updated dependencies [3c617a2]
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [6f82fd0]
-- Updated dependencies [7d6742a]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [7b68db9]
-- Updated dependencies [5064289]
-- Updated dependencies [67d87f3]
-- Updated dependencies [9da8804]
-- Updated dependencies [babd67f]
-- Updated dependencies [e542b7b]
-- Updated dependencies [f13adae]
-- Updated dependencies [8338d07]
-- Updated dependencies [58695bb]
-- Updated dependencies [5704d13]
-- Updated dependencies [3872243]
-- Updated dependencies [d7d4605]
-- Updated dependencies [44d0f88]
-- Updated dependencies [d38006b]
-- Updated dependencies [1095535]
-- Updated dependencies [dbf6d27]
-- Updated dependencies [7f72b49]
-- Updated dependencies [a294369]
-- Updated dependencies [d79520c]
-- Updated dependencies [4374517]
-- Updated dependencies [fb32a1c]
-- Updated dependencies [84d209d]
-- Updated dependencies [77d1564]
-- Updated dependencies [1fe9c62]
-- Updated dependencies [1f92981]
-- Updated dependencies [dc4a2cd]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [f7c791f]
-- Updated dependencies [53ca731]
-- Updated dependencies [3818f27]
-- Updated dependencies [06d5dff]
-- Updated dependencies [0c45d66]
-- Updated dependencies [b98173c]
-- Updated dependencies [b706ec6]
-- Updated dependencies [1f95c61]
-- Updated dependencies [1536c07]
-- Updated dependencies [08255e0]
-- Updated dependencies [93a189f]
-- Updated dependencies [69061e8]
-- Updated dependencies [599a005]
-- Updated dependencies [6a3e3ac]
-- Updated dependencies [1a66d75]
-- Updated dependencies [2b06762]
-- Updated dependencies [724b369]
-- Updated dependencies [9743edf]
-- Updated dependencies [8c023b2]
-- Updated dependencies [cf90b4b]
-- Updated dependencies [1b8349f]
-- Updated dependencies [291563f]
-- Updated dependencies [6b2e596]
-- Updated dependencies [c99c8a5]
-- Updated dependencies [ad4984f]
-- Updated dependencies [a5e49ac]
-- Updated dependencies [398a798]
-- Updated dependencies [dabe860]
-- Updated dependencies [5a0bb8d]
-  - @objectstack/spec@19.0.0-next.4
-  - @object-ui/i18n@19.0.0-next.4
-  - @object-ui/components@19.0.0-next.4
-  - @object-ui/core@19.0.0-next.4
-  - @object-ui/types@19.0.0-next.4
-  - @object-ui/react@19.0.0-next.4
-
-## 19.0.0-next.3
+## 19.0.0
 
 ### Patch Changes
 
@@ -511,412 +36,6 @@
   Widened: `@object-ui/plugin-chatbot`'s exported `ToolDecisionState` gains the member `expired` (read from `useHitlInChat().decisions`, passed in through `ChatbotEnhancedProps.toolDecisions`); `@object-ui/i18n` gains `aiApprovals.statusExpired` and `aiApprovals.expiredDetail` in every locale pack.
   
   A pending action nobody decided in time, or whose proposer lost access, is stored `status: 'rejected'`, `rejection_reason: 'lapsed'`, with no `decided_by`. The AI Approvals inbox badge, its phone card and its detail drawer now read such a row as "Expired", say why, and name no decider; a row a person rejected (a `decided_by` is recorded) still reads "Rejected". A decision on a lapsed item, answered `409` with `error.details.reason: 'pending_action_lapsed'`, now reads "Expired" in place of the conflict error: in the inbox the list is re-read, so the row turns "Expired"; in the chat the approval card (and the record-write card) settles on a new `ToolDecisionState` value, `expired`. Two new locale keys, `aiApprovals.statusExpired` and `aiApprovals.expiredDetail`, in all 11 packs.
-- c573d28: fix(i18n): sentences that name Studio read 应用搭建 in Chinese and App Studio in the other languages
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The brand, the app name and the doors into Studio already read 应用搭建 / App Studio; the sentences that mention it still said "Studio", so a Chinese interface mixed the two names. Every such sentence now names the builder by its display name: 应用搭建 in the Chinese packs (繁體 應用搭建, regenerated), App Studio in every other pack, with each sentence's wording otherwise unchanged. That covers 24 keys of the UI packs (for example `common.editInStudio`, `console.studio.accessRequired`, `empty.openInStudio`, the "unpublished changes in Studio" notices and the `capability.label.studio_access` capability label) and 20 keys of the `studio` namespace (for example `engine.studio.menu.label`, `engine.studio.backToAppTitle` and `engine.studio.refusal.draftUnreadable`). The inline `defaultValue` fallbacks paired with those `en` values follow. Display text only: the `/studio` address, the `studio.access` capability name, package names and identifiers are unchanged.
-- bbe4258: Clause-②: no
-  Metadata-protocol: none
-  
-  A model picked in the chat composer now stays picked after you send. The composer cleared its message box by resetting the whole form, and the model picker in that form answered the reset by switching back to the default model, so the next question silently ran on the default. Sending now clears only the message box.
-- cd10d6a: feat(console): a new chat conversation is about the record on the page until its first send, shown as a chip at the start of the composer's line; the pin and the offer to switch records are gone
-  
-  Clause-②: yes (widening) — `@object-ui/plugin-chatbot` `ChatbotEnhanced` gains the optional `promptInputHeaderSlot`; `@object-ui/app-shell` `UseChatConversationReturn` gains `conversationMetadata` and `createdConversationId`
-  Metadata-protocol: none
-  Removed locale keys (`@object-ui/i18n`, every pack): `console.ai.focus.pin`, `console.ai.focus.switchPrompt`, `console.ai.focus.switchAccept`, `console.ai.focus.switchDecline` — shipped only in 19 prereleases.
-  
-  Framework ADR-0160 D6, seventh amendment ("The focus of a conversation"). Where the agent the chat runs declares `capabilities.focus: true`:
-  
-  - **A conversation that has sent nothing is about the record on the page** (a record page, or a record open in a list's drawer). It follows the page with no prompt: another record is that record, and a list or a dashboard is no record, so the composer shows the page chip ("Viewing: X") there.
-  - **The chip sits inside the composer's frame, at the start of the line** (the right in Arabic): the object's icon, the record's name, and ×. × shows while the composer has focus or the pointer is over the chip, always on a touch screen, and has a 24px hit area. A record whose name cannot be read shows `object · id`.
-  - **× removes the focus and nothing adds it again** in that conversation, before or after the first send; the composer falls back to the page chip.
-  - **The first send fixes the focus**: that turn and every later one send it as `context.focus`, and navigation no longer changes it. A conversation sent without one never takes one. Only the conversation that send creates takes it: a thread a send made during the resolve joins, and a history row opened while the create is under way, keep their own.
-  - **A conversation opened again restores its own focus**: from this tab, or, in another tab or from history, from the `metadata.focus` its server row stores. The request body stays the authority.
-  - **Removed**: the pin on the page chip and the 「改为问《X》？」 offer to ask about another record, with their four locale keys (listed above). `console.ai.focus.pinned` now names the chip for assistive technology, and `.remove` labels ×.
-  
-  Where the agent does not declare the flag, nothing changes: no chip, no `focus` key, and the page chip stays where it was.
-  
-  `@object-ui/plugin-chatbot`: `ChatbotEnhanced` gains `promptInputHeaderSlot`, a row drawn inside the input's frame at the start of the line, in place of the `surfaceContextLabel` chip when given. `@object-ui/app-shell`: `useChatConversation` returns `conversationMetadata`, the `metadata` of the row it holds, and `createdConversationId`, the id of the row its own create minted last. `@objectstack/spec`: the `ToolExecutionContext.focus` docblock and the `capabilities.focus` description no longer speak of a pin; no key, type or gate changes.
-- 03f39cc: feat(plugin-chatbot): an ask answer that saved drafts shows a draft review card, with Studio review links
-  
-  Clause-②: yes (widening) — widened: `@object-ui/plugin-chatbot` exports `DraftReviewCard`, `DraftReviewCardProps` and `extractDraftReview`; `ChatbotEnhancedProps` gains the optional `onOpenReviewLink` and `reviewLinkHref`; `ChatbotEnhancedMessage` gains the optional `draftReview`.
-  Metadata-protocol: none
-  
-  When an assistant answer carries a `data-draft-review` part (`DraftReviewListSchema` in `@objectstack/spec/ai`), `ChatbotEnhanced` draws a card under it that lists the drafts the turn saved:
-  
-  - One row per draft: its label or name, its type, a verdict badge ("Will publish", "N problems", or "Verdict withheld" when no verdict was read) and a Review link to the draft's review in Studio. A verdict read by the save rather than at the turn's end says "checked when saved".
-  - The rows are grouped by package; each package has one "Review and publish" link to its Changes drawer in Studio. More drafts than the part lists show as "+N more".
-  - Nothing is published or discarded from the chat: the card has no such control, and a person publishes in Studio.
-  - A part the schema refuses draws no card; an answer without the part renders as before.
-  - The card is drawn on a live answer only. The part is not kept with the message, so a conversation reloaded from history shows no card.
-  
-  In the console (`@object-ui/app-shell`), `ChatPane` opens the links inside the app, so the conversation stays as it was, and gives them an href with the console's base path for a new tab. `@object-ui/i18n` carries the card's strings (`chatbot.draftReview.*`) in every locale pack.
-- c6a1328: fix(plugin-chatbot): a chat approval card restored after its pending action lapsed reads "Expired" at once, not after a press
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A card restored from a saved conversation says `approval-requested` whatever became of its pending action since. `useHitlInChat` now reads each awaiting card's row once, through the item read `GET /api/v1/ai/pending-actions/:id` (the one `@objectstack/client`'s `pendingActions.get` uses; the AI Approvals inbox reads the list): a lapsed row (`status: 'rejected'`, `rejection_reason: 'lapsed'`, no `decided_by`) settles the card on "Expired" with no buttons, and a row a person rejected settles it on that rejection. A row still pending or settled any other way, or a read that gets no answer, leaves the buttons as before; a decision made on the card meanwhile is never overwritten. A host whose tests script `fetch` in call order sees one extra `GET` per awaiting card.
-- e4a02be: feat(console): the chat reads the in-app `pending_confirmation` answer beside the stored `pending_approval` one
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  The in-app assistant's pending answer is moving from `{ status: 'pending_approval', pendingActionId }` to `{ status: 'pending_confirmation', pendingId }` (`ActionConfirmationPending` in `@objectstack/spec/contracts`). The console now draws the approval card for either answer: `detectPendingApproval` is the one recogniser for both, and each status pairs with its own id key only, so `pending_confirmation` with `pendingActionId` (or `pending_approval` with `pendingId`) is not read as a pending answer. A conversation stored with the old answer still shows its approval card, and Approve and Reject still reach its item. The id still arrives on the tool invocation as `pendingActionId`.
-  
-  The chat's local message cache keeps the shape it writes for a pending approval; a live `pending_confirmation` answer goes through it and back to an approval card unchanged.
-  
-  What widens: the public `detectPendingApproval` export of `@object-ui/plugin-chatbot` (and `@object-ui/plugin-chatbot/core`) now also recognises `{ status: 'pending_confirmation', pendingId }`, an input it refused before; its signature and return type are unchanged. Nothing changes on the server, in the routes or in the spec, and no export is added or removed.
-- a3c71d7: fix(plugin-chatbot): a restored chat approval card whose action was approved, executed, failed or held elsewhere shows that outcome instead of Approve and Reject
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A chat approval card restored from a saved conversation now reads every settled row the way the card reads the same outcome after its own press, with no buttons: an `executed` row reads "Approved — action executed.", a `held` row reads "Waiting for approval", a `failed` row reads the row's `error` (or "Action approved but execution failed."), and an `approved` row with no outcome recorded yet reads "Approving…", never as a write that happened. A lapsed row still reads "Expired" and a row a person rejected still reads as that rejection; a row still `pending`, or a read that gets no answer, keeps the buttons; a decision made on the card meanwhile is never overwritten.
-  
-  The row reads are bounded per conversation: `useHitlInChat` reads the first awaiting card's row by id (`GET …/pending-actions/:id`), then the other cards' rows through one list read filtered to that row's `conversation_id` (`GET …/pending-actions?conversationId=…`, the filter the AI Approvals inbox sends). A card the list does not answer falls back to its own item read. A host whose tests script `fetch` in call order sees, for a conversation with two or more awaiting cards, the item read of the first card followed by one list read.
-- d1a06a3: fix(plugin-chatbot): the steps of one AI answer read as one answer, with one "How this was computed" block
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The conversation store keeps each step of an agent answer as its own assistant message, so a reloaded answer that called several tools showed several prose-less messages in a row: each only a step line, some with their own "How this was computed" block. Each was spaced like a separate reply. Adjacent assistant messages with no body (no prose, chart, question, record citations or draft review) are now drawn as one group: their step lines sit at the spacing used inside a message, and the group shows one "How this was computed" block holding every step's sources in call order. A user message or an assistant message with prose ends the group, so the gap between separate turns is unchanged, and a single prose-less message renders as before.
-  
-  Nothing to migrate.
-- 0d68ce2: feat(chat): a Continue control under an answer whose stopped turn the server can carry on
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: added
-  
-  An ask turn that stops on a limit answers with what it read so far. When the server can carry that turn on, the chat now offers Continue under the answer; pressing it streams the rest of the answer into the same turn, with no new user message.
-  
-  - `@objectstack/spec`: `TurnEndSchema` and `TURN_END_PART_TYPE` (`data-turn-end`) in `/ai` — `{ reason, wrapUp, resumable, resumesLeft, turnId }`, closed. The chat request (`AiChatRequestSchema`) gains an optional `resume: { turnId }`, closed (a resume names its turn itself, so the request's top-level `turnId` is not read on it, and the resume stream's `start` carries the request's `messageId` or none), and a stored conversation message (`AiConversationMessageSchema`) an optional, nullable `turnEnd`. All three are additions; nothing an existing producer or caller sends changes meaning.
-  - `@object-ui/plugin-chatbot`: the message mapper reads the `data-turn-end` part through `TurnEndSchema` onto `ChatbotEnhancedMessage.turnEnd` (a part the schema refuses is no turn end; the newest part wins). `ChatbotEnhanced` takes `onResumeTurn(turnId)` and draws Continue under the conversation's last answer when its turn end is resumable with resumes left, nothing streams and the view is interactive. `useObjectChat` returns `resumeTurn(turnId)` in API mode, which sends `resume: { turnId }` with the conversation as it stands and no top-level `turnId`. The turn end is a kept data part (`STORED_ANSWER_DATA_PARTS.turnEnd`), so it survives the store rebuild.
-  - `@object-ui/app-shell`: the console's ask chat passes `resumeTurn` through, and a reload keeps Continue — from server history (the message's stored `turnEnd`) and from the message cache.
-  - `@object-ui/i18n`: the `chatbot.continueTurn.*` strings, in every locale.
-  
-  The server half — accepting `resume`, rebuilding the turn and sending `data-turn-end` — is the AI service's; until it sends the part, nothing is drawn.
-- Updated dependencies [1332e2c]
-- Updated dependencies [bcb7e7f]
-- Updated dependencies [b503291]
-- Updated dependencies [f38a3ca]
-- Updated dependencies [23cefa0]
-- Updated dependencies [6123f2b]
-- Updated dependencies [22e1089]
-- Updated dependencies [e606bab]
-- Updated dependencies [9670e99]
-- Updated dependencies [8455490]
-- Updated dependencies [c2a3e61]
-- Updated dependencies [4d5cfa9]
-- Updated dependencies [d33183a]
-- Updated dependencies [d578952]
-- Updated dependencies [74a15cb]
-- Updated dependencies [81f2ff8]
-- Updated dependencies [ad3d04f]
-- Updated dependencies [751e839]
-- Updated dependencies [c06dac7]
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [4997cae]
-- Updated dependencies [7e1b2b9]
-- Updated dependencies [5f741ed]
-- Updated dependencies [a56e1da]
-- Updated dependencies [a56e1da]
-- Updated dependencies [1f1cd21]
-- Updated dependencies [10321fa]
-- Updated dependencies [e68d23b]
-- Updated dependencies [fce6f78]
-- Updated dependencies [fe0473d]
-- Updated dependencies [3550665]
-- Updated dependencies [148c6eb]
-- Updated dependencies [ffa9559]
-- Updated dependencies [0a71cde]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [038ccf5]
-- Updated dependencies [079edad]
-- Updated dependencies [33a0d4f]
-- Updated dependencies [c573d28]
-- Updated dependencies [ee2ffca]
-- Updated dependencies [fd9ac00]
-- Updated dependencies [eb03564]
-- Updated dependencies [5df10ec]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [7870900]
-- Updated dependencies [3ffa92d]
-- Updated dependencies [2db5c6c]
-- Updated dependencies [9609c13]
-- Updated dependencies [cd10d6a]
-- Updated dependencies [da08375]
-- Updated dependencies [32dc5d8]
-- Updated dependencies [86ce7a3]
-- Updated dependencies [ce51400]
-- Updated dependencies [d528ebc]
-- Updated dependencies [49c09ed]
-- Updated dependencies [fea0712]
-- Updated dependencies [9cbb41b]
-- Updated dependencies [ccdfe62]
-- Updated dependencies [eec2bc3]
-- Updated dependencies [08a1a89]
-- Updated dependencies [8db60b1]
-- Updated dependencies [3d1de0b]
-- Updated dependencies [f9c6f92]
-- Updated dependencies [d59478f]
-- Updated dependencies [a7f7f3f]
-- Updated dependencies [7b90456]
-- Updated dependencies [34daac1]
-- Updated dependencies [03f39cc]
-- Updated dependencies [03f39cc]
-- Updated dependencies [898b056]
-- Updated dependencies [887f4de]
-- Updated dependencies [9603893]
-- Updated dependencies [216524a]
-- Updated dependencies [bc31d45]
-- Updated dependencies [d9c5f45]
-- Updated dependencies [c665d05]
-- Updated dependencies [d95948d]
-- Updated dependencies [ea82c96]
-- Updated dependencies [0124851]
-- Updated dependencies [d994002]
-- Updated dependencies [7971d24]
-- Updated dependencies [3fbcce2]
-- Updated dependencies [ba2d960]
-- Updated dependencies [945334e]
-- Updated dependencies [4fd11b9]
-- Updated dependencies [28c2fe8]
-- Updated dependencies [714124a]
-- Updated dependencies [b29b77a]
-- Updated dependencies [f4d02e6]
-- Updated dependencies [f19ee34]
-- Updated dependencies [91fc398]
-- Updated dependencies [c1fb1fe]
-- Updated dependencies [dee7531]
-- Updated dependencies [a5fe764]
-- Updated dependencies [d042837]
-- Updated dependencies [c35318c]
-- Updated dependencies [62eecbc]
-- Updated dependencies [0d68ce2]
-- Updated dependencies [4b57756]
-- Updated dependencies [0346b57]
-- Updated dependencies [e6b424b]
-- Updated dependencies [94b3463]
-- Updated dependencies [d316627]
-- Updated dependencies [f576dee]
-- Updated dependencies [643519b]
-- Updated dependencies [c8b1dbb]
-- Updated dependencies [f950e92]
-- Updated dependencies [fc198b2]
-- Updated dependencies [5d8d69d]
-- Updated dependencies [fd06b7a]
-- Updated dependencies [5fbb899]
-  - @object-ui/i18n@19.0.0-next.3
-  - @objectstack/spec@19.0.0-next.3
-  - @object-ui/types@19.0.0-next.3
-  - @object-ui/core@19.0.0-next.3
-  - @object-ui/components@19.0.0-next.3
-  - @object-ui/react@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- 57ab087: refactor(plugin-chatbot): move `ChatbotEnhanced`'s tool-card renderer into `src/chat/toolDetail.tsx`
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A move-only split of `ChatbotEnhanced.tsx` with no behaviour change. The detailed tool card (`renderToolDetail`: the collapsible tool header and payload, the decision line, and the sample-data cleanup, package removal, record write and record hand-off cards) is now a module-level function in `src/chat/toolDetail.tsx` that the component calls with one context object. The rendered element tree is unchanged, and so are the package entry points (`index.tsx`, `core.ts`) and the published API.
-- 531e55b: feat(app-shell): the `ai:chat` menu entry is hidden from a member who cannot get an agent, and the app's home falls to the next entry
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  An app's AI inquiry entry (`type: 'component'`, `componentRef: 'ai:chat'`) is now shown only to a member the access-filtered agent catalog (`GET /api/v1/ai/agents`) serves at least one agent. On a deployment with no AI, or for a member with no AI seat, the entry is left out of the sidebar, the phone's app menu, the command palette and the `nav:menu` block. If it was the app's home, the home is the next entry the member is shown.
-  
-  - **A declared `landing`** still comes first. A landing entry whose `item` is the `ai:chat` entry is passed over for such a member, like any entry the member is not shown: the next declared entry that holds lands, and with none the first entry shown lands.
-  - **While the catalog is loading** the entry is not drawn, and the app root waits on its loading skeleton instead of opening the page or the next entry. It lands once the catalog answers, so the home never opens one page and then jumps to another.
-  - **A direct link to the page** is not redirected. The page draws its "AI assistant unavailable" state.
-  - The catalog is read only while an app in the list carries an `ai:chat` entry. Apps without one read nothing new.
-  - `useAiSurfaceEnabled` takes an optional `{ enabled }` and no longer reports loading for ever when the catalog is empty and is answered from the session cache. Before, a member with no seat who opened the `ai:chat` page after the console had read the catalog saw a blank loading page and never the unavailable state.
-  - `@object-ui/plugin-chatbot`: `useAgents` returns `settled`, true once a catalog read for the current `apiBase` has answered or failed. The fields it already returned are unchanged.
-  
-  Nothing to migrate.
-- 3df181b: feat(app-shell): one empty-conversation layout for the AI home, the full-window drawer and the narrow drawer
-  
-  Clause-②: yes (widening) — `@object-ui/plugin-chatbot` `ChatbotEnhancedProps` gains the optional `renderEmptyState`; `@object-ui/i18n` gains `console.ai.suggestionsLabel` and `console.ai.suggestions.page.*` (eight keys) in every locale
-  Metadata-protocol: none
-  
-  A conversation with no message now shows the same layout in all three places: a greeting, a line on what to ask, suggested questions and the recent conversations with their titles.
-  
-  - **The AI home page** (an app's `ai:chat` entry) keeps its large question box, its suggestions that send and its recent conversations that open on the page. Its heading is the entry's declared `title`; with none it now greets the user by the time of day and name, as Home does, where it read "Ask your data".
-  - **The console's assistant drawer** draws the layout before the first message: large when the drawer fills the window, compact in the side rail and the phone sheet. The composer stays where it is, under the conversation. The `ask` assistant's suggestions follow the page in view: on a record, "Summarize this record" and "What is related to this record?" put their text in the composer for the user to finish; on a list, a dashboard or a report, the page's two questions send at once. Elsewhere, and for other assistants, the starter questions are the ones they had. The recent conversations list the drawer assistant's last three (five in the full window), not the AI home's own, and open in the drawer.
-  - **`@object-ui/plugin-chatbot`.** `ChatbotEnhanced` takes `renderEmptyState`: a host's empty conversation drawn in place of the built-in one, given `send` (sends a text) and `fill` (puts it in the composer, focused, sending nothing).
-  
-  Nothing to migrate.
-- 8b47659: feat(plugin-chatbot): the question card takes the composer's place when the AI ends its turn on a question
-  
-  Clause-②: yes (widening) — widened: `ChatbotEnhancedProps` gains the optional `conversationId`; `@object-ui/plugin-chatbot` (and its `/core` entry) exports `QUESTION_SKIP_STORAGE_PREFIX`; `QuestionCardQuestion` and `QuestionCardOption` keep their names and shape and are now the envelope types of `@objectstack/spec/ai` (`AskQuestionParsed`, `AskQuestionOptionParsed`), with `options` still read-only.
-  Metadata-protocol: none
-  
-  `ChatbotEnhanced` now draws the question card itself. When a turn ends on a question tool's result that `parseAskQuestionEnvelope` reads, and the envelope's `reply` is the turn's last text, the card replaces the composer:
-  
-  - It shows only once the stream has ended, and never while a typed message is queued (that message is sent, and sending something else skips the question), while a write approval waits in the same turn, after a skip, or on a `readOnly` transcript. Both shapes of a tool-ended turn count: one streamed message, or the two messages a reloaded conversation holds.
-  - The composer stays mounted, hidden and `inert`, so a draft and its attachments come back after Skip or an answer, and focus that was in it returns to it.
-  - One click answers: the option label goes out through `onSendMessage` as the next user message. If the send fails and the message is rolled back, the card returns with its choice still made.
-  - Skip is remembered on this device, per conversation, under `objectstack:ai-chat-question-skip:` plus the conversation id. The console passes its conversation id, and signing out clears these keys with the rest of the chat cache.
-  - The conversation draws the question from its envelope instead of its plain-text reply: while pending, the question alone; once answered or skipped, a collapsed "AI asks: …" that expands to its options. Copy still copies the full reply, and a pending question shows no Regenerate.
-- Updated dependencies [5b32625]
-- Updated dependencies [5f48cb0]
-- Updated dependencies [34f7078]
-- Updated dependencies [74cd5b6]
-- Updated dependencies [0b539b6]
-- Updated dependencies [ab04434]
-- Updated dependencies [c23e556]
-- Updated dependencies [b4c99b8]
-- Updated dependencies [27ee984]
-- Updated dependencies [dbe0716]
-- Updated dependencies [3c53b85]
-- Updated dependencies [8361dfc]
-- Updated dependencies [0b87f12]
-- Updated dependencies [4af32b9]
-- Updated dependencies [3df181b]
-- Updated dependencies [bb13a30]
-- Updated dependencies [b316afa]
-- Updated dependencies [8b47659]
-- Updated dependencies [7e4df28]
-- Updated dependencies [a145e24]
-- Updated dependencies [6e2a8f2]
-  - @object-ui/i18n@19.0.0-next.2
-  - @objectstack/spec@19.0.0-next.2
-  - @object-ui/react@19.0.0-next.2
-  - @object-ui/components@19.0.0-next.2
-  - @object-ui/core@19.0.0-next.2
-  - @object-ui/types@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Patch Changes
-
-- 6e8f663: feat(chatbot)!: the build chat's frontend is retired — the plan, change, build-result and handoff cards, their detectors and the props that fed them are removed
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: none
-  
-  <!-- adr-0087: not-required (runtime-export-retired @object-ui/plugin-chatbot#detectDraftResult, @object-ui/plugin-chatbot#detectProposedPlan, @object-ui/plugin-chatbot#detectProposedChanges, @object-ui/plugin-chatbot#detectBuilderHandoff, @object-ui/plugin-chatbot#detectBuiltAppPackage, @object-ui/plugin-chatbot#detectAuthoringVerdict, @object-ui/plugin-chatbot#detectReplayOutcome, @object-ui/plugin-chatbot#buildProgressFromDraftReview, @object-ui/plugin-chatbot#DraftReview, @object-ui/plugin-chatbot#ProposedPlan, @object-ui/plugin-chatbot#ProposedChanges, @object-ui/plugin-chatbot#BuilderHandoff, @object-ui/plugin-chatbot#ReplayOutcome, @object-ui/plugin-chatbot#PublishOutcome, @object-ui/plugin-chatbot/core#PublishOutcome, @object-ui/plugin-chatbot#FloatingChatbotProps.autoPublishDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.builderHandoffOpenLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.builderHandoffSupersededTitle, @object-ui/plugin-chatbot#FloatingChatbotProps.builderHandoffTitleLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesAppliedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesApplyingLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmHintLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.changesDraftedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesFailedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesTitleLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changeVerbLabels, @object-ui/plugin-chatbot#FloatingChatbotProps.designBuiltAppLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.fetchPendingDraftCount, @object-ui/plugin-chatbot#FloatingChatbotProps.getArtifactAction, @object-ui/plugin-chatbot#FloatingChatbotProps.nextStepsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.onBuildMaterialized, @object-ui/plugin-chatbot#FloatingChatbotProps.onBuildResult, @object-ui/plugin-chatbot#FloatingChatbotProps.onDesignBuiltApp, @object-ui/plugin-chatbot#FloatingChatbotProps.onDiscardDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.onDraftArtifacts, @object-ui/plugin-chatbot#FloatingChatbotProps.onOpenBuilder, @object-ui/plugin-chatbot#FloatingChatbotProps.onOpenBuiltApp, @object-ui/plugin-chatbot#FloatingChatbotProps.onPlanApprovalPendingChange, @object-ui/plugin-chatbot#FloatingChatbotProps.onPreviewDraft, @object-ui/plugin-chatbot#FloatingChatbotProps.onPreviewDraftApp, @object-ui/plugin-chatbot#FloatingChatbotProps.onPublishDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.onReviewDraft, @object-ui/plugin-chatbot#FloatingChatbotProps.onReviewDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.openBuiltAppLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planAdjustLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planAnswerMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveDefaultsMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveHintLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planAssumptionsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planBuildingLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planBuildNewAppMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planBuiltLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planDeferredLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planExtendExistingMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planExtendLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planQuestionsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planReadyLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planTitleLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.previewDraftLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.publishDraftsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.publishedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.publishFromShellBar, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveAppLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveFieldLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveFieldTypeLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveObjectLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.subscribeMetadataRefresh, @object-ui/plugin-chatbot#FloatingChatbotProps.toolReviewLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.verifiedLabel, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.builderHandoff, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.draftReview, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.proposedChanges, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.proposedPlan, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.replayOutcome, @object-ui/plugin-chatbot#ChatbotEnhancedMessage.blueprintProgress, @object-ui/plugin-chatbot#ChatbotEnhancedMessage.buildProgress, @object-ui/plugin-chatbot#ChatbotLabels.designingPlanHints, @object-ui/plugin-chatbot#ChatbotLabels.designingPlanLabel) the retired operands are functions, types, component props and chat-message fields of the published chat package entries; no packages/spec schema, no registered node type, no ADR-0087 conversion surface and no stored shape names them, so there is nothing for `objectstack migrate meta` to rewrite, and a host still using one is told by its own compiler -->
-  
-  **BREAKING** for a host that imports any export or passes any prop listed below. The console's chat (the dock and the full page `/ai/ask`) and Studio keep working; what goes is the code that drew the build conversation: the "Proposed plan" card, the change card, the build-result checklist and publish line, the builder handoff, the Build Doctor drawer, the pending-drafts bar, the spreadsheet import bar and Studio's copilot panel. An old `/ai/build/…` address still lands on the ask chat.
-  
-  `publishHealthFromResponse` and `PublishHealth` stay at both entry points of `@object-ui/plugin-chatbot`; the preview's Publish all still reads them.
-  
-  In `@object-ui/app-shell`, `ConversationsSidebar` no longer takes `includeAskConversations`: the sidebar lists the active agent's conversations. Delete the prop where a host passes it.
-  
-  `@object-ui/core`, `@object-ui/plugin-grid` and `@object-ui/plugin-form` carry comment and test edits only, which drop references to the deleted build-chat code. They change no behaviour.
-  
-  ## What leaves, and what to write instead
-  
-  Every name below leaves `@object-ui/plugin-chatbot`; `PublishOutcome` also leaves `@object-ui/plugin-chatbot/core`. `ChatbotEnhancedProps` loses the same 59 props as `FloatingChatbotProps`, and the seam types `SeamToolInvocation` and `SeamChatMessage`, with `ObjectChatMessage` built on them, lose the same fields as `ChatbotEnhancedToolInvocation` and `ChatbotEnhancedMessage`; the fix for those is the same deletion.
-  
-  | FROM | TO |
-  |:--|:--|
-  | `detectDraftResult`, `detectProposedPlan`, `detectProposedChanges`, `detectBuilderHandoff`, `detectBuiltAppPackage`, `detectAuthoringVerdict`, `detectReplayOutcome` | delete the import; a tool result is read as plain output, and a pending approval still through `detectPendingApproval` |
-  | `buildProgressFromDraftReview` | delete the call; nothing draws a build panel any more |
-  | `DraftReview`, `ProposedPlan`, `ProposedChanges`, `BuilderHandoff`, `ReplayOutcome`, `PublishOutcome` | delete the type import |
-  | `FloatingChatbotProps.onBuildMaterialized`, `FloatingChatbotProps.onBuildResult`, `FloatingChatbotProps.onDesignBuiltApp`, `FloatingChatbotProps.onDiscardDrafts`, `FloatingChatbotProps.onDraftArtifacts`, `FloatingChatbotProps.onOpenBuilder`, `FloatingChatbotProps.onOpenBuiltApp`, `FloatingChatbotProps.onPlanApprovalPendingChange`, `FloatingChatbotProps.onPreviewDraft`, `FloatingChatbotProps.onPreviewDraftApp`, `FloatingChatbotProps.onPublishDrafts`, `FloatingChatbotProps.onReviewDraft`, `FloatingChatbotProps.onReviewDrafts` | delete the handler; the chat raises no build event any more |
-  | `FloatingChatbotProps.builderHandoffOpenLabel`, `FloatingChatbotProps.builderHandoffSupersededTitle`, `FloatingChatbotProps.builderHandoffTitleLabel`, `FloatingChatbotProps.changesAppliedLabel`, `FloatingChatbotProps.changesApplyingLabel`, `FloatingChatbotProps.changesConfirmedLabel`, `FloatingChatbotProps.changesConfirmHintLabel`, `FloatingChatbotProps.changesConfirmLabel`, `FloatingChatbotProps.changesConfirmMessage`, `FloatingChatbotProps.changesDraftedLabel`, `FloatingChatbotProps.changesFailedLabel`, `FloatingChatbotProps.changesTitleLabel`, `FloatingChatbotProps.changeVerbLabels`, `FloatingChatbotProps.designBuiltAppLabel`, `FloatingChatbotProps.nextStepsLabel`, `FloatingChatbotProps.openBuiltAppLabel`, `FloatingChatbotProps.planAdjustLabel`, `FloatingChatbotProps.planAnswerMessage`, `FloatingChatbotProps.planApproveDefaultsMessage`, `FloatingChatbotProps.planApproveHintLabel`, `FloatingChatbotProps.planApproveLabel`, `FloatingChatbotProps.planApproveMessage`, `FloatingChatbotProps.planAssumptionsLabel`, `FloatingChatbotProps.planBuildingLabel`, `FloatingChatbotProps.planBuildNewAppMessage`, `FloatingChatbotProps.planBuiltLabel`, `FloatingChatbotProps.planDeferredLabel`, `FloatingChatbotProps.planExtendExistingMessage`, `FloatingChatbotProps.planExtendLabel`, `FloatingChatbotProps.planQuestionsLabel`, `FloatingChatbotProps.planReadyLabel`, `FloatingChatbotProps.planTitleLabel`, `FloatingChatbotProps.previewDraftLabel`, `FloatingChatbotProps.publishDraftsLabel`, `FloatingChatbotProps.publishedLabel`, `FloatingChatbotProps.resolveAppLabel`, `FloatingChatbotProps.resolveFieldLabel`, `FloatingChatbotProps.resolveFieldTypeLabel`, `FloatingChatbotProps.resolveObjectLabel`, `FloatingChatbotProps.toolReviewLabel`, `FloatingChatbotProps.verifiedLabel` | delete the label or message; the card that read it is gone |
-  | `FloatingChatbotProps.autoPublishDrafts`, `FloatingChatbotProps.fetchPendingDraftCount`, `FloatingChatbotProps.getArtifactAction`, `FloatingChatbotProps.publishFromShellBar`, `FloatingChatbotProps.subscribeMetadataRefresh` | delete the prop; the build panel that read it is gone |
-  | `ChatbotEnhancedToolInvocation.builderHandoff`, `ChatbotEnhancedToolInvocation.draftReview`, `ChatbotEnhancedToolInvocation.proposedChanges`, `ChatbotEnhancedToolInvocation.proposedPlan`, `ChatbotEnhancedToolInvocation.replayOutcome` | stop reading or setting the field; the mapper no longer lifts it out of a tool result |
-  | `ChatbotEnhancedMessage.blueprintProgress`, `ChatbotEnhancedMessage.buildProgress` | stop reading or setting the field; no message carries build progress any more |
-  | `ChatbotLabels.designingPlanHints`, `ChatbotLabels.designingPlanLabel` | delete the label; the plan-design wait is gone |
-  
-  The one-line fix: delete every import, prop and field named above. Keeping one fails `tsc` after the upgrade, because none of them is declared any more.
-- 754e216: refactor(plugin-chatbot): move ChatbotEnhanced's types, subcomponents and helpers into `src/chat/`
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A move-only split of `ChatbotEnhanced.tsx` with no behaviour change. Its types, the model picker, the liveness and thinking indicators, the tool summaries, the answer layout, the record-write card helpers and the composer notices now live in seven modules under `src/chat/`. `ChatbotEnhanced.tsx` keeps the component and re-exports by name every symbol it exported before, so every import path still works. The package entry points (`index.tsx`, `core.ts`) are unchanged, and so is the published API.
-- d1139f9: feat(plugin-chatbot): `QuestionCard`, the card an AI's clarifying question is answered on
-  
-  Clause-②: yes (widening) — widened: `@object-ui/plugin-chatbot` exports the component `QuestionCard` and the types `QuestionCardProps`, `QuestionCardQuestion` and `QuestionCardOption`; every `@object-ui/i18n` locale pack gains the ten `chatbot.questionCard.*` strings.
-  Metadata-protocol: none
-  
-  A pure component: the host passes the questions it parsed and receives `onAnswer(text)` or `onSkip()`. Nothing renders it yet; wiring it into the chat in the composer's place is a separate change.
-  
-  - One question: a click on an option answers at once. Two questions: an option on the first moves to the second, and the second waits on Send with a one-line summary; Back keeps both choices.
-  - A last "Type something else…" row takes a one-line answer; typing in it clears the picked option, and Enter moves on or sends.
-  - The answer is the option label or the typed text for one question, and one `header: answer` line per question for two (the question text stands in for a missing header).
-  - Options show their description as a grey second line and a "Recommended" tag. Keys work only while focus is inside the card: 1–4 pick, ↑/↓ move, Ctrl/⌘+Enter moves on or sends. The options are a radiogroup labelled with the progress and the question, and `announce` puts "A question is waiting for your answer" into a polite live region.
-  - The card is right-to-left in Arabic, scrolls inside itself above a fixed button row, and keeps its choices when the host re-renders it after a failed send.
-- Updated dependencies [0296d97]
-- Updated dependencies [bb76b8c]
-- Updated dependencies [d9bc148]
-- Updated dependencies [c42a045]
-- Updated dependencies [58570d8]
-- Updated dependencies [81c68b3]
-- Updated dependencies [eb683b8]
-- Updated dependencies [561fe12]
-- Updated dependencies [f722411]
-- Updated dependencies [c3a4a30]
-- Updated dependencies [b1c41e5]
-- Updated dependencies [ea1b70a]
-- Updated dependencies [dedc16c]
-- Updated dependencies [adb65d1]
-- Updated dependencies [adb65d1]
-- Updated dependencies [adb65d1]
-- Updated dependencies [87af66e]
-- Updated dependencies [ddd5941]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [bebc2cf]
-- Updated dependencies [c3da753]
-- Updated dependencies [4e10d4b]
-- Updated dependencies [4111380]
-- Updated dependencies [9a65a48]
-- Updated dependencies [9b99640]
-- Updated dependencies [712df42]
-- Updated dependencies [579b857]
-- Updated dependencies [68aa1be]
-- Updated dependencies [d92684a]
-- Updated dependencies [50b4bf8]
-- Updated dependencies [3eb778d]
-- Updated dependencies [91875c7]
-- Updated dependencies [1bc265f]
-- Updated dependencies [39fafc0]
-- Updated dependencies [b1490f2]
-- Updated dependencies [44ccf94]
-- Updated dependencies [1dbf19a]
-- Updated dependencies [14badad]
-- Updated dependencies [f4d6bc5]
-- Updated dependencies [6e8f663]
-- Updated dependencies [6e8f663]
-- Updated dependencies [3e87d7b]
-- Updated dependencies [f07d63a]
-- Updated dependencies [709a087]
-- Updated dependencies [54dc93a]
-- Updated dependencies [56c9cae]
-- Updated dependencies [2980483]
-- Updated dependencies [1028438]
-- Updated dependencies [c826e8a]
-- Updated dependencies [8fbae19]
-- Updated dependencies [e50ab8f]
-- Updated dependencies [21ad7c5]
-- Updated dependencies [b620c4b]
-- Updated dependencies [1f97fce]
-- Updated dependencies [d1139f9]
-- Updated dependencies [babd660]
-  - @objectstack/spec@19.0.0-next.1
-  - @object-ui/i18n@19.0.0-next.1
-  - @object-ui/core@19.0.0-next.1
-  - @object-ui/react@19.0.0-next.1
-  - @object-ui/components@19.0.0-next.1
-  - @object-ui/types@19.0.0-next.1
-
-## 19.0.0-next.0
-
-### Patch Changes
-
 - c3fb37a: fix(plugin-chatbot): a file over the chat composer's size limit is named to the user with the limit, instead of only reaching `console.warn`
   
   Clause-②: yes (widening)
@@ -1039,6 +158,404 @@
   The history rebuild of the `/ai` page, the console's browser-side message cache and the `useObjectChat` store rebuild kept only an answer's charts, so a persisted `data-record-citations` part was not drawn again after a reload. All three now keep the data parts named by one allow-list, `STORED_ANSWER_DATA_PARTS` (charts and record citations), written by `storedAnswerParts` and read back by `storedAnswerData`. `@object-ui/plugin-chatbot` exports five new names: `storedAnswerParts`, `STORED_ANSWER_DATA_PARTS` and the types `StoredAnswerData` and `StoredAnswerPart` from the package root and from `@object-ui/plugin-chatbot/core`, and `storedAnswerData` from the package root. The citations list comes back as it was persisted: it is read through the same `RecordCitationsSchema` parse as a live part, so a list the schema refuses still draws nothing, and nothing is verified again.
   
   A record opened from a chip (`?section=ANCHOR`) scrolls to the cited heading once per click. A navigation that drops the history state, such as the command palette or a record form opened over the page and closed with Back, no longer counts as a new click, so the page stays where the reader scrolled it.
+- c573d28: fix(i18n): sentences that name Studio read 应用搭建 in Chinese and App Studio in the other languages
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The brand, the app name and the doors into Studio already read 应用搭建 / App Studio; the sentences that mention it still said "Studio", so a Chinese interface mixed the two names. Every such sentence now names the builder by its display name: 应用搭建 in the Chinese packs (繁體 應用搭建, regenerated), App Studio in every other pack, with each sentence's wording otherwise unchanged. That covers 24 keys of the UI packs (for example `common.editInStudio`, `console.studio.accessRequired`, `empty.openInStudio`, the "unpublished changes in Studio" notices and the `capability.label.studio_access` capability label) and 20 keys of the `studio` namespace (for example `engine.studio.menu.label`, `engine.studio.backToAppTitle` and `engine.studio.refusal.draftUnreadable`). The inline `defaultValue` fallbacks paired with those `en` values follow. Display text only: the `/studio` address, the `studio.access` capability name, package names and identifiers are unchanged.
+- 6e8f663: feat(chatbot)!: the build chat's frontend is retired — the plan, change, build-result and handoff cards, their detectors and the props that fed them are removed
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-export-retired @object-ui/plugin-chatbot#detectDraftResult, @object-ui/plugin-chatbot#detectProposedPlan, @object-ui/plugin-chatbot#detectProposedChanges, @object-ui/plugin-chatbot#detectBuilderHandoff, @object-ui/plugin-chatbot#detectBuiltAppPackage, @object-ui/plugin-chatbot#detectAuthoringVerdict, @object-ui/plugin-chatbot#detectReplayOutcome, @object-ui/plugin-chatbot#buildProgressFromDraftReview, @object-ui/plugin-chatbot#DraftReview, @object-ui/plugin-chatbot#ProposedPlan, @object-ui/plugin-chatbot#ProposedChanges, @object-ui/plugin-chatbot#BuilderHandoff, @object-ui/plugin-chatbot#ReplayOutcome, @object-ui/plugin-chatbot#PublishOutcome, @object-ui/plugin-chatbot/core#PublishOutcome, @object-ui/plugin-chatbot#FloatingChatbotProps.autoPublishDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.builderHandoffOpenLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.builderHandoffSupersededTitle, @object-ui/plugin-chatbot#FloatingChatbotProps.builderHandoffTitleLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesAppliedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesApplyingLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmHintLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.changesDraftedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesFailedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesTitleLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changeVerbLabels, @object-ui/plugin-chatbot#FloatingChatbotProps.designBuiltAppLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.fetchPendingDraftCount, @object-ui/plugin-chatbot#FloatingChatbotProps.getArtifactAction, @object-ui/plugin-chatbot#FloatingChatbotProps.nextStepsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.onBuildMaterialized, @object-ui/plugin-chatbot#FloatingChatbotProps.onBuildResult, @object-ui/plugin-chatbot#FloatingChatbotProps.onDesignBuiltApp, @object-ui/plugin-chatbot#FloatingChatbotProps.onDiscardDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.onDraftArtifacts, @object-ui/plugin-chatbot#FloatingChatbotProps.onOpenBuilder, @object-ui/plugin-chatbot#FloatingChatbotProps.onOpenBuiltApp, @object-ui/plugin-chatbot#FloatingChatbotProps.onPlanApprovalPendingChange, @object-ui/plugin-chatbot#FloatingChatbotProps.onPreviewDraft, @object-ui/plugin-chatbot#FloatingChatbotProps.onPreviewDraftApp, @object-ui/plugin-chatbot#FloatingChatbotProps.onPublishDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.onReviewDraft, @object-ui/plugin-chatbot#FloatingChatbotProps.onReviewDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.openBuiltAppLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planAdjustLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planAnswerMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveDefaultsMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveHintLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planAssumptionsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planBuildingLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planBuildNewAppMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planBuiltLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planDeferredLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planExtendExistingMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planExtendLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planQuestionsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planReadyLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planTitleLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.previewDraftLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.publishDraftsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.publishedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.publishFromShellBar, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveAppLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveFieldLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveFieldTypeLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveObjectLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.subscribeMetadataRefresh, @object-ui/plugin-chatbot#FloatingChatbotProps.toolReviewLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.verifiedLabel, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.builderHandoff, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.draftReview, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.proposedChanges, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.proposedPlan, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.replayOutcome, @object-ui/plugin-chatbot#ChatbotEnhancedMessage.blueprintProgress, @object-ui/plugin-chatbot#ChatbotEnhancedMessage.buildProgress, @object-ui/plugin-chatbot#ChatbotLabels.designingPlanHints, @object-ui/plugin-chatbot#ChatbotLabels.designingPlanLabel) the retired operands are functions, types, component props and chat-message fields of the published chat package entries; no packages/spec schema, no registered node type, no ADR-0087 conversion surface and no stored shape names them, so there is nothing for `objectstack migrate meta` to rewrite, and a host still using one is told by its own compiler -->
+  
+  **BREAKING** for a host that imports any export or passes any prop listed below. The console's chat (the dock and the full page `/ai/ask`) and Studio keep working; what goes is the code that drew the build conversation: the "Proposed plan" card, the change card, the build-result checklist and publish line, the builder handoff, the Build Doctor drawer, the pending-drafts bar, the spreadsheet import bar and Studio's copilot panel. An old `/ai/build/…` address still lands on the ask chat.
+  
+  `publishHealthFromResponse` and `PublishHealth` stay at both entry points of `@object-ui/plugin-chatbot`; the preview's Publish all still reads them.
+  
+  In `@object-ui/app-shell`, `ConversationsSidebar` no longer takes `includeAskConversations`: the sidebar lists the active agent's conversations. Delete the prop where a host passes it.
+  
+  `@object-ui/core`, `@object-ui/plugin-grid` and `@object-ui/plugin-form` carry comment and test edits only, which drop references to the deleted build-chat code. They change no behaviour.
+  
+  ## What leaves, and what to write instead
+  
+  Every name below leaves `@object-ui/plugin-chatbot`; `PublishOutcome` also leaves `@object-ui/plugin-chatbot/core`. `ChatbotEnhancedProps` loses the same 59 props as `FloatingChatbotProps`, and the seam types `SeamToolInvocation` and `SeamChatMessage`, with `ObjectChatMessage` built on them, lose the same fields as `ChatbotEnhancedToolInvocation` and `ChatbotEnhancedMessage`; the fix for those is the same deletion.
+  
+  | FROM | TO |
+  |:--|:--|
+  | `detectDraftResult`, `detectProposedPlan`, `detectProposedChanges`, `detectBuilderHandoff`, `detectBuiltAppPackage`, `detectAuthoringVerdict`, `detectReplayOutcome` | delete the import; a tool result is read as plain output, and a pending approval still through `detectPendingApproval` |
+  | `buildProgressFromDraftReview` | delete the call; nothing draws a build panel any more |
+  | `DraftReview`, `ProposedPlan`, `ProposedChanges`, `BuilderHandoff`, `ReplayOutcome`, `PublishOutcome` | delete the type import |
+  | `FloatingChatbotProps.onBuildMaterialized`, `FloatingChatbotProps.onBuildResult`, `FloatingChatbotProps.onDesignBuiltApp`, `FloatingChatbotProps.onDiscardDrafts`, `FloatingChatbotProps.onDraftArtifacts`, `FloatingChatbotProps.onOpenBuilder`, `FloatingChatbotProps.onOpenBuiltApp`, `FloatingChatbotProps.onPlanApprovalPendingChange`, `FloatingChatbotProps.onPreviewDraft`, `FloatingChatbotProps.onPreviewDraftApp`, `FloatingChatbotProps.onPublishDrafts`, `FloatingChatbotProps.onReviewDraft`, `FloatingChatbotProps.onReviewDrafts` | delete the handler; the chat raises no build event any more |
+  | `FloatingChatbotProps.builderHandoffOpenLabel`, `FloatingChatbotProps.builderHandoffSupersededTitle`, `FloatingChatbotProps.builderHandoffTitleLabel`, `FloatingChatbotProps.changesAppliedLabel`, `FloatingChatbotProps.changesApplyingLabel`, `FloatingChatbotProps.changesConfirmedLabel`, `FloatingChatbotProps.changesConfirmHintLabel`, `FloatingChatbotProps.changesConfirmLabel`, `FloatingChatbotProps.changesConfirmMessage`, `FloatingChatbotProps.changesDraftedLabel`, `FloatingChatbotProps.changesFailedLabel`, `FloatingChatbotProps.changesTitleLabel`, `FloatingChatbotProps.changeVerbLabels`, `FloatingChatbotProps.designBuiltAppLabel`, `FloatingChatbotProps.nextStepsLabel`, `FloatingChatbotProps.openBuiltAppLabel`, `FloatingChatbotProps.planAdjustLabel`, `FloatingChatbotProps.planAnswerMessage`, `FloatingChatbotProps.planApproveDefaultsMessage`, `FloatingChatbotProps.planApproveHintLabel`, `FloatingChatbotProps.planApproveLabel`, `FloatingChatbotProps.planApproveMessage`, `FloatingChatbotProps.planAssumptionsLabel`, `FloatingChatbotProps.planBuildingLabel`, `FloatingChatbotProps.planBuildNewAppMessage`, `FloatingChatbotProps.planBuiltLabel`, `FloatingChatbotProps.planDeferredLabel`, `FloatingChatbotProps.planExtendExistingMessage`, `FloatingChatbotProps.planExtendLabel`, `FloatingChatbotProps.planQuestionsLabel`, `FloatingChatbotProps.planReadyLabel`, `FloatingChatbotProps.planTitleLabel`, `FloatingChatbotProps.previewDraftLabel`, `FloatingChatbotProps.publishDraftsLabel`, `FloatingChatbotProps.publishedLabel`, `FloatingChatbotProps.resolveAppLabel`, `FloatingChatbotProps.resolveFieldLabel`, `FloatingChatbotProps.resolveFieldTypeLabel`, `FloatingChatbotProps.resolveObjectLabel`, `FloatingChatbotProps.toolReviewLabel`, `FloatingChatbotProps.verifiedLabel` | delete the label or message; the card that read it is gone |
+  | `FloatingChatbotProps.autoPublishDrafts`, `FloatingChatbotProps.fetchPendingDraftCount`, `FloatingChatbotProps.getArtifactAction`, `FloatingChatbotProps.publishFromShellBar`, `FloatingChatbotProps.subscribeMetadataRefresh` | delete the prop; the build panel that read it is gone |
+  | `ChatbotEnhancedToolInvocation.builderHandoff`, `ChatbotEnhancedToolInvocation.draftReview`, `ChatbotEnhancedToolInvocation.proposedChanges`, `ChatbotEnhancedToolInvocation.proposedPlan`, `ChatbotEnhancedToolInvocation.replayOutcome` | stop reading or setting the field; the mapper no longer lifts it out of a tool result |
+  | `ChatbotEnhancedMessage.blueprintProgress`, `ChatbotEnhancedMessage.buildProgress` | stop reading or setting the field; no message carries build progress any more |
+  | `ChatbotLabels.designingPlanHints`, `ChatbotLabels.designingPlanLabel` | delete the label; the plan-design wait is gone |
+  
+  The one-line fix: delete every import, prop and field named above. Keeping one fails `tsc` after the upgrade, because none of them is declared any more.
+- 754e216: refactor(plugin-chatbot): move ChatbotEnhanced's types, subcomponents and helpers into `src/chat/`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A move-only split of `ChatbotEnhanced.tsx` with no behaviour change. Its types, the model picker, the liveness and thinking indicators, the tool summaries, the answer layout, the record-write card helpers and the composer notices now live in seven modules under `src/chat/`. `ChatbotEnhanced.tsx` keeps the component and re-exports by name every symbol it exported before, so every import path still works. The package entry points (`index.tsx`, `core.ts`) are unchanged, and so is the published API.
+- 57ab087: refactor(plugin-chatbot): move `ChatbotEnhanced`'s tool-card renderer into `src/chat/toolDetail.tsx`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A move-only split of `ChatbotEnhanced.tsx` with no behaviour change. The detailed tool card (`renderToolDetail`: the collapsible tool header and payload, the decision line, and the sample-data cleanup, package removal, record write and record hand-off cards) is now a module-level function in `src/chat/toolDetail.tsx` that the component calls with one context object. The rendered element tree is unchanged, and so are the package entry points (`index.tsx`, `core.ts`) and the published API.
+- bbe4258: Clause-②: no
+  Metadata-protocol: none
+  
+  A model picked in the chat composer now stays picked after you send. The composer cleared its message box by resetting the whole form, and the model picker in that form answered the reset by switching back to the default model, so the next question silently ran on the default. Sending now clears only the message box.
+- 531e55b: feat(app-shell): the `ai:chat` menu entry is hidden from a member who cannot get an agent, and the app's home falls to the next entry
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An app's AI inquiry entry (`type: 'component'`, `componentRef: 'ai:chat'`) is now shown only to a member the access-filtered agent catalog (`GET /api/v1/ai/agents`) serves at least one agent. On a deployment with no AI, or for a member with no AI seat, the entry is left out of the sidebar, the phone's app menu, the command palette and the `nav:menu` block. If it was the app's home, the home is the next entry the member is shown.
+  
+  - **A declared `landing`** still comes first. A landing entry whose `item` is the `ai:chat` entry is passed over for such a member, like any entry the member is not shown: the next declared entry that holds lands, and with none the first entry shown lands.
+  - **While the catalog is loading** the entry is not drawn, and the app root waits on its loading skeleton instead of opening the page or the next entry. It lands once the catalog answers, so the home never opens one page and then jumps to another.
+  - **A direct link to the page** is not redirected. The page draws its "AI assistant unavailable" state.
+  - The catalog is read only while an app in the list carries an `ai:chat` entry. Apps without one read nothing new.
+  - `useAiSurfaceEnabled` takes an optional `{ enabled }` and no longer reports loading for ever when the catalog is empty and is answered from the session cache. Before, a member with no seat who opened the `ai:chat` page after the console had read the catalog saw a blank loading page and never the unavailable state.
+  - `@object-ui/plugin-chatbot`: `useAgents` returns `settled`, true once a catalog read for the current `apiBase` has answered or failed. The fields it already returned are unchanged.
+  
+  Nothing to migrate.
+- cd10d6a: feat(console): a new chat conversation is about the record on the page until its first send, shown as a chip at the start of the composer's line; the pin and the offer to switch records are gone
+  
+  Clause-②: yes (widening) — `@object-ui/plugin-chatbot` `ChatbotEnhanced` gains the optional `promptInputHeaderSlot`; `@object-ui/app-shell` `UseChatConversationReturn` gains `conversationMetadata` and `createdConversationId`
+  Metadata-protocol: none
+  Removed locale keys (`@object-ui/i18n`, every pack): `console.ai.focus.pin`, `console.ai.focus.switchPrompt`, `console.ai.focus.switchAccept`, `console.ai.focus.switchDecline` — shipped only in 19 prereleases.
+  
+  Framework ADR-0160 D6, seventh amendment ("The focus of a conversation"). Where the agent the chat runs declares `capabilities.focus: true`:
+  
+  - **A conversation that has sent nothing is about the record on the page** (a record page, or a record open in a list's drawer). It follows the page with no prompt: another record is that record, and a list or a dashboard is no record, so the composer shows the page chip ("Viewing: X") there.
+  - **The chip sits inside the composer's frame, at the start of the line** (the right in Arabic): the object's icon, the record's name, and ×. × shows while the composer has focus or the pointer is over the chip, always on a touch screen, and has a 24px hit area. A record whose name cannot be read shows `object · id`.
+  - **× removes the focus and nothing adds it again** in that conversation, before or after the first send; the composer falls back to the page chip.
+  - **The first send fixes the focus**: that turn and every later one send it as `context.focus`, and navigation no longer changes it. A conversation sent without one never takes one. Only the conversation that send creates takes it: a thread a send made during the resolve joins, and a history row opened while the create is under way, keep their own.
+  - **A conversation opened again restores its own focus**: from this tab, or, in another tab or from history, from the `metadata.focus` its server row stores. The request body stays the authority.
+  - **Removed**: the pin on the page chip and the 「改为问《X》？」 offer to ask about another record, with their four locale keys (listed above). `console.ai.focus.pinned` now names the chip for assistive technology, and `.remove` labels ×.
+  
+  Where the agent does not declare the flag, nothing changes: no chip, no `focus` key, and the page chip stays where it was.
+  
+  `@object-ui/plugin-chatbot`: `ChatbotEnhanced` gains `promptInputHeaderSlot`, a row drawn inside the input's frame at the start of the line, in place of the `surfaceContextLabel` chip when given. `@object-ui/app-shell`: `useChatConversation` returns `conversationMetadata`, the `metadata` of the row it holds, and `createdConversationId`, the id of the row its own create minted last. `@objectstack/spec`: the `ToolExecutionContext.focus` docblock and the `capabilities.focus` description no longer speak of a pin; no key, type or gate changes.
+- 3df181b: feat(app-shell): one empty-conversation layout for the AI home, the full-window drawer and the narrow drawer
+  
+  Clause-②: yes (widening) — `@object-ui/plugin-chatbot` `ChatbotEnhancedProps` gains the optional `renderEmptyState`; `@object-ui/i18n` gains `console.ai.suggestionsLabel` and `console.ai.suggestions.page.*` (eight keys) in every locale
+  Metadata-protocol: none
+  
+  A conversation with no message now shows the same layout in all three places: a greeting, a line on what to ask, suggested questions and the recent conversations with their titles.
+  
+  - **The AI home page** (an app's `ai:chat` entry) keeps its large question box, its suggestions that send and its recent conversations that open on the page. Its heading is the entry's declared `title`; with none it now greets the user by the time of day and name, as Home does, where it read "Ask your data".
+  - **The console's assistant drawer** draws the layout before the first message: large when the drawer fills the window, compact in the side rail and the phone sheet. The composer stays where it is, under the conversation. The `ask` assistant's suggestions follow the page in view: on a record, "Summarize this record" and "What is related to this record?" put their text in the composer for the user to finish; on a list, a dashboard or a report, the page's two questions send at once. Elsewhere, and for other assistants, the starter questions are the ones they had. The recent conversations list the drawer assistant's last three (five in the full window), not the AI home's own, and open in the drawer.
+  - **`@object-ui/plugin-chatbot`.** `ChatbotEnhanced` takes `renderEmptyState`: a host's empty conversation drawn in place of the built-in one, given `send` (sends a text) and `fill` (puts it in the composer, focused, sending nothing).
+  
+  Nothing to migrate.
+- d1139f9: feat(plugin-chatbot): `QuestionCard`, the card an AI's clarifying question is answered on
+  
+  Clause-②: yes (widening) — widened: `@object-ui/plugin-chatbot` exports the component `QuestionCard` and the types `QuestionCardProps`, `QuestionCardQuestion` and `QuestionCardOption`; every `@object-ui/i18n` locale pack gains the ten `chatbot.questionCard.*` strings.
+  Metadata-protocol: none
+  
+  A pure component: the host passes the questions it parsed and receives `onAnswer(text)` or `onSkip()`. Nothing renders it yet; wiring it into the chat in the composer's place is a separate change.
+  
+  - One question: a click on an option answers at once. Two questions: an option on the first moves to the second, and the second waits on Send with a one-line summary; Back keeps both choices.
+  - A last "Type something else…" row takes a one-line answer; typing in it clears the picked option, and Enter moves on or sends.
+  - The answer is the option label or the typed text for one question, and one `header: answer` line per question for two (the question text stands in for a missing header).
+  - Options show their description as a grey second line and a "Recommended" tag. Keys work only while focus is inside the card: 1–4 pick, ↑/↓ move, Ctrl/⌘+Enter moves on or sends. The options are a radiogroup labelled with the progress and the question, and `announce` puts "A question is waiting for your answer" into a polite live region.
+  - The card is right-to-left in Arabic, scrolls inside itself above a fixed button row, and keeps its choices when the host re-renders it after a failed send.
+- 8b47659: feat(plugin-chatbot): the question card takes the composer's place when the AI ends its turn on a question
+  
+  Clause-②: yes (widening) — widened: `ChatbotEnhancedProps` gains the optional `conversationId`; `@object-ui/plugin-chatbot` (and its `/core` entry) exports `QUESTION_SKIP_STORAGE_PREFIX`; `QuestionCardQuestion` and `QuestionCardOption` keep their names and shape and are now the envelope types of `@objectstack/spec/ai` (`AskQuestionParsed`, `AskQuestionOptionParsed`), with `options` still read-only.
+  Metadata-protocol: none
+  
+  `ChatbotEnhanced` now draws the question card itself. When a turn ends on a question tool's result that `parseAskQuestionEnvelope` reads, and the envelope's `reply` is the turn's last text, the card replaces the composer:
+  
+  - It shows only once the stream has ended, and never while a typed message is queued (that message is sent, and sending something else skips the question), while a write approval waits in the same turn, after a skip, or on a `readOnly` transcript. Both shapes of a tool-ended turn count: one streamed message, or the two messages a reloaded conversation holds.
+  - The composer stays mounted, hidden and `inert`, so a draft and its attachments come back after Skip or an answer, and focus that was in it returns to it.
+  - One click answers: the option label goes out through `onSendMessage` as the next user message. If the send fails and the message is rolled back, the card returns with its choice still made.
+  - Skip is remembered on this device, per conversation, under `objectstack:ai-chat-question-skip:` plus the conversation id. The console passes its conversation id, and signing out clears these keys with the rest of the chat cache.
+  - The conversation draws the question from its envelope instead of its plain-text reply: while pending, the question alone; once answered or skipped, a collapsed "AI asks: …" that expands to its options. Copy still copies the full reply, and a pending question shows no Regenerate.
+- 03f39cc: feat(plugin-chatbot): an ask answer that saved drafts shows a draft review card, with Studio review links
+  
+  Clause-②: yes (widening) — widened: `@object-ui/plugin-chatbot` exports `DraftReviewCard`, `DraftReviewCardProps` and `extractDraftReview`; `ChatbotEnhancedProps` gains the optional `onOpenReviewLink` and `reviewLinkHref`; `ChatbotEnhancedMessage` gains the optional `draftReview`.
+  Metadata-protocol: none
+  
+  When an assistant answer carries a `data-draft-review` part (`DraftReviewListSchema` in `@objectstack/spec/ai`), `ChatbotEnhanced` draws a card under it that lists the drafts the turn saved:
+  
+  - One row per draft: its label or name, its type, a verdict badge ("Will publish", "N problems", or "Verdict withheld" when no verdict was read) and a Review link to the draft's review in Studio. A verdict read by the save rather than at the turn's end says "checked when saved".
+  - The rows are grouped by package; each package has one "Review and publish" link to its Changes drawer in Studio. More drafts than the part lists show as "+N more".
+  - Nothing is published or discarded from the chat: the card has no such control, and a person publishes in Studio.
+  - A part the schema refuses draws no card; an answer without the part renders as before.
+  - The card is drawn on a live answer only. The part is not kept with the message, so a conversation reloaded from history shows no card.
+  
+  In the console (`@object-ui/app-shell`), `ChatPane` opens the links inside the app, so the conversation stays as it was, and gives them an href with the console's base path for a new tab. `@object-ui/i18n` carries the card's strings (`chatbot.draftReview.*`) in every locale pack.
+- c6a1328: fix(plugin-chatbot): a chat approval card restored after its pending action lapsed reads "Expired" at once, not after a press
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A card restored from a saved conversation says `approval-requested` whatever became of its pending action since. `useHitlInChat` now reads each awaiting card's row once, through the item read `GET /api/v1/ai/pending-actions/:id` (the one `@objectstack/client`'s `pendingActions.get` uses; the AI Approvals inbox reads the list): a lapsed row (`status: 'rejected'`, `rejection_reason: 'lapsed'`, no `decided_by`) settles the card on "Expired" with no buttons, and a row a person rejected settles it on that rejection. A row still pending or settled any other way, or a read that gets no answer, leaves the buttons as before; a decision made on the card meanwhile is never overwritten. A host whose tests script `fetch` in call order sees one extra `GET` per awaiting card.
+- e4a02be: feat(console): the chat reads the in-app `pending_confirmation` answer beside the stored `pending_approval` one
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The in-app assistant's pending answer is moving from `{ status: 'pending_approval', pendingActionId }` to `{ status: 'pending_confirmation', pendingId }` (`ActionConfirmationPending` in `@objectstack/spec/contracts`). The console now draws the approval card for either answer: `detectPendingApproval` is the one recogniser for both, and each status pairs with its own id key only, so `pending_confirmation` with `pendingActionId` (or `pending_approval` with `pendingId`) is not read as a pending answer. A conversation stored with the old answer still shows its approval card, and Approve and Reject still reach its item. The id still arrives on the tool invocation as `pendingActionId`.
+  
+  The chat's local message cache keeps the shape it writes for a pending approval; a live `pending_confirmation` answer goes through it and back to an approval card unchanged.
+  
+  What widens: the public `detectPendingApproval` export of `@object-ui/plugin-chatbot` (and `@object-ui/plugin-chatbot/core`) now also recognises `{ status: 'pending_confirmation', pendingId }`, an input it refused before; its signature and return type are unchanged. Nothing changes on the server, in the routes or in the spec, and no export is added or removed.
+- a3c71d7: fix(plugin-chatbot): a restored chat approval card whose action was approved, executed, failed or held elsewhere shows that outcome instead of Approve and Reject
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A chat approval card restored from a saved conversation now reads every settled row the way the card reads the same outcome after its own press, with no buttons: an `executed` row reads "Approved — action executed.", a `held` row reads "Waiting for approval", a `failed` row reads the row's `error` (or "Action approved but execution failed."), and an `approved` row with no outcome recorded yet reads "Approving…", never as a write that happened. A lapsed row still reads "Expired" and a row a person rejected still reads as that rejection; a row still `pending`, or a read that gets no answer, keeps the buttons; a decision made on the card meanwhile is never overwritten.
+  
+  The row reads are bounded per conversation: `useHitlInChat` reads the first awaiting card's row by id (`GET …/pending-actions/:id`), then the other cards' rows through one list read filtered to that row's `conversation_id` (`GET …/pending-actions?conversationId=…`, the filter the AI Approvals inbox sends). A card the list does not answer falls back to its own item read. A host whose tests script `fetch` in call order sees, for a conversation with two or more awaiting cards, the item read of the first card followed by one list read.
+- d1a06a3: fix(plugin-chatbot): the steps of one AI answer read as one answer, with one "How this was computed" block
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The conversation store keeps each step of an agent answer as its own assistant message, so a reloaded answer that called several tools showed several prose-less messages in a row: each only a step line, some with their own "How this was computed" block. Each was spaced like a separate reply. Adjacent assistant messages with no body (no prose, chart, question, record citations or draft review) are now drawn as one group: their step lines sit at the spacing used inside a message, and the group shows one "How this was computed" block holding every step's sources in call order. A user message or an assistant message with prose ends the group, so the gap between separate turns is unchanged, and a single prose-less message renders as before.
+  
+  Nothing to migrate.
+- 0d68ce2: feat(chat): a Continue control under an answer whose stopped turn the server can carry on
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An ask turn that stops on a limit answers with what it read so far. When the server can carry that turn on, the chat now offers Continue under the answer; pressing it streams the rest of the answer into the same turn, with no new user message.
+  
+  - `@objectstack/spec`: `TurnEndSchema` and `TURN_END_PART_TYPE` (`data-turn-end`) in `/ai` — `{ reason, wrapUp, resumable, resumesLeft, turnId }`, closed. The chat request (`AiChatRequestSchema`) gains an optional `resume: { turnId }`, closed (a resume names its turn itself, so the request's top-level `turnId` is not read on it, and the resume stream's `start` carries the request's `messageId` or none), and a stored conversation message (`AiConversationMessageSchema`) an optional, nullable `turnEnd`. All three are additions; nothing an existing producer or caller sends changes meaning.
+  - `@object-ui/plugin-chatbot`: the message mapper reads the `data-turn-end` part through `TurnEndSchema` onto `ChatbotEnhancedMessage.turnEnd` (a part the schema refuses is no turn end; the newest part wins). `ChatbotEnhanced` takes `onResumeTurn(turnId)` and draws Continue under the conversation's last answer when its turn end is resumable with resumes left, nothing streams and the view is interactive. `useObjectChat` returns `resumeTurn(turnId)` in API mode, which sends `resume: { turnId }` with the conversation as it stands and no top-level `turnId`. The turn end is a kept data part (`STORED_ANSWER_DATA_PARTS.turnEnd`), so it survives the store rebuild.
+  - `@object-ui/app-shell`: the console's ask chat passes `resumeTurn` through, and a reload keeps Continue — from server history (the message's stored `turnEnd`) and from the message cache.
+  - `@object-ui/i18n`: the `chatbot.continueTurn.*` strings, in every locale.
+  
+  The server half — accepting `resume`, rebuilding the turn and sending `data-turn-end` — is the AI service's; until it sends the part, nothing is drawn.
+- 84d209d: feat(console): the chat's draft review card publishes a draft, pinned to the version the turn saved
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Widened: `DraftReviewItemSchema` (`@objectstack/spec/ai`, the row of the `data-draft-review` stream part) gains the optional `version`, the draft's version token as the turn's last save of it wrote it (the save receipt's `version`). `DraftReviewCardProps` and `ChatbotEnhancedProps` gain the optional `onPublishDraft`, and `@object-ui/plugin-chatbot` exports the type `DraftReviewPublishResult`; the card's Publish strings are added to every shipped locale pack.
+  
+  The contract that nothing is published from the chat changes. The review card under an ask turn's answer now carries a Publish button per draft: one click publishes that one draft as the signed-in person, through the item's own publish (`POST /meta/:type/:name/publish?package=`), with the row's `version` sent as the body's `draftVersion`. A draft changed after the turn saved it is refused `409 METADATA_CONFLICT`, nothing is published, and the row says the draft changed since the turn. Any other refusal (a member who may not publish gets `PERMISSION_DENIED`) is shown on the row with the platform's code and sentence. Publish is offered only on a row that carries a `version` and whose verdict is `publishable`; a refused, withheld or unversioned row shows it disabled with the reason and is published in Studio through the review links, as before. The agent is given no publish: the click is always the person's. Nothing is discarded from the chat.
+  
+  `verdictWithheld`'s description now also covers a draft the door left unjudged under a bound such as `MAX_RECORDS_EXCEEDED`, not only a verdict the person may not read; its shape is unchanged.
+  
+  A host that fills the `data-draft-review` part must state each row's `version` for the button to be enabled; a part without it draws the card as before, with Publish disabled.
+  
+  Why the protocol line reads added: `DraftReviewItem` is on the authorable surface the ratchet records (`packages/spec/authorable-surface/ai.json`), and `version` is a key that enters it. Nothing a released version accepts is refused now.
+- ee43199: fix(plugin-chatbot): a refused AI approve or reject says why, not "HTTP 403"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The approve and reject doors answer a refusal with the error envelope `{ success: false, error: { code, message, details: { reason } } }`. The chat's inline confirmation card read `error` only when it was a bare string, so every refusal drew `Approval failed: HTTP <status>`, a rejection included.
+  
+  - `details.reason: 'pending_action_session_required'` (the request was not admitted by the person's own signed-in session) now draws a localized sentence, new key `aiApprovals.sessionRequired`, in the chat card and in the AI Approvals inbox alike.
+  - Any other refusal draws the server's own `error.message`; a bare-string `error` is still shown as it was.
+  - With no usable body the fallback names the button pressed: a failed rejection reads `Rejection failed: HTTP <status>`, never `Approval failed`.
+  - `ToolDecisionState`'s `error` arm gains an optional `reason`, the server's `details.reason`, for a host that draws its own card.
+  - The `headers` option docs of `useHitlInChat` and `usePendingActions` no longer offer `Authorization` as an example: the decision doors refuse an API key or service token there, whoever it resolves to.
+- 06d5dff: feat(chatbot): a mermaid block in a chat answer is drawn as a diagram the reader can enlarge, reorient and download
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A fenced `mermaid` block in an assistant answer used to show as a code box of arrow syntax. It is now drawn by `AnswerDiagram`, registered for the `mermaid` language through streamdown's `plugins.renderers` in `CHAT_MARKDOWN_PLUGINS`:
+  
+  - A flowchart reads left to right when the answer column is at least 560px wide and top to bottom when it is narrower, whatever direction the model wrote; a control beside the diagram switches it by hand.
+  - The inline view is capped at `min(180px, 25vh)` and fades out when cropped; a click, Enter or Space opens the full diagram in a dialog. The wheel and a drag still scroll the conversation.
+  - Download saves a PNG in the light theme on white at 2x, named after the diagram's `accTitle` when it has one.
+  - Mermaid loads on the first diagram and renders with `securityLevel: "strict"`. A source it cannot parse shows its text under a short notice; an incomplete block while the answer streams shows a placeholder.
+  - An answer that carries a diagram takes the full column width.
+  
+  `@object-ui/plugin-chatbot` now depends on `mermaid` directly. Its strings are the new `chatbot.answer.diagram*` keys, added to every shipped locale pack.
+- 1d82054: fix(plugin-chatbot): a long link in an assistant answer wraps in place instead of dropping below its list bullet
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  With link safety on, streamdown draws every link in an answer as a `<button>`, and a browser lays a button out as one unbreakable inline-block whatever its `display` says. A link longer than the rest of its line (a long policy or record title in a list of sources) dropped below the bullet onto a line of its own, and the text after it moved down a line too. The answer now gives a link button `display: contents`, so its label flows and wraps as ordinary inline text after the bullet. The color, underline and click handling are unchanged.
+- 55f73f0: fix(app-shell): the first question box on an app's AI inquiry page (`ai:chat`) takes attachments
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The question box an app's AI inquiry page shows before its first question now takes the same files as the conversation composer: any image, PDF, Word (.doc, .docx), text (.txt) and spreadsheet (.csv, .tsv, .xlsx, .xlsm) files, up to 10 MiB each. A file can be pasted (a screenshot from the clipboard), dropped on the box, or picked with the new attach button beside the send button. The attached files show in the box before the send, each with a remove button, and are sent with the first question, a suggested question included. A question made of a file alone can be sent, as in the conversation. A file the box refuses is named in the same notice the conversation composer shows, with the accepted types or the size limit.
+  
+  Before, the box took text only: a pasted image was dropped with nothing said, and the only way to send a file was to ask something first and attach it in the conversation.
+  
+  `@object-ui/plugin-chatbot` exports what its composer accepts and how it refuses a file, for a host that draws its own question box from `AIElements.PromptInput`: `CHAT_COMPOSER_ACCEPTED_FILE_TYPES`, `CHAT_COMPOSER_MAX_FILE_SIZE`, `useAttachmentRefusalNotice`, `AttachmentRefusedNotice` and `promptMessageFiles`. `ChatbotEnhanced` uses the same ones, and its defaults and refusal wording are unchanged. `ChatDockConversation`'s `renderEmptyState` hands the host an `ask` that also takes the files.
+  
+  Nothing to migrate.
+- 1b8349f: fix(console): the AI chat user bubble shows the person's words and the files they attached, not the note written for the model
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A turn sent with attachments used to draw, in the person's own bubble, the line written for the model (`(Files the user attached (1): image.png — sent as files with this message.)`, or its Chinese form), and drew no sign of the files themselves; an image sent with no words showed only that line.
+  
+  The bubble now draws only what the person typed, plus the turn's files: a stored image as a thumbnail and any other stored file as a chip with its name, each opening the stored file in a new tab. A spreadsheet read in the page is a chip with no link (its bytes never leave the page). A file that was not sent (over the size cap, of a type the chat does not read, or whose upload failed) is a muted chip, with one sentence per reason in the console's language; a spreadsheet that could not be read says so the same way.
+  
+  What the model is sent is unchanged in substance. A file that was sent is no longer named in the turn's text, because the chat route names each file part to the model itself. The spreadsheet brief and the lines about files that were not sent ride the turn as a separate text part marked as a model note (`MODEL_NOTE_PROVIDER_METADATA`), which the server joins to the turn's text like any other text part and the bubble does not draw.
+  
+  `@object-ui/plugin-chatbot`: `useObjectChat().sendMessage` takes an optional fourth argument, `ChatTurnExtras` (`modelNote`, `localAttachments`), and a turn with no words now sends when it carries a file part or a model note. `ChatbotEnhancedMessage` gains the optional `attachments` and `localAttachments`. New exports: `MODEL_NOTE_PROVIDER_METADATA`, `LOCAL_ATTACHMENTS_PART_TYPE`, and the types `ChatTurnExtras`, `ChatLocalAttachment`, `ChatLocalAttachmentState`, `ChatMessageAttachment`. `@object-ui/i18n` adds `chatbot.attachment.uploadFailed` and `chatbot.attachment.notRead` to every shipped locale pack.
+  
+  A reloaded conversation still shows the stored text of the user's turn, which the server keeps as the text parts joined plus one reference line per file; that half is not changed here.
+- 96aa479: fix(console): a reloaded user turn draws the person's words and their attachments, and is sent to the agent again as it was first sent
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  After a reload, a user turn that carried an attachment drew the text the agent read: the person's words, the model note and one `[Attached file …]` line per file, joined, with no image or file chip. The conversation store now keeps the turn as sent beside that text (cloud#5401, returned as `AiMessageSchema.parts`), and the console draws from it:
+  
+  - server history: a user row's `parts` are rebuilt into the turn's words, its marked model note and one `file` part per stored attachment (`storedUserTurnParts`); a part with no stored-file id, an address the bubble may not draw, or any other type is left out. A row without `parts` (stored before) draws its `content` as before;
+  - the message cache keeps a user turn's files, model note and local attachments, so a cache restore draws the same bubble;
+  - a restored user turn carries `attachments`, `localAttachments` and the new `modelNote`, and the chat store is seeded from them with the send's own builder (`userTurnPartsOf`), so the bubble draws them and the agent is sent the turn again as it was first sent.
+- 291563f: fix(console): the chat's record-write card names the files on a file or image field, and a kept file no longer reads as removed
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The card the chat shows before it creates or updates one record drew a file or image field as raw data. A new value read as the bare file id, and on an update the stored value read as struck-through JSON followed by the new ids, so files the write keeps looked removed. The card now reads the field type it carries and draws each file by name on both sides, in the same form. On an update, a file present on both sides reads plainly, only a file the write removes is struck through, and a file it adds is marked. A file the card cannot name, such as a fresh attachment the proposal holds only as an id, reads as a neutral label and never as the id. When the proposed value already carries a file's name, that name is used. Other fields still read old → new.
+  
+  `ChatbotEnhancedProps` gains the optional `recordWriteUnnamedFileLabel` (default "Attached file"). The console passes `console.ai.recordWriteUnnamedFileLabel`, which is added to every shipped locale pack.
+- 211c1aa: fix(console): the chat's record-write card header badge says what the card says about the decision, not "Awaiting approval" after a Confirm
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  After a person confirmed the record the chat proposed and the write succeeded, the card body read "Written" with a link to the record, but the badge in the card header still read "Awaiting approval" until the page was reloaded. The badge followed the tool call's pending state, which a Confirm or Cancel on the card does not change. The badge now reads the same decision the body reads: "Writing…" while the Confirm or Cancel is being sent, "Written" after a successful write, and "Cancelled" after a Cancel or "Open the full form". A write held for another approver reads "Waiting for approval", a lapsed one "Expired", and a refused one "Error", with the reason in the body. Before any decision, the badge still reads "Awaiting approval". No new strings: the badge uses the card's existing labels.
+- 279d3e6: fix(plugin-chatbot): on the app AI page, the "Response failed" banner and the composer's other notices line up with the input
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On the plain surface (the app's `ai:chat` page) the composer is a centred, width-capped column, but the notices above it — the "Response failed / Retry" banner, the "message not sent" notice and the refused-attachment notice — spanned the whole panel from its left edge. They now sit in the composer's centred column, edge to edge with the input. The rail keeps its full-width notices, and a pane with no notice draws no extra column.
+- 303dfb0: fix(app-shell): the app AI page's first question box offers the model picker
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When two or more AI models are offered, the conversation composer shows a model picker, but the first question box on an app's AI page (`componentRef: 'ai:chat'`) did not, so the first question always went to the default model. The box now shows the same picker under the same rule (no picker for a single model), and the model picked there is the one the conversation that follows keeps. `@object-ui/plugin-chatbot` now exports `ModelPicker` and the `ChatbotModelOption` type, and `ChatDockConversation`'s `renderEmptyState` receives the held model choice as a second argument.
+- f808641: fix(plugin-chatbot): a user turn's images are drawn whole, above the bubble, and open in a preview
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A user turn's images were cropped to a fixed 96×96 square, framed inside the message bubble (an empty bubble for a turn that was only files), and a click opened them in a new browser tab. Now:
+  
+  - an image is drawn whole at its own proportions: one image up to 240px tall, several as a row of smaller tiles (up to 112px tall) that wraps;
+  - the files sit above the bubble, and a turn that was only files draws no bubble;
+  - a plain click on an image opens a preview over the page (Esc or a click outside closes it); a modified click still opens a tab, and other files (a PDF) keep opening in a tab.
+- 640e2f9: fix(plugin-chatbot,app-shell): the AI chat composer takes images and spreadsheets only
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The composer's default accept list offered PDF and Word files. A PDF was uploaded and sent to the model as a file part, which failed the whole turn on OpenAI-compatible providers that refuse an inline PDF (objectstack-ai/cloud#5428); a Word file was never read at all. The default list is now `image/*,.txt,.csv,.tsv,.xlsx,.xlsm`: images are uploaded as before, spreadsheets are parsed in the page as before, and a PDF, Word or any other file picked, pasted or dropped is refused with the composer's notice. The console's upload no longer takes a PDF either, so a host with its own accept list cannot send one.
+- ee972c1: chore(chatbot): a stored `cite_records` result is read through `parseResultEnvelope` alone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. Reading a stored message's verified citations back off its last `cite_records` result had a second unwrap of the `{ type: 'text', value }` envelope. `parseResultEnvelope` already removes that envelope, so the extra unwrap is gone.
+- 789893a: **Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(console): a cited passage opens where the answer quotes it, in a body reader beside the conversation
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading an AI answer that cites records (ADR-0160 D9, as amended for objectstack-ai/objectstack#39505). What is drawn as a citation is the turn's verified list, no more and no fewer: a passage the answer quotes that the turn did not cite stays plain text.
+  
+  - **The passages the answer quotes are the links** (`@object-ui/plugin-chatbot`, inside `ChatbotEnhanced`). Once the answer has finished, each passage of the answer that quotes a verified citation, whole or as an excerpt inside quotation marks, is underlined; a click opens that citation's record at the passage through the host's `onOpenRecord`, which now also receives `quote`, `context` and `siblingQuotes` (the answer's other cited passages of the same record). An ellipsis, or the `｜` of a quoted table row, splits an excerpt into pieces that each must be in the passage; the block quoting the most of a passage is the one marked. A record link in a cited answer opens its record with every passage of it the answer cites. A citation the answer does not quote is listed as a chip under it, as before. A turn's citations are drawn once, under its answer.
+  - **Citations survive a reload.** The chat (`@object-ui/plugin-chatbot`, internally) reads a stored message's verified list back off its last `cite_records` result when the message carries no citation part. The exported `hydratedMessagesToChatMessages` (`@object-ui/app-shell`) now moves a turn's `recordCitations` to the turn's last assistant message and removes them from the turn's earlier rows.
+  - **The body reader** (`@object-ui/app-shell`, internal to the console's chat). A cited open shows the record's body alone, beside the conversation: the field its context pack declares as `body` (else a long-text field that holds the passage), scrolled to the passage and marked, with the answer's other cited passages of that record marked lightly. Its inner edge resizes it (remembered per browser), and it closes when the page changes. The `ai:chat` page opens it on the right, the assistant drawer's rail on the left (the right in its full window); on a phone there is no reader. Only a cited open goes to the reader; every other record link and the `open_record` card open as before.
+  - `@object-ui/i18n`: `chatbot.recordReader.*` and `chatbot.toolCalls.cite_records` in every pack.
+- cadf919: fix(plugin-chatbot): a chart in the chat fits its column; a turn says its answer is being written; a one-question card offers no Send beside its options
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A chart in an assistant answer is now as wide as the message column, at most 520px. It was sized from the viewport (`min(520px, 80vw)`), so in the docked chat it ran past the column and its last bars were clipped. A bubble that carries a chart takes its column's full width (`MESSAGE_CONTENT_WITH_CHART_CLASS`), as a bubble with a diagram already did, so the chart keeps a definite width.
+  - While a turn is still streaming, every tool it called has finished and no answer text has arrived, the message shows "Writing the answer…" under its finished step line instead of nothing. New key `chatbot.phase.writing`, in every shipped locale.
+  - A clarifying card with one question answers on the pick, so it no longer draws a Send button beside the options; Send appears once the "type something else" row holds text. "Pick, then Send" used to send the answer, close the card and land the second click on the composer's Stop. To retry a pick after a failed send, pick the option again. Cards with several questions keep Next and Send.
+- 715cb7f: fix(ai-chat): authoring step titles, the page chip and answer-source filters no longer show internal names
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone using the in-app assistant, most visibly in a non-English console.
+  
+  - **Step titles.** The seven tools of an in-app build turn (`start_app_building`, `read_skill`, `list_metadata_items`, `get_metadata_item`, `list_drafts`, `save_metadata_draft`, `delete_metadata_draft`) now have a step title in every shipped language pack. Before, they read as English title-case (`Save metadata draft`) beside localized steps. The label-coverage test now also reads the light authoring door's tool list, so a tool the door gains fails it until every pack titles it.
+  - **Page chip.** On a dashboard, report or page the chip reads the label that page's menu entry shows ("Viewing: System overview"), as an object page already did. While a label is still loading the chip shows nothing; it never prints the internal `type · name` pair, which stays on the chip's tooltip.
+  - **Answer source.** A filter on a reference field (a lookup, a master-detail or a user field) in "How this was computed" names the record it compares with ("account Equals Acme Corp") instead of its id. The names are read as the viewer, one read per referenced object; the id stays on the name's tooltip, and a record the viewer cannot read keeps its id.
+- 60d2e0f: docs(plugin-chatbot): the README documents `rateAnswers`, `saveAnswers` and their route bases
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The package README gains a section, "Rate and save an answer", for four `ChatbotEnhanced` props that shipped undocumented: `rateAnswers` and `answerFeedbackApiBase`, `saveAnswers` and `answerSaveApiBase`. It gives each prop's type and default, the server routes each control calls, when a control is not drawn, and what the chat does when the server refuses a draft action with `report_authoring_requires_manage_metadata`. The docs page `frontend/plugins/plugin-chatbot` carries the same section.
+- f652abc: feat(plugin-chatbot): the composer's accept list, size limit and refusal notice on the `/core` entry; the workbench ask box refuses a file in the composer's words
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: everyone who attaches a file in the ask box under the workbench greeting.
+  
+  - **Workbench ask box:** a picked file the AI drawer's composer would refuse (a type it does not take, or over its 10 MB limit) is now refused in the box too, with the composer's amber notice naming the files; the other files of the pick still attach. Sending the question, or the notice's close button, clears it. The box reads the composer's accept list and size limit instead of keeping its own copy.
+  - **Developer note:** `@object-ui/plugin-chatbot/core` now exports `CHAT_COMPOSER_ACCEPTED_FILE_TYPES`, `CHAT_COMPOSER_MAX_FILE_SIZE`, `useAttachmentRefusalNotice`, `AttachmentRefusedNotice` and the `ComposerAttachmentRefusal` type (all already exported from the package root), plus the new `sortComposerFiles(files, { acceptedFileTypes, maxFileSize })`, which sorts a native file pick the way `PromptInput` does and returns the refusals ready for the notice's `report`. A host can import them without loading the chat UI.
+- a095b32: fix(plugin-chatbot): after Stop, the console chat shows the stopped turn's answer once the server has stored it, so it is not asked for twice
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `useObjectChat` takes a new `onStopped` callback (API mode). It fires after the person's Stop ends a turn and names that turn (`StoppedTurn`, exported): a resume's `resume.turnId`, otherwise the request's top-level `turnId`. The AI SDK's Stop never reaches `onError`, so a host that reconciles the thread with the store only on errors never learned of it. It fires from the first render that shows the chat idle (`isLoading` false), not from the SDK's `onFinish`, which runs before React re-renders: a host that reads its own loading state then sees the chat as the person does. The stop the SDK makes itself when the chat unmounts does not fire it, and a new request before that render drops the report.
+  - The stop `useObjectChat` returns in API mode is now that tracked Stop; it still stops the request as before.
+  - The console chat pane looks for the stopped turn's answer in the stored conversation, at once and then at about 2, 7, 17, 37 and 77 seconds after the Stop while the server may still be finishing it, and shows it once it is there. It takes only an answer stored under the stopped turn's id, and stops looking when the person sends again or another request (Regenerate, Continue) runs.
+- 784e769: feat(spec,console): the chat protocol carries an explicit stop for a turn, and the console's Stop sends it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Stop in the AI chat used to close the stream only. The server was never told, so the turn kept running its remaining rounds, stored them and drew on the AI allowance. Ruled on objectstack-ai/objectstack#39750 (ruling A, 「A 真停(推荐)」): Stop really stops.
+  
+  - **Spec (`@objectstack/spec/api`)**: new `POST /api/v1/ai/conversations/:id/turns/:turnId/stop`, declared in `ai-turn-stop.zod.ts`. Success `data` is `StopAiTurnResponseSchema` (`conversationId`, `turnId`, `outcome`), with `outcome` one of `stopped`, `already_stopped`, `already_ended`. Idempotent, and safe to race the turn: a stop that arrives before the turn starts holds it stopped (kept at least 10 minutes). A stopped turn is never run again: a retry by its `turnId` or a resume by `resume.turnId` runs nothing and answers a stream carrying only the stopped turn end. A stop of a turn that ended resumable answers `stopped` and takes the resume away; `already_ended` answers only a turn that ended for good. Refusals use standard codes only (`AiTurnStopErrorCodeSchema`): 403 for a conversation that is not the caller's, 404 for one that does not exist, plus the AI door's 401, 501 and 503. The route is served by the cloud AI service; until it ships, the console's stop gets no `stopped` answer and nothing changes on screen.
+  - **Spec (`@objectstack/spec/ai`)**: `TurnEndSchema` gains optional `stopped`. The server stores the stopped turn's end with `stopped: true` and `resumable: false` on the turn's last stored message, whatever its role (`AiConversationMessageSchema.turnEnd`): with no answer stored after the stop, that can be the person's own message or a `tool` row. A reloaded conversation still shows the turn as stopped. Absent reads as `false`. An older console that still reads `TurnEndSchema` closed treats a turn end carrying the key as no turn end: on that turn it draws no Continue.
+  - **Console**: with `turnStopApiBase` (the AI page and dock pass the AI service base), Stop first sends the stop for the turn in flight, through the host's authenticated `apiFetch` with cookies, then closes the stream. Until cloud#5516 serves the route, the turn still runs on the server as before. The turn's last message shows "Stopped · Changes already made are not undone." only when the server answers `stopped` or `already_stopped`, or the stored turn end says `stopped: true`. The history reload reads a stored turn end from the person's message or a `tool` row too, so the label survives a reload when no answer was stored. New keys `chatbot.turnStopped.label` and `chatbot.turnStopped.note`, in every shipped locale.
+- bc7e63a: fix(plugin-chatbot): cited passages are no longer listed before the answer has begun
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An answer's verified record citations reach the chat before its first word. Until then the message listed every cited passage as a chip, and the list went away once the answer quoted them. A turn now lists its citations only once it draws an answer: text, a question card, or, when the turn has ended, a chart or a draft review. The same holds for a conversation opened while its turn still runs.
+- b82e007: feat(spec,console): a round's text can stream live and be taken back as narration
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - `AiAgentChatRequestSchema` gains an optional `streamRounds`. `true` says the client can take text back, so the server may send the text of a round that can call tools as the model writes it. Absent or `false`, the stream is unchanged, and a server that does not know the field ignores it.
+  - `@objectstack/spec/ai` exports `ROUND_NARRATION_PROVIDER_METADATA`, the mark on a text part whose round went on to call tools, and its reader `isRoundNarrationPart`.
+  - The console's chat sends `streamRounds: true`. Marked text leaves the answer, is drawn with the turn's steps when they are expanded, and is not sent back to the agent. "How this was computed" is drawn once the answer has ended.
+  - After a dropped stream the console keeps looking for the turn's stored answer, as it does after Stop, and shows it in place of the error.
+- 10141e4: fix(console): the record reader no longer freezes on a body with a large table
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Opening a cited passage in a body of several thousand table cells blocked the page for seconds: every text block was compared with every other one, once per cited passage. Each block is now asked only about its own subtree, and the same blocks are found.
+  - Clicking another passage of the same body moves the mark without drawing the body again.
 - e8740c5: fix(plugin-chatbot): the AI quota notice offers an upgrade only when the refusal names one
   
   Clause-②: yes (widening) — one new published language-pack key, `chatbotQuota.limitTitle`, in every locale
@@ -1046,17 +563,39 @@
   
   - The composer's AI quota notice and the confirm card's blocked state now read the 429's `upgrade` / `topUp` flags. `upgrade: true` keeps the "Upgrade needed" title and the "Upgrade plan" action; `topUp: true` shows a neutral "AI limit reached" title and the "Buy a credit pack" action; a refusal with neither (a paid plan's five-hour limit, a developer organization) shows "AI limit reached", the server's sentence about when it frees up, and no action. Before, every refusal was titled "Upgrade needed" and offered "Upgrade plan" unless `topUp` was set, so a paying team at its five-hour limit was told to upgrade.
   - New locale key `chatbotQuota.limitTitle` in every `@object-ui/i18n` locale.
+- Updated dependencies [2fa5aec]
+- Updated dependencies [18cba2c]
+- Updated dependencies [1a55571]
+- Updated dependencies [c7478b3]
+- Updated dependencies [1332e2c]
+- Updated dependencies [bcb7e7f]
+- Updated dependencies [0296d97]
 - Updated dependencies [8236d9b]
 - Updated dependencies [1d28405]
 - Updated dependencies [b02484e]
 - Updated dependencies [7a3f86c]
+- Updated dependencies [80ff391]
 - Updated dependencies [52a2398]
+- Updated dependencies [b503291]
 - Updated dependencies [a0b4ecf]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [5b32625]
+- Updated dependencies [23cefa0]
+- Updated dependencies [5f48cb0]
+- Updated dependencies [1cbcf46]
+- Updated dependencies [6123f2b]
 - Updated dependencies [1c05546]
+- Updated dependencies [38f702c]
 - Updated dependencies [42b4d09]
+- Updated dependencies [22e1089]
 - Updated dependencies [4ffe9d3]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
 - Updated dependencies [c3fb37a]
+- Updated dependencies [c2a3e61]
 - Updated dependencies [b38e133]
+- Updated dependencies [34f7078]
 - Updated dependencies [f796089]
 - Updated dependencies [8f49499]
 - Updated dependencies [b68f9ae]
@@ -1066,9 +605,13 @@
 - Updated dependencies [8896822]
 - Updated dependencies [f4dbcc2]
 - Updated dependencies [9c29d73]
+- Updated dependencies [74cd5b6]
 - Updated dependencies [dc53d4a]
+- Updated dependencies [4d5cfa9]
 - Updated dependencies [0739dee]
 - Updated dependencies [ad15579]
+- Updated dependencies [0b539b6]
+- Updated dependencies [bb76b8c]
 - Updated dependencies [89364b4]
 - Updated dependencies [dfc6bbf]
 - Updated dependencies [97b9d1e]
@@ -1085,11 +628,17 @@
 - Updated dependencies [6f2bd4f]
 - Updated dependencies [99a0e4f]
 - Updated dependencies [9f352e8]
+- Updated dependencies [a8fddca]
 - Updated dependencies [c0716ed]
 - Updated dependencies [7bd5d28]
+- Updated dependencies [cf4d9b2]
 - Updated dependencies [fd471d3]
 - Updated dependencies [1b2cd80]
+- Updated dependencies [d9bc148]
 - Updated dependencies [9062756]
+- Updated dependencies [c42a045]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
 - Updated dependencies [cdb327f]
 - Updated dependencies [6ffa816]
 - Updated dependencies [6ffa816]
@@ -1104,6 +653,7 @@
 - Updated dependencies [5dd856f]
 - Updated dependencies [58d00db]
 - Updated dependencies [3819afe]
+- Updated dependencies [be2df75]
 - Updated dependencies [61722e9]
 - Updated dependencies [f6902e9]
 - Updated dependencies [df81f4c]
@@ -1136,7 +686,9 @@
 - Updated dependencies [f7b172f]
 - Updated dependencies [a0b01fa]
 - Updated dependencies [5d2ce34]
+- Updated dependencies [ab04434]
 - Updated dependencies [59392ed]
+- Updated dependencies [74a15cb]
 - Updated dependencies [e01b8be]
 - Updated dependencies [238661f]
 - Updated dependencies [d96c878]
@@ -1172,6 +724,7 @@
 - Updated dependencies [d953558]
 - Updated dependencies [af566c2]
 - Updated dependencies [f909734]
+- Updated dependencies [81f2ff8]
 - Updated dependencies [cedc094]
 - Updated dependencies [c9b0a23]
 - Updated dependencies [f51578e]
@@ -1203,9 +756,11 @@
 - Updated dependencies [170ca48]
 - Updated dependencies [d33bf5a]
 - Updated dependencies [9ed18a5]
+- Updated dependencies [ad3d04f]
 - Updated dependencies [236c804]
 - Updated dependencies [c261a7c]
 - Updated dependencies [c261a7c]
+- Updated dependencies [58570d8]
 - Updated dependencies [76cb366]
 - Updated dependencies [32409a9]
 - Updated dependencies [f548bdc]
@@ -1233,17 +788,21 @@
 - Updated dependencies [dca608a]
 - Updated dependencies [baf2678]
 - Updated dependencies [13d1e95]
+- Updated dependencies [81c68b3]
 - Updated dependencies [6db1dc2]
 - Updated dependencies [3ae62ac]
 - Updated dependencies [6c7c6db]
 - Updated dependencies [eebb893]
 - Updated dependencies [493ad09]
 - Updated dependencies [78437e2]
+- Updated dependencies [751e839]
 - Updated dependencies [ed4d322]
+- Updated dependencies [eb683b8]
 - Updated dependencies [3543b51]
 - Updated dependencies [4ab2c82]
 - Updated dependencies [04f9861]
 - Updated dependencies [c30ce97]
+- Updated dependencies [c06dac7]
 - Updated dependencies [e605773]
 - Updated dependencies [0628e08]
 - Updated dependencies [713545f]
@@ -1294,11 +853,13 @@
 - Updated dependencies [8a741ab]
 - Updated dependencies [60e79ed]
 - Updated dependencies [3cf6a44]
+- Updated dependencies [561fe12]
 - Updated dependencies [5fecc22]
 - Updated dependencies [595844b]
 - Updated dependencies [6cfa758]
 - Updated dependencies [4f19091]
 - Updated dependencies [e377918]
+- Updated dependencies [f722411]
 - Updated dependencies [28588d0]
 - Updated dependencies [3b58921]
 - Updated dependencies [9c283a1]
@@ -1310,6 +871,8 @@
 - Updated dependencies [f26469a]
 - Updated dependencies [7501d0c]
 - Updated dependencies [4ef1ea9]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [41dd132]
 - Updated dependencies [45ef94e]
 - Updated dependencies [d7411fa]
@@ -1329,10 +892,15 @@
 - Updated dependencies [f66340a]
 - Updated dependencies [fed637c]
 - Updated dependencies [f77d078]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
 - Updated dependencies [1948c5f]
 - Updated dependencies [0e83fe0]
+- Updated dependencies [37c9ccb]
 - Updated dependencies [7a7ab47]
+- Updated dependencies [c23e556]
 - Updated dependencies [08f4bad]
+- Updated dependencies [c3a4a30]
 - Updated dependencies [70f454a]
 - Updated dependencies [368deee]
 - Updated dependencies [8644ce7]
@@ -1340,12 +908,17 @@
 - Updated dependencies [c54aa57]
 - Updated dependencies [53257a5]
 - Updated dependencies [8aecf6d]
+- Updated dependencies [5f741ed]
+- Updated dependencies [b4c99b8]
 - Updated dependencies [e0050ba]
 - Updated dependencies [14f4d8f]
 - Updated dependencies [8ddadc1]
 - Updated dependencies [183ed23]
 - Updated dependencies [08bf7d2]
 - Updated dependencies [a03bc4e]
+- Updated dependencies [a56e1da]
+- Updated dependencies [a56e1da]
+- Updated dependencies [27ee984]
 - Updated dependencies [4d4ec16]
 - Updated dependencies [d763ee7]
 - Updated dependencies [8018e00]
@@ -1353,6 +926,10 @@
 - Updated dependencies [8cce05b]
 - Updated dependencies [0d727b7]
 - Updated dependencies [ff0d1f1]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [b1c41e5]
+- Updated dependencies [ea1b70a]
+- Updated dependencies [10321fa]
 - Updated dependencies [021524c]
 - Updated dependencies [4f7d6f7]
 - Updated dependencies [b848b47]
@@ -1385,6 +962,7 @@
 - Updated dependencies [ff04943]
 - Updated dependencies [ab91323]
 - Updated dependencies [fbb62e1]
+- Updated dependencies [43ae80e]
 - Updated dependencies [5078f2f]
 - Updated dependencies [57445a6]
 - Updated dependencies [01967c3]
@@ -1393,6 +971,7 @@
 - Updated dependencies [1f3e9f6]
 - Updated dependencies [8b1841f]
 - Updated dependencies [012f0a1]
+- Updated dependencies [dedc16c]
 - Updated dependencies [305fe60]
 - Updated dependencies [227e952]
 - Updated dependencies [e91149e]
@@ -1404,20 +983,30 @@
 - Updated dependencies [c0dd417]
 - Updated dependencies [0439a04]
 - Updated dependencies [517e415]
+- Updated dependencies [0f2778c]
 - Updated dependencies [5bf7242]
 - Updated dependencies [f92d271]
 - Updated dependencies [6ddb97b]
 - Updated dependencies [2af9729]
+- Updated dependencies [adb65d1]
+- Updated dependencies [adb65d1]
+- Updated dependencies [adb65d1]
+- Updated dependencies [e68d23b]
+- Updated dependencies [fce6f78]
 - Updated dependencies [3d4f423]
 - Updated dependencies [d7f299c]
 - Updated dependencies [f9fda2a]
 - Updated dependencies [91138ec]
 - Updated dependencies [9981f27]
+- Updated dependencies [87af66e]
 - Updated dependencies [3801775]
 - Updated dependencies [40570d6]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
 - Updated dependencies [f339060]
 - Updated dependencies [40914bd]
 - Updated dependencies [2a6f26a]
+- Updated dependencies [ddd5941]
 - Updated dependencies [b7dee0e]
 - Updated dependencies [68250f6]
 - Updated dependencies [6161010]
@@ -1426,10 +1015,13 @@
 - Updated dependencies [6831e04]
 - Updated dependencies [efaafe3]
 - Updated dependencies [875ae40]
+- Updated dependencies [1de73c0]
 - Updated dependencies [8316d3d]
 - Updated dependencies [da50177]
 - Updated dependencies [6cc6177]
+- Updated dependencies [fe0473d]
 - Updated dependencies [7e9c50c]
+- Updated dependencies [6f82fd0]
 - Updated dependencies [5cf9941]
 - Updated dependencies [5cf9941]
 - Updated dependencies [5f34d65]
@@ -1443,43 +1035,428 @@
 - Updated dependencies [ebac615]
 - Updated dependencies [2d18ba8]
 - Updated dependencies [c2f8bff]
+- Updated dependencies [d58bf7a]
+- Updated dependencies [dbe0716]
+- Updated dependencies [3550665]
 - Updated dependencies [98b17fe]
+- Updated dependencies [148c6eb]
 - Updated dependencies [68b2430]
+- Updated dependencies [bebc2cf]
+- Updated dependencies [ffa9559]
 - Updated dependencies [bbb4ad3]
 - Updated dependencies [8d60333]
 - Updated dependencies [db46566]
 - Updated dependencies [276174a]
+- Updated dependencies [0a71cde]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
 - Updated dependencies [c385d3b]
+- Updated dependencies [038ccf5]
 - Updated dependencies [2776e88]
+- Updated dependencies [c3da753]
+- Updated dependencies [4e10d4b]
+- Updated dependencies [4111380]
 - Updated dependencies [061e342]
+- Updated dependencies [9a65a48]
+- Updated dependencies [079edad]
+- Updated dependencies [9b99640]
+- Updated dependencies [712df42]
+- Updated dependencies [33a0d4f]
 - Updated dependencies [083e040]
+- Updated dependencies [579b857]
+- Updated dependencies [68aa1be]
+- Updated dependencies [d92684a]
+- Updated dependencies [50b4bf8]
+- Updated dependencies [3eb778d]
+- Updated dependencies [91875c7]
+- Updated dependencies [1bc265f]
+- Updated dependencies [39fafc0]
+- Updated dependencies [c573d28]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [b1490f2]
+- Updated dependencies [44ccf94]
+- Updated dependencies [1dbf19a]
+- Updated dependencies [7d6742a]
+- Updated dependencies [14badad]
+- Updated dependencies [f4d6bc5]
+- Updated dependencies [6e8f663]
+- Updated dependencies [6e8f663]
+- Updated dependencies [3e87d7b]
+- Updated dependencies [f07d63a]
+- Updated dependencies [709a087]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [54dc93a]
+- Updated dependencies [3c53b85]
+- Updated dependencies [56c9cae]
+- Updated dependencies [eb03564]
+- Updated dependencies [5df10ec]
+- Updated dependencies [2980483]
+- Updated dependencies [1028438]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [5064289]
+- Updated dependencies [67d87f3]
+- Updated dependencies [c826e8a]
+- Updated dependencies [8fbae19]
+- Updated dependencies [e50ab8f]
+- Updated dependencies [21ad7c5]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [b620c4b]
+- Updated dependencies [7870900]
+- Updated dependencies [1f97fce]
+- Updated dependencies [8361dfc]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [0b87f12]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [4af32b9]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [3df181b]
+- Updated dependencies [bb13a30]
+- Updated dependencies [da08375]
+- Updated dependencies [32dc5d8]
+- Updated dependencies [b316afa]
+- Updated dependencies [d1139f9]
+- Updated dependencies [8b47659]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [d769237]
+- Updated dependencies [ce51400]
+- Updated dependencies [d528ebc]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [ccdfe62]
+- Updated dependencies [7e4df28]
+- Updated dependencies [eec2bc3]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [3d1de0b]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [a145e24]
+- Updated dependencies [d59478f]
+- Updated dependencies [6e2a8f2]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [7b90456]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [887f4de]
+- Updated dependencies [9603893]
+- Updated dependencies [9da8804]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [216524a]
+- Updated dependencies [bc31d45]
+- Updated dependencies [d9c5f45]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [ea82c96]
+- Updated dependencies [0124851]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [a549983]
+- Updated dependencies [3fbcce2]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [28c2fe8]
+- Updated dependencies [714124a]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [dee7531]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [af457fe]
+- Updated dependencies [c35318c]
+- Updated dependencies [babd67f]
+- Updated dependencies [62eecbc]
+- Updated dependencies [e542b7b]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [f13adae]
+- Updated dependencies [e6b424b]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [94b3463]
+- Updated dependencies [5704d13]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [3872243]
+- Updated dependencies [147f389]
+- Updated dependencies [d7d4605]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [44d0f88]
+- Updated dependencies [d38006b]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d79520c]
+- Updated dependencies [d78a817]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [77d1564]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [1f92981]
+- Updated dependencies [dc4a2cd]
+- Updated dependencies [93e0354]
+- Updated dependencies [ee43199]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [53ca731]
+- Updated dependencies [3818f27]
+- Updated dependencies [06d5dff]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b98173c]
+- Updated dependencies [c19307a]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1e0063f]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [599a005]
+- Updated dependencies [6a3e3ac]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [724b369]
+- Updated dependencies [9743edf]
+- Updated dependencies [c9ea363]
+- Updated dependencies [8c023b2]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [1b8349f]
+- Updated dependencies [291563f]
+- Updated dependencies [d07ece7]
+- Updated dependencies [6b2e596]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [37a2151]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [05e97de]
+- Updated dependencies [531d132]
+- Updated dependencies [91954d3]
+- Updated dependencies [31a291a]
+- Updated dependencies [dee265e]
+- Updated dependencies [6aa7b9f]
+- Updated dependencies [bc67b32]
+- Updated dependencies [d7ac4ab]
+- Updated dependencies [4868231]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [726956e]
+- Updated dependencies [801dda1]
+- Updated dependencies [9e6a192]
+- Updated dependencies [bbc6411]
+- Updated dependencies [c335a23]
+- Updated dependencies [64188fb]
+- Updated dependencies [3787cb6]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d6508b1]
+- Updated dependencies [91d5e9b]
+- Updated dependencies [09a1d7b]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [4494911]
+- Updated dependencies [5f55f96]
+- Updated dependencies [54e71e9]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [6477f39]
+- Updated dependencies [0b9a11b]
+- Updated dependencies [e57fb78]
+- Updated dependencies [d582996]
+- Updated dependencies [44cf0fc]
+- Updated dependencies [e15e96e]
+- Updated dependencies [4b7826d]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [f61773f]
+- Updated dependencies [d11b7fd]
+- Updated dependencies [1177710]
+- Updated dependencies [789893a]
+- Updated dependencies [8d081ed]
+- Updated dependencies [259cc46]
+- Updated dependencies [fcfe54b]
+- Updated dependencies [b92c9b8]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [347998b]
+- Updated dependencies [5796b9b]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [fb26c1c]
+- Updated dependencies [9979315]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+- Updated dependencies [2475dac]
+- Updated dependencies [1224c54]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [2affdcd]
+- Updated dependencies [cadf919]
+- Updated dependencies [715cb7f]
+- Updated dependencies [0632f7e]
+- Updated dependencies [8e8b136]
+- Updated dependencies [38dc0b5]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [c5e4900]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [b37e2a0]
+- Updated dependencies [b4fe7d7]
+- Updated dependencies [b8b7727]
+- Updated dependencies [9d033b7]
+- Updated dependencies [43b0afa]
+- Updated dependencies [3d1482a]
+- Updated dependencies [04c6bb7]
+- Updated dependencies [7e7f128]
+- Updated dependencies [c8bd98f]
+- Updated dependencies [ac67006]
+- Updated dependencies [b1df2c9]
+- Updated dependencies [1265a30]
+- Updated dependencies [4bdc776]
+- Updated dependencies [a817739]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [28ed967]
+- Updated dependencies [d89b4a4]
+- Updated dependencies [b0478d0]
+- Updated dependencies [adfb29e]
+- Updated dependencies [51ec127]
+- Updated dependencies [10023a6]
+- Updated dependencies [e913b3b]
+- Updated dependencies [14fce1d]
+- Updated dependencies [b9183ea]
+- Updated dependencies [08f57e2]
+- Updated dependencies [3591ecf]
+- Updated dependencies [6eb313c]
+- Updated dependencies [c385d91]
+- Updated dependencies [e4ac351]
+- Updated dependencies [e5d395d]
+- Updated dependencies [39f28e8]
+- Updated dependencies [a7886d3]
+- Updated dependencies [81c37c2]
+- Updated dependencies [9804d81]
+- Updated dependencies [af545ea]
+- Updated dependencies [d4e6020]
+- Updated dependencies [296c0e9]
+- Updated dependencies [860fa47]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [a660413]
+- Updated dependencies [57bffa6]
+- Updated dependencies [cf323ff]
+- Updated dependencies [59afb6c]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [33a4274]
+- Updated dependencies [b82e007]
+- Updated dependencies [48f8bd4]
+- Updated dependencies [c39a23b]
+- Updated dependencies [3fd287b]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [c0f7d0e]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [b4077a5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [6642e7a]
+- Updated dependencies [58c5982]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [809c0d5]
+- Updated dependencies [0ef4264]
+- Updated dependencies [727ac98]
+- Updated dependencies [5e48ee7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [a071255]
+- Updated dependencies [01e2725]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [5d8d69d]
 - Updated dependencies [da7c559]
 - Updated dependencies [e8740c5]
 - Updated dependencies [66c854d]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [5baf187]
+- Updated dependencies [98a4b0c]
 - Updated dependencies [372ce7c]
+- Updated dependencies [398a798]
 - Updated dependencies [3aa008d]
+- Updated dependencies [57357ab]
+- Updated dependencies [04eba3d]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [69dd4b0]
 - Updated dependencies [7d3b8d6]
 - Updated dependencies [15f8357]
 - Updated dependencies [378c955]
 - Updated dependencies [56fa31b]
+- Updated dependencies [babd660]
+- Updated dependencies [0defe10]
+- Updated dependencies [5fbb899]
 - Updated dependencies [7d50dc8]
+- Updated dependencies [425b0ab]
 - Updated dependencies [595e9cb]
 - Updated dependencies [20d025f]
 - Updated dependencies [64b278e]
 - Updated dependencies [695b9db]
 - Updated dependencies [39e9a82]
 - Updated dependencies [9c5fb3e]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
 - Updated dependencies [abb5449]
+- Updated dependencies [d5be690]
 - Updated dependencies [d280de9]
 - Updated dependencies [f9dd033]
 - Updated dependencies [6296909]
 - Updated dependencies [660e7cd]
-  - @objectstack/spec@19.0.0-next.0
-  - @object-ui/i18n@19.0.0-next.0
-  - @object-ui/types@19.0.0-next.0
-  - @object-ui/core@19.0.0-next.0
-  - @object-ui/components@19.0.0-next.0
-  - @object-ui/react@19.0.0-next.0
+  - @objectstack/spec@19.0.0
+  - @object-ui/i18n@19.0.0
+  - @object-ui/types@19.0.0
+  - @object-ui/core@19.0.0
+  - @object-ui/components@19.0.0
+  - @object-ui/react@19.0.0
 
 ## 18.6.0
 

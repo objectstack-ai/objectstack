@@ -1119,3 +1119,65 @@ describe('[#28904] the ceremony moves a row of a member the package does not shi
         expect(rowsOf(stores, DIGEST).map((r) => r.body.subject)).toEqual([`ADMIN ${DIGEST} zh-CN`]);
     });
 });
+
+/**
+ * [ADR-0146 D11, ADR-0159 D7-d] The overlay migration keeps the body an item
+ * serves today for a second overlay type, whose identity is a pair: an
+ * `email_template` keyed by `(name, locale)`. Two rows of one member, one
+ * bound to the base and one package-less, keep the wording sent today in
+ * both orderings; rows of two different members are two items, and each
+ * moves.
+ */
+describe('collapsing two rows of one email template member keeps the wording sent today', () => {
+    const ACTOR = 'os migrate packageless-overlays';
+    const migrate = (protocol: ObjectStackProtocolImplementation): Promise<any> =>
+        (protocol as any).migratePackagelessOverlays({ actor: ACTOR });
+    const census = (protocol: ObjectStackProtocolImplementation): Promise<any> => (protocol as any).listPackagelessOverlays();
+    const putRow = async (raw: ObjectStackProtocolImplementation, body: Record<string, unknown>, packageId: string | null) =>
+        (raw as any).getOverlayRepo().put({ type: T, name: NAME, org: 'env' }, body, {
+            parentVersion: null, actor: null, source: 'older-release', intent: 'override-artifact', packageId,
+        });
+    const rowsOf = (stores: Map<string, Map<string, Record<string, unknown>>>) =>
+        Array.from(stores.get('sys_metadata')?.values() ?? [])
+            .filter((r) => r.type === T && r.name === NAME && r.state === 'active')
+            .map((r) => [(r.package_id as string | null | undefined) ?? null, (r.bundle_member as string | null | undefined) ?? null] as const)
+            .sort((a, b) => `${a[0]}|${a[1]}`.localeCompare(`${b[0]}|${b[1]}`));
+    const orders = [['the bound row stored first', 'bound'], ['the package-less row stored first', 'package-less']] as const;
+
+    it.each(orders)('%s: one member, the bound row (the one sent) moves, the package-less row is kept, and the wording sent is unchanged', async (_label, first) => {
+        const stores = new Map<string, Map<string, Record<string, unknown>>>();
+        const seed = await boot(stores);
+        const bound = () => putRow(seed.raw, template('zh-CN', 'BOUND zh-CN'), PKG);
+        const packageless = () => putRow(seed.raw, template('zh-CN', 'PACKAGE-LESS zh-CN'), null);
+        if (first === 'bound') { await bound(); await packageless(); } else { await packageless(); await bound(); }
+        const { raw } = await boot(stores);
+        const before = await servedSubjects(raw);
+        expect(before['zh-CN']).toBe('BOUND zh-CN');
+        const ids = Object.fromEntries((await census(raw)).rows.map((r: any) => [r.boundToBase ? 'bound' : 'package-less', r.id]));
+
+        const result = await migrate(raw);
+
+        expect(result.outcomes.map((o: any) => [o.id === ids.bound ? 'bound' : 'package-less', o.outcome])).toEqual([
+            ['bound', 'moved'], ['package-less', 'failed'],
+        ]);
+        expect(rowsOf(stores)).toEqual([[PAIR, 'zh-CN'], [null, 'zh-CN']]);
+        for (const served of [raw, (await boot(stores)).raw]) expect(await servedSubjects(served)).toEqual(before);
+    });
+
+    it('two members of one name are two items: the bound row of one and the package-less row of another both move', async () => {
+        const stores = new Map<string, Map<string, Record<string, unknown>>>();
+        const seed = await boot(stores);
+        await putRow(seed.raw, template('en-US', 'BOUND en-US'), PKG);
+        await putRow(seed.raw, template('zh-CN', 'PACKAGE-LESS zh-CN'), null);
+        const { raw } = await boot(stores);
+        const before = await servedSubjects(raw);
+        expect(before).toMatchObject({ 'en-US': 'BOUND en-US', 'zh-CN': 'PACKAGE-LESS zh-CN' });
+
+        const result = await migrate(raw);
+
+        expect(result.outcomes.map((o: any) => o.outcome)).toEqual(['moved', 'moved']);
+        // The `en-US` row carries no member column, as the saves above store it.
+        expect(rowsOf(stores)).toEqual([[PAIR, null], [PAIR, 'zh-CN']]);
+        for (const served of [raw, (await boot(stores)).raw]) expect(await servedSubjects(served)).toEqual(before);
+    });
+});

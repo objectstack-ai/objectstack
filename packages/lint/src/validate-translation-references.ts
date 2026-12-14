@@ -163,6 +163,9 @@
  * `translation-target-unknown` (`error`), a mis-keyed option
  * `translation-option-key-unknown` (`warning`). A list this stack only EXTENDS,
  * declared by no package of it, is skipped wholly — rung 2b below, for a list.
+ * The list's own leaves, `label` and `description`, are the schema's (strict)
+ * and are not judged here: `translatePicklist` applies each to the served list
+ * whether or not the source authors one, so neither can be an orphan.
  *
  * ── Positions and permission sets: the security catalog ──────────────────
  *

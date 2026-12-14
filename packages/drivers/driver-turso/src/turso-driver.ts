@@ -57,6 +57,7 @@ import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
 import type { Client } from '@libsql/client';
 import { RemoteTransport, remoteReadableIdsSemiJoin, type RemoteTenantScope } from './remote-transport.js';
 import { planRelaxedColumnDefinition } from './remote-relax-not-null.js';
+import { probeRemoteBooleanColumns, type RemoteBooleanProbeColumn } from './remote-boolean-text-probe.js';
 // [ADR-0139 D3] The walk, the rewrite and the refusal for a `ReadableIds` leaf —
 // shared with the local face this class inherits, `driver-memory` and `driver-mongodb`.
 import { findMisplacedReadableIds, refuseFixedReadLeafOnce, refuseReadableIdsOnce, replaceComposedReadableIds } from '@objectstack/core';
@@ -3730,6 +3731,30 @@ export class TursoDriver extends SqlDriver {
     // [#19868] Then the `date` / `json` cells the pre-#19844 batch door stored
     // without the write codec. Same registration, one probe round-trip of its own.
     await this.backfillRemoteCodecResidueQuietly();
+    // The remote face rewrites no stored boolean cell: a read proves which
+    // boolean columns hold no legacy text, so their filters drop the
+    // per-cell boolean read and use the bare column (`remote-boolean-text-probe.ts`).
+    await this.proveRemoteBooleanColumnsClean();
+  }
+
+  /**
+   * Record in `canonicalBooleanFields` every boolean column of a table this
+   * driver synced remotely that a read finds holding no legacy text spelling.
+   * Never throws; a column it cannot prove keeps the per-cell boolean read.
+   */
+  private async proveRemoteBooleanColumnsClean(): Promise<void> {
+    if (!this.isRemote) return;
+    const client = this.remoteTransport?.getClient() as RemoteBackfillClient | null | undefined;
+    if (!client) return;
+    const columns: RemoteBooleanProbeColumn[] = [];
+    for (const table of this.remoteManagedObjects) {
+      const json = new Set(this.jsonFields[table] ?? []);
+      for (const field of this.booleanFields[table] ?? []) {
+        if (!json.has(field) && !this.canonicalBooleanFields[table]?.has(field)) columns.push({ table, field });
+      }
+    }
+    const clean = await probeRemoteBooleanColumns(client, columns, (c) => this.sqliteLegacyBooleanTextSql(c), this.logger);
+    for (const { table, field } of clean) (this.canonicalBooleanFields[table] ??= new Set<string>()).add(field);
   }
 
   /**

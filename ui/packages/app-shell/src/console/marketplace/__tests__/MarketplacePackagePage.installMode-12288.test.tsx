@@ -259,7 +259,7 @@ describe('the choice is the manifest\'s `installModes` (objectui#12288)', () => 
     expect(document.querySelector('[data-disabled-reason]')).toBeNull();
 
     await install();
-    expect(posts[0]).toEqual({ packageId: 'pkg_crm' });
+    expect(posts[0]).toEqual({ packageId: 'pkg_crm', earlierSampleData: 'ask' });
     expect(posts[0]).not.toHaveProperty('installMode');
   });
 
@@ -317,7 +317,7 @@ describe('the choice is the manifest\'s `installModes` (objectui#12288)', () => 
     expect(installButton()).toBeEnabled();
 
     await install();
-    expect(posts[0]).toEqual({ packageId: 'pkg_crm', installMode: mode });
+    expect(posts[0]).toEqual({ packageId: 'pkg_crm', installMode: mode, ...(mode === 'managed' ? { earlierSampleData: 'ask' } : {}) });
   });
 
   it.each([
@@ -333,7 +333,7 @@ describe('the choice is the manifest\'s `installModes` (objectui#12288)', () => 
     expect(screen.queryByTestId('install-mode-sole')).not.toBeInTheDocument();
 
     await install();
-    expect(posts[0]).toEqual({ packageId: 'pkg_crm', installMode: 'managed' });
+    expect(posts[0]).toEqual({ packageId: 'pkg_crm', earlierSampleData: 'ask', installMode: 'managed' });
   });
 
   it('a package that permits only `unmanaged` draws no choice, says the install is a copy, and sends `unmanaged`', async () => {
@@ -368,7 +368,7 @@ describe('the choice is the manifest\'s `installModes` (objectui#12288)', () => 
 
     expect(screen.queryByTestId('install-mode-choice')).not.toBeInTheDocument();
     await install();
-    expect(posts[0]).toEqual({ packageId: 'pkg_crm' });
+    expect(posts[0]).toEqual({ packageId: 'pkg_crm', earlierSampleData: 'ask' });
   });
 });
 

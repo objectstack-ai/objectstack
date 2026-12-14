@@ -578,8 +578,9 @@ export interface IEmailService {
   /**
    * The deployment's configured sender — the `from` {@link send} applies when
    * the input names none (`defaultFrom` on the constructor channel, or
-   * Settings → Mail → From address on the settings channel). Read at call
-   * time, so it follows a sender changed in the `mail` settings namespace;
+   * Setup → Notifications → Email Channel → From email on the settings
+   * channel). Read at call time, so it follows a sender changed in the `mail`
+   * settings namespace;
    * `undefined` when no sender is configured.
    *
    * Read by the REST send door (`POST {base}/email/send`), which bounds an

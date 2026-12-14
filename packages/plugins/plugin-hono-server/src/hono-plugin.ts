@@ -304,6 +304,13 @@ export class HonoServerPlugin implements Plugin {
         if (this.options.maxRequestBodyBytes !== undefined) {
             this.server.setMaxRequestBodyBytes(this.options.maxRequestBodyBytes);
         }
+        // The API base this plugin is configured with (the same base the SPA
+        // fallback below reads) is part of the API namespace the
+        // credentialed-answer lane covers (`./credentialed-answer-cache.ts`).
+        const api = this.options.restConfig?.api;
+        for (const base of [api?.basePath, api?.apiPath]) {
+            if (typeof base === 'string') this.server.addApiNamespace(base);
+        }
     }
 
     /**
@@ -690,6 +697,15 @@ export class HonoServerPlugin implements Plugin {
             registerCurrentUserEndpoints({ rawApp: this.server.getRawApp(), ctx });
         });
 
+        // The auth service's own base path joins the API namespace the
+        // credentialed-answer lane covers, wherever it was configured. Read on
+        // `kernel:ready`, after every plugin has registered its services and
+        // before the socket opens on `kernel:listening`.
+        ctx.hook('kernel:ready', async () => {
+            const authBase = readAuthBasePath(ctx);
+            if (authBase !== undefined) this.server.addApiNamespace(authBase);
+        });
+
         // This plugin is a TRANSPORT ADAPTER: it owns the socket, the middleware
         // and the three current-user endpoints above, and nothing else. The data
         // and discovery APIs belong to `@objectstack/rest` and the runtime
@@ -782,5 +798,21 @@ export class HonoServerPlugin implements Plugin {
     private drain(): Promise<void> {
         this.drained ??= this.server.close();
         return this.drained;
+    }
+}
+
+/**
+ * The base path the kernel's `auth` service serves under (`AuthManager`'s
+ * `getBasePath()`), or `undefined` when there is no such service or it does
+ * not answer one. Never throws: an absent service leaves the lane's reach as
+ * it was.
+ */
+function readAuthBasePath(ctx: PluginContext): string | undefined {
+    try {
+        const service = ctx.getService<{ getBasePath?(): unknown } | null | undefined>('auth');
+        const base = typeof service?.getBasePath === 'function' ? service.getBasePath() : undefined;
+        return typeof base === 'string' ? base : undefined;
+    } catch {
+        return undefined;
     }
 }

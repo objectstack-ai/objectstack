@@ -154,14 +154,14 @@ describe('[#20197] `os g object` in an `os init -t app` project', () => {
     // CONTAINS what was generated, not one a refusal left untouched.
     expect(existsSync(join(dirs.namespaced, 'src', 'objects', 'order_line.object.ts'))).toBe(true);
     expect(existsSync(join(dirs.namespaced, 'src', 'objects', 'my_app_invoice.object.ts'))).toBe(true);
-    expect(read(join(dirs.namespaced, 'src', 'objects', 'index.ts'))).toContain("from './order_line.object'");
+    expect(read(join(dirs.namespaced, 'src', 'objects', 'index.ts'))).toContain("from './order_line.object.js'");
     expect(runs.validate.code, runs.validate.stdout + runs.validate.stderr).toBe(0);
   });
 
   it('control: with no namespace in the manifest, no prefix is added and validate exits 0', () => {
     expect(runs.controlGenerate.code, runs.controlGenerate.stdout + runs.controlGenerate.stderr).toBe(0);
     expect(read(join(dirs.control, 'src', 'objects', 'order_line.object.ts'))).toContain("name: 'order_line',");
-    expect(read(join(dirs.control, 'src', 'objects', 'index.ts'))).toContain("from './order_line.object'");
+    expect(read(join(dirs.control, 'src', 'objects', 'index.ts'))).toContain("from './order_line.object.js'");
     expect(runs.controlValidate.code, runs.controlValidate.stdout + runs.controlValidate.stderr).toBe(0);
   });
 

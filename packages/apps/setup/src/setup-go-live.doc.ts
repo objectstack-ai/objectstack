@@ -49,7 +49,7 @@ Each step is used by the one after it.
    grants is listed in **Setup → Access & Sharing → Positions and Permissions**.
 4. **People.** Invite from **Setup → Users & Organization → Invitations**, then
    give each person a position in **Setup → Access & Sharing → Position
-   Holders**. Check **Setup → Notifications → Email Channel** before the first
+   Members**. Check **Setup → Notifications → Email Channel** before the first
    invitation: on a server that delivers no mail, no email goes out, and only
    an invitee whose social or SSO sign-in verifies their address can accept.
    For anyone else, a platform administrator creates the account with

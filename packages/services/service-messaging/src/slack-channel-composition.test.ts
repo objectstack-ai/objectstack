@@ -27,6 +27,12 @@
  * [#36301] The mounted channel's DM link goes under the Console's mount the
  * composition's auth service composes (`getConsoleUrl`), and carries none on a
  * composition whose auth service has no composer.
+ *
+ * [#35844] Its origin is the deployment's one public origin, asked of the
+ * kernel's resolver (`publicOriginService`, `@objectstack/core`) on every
+ * delivery: an origin a plugin registered (plugin-approvals' `publicBaseUrl`
+ * option is one) makes the link absolute where the environment names no
+ * address, and wins over the environment's where it names one.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -36,7 +42,7 @@ import {
     assertEngineUpdateDispatch,
     type EngineFindOneQueryInput,
 } from '@objectstack/metadata-core';
-import { CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR } from '@objectstack/core';
+import { CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, publicOriginService } from '@objectstack/core';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { SETUP_APP } from '@objectstack/platform-objects/apps';
 import { TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR } from '@objectstack/platform-objects';
@@ -120,6 +126,8 @@ async function compose(opts: { slack: boolean; getConsoleUrl?: (path: string) =>
     return {
         messaging: services.get('messaging') as MessagingService,
         manifests,
+        /** The kernel's public-origin resolver, as any plugin of this composition is handed it. */
+        publicOrigins: () => publicOriginService(ctx),
         optionChannels: async () => (await get(PREFERENCE_OPTIONS_ROUTE)).channels.map((c: any) => c.value),
         optionTopics: async () => (await get(PREFERENCE_OPTIONS_ROUTE)).topics as Array<Record<string, unknown>>,
         myChannels: async () => (await get(MY_PREFERENCES_ROUTE)).channels.map((c: any) => c.channel),
@@ -150,9 +158,18 @@ describe('the slack channel is known only where connector-slack is composed', ()
 describe('the composed slack channel links the DM under the Console mount', () => {
     afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
-    /** Sends one approval DM through the mounted channel, over a confirmed link Slack answers; returns the posted text. */
-    async function postedText(getConsoleUrl?: (path: string) => string): Promise<unknown> {
-        vi.stubEnv('OS_AUTH_URL', 'https://os.example.com');
+    /**
+     * Sends one approval DM through the mounted channel, over a confirmed link Slack answers; returns the posted text.
+     * `registered` is an origin a plugin registers with the kernel's resolver AFTER the channel is mounted and
+     * before the send; `env` is the address the environment names (`null`: none at all).
+     */
+    async function postedText(
+        getConsoleUrl?: (path: string) => string,
+        origin: { registered?: string; env?: string | null } = {},
+    ): Promise<unknown> {
+        vi.stubEnv('OS_AUTH_URL', origin.env === null ? undefined : origin.env ?? 'https://os.example.com');
+        vi.stubEnv('BETTER_AUTH_URL', undefined);
+        vi.stubEnv('OS_BASE_URL', undefined);
         const account = { id: 'acc_1', organizationId: ORG, displayName: 'Acme', externalId: 'T1', status: 'active' as const };
         const link = { id: 'l_1', accountId: 'acc_1', userId: USER, externalUserId: 'UALICE', state: 'confirmed' as const };
         const posted: Array<Record<string, unknown> | undefined> = [];
@@ -162,6 +179,7 @@ describe('the composed slack channel links the DM under the Console mount', () =
             return { ok: true, status: 200, body: { ok: true, channel: { id: 'D1' }, ts: '1700.1' } };
         }) as never);
         const c = await compose({ slack: true, getConsoleUrl });
+        if (origin.registered) c.publicOrigins().register('a plugin option', origin.registered);
         const result = await c.messaging.getChannel('slack')!.send({} as never, {
             channel: 'slack',
             recipient: USER,
@@ -172,13 +190,28 @@ describe('the composed slack channel links the DM under the Console mount', () =
         return posted[0]?.text;
     }
 
+    const underConsoleMount = (path: string) => `http://localhost:3000/_console${path}`;
+
     it('with an auth service that composes Console pages: the link is under its mount', async () => {
-        const getConsoleUrl = (path: string) => `http://localhost:3000/_console${path}`;
-        expect(await postedText(getConsoleUrl)).toBe('*<https://os.example.com/_console/system/approvals?request=r1|Approve PO-7>*');
+        expect(await postedText(underConsoleMount)).toBe('*<https://os.example.com/_console/system/approvals?request=r1|Approve PO-7>*');
     });
 
     it('with an auth service that composes none: the link carries no mount, as before', async () => {
         expect(await postedText()).toBe('*<https://os.example.com/system/approvals?request=r1|Approve PO-7>*');
+    });
+
+    it('[#35844] an origin a plugin registered, with no address in the environment: the link is absolute under it', async () => {
+        expect(await postedText(underConsoleMount, { registered: 'https://app.example.com/', env: null }))
+            .toBe('*<https://app.example.com/_console/system/approvals?request=r1|Approve PO-7>*');
+    });
+
+    it('[#35844] a registered origin wins over the address the environment names', async () => {
+        expect(await postedText(underConsoleMount, { registered: 'https://app.example.com' }))
+            .toBe('*<https://app.example.com/_console/system/approvals?request=r1|Approve PO-7>*');
+    });
+
+    it('[#35844] CONTROL: nothing registered and no address in the environment — the title carries no link', async () => {
+        expect(await postedText(underConsoleMount, { env: null })).toBe('*Approve PO-7*');
     });
 });
 

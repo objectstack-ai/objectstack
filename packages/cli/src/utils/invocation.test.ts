@@ -37,7 +37,8 @@ import {
 
 /**
  * A real `NonExistentFlagsError`, thrown by the REAL parser through its public
- * entry point — the same error `os dev --no-ui` produces. Hand-rolling a
+ * entry point — the error `os dev --no-ui` produced while `dev` declared `ui`
+ * without `allowNo`, the declaration reproduced below. Hand-rolling a
  * look-alike would test the look-alike: `@oclif/core` does not export
  * `CLIParseError`, so the structural predicate is only worth anything if it is
  * checked against what oclif actually throws.
@@ -45,7 +46,7 @@ import {
 async function realNonExistentFlagError(): Promise<unknown> {
   try {
     await Parser.parse(['--no-ui'], {
-      flags: { ui: Flags.boolean({ description: 'as `dev` declares it — no allowNo' }) },
+      flags: { ui: Flags.boolean({ description: 'as `dev` once declared it — no allowNo' }) },
       strict: true,
     });
   } catch (error) {

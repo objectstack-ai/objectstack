@@ -46,7 +46,7 @@
  *
  * ## The roster is derived
  *
- * The starters are every `*.object.ts` the blank starter ships and every
+ * The starters are every `*.object.ts` the Starter ships and every
  * `*.object.ts` an `os init` template renders (`TEMPLATES`), so a starter
  * object added later is measured the day it lands. The wakers are the real
  * generators' output (`GENERATOR_SCAFFOLD_TARGETS`), bound the way the
@@ -81,11 +81,12 @@ import { BUNDLE_REQUIRE_EXTERNALS } from '../src/utils/config.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 // One `path.resolve(HERE, …)` call per line: `check:cross-package-test-inputs`
-// reconstructs these reads by SOURCE SCAN. The blank starter's config and its
-// `src/**` tree are declared inputs of this package
-// (scripts/cross-package-test-inputs.mjs), so a template-only diff re-runs this file.
-const BLANK_CONFIG = path.resolve(HERE, '../../create-objectstack/src/templates/blank/objectstack.config.ts');
-const BLANK_OBJECTS = path.resolve(HERE, '../../create-objectstack/src/templates/blank/src/objects');
+// reconstructs these reads by SOURCE SCAN. The Starter app's config and its
+// `src/**` tree (`examples/app-starter`, the one source `npm create
+// objectstack` scaffolds the Starter from) are declared inputs of this package
+// (scripts/cross-package-test-inputs.mjs), so an example-only diff re-runs this file.
+const STARTER_CONFIG = path.resolve(HERE, '../../../examples/app-starter/objectstack.config.ts');
+const STARTER_OBJECTS = path.resolve(HERE, '../../../examples/app-starter/src/objects');
 
 /**
  * Where sources are materialized for `bundle-require`: under this package's own
@@ -144,18 +145,18 @@ interface StarterDoor {
   sources: string[];
 }
 
-const blankNamespace = /namespace: '([a-z][a-z0-9_]*)'/.exec(fs.readFileSync(BLANK_CONFIG, 'utf8'))?.[1];
+const starterNamespace = /namespace: '([a-z][a-z0-9_]*)'/.exec(fs.readFileSync(STARTER_CONFIG, 'utf8'))?.[1];
 const initNamespace = sanitizeNamespace(INIT_PROJECT);
 
 const DOORS: StarterDoor[] = [
   {
     door: 'npm create objectstack',
-    namespace: blankNamespace ?? '',
+    namespace: starterNamespace ?? '',
     sources: fs
-      .readdirSync(BLANK_OBJECTS)
+      .readdirSync(STARTER_OBJECTS)
       .filter((f) => f.endsWith('.object.ts'))
       .sort()
-      .map((f) => fs.readFileSync(path.join(BLANK_OBJECTS, f), 'utf8')),
+      .map((f) => fs.readFileSync(path.join(STARTER_OBJECTS, f), 'utf8')),
   },
   ...Object.entries(TEMPLATES).map(([key, template]) => ({
     door: `os init -t ${key}`,
@@ -284,14 +285,14 @@ function fieldNoConsumers(stack: AnyRec): { validate: string[]; lint: string[] }
  * credited as displayed, so each is removed:
  *
  *  - its own `group` key, or its name in a group's `fields` list (how the
- *    platform's Starter app, and so the blank starter, places every field,
+ *    platform's Starter app, and so the Starter, places every field,
  *    #36945);
  *  - its name in the object's `highlightFields` (the record header);
  *  - its name in the `columns` of a related list of THIS object, declared on
  *    any object: the list shows the field on the declaring object's record
  *    page. A column is a field of the child object the entry names (its
  *    `list`, `child` or `child.field`), and the rule credits it there, so a
- *    related list of another object keeps its columns: the blank starter's
+ *    related list of another object keeps its columns: the Starter's
  *    company lists its contacts with a `phone` column, which is the
  *    contact's `phone` and never the company's.
  */
@@ -322,8 +323,8 @@ function withoutPlacement(objects: readonly AnyRec[], objectIndex: number, field
 // ── The pins ─────────────────────────────────────────────────────────────
 
 describe('[#21370] the roster is the real one', () => {
-  it('reads the blank starter and every object-bearing `os init` template', () => {
-    expect(blankNamespace, 'the blank config declares a namespace').toBeDefined();
+  it('reads the Starter and every object-bearing `os init` template', () => {
+    expect(starterNamespace, 'the Starter config declares a namespace').toBeDefined();
     const doors = STARTERS.map((s) => s.door);
     expect(doors).toContain('npm create objectstack');
     for (const [key, template] of Object.entries(TEMPLATES)) {

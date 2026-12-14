@@ -21,6 +21,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { FilterScopeProvider } from '@object-ui/react';
+import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { RelatedList } from '../RelatedList';
 import {
   RelatedListConditionsSlotContext,
@@ -348,5 +349,53 @@ describe('the related tab is the child object\'s full list (objectstack#35892)',
     render(<Tab dataSource={ds} reader="u-2" />);
     await waitFor(() => expect(grid()?.schema.data.items).toHaveLength(12));
     expect(conditions().props.filters.conditions).toEqual([]);
+  });
+});
+
+/**
+ * objectstack#40447 — the bulk bar's delete is one batch call, which the server
+ * serves only where the child's effective API operation set holds `bulk`. The
+ * bar asks that set the way Add's `addBatchServed` does (`/me/permissions`
+ * `apiOperations`): without `bulk` it offers no bulk delete, so a reader is
+ * never sent to a confirm that ends in a 405.
+ */
+describe("the related tab's bulk delete asks the child's bulk operation (objectstack#40447)", () => {
+  const WITHOUT_BULK = ['get', 'list', 'create', 'update', 'delete'];
+  const FULL = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
+  const answer = (apiOperations?: string[]) => ({
+    authenticated: true,
+    userId: 'u-1',
+    tenantId: null,
+    positions: ['member'],
+    hasAnyQueue: false,
+    objectsUsingQueues: [],
+    permissionSets: ['member'],
+    objects: { quote: apiOperations ? { ...FULL, apiOperations } : FULL },
+    fields: {},
+  }) as MePermissionsAuthenticatedResponse;
+
+  async function mountTab(apiOperations?: string[]) {
+    const ds = Object.assign(dataSourceFor(), { bulkDelete: vi.fn(async () => 1) });
+    render(
+      <MePermissionsProvider initialPermissions={answer(apiOperations)}>
+        <Tab dataSource={ds} onRowDelete={vi.fn()} />
+      </MePermissionsProvider>,
+    );
+    await waitFor(() => expect(grid()?.schema.data.items).toHaveLength(12));
+  }
+
+  it('an operation set serving delete but not bulk on the child offers no bulk delete', async () => {
+    await mountTab(WITHOUT_BULK);
+    expect(grid().props.onBulkDelete).toBeUndefined();
+  });
+
+  it('CONTROL: an operation set that serves bulk keeps the bulk delete offered', async () => {
+    await mountTab([...WITHOUT_BULK, 'bulk']);
+    expect(typeof grid().props.onBulkDelete).toBe('function');
+  });
+
+  it('CONTROL: no operation set handed down (unrestricted object) keeps the bulk delete offered', async () => {
+    await mountTab();
+    expect(typeof grid().props.onBulkDelete).toBe('function');
   });
 });

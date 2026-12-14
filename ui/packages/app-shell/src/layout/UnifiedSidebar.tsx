@@ -72,11 +72,7 @@ import { useObjectTranslation } from '@object-ui/i18n';
 // only for an app no server translated (objectstack#30311).
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
-import {
-  useAppContextSelectors,
-  contextSelectorQueryKey,
-  STUDIO_PACKAGE_SELECTOR_ID,
-} from './ContextSelectors.js';
+import { useAppContextSelectors } from './ContextSelectors.js';
 import { AppMark } from './AppMark.js';
 import { CONSOLE_BELOW_TOP_BAR } from './consoleTopBar.js';
 import { LocalizedSidebarTrigger } from './LocalizedSidebarTrigger.js';
@@ -216,10 +212,6 @@ interface UnifiedSidebarProps {
 
 function isMetadataDirectoryItem(item: NavigationItem): boolean {
   return (item as any).componentRef === 'metadata:directory';
-}
-
-function isPackagesItem(item: NavigationItem): boolean {
-  return (item as any).componentRef === 'developer:packages';
 }
 
 function isOverviewGroup(item: NavigationItem): boolean {
@@ -579,43 +571,15 @@ export function UnifiedSidebar({
   // list `/apps/SEGMENT` resolves on: its package id when that reaches this
   // app, else its name (a package's second app shares the first app's id).
   const basePath = context === 'app' && activeApp ? `/apps/${appAddressSegment(apps, activeApp)}` : '';
-  const isStudioApp = context === 'app' && activeApp?.name === 'studio';
-  // Studio's package-management link carries the active package scope. Read
-  // (and re-emit) it through the SAME per-selector key derivation the selector
-  // writes with, instead of assuming the literal `package` key — for
-  // `active_package` the derivation resolves to `package`, so existing links
-  // are byte-identical, and the two halves can no longer drift apart
-  // (objectui#3500).
-  const studioScopeKey = contextSelectorQueryKey(STUDIO_PACKAGE_SELECTOR_ID);
-  const studioScopeValue = contextValues[STUDIO_PACKAGE_SELECTOR_ID];
-  const studioScopeSearch = React.useMemo(() => {
-    if (!isStudioApp) return '';
-    const packageId = new URLSearchParams(location.search).get(studioScopeKey) || studioScopeValue;
-    return packageId ? `?${studioScopeKey}=${encodeURIComponent(packageId)}` : '';
-  }, [studioScopeValue, isStudioApp, location.search, studioScopeKey]);
-
   const studioNavigationItems = React.useMemo(() => {
     if (context !== 'app' || activeApp?.name !== 'studio') return navigationItems;
-    const packageManagementLabel = t('sidebar.packageManagement', {
-      defaultValue: 'Package management',
-    });
     const walk = (items: NavigationItem[]): NavigationItem[] =>
       items.flatMap((item): NavigationItem[] => {
         if (isMetadataDirectoryItem(item)) return [];
-        // A separator has no children and is never the packages entry, and
-        // carries none of the keys rewritten below (objectui#10867).
+        // A separator has no children to walk (objectui#10867).
         if (item.type === 'separator') return [item];
         const children = item.children?.length ? walk(item.children) : item.children;
         if (item.type === 'group' && children?.length === 0) return [];
-        if (isPackagesItem(item)) {
-          return [{
-            ...item,
-            type: 'url' as const,
-            label: packageManagementLabel,
-            url: `${basePath}/component/developer/packages${studioScopeSearch}`,
-            children,
-          }];
-        }
         if (children !== item.children) {
           return [{ ...item, children }];
         }
@@ -625,7 +589,7 @@ export function UnifiedSidebar({
       if (!isOverviewGroup(item)) return [item];
       return item.children ?? [];
     });
-  }, [activeApp?.name, basePath, context, navigationItems, studioScopeSearch, t]);
+  }, [activeApp?.name, context, navigationItems]);
 
   // Apply pin state
   const processedNavigation = React.useMemo(

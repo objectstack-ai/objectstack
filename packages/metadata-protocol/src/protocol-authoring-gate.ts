@@ -57,6 +57,9 @@ import { withoutPlatformOrigin } from '@objectstack/metadata';
 import { noPendingDraftError } from './protocol-authoring-refusals.js';
 import { memberOption } from './protocol-bundle-members.js';
 import { evaluateRuntimeAuthoringGate, flowCallsAnotherFlow } from './runtime-authoring-gate.js';
+import { toolRecordPublishOpenings } from './protocol-tool-record-publish-openings.js';
+import { toolRecordReachOf, toolRecordUnjudged } from './protocol-tool-record-targets.js';
+import { installedManifestsOfEngine } from './installed-manifests.js';
 import { withDisabledExtensionsFolded } from './metadata-diagnostics.js';
 import { unresolvedConnectorSteps, type ProbeAutomation } from './build-probes.js';
 import type { PackagedRuleCopyRefusal, RuntimeAuthoringIssue, RuntimeAuthoringVerdict, RuntimePendingDeclarations } from './runtime-authoring-gate.js';
@@ -65,6 +68,7 @@ import { isMissingTableError } from '@objectstack/metadata/errors';
 import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from '@objectstack/lint/runtime';
+import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
 
 /**
  * The `ObjectStackProtocolImplementation` members the functions below read —
@@ -172,7 +176,7 @@ export async function refuseRestoredBodyTheSaveDoorRefuses(
     binding: string | null,
     source: string,
 ): Promise<void> {
-    const nameCollision = await this.permissionSetNameCollisionRefusal(type, name, binding, 'restore');
+    const nameCollision = await this.permissionSetNameCollisionRefusal(type, name, binding, 'restore', body);
     if (nameCollision) throw nameCollision;
     const hookRefusal = runtimeHookWithoutBodyRefusal(type, body, name);
     if (hookRefusal) throw hookRefusal;
@@ -604,7 +608,21 @@ export async function judgeRuntimeAuthoringRules(
             return app;
         }
     };
-    const [restoredCredentialPaths, objects, permissions, books, datasets, flows, servedApps] = await Promise.all([
+    // [ADR-0109 M2 publish half, ruled A′ on objectstack#40552] On a TOOL write,
+    // the live actions and flows (every package's, registry and stored rows
+    // folded): with the objects above they are the packages' targets the
+    // record's binding is judged against ({@link toolRecordReachOf}). Two more
+    // indexed reads in this same batch, on a tool write only; every other write
+    // type pays nothing for them.
+    const readsToolTargets = singular === 'tool';
+    // [ADR-0164 D1, point 1] On an AGENT write, every skill the deployment
+    // holds (registry and stored rows folded: the platform's skills are
+    // registered into the stored half at boot): the catalog the agent's
+    // `skills[]` is judged against. One more indexed read, on an agent write
+    // only. `complete` only when the registry could list, so a host that
+    // cannot states nothing and an unknown name is not judged.
+    const readsAgentSkills = singular === 'agent';
+    const [restoredCredentialPaths, objects, permissions, books, datasets, flows, servedApps, toolActions, toolFlows, agentSkillRows] = await Promise.all([
         // [#20611] The host's half of the redaction context — positions
         // only, read from the row at rest; see the evt field.
         evt.restoredCredentialPaths?.(),
@@ -634,7 +652,15 @@ export async function judgeRuntimeAuthoringRules(
         readsServedApps
             ? listCollection('app', 'apps').then((all) => all.map(servedAppOf))
             : undefined,
+        // [ADR-0109 M2 publish half] The packages' actions and flows, on a tool write only.
+        readsToolTargets ? listCollection('action', 'actions') : undefined,
+        readsToolTargets ? listCollection('flow', 'flows') : undefined,
+        // [ADR-0164 D1] The deployment's skills, on an agent write only.
+        readsAgentSkills ? listCollection('skill', 'skills') : undefined,
     ]);
+    const agentSkills = agentSkillRows !== undefined
+        ? { skills: agentSkillRows, complete: typeof registry?.listItems === 'function' }
+        : undefined;
     // [#38649] The batch's own app drafts get the same fold, so a translation
     // published beside them judges them as they will be served.
     const pending = servedApps !== undefined && evt.pending?.apps !== undefined
@@ -714,6 +740,30 @@ export async function judgeRuntimeAuthoringRules(
         ? otherPackagesExtensionsOf(this.engine.registry, extensionWrite.target, extensionWrite.options.withoutExtensionsOf)
         : undefined;
 
+    // [#33378] On an `object` write, the fields the written package's own
+    // published extension of that object adds: the gate judges the body with
+    // them folded on, as the build does (see {@link ownPackageExtensionFieldsOf}).
+    const ownObjectExtensionFields = singular === 'object'
+        ? ownPackageExtensionFieldsOf(this.engine?.registry, evt.name, evt.packageId)
+        : undefined;
+
+    // [ADR-0109 M2 publish half] The packages' targets a tool write is judged
+    // against, read once and handed to both the shared rule and G-f below.
+    // `undefined` for a write bound to no package, or a host that cannot list.
+    const toolRecordReach = readsToolTargets
+        ? toolRecordReachOf({
+            packageId: evt.packageId,
+            canList: typeof registry?.listItems === 'function',
+            objects,
+            actions: toolActions ?? [],
+            flows: toolFlows ?? [],
+            ...(evt.pending !== undefined
+                ? { pending: { objects: evt.pending.objects, actions: evt.pending.actions, flows: evt.pending.flows } }
+                : {}),
+            installed: installedManifestsOfEngine(this.engine),
+        })
+        : undefined;
+
     const verdict = evaluateRuntimeAuthoringGate({
         type: singular,
         name: evt.name,
@@ -762,7 +812,25 @@ export async function judgeRuntimeAuthoringRules(
         ...(packagedRuleCopyRefusal !== undefined ? { packagedRuleCopyRefusal } : {}),
         // [#33494] With them the extension walk folds the written entry by priority.
         ...(storedObjectExtensions !== undefined ? { storedObjectExtensions } : {}),
+        // [#33378] With them an object's own formula reads its package's extension fields.
+        ...(ownObjectExtensionFields !== undefined ? { ownObjectExtensionFields } : {}),
+        // [ADR-0109 M2 publish half] With it the gate judges a tool record's binding against its target.
+        ...(toolRecordReach !== undefined ? { toolRecordReach } : {}),
+        // [ADR-0164 D1] With it the gate refuses an agent naming a skill that does not exist.
+        ...(agentSkills !== undefined ? { agentSkills } : {}),
     });
+    // [ADR-0109 A9 G-f] A tool write's verdict lists what the publish opens to
+    // AI, from the same read; and says so when the binding was not judged.
+    if (singular === 'tool') {
+        const extra = [
+            ...(toolRecordReach === undefined ? toolRecordUnjudged(evt.name, evt.packageId) : []),
+            ...toolRecordPublishOpenings({
+                name: evt.name, body: evt.body, packageId: evt.packageId,
+                reach: toolRecordReach, installed: installedManifestsOfEngine(this.engine),
+            }),
+        ];
+        if (extra.length > 0) return { ...verdict, advisories: [...verdict.advisories, ...extra] };
+    }
     return verdict;
 }
 

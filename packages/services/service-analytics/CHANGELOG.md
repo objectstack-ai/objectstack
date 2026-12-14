@@ -1,430 +1,6 @@
 # Changelog — @objectstack/service-analytics
 
-## 19.0.0-next.6
-
-### Patch Changes
-
-- Updated dependencies [80ff391]
-- Updated dependencies [37c9ccb]
-- Updated dependencies [43ae80e]
-- Updated dependencies [d769237]
-- Updated dependencies [9e0ca91]
-- Updated dependencies [147f389]
-- Updated dependencies [1a3eb7f]
-- Updated dependencies [1e0063f]
-- Updated dependencies [726956e]
-- Updated dependencies [d6508b1]
-- Updated dependencies [54e71e9]
-- Updated dependencies [d99b3da]
-- Updated dependencies [b88d069]
-- Updated dependencies [ef4e8c5]
-- Updated dependencies [c9a2c40]
-- Updated dependencies [28d9947]
-- Updated dependencies [8b98deb]
-- Updated dependencies [40bc109]
-- Updated dependencies [aa37e2d]
-- Updated dependencies [2f640d9]
-- Updated dependencies [b9be251]
-- Updated dependencies [ec852d7]
-- Updated dependencies [ac67006]
-- Updated dependencies [478d982]
-- Updated dependencies [91734b2]
-- Updated dependencies [c385d91]
-- Updated dependencies [e5d395d]
-- Updated dependencies [01503f8]
-- Updated dependencies [95469b0]
-- Updated dependencies [eb7cce2]
-- Updated dependencies [5d570e0]
-- Updated dependencies [784e769]
-- Updated dependencies [1602a49]
-- Updated dependencies [c0847eb]
-- Updated dependencies [cf323ff]
-- Updated dependencies [af29db1]
-- Updated dependencies [40b59f0]
-- Updated dependencies [03e32b3]
-- Updated dependencies [b82e007]
-- Updated dependencies [a071255]
-- Updated dependencies [4a1e898]
-- Updated dependencies [793e077]
-- Updated dependencies [57357ab]
-- Updated dependencies [d5be690]
-- Updated dependencies [6f32107]
-  - @objectstack/spec@19.0.0-next.6
-  - @objectstack/core@19.0.0-next.6
-  - @objectstack/types@19.0.0-next.6
-
-## 19.0.0-next.5
-
-### Patch Changes
-
-- Updated dependencies [1cbcf46]
-- Updated dependencies [38f702c]
-- Updated dependencies [a549983]
-- Updated dependencies [af457fe]
-- Updated dependencies [3af1b4b]
-- Updated dependencies [301a378]
-- Updated dependencies [c19307a]
-- Updated dependencies [f32b7d6]
-- Updated dependencies [c9ea363]
-- Updated dependencies [d07ece7]
-- Updated dependencies [5c00c57]
-- Updated dependencies [f00ab66]
-- Updated dependencies [eb947b6]
-- Updated dependencies [bb2c500]
-- Updated dependencies [5c2a41a]
-- Updated dependencies [79d7153]
-- Updated dependencies [526d87e]
-- Updated dependencies [8f241d4]
-- Updated dependencies [3c0e8b4]
-- Updated dependencies [5f55f96]
-- Updated dependencies [3e83ef2]
-- Updated dependencies [42bf4c9]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [011532e]
-- Updated dependencies [259cc46]
-- Updated dependencies [ec3df88]
-- Updated dependencies [14de0ff]
-- Updated dependencies [6e07cd8]
-- Updated dependencies [458575c]
-- Updated dependencies [fcdb79d]
-- Updated dependencies [3adf532]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [69dd4b0]
-- Updated dependencies [69dd4b0]
-  - @objectstack/spec@19.0.0-next.5
-  - @objectstack/core@19.0.0-next.5
-  - @objectstack/types@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Patch Changes
-
-- e542b7b: feat(service-analytics): a word that names the field a filtered measure candidate sums is answered from that field, not asked about
-  
-  Clause-②: yes (widening) — `DatasetToolsDeps` gains an optional `readFieldLabel`
-  Metadata-protocol: none
-  
-  `list_datasets` no longer offers, as a candidate to ask back about, a measure that carries a `filter` and whose aggregated base field the word names: the word equals, or is inside, that field's label or its name (ADR-0149 D3, the amendment note of 2026-12-01). "hours" beside a measure "Billable hours" that sums the field `hours` under a filter is now answered from the field: `nextStep.note` names the field (object and field name), says to answer it with the object query tools labelled as not from a governed metric, and mentions the measure as a narrower declared metric. The measure stays listed in its dataset's entry; it is only absent from `candidates` for that word.
-  
-  The decision values are unchanged and read as declared: a word left with no candidate is `no_measure`; a word left with dimension candidates stays `candidates_only`, with the field named and no question; a word left with another measure candidate is still asked about, and the field answers only if that question settles nothing. Unchanged, and still asked about: a measure with no `filter` over the named field, a measure over a relationship path, and a word that names different fields through different measures. The take-out runs before the per-word cap of candidates, so a measure taken out uses no slot.
-  
-  Field labels are read by a new optional `DatasetToolsDeps.readFieldLabel` (the authored label and the translation-bundle label for the answer's locale). Both MCP doors (HTTP and stdio) wire it from the object `describe_object` serves; a host that does not tests the field's name only, as the `list_datasets` description says. The `list_datasets` description and the MCP `initialize` selection rule carry the rule in the same sentence, and the `candidates` and `nextStep.note` descriptions in `@objectstack/spec` say it.
-- 7aaced0: fix(analytics): `list_datasets` offers a measure for a phrase whose head word it carries
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A phrase sent to `list_datasets` in `terms` that is near no member by itself is now read a second time, by its head word. A measure near the head word is offered in `candidates` for the phrase, as a possible reading, never as a match; a dimension near the head word is not, so a phrase whose head is near no measure still falls back as before. Asked "what is our booking total?", an assistant that sends the user's phrase `booking total` now gets `nextStep.decision: candidates_only` with a measure whose synonyms include `bookings`, and asks the user whether that is the number meant. Before this release the same call answered `no_measure`, and the assistant computed a figure from the object tools instead of offering the governed measure.
-  
-  - The head word is the last word of the phrase that names what is measured. Words that only say a number is totalled (`total`, `sum`, `overall`) and short joining words (`of`, `the`, `our`, `so far`) are skipped, and the phrase is cut before `by`, `per`, `for`, `to` and similar words: the head of `booking total by status` is `booking`. Words that say what kind of number (`amount`, `value`, `count`, `number`) are kept, so `booking count` is read as a count. A modifier is not the head: `sales orders` is read as `orders`, not `sales`.
-  - In Chinese and Japanese, where a phrase has no spaces, a total word at the end or the start (`合计`, `总计`, `总额` and their traditional and Japanese spellings) is cut off and the rest is read: `成交合计` is read as `成交`, which a synonym `成交额` contains.
-  - The second reading never adds to the first. A phrase near any member by itself is offered exactly the members it was offered before.
-  - What counts as a match is unchanged: only equality after normalization. The per-term limit on candidates applies as before.
-- f9d84a2: fix(service-analytics): a measure over a summary that declares its currency is priced
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  A dataset measure that takes an amount aggregate (`sum`, `avg`, `min`, `max`) over a `summary` field now carries a currency on its result column when the summary declares `currencyConfig`. Before, only a `currency` field counted as money, so such a column came back bare. This affects `POST /analytics/dataset/query` and the dataset draft preview.
-  
-  - A summary declaring `currencyMode: 'dynamic'` (or a `currencyConfig` with no mode) rolls up amounts in the home currency, so its column takes the request's tenant currency, as a sum over its child field does. A derived `sum` / `difference` whose operands are all tenant amounts counts such a measure among them, so it is priced too (for example "planned minus actual cost").
-  - A summary declaring `currencyMode: 'fixed'` carries its code, as a `fixed` currency field does.
-  - Unchanged: a summary that declares no `currencyConfig` is still a number, whatever it rolls up, and so is a `count` over it. A `ratio` or `product` stays bare. The compile-time currency guards still judge `currency` fields, and fields of any type through a record-mode `currencyField`, as before; they read no summary's `dynamic` or `fixed` declaration, so every dataset that compiled before still compiles.
-  
-  **The widening.** `AnalyticsServiceConfig.sourceFieldMeta` may answer a new optional `currencyMode`, the field's declared `currencyConfig.currencyMode`, given only when a `currencyConfig` is declared. The plugin's own bridge answers it. A host that builds the service by hand and leaves it out keeps today's answer for summaries. `DeclaredCurrency`, the answer type of `DatasetCompileOptions.declaredCurrency` (re-exported from the package entry), gains the same optional `currencyMode?`; it has no effect at compile, because the guards do not read it.
-- 8d1a829: fix(analytics): `list_datasets` no longer reads a qualified phrase by its last word
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A phrase sent to `list_datasets` in `terms` that is near no member by itself is read a second time, and that second reading now only takes off the words that do not say which number is meant: total words (`total`, `sum`, `overall`, `合计`), short joining words (`of`, `the`, `our`, `so far`) and what follows `by`, `per`, `for`, `to` and similar words. What remains is tested whole. A phrase that keeps another word beside its noun is no longer read by that noun alone, so it has no entry in `candidates`; sent alone or beside a grouping word, the answer's `nextStep.note` sends it to the object tools, and the assistant gives the figure, says no governed metric was used, and asks nothing.
-  
-  Asked "how many sales orders are in each status?" or "what is the overdue balance by owner?", an assistant that sends `sales orders` or `overdue balance` used to get `candidates_only` with an order-count measure or two balance measures, and asked the user which measure was meant instead of giving a figure. Neither measure is the number asked for.
-  
-  - This corrects the earlier note for the second reading in this release. A phrase is not read by a "head word", its last word that names what is measured: `sales orders` is not read as `orders`, and `booking count` is not read as a count. Both keep both words and are offered nothing. The same holds for `paid claims`, `hotel spend`, `confirmed orders` and `total booking amount`.
-  - A phrase that carries only total, joining or `by` words beside its noun is read as before: `booking total`, `total booking`, `booking total by status`, `claimed so far` and `成交合计` are offered the same measure, and the assistant asks about it.
-  - A bare noun is unchanged: `balance` is still offered both balance measures and `orders` the order count, and the assistant asks. To have a phrase such as `sales orders` select a measure, declare it as one of the measure's `synonyms`.
-  - What remains after the total word is tested whole in every script: `open invoice total` is read as `open invoice`, as `未结发票合计` is read as `未结发票`.
-  - What counts as a match is unchanged: only equality after normalization.
-- 8c023b2: fix(analytics): `list_datasets` no longer asks about a measure whose dataset cannot give the grouping the question asks for
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  When a word sent to `list_datasets` has a measure among its candidates, `nextStep.note` now carries one more sentence before the question about that word (ADR-0149 D3, the grouping note of 2026-12-03). The sentence lists, by label, the dimensions the datasets of those measures can be grouped by. It says that when the question asks for a breakdown or a ranking and no one of those datasets carries everything the question is split or ranked by, the word is not asked about: the object query tools (`query_records`, `aggregate_records`) answer, the answer says no governed metric was used, and each measure offered is mentioned as a declared metric that cannot be split that way. Asked "bookings by product category" beside a `Booked amount` measure whose dataset groups by order status only, an assistant now answers from the records with that label, where before this release it asked the user whether `Booked amount` was the number meant.
-  
-  - Nothing is selected and no key changes: `nextStep.decision`, `nextStep.terms`, `candidates` and `matches` are what they were. Only the text of `nextStep.note` changes, and only for a word with a measure among its candidates (`candidates_only`, and a word left out beside a matched measure).
-  - Whether the question groups by something the listed dimensions carry is the client's to judge. A question with no grouping, a grouping a listed dimension carries, and a grouping the client cannot place are still asked about as before.
-  - A date dimension is marked as one beside its label, with the calendar grains it can be grouped by (day, week, month, quarter, year), so "by month" beside it is a grouping the dataset carries.
-  - A question that groups by several things is read whole: one dataset must carry all of them.
-  - The sentence names only dimensions and datasets the answer lists for the caller. On a `partial: true` answer it is not written, and the word is asked about as before.
-  - The sentence is written in English, Simplified Chinese, Traditional Chinese and Japanese, like the rest of the note.
-  
-  The `list_datasets` description and the MCP `initialize` selection rule carry the rule in one shared sentence, and the descriptions of `candidates` and `nextStep.note` in `@objectstack/spec` say it. The `tools/list` payload grows from 38,940 to 39,291 bytes.
-- Updated dependencies [c7478b3]
-- Updated dependencies [be2df75]
-- Updated dependencies [3c617a2]
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [6f82fd0]
-- Updated dependencies [7d6742a]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [7b68db9]
-- Updated dependencies [9da8804]
-- Updated dependencies [babd67f]
-- Updated dependencies [e542b7b]
-- Updated dependencies [f13adae]
-- Updated dependencies [8338d07]
-- Updated dependencies [58695bb]
-- Updated dependencies [5704d13]
-- Updated dependencies [3872243]
-- Updated dependencies [d7d4605]
-- Updated dependencies [44d0f88]
-- Updated dependencies [1095535]
-- Updated dependencies [dbf6d27]
-- Updated dependencies [7f72b49]
-- Updated dependencies [a294369]
-- Updated dependencies [4374517]
-- Updated dependencies [fb32a1c]
-- Updated dependencies [84d209d]
-- Updated dependencies [77d1564]
-- Updated dependencies [f28c39f]
-- Updated dependencies [7341b89]
-- Updated dependencies [1fe9c62]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [f7c791f]
-- Updated dependencies [0c45d66]
-- Updated dependencies [b706ec6]
-- Updated dependencies [1f95c61]
-- Updated dependencies [1536c07]
-- Updated dependencies [08255e0]
-- Updated dependencies [93a189f]
-- Updated dependencies [69061e8]
-- Updated dependencies [1a66d75]
-- Updated dependencies [2b06762]
-- Updated dependencies [724b369]
-- Updated dependencies [8c023b2]
-- Updated dependencies [c99c8a5]
-- Updated dependencies [ad4984f]
-- Updated dependencies [a5e49ac]
-- Updated dependencies [398a798]
-- Updated dependencies [dabe860]
-- Updated dependencies [5a0bb8d]
-  - @objectstack/spec@19.0.0-next.4
-  - @objectstack/core@19.0.0-next.4
-  - @objectstack/types@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Patch Changes
-
-- 73ec085: fix(analytics): an empty or blank `where` key answers 400 INVALID_FIELD on all three analytics doors
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  An empty filter key (`{"": "z"}`) on `POST /api/v1/analytics/query`, as a dataset's `runtimeFilter` on `POST /api/v1/analytics/dataset/query`, or through the MCP `query_dataset` tool reached the database as `WHERE  = ?` and answered `500 DATABASE_ERROR`. A blank or whitespace-only key (`" "`, a tab) answered `403 PERMISSION_DENIED` from the field-read gate. Both now answer `400 INVALID_FIELD` with `field` and `param: 'where'` on those three doors, as `/data` answers the same body, and nothing reaches the database. A key that is text but no column reference, such as `amount + 1` or `foo bar`, is unchanged: it still answers `403 PERMISSION_DENIED` from the #21156 member-shape gate. Nothing to migrate.
-- 81f2ff8: feat: an answer whose translations could not be read says so, as `translationWarning`
-  
-  Clause-②: yes (widening) — `GetMetaItemsResponseSchema`, `GetMetaItemResponseSchema` and `QueryDatasetOutputSchema` gain the optional string `translationWarning`; the MCP `list_objects` and `describe_object` answers gain the same optional member, and `DiagnosedObjectListing` and the dataset tools' `DatasetToolSource` gain the optional `translationWarning` they carry it in; `DatasetToolsDeps` gains an optional `logger`
-  Metadata-protocol: added
-  
-  When the deployment's i18n service resolves but its translations cannot be read (its `getLocales` or `getTranslations` throws), the metadata and dataset answers are served in the authored language, untranslated. Until now only `list_datasets` told the caller why; every other answer looked exactly like one for a locale with no translation. These answers now carry `translationWarning`, one fixed sentence saying the translations could not be read, beside what they serve: `GET /meta/:type` and `GET /meta/:type/:name` on both HTTP hosts (the REST server and the runtime dispatcher), the MCP `list_objects` and `describe_object` tools on both transports, and `query_dataset`. It is present only on such a fault, so an answer whose translations were read is byte for byte what it was. `list_datasets` keeps the `partial` and `warning` it already serves for the same fault. Every warning sentence here, `list_datasets`' warning when the dataset catalogue itself cannot be read, and `query_dataset`'s 503 refusal when the dataset read fails, are now the platform's client-facing failure text: a fixed sentence, with the original error in the server log only. A list answered as a bare array (a protocol that answers without the `{ type, items }` envelope) has no member to carry it; the server log says the fault either way.
-  
-  Three more places read the i18n service's whole catalog with no guard, so the same fault failed them with an unhandled error:
-  
-  - An object save and the stored-metadata migration (its preview and its apply pass, from the REST route, the runtime dispatcher and `os migrate meta`) read the catalog to tell a translated label a Studio session sent back from one the author typed. Both are now refused as 503 `SERVICE_UNAVAILABLE`, a declared refusal whose fixed sentence reaches the HTTP caller ("The translations could not be read, … nothing was saved or migrated. Retry once the translations can be read."), and nothing is stored; the i18n error is logged on the server. Retrying once the translations read again saves the same body. Going on without the catalog would have stored translated labels as the authored ones, or counted an echoed stored row as canonical.
-  - A dataset query's select-option labels and the upload page's object and field labels are now served as declared, with one `warn` line saying the translations could not be read.
-  
-  Nothing to migrate.
-- Updated dependencies [b503291]
-- Updated dependencies [f38a3ca]
-- Updated dependencies [22e1089]
-- Updated dependencies [e606bab]
-- Updated dependencies [9670e99]
-- Updated dependencies [8455490]
-- Updated dependencies [c2a3e61]
-- Updated dependencies [4d5cfa9]
-- Updated dependencies [d33183a]
-- Updated dependencies [d578952]
-- Updated dependencies [74a15cb]
-- Updated dependencies [81f2ff8]
-- Updated dependencies [ad3d04f]
-- Updated dependencies [751e839]
-- Updated dependencies [c06dac7]
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [4997cae]
-- Updated dependencies [7e1b2b9]
-- Updated dependencies [a56e1da]
-- Updated dependencies [1f1cd21]
-- Updated dependencies [10321fa]
-- Updated dependencies [fe0473d]
-- Updated dependencies [3550665]
-- Updated dependencies [148c6eb]
-- Updated dependencies [0a71cde]
-- Updated dependencies [c279520]
-- Updated dependencies [038ccf5]
-- Updated dependencies [191235b]
-- Updated dependencies [33a0d4f]
-- Updated dependencies [ee2ffca]
-- Updated dependencies [fd9ac00]
-- Updated dependencies [5df10ec]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [7870900]
-- Updated dependencies [98099ea]
-- Updated dependencies [3ffa92d]
-- Updated dependencies [2db5c6c]
-- Updated dependencies [9609c13]
-- Updated dependencies [cd10d6a]
-- Updated dependencies [da08375]
-- Updated dependencies [86ce7a3]
-- Updated dependencies [49c09ed]
-- Updated dependencies [fea0712]
-- Updated dependencies [9cbb41b]
-- Updated dependencies [08a1a89]
-- Updated dependencies [8db60b1]
-- Updated dependencies [f9c6f92]
-- Updated dependencies [d59478f]
-- Updated dependencies [a7f7f3f]
-- Updated dependencies [34daac1]
-- Updated dependencies [03f39cc]
-- Updated dependencies [898b056]
-- Updated dependencies [d085e6c]
-- Updated dependencies [bd46e3d]
-- Updated dependencies [216524a]
-- Updated dependencies [c665d05]
-- Updated dependencies [d95948d]
-- Updated dependencies [d994002]
-- Updated dependencies [7971d24]
-- Updated dependencies [ba2d960]
-- Updated dependencies [945334e]
-- Updated dependencies [4fd11b9]
-- Updated dependencies [6c5a317]
-- Updated dependencies [b29b77a]
-- Updated dependencies [f5f77c8]
-- Updated dependencies [f4d02e6]
-- Updated dependencies [f19ee34]
-- Updated dependencies [91fc398]
-- Updated dependencies [c1fb1fe]
-- Updated dependencies [a5fe764]
-- Updated dependencies [d042837]
-- Updated dependencies [c35318c]
-- Updated dependencies [1dccbb1]
-- Updated dependencies [62eecbc]
-- Updated dependencies [b993a58]
-- Updated dependencies [a5e71ae]
-- Updated dependencies [0d68ce2]
-- Updated dependencies [2d6102c]
-- Updated dependencies [4b57756]
-- Updated dependencies [0346b57]
-- Updated dependencies [e6b424b]
-- Updated dependencies [94b3463]
-- Updated dependencies [d316627]
-- Updated dependencies [f576dee]
-- Updated dependencies [643519b]
-- Updated dependencies [c8b1dbb]
-- Updated dependencies [f950e92]
-- Updated dependencies [fc198b2]
-- Updated dependencies [5d8d69d]
-- Updated dependencies [fd06b7a]
-  - @objectstack/spec@19.0.0-next.3
-  - @objectstack/core@19.0.0-next.3
-  - @objectstack/types@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- 1f03dc5: fix(ask): an AI client sends the user's whole phrase to `list_datasets`, and re-sends a word it cut or reworded instead of asking the user about it
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  An AI client answering a business question through the governed datasets often sent a shortened word ("claims" for "number of claims", "amount" for "claimed amount"). The server offers such a word only possible readings, never a match, so the client asked the user which number they meant on a question that already named it.
-  
-  - `list_datasets`' `nextStep.note`, in all four languages, now says before the question: a word the client cut out of a longer phrase of the question, or reworded, is not asked about; the client calls `list_datasets` once more with that phrase as the user wrote it, never the whole question, and asks only when the word is the user's own. The answer to that second call is followed like any other: a phrase that matches nothing and has no candidate takes the labelled fallback to the object tools. `matches`, `candidates`, `decision` and `terms` do not change, and a measure candidate for the user's own word is still asked about, never selected.
-  - `list_datasets`' description and the MCP `initialize` selection rule say the same, and ask for the question's business phrases whole, as the user wrote them.
-  - The `objectstack-ask` skill (and `GET /mcp/skill`, generated from it) asks for one term per thing, its whole noun phrase without the verbs and question words around it, with one worked example.
-- Updated dependencies [34f7078]
-- Updated dependencies [0b539b6]
-- Updated dependencies [ab04434]
-- Updated dependencies [abf1eeb]
-- Updated dependencies [c23e556]
-- Updated dependencies [b4c99b8]
-- Updated dependencies [27ee984]
-- Updated dependencies [dbe0716]
-- Updated dependencies [3c53b85]
-- Updated dependencies [0b87f12]
-- Updated dependencies [b316afa]
-- Updated dependencies [8b47659]
-- Updated dependencies [a145e24]
-- Updated dependencies [6e2a8f2]
-  - @objectstack/spec@19.0.0-next.2
-  - @objectstack/core@19.0.0-next.2
-  - @objectstack/types@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Patch Changes
-
-- Updated dependencies [0296d97]
-- Updated dependencies [bb76b8c]
-- Updated dependencies [d9bc148]
-- Updated dependencies [c42a045]
-- Updated dependencies [58570d8]
-- Updated dependencies [81c68b3]
-- Updated dependencies [eb683b8]
-- Updated dependencies [561fe12]
-- Updated dependencies [f722411]
-- Updated dependencies [c3a4a30]
-- Updated dependencies [b1c41e5]
-- Updated dependencies [ea1b70a]
-- Updated dependencies [dedc16c]
-- Updated dependencies [adb65d1]
-- Updated dependencies [adb65d1]
-- Updated dependencies [87af66e]
-- Updated dependencies [ddd5941]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [bebc2cf]
-- Updated dependencies [c3da753]
-- Updated dependencies [9a65a48]
-- Updated dependencies [9b99640]
-- Updated dependencies [712df42]
-- Updated dependencies [579b857]
-- Updated dependencies [50b4bf8]
-- Updated dependencies [6b7b305]
-- Updated dependencies [91875c7]
-- Updated dependencies [520cf3f]
-- Updated dependencies [1bc265f]
-- Updated dependencies [39fafc0]
-- Updated dependencies [b1490f2]
-- Updated dependencies [44ccf94]
-- Updated dependencies [1dbf19a]
-- Updated dependencies [14badad]
-- Updated dependencies [f4d6bc5]
-- Updated dependencies [3e87d7b]
-- Updated dependencies [8071f35]
-- Updated dependencies [f07d63a]
-- Updated dependencies [709a087]
-- Updated dependencies [54dc93a]
-- Updated dependencies [56c9cae]
-- Updated dependencies [c826e8a]
-- Updated dependencies [8fbae19]
-- Updated dependencies [b620c4b]
-- Updated dependencies [babd660]
-  - @objectstack/spec@19.0.0-next.1
-  - @objectstack/core@19.0.0-next.1
-  - @objectstack/types@19.0.0-next.1
-
-## 19.0.0-next.0
+## 19.0.0
 
 ### Patch Changes
 
@@ -466,6 +42,16 @@
   - Four eval cases (21 to 24) cover the fallback beside a grouping candidate, the fallback beside a dimension match, the whole counting phrase, and a question with a grouping and a filter value but no word for a thing measured, which is asked which number is meant.
   
   The skill file is 2 bytes shorter than before (1875 tokens by the catalog's count, before and after).
+- 1f03dc5: fix(ask): an AI client sends the user's whole phrase to `list_datasets`, and re-sends a word it cut or reworded instead of asking the user about it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An AI client answering a business question through the governed datasets often sent a shortened word ("claims" for "number of claims", "amount" for "claimed amount"). The server offers such a word only possible readings, never a match, so the client asked the user which number they meant on a question that already named it.
+  
+  - `list_datasets`' `nextStep.note`, in all four languages, now says before the question: a word the client cut out of a longer phrase of the question, or reworded, is not asked about; the client calls `list_datasets` once more with that phrase as the user wrote it, never the whole question, and asks only when the word is the user's own. The answer to that second call is followed like any other: a phrase that matches nothing and has no candidate takes the labelled fallback to the object tools. `matches`, `candidates`, `decision` and `terms` do not change, and a measure candidate for the user's own word is still asked about, never selected.
+  - `list_datasets`' description and the MCP `initialize` selection rule say the same, and ask for the question's business phrases whole, as the user wrote them.
+  - The `objectstack-ask` skill (and `GET /mcp/skill`, generated from it) asks for one term per thing, its whole noun phrase without the verbs and question words around it, with one worked example.
 - 7ed18b5: fix(analytics): a grouping or time word with only a near dimension no longer stops a matched measure with a question
   
   Clause-②: no
@@ -580,6 +166,25 @@
   The error-code ledger records the code under `@objectstack/service-analytics` too (a provenance row: the set of registered codes is unchanged).
   
   The fix for a caller: re-enable the package, or query only objects of enabled packages.
+- 73ec085: fix(analytics): an empty or blank `where` key answers 400 INVALID_FIELD on all three analytics doors
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An empty filter key (`{"": "z"}`) on `POST /api/v1/analytics/query`, as a dataset's `runtimeFilter` on `POST /api/v1/analytics/dataset/query`, or through the MCP `query_dataset` tool reached the database as `WHERE  = ?` and answered `500 DATABASE_ERROR`. A blank or whitespace-only key (`" "`, a tab) answered `403 PERMISSION_DENIED` from the field-read gate. Both now answer `400 INVALID_FIELD` with `field` and `param: 'where'` on those three doors, as `/data` answers the same body, and nothing reaches the database. A key that is text but no column reference, such as `amount + 1` or `foo bar`, is unchanged: it still answers `403 PERMISSION_DENIED` from the #21156 member-shape gate. Nothing to migrate.
+- 81f2ff8: feat: an answer whose translations could not be read says so, as `translationWarning`
+  
+  Clause-②: yes (widening) — `GetMetaItemsResponseSchema`, `GetMetaItemResponseSchema` and `QueryDatasetOutputSchema` gain the optional string `translationWarning`; the MCP `list_objects` and `describe_object` answers gain the same optional member, and `DiagnosedObjectListing` and the dataset tools' `DatasetToolSource` gain the optional `translationWarning` they carry it in; `DatasetToolsDeps` gains an optional `logger`
+  Metadata-protocol: added
+  
+  When the deployment's i18n service resolves but its translations cannot be read (its `getLocales` or `getTranslations` throws), the metadata and dataset answers are served in the authored language, untranslated. Until now only `list_datasets` told the caller why; every other answer looked exactly like one for a locale with no translation. These answers now carry `translationWarning`, one fixed sentence saying the translations could not be read, beside what they serve: `GET /meta/:type` and `GET /meta/:type/:name` on both HTTP hosts (the REST server and the runtime dispatcher), the MCP `list_objects` and `describe_object` tools on both transports, and `query_dataset`. It is present only on such a fault, so an answer whose translations were read is byte for byte what it was. `list_datasets` keeps the `partial` and `warning` it already serves for the same fault. Every warning sentence here, `list_datasets`' warning when the dataset catalogue itself cannot be read, and `query_dataset`'s 503 refusal when the dataset read fails, are now the platform's client-facing failure text: a fixed sentence, with the original error in the server log only. A list answered as a bare array (a protocol that answers without the `{ type, items }` envelope) has no member to carry it; the server log says the fault either way.
+  
+  Three more places read the i18n service's whole catalog with no guard, so the same fault failed them with an unhandled error:
+  
+  - An object save and the stored-metadata migration (its preview and its apply pass, from the REST route, the runtime dispatcher and `os migrate meta`) read the catalog to tell a translated label a Studio session sent back from one the author typed. Both are now refused as 503 `SERVICE_UNAVAILABLE`, a declared refusal whose fixed sentence reaches the HTTP caller ("The translations could not be read, … nothing was saved or migrated. Retry once the translations can be read."), and nothing is stored; the i18n error is logged on the server. Retrying once the translations read again saves the same body. Going on without the catalog would have stored translated labels as the authored ones, or counted an echoed stored row as canonical.
+  - A dataset query's select-option labels and the upload page's object and field labels are now served as declared, with one `warn` line saying the translations could not be read.
+  
+  Nothing to migrate.
 - 0a3dd40: feat: analytics compiles the `SharedRecordIds` fixed-read leaf, the access explainer resolves it at the record, and OData refuses it (ADR-0155, step 5 of 6)
   
   Clause-②: yes
@@ -648,12 +253,87 @@
   **Not moved.** `$contains` / `$notContains` and the null predicates (`$null`, `$exists`, `$empty`) on such a column, every operator on a scalar column, the multi-value and structured-JSON class (unchanged since it was refused on these faces), and a deployment whose media columns have moved — the column is not JSON there, and the comparison is answered.
   
   The fix for a caller: filter on the record the attachment belongs to, ask presence with `$null` / `$empty`, or finish the deployment's media-column move (the column step of `objectstack migrate files-to-references --apply`, which the refusal text prescribes) so the column is comparable.
+- e542b7b: feat(service-analytics): a word that names the field a filtered measure candidate sums is answered from that field, not asked about
+  
+  Clause-②: yes (widening) — `DatasetToolsDeps` gains an optional `readFieldLabel`
+  Metadata-protocol: none
+  
+  `list_datasets` no longer offers, as a candidate to ask back about, a measure that carries a `filter` and whose aggregated base field the word names: the word equals, or is inside, that field's label or its name (ADR-0149 D3, the amendment note of 2026-12-01). "hours" beside a measure "Billable hours" that sums the field `hours` under a filter is now answered from the field: `nextStep.note` names the field (object and field name), says to answer it with the object query tools labelled as not from a governed metric, and mentions the measure as a narrower declared metric. The measure stays listed in its dataset's entry; it is only absent from `candidates` for that word.
+  
+  The decision values are unchanged and read as declared: a word left with no candidate is `no_measure`; a word left with dimension candidates stays `candidates_only`, with the field named and no question; a word left with another measure candidate is still asked about, and the field answers only if that question settles nothing. Unchanged, and still asked about: a measure with no `filter` over the named field, a measure over a relationship path, and a word that names different fields through different measures. The take-out runs before the per-word cap of candidates, so a measure taken out uses no slot.
+  
+  Field labels are read by a new optional `DatasetToolsDeps.readFieldLabel` (the authored label and the translation-bundle label for the answer's locale). Both MCP doors (HTTP and stdio) wire it from the object `describe_object` serves; a host that does not tests the field's name only, as the `list_datasets` description says. The `list_datasets` description and the MCP `initialize` selection rule carry the rule in the same sentence, and the `candidates` and `nextStep.note` descriptions in `@objectstack/spec` say it.
+- 7aaced0: fix(analytics): `list_datasets` offers a measure for a phrase whose head word it carries
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A phrase sent to `list_datasets` in `terms` that is near no member by itself is now read a second time, by its head word. A measure near the head word is offered in `candidates` for the phrase, as a possible reading, never as a match; a dimension near the head word is not, so a phrase whose head is near no measure still falls back as before. Asked "what is our booking total?", an assistant that sends the user's phrase `booking total` now gets `nextStep.decision: candidates_only` with a measure whose synonyms include `bookings`, and asks the user whether that is the number meant. Before this release the same call answered `no_measure`, and the assistant computed a figure from the object tools instead of offering the governed measure.
+  
+  - The head word is the last word of the phrase that names what is measured. Words that only say a number is totalled (`total`, `sum`, `overall`) and short joining words (`of`, `the`, `our`, `so far`) are skipped, and the phrase is cut before `by`, `per`, `for`, `to` and similar words: the head of `booking total by status` is `booking`. Words that say what kind of number (`amount`, `value`, `count`, `number`) are kept, so `booking count` is read as a count. A modifier is not the head: `sales orders` is read as `orders`, not `sales`.
+  - In Chinese and Japanese, where a phrase has no spaces, a total word at the end or the start (`合计`, `总计`, `总额` and their traditional and Japanese spellings) is cut off and the rest is read: `成交合计` is read as `成交`, which a synonym `成交额` contains.
+  - The second reading never adds to the first. A phrase near any member by itself is offered exactly the members it was offered before.
+  - What counts as a match is unchanged: only equality after normalization. The per-term limit on candidates applies as before.
+- f9d84a2: fix(service-analytics): a measure over a summary that declares its currency is priced
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A dataset measure that takes an amount aggregate (`sum`, `avg`, `min`, `max`) over a `summary` field now carries a currency on its result column when the summary declares `currencyConfig`. Before, only a `currency` field counted as money, so such a column came back bare. This affects `POST /analytics/dataset/query` and the dataset draft preview.
+  
+  - A summary declaring `currencyMode: 'dynamic'` (or a `currencyConfig` with no mode) rolls up amounts in the home currency, so its column takes the request's tenant currency, as a sum over its child field does. A derived `sum` / `difference` whose operands are all tenant amounts counts such a measure among them, so it is priced too (for example "planned minus actual cost").
+  - A summary declaring `currencyMode: 'fixed'` carries its code, as a `fixed` currency field does.
+  - Unchanged: a summary that declares no `currencyConfig` is still a number, whatever it rolls up, and so is a `count` over it. A `ratio` or `product` stays bare. The compile-time currency guards still judge `currency` fields, and fields of any type through a record-mode `currencyField`, as before; they read no summary's `dynamic` or `fixed` declaration, so every dataset that compiled before still compiles.
+  
+  **The widening.** `AnalyticsServiceConfig.sourceFieldMeta` may answer a new optional `currencyMode`, the field's declared `currencyConfig.currencyMode`, given only when a `currencyConfig` is declared. The plugin's own bridge answers it. A host that builds the service by hand and leaves it out keeps today's answer for summaries. `DeclaredCurrency`, the answer type of `DatasetCompileOptions.declaredCurrency` (re-exported from the package entry), gains the same optional `currencyMode?`; it has no effect at compile, because the guards do not read it.
+- 8d1a829: fix(analytics): `list_datasets` no longer reads a qualified phrase by its last word
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A phrase sent to `list_datasets` in `terms` that is near no member by itself is read a second time, and that second reading now only takes off the words that do not say which number is meant: total words (`total`, `sum`, `overall`, `合计`), short joining words (`of`, `the`, `our`, `so far`) and what follows `by`, `per`, `for`, `to` and similar words. What remains is tested whole. A phrase that keeps another word beside its noun is no longer read by that noun alone, so it has no entry in `candidates`; sent alone or beside a grouping word, the answer's `nextStep.note` sends it to the object tools, and the assistant gives the figure, says no governed metric was used, and asks nothing.
+  
+  Asked "how many sales orders are in each status?" or "what is the overdue balance by owner?", an assistant that sends `sales orders` or `overdue balance` used to get `candidates_only` with an order-count measure or two balance measures, and asked the user which measure was meant instead of giving a figure. Neither measure is the number asked for.
+  
+  - This corrects the earlier note for the second reading in this release. A phrase is not read by a "head word", its last word that names what is measured: `sales orders` is not read as `orders`, and `booking count` is not read as a count. Both keep both words and are offered nothing. The same holds for `paid claims`, `hotel spend`, `confirmed orders` and `total booking amount`.
+  - A phrase that carries only total, joining or `by` words beside its noun is read as before: `booking total`, `total booking`, `booking total by status`, `claimed so far` and `成交合计` are offered the same measure, and the assistant asks about it.
+  - A bare noun is unchanged: `balance` is still offered both balance measures and `orders` the order count, and the assistant asks. To have a phrase such as `sales orders` select a measure, declare it as one of the measure's `synonyms`.
+  - What remains after the total word is tested whole in every script: `open invoice total` is read as `open invoice`, as `未结发票合计` is read as `未结发票`.
+  - What counts as a match is unchanged: only equality after normalization.
+- 8c023b2: fix(analytics): `list_datasets` no longer asks about a measure whose dataset cannot give the grouping the question asks for
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a word sent to `list_datasets` has a measure among its candidates, `nextStep.note` now carries one more sentence before the question about that word (ADR-0149 D3, the grouping note of 2026-12-03). The sentence lists, by label, the dimensions the datasets of those measures can be grouped by. It says that when the question asks for a breakdown or a ranking and no one of those datasets carries everything the question is split or ranked by, the word is not asked about: the object query tools (`query_records`, `aggregate_records`) answer, the answer says no governed metric was used, and each measure offered is mentioned as a declared metric that cannot be split that way. Asked "bookings by product category" beside a `Booked amount` measure whose dataset groups by order status only, an assistant now answers from the records with that label, where before this release it asked the user whether `Booked amount` was the number meant.
+  
+  - Nothing is selected and no key changes: `nextStep.decision`, `nextStep.terms`, `candidates` and `matches` are what they were. Only the text of `nextStep.note` changes, and only for a word with a measure among its candidates (`candidates_only`, and a word left out beside a matched measure).
+  - Whether the question groups by something the listed dimensions carry is the client's to judge. A question with no grouping, a grouping a listed dimension carries, and a grouping the client cannot place are still asked about as before.
+  - A date dimension is marked as one beside its label, with the calendar grains it can be grouped by (day, week, month, quarter, year), so "by month" beside it is a grouping the dataset carries.
+  - A question that groups by several things is read whole: one dataset must carry all of them.
+  - The sentence names only dimensions and datasets the answer lists for the caller. On a `partial: true` answer it is not written, and the word is asked about as before.
+  - The sentence is written in English, Simplified Chinese, Traditional Chinese and Japanese, like the rest of the note.
+  
+  The `list_datasets` description and the MCP `initialize` selection rule carry the rule in one shared sentence, and the descriptions of `candidates` and `nextStep.note` in `@objectstack/spec` say it. The `tools/list` payload grows from 38,940 to 39,291 bytes.
 - ae97480: Clause-②: no
   Metadata-protocol: none
   
   fix(service-analytics): a `compareTo` bucket with no counterpart in the current window is dropped instead of keeping its own key.
   
   With `previousPeriod` on a bucketed time axis, the previous window can tile into one more bucket than the current one (December by week: six previous weeks against five; Q2 by month: four previous months against three). That extra bucket used to keep its own key, so it either overwrote the comparison value of a current bucket it was never aligned to (the previous period's own `2026-W49` replaced the aligned value on December's first week) or appeared as an extra row outside the requested window (a November bar on "this month" by month). It is now left out of the comparison grid; the empty (null) bucket still merges as before.
+- 6565978: fix(analytics): the native-SQL face's read scope passes the engine's admission judge, and a read-scope leaf on a multi-value field is membership or refused
+  
+  Clause-②: no (narrowing: mis-authored read scopes are now refused)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) a read scope is computed at request time from sharing rules and permission sets; no authored key, schema or stored row changes, so there is nothing for the ledger to convert -->
+  
+  Who sees it: an operator whose row-level read scope reaches the analytics native-SQL face.
+  
+  - **The native face's read-scope merge passes the same engine admission judge as every other engine-bound merge.** A read scope the engine's own `where` admission refuses is refused on the native face too, with `READ_SCOPE_COMPILE_FAILED` / 500 and the policy withheld, before any statement runs. A host that wires no judge keeps the behaviour it had.
+  - **A read-scope leaf on a field declared multi-valued or JSON-stored compiles with membership semantics (`$contains`, `$notContains`, `$empty`) or is refused with `READ_SCOPE_COMPILE_FAILED` / 500. It never compiles as a plain scalar comparison.** The null tests and an empty `$in` keep compiling. The engine path already refuses the same leaf.
+  
+  Fix: write a read scope over a multi-value field as a membership test.
 - 59a53a6: Clause-②: no
   Metadata-protocol: none
   
@@ -671,16 +351,32 @@
   - The temporal-comparand door's refusal of a comparand no temporal rule reads (`'not-a-date'`, the preset name `'last_30_days'`) now ends "As written it would reach the driver and be compared as text: it may select every row, none or the wrong ones (or raise a database error), an answer indistinguishable from a real one." Before, it said the comparison would "compare false for EVERY row", which was wrong for `$lt` and others that selected every row, for a partial day such as `'2026-06'` that selected a subset, and on PostgreSQL, which raised a database error. Its `having` twin says the same of the groups it would keep, where it said "no group or every group, a 200".
   
   The upgrade-guide entry `summary-dynamic-currency-rollup-home-amount-judged-as-served` now states the admitted set as both doors enforce it: a `dynamic` summary may roll up any child `currency` field in `dynamic` mode, a stored home amount included. Source comments and published docblocks that said every `{placeholder}` is stepped around by the temporal door now state the per-kind rule: a date macro is stepped around and judged by its year once resolved, a period key and a context token are judged as written, and an unknown or record-context token is left to the resolver.
+- Updated dependencies [2fa5aec]
+- Updated dependencies [18cba2c]
+- Updated dependencies [1a55571]
+- Updated dependencies [c7478b3]
+- Updated dependencies [0296d97]
 - Updated dependencies [8236d9b]
 - Updated dependencies [1d28405]
 - Updated dependencies [b02484e]
 - Updated dependencies [7a3f86c]
 - Updated dependencies [9abc732]
+- Updated dependencies [80ff391]
 - Updated dependencies [52a2398]
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [1cbcf46]
 - Updated dependencies [1c05546]
+- Updated dependencies [38f702c]
 - Updated dependencies [42b4d09]
+- Updated dependencies [22e1089]
 - Updated dependencies [4ffe9d3]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
 - Updated dependencies [b38e133]
+- Updated dependencies [34f7078]
 - Updated dependencies [f796089]
 - Updated dependencies [8f49499]
 - Updated dependencies [b68f9ae]
@@ -688,7 +384,10 @@
 - Updated dependencies [8e46424]
 - Updated dependencies [f4dbcc2]
 - Updated dependencies [9c29d73]
+- Updated dependencies [4d5cfa9]
 - Updated dependencies [0739dee]
+- Updated dependencies [0b539b6]
+- Updated dependencies [bb76b8c]
 - Updated dependencies [89364b4]
 - Updated dependencies [dfc6bbf]
 - Updated dependencies [97b9d1e]
@@ -702,8 +401,13 @@
 - Updated dependencies [4b1eb0e]
 - Updated dependencies [c0716ed]
 - Updated dependencies [7bd5d28]
+- Updated dependencies [cf4d9b2]
 - Updated dependencies [8856afc]
+- Updated dependencies [d9bc148]
 - Updated dependencies [9062756]
+- Updated dependencies [c42a045]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
 - Updated dependencies [cdb327f]
 - Updated dependencies [6ffa816]
 - Updated dependencies [09ba0c7]
@@ -711,6 +415,7 @@
 - Updated dependencies [e75a528]
 - Updated dependencies [5dd856f]
 - Updated dependencies [5dd856f]
+- Updated dependencies [be2df75]
 - Updated dependencies [61722e9]
 - Updated dependencies [8384d18]
 - Updated dependencies [f6902e9]
@@ -731,7 +436,9 @@
 - Updated dependencies [f7b172f]
 - Updated dependencies [a0b01fa]
 - Updated dependencies [5d2ce34]
+- Updated dependencies [ab04434]
 - Updated dependencies [59392ed]
+- Updated dependencies [74a15cb]
 - Updated dependencies [c99156e]
 - Updated dependencies [c8e9bec]
 - Updated dependencies [7ee7a61]
@@ -746,6 +453,7 @@
 - Updated dependencies [4fb7169]
 - Updated dependencies [d953558]
 - Updated dependencies [af566c2]
+- Updated dependencies [81f2ff8]
 - Updated dependencies [cedc094]
 - Updated dependencies [bb1c55d]
 - Updated dependencies [d7c257e]
@@ -762,16 +470,22 @@
 - Updated dependencies [8df7bf2]
 - Updated dependencies [170ca48]
 - Updated dependencies [d33bf5a]
+- Updated dependencies [ad3d04f]
 - Updated dependencies [236c804]
 - Updated dependencies [c261a7c]
+- Updated dependencies [58570d8]
 - Updated dependencies [f548bdc]
 - Updated dependencies [e72f2aa]
 - Updated dependencies [f2a990b]
 - Updated dependencies [a23164e]
 - Updated dependencies [8c5a81e]
+- Updated dependencies [81c68b3]
 - Updated dependencies [6db1dc2]
 - Updated dependencies [78437e2]
+- Updated dependencies [751e839]
 - Updated dependencies [ed4d322]
+- Updated dependencies [eb683b8]
+- Updated dependencies [c06dac7]
 - Updated dependencies [0628e08]
 - Updated dependencies [b7fe94a]
 - Updated dependencies [0b2118f]
@@ -783,6 +497,7 @@
 - Updated dependencies [ad92dfd]
 - Updated dependencies [bb89b2d]
 - Updated dependencies [8da2b7e]
+- Updated dependencies [abf1eeb]
 - Updated dependencies [ec545de]
 - Updated dependencies [7c9b22b]
 - Updated dependencies [9742142]
@@ -794,7 +509,9 @@
 - Updated dependencies [70d07fd]
 - Updated dependencies [73f2cf4]
 - Updated dependencies [60e79ed]
+- Updated dependencies [561fe12]
 - Updated dependencies [595844b]
+- Updated dependencies [f722411]
 - Updated dependencies [28588d0]
 - Updated dependencies [3b58921]
 - Updated dependencies [c45dd80]
@@ -802,6 +519,8 @@
 - Updated dependencies [cb2d6aa]
 - Updated dependencies [d463c46]
 - Updated dependencies [7501d0c]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [45ef94e]
 - Updated dependencies [573a376]
 - Updated dependencies [cbc06ff]
@@ -809,13 +528,25 @@
 - Updated dependencies [d24e4ab]
 - Updated dependencies [f66340a]
 - Updated dependencies [fed637c]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
+- Updated dependencies [37c9ccb]
 - Updated dependencies [7a7ab47]
+- Updated dependencies [c23e556]
 - Updated dependencies [08f4bad]
+- Updated dependencies [c3a4a30]
 - Updated dependencies [70f454a]
 - Updated dependencies [8644ce7]
 - Updated dependencies [8aecf6d]
+- Updated dependencies [b4c99b8]
 - Updated dependencies [8ddadc1]
 - Updated dependencies [a03bc4e]
+- Updated dependencies [a56e1da]
+- Updated dependencies [27ee984]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [b1c41e5]
+- Updated dependencies [ea1b70a]
+- Updated dependencies [10321fa]
 - Updated dependencies [021524c]
 - Updated dependencies [129e637]
 - Updated dependencies [13f5466]
@@ -832,11 +563,13 @@
 - Updated dependencies [4f9a3f8]
 - Updated dependencies [1cda7ea]
 - Updated dependencies [9c57bd2]
+- Updated dependencies [43ae80e]
 - Updated dependencies [5078f2f]
 - Updated dependencies [01967c3]
 - Updated dependencies [5078f2f]
 - Updated dependencies [8b1841f]
 - Updated dependencies [012f0a1]
+- Updated dependencies [dedc16c]
 - Updated dependencies [227e952]
 - Updated dependencies [422df61]
 - Updated dependencies [06c1f54]
@@ -846,14 +579,20 @@
 - Updated dependencies [0439a04]
 - Updated dependencies [5bf7242]
 - Updated dependencies [f92d271]
+- Updated dependencies [adb65d1]
+- Updated dependencies [adb65d1]
 - Updated dependencies [3d4f423]
 - Updated dependencies [d7f299c]
 - Updated dependencies [f9fda2a]
 - Updated dependencies [91138ec]
 - Updated dependencies [9981f27]
+- Updated dependencies [87af66e]
 - Updated dependencies [3801775]
 - Updated dependencies [40570d6]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
 - Updated dependencies [2a6f26a]
+- Updated dependencies [ddd5941]
 - Updated dependencies [b7dee0e]
 - Updated dependencies [68250f6]
 - Updated dependencies [fd462c5]
@@ -861,21 +600,269 @@
 - Updated dependencies [6831e04]
 - Updated dependencies [efaafe3]
 - Updated dependencies [875ae40]
+- Updated dependencies [1de73c0]
 - Updated dependencies [da50177]
+- Updated dependencies [fe0473d]
 - Updated dependencies [7e9c50c]
+- Updated dependencies [6f82fd0]
 - Updated dependencies [5cf9941]
 - Updated dependencies [204356a]
 - Updated dependencies [59571b2]
 - Updated dependencies [c94191d]
 - Updated dependencies [ebac615]
+- Updated dependencies [d58bf7a]
+- Updated dependencies [dbe0716]
+- Updated dependencies [3550665]
 - Updated dependencies [98b17fe]
+- Updated dependencies [148c6eb]
+- Updated dependencies [bebc2cf]
 - Updated dependencies [8d60333]
 - Updated dependencies [db46566]
+- Updated dependencies [0a71cde]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
 - Updated dependencies [2776e88]
+- Updated dependencies [c3da753]
+- Updated dependencies [191235b]
+- Updated dependencies [9a65a48]
+- Updated dependencies [9b99640]
+- Updated dependencies [712df42]
+- Updated dependencies [33a0d4f]
 - Updated dependencies [083e040]
+- Updated dependencies [579b857]
+- Updated dependencies [50b4bf8]
+- Updated dependencies [6b7b305]
+- Updated dependencies [91875c7]
+- Updated dependencies [520cf3f]
+- Updated dependencies [1bc265f]
+- Updated dependencies [39fafc0]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [b1490f2]
+- Updated dependencies [44ccf94]
+- Updated dependencies [1dbf19a]
+- Updated dependencies [7d6742a]
+- Updated dependencies [14badad]
+- Updated dependencies [f4d6bc5]
+- Updated dependencies [3e87d7b]
+- Updated dependencies [8071f35]
+- Updated dependencies [f07d63a]
+- Updated dependencies [709a087]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [54dc93a]
+- Updated dependencies [3c53b85]
+- Updated dependencies [56c9cae]
+- Updated dependencies [5df10ec]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [c826e8a]
+- Updated dependencies [8fbae19]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [b620c4b]
+- Updated dependencies [7870900]
+- Updated dependencies [98099ea]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [0b87f12]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [b316afa]
+- Updated dependencies [8b47659]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [d769237]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [a145e24]
+- Updated dependencies [d59478f]
+- Updated dependencies [6e2a8f2]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [d085e6c]
+- Updated dependencies [bd46e3d]
+- Updated dependencies [9da8804]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [a549983]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [6c5a317]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [af457fe]
+- Updated dependencies [c35318c]
+- Updated dependencies [1dccbb1]
+- Updated dependencies [babd67f]
+- Updated dependencies [62eecbc]
+- Updated dependencies [b993a58]
+- Updated dependencies [e542b7b]
+- Updated dependencies [a5e71ae]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [2d6102c]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [f13adae]
+- Updated dependencies [e6b424b]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [94b3463]
+- Updated dependencies [5704d13]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [3872243]
+- Updated dependencies [147f389]
+- Updated dependencies [d7d4605]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [44d0f88]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [77d1564]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [0c45d66]
+- Updated dependencies [c19307a]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1e0063f]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [724b369]
+- Updated dependencies [c9ea363]
+- Updated dependencies [8c023b2]
+- Updated dependencies [d07ece7]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [726956e]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d6508b1]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [54e71e9]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [3adf532]
+- Updated dependencies [d99b3da]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [2475dac]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [2affdcd]
+- Updated dependencies [28d9947]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [860fa47]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [33a4274]
+- Updated dependencies [b82e007]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [a071255]
+- Updated dependencies [01e2725]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [5d8d69d]
 - Updated dependencies [66c854d]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [98a4b0c]
 - Updated dependencies [372ce7c]
 - Updated dependencies [c059e60]
+- Updated dependencies [398a798]
+- Updated dependencies [57357ab]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [babd660]
 - Updated dependencies [df8a1b8]
 - Updated dependencies [75925e1]
 - Updated dependencies [7d50dc8]
@@ -883,14 +870,18 @@
 - Updated dependencies [20d025f]
 - Updated dependencies [64b278e]
 - Updated dependencies [695b9db]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
 - Updated dependencies [ecd4b2b]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
 - Updated dependencies [d280de9]
 - Updated dependencies [f9dd033]
 - Updated dependencies [6296909]
 - Updated dependencies [660e7cd]
-  - @objectstack/spec@19.0.0-next.0
-  - @objectstack/types@19.0.0-next.0
-  - @objectstack/core@19.0.0-next.0
+  - @objectstack/spec@19.0.0
+  - @objectstack/types@19.0.0
+  - @objectstack/core@19.0.0
 
 ## 18.6.0
 

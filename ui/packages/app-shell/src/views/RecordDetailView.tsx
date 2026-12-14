@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useContext, useMemo, useRef, type ReactElement } from 'react';
 import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
-import { activityRowToFeedItem, buildCommentThreads, CommentsButton, CommentsPage, RecordCommentsInPanelContext, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK, auditEntriesToFeedItems, bodyTableIdsOf, claimQueuedRecord, RECORD_PAGE_TIMELINE_PANEL, RECORD_TIMELINE_PANEL_MAX_ENTRIES, RecordFieldChangesContext, RecordFieldHistoryContext, RecordTimelineTotalContext, RecordViewApprovalsContext, DefaultRecordPageContext, EMPTY_RELATED_ARRANGEMENT, InlineEditSaveBar, RECORD_PAGE_DETAILS_WIDTH, RecordBodyTablesContext, RecordFormOpenerContext, RecordMetaFooter, RecordPageColumns, buildDefaultPageColumns, buildDefaultPageSchema, fieldTabIdOfField, recordSitsInQueue, resolveTitleField, useQueueClaimOffered, useRecordEditable, useRecordPageTier } from '@object-ui/plugin-detail';
+import { activityRowToFeedItem, buildCommentThreads, CommentsButton, CommentsPage, RecordCommentsInPanelContext, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK, auditEntriesToFeedItems, bodyTableIdsOf, claimQueuedRecord, RECORD_PAGE_TIMELINE_PANEL, RECORD_TIMELINE_PANEL_MAX_ENTRIES, RecordFieldChangesContext, RecordFieldHistoryContext, RecordTimelineTotalContext, RecordViewApprovalsContext, DefaultRecordPageContext, EMPTY_RELATED_ARRANGEMENT, InlineEditSaveBar, RECORD_PAGE_DETAILS_WIDTH, RecordBodyTablesContext, RecordFormOpenerContext, RecordMetaFooter, RecordPageColumns, buildDefaultPageColumns, buildDefaultPageSchema, fieldTabIdOfField, RECORD_TAB_OVERVIEW, recordSitsInQueue, resolveTitleField, useQueueClaimOffered, useRecordEditable, useRecordPageTier } from '@object-ui/plugin-detail';
 // objectstack#36075 — the comment panel's unresolved count and the moderator's verdict.
 import { unresolvedThreadCount } from '@object-ui/plugin-detail';
 import type { RecordFormOpener } from '@object-ui/plugin-detail';
@@ -22,7 +22,7 @@ import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
 import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
-import { buildExpandFields, captureUpdateUndoData, recordDelete, resolveAffordance, resolveRecordIdParamSeed, userActionPredicates, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
+import { buildExpandFields, captureUpdateUndoData, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
 import { useRecordPresence, PresenceAvatars } from '@object-ui/collaboration';
 import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, RotateCw, Printer, FileText, CheckCircle2, Inbox, X } from 'lucide-react';
@@ -134,7 +134,7 @@ import { nativeShare } from '@object-ui/mobile';
 import { useActionModal } from '../hooks/useActionModal.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { BackToHomeButton, NotFoundState } from '../components/NotFoundState.js';
-import { resolveCascadeDeleteLabels } from '../hooks/useObjectActions.js';
+import { ownRowDeleteDoorOf, resolveCascadeDeleteLabels } from '../hooks/useObjectActions.js';
 import { useRecentItems } from '../hooks/useRecentItems.js';
 
 interface RecordDetailViewProps {
@@ -1610,7 +1610,22 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   });
 
   const toastHandler = useCallback((message: string, options?: { type?: string; duration?: number; description?: string; undo?: { label?: string } }) => {
-    if (options?.type === 'error') { toast.error(message); return; }
+    // objectstack#40960 — an outcome the author toned `error` is still a
+    // success (the work was done): its toast keeps the description and the
+    // Undo the success variant carries. A failed run passes neither, and
+    // with nothing to carry the toast is raised bare, as it always was.
+    if (options?.type === 'error') {
+      const errorOptions = {
+        ...(options.duration !== undefined ? { duration: options.duration } : {}),
+        ...(options.description ? { description: options.description } : {}),
+        ...(options.undo
+          ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
+          : {}),
+      };
+      if (Object.keys(errorOptions).length > 0) toast.error(message, errorOptions);
+      else toast.error(message);
+      return;
+    }
     // objectstack#37867 — a write that went through with warnings: the
     // runner's success toast on its warning variant, the warnings under the
     // title, the Undo button kept (the same toast a record save raises).
@@ -1630,6 +1645,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       toast.info(message, {
         duration: options.duration,
         ...(options.description ? { description: options.description } : {}),
+        // objectstack#40960 — an outcome toned `info` keeps its Undo.
+        ...(options.undo
+          ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
+          : {}),
       });
       return;
     }
@@ -2457,6 +2476,17 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // the verdict.
   const editOffByObject = objectDef?.userActions?.edit === false;
   const deleteOffByObject = objectDef?.userActions?.delete === false;
+  // objectstack#40996 — a caller with no `delete` grant on an object with an
+  // owner's delete door (the platform's tasks and notes) is offered Delete on
+  // a record they own, through that door (the `recordDeleteOwn` row). The
+  // record-level verdict answers the DATA door's delete, which refuses this
+  // caller, so it is not asked: the owner column decides the offer, and the
+  // door decides the write.
+  const deletesThroughOwnDoor = resolveOwnRowDelete('recordDeleteOwn', {
+    objectName: objectDef?.name,
+    perms,
+    userId: perms.userId,
+  });
   const recordWriteAllowed = useRecordEditable(
     objectDef?.name,
     pureRecordId,
@@ -2467,7 +2497,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     objectDef?.name,
     pureRecordId,
     'delete',
-    !!objectDef?.name && !!pureRecordId && !deleteOffByObject,
+    !!objectDef?.name && !!pureRecordId && !deleteOffByObject && !deletesThroughOwnDoor,
   );
 
   // [objectstack ADR-0142 D4] Claim — a record that SITS IN an ownership queue
@@ -2545,7 +2575,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     if (objectName === SYS_APPROVAL_REQUEST_OBJECT) return '';
     const explain: RecordPageOperation[] = [];
     if (objectDef?.name && !editOffByObject) explain.push('update');
-    if (objectDef?.name && !deleteOffByObject) explain.push('delete');
+    if (objectDef?.name && !deleteOffByObject && !deletesThroughOwnDoor) explain.push('delete');
     // Claim asks a transfer verdict only of a record sitting in a queue; the
     // payload asks it of every record of an object that has the column, and
     // of every record of an object that offers Change Owner (objectstack#35403).
@@ -2569,7 +2599,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       // a second read.
       dataLock: true,
     });
-  }, [hasPage, objectName, pureRecordId, dataSource, objectDef, editOffByObject, deleteOffByObject, changeOwnerOffer.asks, pageRecordExpand, effectivePage, assignedPage, childRelations, objects, perms]);
+  }, [hasPage, objectName, pureRecordId, dataSource, objectDef, editOffByObject, deleteOffByObject, deletesThroughOwnDoor, changeOwnerOffer.asks, pageRecordExpand, effectivePage, assignedPage, childRelations, objects, perms]);
   // The stream parts ride whichever payload the plan above asks; they never ask
   // one of their own. So they are read off a ref when the payload goes out, not
   // keyed into the plan: an assigned page landing after a synthesized one (which
@@ -3667,7 +3697,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       ...childRelations.filter((relation) => relation.isPrimary),
       ...childRelations.filter((relation) => !relation.isPrimary),
     ];
-    const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, isPrimary, keepsTab, sort: inheritedSort, filter: declaredFilter }) => {
+    const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, isPrimary, keepsTab, byFieldOnly, sort: inheritedSort, filter: declaredFilter }) => {
       const childObjectDef = objects.find((o: any) => o.name === childObject);
       // objectstack#27055, Target 8 — the record's own BODY: a list the author
       // marks `relatedList: 'primary'`, or a `master_detail` FK declaring no
@@ -3724,6 +3754,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // objectstack#35889 item 4 — a body table a field group makes one
         // keeps its tab as well; a `'primary'` one does not.
         ...(keepsTab ? { keepsTab: true } : {}),
+        // objectstack#41112 — a pointer list only `child.field` names: the
+        // tab strip ranks it by the derivation's own reading.
+        ...(byFieldOnly ? { byFieldOnly: true } : {}),
       };
     });
 
@@ -3970,12 +4003,39 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // route, so the record page's 「‹」 bar is the only way off it. Every state
   // the page returns early with (loading, not found, refused, missing, access
   // ended, forbidden, failed) draws that bar above itself on a phone.
-  const withPhoneBar = (state: ReactElement): ReactElement => phonePage ? (
+  // objectstack#36951 — the screen flow dialog is drawn beside whatever this
+  // page draws, at the same place in every answer below: the loading skeleton
+  // each object or record change draws, every early state, and the page. Only
+  // the dialog holds a run's current step (the queue holds its LAUNCH state),
+  // so a dialog the page's own redraw unmounted came back on the step the run
+  // first paused on, over a run already past it. Kept mounted, it keeps the
+  // step it is on and the values typed into it across a route change it did
+  // not make (the browser's Back or Forward). Outside the page's own
+  // contexts on purpose: the run's screens are not blocks of this page.
+  const screenFlowDialog = (
+    <FlowRunner
+      key={screenFlows.head?.key}
+      state={screenFlows.head?.state ?? null}
+      authFetch={authFetch}
+      baseUrl={import.meta.env.VITE_SERVER_URL || ''}
+      dataSource={dataSource}
+      objects={objects}
+      onClose={() => { if (screenFlows.head) screenFlows.settle(screenFlows.head.key); }}
+      onComplete={() => { if (screenFlows.head) screenFlows.settle(screenFlows.head.key); notifyRecordChanged(); }}
+    />
+  );
+  const withScreenFlow = (page: ReactElement): ReactElement => (
+    <>
+      {page}
+      {screenFlowDialog}
+    </>
+  );
+  const withPhoneBar = (state: ReactElement): ReactElement => withScreenFlow(phonePage ? (
     <div className="flex h-full flex-col bg-background" data-testid="record-page-phone-guard">
       <RecordTopBar leadingTestId="record-page-leading" leading={phoneBack} />
       <div className="min-h-0 flex-1 overflow-auto">{state}</div>
     </div>
-  ) : state;
+  ) : state);
 
   if (isLoading) {
     return withPhoneBar(<SkeletonDetail />);
@@ -4219,7 +4279,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       // objectstack#37195 / ADR-0162 D6: a closed record (either source), and a
       // line held by its MASTER's approval, offer no Delete — the server
       // refuses it — as the grid's row menu does.
-      delete: objectAffordances.delete && recordDeleteAllowed && deleteVisible && !recordDeleteRefusedByLock(approvals),
+      // objectstack#40996: through the owner's delete door, on the caller's own record.
+      delete: (deletesThroughOwnDoor
+        ? ownsOwnRowDoorRow(objectName, pageRecord as Record<string, unknown> | null, perms.userId)
+        : objectAffordances.delete && recordDeleteAllowed)
+        && deleteVisible && !recordDeleteRefusedByLock(approvals),
     };
     const items: ActionDef[] = [];
     // [objectstack ADR-0142 D4] Claim, ahead of Edit: on a record sitting in a
@@ -4549,11 +4613,18 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           const recordUrl = `${location.pathname}${location.search}`;
           try {
             let entryId: string | undefined;
-            await dataSource.delete(objectName!, pureRecordId!, {
-              onRecycleBinEntry: (id: string) => {
-                entryId = id;
-              },
-            });
+            const deleteOwn = deletesThroughOwnDoor ? ownRowDeleteDoorOf(dataSource, objectName!) : undefined;
+            if (deleteOwn) {
+              // objectstack#40996 — the owner's delete door: a platform row it
+              // removes never enters the recycle bin, so no entry is asked for.
+              await deleteOwn(pureRecordId!);
+            } else {
+              await dataSource.delete(objectName!, pureRecordId!, {
+                onRecycleBinEntry: (id: string) => {
+                  entryId = id;
+                },
+              });
+            }
             recordDelete.successToast(
               {
                 ...deleteDeps,
@@ -4684,12 +4755,15 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // of the object's field tabs (`fieldTabs`): that tab opens first
   // (`OpenCitedFieldTab`, drawn beside the laid-out page), and the section
   // effect above finds the heading once the tab draws it. A cited field the
-  // overview draws opens nothing.
+  // overview draws opens nothing, unless long-text tabs lead the narrow row
+  // (objectstack#40473 items 2 and 8): then it opens 「详情」, which they lead.
+  const citedTabs = pageColumns ? citedSectionCandidates.map((c) => fieldTabIdOfField(pageColumns, objectDef, c.field)) : [];
   const citedFieldTab =
-    pageColumns && citedSectionCandidates.length > 0
-      && citedSectionCandidates.every((c) => fieldTabIdOfField(pageColumns, objectDef, c.field) !== null)
-      ? fieldTabIdOfField(pageColumns, objectDef, citedSectionCandidates[0].field)
-      : null;
+    citedTabs.length > 0 && citedTabs.every((tab) => tab !== null)
+      ? citedTabs[0]
+      : citedTabs.length > 0 && citedTabs.every((tab) => tab === null) && pageColumns?.longTextTabs?.length
+        ? RECORD_TAB_OVERVIEW
+        : null;
   // The child objects' field definitions this view already holds, for the
   // related counts asked up front (objectstack#27056): the relationship's
   // arity is read off them instead of a schema read first.
@@ -4840,7 +4914,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       {recordPresence.length > 0 && (
         <PresenceAvatars users={recordPresence} size="sm" maxVisible={3} showStatus />
       )}
-      {!inSetupApp && <ManagedByBadge managedBy={(objectDef as any)?.managedBy} />}
+      {!inSetupApp && <ManagedByBadge object={objectDef as any} />}
     </>
   );
   const pageRecordRow = embedded || phonePage ? undefined : (
@@ -5692,16 +5766,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           setResultDialogState({ open: false });
         }}
       />
-      <FlowRunner
-        key={screenFlows.head?.key}
-        state={screenFlows.head?.state ?? null}
-        authFetch={authFetch}
-        baseUrl={import.meta.env.VITE_SERVER_URL || ''}
-        dataSource={dataSource}
-        objects={objects}
-        onClose={() => { if (screenFlows.head) screenFlows.settle(screenFlows.head.key); }}
-        onComplete={() => { if (screenFlows.head) screenFlows.settle(screenFlows.head.key); notifyRecordChanged(); }}
-      />
+      {/* The screen flow dialog is not drawn here: `withScreenFlow` below
+          draws it beside the page (objectstack#36951). */}
       <FlowRefusalNotice
         state={flowRefusal}
         onClose={() => setFlowRefusal(s => ({ ...s, open: false }))}
@@ -5723,7 +5789,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // (objectstack#27627). An open that asks no payload (an approval request's,
   // objectstack#28546) keeps the warm-up.
   if (embedded) {
-    return (
+    return withScreenFlow(
       <>
         {pageTree}
         {recordPagePlan && typeof dataSource?.prefetchRecordPage === 'function' ? null : (
@@ -5740,8 +5806,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   }
   // A phone has no drawer (objectstack#27058): a related row or a lookup
   // pushes its record as a page instead (`RelatedRecordActionsBridge`).
-  if (phonePage) return pageTree;
-  return (
+  if (phonePage) return withScreenFlow(pageTree);
+  return withScreenFlow(
     <RecordPageDrawerHost
       appName={appName}
       objects={objects}
@@ -5760,7 +5826,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       )}
     >
       {pageTree}
-    </RecordPageDrawerHost>
+    </RecordPageDrawerHost>,
   );
 }
 

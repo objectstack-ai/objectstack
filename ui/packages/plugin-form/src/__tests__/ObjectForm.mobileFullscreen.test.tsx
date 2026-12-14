@@ -236,7 +236,9 @@ describe('ObjectForm mobile.fullscreenLongText → RichTextField (objectui#3301)
     renderForm(
       {
         mobile: { fullscreenLongText: true },
-        customFields: [{ name: 'summary', label: 'Summary', type: 'field:markdown' }],
+        // `field:html`: its source textarea is what this case types into;
+        // `markdown` opens a visual editor (objectstack#40474).
+        customFields: [{ name: 'summary', label: 'Summary', type: 'field:html' }],
       },
       richTextObjectSchema,
     );

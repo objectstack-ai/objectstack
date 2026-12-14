@@ -250,6 +250,19 @@ export interface AuthPublicConfig {
     enabled: boolean;
     disableSignUp?: boolean;
     requireEmailVerification?: boolean;
+    /**
+     * The shortest password the server accepts (the `auth.password_min_length`
+     * setting, otherwise better-auth's default of 8). Absent from a server that
+     * predates it; read it through `readPasswordLengthRule`, which falls back
+     * to 8.
+     */
+    minPasswordLength?: number;
+    /**
+     * The longest password the server accepts (`auth.password_max_length`,
+     * otherwise better-auth's default of 128). Absent from a server that
+     * predates it; the forms then check no maximum and the server still refuses.
+     */
+    maxPasswordLength?: number;
   };
   socialProviders?: AuthSocialProvider[];
   features?: {
@@ -559,6 +572,14 @@ export interface AuthClient {
 
   /** Fetch the public auth configuration from the server (providers, features) */
   getConfig: () => Promise<AuthPublicConfig>;
+  /**
+   * Drop the cached public auth configuration and fetch it again
+   * (objectstack#39255). `getConfig()` caches the answer for the signed-in
+   * stretch; call this after a change that can move what the server serves,
+   * such as a saved settings namespace. Optional: a client without it keeps
+   * the cached answer.
+   */
+  refreshConfig?: () => Promise<AuthPublicConfig>;
   /**
    * [framework ADR-0090 D12 / ADR-0105 D8] What the CALLER may delegate —
    * `GET /api/v1/security/my-delegable-scope`. Used to narrow the

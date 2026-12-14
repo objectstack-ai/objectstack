@@ -498,7 +498,12 @@ describe('fail closed — a registry with no package-scoped resolver refuses wha
     ship('page', 'home', A);
     expect(labelOf(await protocol.getMetaItem({ type: 'dashboard', name: 'sales' }))).toBe('alpha dashboard');
     expect(labelOf(await protocol.getMetaItem({ type: 'page', name: 'home', packageId: A }))).toBe('alpha page');
-    expect(() => protocol.admitEnvironmentQualifier({ type: 'page', name: 'nothing' })).not.toThrow();
+    // [#36090] FROM admitted unmarked TO the marked signal naming no package;
+    // the read naming no package withholds the name, so each door answers 404.
+    const zero = await refusalOf(() => protocol.admitEnvironmentQualifier({ type: 'page', name: 'nothing' }));
+    expect((zero as unknown as Record<symbol, unknown>)[Symbol.for('objectstack.metadata-protocol.disabledHoldersOnlyRefusal')]).toBe(true);
+    expect(zero.refusal.candidates).toEqual([]);
+    expect((await protocol.getMetaItem({ type: 'page', name: 'nothing' }))?.item).toBeUndefined();
   });
 });
 
@@ -2775,8 +2780,12 @@ describe('permission: the four `/meta` read forms by `(package, name)` (#32162)'
       expect(labelOf(await protocol.getMetaItem({ type: 'permission', name: 'env_set' }))).toBe('env permission');
     });
 
-    it('zero holders stays not-found at every form, never a refusal', async () => {
-      expect(() => protocol.admitEnvironmentQualifier({ type: 'permission', name: 'nobody_set' })).not.toThrow();
+    it('zero holders stays not-found at every form, never a refusal a door answers', async () => {
+      // [#36090] FROM admitted unmarked TO the marked signal naming no package;
+      // the read naming no package withholds the name, so `_env` answers 404.
+      const zero = await refusalOf(() => protocol.admitEnvironmentQualifier({ type: 'permission', name: 'nobody_set' }));
+      expect((zero as unknown as Record<symbol, unknown>)[Symbol.for('objectstack.metadata-protocol.disabledHoldersOnlyRefusal')]).toBe(true);
+      expect(zero.refusal.candidates).toEqual([]);
       expect(labelOf(await protocol.getMetaItem({ type: 'permission', name: 'nobody_set' }))).toBeUndefined();
       expect(labelOf(await protocol.getMetaItem({ type: 'permission', name: 'nobody_set', packageId: A }))).toBeUndefined();
     });

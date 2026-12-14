@@ -242,7 +242,7 @@ export class SmtpTransport implements IEmailTransport {
       // exactly the declared-but-not-delivered state this transport exists
       // to end (#5087). Never degrade to a transport that pretends to send.
       throw new Error(
-        'SmtpTransport: host is required (Settings → Mail → Host, or OS_EMAIL_SMTP_HOST)',
+        'SmtpTransport: host is required (Setup → Notifications → Email Channel → Host, or OS_EMAIL_SMTP_HOST)',
       );
     }
     this.opts = opts;

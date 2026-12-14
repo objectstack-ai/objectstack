@@ -94,7 +94,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "최근",
+        label: "사용자 작업",
         emptyState: {
           title: "감사 이벤트 없음",
           message: "사용자가 플랫폼을 사용하면 활동이 여기에 표시됩니다."
@@ -117,7 +117,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "구성"
       },
       all_events: {
-        label: "전체"
+        label: "전체(시스템 이벤트 포함)"
       }
     }
   },

@@ -42,6 +42,7 @@ import type { IDataDriver } from '@objectstack/core';
 import type { DatasourceUnavailableInfo, DatasourceUnavailableKind } from './driver-connect-errors.js';
 import { ExternalWriteForbiddenError, pluralToSingular } from '@objectstack/spec/shared';
 import type { ArtifactInstallScope } from './registry.js';
+import { StorageFacet } from './registry-storage.js';
 import { ASSEMBLED_VIEW_ITEMS_KEY, AssembledViewArtifactSchema, expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec';
 import { createExternalDriverFloor, isExternalDriverFloor, needsExternalDriverFloor, unwrapExternalDriverFloor } from './external-driver-floor.js';
 import {
@@ -387,6 +388,12 @@ export class RegistrationFacet {
             this.logger.debug('Registered Kind', { kind: kind.id, from: id });
           }
       }
+
+      // [#40387, ruling 7520215027 (A)] Announced last, once the body's run has
+      // ended without a refusal: state derived from which packages hold a name
+      // is brought current at the install, on every install door at once. See
+      // `StorageFacet.announcePackageInstalled` (`SchemaRegistry#onPackageInstalled`).
+      if (id) StorageFacet.announcePackageInstalled.call(this._registry, id);
   }
 
   /**

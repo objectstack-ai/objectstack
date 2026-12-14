@@ -69,6 +69,7 @@ import {
   barrelExportsBinding,
   barrelSpecifier,
   measureStackReach,
+  relativeModuleSpecifier,
   stackCarries,
   wiringLines,
   type StackReach,
@@ -209,7 +210,7 @@ const GENERATORS: Record<string, {
   namesObject: boolean;
   /**
    * The scaffold `export const`s its binding, and the barrel line re-exports
-   * it by that name — `export { orderLine } from './order_line.object'`, the
+   * it by that name — `export { orderLine } from './order_line.object.js'`, the
    * starter's barrel shape (#32153). Absent: the barrel line re-exports the
    * file's default export under the binding's name, as it always has.
    */
@@ -804,9 +805,9 @@ export default ${toCamelCase(name)}App;
 /**
  * ${toTitleCase(name)} Skill
  *
- * Skills are the third-party AI extension primitive (ADR-0063 §2) — agents are
- * platform-internal, so a skill, plus the declarative actions your app already
- * ships, is how you give the assistant a new capability.
+ * Skills are how a third party extends the platform's two chat agents, \`ask\`
+ * and \`build\` (ADR-0063 §2). A skill, plus the declarative actions your app
+ * already ships, is how you give the assistant a new capability.
  *
  * Authored through \`defineSkill\` rather than as a bare typed literal so the
  * object is parsed the moment this module loads: an unknown or retired key is
@@ -1049,6 +1050,82 @@ export default ${toCamelCase(name)}Dataset;
 `;
     },
   },
+
+  form: {
+    description: 'Data-entry form that creates a record of one object (private until shared)',
+    defaultDir: 'src/forms',
+    /**
+     * A `form` item (ADR-0159): a named form bound to one object by `object`,
+     * whose body sits at the top level. Its name is `OBJECT.KEY` — the schema
+     * refuses a prefix other than its `object` (D3) — so the scaffold's own
+     * name is the KEY and the object is a BINDING (#21325): `--object`, or the
+     * stack's only object, one the stack declares. Before this generator an
+     * author wrote the file and its `forms` wiring by hand.
+     *
+     * One section lists every field the bound object declares, the same read
+     * the `view` scaffold's columns take: a field the object lacks is refused,
+     * and a field the author does not want collected is a line to delete.
+     *
+     * Sharing is OFF, and written out rather than omitted: `enabled` and
+     * `allowAnonymous` are the two switches the anonymous form door gates on,
+     * so a public form is two booleans away and never an accident. The
+     * `publicLink` slug is derived from the name and is served only while both
+     * are true. Who receives a submission is not this file's to say: a public
+     * submission arrives with no owner, and the emitted comment names Setup >
+     * Assignment Rules (where an owner is chosen, ruling D on #40329) and the
+     * record-after-create flow that tells them.
+     */
+    namesObject: true,
+    binds: { object: 'flag' },
+    itemName: (name: string, _namespace?: string, bindings?: ScaffoldBindings) =>
+      `${requireBinding('form', bindings, 'object').name}.${toSnakeCase(name)}`,
+    generate: (name: string, _namespace?: string, bindings?: ScaffoldBindings) => {
+      const object = requireBinding('form', bindings, 'object');
+      const fields = object.fields.map((field) => `        { field: ${tsString(field)} },`).join('\n');
+      return `import { defineForm } from '@objectstack/spec/ui';
+
+/**
+ * ${toTitleCase(name)} Form
+ *
+ * Creates a ${tsString(object.name)} record from what is entered. It is private:
+ * nobody outside the app reaches it until \`sharing\` below opens it.
+ *
+ * A submission from the public link arrives with no owner. Choose who
+ * receives it in Setup > Assignment Rules, with a rule on ${tsString(object.name)};
+ * to tell that person, add a flow that starts on 'record-after-create'. The
+ * rule tells nobody by itself:
+ * https://objectstack.ai/docs/automation/queues-and-assignment-rules#tell-the-person-who-received-it
+ */
+const ${toCamelCase(name)}Form = defineForm({
+  // OBJECT.KEY: the part before the dot is the object the form creates.
+  name: ${tsString(`${object.name}.${toSnakeCase(name)}`)},
+  object: ${tsString(object.name)},
+  label: ${tsString(toTitleCase(name))},
+  title: ${tsString(toTitleCase(name))},
+  type: 'simple',
+  sections: [
+    {
+      // Every field the object declares, in order. Delete the ones the form
+      // should not collect; the object's defaults fill what it leaves out.
+      fields: [
+${fields}
+      ],
+    },
+  ],
+  // Off. To publish the form at its public link, set both switches to true:
+  // anyone with the link can then submit it without signing in, and the
+  // submission creates a record of this object only.
+  sharing: {
+    enabled: false,
+    allowAnonymous: false,
+    publicLink: ${tsString(`/forms/${toSnakeCase(name).replace(/_/g, '-')}`)},
+  },
+});
+
+export default ${toCamelCase(name)}Form;
+`;
+    },
+  },
 };
 
 /**
@@ -1118,6 +1195,31 @@ export function barrelExportLine(type: string, name: string, moduleSpecifier: st
   };
 }
 
+/**
+ * The module specifier a barrel line names for the scaffold written as
+ * `fileName`: the file's own name with its `.ts` extension spelled `.js`, the
+ * shape every line of the starter's barrels carries
+ * (`export { Company } from './company.object.js'`). Node's own ESM resolution
+ * (`moduleResolution: "NodeNext"`) requires that extension on a relative
+ * specifier and refuses the bare one (TS2835 under TypeScript 5); `bundler`
+ * resolution, the one the starter's `tsconfig.json` uses, accepts both. So the extensionless
+ * line this command used to append compiled only under the starter's
+ * resolution, and was the one line of the barrel unlike its neighbours.
+ *
+ * The spelling is `relativeModuleSpecifier`'s, the one rule `os init` also
+ * renders every relative import of a new project through, so the two
+ * scaffolders write one shape. `fileName` may carry a directory
+ * (`src/objects/index.ts` from the config) or climb out with `../`.
+ *
+ * Derived from `fileName` rather than rebuilt from the metadata name: the
+ * infix is part of the specifier, and a specifier rebuilt from the name alone
+ * would resolve to nothing. Exported so a pin reads the specifier the command
+ * writes.
+ */
+export function barrelModuleSpecifier(fileName: string): string {
+  return relativeModuleSpecifier(fileName);
+}
+
 // ─── Retired Generators ─────────────────────────────────────────────
 
 /**
@@ -1138,16 +1240,19 @@ export function barrelExportLine(type: string, name: string, moduleSpecifier: st
  * routed sub-commands, and it never took a name, so a lookup placed after
  * either one answered `os generate schema` with something other than this.
  *
- * `agent` (ADR-0063 §2, which reversed ADR-0040 §3): the kernel ships exactly
- * two agents, `ask` and `build`, bound by surface and never picked from a
- * roster. Tenant / app-package agents were withdrawn, and the runtime catalog
- * filters out every non-platform agent record. The file this generator wrote
- * into `src/agents/` therefore passed `os validate`, published without
- * complaint, and was then dropped on the floor: no error at any step, the
- * agent simply never appeared. Retiring the command silently would have moved
- * that silence one step earlier instead of ending it, which is why each entry
- * owes both halves — the decision that withdrew the surface, and the surface
- * to author instead.
+ * `agent` (retired under ADR-0063 §2, kept retired after ADR-0164 D1): when
+ * the command was withdrawn, every agent was the platform's. The runtime
+ * catalog filtered out any other agent record, so the file this generator
+ * wrote into `src/agents/` passed `os validate`, published without complaint
+ * and never appeared, with no error at any step. ADR-0164 D1 has since opened
+ * the type: a package may declare its own agent (a job run on one record, its
+ * answer written to one field), judged at build, publish and install by
+ * `customerAgentBoundViolations` in `@objectstack/lint`. So the old reason no
+ * longer holds, and the refusal no longer gives it. The command stays retired
+ * for a different one: no scaffold is maintained for that shape. Each entry
+ * still owes both halves, why the command is gone and what to author instead,
+ * because a bare removal answers `Unknown type` and sends the author hunting
+ * for a spelling that does not exist.
  *
  * `schema` (maintainer ruling on #19098, comment 5856790152, letter C —
  * retired, not repaired): `os generate schema` wrote a JSON Schema of the
@@ -1172,17 +1277,24 @@ const RETIRED_GENERATORS: Record<string, {
   detail: string[];
 }> = {
   agent: {
-    reason: 'agents are platform-internal (ADR-0063 §2).',
+    reason: 'no scaffold is maintained for a package agent (ADR-0164).',
     detail: [
-      'The kernel ships exactly two agents, `ask` and `build`, bound by surface.',
-      'An agent you author still parses and still publishes — and the runtime',
-      'catalog then filters it out, so it never appears and nothing tells you.',
-      'This command scaffolded exactly that file, so it is retired, not repaired.',
+      'A package may declare its own agent: a job, not a chat persona. It runs',
+      'its `instructions` on one record and the platform writes the answer to',
+      'the one field `writeBack` names. This command has no template for that',
+      'shape, so it writes nothing. Write one by hand with `defineAgent` from',
+      '@objectstack/spec and list it under `agents` in your stack, for example:',
       '',
-      'Author a SKILL instead. Skills (plus tools / MCP) are the third-party',
-      'extension primitive ADR-0063 names — the live surface this one was not.',
+      '    src/agents/<name>.agent.ts',
       '',
-      'Scaffold one — the file lands where the loader looks for it:',
+      'It needs `name`, `label` and `instructions`. `os validate` refuses an',
+      'agent that takes a platform name (`ask`, `build`, `data_chat`,',
+      "`metadata_assistant`), declares `surface: 'build'`, sets `access` or",
+      '`permissions`, or names a `build`-surface skill your stack declares.',
+      'A run needs the AI service: an edition without it answers 501.',
+      '',
+      'The chat agents `ask` and `build` stay the platform\'s. To extend chat,',
+      'author a SKILL, which does have a scaffold:',
       '',
       '    os g skill <name>    ->  src/skills/<name>.skill.ts',
       '',
@@ -2023,11 +2135,9 @@ async function runMetadataGeneration(
       console.log('');
       process.exit(1);
     }
-    // The barrel re-export has to name the file that was actually written, so
-    // it is derived from `fileName` rather than rebuilt from `name` — the
-    // infix is part of the module specifier, and a barrel rebuilt from the
-    // metadata name alone would resolve to nothing.
-    const moduleSpecifier = `./${fileName.replace(/\.ts$/, '')}`;
+    // The barrel re-export has to name the file that was actually written —
+    // see `barrelModuleSpecifier` for its shape and why it carries `.js`.
+    const moduleSpecifier = barrelModuleSpecifier(fileName);
     const filePath = path.join(process.cwd(), dir, fileName);
 
     console.log(`  ${chalk.dim('Type:')}  ${chalk.cyan(type)} — ${generator.description}`);
@@ -2134,7 +2244,7 @@ async function runMetadataGeneration(
     // says why in its own words: a reserved word "is illegal as a `const`
     // binding and legal as an `export { default as … }` alias". `class` is
     // inside the charset (all lowercase letters), `const classViews:` parses,
-    // `export { default as class } from './class.view'` parses, and
+    // `export { default as class } from './class.view.js'` parses, and
     // `import { class } from './views'` is a syntax error at the call site.
     // So `os g view class` exited 0 and wrote a barrel entry that can never be
     // named — the failure deferred into the author's own file, where it reads

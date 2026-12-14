@@ -126,7 +126,7 @@ async function editThrough(stored: Record<string, unknown>, onObjects?: () => vo
   onObjects?.();
   if (leave === 'Next') next();
   else fireEvent.click(screen.getByTestId('wizard-step-navigation'));
-  await screen.findByTestId('wizard-step-navigation-content'); // the authored object reads settle
+  await screen.findByTestId('wizard-step-navigation-content');
   const listed = within(screen.getByTestId('wizard-step-navigation-content'))
     .queryAllByTestId(/^nav-item-/)
     .map((el) => el.getAttribute('data-testid')!.slice('nav-item-'.length));
@@ -160,7 +160,8 @@ describe('objectui#10894 — an edit keeps the stored navigation tree', () => {
     const { body } = await editThrough(STORED, toggle('contact'));
     expect(body.navigation).toEqual([
       ...STORED.navigation,
-      { id: 'contact', type: 'object', label: 'Contacts', icon: 'User', objectName: 'contact' },
+      // objectstack#40663 — a generated entry stores no label: it inherits the plural.
+      { id: 'contact', type: 'object', icon: 'User', objectName: 'contact' },
     ]);
     expect(specIssues(body)).toBeNull();
   });
@@ -211,13 +212,13 @@ describe('objectui#10894 — the create path still generates navigation for an e
     fireEvent.click(screen.getByTestId('object-card-contact'));
     fireEvent.click(screen.getByTestId('object-card-account'));
     next(); // → navigation, generated from the selected objects
-    await screen.findByTestId('wizard-step-navigation-content'); // the authored object reads settle
+    await screen.findByTestId('wizard-step-navigation-content');
     next(); // → branding
     fireEvent.click(screen.getByTestId('wizard-complete'));
     const body = await savedBody();
     expect(body.navigation).toEqual([
-      { id: 'account', type: 'object', label: 'Accounts', icon: 'Building', objectName: 'account' },
-      { id: 'contact', type: 'object', label: 'Contacts', icon: 'User', objectName: 'contact' },
+      { id: 'account', type: 'object', icon: 'Building', objectName: 'account' },
+      { id: 'contact', type: 'object', icon: 'User', objectName: 'contact' },
     ]);
     expect(specIssues(body)).toBeNull();
   });

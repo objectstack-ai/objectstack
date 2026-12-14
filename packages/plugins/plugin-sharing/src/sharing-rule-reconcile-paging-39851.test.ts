@@ -23,6 +23,11 @@
  * - the read is paged: more pages than the cap holds, every read asking for
  *   exactly the service's page;
  * - a page an `afterFind` hook shortens does not end the read;
+ * - [#39893] nor does a page it empties: the engine's `count` corroborates an
+ *   empty page and the read goes on past the hidden rows, ends when every
+ *   remaining row is hidden, and rejects (revoking nothing) when the count
+ *   fails or the hidden run is wider than `KEYSET_HIDDEN_RUN_MAX_PAGES`
+ *   pages; an engine with no `count` ends on the first empty page;
  * - the grant read and purge page through every grant, so a rule with many
  *   grants is reconciled in full;
  * - a page that fails part-way rejects the pass, revokes nothing and says so;
@@ -59,6 +64,7 @@ import { SharingService } from './sharing-service.js';
 import { SharingRuleService } from './sharing-rule-service.js';
 import {
   DECLARED_RULE_RECONCILE_PAGE,
+  KEYSET_HIDDEN_RUN_MAX_PAGES,
   isConfirmedCriteriaRefusal,
   reconcileDeclaredRuleAcrossOrganizations,
 } from './declared-rule-reconcile.js';
@@ -332,6 +338,116 @@ describe('a page an `afterFind` hook shortens is not the last page', () => {
     expect(await h.granted()).toEqual(matchingIds.filter((id) => id !== hidden));
     // Eight pages of rows and the empty read that ends the read.
     expect(reads.length).toBe(Math.ceil(MATCHES / PAGE) + 1);
+  });
+});
+
+describe('[#39893] a page an `afterFind` hook empties is not the last page either', () => {
+  /** An app-authored hook that hides `hidden` on every read of the object, system reads included. */
+  function hide(h: Awaited<ReturnType<typeof boot>>, hidden: ReadonlySet<string>): void {
+    h.ql.registerHook('afterFind', (async (ctx: any) => {
+      ctx.result = (ctx.result as Array<Record<string, unknown>>).filter((row) => !hidden.has(String(row.id)));
+    }) as never, { object: OBJECT });
+  }
+
+  it('evaluateRule reads on past two whole pages the hook hides: only the hidden records lose their grants', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    // The third and fourth pages of the criteria read, every row of them: the
+    // third read comes back empty although three more pages of matches follow.
+    const hidden = new Set(matchingIds.slice(PAGE * 2, PAGE * 4));
+    hide(h, hidden);
+    const reads = h.traceCriteriaReads();
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: MATCHES - hidden.size, grantsRevoked: hidden.size, grantsCreated: 0 });
+    expect(await h.granted()).toEqual(matchingIds.filter((id) => !hidden.has(id)));
+    // The emptied page is read again from the same cursor at twice the limit,
+    // twice, until a read returns rows; the pages after it read at one page.
+    expect(reads).toEqual([PAGE, PAGE, PAGE, PAGE * 2, PAGE * 4, PAGE, PAGE, PAGE]);
+  });
+
+  it('evaluateRule ends when the hook hides every remaining row: the widened read stops at the count', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    const hidden = new Set(matchingIds.slice(CAP));
+    hide(h, hidden);
+    const reads = h.traceCriteriaReads();
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: CAP, grantsRevoked: hidden.size, grantsCreated: 0 });
+    expect(await h.granted()).toEqual(matchingIds.slice(0, CAP));
+    // Never a read past the rows the count saw past the cursor.
+    expect(reads).toEqual([PAGE, PAGE, PAGE, PAGE, PAGE, PAGE, PAGE * 2, hidden.size]);
+  });
+
+  describe('the widened re-read stops at KEYSET_HIDDEN_RUN_MAX_PAGES pages', () => {
+    // A small page, so the widest re-read fits inside the fixture: four pages
+    // read, then the hidden run starts at the fifth.
+    const SMALL = 5;
+    const WIDEST = SMALL * KEYSET_HIDDEN_RUN_MAX_PAGES;
+    const START = SMALL * 4;
+
+    it('fits the fixture', () => {
+      expect(START + WIDEST).toBeLessThan(MATCHES);
+    });
+
+    it('a hidden run the widest re-read reaches past: the read goes on (positive control)', async () => {
+      const h = await boot('user', { stage: 'won' }, DEAL_FIELDS, MATCHES, SMALL);
+      await h.seedGrants(MATCHES);
+      const hidden = new Set(matchingIds.slice(START, START + WIDEST - SMALL));
+      hide(h, hidden);
+      const reads = h.traceCriteriaReads();
+
+      const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+      expect(pass).toMatchObject({ matchedRecords: MATCHES - hidden.size, grantsRevoked: hidden.size, grantsCreated: 0 });
+      expect(await h.granted()).toEqual(matchingIds.filter((id) => !hidden.has(id)));
+      expect(Math.max(...(reads as number[]))).toBe(WIDEST);
+    });
+
+    it('a hidden run wider than the widest re-read: the pass is refused, nothing is revoked, the object and cursor are said', async () => {
+      const h = await boot('user', { stage: 'won' }, DEAL_FIELDS, MATCHES, SMALL);
+      await h.seedGrants(MATCHES);
+      hide(h, new Set(matchingIds.slice(START, START + WIDEST)));
+      const reads = h.traceCriteriaReads();
+
+      await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toThrow(`rather than read wider than ${KEYSET_HIDDEN_RUN_MAX_PAGES} pages`);
+
+      expect(await h.granted()).toEqual(matchingIds);
+      expect(Math.max(...(reads as number[]))).toBe(WIDEST);
+      expect(h.warn).toHaveBeenCalledWith(
+        expect.stringContaining('criteria read failed'),
+        expect.objectContaining({ error: expect.stringMatching(new RegExp(`'${OBJECT}' after id '${dealId(START - 1)}'`)) }),
+      );
+    });
+  });
+
+  it('a count that fails rejects the pass and nothing is revoked', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    hide(h, new Set(matchingIds.slice(PAGE * 2, PAGE * 3)));
+    vi.spyOn(h.ql, 'count').mockRejectedValue(new Error('SQLITE_IOERR: disk I/O error'));
+
+    await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toThrow(/SQLITE_IOERR/);
+
+    expect(await h.granted()).toEqual(matchingIds);
+  });
+
+  it('an engine with no `count` ends on the first empty page, as before', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    hide(h, new Set(matchingIds.slice(PAGE * 2, PAGE * 3)));
+    (h.ql as unknown as { count: undefined }).count = undefined;
+    // A fresh service, so its ports are built against the count-less engine.
+    const rules = new SharingRuleService({ engine: h.ql as never, sharing: h.sharing, keysetPageSize: PAGE });
+    const reads = h.traceCriteriaReads();
+
+    const pass = await rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: PAGE * 2 });
+    expect(reads).toEqual([PAGE, PAGE, PAGE]);
   });
 });
 

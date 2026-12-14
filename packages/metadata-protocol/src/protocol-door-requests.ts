@@ -187,8 +187,11 @@ type RollbackMetaItemRequest = {
      * except where the read naming no package serves the row-held base
      * ({@link packagelessRowHeldBaseAddress}): there the base's slot is
      * restored, as naming the base restores it. A name the bare plain read
-     * refuses is refused `409` the same way; a name one holder holds restores
-     * any of its versions, as before.
+     * refuses is refused `409` the same way. A name one holder holds, named
+     * bare, restores a version of that holder's slot (its own, the
+     * environment's, or one attributed to no package); a version recorded as
+     * another package's (a holder whose row was deleted) answers `404
+     * VERSION_NOT_FOUND` naming that package, with nothing written.
      */
     packageId?: string;
 };

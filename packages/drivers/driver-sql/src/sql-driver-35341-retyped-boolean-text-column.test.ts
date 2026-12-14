@@ -5,7 +5,7 @@
  * column, and the driver's own boolean writes landed there as the text
  * `'1.0'` / `'0.0'`: knex binds a JS boolean as `Number(b)`, better-sqlite3
  * binds a JS number as a REAL, and TEXT affinity keeps the REAL as text. The
- * row read presented both as `true` (`presentStoredBoolean('0.0')` is
+ * row read presented both as `true` (`presentStoredBoolean('0.0')` was
  * `Boolean('0.0')`), so a stored `false` read as `true` through `find()` and
  * `distinct()`, while the `= false` comparand, bound the same way, matched
  * `'0.0'` and missed the `'0'` rows the boot convergence writes on that column.

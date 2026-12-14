@@ -65,7 +65,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  *
  * `beforeEach` boots a kernel with no datasource and attaches sqlite late, then
  * syncs its objects. Every approval decision below reads
- * `sys_approval_delegation`, which `ApprovalService.lookupActiveDelegation`
+ * `sys_approval_delegation`, which `ApproverResolver.lookupActiveDelegation`
  * reads best-effort on each decision. It is fail-soft, so the read is EXPECTED
  * — but the driver and the engine each log the fault on the way out.
  *

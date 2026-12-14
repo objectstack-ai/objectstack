@@ -12,6 +12,7 @@ import { fetchSkillsCatalog, resolveSkillsVersion, type ResolvedSkillsVersion } 
 import {
   DEFAULT_SKILLS_DIR,
   applySkillsWrite,
+  recoverInterruptedSkillsWrite,
   inspectSkillsDir,
   planSkillsWrite,
   readSkillsManifest,
@@ -78,6 +79,8 @@ export async function runSkillsWrite(args: {
 }): Promise<SkillsWriteResult> {
   const cwd = args.cwd ?? process.cwd();
   const dir = resolveSkillsDir(args.dir, cwd);
+  // A write killed during its swap is finished or undone before the record is read.
+  recoverInterruptedSkillsWrite(dir);
   const manifest = readSkillsManifest(dir);
 
   if (args.command === 'install' && manifest) {

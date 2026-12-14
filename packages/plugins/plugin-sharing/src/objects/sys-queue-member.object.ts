@@ -41,6 +41,12 @@ export const SysQueueMember = ObjectSchema.create({
       columns: ['queue', 'recipient_type', 'recipient_id', 'updated_at'],
       sort: [{ field: 'queue', order: 'asc' }],
       pagination: { pageSize: 100 },
+      // [#39047] Says what a row here means on a first visit.
+      emptyState: {
+        title: 'No queue members yet',
+        message:
+          'Each row puts a user, a team, a position or a business unit into a queue; its people can then see, edit and take the records waiting there. Create a queue first.',
+      },
     },
   },
 

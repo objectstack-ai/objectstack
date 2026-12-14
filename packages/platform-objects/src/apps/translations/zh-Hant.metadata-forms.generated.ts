@@ -2434,6 +2434,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "依結果的成功訊息",
         helpText: "依處理程序結果顯示的成功訊息，以 JSON 填寫：每個鍵是處理程序在成功傳回中給出的 snake_case `outcome` 值，每個值是該結果顯示的文字，例如 {\"archived\": \"已封存\", \"already_archived\": \"此前已封存\"}。文字中可插入 {{ result.* }}。沒有對應條目的結果顯示成功訊息；處理程序從不傳回的鍵永遠不會顯示。不能與結果對話方塊或 `operation: 'update'` 同時使用。"
       },
+      outcomeSeverity: {
+        label: "依結果的提示語氣",
+        helpText: "依處理程序結果設定提示的語氣，以 JSON 填寫：每個鍵是上方對應中宣告的結果，每個值是 info、success、warning、error 之一。未列出的結果以成功顯示。只改變樣式：動作本身仍然成功。"
+      },
       onSuccess: {
         label: "成功後導向",
         helpText: "動作成功後的導向：要開啟的路由，以及在哪裡開啟。"
@@ -3302,9 +3306,13 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "能力設定",
         description: "代理可使用的技能與知識來源"
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
-        label: "存取與安全",
-        description: "誰能使用此代理以及防護措施"
+        label: "安全",
+        description: "代理每次執行時套用的防護措施與內容策略。"
       }
     },
     fields: {
@@ -3320,6 +3328,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "人設角色",
         helpText: "代理人設（如：「客戶支援專家」）"
       },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+      },
       avatar: {
         label: "頭像",
         helpText: "頭像圖片 URL"
@@ -3327,14 +3339,6 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       active: {
         label: "啟用",
         helpText: "啟用或停用此代理"
-      },
-      surface: {
-        label: "繫結產品介面",
-        helpText: "該 AI 代理繫結的產品介面（ADR-0063 §1）。只有自身介面與之相符、或宣告為 'both' 的技能才會掛載，而該 AI 代理的工具集就是這些技能工具的並集。預設 'ask'。",
-        options: {
-          ask: "Ask（對話介面）",
-          build: "Build（創作介面）"
-        }
       },
       instructions: {
         label: "指令",
@@ -3360,13 +3364,9 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "技能",
         helpText: "技能名稱（Agent→Skill→Tool 架構）"
       },
-      access: {
-        label: "存取",
-        helpText: "可以與此代理對話的使用者 ID 或角色名"
-      },
-      permissions: {
-        label: "權限",
-        helpText: "使用此代理所需的權限"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "護欄",
@@ -3387,6 +3387,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       schemas: {
         label: "參數 / 傳回結構",
         description: "工具接收的輸入與輸出形態"
+      },
+      binding: {
+        label: "綁定",
+        description: "工具執行的操作或流程（必填）：本軟體套件宣告的，或者對於應用程式自訂套件中的工具，該應用程式宣告的。"
       }
     },
     fields: {
@@ -3408,11 +3412,19 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       parameters: {
         label: "參數",
-        helpText: "輸入參數——定義形如：{name: {type: \"string\", description: \"...\"}}"
+        helpText: "模型呼叫工具時提供的內容：每個參數一行，包括類型、說明以及是否必填"
       },
       outputSchema: {
         label: "輸出 Schema",
         helpText: "用於驗證的輸出結構（可選）"
+      },
+      binding: {
+        label: "綁定",
+        helpText: "選擇本軟體套件（或自訂套件所自訂的應用程式）的一個操作（屬於物件或頂層）或流程，再把它的每個輸入對應為常數、上方的某個參數或目前使用者。"
+      },
+      effect: {
+        label: "影響",
+        helpText: "綁定流程時必填，綁定動作時不允許填寫。read：呼叫不會變更任何資料，本套件的流程無需詢問即可執行。write：每次呼叫都要等待當事人確認。"
       }
     }
   },
@@ -3451,7 +3463,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       surface: {
         label: "繫結 AI 代理介面",
-        helpText: "該技能繫結的 AI 代理介面（ADR-0063 §3）。把它掛到介面不相符的 AI 代理上會在解析時直接回報錯誤，而不是悄悄跳過。預設 'ask'。",
+        helpText: "哪個 AI 代理可以使用此技能：Ask 在對話中回答問題，Build 建置和修改應用，也可以選「兩者」。預設為 Ask。",
         options: {
           ask: "Ask（對話介面）",
           build: "Build（創作介面）",
@@ -3464,11 +3476,21 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       tools: {
         label: "工具",
-        helpText: "工具名（支援萬用字元：action_*）"
+        helpText: "工具名，每項一個（物件上的操作寫作 action_<object>__<action>）"
       },
       context: {
         label: "上下文包",
         helpText: "此技能使用的上下文包（填名稱）。工具中須包含 get_record_context。透過 MCP 呼叫時，提示詞可額外接收一個可選的記錄 ID"
+      },
+      answersFrom: {
+        label: "作答依據",
+        helpText: "存放作答依據原文的物件和欄位。設定後，產品內助理在檢索或讀過這些原文之前不會給出答覆。工具中須包含 search_knowledge"
+      },
+      "answersFrom.object": {
+        label: "物件"
+      },
+      "answersFrom.fields": {
+        label: "原文欄位"
       },
       triggerConditions: {
         label: "觸發條件",
@@ -3608,6 +3630,18 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
           keyword: "僅關鍵字（依詞語）",
           hybrid: "混合（兩者）"
         }
+      },
+      "source.expand": {
+        label: "Bring with a hit",
+        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+      },
+      "source.expand.window": {
+        label: "Neighbouring passages",
+        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+      },
+      "source.expand.follow": {
+        label: "Related records",
+        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
       },
       "source.where": {
         label: "Records to index",

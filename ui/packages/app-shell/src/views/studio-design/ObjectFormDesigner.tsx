@@ -358,6 +358,13 @@ export interface ObjectFormDesignerProps {
    * package: every field there is its own.
    */
   fieldSources?: ReadonlyMap<string, FieldLayoutSource>;
+  /**
+   * The field that titles the object's records (ADR-0079 `resolveNameField`):
+   * its card carries the record-title badge. Omit when nothing titles it.
+   */
+  titleField?: string;
+  /** Opens the object's settings, where the title field is chosen; the badge links there. */
+  onShowTitleSetting?: () => void;
 }
 
 /** Where a field the object itself carries comes from, on an installed object. */
@@ -384,6 +391,46 @@ const LayoutSourcesContext = React.createContext<{
   arrangeContributed: boolean;
   fieldSources: ReadonlyMap<string, FieldLayoutSource> | null;
 }>({ arrangeContributed: false, fieldSources: null });
+/** The field that titles the records, and where its setting opens (see `titleField`). */
+const RecordTitleContext = React.createContext<{ field: string | null; onShow: (() => void) | null }>({
+  field: null,
+  onShow: null,
+});
+
+/**
+ * The record-title badge on the title field's card. With a way to the
+ * object's settings it is a link there, kept off the card's select and drag.
+ */
+function RecordTitleBadge({ locale, onShow }: { locale: string; onShow: (() => void) | null }): React.ReactElement {
+  const text = t('engine.studio.designer.recordTitle', locale);
+  const className =
+    'inline-flex h-[18px] shrink-0 items-center rounded-[5px] bg-primary/10 px-1.5 text-[11px] font-medium text-primary';
+  if (!onShow) {
+    return (
+      <span data-testid="field-record-title-badge" title={t('engine.studio.designer.recordTitleHint', locale)} className={className}>
+        {text}
+      </span>
+    );
+  }
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  return (
+    <button
+      type="button"
+      data-testid="field-record-title-badge"
+      title={t('engine.studio.designer.recordTitleLink', locale)}
+      aria-label={t('engine.studio.designer.recordTitleLink', locale)}
+      className={cn(className, 'cursor-pointer underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring')}
+      onPointerDown={stop}
+      onKeyDown={stop}
+      onClick={(e) => {
+        e.stopPropagation();
+        onShow();
+      }}
+    >
+      {text}
+    </button>
+  );
+}
 
 /**
  * objectstack#36505 — where a field of an installed object comes from: the
@@ -538,6 +585,8 @@ function SortableField({
   const draftMarked = React.useContext(DraftMarkedFieldsContext).has(entry.name);
   const { arrangeContributed, fieldSources } = React.useContext(LayoutSourcesContext);
   const source = contributed ? null : (fieldSources?.get(entry.name) ?? null);
+  const recordTitle = React.useContext(RecordTitleContext);
+  const isTitle = recordTitle.field === entry.name;
   // objectstack#36505 — on an installed object's `.custom` arrangement a
   // contributed card is dragged like any other; it stays read-only to a click.
   const locked = readOnly || (contributed !== null && !arrangeContributed);
@@ -559,11 +608,16 @@ function SortableField({
   // vocabulary, so the raw object type is normalized to its widget id first
   // (see `toFormFieldType`), and its declaration rule reads the raw type off the
   // stash, as the record form's object-field stash carries it (objectstack#37677:
-  // a repeater maps to the shared JSON editor, which is not wide). `type` itself
-  // stays the spec spelling — that is what `FieldControlPreview` switches on.
+  // a repeater maps to the shared JSON editor, which is not wide). The stash
+  // carries the declared `multiple` too, so a file or image field that holds a
+  // list takes the whole row here as it does on the form. `type` itself stays
+  // the spec spelling — that is what `FieldControlPreview` switches on.
   const spanFull =
     columns > 1 &&
-    resolveColSpan({ name: entry.name, type: toFormFieldType(type), field: { type } }, columns) >= columns;
+    resolveColSpan(
+      { name: entry.name, type: toFormFieldType(type), field: { type, multiple: entry.def.multiple === true } },
+      columns,
+    ) >= columns;
   // objectui#13148 — the type tag names the type the way the type picker and
   // the inspector do (`select` reads "Picklist"), never by its spec id.
   const typeName = fieldTypeName(type, locale);
@@ -616,6 +670,7 @@ function SortableField({
           <span className="truncate">{label}</span>
           {required && <span className="text-destructive">*</span>}
         </span>
+        {isTitle && <RecordTitleBadge locale={locale} onShow={recordTitle.onShow} />}
         {draftMarked && <DraftChip locale={locale} of={entry.name} testId="studio-form-field-draft-chip" />}
         {contributed && (
           <ContributionMark packageName={contributed.packageName} packageId={contributed.packageId} locale={locale} />
@@ -885,6 +940,8 @@ export function ObjectFormDesigner({
   draftMarkedFields = NO_DRAFT_MARKED_FIELDS,
   arrangeContributed = false,
   fieldSources,
+  titleField,
+  onShowTitleSetting,
 }: ObjectFormDesignerProps): React.ReactElement {
   const locale = useMetadataLocale();
   const view = React.useMemo(() => readFields(draft.fields), [draft.fields]);
@@ -897,6 +954,10 @@ export function ObjectFormDesigner({
   const layoutSources = React.useMemo(
     () => ({ arrangeContributed, fieldSources: fieldSources ?? null }),
     [arrangeContributed, fieldSources],
+  );
+  const recordTitle = React.useMemo(
+    () => ({ field: titleField ?? null, onShow: onShowTitleSetting ?? null }),
+    [titleField, onShowTitleSetting],
   );
   // The sections the canvas draws: the object's field groups.
   const groups = React.useMemo<DesignerSection[]>(
@@ -1186,6 +1247,7 @@ export function ObjectFormDesigner({
     <ContributedFieldsContext.Provider value={contributedFields}>
     <DraftMarkedFieldsContext.Provider value={draftMarkedFields}>
     <LayoutSourcesContext.Provider value={layoutSources}>
+    <RecordTitleContext.Provider value={recordTitle}>
     <div className="flex min-h-0 flex-1 flex-col">
       <FormToolbar
         leading={modeControl}
@@ -1291,6 +1353,7 @@ export function ObjectFormDesigner({
         </DndContext>
       </div>
     </div>
+    </RecordTitleContext.Provider>
     </LayoutSourcesContext.Provider>
     </DraftMarkedFieldsContext.Provider>
     </ContributedFieldsContext.Provider>

@@ -13,7 +13,8 @@ adapter layer for a production deployment.
 | -------------------------------------- | --------------------- | ------------------------------ |
 | Security response headers (CSP/XCTO/…) | **On**                | `@objectstack/runtime`         |
 | HSTS                                   | Off (opt-in)          | `securityHeaders.hsts: true`   |
-| Inbound rate limit (token bucket)      | Off (opt-in)          | `server.security.rateLimit`    |
+| Authenticated answers private to caller | **On**               | `@objectstack/plugin-hono-server`, `@objectstack/hono` |
+| Inbound rate limit (token bucket)      | Off (opt-in)          | `server.security.rateLimit`; `createHonoApp({ rateLimit })` |
 | CSRF                                   | Adapter-layer concern | `hono/secure-headers` / `hono/csrf` |
 | Auth (better-auth)                     | On                    | `@objectstack/plugin-auth`     |
 | Auth hardening (ADR-0069)              | Off (opt-in)          | Setup → Authentication         |
@@ -56,6 +57,44 @@ kernel.use(createDispatcherPlugin({
 Pass `securityHeaders: false` to disable entirely (only sensible when
 an upstream reverse proxy is already setting them — verify with
 `curl -I`).
+
+## Authenticated answers are private to the caller
+
+An answer under the API namespace to a request that carries a credential
+(`Cookie`, `Authorization`, `X-Api-Key` or `X-Admin-Session-Token`, any
+non-empty value) is private to that caller. Both HTTP doors
+(`HonoServerPlugin` and `createHonoApp`) send it with:
+
+```
+Cache-Control: private, no-store
+Vary:          Cookie, Authorization   (plus any other credential header the
+                                        request carried, merged with the
+                                        answer's own Vary values)
+```
+
+Error answers to such a request (`401`, `403`, `404`, …) carry the same
+policy. A route that sets its own private policy (`private, …` or
+`no-store`) keeps it, with the credential `Vary` added; a replaced policy
+keeps its `no-transform` (`private, no-store, no-transform`). A route that
+declares its answer `public` is left as it is, and so is a `304` (it
+refreshes a copy the caller already holds under its own policy). Anonymous
+answers keep their headers.
+
+**What the API namespace is, per door.** `/api` and `/api/…` always, plus:
+
+- `createHonoApp`: its `prefix`. The auth base must sit inside it, so the
+  door's whole surface is covered.
+- `HonoServerPlugin`: the base it is configured with
+  (`restConfig.api.basePath` and `restConfig.api.apiPath`) and the auth
+  service's base path. The REST plugin's own `api` options and the
+  dispatcher's `prefix` are not visible to the transport. A deployment that
+  moves either of them outside `/api` names that base to `HonoServerPlugin`
+  too (`restConfig: { api: { basePath } }`), or, serving a bare
+  `HonoHttpServer`, calls `addApiNamespace(base)`. A mount it is not told
+  about is outside the rule.
+
+Paths outside the namespace (static files, the Console's pages) are
+unchanged.
 
 ## Rate limiting
 
@@ -108,6 +147,24 @@ two values to the dispatcher plugin:
 `createDispatcherPlugin({ rateLimit: { budget: { enabled: true, windowMs: 60_000, maxRequests: 300 }, trustProxy: false } })`.
 It needs an `http.server` service; without one it warns at start that
 nothing can be metered.
+
+Serving the kernel through `@objectstack/hono`'s `createHonoApp`, hand the
+same two values to that app: `createHonoApp({ kernel, rateLimit: { budget, trustProxy } })`.
+It installs the same limiter on the app it builds — after CORS, so a `429`
+carries the CORS headers, and before every route the app registers,
+`/auth/*` included — with the same keys, the same `429` and the same
+`OPTIONS` exemption. A budget given only to the dispatcher plugin meters the
+kernel's `http.server`, never an app `createHonoApp` builds. An armed budget
+it cannot honour, or a malformed trusted-network form of `trustProxy` (armed budget or not, as
+`createDispatcherPlugin` refuses it), refuses the app when it is created. On a runtime without a Node socket, also pass
+`transportPeerAddress` (the adapter README maps each runtime to its reader):
+without a peer every anonymous caller shares the one `ip:unknown` bucket,
+and the app warns once naming that option. Prefer it to `trustProxy: true`
+on an edge runtime, whose platform header your code cannot vouch for.
+Mounting a `createHonoApp` app as a sub-app on a kernel's own metered
+`http.server` passes each request through both limiters; when both count in
+one shared `cache`, each request is charged twice, so give the budget to one
+of the two.
 
 ### Who a caller is: the key, and `server.trustProxy`
 
@@ -180,6 +237,12 @@ back to a per-process store. Counting is read-modify-write, so two nodes can
 both admit the last request at a window boundary — a slight over-admit, never
 a per-node limit.
 
+On a serverless or edge runtime (`createHonoApp` on Workers, Vercel and the
+like) a kernel with no shared `cache` service counts per isolate: every
+isolate keeps its own buckets, so the effective limit is the budget times
+the isolates serving at once. Register a `cache` service every isolate
+reaches to count once.
+
 ### Per-class budgets
 
 The built-in limiter is one budget for all traffic. Two tighter budgets
@@ -200,7 +263,7 @@ per node:
 
 ```ts
 import { Hono } from 'hono';
-import { objectStackMiddleware } from '@objectstack/hono';
+import { createHonoApp } from '@objectstack/hono';
 import { RateLimiter, DEFAULT_RATE_LIMITS, resolveRateLimitKey } from '@objectstack/runtime';
 
 const TRUST_PROXY = false;   // the same value as `server.trustProxy`
@@ -229,8 +292,14 @@ app.use('/api/v1/*', async (c, next) => {
     }
     await next();
 });
-app.use('/api/v1/*', objectStackMiddleware(kernel));   // dispatcher last
+// Dispatcher last: the app `createHonoApp` builds serves the API; the
+// limiter above runs first because it was registered first.
+app.route('/', createHonoApp({ kernel, prefix: '/api/v1' }));
 ```
+
+The last line must be `createHonoApp`, not `objectStackMiddleware`: that
+middleware only puts the kernel on the request context (`c.get('objectStack')`)
+and answers nothing, so an app that ends on it answers 404 to every API request.
 
 This recipe has no session in hand, so it keys anonymous-style (by address)
 unless you pass `principalId` yourself. `DEFAULT_RATE_LIMITS` is reference

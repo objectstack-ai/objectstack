@@ -75,9 +75,11 @@ export const CHAT_CHART_BOX_CLASS = 'w-full max-w-[520px] rounded-lg border bg-b
  * objectstack#39749 — the class the message bubble takes while it carries a
  * chart: the full width of its column instead of `w-fit`, the way a diagram's
  * bubble does (`has-[[data-answer-diagram]]:w-full` on `MessageContent`), so
- * the chart box above has a definite width to fill.
+ * the chart box above has a definite width to fill. A live result table
+ * (`data-answer-table`, objectstack#40182) takes the same full width.
  */
-export const MESSAGE_CONTENT_WITH_CHART_CLASS = 'has-[[data-answer-chart]]:w-full';
+// One line on purpose: ui/e2e/chat-chart-column-width-39749.spec.ts reads this literal with a one-line regex.
+export const MESSAGE_CONTENT_WITH_CHART_CLASS = 'has-[[data-answer-chart]]:w-full has-[[data-answer-table]]:w-full';
 
 /** The charts drawn at one point of an assistant answer, each through the SDUI `<chart>`. */
 export function AnswerCharts({ charts }: { charts: ChatChart[] }) {
@@ -118,3 +120,10 @@ export function AnswerCharts({ charts }: { charts: ChatChart[] }) {
     </div>
   );
 }
+
+/**
+ * objectstack#40182 — the live result tables are placed after the answer's
+ * text and charts: they are not positional, since a table is the full list
+ * the prose summarises, not a figure inside it.
+ */
+export { AnswerTables } from './answerTable';

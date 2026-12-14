@@ -16,6 +16,7 @@ import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type Perc
 // means is the protocol's answer, not this package's (objectui#9843).
 import { valueSchemaFor, resolveFieldScale } from '@objectstack/spec/data';
 import type { ReferenceNameOnlyValue } from '@objectstack/spec/data';
+import { urlFieldLinkHref, URL_FIELD_CLIENT_PATTERN } from './urlFieldRules.js';
 import { useLocalization, useDisplayLocale, formatDisplayNumber, readHomeAmountSource } from '@object-ui/i18n';
 import { Avatar, AvatarImage, AvatarFallback, Button, Checkbox, Switch, EmptyValue, ObjectIconTile, cn, setFieldReadFaceResolver } from '@object-ui/components';
 import { Check, Copy, Phone as PhoneIcon, MapPin, CircleQuestionMark, Lock, Star } from 'lucide-react';
@@ -1855,6 +1856,11 @@ function UrlCellRenderer({ value }: CellRendererProps): React.ReactElement {
   // `EmailCellRenderer`: a `target="_blank"` anchor whose `href` is `[Object]`
   // navigates nowhere, so the coerced text prints without one.
   if (isPlainObjectValue(value)) return <TruncatedText text={safe} />;
+  // A stored bare domain links to its `https://` form; links only http(s)
+  // values and same-origin `/…` paths — any other value prints as text
+  // (`urlFieldLinkHref`).
+  const href = urlFieldLinkHref(safe);
+  if (href === undefined) return <TruncatedText text={safe} />;
   // Same single-line convention as `EmailCellRenderer` (objectui#12523). This
   // anchor is the cell's root, so it stays inline-level: `inline-block` is a
   // block container that draws its own ellipsis, `max-w-full` bounds it to its
@@ -1867,7 +1873,7 @@ function UrlCellRenderer({ value }: CellRendererProps): React.ReactElement {
       asChild
     >
       <a
-        href={safe}
+        href={href}
         target="_blank"
         rel="noopener noreferrer"
         onClick={(e) => e.stopPropagation()}
@@ -3452,6 +3458,7 @@ const WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set([
   'shareable-object-ref',
   'recipient-picker',
   'queue-ref',
+  'sharing-rule-ref',
   'filter-condition',
   'position-ref',
   'permission-ref',
@@ -4213,6 +4220,9 @@ registerFieldRenderer('shareable-object-ref', TextCellRenderer);
 registerFieldRenderer('recipient-picker', TextCellRenderer);
 // A queue's machine name: the host's face names it by the queue's label.
 registerFieldRenderer('queue-ref', TextCellRenderer);
+// A sharing grant's rule (organization rule row id, or declared rule name): the
+// host's face names it by the rule's label (objectstack#39706).
+registerFieldRenderer('sharing-rule-ref', TextCellRenderer);
 // The registry-name keys draw their label in this package: the reader is the
 // edit widget's own `listMetadataItems` catalog, one shared read per data
 // source and type, which `check:eager-closure` weighs with the rest of it.
@@ -4498,10 +4508,11 @@ export function buildValidationRules(field: any): any {
     };
   }
 
-  // URL validation
+  // URL validation: the server's accept set after the bare-domain rule
+  // (`URL_FIELD_CLIENT_PATTERN`), read from the spec, never a narrower copy.
   if (field.type === 'url') {
     rules.pattern = {
-      value: /^https?:\/\/.+/,
+      value: URL_FIELD_CLIENT_PATTERN,
       message: undefined,
       messageKey: 'validation.url',
     };
@@ -4899,6 +4910,7 @@ const FIELD_TYPES_SKIP_FALLBACK = new Set([
   'filter-condition',
   'recipient-picker',
   'queue-ref',
+  'sharing-rule-ref',
   'position-ref',
   'permission-ref',
   'notification-topic',

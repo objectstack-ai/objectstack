@@ -85,10 +85,19 @@ describe('row 10 — a malformed email is marked on its field (objectstack#27521
   it('a url param is held to the url rule', async () => {
     const resolve = openDialog([{ name: 'site', label: 'Website', type: 'url' }]);
     const input = await screen.findByLabelText(/Website/);
-    fireEvent.change(input, { target: { value: 'example.com' } });
+    fireEvent.change(input, { target: { value: 'not a url' } });
     confirm();
     expect(await screen.findByText('Please enter a valid URL')).toBeInTheDocument();
     expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('a bare-domain url param is accepted and sent as a record write stores it', async () => {
+    const resolve = openDialog([{ name: 'site', label: 'Website', type: 'url' }]);
+    const input = await screen.findByLabelText(/Website/);
+    fireEvent.change(input, { target: { value: 'example.com' } });
+    confirm();
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith({ site: 'https://example.com' }));
+    expect(screen.queryByText('Please enter a valid URL')).toBeNull();
   });
 
   it('CONTROL: a text param accepts the same string', async () => {

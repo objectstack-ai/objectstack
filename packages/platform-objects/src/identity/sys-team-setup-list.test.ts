@@ -19,7 +19,12 @@ import { describe, expect, it } from 'vitest';
 import * as PlatformObjects from '../index.js';
 import { SysTeam } from './sys-team.object.js';
 
-interface ViewLike { type?: string; columns?: unknown[] }
+interface ViewLike {
+  type?: string;
+  columns?: unknown[];
+  sort?: Array<{ field?: string }>;
+  grouping?: { fields?: Array<{ field?: string }> };
+}
 interface ParamLike { name?: string; field?: string }
 interface ActionLike { name?: string; params?: ParamLike[]; ai?: { description?: string } }
 type FieldDef = { type?: string; reference?: string; relatedList?: boolean | 'primary' };
@@ -42,6 +47,15 @@ describe('sys_team list views — the name opens the team', () => {
   it.each(views.map(([name, view]) => ({ name, view })))('$name leads with the name field', ({ view }) => {
     expect(team.nameField).toBe('name');
     expect(view.columns?.[0]).toBe('name');
+  });
+});
+
+describe('sys_team by_org — groups by organization, sorts by name', () => {
+  const view = team.listViews?.by_org;
+
+  it('groups by the organization and sorts only by the team name', () => {
+    expect(view?.grouping?.fields?.map((f) => f.field)).toEqual(['organization_id']);
+    expect(view?.sort?.map((s) => s.field)).toEqual(['name']);
   });
 });
 

@@ -131,7 +131,7 @@ Translation data for a single field
 | **disabledReason** | `string` | optional | Translated reason a greyed action shows (hover title and accessible description) while its `disabled` predicate is TRUE |
 | **submitText** | `string` | optional | Translated label of the submit button in the action's param dialog (the action must declare `params`) |
 | **cancelText** | `string` | optional | Translated label of the dismiss button on the action's confirm or param dialog (the action must declare `confirmText` or `params`) |
-| **outcomeMessages** | `Record<string, string>` | optional | Translated success copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
+| **outcomeMessages** | `Record<string, string>` | optional | Translated result copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
 | **notices** | `Record<string, { title?: string; body?: string }>` | optional | Translated notices the action's dialog draws, keyed by the snake_case notice name the action's `notices` declares |
 | **params** | `Record<string, { label?: string; helpText?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Action parameter translations keyed by parameter name |
 | **resultDialog** | `{ title?: string; description?: string; acknowledge?: string; fields?: Record<string, string>; … }` | optional | Translations for the action result dialog |
@@ -192,7 +192,7 @@ Platform translation data — the per-app groups plus the platform-only `setting
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **objects** | `Record<string, { label?: string; pluralLabel?: string; description?: string; fields?: Record<string, object>; … }>` | optional | Object translations keyed by object name |
-| **picklists** | `Record<string, { label?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
+| **picklists** | `Record<string, { label?: string; description?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
 | **apps** | `Record<string, { label?: string; description?: string; navigation?: Record<string, object> }>` | optional | App translations keyed by app name |
 | **messages** | `Record<string, string>` | optional | UI message translations keyed by message ID |
 | **globalActions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Global action translations keyed by action name |
@@ -235,6 +235,7 @@ Translation data for a single object
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated picklist label |
+| **description** | `string` | optional | Translated picklist description — what the list enumerates, shown to authors choosing one |
 | **options** | `Record<string, string>` | ✅ | Option value to translated label map — inherited by every field that references the picklist |
 
 ### Nested Shape: `PlatformTranslationData.apps[string]`
@@ -256,7 +257,7 @@ Translation data for a single object
 | **disabledReason** | `string` | optional | Translated reason a greyed action shows (hover title and accessible description) while its `disabled` predicate is TRUE |
 | **submitText** | `string` | optional | Translated label of the submit button in the action's param dialog (the action must declare `params`) |
 | **cancelText** | `string` | optional | Translated label of the dismiss button on the action's confirm or param dialog (the action must declare `confirmText` or `params`) |
-| **outcomeMessages** | `Record<string, string>` | optional | Translated success copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
+| **outcomeMessages** | `Record<string, string>` | optional | Translated result copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
 | **notices** | `Record<string, { title?: string; body?: string }>` | optional | Translated notices the action's dialog draws, keyed by the snake_case notice name the action's `notices` declares |
 | **params** | `Record<string, { label?: string; helpText?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Action parameter translations keyed by parameter name |
 | **resultDialog** | `{ title?: string; description?: string; acknowledge?: string; fields?: Record<string, string>; … }` | optional | Translations for the action result dialog |
@@ -405,7 +406,7 @@ Served translation data — the platform groups the browser reads, without the s
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **objects** | `Record<string, { label?: string; pluralLabel?: string; description?: string; fields?: Record<string, object>; … }>` | optional | Object translations keyed by object name |
-| **picklists** | `Record<string, { label?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
+| **picklists** | `Record<string, { label?: string; description?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
 | **apps** | `Record<string, { label?: string; description?: string; navigation?: Record<string, object> }>` | optional | App translations keyed by app name |
 | **messages** | `Record<string, string>` | optional | UI message translations keyed by message ID |
 | **globalActions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Global action translations keyed by action name |
@@ -447,6 +448,7 @@ Translation data for a single object
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated picklist label |
+| **description** | `string` | optional | Translated picklist description — what the list enumerates, shown to authors choosing one |
 | **options** | `Record<string, string>` | ✅ | Option value to translated label map — inherited by every field that references the picklist |
 
 ### Nested Shape: `ServedTranslationData.apps[string]`
@@ -468,7 +470,7 @@ Translation data for a single object
 | **disabledReason** | `string` | optional | Translated reason a greyed action shows (hover title and accessible description) while its `disabled` predicate is TRUE |
 | **submitText** | `string` | optional | Translated label of the submit button in the action's param dialog (the action must declare `params`) |
 | **cancelText** | `string` | optional | Translated label of the dismiss button on the action's confirm or param dialog (the action must declare `confirmText` or `params`) |
-| **outcomeMessages** | `Record<string, string>` | optional | Translated success copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
+| **outcomeMessages** | `Record<string, string>` | optional | Translated result copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
 | **notices** | `Record<string, { title?: string; body?: string }>` | optional | Translated notices the action's dialog draws, keyed by the snake_case notice name the action's `notices` declares |
 | **params** | `Record<string, { label?: string; helpText?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Action parameter translations keyed by parameter name |
 | **resultDialog** | `{ title?: string; description?: string; acknowledge?: string; fields?: Record<string, string>; … }` | optional | Translations for the action result dialog |
@@ -680,7 +682,7 @@ Per-app translation data for objects, apps, and UI messages
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **objects** | `Record<string, { label?: string; pluralLabel?: string; description?: string; fields?: Record<string, object>; … }>` | optional | Object translations keyed by object name |
-| **picklists** | `Record<string, { label?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
+| **picklists** | `Record<string, { label?: string; description?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
 | **apps** | `Record<string, { label?: string; description?: string; navigation?: Record<string, object> }>` | optional | App translations keyed by app name |
 | **messages** | `Record<string, string>` | optional | UI message translations keyed by message ID |
 | **globalActions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Global action translations keyed by action name |
@@ -722,6 +724,7 @@ Translation data for a single object
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated picklist label |
+| **description** | `string` | optional | Translated picklist description — what the list enumerates, shown to authors choosing one |
 | **options** | `Record<string, string>` | ✅ | Option value to translated label map — inherited by every field that references the picklist |
 
 ### Nested Shape: `TranslationData.apps[string]`
@@ -743,7 +746,7 @@ Translation data for a single object
 | **disabledReason** | `string` | optional | Translated reason a greyed action shows (hover title and accessible description) while its `disabled` predicate is TRUE |
 | **submitText** | `string` | optional | Translated label of the submit button in the action's param dialog (the action must declare `params`) |
 | **cancelText** | `string` | optional | Translated label of the dismiss button on the action's confirm or param dialog (the action must declare `confirmText` or `params`) |
-| **outcomeMessages** | `Record<string, string>` | optional | Translated success copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
+| **outcomeMessages** | `Record<string, string>` | optional | Translated result copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
 | **notices** | `Record<string, { title?: string; body?: string }>` | optional | Translated notices the action's dialog draws, keyed by the snake_case notice name the action's `notices` declares |
 | **params** | `Record<string, { label?: string; helpText?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Action parameter translations keyed by parameter name |
 | **resultDialog** | `{ title?: string; description?: string; acknowledge?: string; fields?: Record<string, string>; … }` | optional | Translations for the action result dialog |
@@ -913,7 +916,7 @@ One locale of translations — the `translation` metadata type
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **objects** | `Record<string, { label?: string; pluralLabel?: string; description?: string; fields?: Record<string, object>; … }>` | optional | Object translations keyed by object name |
-| **picklists** | `Record<string, { label?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
+| **picklists** | `Record<string, { label?: string; description?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
 | **apps** | `Record<string, { label?: string; description?: string; navigation?: Record<string, object> }>` | optional | App translations keyed by app name |
 | **messages** | `Record<string, string>` | optional | UI message translations keyed by message ID |
 | **globalActions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Global action translations keyed by action name |
@@ -966,6 +969,7 @@ Translation data for a single object
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated picklist label |
+| **description** | `string` | optional | Translated picklist description — what the list enumerates, shown to authors choosing one |
 | **options** | `Record<string, string>` | ✅ | Option value to translated label map — inherited by every field that references the picklist |
 
 ### Nested Shape: `TranslationItem.apps[string]`
@@ -987,7 +991,7 @@ Translation data for a single object
 | **disabledReason** | `string` | optional | Translated reason a greyed action shows (hover title and accessible description) while its `disabled` predicate is TRUE |
 | **submitText** | `string` | optional | Translated label of the submit button in the action's param dialog (the action must declare `params`) |
 | **cancelText** | `string` | optional | Translated label of the dismiss button on the action's confirm or param dialog (the action must declare `confirmText` or `params`) |
-| **outcomeMessages** | `Record<string, string>` | optional | Translated success copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
+| **outcomeMessages** | `Record<string, string>` | optional | Translated result copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
 | **notices** | `Record<string, { title?: string; body?: string }>` | optional | Translated notices the action's dialog draws, keyed by the snake_case notice name the action's `notices` declares |
 | **params** | `Record<string, { label?: string; helpText?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Action parameter translations keyed by parameter name |
 | **resultDialog** | `{ title?: string; description?: string; acknowledge?: string; fields?: Record<string, string>; … }` | optional | Translations for the action result dialog |

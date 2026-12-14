@@ -354,7 +354,8 @@ describe('canonicalizeStoredFlow — every site registerFlow refuses after the p
 
     it('runs the checks only for a caller that reads `todos`, and once however often it is read', () => {
         const engine = engineWithStamp();
-        const checks = vi.spyOn(engine as any, 'registrationCheckRefusals');
+        // [#38905 item 8] The checks are the flow catalogue's, so the spy sits there.
+        const checks = vi.spyOn((engine as any).catalog, 'registrationCheckRefusals');
         const result = engine.canonicalizeStoredFlow('fd_stored', flowOf([notify('Hi {record.name}')]));
         // What the save door, a duplication and the sync's held-flow comparison read.
         void result.parsed;

@@ -33,7 +33,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import * as React from 'react';
 import { InlineEditProvider, useInlineEdit } from '@object-ui/react';
 import { INLINE_EXCLUDED_FIELD_TYPES, isInlineExcludedFieldType } from '@object-ui/fields';
@@ -42,6 +42,10 @@ import { DetailSection } from '../DetailSection';
 import { HeaderHighlight } from '../HeaderHighlight';
 import { InlineFieldInput } from '../InlineFieldInput';
 import { DETAIL_ROUTED_INLINE_TYPES } from '../fieldEnrichment';
+// `markdown` edits in the form's visual / source editor, which loads behind
+// `import()`: load it at module scope so the lazy boundary resolves at once
+// (ui/AGENTS.md, flaky-test discipline).
+import '../../../fields/src/widgets/rich-text-editor/MarkdownEditor';
 
 /** What the API hands the row for a masked credential (six bullets). */
 const SERVER_MASK = '•'.repeat(6);
@@ -285,14 +289,17 @@ const sampleFor = (type: string) => (type in SAMPLE_VALUE ? SAMPLE_VALUE[type] :
 
 describe('the long-content types are routed on the record page (objectstack#40011)', () => {
   for (const type of ['markdown', 'html', 'richtext']) {
-    it(`\`${type}\` is exempt, keeps its affordance and routes a multi-line editor`, () => {
+    it(`\`${type}\` is exempt, keeps its affordance and routes a multi-line editor`, async () => {
       expect(DETAIL_ROUTED_INLINE_TYPES.has(type)).toBe(true);
       renderSection({ name: 'f', label: 'F' }, { fields: { f: { type } } }, { f: sampleFor(type) });
       expect(hasPencil()).toBe(true);
       const { container } = render(
         <InlineFieldInput field={{ name: 'f', type }} value={sampleFor(type)} onChange={vi.fn()} />,
       );
-      expect(container.querySelector('textarea')).not.toBeNull();
+      // `markdown` edits in the form's visual / source editor (objectstack#40590),
+      // whose visual mode is a multi-line editable element; the other two in a textarea.
+      const multiLine = type === 'markdown' ? '[data-testid="markdown-editor-visual"] [contenteditable="true"]' : 'textarea';
+      await waitFor(() => expect(container.querySelector(multiLine)).not.toBeNull());
       expect(container.querySelector('input[type="text"]')).toBeNull();
     });
   }

@@ -20,6 +20,11 @@ import { cleanup, render, screen } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
+// builtinComponents reaches dynamic `import('@objectstack/lint')` and
+// `import('@objectstack/metadata-core')`: paid at collection, never inside a
+// clocked case (`pnpm check:test-source-alias`).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 // Side effect: the production registration, imported the way `index.ts` does.
 import '../../services/builtinComponents.js';
 import {
@@ -62,16 +67,16 @@ describe('the People & organization assignment pages as Setup nav contributions'
     expect(permissionSetAssignmentPagePath()).toBe('/apps/setup/component/security/permission-set-assignment');
   });
 
-  it('mounts the Position holders page through the component route its ref builds', async () => {
+  it('mounts the Position Members page through the component route its ref builds', async () => {
     mount(positionHoldersPagePath());
-    expect(await screen.findByRole('heading', { name: 'Position holders' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Position Members' })).toBeInTheDocument();
     expect(await screen.findByTestId('setup-position-holders-empty')).toBeInTheDocument();
     expect(screen.queryByText('Component not registered')).toBeNull();
   });
 
-  it('mounts the Permission set assignment page through the component route its ref builds', async () => {
+  it('mounts the Permission Set Grants page through the component route its ref builds', async () => {
     mount(permissionSetAssignmentPagePath());
-    expect(await screen.findByRole('heading', { name: 'Permission set assignment' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Permission Set Grants' })).toBeInTheDocument();
     expect(await screen.findByTestId('setup-permission-set-assignment-empty')).toBeInTheDocument();
     expect(screen.queryByText('Component not registered')).toBeNull();
   });

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Setup → People & organization → Permission set assignment (ADR-0146 D7):
+ * Setup → People & organization → Permission Set Grants (ADR-0146 D7):
  * pick a permission set, then list, assign and unassign its users. The list
  * is the registry's `permission` catalog; the users are `AssignedUsersSection`,
  * the section the permission set's own editor renders under its matrix, so
@@ -29,7 +29,7 @@ export function PermissionSetAssignmentPage() {
       testId="setup-permission-set-assignment"
       icon={<Users className="h-4 w-4" />}
       copy={{
-        title: t('setupAssignments.setsTitle', { defaultValue: 'Permission set assignment' }),
+        title: t('setupAssignments.setsTitle', { defaultValue: 'Permission Set Grants' }),
         subtitle: t('setupAssignments.setsSubtitle', {
           defaultValue:
             'Pick a permission set to see who holds it, directly or through a position, and assign or unassign users. What a set grants is defined on the set itself.',

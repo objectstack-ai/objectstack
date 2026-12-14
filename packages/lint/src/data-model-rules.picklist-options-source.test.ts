@@ -46,3 +46,18 @@ describe('R8 — a `picklist` reference is an options source', () => {
     expect(r8({ industry: { type: 'select', picklist: '' } })).toHaveLength(1);
   });
 });
+
+describe('R8 — only `options` and `picklist` are options sources', () => {
+  // `optionsFrom` and `dataSource` are keys the field schema does not declare,
+  // and a `reference` on an option type names no options: none of them may
+  // silence the warning.
+  it.each([
+    ['reference', { reference: 'vendor' }],
+    ['optionsFrom', { optionsFrom: 'vendor' }],
+    ['dataSource', { dataSource: 'vendor' }],
+  ])('a select carrying only `%s` still warns, at the field', (_key, extra) => {
+    const issues = r8({ industry: { type: 'select', ...extra } });
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ severity: 'warning', path: 'objects[0].fields.industry.options' });
+  });
+});

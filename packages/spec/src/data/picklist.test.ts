@@ -286,6 +286,50 @@ describe('the translation face — `picklists.<name>`', () => {
     expect(doc.options.map((o) => o.label)).toEqual(['科技', '金融']);
     expect(TRANSLATABLE_METADATA_TYPES.has('picklist')).toBe(true);
   });
+
+  describe('`picklists.<name>.description`', () => {
+    const DESCRIBED = { ...INDUSTRY, description: 'The industry a company trades in' };
+    const described = {
+      'zh-CN': {
+        picklists: {
+          industry: { label: '行业', description: '公司所属的行业', options: { technology: '科技' } },
+        },
+      },
+    };
+
+    it('is a declared key of the picklist node: a bundle carrying it parses without unrecognized keys', () => {
+      const r = TranslationDataSchema.safeParse(described['zh-CN']);
+      expect(r.success, JSON.stringify(r.error?.issues)).toBe(true);
+      expect(r.data?.picklists?.industry.description).toBe('公司所属的行业');
+    });
+
+    it('is a string: a non-string description is refused at its own path', () => {
+      const r = TranslationDataSchema.safeParse({
+        picklists: { industry: { description: 42, options: {} } },
+      });
+      const issues = issuesByPath(r);
+      expect(issues.get('picklists.industry.description')?.code).toBe('invalid_type');
+    });
+
+    it('a served picklist takes the translated description for the reader\'s locale', () => {
+      const doc = translatePicklist(DESCRIBED, described, { locale: 'zh-CN' });
+      expect(doc.description).toBe('公司所属的行业');
+      expect(doc.label).toBe('行业');
+      expect(DESCRIBED.description).toBe('The industry a company trades in');
+    });
+
+    it('a locale without the key keeps the source description', () => {
+      expect(translatePicklist(DESCRIBED, bundle, { locale: 'zh-CN' }).description)
+        .toBe('The industry a company trades in');
+      expect(translatePicklist(DESCRIBED, described, { locale: 'ja-JP' }).description)
+        .toBe('The industry a company trades in');
+    });
+
+    it('an empty translated description keeps the source', () => {
+      const empty = { 'zh-CN': { picklists: { industry: { description: '', options: {} } } } };
+      expect(translatePicklist(DESCRIBED, empty, { locale: 'zh-CN' })).toBe(DESCRIBED);
+    });
+  });
 });
 
 describe('a one-character option value on a picklist', () => {

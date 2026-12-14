@@ -1,262 +1,59 @@
 # @object-ui/layout
 
-## 19.0.0-next.6
+## 19.0.0
 
-### Patch Changes
+### Minor Changes
 
-- 1a3eb7f: fix(console): clean up the Studio view editor's form-view leftovers, the retired package-less scope's references, and the sidebar's icon and colour resolvers
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  - The Studio view editor and the runtime view-config panel edit list views only, as a `view` holds since protocol 19 (ADR-0159 D7). The view inspector's form branch (the form-layout type picker, the form-variant schema and the required-field-in-a-gated-section Save gate, which only a form held in a view could reach) is removed, with `toInlineFormType` and the unused studio string `engine.viewPreview.formFailed` and the `engine.inspector.view.gatedRequired.*` strings. A form is edited as a `form` item.
-  - A record create or edit's chrome (`resolveRecordFormChrome`) no longer goes through the named-form-view reader that nothing called with a form; it gives the host's own buttons, labels and layout as before.
-  - The metadata list drops the `emptyListHint` host member that nothing set since the package-less Studio scope retired; two changes-panel comments that described that scope now say who narrows the list today.
-  - The sidebar's icon and colour resolvers (`useNavTargetIcon`, `useNavTargetColor`) answer as of the render that made them, as the label resolver does: an object's tile drawn before its read lands takes the object's colour once it lands, instead of staying gray. `NavTargetLabelResolver`, `NavTargetIconResolver` and `NavTargetColorResolver` (`@object-ui/layout`) now state that a resolver's answers are fixed for its identity and that it may keep them for its own lifetime only.
-  - `@objectstack/spec`: the protocol-19 semantic entry `internal-record-forms-not-loaded` no longer names the lint rule retired in that protocol in its acceptance text, and the `form` liveness note for `buttons` names the console form page's `readFormButton` as the reader, no longer the removed named-form chrome reader.
-- b9183ea: feat(app-shell): each business app's sidebar lists only its own favorites; the workbench's lists every app's, compact, after its menu
-  
-  Clause-②: yes
-  Metadata-protocol: none
-  
-  Who sees it: a console user who stars records, list views, objects, dashboards or conversations in more than one app.
-  
-  - **A business app lists its own favorites.** Its sidebar's Favorites rows are the favorites whose stored address names that app (the same reading `favoriteOwner` gives every star surface), plus those whose address names no app, such as a conversation (`/ai…`). A favorite starred in another app, or in an app that no longer resolves, is not listed there. Nav pins are unchanged: they were already per app.
-  - **The workbench lists every app's.** Its Favorites section holds every content favorite (other apps' nav pins are not included) and sits after the workbench menu instead of above it. Business apps keep the section where it was.
-  - **Compact rows in the workbench.** Each row is a tile and the name, one line, truncated. The tile draws the favorite's icon in the colour of the app it belongs to, the same face the app's icon tile has (its declared `branding.primaryColor`, else its automatic colour); a favorite no app owns draws the neutral tile. The tooltip carries the full name, the kind (a record's object), the app and when it was starred. The ⋯ menu is unchanged.
-  - **An app the member can no longer open.** A favorite whose address names an app that is not among the apps served to the member is drawn dimmed in the workbench, opens nothing on click, and its tooltip reads "App unavailable" (应用不可用); its ⋯ menu still removes it.
-  - **Inert favorite rows take the mouse.** A favorite row that opens nothing (its app is unavailable, or its conversation is gone) stays `aria-disabled` for screen readers, but no longer inherits the sidebar button's `pointer-events: none`, so hovering it opens the tooltip that says why; a click or a middle click on it still opens nothing.
-  - Both sidebars still list at most eight favorites.
-  - `NavigationRenderer` (`@object-ui/layout`) takes an optional `favoritesPlacement` (`'start'`, the default, or `'end'`): where the Favorites section sits relative to the menu. A host that passes nothing draws exactly as before.
-  - New strings `sidebar.appUnavailable`, `sidebar.starredWhen` and `home.recentApps.itemType.conversation` in every locale pack.
-- 3591ecf: feat(console): the sidebar's Favorites and Recent collapse and remember it; the workbench's Recent lists every app's entries
-  
-  Clause-②: yes
-  Metadata-protocol: none
-  
-  Who sees it: every console member, in every app's sidebar, and on the workbench home.
-  
-  - **Favorites and Recent collapse, and the choice is kept.** Each section's header is a button that opens and closes it, reachable from the keyboard and announcing whether it is open. The choice is one per person, the same in every app, and survives a reload and a switch to another app or device: it is kept with the person's other console preferences (the `ui.sidebar.sections` key), read in the same request as those, not in a new one, and written only when the person toggles a section. With no choice made, Favorites is open and Recent is closed. In the sidebar collapsed to icons both headers stay hidden, as before.
-  - **The workbench's Recent lists every app's entries.** A business app's Recent still lists what was opened in that app; the workbench's lists the newest five entries from every app. Each row is one compact line, the entry's icon on a tile in the colour of the app it was opened in and its name; the full name, its kind, its app and when it was opened are in the row's tooltip.
-  - **The workbench home drops its recent block from 768 px up**, where the sidebar lists the same entries; a phone keeps it. The block is titled 「最近使用」 / "Recent" in every language, the sidebar's own label.
-  - `@object-ui/layout`: `NavigationRenderer` takes an optional `favoritesCollapsed` / `onFavoritesCollapsedChange` pair; with the handler the Favorites header is a disclosure button, without it the header and section are unchanged.
-  - `@object-ui/i18n`: `home.recentApps.title` reads as each pack's `sidebar.recent`.
-- 59afb6c: fix(layout): a `url` menu entry that points at a server path (`/api/…`, `/_auth/…`, `/_account/…`) opens it with a full-page load in the same tab, as a button's `url` action does, instead of the console's 「页面不存在」
+- a23164e: feat(spec, ui): an object takes a colour from a fixed palette, and its icon is drawn as a white glyph on a square of that colour
   
   Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - **`ObjectSchema.color` (new, optional).** One name from a closed palette of nine: `gray`, `blue`, `teal`, `green`, `amber`, `orange`, `red`, `pink`, `purple` (exported as `OBJECT_COLORS` and the `ObjectColor` type from `@objectstack/spec/data`). No free colour values: `color: '#ff0000'` is refused, and the refusal lists the nine names. An object without a `color` is drawn in the neutral `gray`. Nothing to migrate: every existing object stays valid and simply has no colour.
+  - **The AI blueprint carries it too.** `BlueprintObjectSchema.color` is the same leaf (required-but-nullable on `SolutionBlueprintStrictSchema`, like `icon`), and its rule asks the model to colour every object and give each object of one solution a different colour while the palette lasts. A producer of the STRICT shape must now send `color` on each object, `null` when it has none; the lenient shape a stored blueprint is read with keeps it optional.
+  - **`ObjectIconTile` (new, `@object-ui/components`).** Draws an icon name as a white glyph on a rounded square of a palette colour, in four sizes. Each name has a light-theme and a dark-theme value chosen so the white glyph keeps at least 3:1 contrast. `OBJECT_COLOR_TILE_CLASS` and `objectColorOrDefault` are exported with it.
+  - **Navigation draws objects as tiles.** In the sidebar, the app-home menu and the phone menu, every entry that opens an object is drawn as that object's tile: the entry's own `icon` when it names one, else the object's, on the object's colour. Dashboards, pages and links keep their line icons. `NavigationRenderer` takes a new `resolveTargetColor` resolver (`NavTargetColorResolver`) beside `resolveTargetIcon`; the console answers it from the object metadata it already holds (`useNavTargetColor`). A host that passes no `resolveTargetColor` gets its object entries as gray tiles where it had line icons.
+  - **The designer picks icon and colour together.** In the object's settings, the icon picker shows the nine colour swatches, and the trigger and every icon in the grid are previewed as the tile they become. The picker elsewhere (pages, apps, navigation entries) is unchanged: only objects carry a colour.
+  - The other places that draw an object's icon (list and record headers, search, related-record chips, the designer's object lists) switch to the tile in a follow-up release.
+  
+  `@objectstack/metadata-core`: the field-level-security reference table classifies the new `color` key as `keep` (a palette name names no field).
+  
+  `@objectstack/platform-objects`: the generic object form's metadata-form packs ship the new `color` row's label and help text in all 10 locales.
+- 01e2725: fix(spec)!: an app navigation address opens only http, https, mailto or an in-app path
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #40433
+  
+  <!-- adr-0087: registered ui-app-nav-url-scheme-set-closed -->
+  
+  **BREAKING** The `url` of a `type: 'url'` navigation entry (in an app's `navigation`, an area's `navigation`, or a package's `navigationContributions[].items`) was a free string. It now accepts only:
+  
+  - an `http://` or `https://` URL;
+  - a `mailto:` address;
+  - an in-app path that starts with a single `/`, such as `/apps/crm/lead`.
+  
+  The scheme is compared case-insensitively. Every other value is refused at publish (`os validate`, the build, a metadata save) with the rule and the fix: any other scheme (`tel:` included), `https:` without the `//`, a protocol-relative `//host`, `/` followed by a backslash, a `./` path, a `${…}` template (nothing interpolates a navigation url), a bare relative value such as `help`, a leading space or control character, a tab, line feed or carriage return anywhere, and the empty string. It is the scheme set the url action's `target` already uses, with two forms fewer: a navigation entry is drawn on every page and opened as written.
+  
+  The console applies the same rule to values stored before this release: `resolveHref` (`@object-ui/layout`) resolves a url entry outside it to no link (`#`), so the sidebar, the phone bottom bar, the `nav:menu` block, the design-mode menu, pinned rows, the search results page, the account menu, the ⌘K palette and Studio's app preview never open it, and the palette no longer lists it. The rule lives in one place on each side: `appNavUrlRefusal` in `@objectstack/spec` and `classifyNavItemUrl` in `@object-ui/core`.
+  
+  **Fix:** write the address as an `https://` URL, or as an in-app path that starts with `/`. A `./thanks` entry becomes the rooted path it meant (`/apps/APP/page/thanks`, for example); a bare `help` becomes `/help` or the full in-app route. Every navigation url shipped in this repository's apps and examples is already an `https://` URL or a rooted in-app path, so they parse unchanged.
+  
+  The upgrade guide carries the change as the semantic entry `ui-app-nav-url-scheme-set-closed`.
+
+### Patch Changes
+
+- a2dc858: feat(ui): every menu row is a tile: objects and their views in the object's colour, everything else on a light grey tile
+  
+  Clause-②: yes (widening) — `@object-ui/components` adds `NeutralIconTile`, `NeutralIconTileProps` and `NEUTRAL_ICON_TILE_CLASS`; `@object-ui/layout` adds `NAV_KIND_ICON` and `resolveNavKindIcon`; nothing removed or renamed
   Metadata-protocol: none
   
-  Who sees it: anyone who opens a `type: 'url'` menu entry whose `url` is a rooted server path and that does not open in a new tab, such as the cloud sidebar's 组织设置 entry (`/api/v1/cloud/environments/production/detail`, a redirecting route): from the sidebar, the phone bottom bar, a page's `nav:menu` block, the design-mode menu, the ⌘K palette, the search results page, the account menu or a pinned favourite.
+  The sidebar drew an object entry as its object's colour tile and every other entry as a bare line icon, so one column mixed solid squares and outlines. Now every row is a tile of the same size and corners, and colour still says only which object a row opens:
   
-  - **Before.** Those surfaces handed the path to the console's router, which resolved it inside the console's own routes and showed 「页面不存在」 (Page not found). A button `url` action with the same target already did a full-page load.
-  - **Now.** One rule decides it everywhere: `isServerPath`, a path that STARTS with `/api/`, `/_auth/` or `/_account/`. The action runner's `url` action and its `navigation` alias use it; `resolveHref` marks such an entry `server: true`; `NavTargetLink` draws a same-tab menu link as a plain `<a href>` for a server path and a router link otherwise, and the ⌘K palette and the account menu load the document on `server`.
-  - **Unchanged.** An in-console path still routes in-app. A `target: '_blank'` entry still opens in a new tab. An absolute URL still follows the scheme rules it did. A nav entry's href takes no `apiBase` prefix, as before: a served console is mounted by the server it talks to, so a rooted path is same-origin, and the console's dev server proxies these prefixes.
-  - **A fix in the action runner.** It read `/api/` anywhere in a rooted target, so a console route with `/api/` deeper in its path (`/apps/api/…`, an app named `api`) or in its query string (`/apps/x?next=/api/…`) made a `url` action do a full-page load of the console instead of an in-app move. It now routes in-app, like the same menu entry. Nothing is refused: every target that opened still opens, at the same address. No producer in this repository writes such a target.
-  
-  New public surface (`Clause-②: yes (widening)`, nothing removed or narrowed):
-  
-  - `@object-ui/core`: `isServerPath(url: unknown): boolean`.
-  - `@object-ui/layout`: `resolveHref` answers `ResolvedNavHref` (new exported type), with the new optional field `server?: true`; `NavTargetLink` and `NavTargetLinkProps`.
-- Updated dependencies [80ff391]
-- Updated dependencies [37c9ccb]
-- Updated dependencies [43ae80e]
-- Updated dependencies [d769237]
-- Updated dependencies [9e0ca91]
-- Updated dependencies [147f389]
-- Updated dependencies [1a3eb7f]
-- Updated dependencies [1e0063f]
-- Updated dependencies [726956e]
-- Updated dependencies [d6508b1]
-- Updated dependencies [54e71e9]
-- Updated dependencies [538565c]
-- Updated dependencies [b88d069]
-- Updated dependencies [ef4e8c5]
-- Updated dependencies [c9a2c40]
-- Updated dependencies [8b98deb]
-- Updated dependencies [40bc109]
-- Updated dependencies [aa37e2d]
-- Updated dependencies [2f640d9]
-- Updated dependencies [b9be251]
-- Updated dependencies [ec852d7]
-- Updated dependencies [9d033b7]
-- Updated dependencies [ac67006]
-- Updated dependencies [478d982]
-- Updated dependencies [28ed967]
-- Updated dependencies [d89b4a4]
-- Updated dependencies [14fce1d]
-- Updated dependencies [6eb313c]
-- Updated dependencies [c385d91]
-- Updated dependencies [e5d395d]
-- Updated dependencies [39f28e8]
-- Updated dependencies [af545ea]
-- Updated dependencies [01503f8]
-- Updated dependencies [95469b0]
-- Updated dependencies [eb7cce2]
-- Updated dependencies [5d570e0]
-- Updated dependencies [784e769]
-- Updated dependencies [1602a49]
-- Updated dependencies [a660413]
-- Updated dependencies [cf323ff]
-- Updated dependencies [59afb6c]
-- Updated dependencies [af29db1]
-- Updated dependencies [40b59f0]
-- Updated dependencies [03e32b3]
-- Updated dependencies [b82e007]
-- Updated dependencies [a071255]
-- Updated dependencies [4a1e898]
-- Updated dependencies [793e077]
-- Updated dependencies [57357ab]
-- Updated dependencies [425b0ab]
-- Updated dependencies [d5be690]
-  - @objectstack/spec@19.0.0-next.6
-  - @object-ui/components@19.0.0-next.6
-  - @object-ui/types@19.0.0-next.6
-  - @object-ui/core@19.0.0-next.6
-  - @object-ui/react@19.0.0-next.6
-
-## 19.0.0-next.5
-
-### Patch Changes
-
-- 8f241d4: feat(spec, layout, app-shell): a navigation entry with no `label` that opens a report or a page shows that report's or page's current label
-  
-  Clause-②: no
-  Metadata-protocol: semantic
-  
-  An app navigation entry without a `label` already showed, at render time, the current label of the view, object or dashboard it opens. A `report` entry naming a `reportName` and a `page` entry now do the same: the menu shows the report's or the page's label, in the viewer's language, and a renamed report or page shows its new name on the next load. Before, such an entry showed the target's machine name (for example `ge_jinji_chengdu_yu_gu_feiyong`), which is what the design mode's "Add menu item" wrote for a report or a page, and what a page created in the console writes when it is given no name. Entries already stored this way change with no edit. An entry whose target carries no label, or has not loaded, still shows the machine name. A `label` you write still renders verbatim. Nothing is stored for the absent case.
-  
-  `BaseNavItemSchema.label`'s describe now names report and page beside view, object and dashboard. The accepted shape does not change.
-  
-  `@object-ui/layout`: `NavLabelTarget` gains `{ kind: 'report'; reportName }` and `{ kind: 'page'; pageName }`, and `resolveNavItemLabel` asks a host's `NavTargetLabelResolver` for both. A host resolver that switches over `NavLabelTarget` and answers `undefined` by default keeps working, and those entries keep showing the machine name until it answers the two kinds.
-  
-  `@object-ui/app-shell`: `useNavTargetLabel` answers the two kinds from the served label (a page from the app bundle first), read by name where the caller asks for it, and the recent-items list asks the same resolver, so a menu entry and a recent row that open one report or page show the same text.
-- Updated dependencies [1cbcf46]
-- Updated dependencies [38f702c]
-- Updated dependencies [a549983]
-- Updated dependencies [af457fe]
-- Updated dependencies [3af1b4b]
-- Updated dependencies [301a378]
-- Updated dependencies [c19307a]
-- Updated dependencies [f32b7d6]
-- Updated dependencies [c9ea363]
-- Updated dependencies [d07ece7]
-- Updated dependencies [37a2151]
-- Updated dependencies [5c00c57]
-- Updated dependencies [f00ab66]
-- Updated dependencies [eb947b6]
-- Updated dependencies [bb2c500]
-- Updated dependencies [05e97de]
-- Updated dependencies [5c2a41a]
-- Updated dependencies [79d7153]
-- Updated dependencies [526d87e]
-- Updated dependencies [8f241d4]
-- Updated dependencies [09a1d7b]
-- Updated dependencies [3c0e8b4]
-- Updated dependencies [5f55f96]
-- Updated dependencies [3e83ef2]
-- Updated dependencies [42bf4c9]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [f61773f]
-- Updated dependencies [259cc46]
-- Updated dependencies [ec3df88]
-- Updated dependencies [14de0ff]
-- Updated dependencies [6e07cd8]
-- Updated dependencies [458575c]
-- Updated dependencies [fcdb79d]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [69dd4b0]
-- Updated dependencies [69dd4b0]
-  - @objectstack/spec@19.0.0-next.5
-  - @object-ui/types@19.0.0-next.5
-  - @object-ui/components@19.0.0-next.5
-  - @object-ui/core@19.0.0-next.5
-  - @object-ui/react@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Patch Changes
-
-- 4b8a67d: feat(layout): the sidebar remembers each user's open and closed groups in the browser, and opens the group holding the current page
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A navigation group's open state used to be decided once, when the sidebar mounted, and was then forgotten: a reload put every group back to its authored default, and moving to a page inside a collapsed group (a link, Back, or a jump from the command palette) left that group closed over the page you were on.
-  
-  - A user's own expand or collapse of a group is now kept in the browser's local storage, per signed-in user, per app and per group. It wins over the group's authored `expanded` in either direction: a group the user opened stays open after a reload even when it declares `expanded: false`, and a group the user closed stays closed.
-  - Whenever the current page changes to one inside a closed group, that group opens. Opening it for the page is not the user's choice and is not stored: back on a page outside the group, a reload shows it as the user last left it.
-  - With no signed-in user nothing is stored, so one person's choice never reaches another person on a shared browser. Storage that cannot be read or written (a private window, blocked site data, a full quota) is treated as "nothing remembered": the sidebar draws the authored defaults and toggles still work for the session.
-  - A group's length still never decides whether it is open.
-  
-  `NavigationRenderer` keeps its props unchanged. The user is read from the `currentUserId` of the `templateContext` it is already handed, and the app from its `basePath`. A host that passes no `currentUserId` gets groups that open by the route and their `expanded`, as before. The choice stays in the browser: it does not follow the user to another device.
-- Updated dependencies [c7478b3]
-- Updated dependencies [be2df75]
-- Updated dependencies [0f2778c]
-- Updated dependencies [3c617a2]
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [6f82fd0]
-- Updated dependencies [7d6742a]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [7b68db9]
-- Updated dependencies [67d87f3]
-- Updated dependencies [9da8804]
-- Updated dependencies [babd67f]
-- Updated dependencies [e542b7b]
-- Updated dependencies [f13adae]
-- Updated dependencies [8338d07]
-- Updated dependencies [58695bb]
-- Updated dependencies [5704d13]
-- Updated dependencies [3872243]
-- Updated dependencies [d7d4605]
-- Updated dependencies [44d0f88]
-- Updated dependencies [d38006b]
-- Updated dependencies [1095535]
-- Updated dependencies [dbf6d27]
-- Updated dependencies [7f72b49]
-- Updated dependencies [a294369]
-- Updated dependencies [4374517]
-- Updated dependencies [fb32a1c]
-- Updated dependencies [84d209d]
-- Updated dependencies [77d1564]
-- Updated dependencies [1fe9c62]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [f7c791f]
-- Updated dependencies [0c45d66]
-- Updated dependencies [b98173c]
-- Updated dependencies [b706ec6]
-- Updated dependencies [1f95c61]
-- Updated dependencies [1536c07]
-- Updated dependencies [08255e0]
-- Updated dependencies [93a189f]
-- Updated dependencies [69061e8]
-- Updated dependencies [599a005]
-- Updated dependencies [1a66d75]
-- Updated dependencies [2b06762]
-- Updated dependencies [724b369]
-- Updated dependencies [8c023b2]
-- Updated dependencies [cf90b4b]
-- Updated dependencies [c99c8a5]
-- Updated dependencies [ad4984f]
-- Updated dependencies [a5e49ac]
-- Updated dependencies [398a798]
-- Updated dependencies [dabe860]
-- Updated dependencies [5a0bb8d]
-  - @objectstack/spec@19.0.0-next.4
-  - @object-ui/components@19.0.0-next.4
-  - @object-ui/core@19.0.0-next.4
-  - @object-ui/types@19.0.0-next.4
-  - @object-ui/react@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Patch Changes
-
+  - **Object entries, and object entries that open one of its views** (a `viewName`, such as "My deals"): the object's tile, as before.
+  - **Every other entry** (`dashboard`, `report`, `page`, `url`, `component`, `doc`, `action`): a light grey tile with a dark grey glyph, the entry's own `icon`, else its kind's (`NAV_KIND_ICON`: a dashboard, a column chart, a page, an outward arrow, a grid, a book, a bolt). No kind gets a colour of its own.
+  - **Recent, Favorites and Starred in the sidebar, and Home's "Recently accessed"**: an object, one of its views or one of its records is that object's tile; a dashboard, page or report is the neutral tile. The emoji these rows drew are gone.
+  - Group headings and separators are unchanged. The phone's app home lists the same menu, so it follows.
 - 58b513a: **Shipped in 19.0.0-next.2**, whose CHANGELOG missed this entry; listed here one prerelease late.
   
   feat(spec)!: an action's `locations` say what it acts on, not the part of the page it sits in
@@ -293,130 +90,15 @@
   - `@objectstack/platform-objects`, the examples and every other package: declarations and prose rewritten to the new words. The packages listed as `patch` change comments, test fixtures or authoring copy, except three that ship rewritten words: `@objectstack/plugin-approvals` and `@objectstack/service-datasource` (their declared actions' `locations`) and `@object-ui/layout` (a location literal it passes at runtime).
   
   Not moved: #37895 (the `skills/**` teaching of the new words; Blocked-by this change).
-- Updated dependencies [b503291]
-- Updated dependencies [f38a3ca]
-- Updated dependencies [22e1089]
-- Updated dependencies [e606bab]
-- Updated dependencies [9670e99]
-- Updated dependencies [8455490]
-- Updated dependencies [c2a3e61]
-- Updated dependencies [4d5cfa9]
-- Updated dependencies [d33183a]
-- Updated dependencies [d578952]
-- Updated dependencies [74a15cb]
-- Updated dependencies [81f2ff8]
-- Updated dependencies [ad3d04f]
-- Updated dependencies [751e839]
-- Updated dependencies [c06dac7]
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [4997cae]
-- Updated dependencies [7e1b2b9]
-- Updated dependencies [a56e1da]
-- Updated dependencies [1f1cd21]
-- Updated dependencies [10321fa]
-- Updated dependencies [fe0473d]
-- Updated dependencies [3550665]
-- Updated dependencies [148c6eb]
-- Updated dependencies [0a71cde]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [038ccf5]
-- Updated dependencies [079edad]
-- Updated dependencies [33a0d4f]
-- Updated dependencies [ee2ffca]
-- Updated dependencies [fd9ac00]
-- Updated dependencies [5df10ec]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [7870900]
-- Updated dependencies [3ffa92d]
-- Updated dependencies [2db5c6c]
-- Updated dependencies [9609c13]
-- Updated dependencies [cd10d6a]
-- Updated dependencies [da08375]
-- Updated dependencies [32dc5d8]
-- Updated dependencies [86ce7a3]
-- Updated dependencies [ce51400]
-- Updated dependencies [49c09ed]
-- Updated dependencies [fea0712]
-- Updated dependencies [9cbb41b]
-- Updated dependencies [ccdfe62]
-- Updated dependencies [08a1a89]
-- Updated dependencies [8db60b1]
-- Updated dependencies [f9c6f92]
-- Updated dependencies [d59478f]
-- Updated dependencies [a7f7f3f]
-- Updated dependencies [34daac1]
-- Updated dependencies [03f39cc]
-- Updated dependencies [898b056]
-- Updated dependencies [887f4de]
-- Updated dependencies [216524a]
-- Updated dependencies [c665d05]
-- Updated dependencies [d95948d]
-- Updated dependencies [d994002]
-- Updated dependencies [7971d24]
-- Updated dependencies [3fbcce2]
-- Updated dependencies [ba2d960]
-- Updated dependencies [945334e]
-- Updated dependencies [4fd11b9]
-- Updated dependencies [28c2fe8]
-- Updated dependencies [b29b77a]
-- Updated dependencies [f4d02e6]
-- Updated dependencies [f19ee34]
-- Updated dependencies [91fc398]
-- Updated dependencies [c1fb1fe]
-- Updated dependencies [dee7531]
-- Updated dependencies [a5fe764]
-- Updated dependencies [d042837]
-- Updated dependencies [c35318c]
-- Updated dependencies [62eecbc]
-- Updated dependencies [0d68ce2]
-- Updated dependencies [4b57756]
-- Updated dependencies [0346b57]
-- Updated dependencies [e6b424b]
-- Updated dependencies [94b3463]
-- Updated dependencies [d316627]
-- Updated dependencies [f576dee]
-- Updated dependencies [643519b]
-- Updated dependencies [c8b1dbb]
-- Updated dependencies [f950e92]
-- Updated dependencies [fc198b2]
-- Updated dependencies [5d8d69d]
-- Updated dependencies [fd06b7a]
-  - @objectstack/spec@19.0.0-next.3
-  - @object-ui/types@19.0.0-next.3
-  - @object-ui/core@19.0.0-next.3
-  - @object-ui/components@19.0.0-next.3
-  - @object-ui/react@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- Updated dependencies [34f7078]
-- Updated dependencies [0b539b6]
-- Updated dependencies [ab04434]
-- Updated dependencies [c23e556]
-- Updated dependencies [b4c99b8]
-- Updated dependencies [27ee984]
-- Updated dependencies [dbe0716]
-- Updated dependencies [3c53b85]
-- Updated dependencies [0b87f12]
-- Updated dependencies [b316afa]
-- Updated dependencies [8b47659]
-- Updated dependencies [a145e24]
-- Updated dependencies [6e2a8f2]
-  - @objectstack/spec@19.0.0-next.2
-  - @object-ui/react@19.0.0-next.2
-  - @object-ui/components@19.0.0-next.2
-  - @object-ui/core@19.0.0-next.2
-  - @object-ui/types@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Patch Changes
-
+- 691a0bc: feat(studio): the Studio left menu is drawn as the app's menu, in Studio's own graphite
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Groups collapse the way the app menu's do.** Each of the menu's groups is the app menu's collapsible group: its label is a disclosure button with a chevron, open by default; a search opens every group it lists, chevron included, and holds it open; in the phone drawer the label is the app menu's 44 px tap target. A group still carries no count: a number in the Studio menu is an entry's items.
+  - **An entry is the app menu's row.** It draws a bare line icon (no tile) before its name, at the app menu's row size; the open page's entry is the app menu's inset pill with a bar on its left edge.
+  - **Studio's own accent.** The pill and the bar are graphite, light and dark, whatever the app's theme colour is (`STUDIO_ACCENT` in the Studio tokens); the app's `accentColor` no longer reaches anything under that class either: its hover tint is a faint graphite. Only the app's logo keeps the app's colour.
+  - **New exports: `NavigationGroupSection` and its props type `NavigationGroupSectionProps`** (`@object-ui/layout`), the collapsible sidebar group the app menu draws every `group` entry with. The app menu renders exactly as before.
 - e2837e7: **Shipped in 19.0.0-next.0**, whose CHANGELOG missed this entry; listed here one prerelease late.
   
   fix(app-shell): a full-height console page gives the impersonation banner its height back
@@ -478,110 +160,109 @@
   - The console sidebar links an `ai:chat` entry to `/apps/<app>/component/ai/chat` with no querystring: the page reads the copy off the entry, not the URL. Other component entries still carry their `params` as querystring. `@object-ui/types`' app validator chains both new spec checks.
   
   New exports from `@objectstack/spec/ui`: `AiChatNavParamsSchema`, `AiChatNavParams` (author state), `AiChatNavParamsParsed`, `AI_CHAT_COMPONENT_REF`, `checkAiChatNavParams`, `checkAppSingleAiChatEntry`. The console page that reads these keys ships separately; until then an `ai:chat` entry opens the console's "component not registered" notice, as it did before.
+- 1a3eb7f: fix(console): clean up the Studio view editor's form-view leftovers, the retired package-less scope's references, and the sidebar's icon and colour resolvers
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The Studio view editor and the runtime view-config panel edit list views only, as a `view` holds since protocol 19 (ADR-0159 D7). The view inspector's form branch (the form-layout type picker, the form-variant schema and the required-field-in-a-gated-section Save gate, which only a form held in a view could reach) is removed, with `toInlineFormType` and the unused studio string `engine.viewPreview.formFailed` and the `engine.inspector.view.gatedRequired.*` strings. A form is edited as a `form` item.
+  - A record create or edit's chrome (`resolveRecordFormChrome`) no longer goes through the named-form-view reader that nothing called with a form; it gives the host's own buttons, labels and layout as before.
+  - The metadata list drops the `emptyListHint` host member that nothing set since the package-less Studio scope retired; two changes-panel comments that described that scope now say who narrows the list today.
+  - The sidebar's icon and colour resolvers (`useNavTargetIcon`, `useNavTargetColor`) answer as of the render that made them, as the label resolver does: an object's tile drawn before its read lands takes the object's colour once it lands, instead of staying gray. `NavTargetLabelResolver`, `NavTargetIconResolver` and `NavTargetColorResolver` (`@object-ui/layout`) now state that a resolver's answers are fixed for its identity and that it may keep them for its own lifetime only.
+  - `@objectstack/spec`: the protocol-19 semantic entry `internal-record-forms-not-loaded` no longer names the lint rule retired in that protocol in its acceptance text, and the `form` liveness note for `buttons` names the console form page's `readFormButton` as the reader, no longer the removed named-form chrome reader.
+- 4b8a67d: feat(layout): the sidebar remembers each user's open and closed groups in the browser, and opens the group holding the current page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A navigation group's open state used to be decided once, when the sidebar mounted, and was then forgotten: a reload put every group back to its authored default, and moving to a page inside a collapsed group (a link, Back, or a jump from the command palette) left that group closed over the page you were on.
+  
+  - A user's own expand or collapse of a group is now kept in the browser's local storage, per signed-in user, per app and per group. It wins over the group's authored `expanded` in either direction: a group the user opened stays open after a reload even when it declares `expanded: false`, and a group the user closed stays closed.
+  - Whenever the current page changes to one inside a closed group, that group opens. Opening it for the page is not the user's choice and is not stored: back on a page outside the group, a reload shows it as the user last left it.
+  - With no signed-in user nothing is stored, so one person's choice never reaches another person on a shared browser. Storage that cannot be read or written (a private window, blocked site data, a full quota) is treated as "nothing remembered": the sidebar draws the authored defaults and toggles still work for the session.
+  - A group's length still never decides whether it is open.
+  
+  `NavigationRenderer` keeps its props unchanged. The user is read from the `currentUserId` of the `templateContext` it is already handed, and the app from its `basePath`. A host that passes no `currentUserId` gets groups that open by the route and their `expanded`, as before. The choice stays in the browser: it does not follow the user to another device.
+- 8f241d4: feat(spec, layout, app-shell): a navigation entry with no `label` that opens a report or a page shows that report's or page's current label
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  
+  An app navigation entry without a `label` already showed, at render time, the current label of the view, object or dashboard it opens. A `report` entry naming a `reportName` and a `page` entry now do the same: the menu shows the report's or the page's label, in the viewer's language, and a renamed report or page shows its new name on the next load. Before, such an entry showed the target's machine name (for example `ge_jinji_chengdu_yu_gu_feiyong`), which is what the design mode's "Add menu item" wrote for a report or a page, and what a page created in the console writes when it is given no name. Entries already stored this way change with no edit. An entry whose target carries no label, or has not loaded, still shows the machine name. A `label` you write still renders verbatim. Nothing is stored for the absent case.
+  
+  `BaseNavItemSchema.label`'s describe now names report and page beside view, object and dashboard. The accepted shape does not change.
+  
+  `@object-ui/layout`: `NavLabelTarget` gains `{ kind: 'report'; reportName }` and `{ kind: 'page'; pageName }`, and `resolveNavItemLabel` asks a host's `NavTargetLabelResolver` for both. A host resolver that switches over `NavLabelTarget` and answers `undefined` by default keeps working, and those entries keep showing the machine name until it answers the two kinds.
+  
+  `@object-ui/app-shell`: `useNavTargetLabel` answers the two kinds from the served label (a page from the app bundle first), read by name where the caller asks for it, and the recent-items list asks the same resolver, so a menu entry and a recent row that open one report or page show the same text.
+- b9183ea: feat(app-shell): each business app's sidebar lists only its own favorites; the workbench's lists every app's, compact, after its menu
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: a console user who stars records, list views, objects, dashboards or conversations in more than one app.
+  
+  - **A business app lists its own favorites.** Its sidebar's Favorites rows are the favorites whose stored address names that app (the same reading `favoriteOwner` gives every star surface), plus those whose address names no app, such as a conversation (`/ai…`). A favorite starred in another app, or in an app that no longer resolves, is not listed there. Nav pins are unchanged: they were already per app.
+  - **The workbench lists every app's.** Its Favorites section holds every content favorite (other apps' nav pins are not included) and sits after the workbench menu instead of above it. Business apps keep the section where it was.
+  - **Compact rows in the workbench.** Each row is a tile and the name, one line, truncated. The tile draws the favorite's icon in the colour of the app it belongs to, the same face the app's icon tile has (its declared `branding.primaryColor`, else its automatic colour); a favorite no app owns draws the neutral tile. The tooltip carries the full name, the kind (a record's object), the app and when it was starred. The ⋯ menu is unchanged.
+  - **An app the member can no longer open.** A favorite whose address names an app that is not among the apps served to the member is drawn dimmed in the workbench, opens nothing on click, and its tooltip reads "App unavailable" (应用不可用); its ⋯ menu still removes it.
+  - **Inert favorite rows take the mouse.** A favorite row that opens nothing (its app is unavailable, or its conversation is gone) stays `aria-disabled` for screen readers, but no longer inherits the sidebar button's `pointer-events: none`, so hovering it opens the tooltip that says why; a click or a middle click on it still opens nothing.
+  - Both sidebars still list at most eight favorites.
+  - `NavigationRenderer` (`@object-ui/layout`) takes an optional `favoritesPlacement` (`'start'`, the default, or `'end'`): where the Favorites section sits relative to the menu. A host that passes nothing draws exactly as before.
+  - New strings `sidebar.appUnavailable`, `sidebar.starredWhen` and `home.recentApps.itemType.conversation` in every locale pack.
+- 3591ecf: feat(console): the sidebar's Favorites and Recent collapse and remember it; the workbench's Recent lists every app's entries
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: every console member, in every app's sidebar, and on the workbench home.
+  
+  - **Favorites and Recent collapse, and the choice is kept.** Each section's header is a button that opens and closes it, reachable from the keyboard and announcing whether it is open. The choice is one per person, the same in every app, and survives a reload and a switch to another app or device: it is kept with the person's other console preferences (the `ui.sidebar.sections` key), read in the same request as those, not in a new one, and written only when the person toggles a section. With no choice made, Favorites is open and Recent is closed. In the sidebar collapsed to icons both headers stay hidden, as before.
+  - **The workbench's Recent lists every app's entries.** A business app's Recent still lists what was opened in that app; the workbench's lists the newest five entries from every app. Each row is one compact line, the entry's icon on a tile in the colour of the app it was opened in and its name; the full name, its kind, its app and when it was opened are in the row's tooltip.
+  - **The workbench home drops its recent block from 768 px up**, where the sidebar lists the same entries; a phone keeps it. The block is titled 「最近使用」 / "Recent" in every language, the sidebar's own label.
+  - `@object-ui/layout`: `NavigationRenderer` takes an optional `favoritesCollapsed` / `onFavoritesCollapsedChange` pair; with the handler the Favorites header is a disclosure button, without it the header and section are unchanged.
+  - `@object-ui/i18n`: `home.recentApps.title` reads as each pack's `sidebar.recent`.
+- 59afb6c: fix(layout): a `url` menu entry that points at a server path (`/api/…`, `/_auth/…`, `/_account/…`) opens it with a full-page load in the same tab, as a button's `url` action does, instead of the console's 「页面不存在」
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone who opens a `type: 'url'` menu entry whose `url` is a rooted server path and that does not open in a new tab, such as the cloud sidebar's 组织设置 entry (`/api/v1/cloud/environments/production/detail`, a redirecting route): from the sidebar, the phone bottom bar, a page's `nav:menu` block, the design-mode menu, the ⌘K palette, the search results page, the account menu or a pinned favourite.
+  
+  - **Before.** Those surfaces handed the path to the console's router, which resolved it inside the console's own routes and showed 「页面不存在」 (Page not found). A button `url` action with the same target already did a full-page load.
+  - **Now.** One rule decides it everywhere: `isServerPath`, a path that STARTS with `/api/`, `/_auth/` or `/_account/`. The action runner's `url` action and its `navigation` alias use it; `resolveHref` marks such an entry `server: true`; `NavTargetLink` draws a same-tab menu link as a plain `<a href>` for a server path and a router link otherwise, and the ⌘K palette and the account menu load the document on `server`.
+  - **Unchanged.** An in-console path still routes in-app. A `target: '_blank'` entry still opens in a new tab. An absolute URL still follows the scheme rules it did. A nav entry's href takes no `apiBase` prefix, as before: a served console is mounted by the server it talks to, so a rooted path is same-origin, and the console's dev server proxies these prefixes.
+  - **A fix in the action runner.** It read `/api/` anywhere in a rooted target, so a console route with `/api/` deeper in its path (`/apps/api/…`, an app named `api`) or in its query string (`/apps/x?next=/api/…`) made a `url` action do a full-page load of the console instead of an in-app move. It now routes in-app, like the same menu entry. Nothing is refused: every target that opened still opens, at the same address. No producer in this repository writes such a target.
+  
+  New public surface (`Clause-②: yes (widening)`, nothing removed or narrowed):
+  
+  - `@object-ui/core`: `isServerPath(url: unknown): boolean`.
+  - `@object-ui/layout`: `resolveHref` answers `ResolvedNavHref` (new exported type), with the new optional field `server?: true`; `NavTargetLink` and `NavTargetLinkProps`.
+- Updated dependencies [2fa5aec]
+- Updated dependencies [18cba2c]
+- Updated dependencies [1a55571]
+- Updated dependencies [c7478b3]
 - Updated dependencies [0296d97]
-- Updated dependencies [bb76b8c]
-- Updated dependencies [d9bc148]
-- Updated dependencies [c42a045]
-- Updated dependencies [58570d8]
-- Updated dependencies [81c68b3]
-- Updated dependencies [eb683b8]
-- Updated dependencies [561fe12]
-- Updated dependencies [f722411]
-- Updated dependencies [c3a4a30]
-- Updated dependencies [b1c41e5]
-- Updated dependencies [ea1b70a]
-- Updated dependencies [dedc16c]
-- Updated dependencies [adb65d1]
-- Updated dependencies [adb65d1]
-- Updated dependencies [87af66e]
-- Updated dependencies [ddd5941]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [bebc2cf]
-- Updated dependencies [c3da753]
-- Updated dependencies [9a65a48]
-- Updated dependencies [9b99640]
-- Updated dependencies [712df42]
-- Updated dependencies [579b857]
-- Updated dependencies [50b4bf8]
-- Updated dependencies [3eb778d]
-- Updated dependencies [91875c7]
-- Updated dependencies [1bc265f]
-- Updated dependencies [39fafc0]
-- Updated dependencies [b1490f2]
-- Updated dependencies [44ccf94]
-- Updated dependencies [1dbf19a]
-- Updated dependencies [14badad]
-- Updated dependencies [f4d6bc5]
-- Updated dependencies [6e8f663]
-- Updated dependencies [3e87d7b]
-- Updated dependencies [f07d63a]
-- Updated dependencies [709a087]
-- Updated dependencies [54dc93a]
-- Updated dependencies [56c9cae]
-- Updated dependencies [2980483]
-- Updated dependencies [1028438]
-- Updated dependencies [c826e8a]
-- Updated dependencies [8fbae19]
-- Updated dependencies [b620c4b]
-- Updated dependencies [1f97fce]
-- Updated dependencies [babd660]
-  - @objectstack/spec@19.0.0-next.1
-  - @object-ui/core@19.0.0-next.1
-  - @object-ui/react@19.0.0-next.1
-  - @object-ui/components@19.0.0-next.1
-  - @object-ui/types@19.0.0-next.1
-
-## 19.0.0-next.0
-
-### Minor Changes
-
-- a23164e: feat(spec, ui): an object takes a colour from a fixed palette, and its icon is drawn as a white glyph on a square of that colour
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: added
-  
-  - **`ObjectSchema.color` (new, optional).** One name from a closed palette of nine: `gray`, `blue`, `teal`, `green`, `amber`, `orange`, `red`, `pink`, `purple` (exported as `OBJECT_COLORS` and the `ObjectColor` type from `@objectstack/spec/data`). No free colour values: `color: '#ff0000'` is refused, and the refusal lists the nine names. An object without a `color` is drawn in the neutral `gray`. Nothing to migrate: every existing object stays valid and simply has no colour.
-  - **The AI blueprint carries it too.** `BlueprintObjectSchema.color` is the same leaf (required-but-nullable on `SolutionBlueprintStrictSchema`, like `icon`), and its rule asks the model to colour every object and give each object of one solution a different colour while the palette lasts. A producer of the STRICT shape must now send `color` on each object, `null` when it has none; the lenient shape a stored blueprint is read with keeps it optional.
-  - **`ObjectIconTile` (new, `@object-ui/components`).** Draws an icon name as a white glyph on a rounded square of a palette colour, in four sizes. Each name has a light-theme and a dark-theme value chosen so the white glyph keeps at least 3:1 contrast. `OBJECT_COLOR_TILE_CLASS` and `objectColorOrDefault` are exported with it.
-  - **Navigation draws objects as tiles.** In the sidebar, the app-home menu and the phone menu, every entry that opens an object is drawn as that object's tile: the entry's own `icon` when it names one, else the object's, on the object's colour. Dashboards, pages and links keep their line icons. `NavigationRenderer` takes a new `resolveTargetColor` resolver (`NavTargetColorResolver`) beside `resolveTargetIcon`; the console answers it from the object metadata it already holds (`useNavTargetColor`). A host that passes no `resolveTargetColor` gets its object entries as gray tiles where it had line icons.
-  - **The designer picks icon and colour together.** In the object's settings, the icon picker shows the nine colour swatches, and the trigger and every icon in the grid are previewed as the tile they become. The picker elsewhere (pages, apps, navigation entries) is unchanged: only objects carry a colour.
-  - The other places that draw an object's icon (list and record headers, search, related-record chips, the designer's object lists) switch to the tile in a follow-up release.
-  
-  `@objectstack/metadata-core`: the field-level-security reference table classifies the new `color` key as `keep` (a palette name names no field).
-  
-  `@objectstack/platform-objects`: the generic object form's metadata-form packs ship the new `color` row's label and help text in all 10 locales.
-
-### Patch Changes
-
-- a2dc858: feat(ui): every menu row is a tile: objects and their views in the object's colour, everything else on a light grey tile
-  
-  Clause-②: yes (widening) — `@object-ui/components` adds `NeutralIconTile`, `NeutralIconTileProps` and `NEUTRAL_ICON_TILE_CLASS`; `@object-ui/layout` adds `NAV_KIND_ICON` and `resolveNavKindIcon`; nothing removed or renamed
-  Metadata-protocol: none
-  
-  The sidebar drew an object entry as its object's colour tile and every other entry as a bare line icon, so one column mixed solid squares and outlines. Now every row is a tile of the same size and corners, and colour still says only which object a row opens:
-  
-  - **Object entries, and object entries that open one of its views** (a `viewName`, such as "My deals"): the object's tile, as before.
-  - **Every other entry** (`dashboard`, `report`, `page`, `url`, `component`, `doc`, `action`): a light grey tile with a dark grey glyph, the entry's own `icon`, else its kind's (`NAV_KIND_ICON`: a dashboard, a column chart, a page, an outward arrow, a grid, a book, a bolt). No kind gets a colour of its own.
-  - **Recent, Favorites and Starred in the sidebar, and Home's "Recently accessed"**: an object, one of its views or one of its records is that object's tile; a dashboard, page or report is the neutral tile. The emoji these rows drew are gone.
-  - Group headings and separators are unchanged. The phone's app home lists the same menu, so it follows.
-- 691a0bc: feat(studio): the Studio left menu is drawn as the app's menu, in Studio's own graphite
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  - **Groups collapse the way the app menu's do.** Each of the menu's groups is the app menu's collapsible group: its label is a disclosure button with a chevron, open by default; a search opens every group it lists, chevron included, and holds it open; in the phone drawer the label is the app menu's 44 px tap target. A group still carries no count: a number in the Studio menu is an entry's items.
-  - **An entry is the app menu's row.** It draws a bare line icon (no tile) before its name, at the app menu's row size; the open page's entry is the app menu's inset pill with a bar on its left edge.
-  - **Studio's own accent.** The pill and the bar are graphite, light and dark, whatever the app's theme colour is (`STUDIO_ACCENT` in the Studio tokens); the app's `accentColor` no longer reaches anything under that class either: its hover tint is a faint graphite. Only the app's logo keeps the app's colour.
-  - **New exports: `NavigationGroupSection` and its props type `NavigationGroupSectionProps`** (`@object-ui/layout`), the collapsible sidebar group the app menu draws every `group` entry with. The app menu renders exactly as before.
 - Updated dependencies [8236d9b]
 - Updated dependencies [1d28405]
 - Updated dependencies [b02484e]
 - Updated dependencies [7a3f86c]
+- Updated dependencies [80ff391]
 - Updated dependencies [52a2398]
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [1cbcf46]
 - Updated dependencies [1c05546]
+- Updated dependencies [38f702c]
 - Updated dependencies [42b4d09]
+- Updated dependencies [22e1089]
 - Updated dependencies [4ffe9d3]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
 - Updated dependencies [b38e133]
+- Updated dependencies [34f7078]
 - Updated dependencies [f796089]
 - Updated dependencies [8f49499]
 - Updated dependencies [b68f9ae]
@@ -589,7 +270,10 @@
 - Updated dependencies [8e46424]
 - Updated dependencies [f4dbcc2]
 - Updated dependencies [9c29d73]
+- Updated dependencies [4d5cfa9]
 - Updated dependencies [0739dee]
+- Updated dependencies [0b539b6]
+- Updated dependencies [bb76b8c]
 - Updated dependencies [89364b4]
 - Updated dependencies [dfc6bbf]
 - Updated dependencies [97b9d1e]
@@ -606,8 +290,13 @@
 - Updated dependencies [99a0e4f]
 - Updated dependencies [c0716ed]
 - Updated dependencies [7bd5d28]
+- Updated dependencies [cf4d9b2]
 - Updated dependencies [1b2cd80]
+- Updated dependencies [d9bc148]
 - Updated dependencies [9062756]
+- Updated dependencies [c42a045]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
 - Updated dependencies [cdb327f]
 - Updated dependencies [6ffa816]
 - Updated dependencies [09ba0c7]
@@ -617,6 +306,7 @@
 - Updated dependencies [5dd856f]
 - Updated dependencies [5dd856f]
 - Updated dependencies [3819afe]
+- Updated dependencies [be2df75]
 - Updated dependencies [61722e9]
 - Updated dependencies [f6902e9]
 - Updated dependencies [df81f4c]
@@ -641,7 +331,9 @@
 - Updated dependencies [f7b172f]
 - Updated dependencies [a0b01fa]
 - Updated dependencies [5d2ce34]
+- Updated dependencies [ab04434]
 - Updated dependencies [59392ed]
+- Updated dependencies [74a15cb]
 - Updated dependencies [e01b8be]
 - Updated dependencies [d96c878]
 - Updated dependencies [c99156e]
@@ -671,6 +363,7 @@
 - Updated dependencies [4fb7169]
 - Updated dependencies [d953558]
 - Updated dependencies [af566c2]
+- Updated dependencies [81f2ff8]
 - Updated dependencies [cedc094]
 - Updated dependencies [c9b0a23]
 - Updated dependencies [6b360ab]
@@ -696,8 +389,10 @@
 - Updated dependencies [170ca48]
 - Updated dependencies [d33bf5a]
 - Updated dependencies [9ed18a5]
+- Updated dependencies [ad3d04f]
 - Updated dependencies [236c804]
 - Updated dependencies [c261a7c]
+- Updated dependencies [58570d8]
 - Updated dependencies [f548bdc]
 - Updated dependencies [e72f2aa]
 - Updated dependencies [9f6f306]
@@ -716,14 +411,18 @@
 - Updated dependencies [dca608a]
 - Updated dependencies [baf2678]
 - Updated dependencies [13d1e95]
+- Updated dependencies [81c68b3]
 - Updated dependencies [6db1dc2]
 - Updated dependencies [3ae62ac]
 - Updated dependencies [6c7c6db]
 - Updated dependencies [493ad09]
 - Updated dependencies [78437e2]
+- Updated dependencies [751e839]
 - Updated dependencies [ed4d322]
+- Updated dependencies [eb683b8]
 - Updated dependencies [4ab2c82]
 - Updated dependencies [04f9861]
+- Updated dependencies [c06dac7]
 - Updated dependencies [e605773]
 - Updated dependencies [0628e08]
 - Updated dependencies [713545f]
@@ -758,8 +457,10 @@
 - Updated dependencies [73f2cf4]
 - Updated dependencies [8a741ab]
 - Updated dependencies [60e79ed]
+- Updated dependencies [561fe12]
 - Updated dependencies [595844b]
 - Updated dependencies [6cfa758]
+- Updated dependencies [f722411]
 - Updated dependencies [28588d0]
 - Updated dependencies [3b58921]
 - Updated dependencies [c45dd80]
@@ -768,6 +469,8 @@
 - Updated dependencies [d463c46]
 - Updated dependencies [ad50d61]
 - Updated dependencies [7501d0c]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [41dd132]
 - Updated dependencies [45ef94e]
 - Updated dependencies [d7411fa]
@@ -778,16 +481,28 @@
 - Updated dependencies [d24e4ab]
 - Updated dependencies [f66340a]
 - Updated dependencies [fed637c]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
 - Updated dependencies [1948c5f]
+- Updated dependencies [37c9ccb]
 - Updated dependencies [7a7ab47]
+- Updated dependencies [c23e556]
 - Updated dependencies [08f4bad]
+- Updated dependencies [c3a4a30]
 - Updated dependencies [70f454a]
 - Updated dependencies [368deee]
 - Updated dependencies [8644ce7]
 - Updated dependencies [8aecf6d]
+- Updated dependencies [b4c99b8]
 - Updated dependencies [8ddadc1]
 - Updated dependencies [08bf7d2]
 - Updated dependencies [a03bc4e]
+- Updated dependencies [a56e1da]
+- Updated dependencies [27ee984]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [b1c41e5]
+- Updated dependencies [ea1b70a]
+- Updated dependencies [10321fa]
 - Updated dependencies [021524c]
 - Updated dependencies [129e637]
 - Updated dependencies [13f5466]
@@ -806,6 +521,7 @@
 - Updated dependencies [4f9a3f8]
 - Updated dependencies [1cda7ea]
 - Updated dependencies [a68b475]
+- Updated dependencies [43ae80e]
 - Updated dependencies [5078f2f]
 - Updated dependencies [57445a6]
 - Updated dependencies [01967c3]
@@ -814,6 +530,7 @@
 - Updated dependencies [1f3e9f6]
 - Updated dependencies [8b1841f]
 - Updated dependencies [012f0a1]
+- Updated dependencies [dedc16c]
 - Updated dependencies [227e952]
 - Updated dependencies [422df61]
 - Updated dependencies [06c1f54]
@@ -823,17 +540,24 @@
 - Updated dependencies [c0dd417]
 - Updated dependencies [0439a04]
 - Updated dependencies [517e415]
+- Updated dependencies [0f2778c]
 - Updated dependencies [5bf7242]
 - Updated dependencies [f92d271]
 - Updated dependencies [6ddb97b]
+- Updated dependencies [adb65d1]
+- Updated dependencies [adb65d1]
 - Updated dependencies [3d4f423]
 - Updated dependencies [d7f299c]
 - Updated dependencies [f9fda2a]
 - Updated dependencies [91138ec]
 - Updated dependencies [9981f27]
+- Updated dependencies [87af66e]
 - Updated dependencies [3801775]
 - Updated dependencies [40570d6]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
 - Updated dependencies [2a6f26a]
+- Updated dependencies [ddd5941]
 - Updated dependencies [b7dee0e]
 - Updated dependencies [68250f6]
 - Updated dependencies [fd462c5]
@@ -841,8 +565,11 @@
 - Updated dependencies [6831e04]
 - Updated dependencies [efaafe3]
 - Updated dependencies [875ae40]
+- Updated dependencies [1de73c0]
 - Updated dependencies [da50177]
+- Updated dependencies [fe0473d]
 - Updated dependencies [7e9c50c]
+- Updated dependencies [6f82fd0]
 - Updated dependencies [5cf9941]
 - Updated dependencies [5f34d65]
 - Updated dependencies [204356a]
@@ -853,32 +580,294 @@
 - Updated dependencies [ebac615]
 - Updated dependencies [2d18ba8]
 - Updated dependencies [c2f8bff]
+- Updated dependencies [d58bf7a]
+- Updated dependencies [dbe0716]
+- Updated dependencies [3550665]
 - Updated dependencies [98b17fe]
+- Updated dependencies [148c6eb]
+- Updated dependencies [bebc2cf]
 - Updated dependencies [8d60333]
 - Updated dependencies [db46566]
+- Updated dependencies [0a71cde]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
 - Updated dependencies [c385d3b]
+- Updated dependencies [038ccf5]
 - Updated dependencies [2776e88]
+- Updated dependencies [c3da753]
+- Updated dependencies [9a65a48]
+- Updated dependencies [079edad]
+- Updated dependencies [9b99640]
+- Updated dependencies [712df42]
+- Updated dependencies [33a0d4f]
 - Updated dependencies [083e040]
+- Updated dependencies [579b857]
+- Updated dependencies [50b4bf8]
+- Updated dependencies [3eb778d]
+- Updated dependencies [91875c7]
+- Updated dependencies [1bc265f]
+- Updated dependencies [39fafc0]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [b1490f2]
+- Updated dependencies [44ccf94]
+- Updated dependencies [1dbf19a]
+- Updated dependencies [7d6742a]
+- Updated dependencies [14badad]
+- Updated dependencies [f4d6bc5]
+- Updated dependencies [6e8f663]
+- Updated dependencies [3e87d7b]
+- Updated dependencies [f07d63a]
+- Updated dependencies [709a087]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [54dc93a]
+- Updated dependencies [3c53b85]
+- Updated dependencies [56c9cae]
+- Updated dependencies [5df10ec]
+- Updated dependencies [2980483]
+- Updated dependencies [1028438]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [67d87f3]
+- Updated dependencies [c826e8a]
+- Updated dependencies [8fbae19]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [b620c4b]
+- Updated dependencies [7870900]
+- Updated dependencies [1f97fce]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [0b87f12]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [32dc5d8]
+- Updated dependencies [b316afa]
+- Updated dependencies [8b47659]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [d769237]
+- Updated dependencies [ce51400]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [ccdfe62]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [a145e24]
+- Updated dependencies [d59478f]
+- Updated dependencies [6e2a8f2]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [887f4de]
+- Updated dependencies [9da8804]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [a549983]
+- Updated dependencies [3fbcce2]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [28c2fe8]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [dee7531]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [af457fe]
+- Updated dependencies [c35318c]
+- Updated dependencies [babd67f]
+- Updated dependencies [62eecbc]
+- Updated dependencies [e542b7b]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [f13adae]
+- Updated dependencies [e6b424b]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [94b3463]
+- Updated dependencies [5704d13]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [3872243]
+- Updated dependencies [147f389]
+- Updated dependencies [d7d4605]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [44d0f88]
+- Updated dependencies [d38006b]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [77d1564]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b98173c]
+- Updated dependencies [c19307a]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1e0063f]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [599a005]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [724b369]
+- Updated dependencies [c9ea363]
+- Updated dependencies [8c023b2]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [d07ece7]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [37a2151]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [05e97de]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [726956e]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d6508b1]
+- Updated dependencies [09a1d7b]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [54e71e9]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [f61773f]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [538565c]
+- Updated dependencies [2475dac]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [2affdcd]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [9d033b7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [28ed967]
+- Updated dependencies [d89b4a4]
+- Updated dependencies [14fce1d]
+- Updated dependencies [6eb313c]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [39f28e8]
+- Updated dependencies [af545ea]
+- Updated dependencies [860fa47]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [a660413]
+- Updated dependencies [cf323ff]
+- Updated dependencies [59afb6c]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [33a4274]
+- Updated dependencies [b82e007]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [6642e7a]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [809c0d5]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [a071255]
+- Updated dependencies [01e2725]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [5d8d69d]
 - Updated dependencies [66c854d]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [98a4b0c]
 - Updated dependencies [372ce7c]
+- Updated dependencies [398a798]
 - Updated dependencies [3aa008d]
+- Updated dependencies [57357ab]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [69dd4b0]
 - Updated dependencies [378c955]
 - Updated dependencies [56fa31b]
+- Updated dependencies [babd660]
 - Updated dependencies [7d50dc8]
+- Updated dependencies [425b0ab]
 - Updated dependencies [595e9cb]
 - Updated dependencies [20d025f]
 - Updated dependencies [64b278e]
 - Updated dependencies [695b9db]
 - Updated dependencies [9c5fb3e]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+- Updated dependencies [d5be690]
 - Updated dependencies [d280de9]
 - Updated dependencies [f9dd033]
 - Updated dependencies [6296909]
 - Updated dependencies [660e7cd]
-  - @objectstack/spec@19.0.0-next.0
-  - @object-ui/types@19.0.0-next.0
-  - @object-ui/core@19.0.0-next.0
-  - @object-ui/components@19.0.0-next.0
-  - @object-ui/react@19.0.0-next.0
+  - @objectstack/spec@19.0.0
+  - @object-ui/types@19.0.0
+  - @object-ui/core@19.0.0
+  - @object-ui/components@19.0.0
+  - @object-ui/react@19.0.0
 
 ## 18.6.0
 

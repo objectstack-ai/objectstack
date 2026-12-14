@@ -830,6 +830,35 @@ describe('get_record_context — a related list\'s where, orderBy and limit (ADR
     expect(listReads(door)).toEqual([]);
   });
 
+  it.each<[string, Partial<FakeApp>, (app: FakeApp) => void]>([
+    ['outside the caller\'s queryable fields', { unqueryableFields: { policy_revision: ['policy'] } }, () => {}],
+    ['declaring a masking rule, with no queryable answer (the contract\'s fallback)', { noQueryableAnswer: true }, (app) => {
+      const fields = (app.objects.policy_revision as { fields: Record<string, Record<string, unknown>> }).fields;
+      fields.policy = { ...fields.policy, maskingRule: { strategy: 'partial' } };
+    }],
+  ])('a related list\'s link field is judged like a where/orderBy field: a link %s drops the section with the statement, no list read', async (_label, overrides, edit) => {
+    const app = filteredApp({}, overrides);
+    edit(app);
+    const door = fakeDoor(app);
+    const out = await executeGetRecordContext(CALL, door);
+    expect(out.data.related).toBeUndefined();
+    expect(out.notes).toEqual([{ kind: 'not_visible', text: sentencesFor([]).notVisible }]);
+    expect(listReads(door)).toEqual([]);
+    // The root's own answer is untouched: a field-level rule never refuses the pack.
+    expect(out.data.fields.map((f) => f.name)).toEqual(['title']);
+  });
+
+  it.each<[string, Partial<FakeApp>]>([
+    ['the caller\'s queryable fields', {}],
+    ['the contract\'s fallback (no queryable answer, no masking rule)', { noQueryableAnswer: true }],
+  ])('control: a related list\'s link field the caller can query on, by %s, reads the list filtered by it', async (_label, overrides) => {
+    const door = fakeDoor(filteredApp({}, overrides));
+    const out = await executeGetRecordContext(CALL, door);
+    expect(out.data.related![0].rows.map((r) => r.id)).toEqual(['r1', 'r2', 'r3']);
+    expect(out.notes).toEqual([]);
+    expect(listReads(door)[0].opts).toMatchObject({ where: { policy: 'p1' } });
+  });
+
   it('control: the same where and orderBy on fields the caller can query on read the list', async () => {
     const out = await run(filteredApp({ where: { sort_no: { $gt: 0 } }, orderBy: [{ field: 'sort_no', order: 'asc' }] }));
     expect(out.data.related![0].rows.map((r) => r.id)).toEqual(['r2', 'r1', 'r3']);

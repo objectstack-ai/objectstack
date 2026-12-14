@@ -37,13 +37,15 @@ import {
   SysMetadataObject, SysMetadataHistoryObject, SysMetadataCommitObject, SysMetadataAuditObject,
 } from '@objectstack/metadata-core';
 import { resetPlatformAdminEmailMemo } from '@objectstack/core';
-import { interpolate, MessagingService } from '@objectstack/service-messaging';
+import { interpolate, MessagingService, NotificationTextRenderer } from '@objectstack/service-messaging';
+import { FileI18nAdapter } from '@objectstack/service-i18n';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { SysMetadataActivation } from '@objectstack/platform-objects/system';
 
 import { SecurityPlugin } from './security-plugin.js';
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
 import { ACCESS_UPGRADE_TOPIC } from './access-upgrade-report.js';
+import { SecurityTranslations } from './translations/index.js';
 import { UPGRADE_IMPACT_TOPIC } from './upgrade-impact-report.js';
 import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notification-topics.js';
 import { expectDeclaredVariablesRender } from './upgrade-report-topic-variables.testkit.js';
@@ -188,6 +190,51 @@ describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:boots
     const input = (emit.mock.calls[0] as any[])[0];
     expectDeclaredVariablesRender(UPGRADE_REPORT_NOTIFICATION_TOPICS.find((d) => d.topic === ACCESS_UPGRADE_TOPIC)!, input.payload, interpolate);
     expect(input.payload.counts.reEnablements).toBe(1);
+  });
+
+  // [#40643] The notice an administrator reads lists the finding itself, in
+  // their language, rendered the way the messaging service renders it at
+  // delivery (`keyedText` through its own renderer, over this package's own
+  // bundle), and names the Setup page holding the findings, never the server log.
+  it('[#40643] the notice lists the finding with its step in each console locale, names Setup, and no server log', async () => {
+    const { emit } = await boot('single', true);
+    const input = (emit.mock.calls[0] as any[])[0];
+    const i18n = new FileI18nAdapter({ defaultLocale: 'en' });
+    for (const [locale, data] of Object.entries(SecurityTranslations)) i18n.loadTranslations(locale, data as Record<string, unknown>);
+    const renderer = new NotificationTextRenderer({ getData: () => undefined, getI18n: () => i18n as never });
+    const literal = { title: input.payload.title, body: input.payload.body };
+    const rendered = (locale: string) => renderer.render(input.keyedText, literal, locale);
+
+    // The literal English is the `en` catalog rendered: one text whichever path delivered it.
+    expect(rendered('en')).toEqual(literal);
+    expect(literal.title).toBe('An upgrade changed what your access settings cover');
+    const SETUP: Record<string, string> = {
+      en: 'Setup › Notifications › Notification Events',
+      'zh-CN': '系统设置 › 消息通知 › 通知事件',
+      'ja-JP': 'セットアップ › 通知 › 通知イベント',
+      'es-ES': 'Configuración › Notificaciones › Eventos de notificación',
+    };
+    for (const locale of Object.keys(SETUP)) {
+      const { title, body } = rendered(locale);
+      const lines = body.split('\n');
+      // The intro, the one finding, the Setup line.
+      expect(lines, locale).toHaveLength(3);
+      expect(lines[1], locale).toContain('u1_sales_rep');
+      expect(lines[1], locale).toContain('u1_sales_representative');
+      expect(lines[2], locale).toContain(SETUP[locale]);
+      expect(body, locale).not.toMatch(/server log|\[security\]|日志|ログ|registro del servidor/);
+      if (locale !== 'en') {
+        expect(title, locale).not.toBe(literal.title);
+        expect(body, locale).not.toContain('Nothing was changed');
+      }
+    }
+    const zh = rendered('zh-CN');
+    expect(zh.title).toBe('升级改变了你的访问设置所覆盖的范围');
+    expect(zh.body.split('\n')[1]).toBe('• 权限集「u1_sales_rep」：你已停用它，而软件包 com.acme.u1 不再提供这个名称，改为提供 '
+      + 'u1_sales_representative，这些都没有停用记录；其中之一可能就是同一项，以新名称重新生效了。请逐一查看，并停用改名后的那一项。');
+    expect(zh.body.split('\n')[2]).toBe('完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。');
+    // The data a template or the Setup page reads is unchanged.
+    expect(input.payload.counts).toEqual({ reEnablements: 1, orphans: 1, collisions: 0, brokenReferences: 0, uncoveredDenies: 0 });
   });
 
   for (const posture of ['isolated', 'group'] as const) {

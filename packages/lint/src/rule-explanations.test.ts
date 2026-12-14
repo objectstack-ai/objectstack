@@ -21,6 +21,7 @@ import { FieldSchema } from '@objectstack/spec/data';
 import * as indexBarrel from './index.js';
 import { RULE_EXPLANATIONS, explainRule } from './rule-explanations.js';
 import { CARRIER_ROOTS, CONSUMER_ROOTS, FIELD_NO_CONSUMERS } from './validate-field-consumers.js';
+import { FORM_REQUIRED_IN_GATED_SECTION, GATED_SECTION_ROOTS } from './validate-required-in-gated-section.js';
 import { NAMESPACE_NO_CUSTOMIZATION_PAIR } from './validate-customization-namespace.js';
 import { DIMENSION_VIRTUAL_FIELD_REFUSED } from './validate-dataset-measure-aggregates.js';
 
@@ -99,6 +100,11 @@ describe('rule explanations (#22161)', () => {
     expect(text).toContain(
       `Roots scanned: ${CONSUMER_ROOTS.join(', ')} (consumers) · ${CARRIER_ROOTS.join(', ')} (carriers).`,
     );
+  });
+
+  it('the form-required-in-gated-section text lists exactly the roots the rule fences', () => {
+    const text = explainRule(FORM_REQUIRED_IN_GATED_SECTION)!.paragraphs.join('\n');
+    expect(text).toContain(`Roots fenced: ${GATED_SECTION_ROOTS.join(', ')}.`);
   });
 
   // [#28473] The module imports nothing, so the pairing rule's numbers and

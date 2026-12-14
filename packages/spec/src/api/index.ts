@@ -74,6 +74,9 @@ export * from './push-relay.zod';
 // The AI answer follow-up routes cloud's service-ai serves: saved
 // questions, an answer turned into an artifact, and an answer's rating.
 export * from './ai-answer.zod';
+// The run routes of a customer-built agent (ADR-0164 D4, D6): the Studio test
+// panel runs an agent on one record and reads its past runs (#40905).
+export * from './ai-agent-run.zod';
 // The stop of a chat turn the console's Stop sends (#40047): the server ends
 // the turn before its next round instead of running it on.
 export * from './ai-turn-stop.zod';

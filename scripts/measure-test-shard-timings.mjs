@@ -63,6 +63,26 @@
 //   Anything absent for any other reason is simply not in the output, so the
 //   caller can name it rather than estimate it.
 //
+//   PER-TASK WEIGHTS, RECORDED AND NOT YET READ (ruling record 7528888514). A
+//   package's weight in `packages` is the SUM of its `test` and `test:repo`
+//   windows (#16550). The dataset also carries `taskSeconds` -- per package,
+//   each task's weight apart, e.g.
+//     "taskSeconds": { "@objectstack/runtime": { "test": 1056.63, "test:repo": 65.96 } }
+//   -- computed by the weight's own rules, from the readings the weight is
+//   computed from (collectSamples pushes both in one call): a task counts only
+//   in a run where every leg of its package was a cache MISS with exit 0,
+//   slices are summed within one run before the cross-run median, an
+//   incomplete slice set adds nothing, and a `carriedOver` package carries its
+//   prior row on the same cache-HIT witness (no row when the prior dataset had
+//   none -- never one inferred from the weight). `provisional` covers a row as
+//   it covers the weight; the one way a task's depth can fall below its
+//   package's is a window whose runs straddle a commit that added or removed
+//   the package's `test:repo` task, where that task is medianed over the runs
+//   that carried it. ⛔ NOTHING READS `taskSeconds` YET: no slicing rule, shard
+//   width, pin or `serialFloorOf` reads it, and `packages` is byte-for-byte
+//   what it was without it. The seat judges per-task shard floors against the
+//   refresh that first writes it; a reader lands only through its own ruling.
+//
 //   `.github/workflows/shard-timings-refresh.yml` does all of this on a weekly
 //   timer and opens the PR.
 //
@@ -111,6 +131,7 @@ import {
   SLICE_ENV,
 } from './partition-test-shards.mjs';
 import { isEntrypoint } from './invoked-as.mjs';
+import { TASK_SECONDS_PROVENANCE, taskSecondsOf } from './measure-test-shard-timings-task-seconds.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_OUT = path.join(REPO_ROOT, 'scripts', 'test-shard-timings.json');
@@ -500,6 +521,15 @@ export function samplesFromSummary(
   const samples = new Map();
   const skippedCached = [];
   const slices = new Map();
+  // Ruling record 7528888514: the same kept legs, each task's seconds APART --
+  // name -> Map(task -> seconds), in SAMPLED_TASKS order -- for the dataset's
+  // `taskSeconds` field (see buildDataset). Beside `samples`, never in place of
+  // it, for the reason `slices` rides beside it: the drift gate and the timing
+  // report import this function and read `samples` as name -> seconds. A
+  // package enters it on exactly the condition it enters `samples` (every leg a
+  // MISS with exit 0), so a per-task reading never exists without the
+  // whole-package reading it is a part of.
+  const taskSamples = new Map();
   for (const [name, legs] of legsByPackage) {
     const readings = [...legs.values()];
     // Cache wins over failure when both are present: either alone already
@@ -522,8 +552,11 @@ export function samplesFromSummary(
     }
     samples.set(name, seconds);
     if (slice) slices.set(name, slice);
+    const perTask = new Map();
+    for (const taskName of SAMPLED_TASKS) if (legs.has(taskName)) perTask.set(taskName, legs.get(taskName).seconds);
+    taskSamples.set(name, perTask);
   }
-  return { samples, skippedCached, slices };
+  return { samples, skippedCached, slices, taskSamples };
 }
 
 // The weight an unmeasured package gets: its test-file count times this rate.
@@ -563,11 +596,26 @@ export function collectSamples(perSummary) {
   // registered in input order so the tag list reads newest-first the way the
   // workflow feeds the runs.
   const runReadings = new Map();
-  const push = (name, seconds, run) => {
+  // Ruling record 7528888514: every executed per-run reading of each TASK of a
+  // package -- name -> Map(task -> [seconds, ...]) -- pushed in the same call,
+  // from the same run, as the whole-package reading it is a part of. So the
+  // per-task readings obey every rule the package's do (a cache HIT or failed
+  // leg in a run adds neither; slices are summed within a run first; an
+  // incomplete slice set adds neither), and buildDataset medians them the way
+  // it medians `bySample`.
+  const byTaskSample = new Map();
+  const push = (name, seconds, run, perTask = null) => {
     if (!bySample.has(name)) bySample.set(name, []);
     bySample.get(name).push(seconds);
     if (!runReadings.has(run)) runReadings.set(run, []);
     runReadings.get(run).push([name, seconds]);
+    if (perTask === null) return;
+    if (!byTaskSample.has(name)) byTaskSample.set(name, new Map());
+    const byTask = byTaskSample.get(name);
+    for (const [taskName, taskSeconds] of perTask) {
+      if (!byTask.has(taskName)) byTask.set(taskName, []);
+      byTask.get(taskName).push(taskSeconds);
+    }
   };
 
   // A file-sharded package (#16173) arrives as n partial windows across n
@@ -609,13 +657,19 @@ export function collectSamples(perSummary) {
   // duplicate refusal below is what keeps that default honest when more than one
   // run is fed without declaring itself.
   const sliceLedger = new Map();
-  for (const { samples, skippedCached, slices, run = null } of perSummary) {
+  // The per-task half of each ledger slot (ruling record 7528888514): keyed by
+  // the slot's own `seen` map, then by slice index, holding that slice's
+  // name -> seconds per task. Kept apart so the ledger above, its duplicate
+  // refusal and its sum stay exactly as they were.
+  const sliceTaskLedger = new Map();
+  for (const { samples, skippedCached, slices, taskSamples, run = null } of perSummary) {
     if (!runReadings.has(run)) runReadings.set(run, []);
     for (const n of skippedCached) cachedNames.add(n);
     for (const [name, seconds] of samples) {
       const slice = slices?.get(name) ?? null;
+      const perTask = taskSamples?.get(name) ?? null;
       if (!slice) {
-        push(name, seconds, run);
+        push(name, seconds, run, perTask);
         continue;
       }
       if (!sliceLedger.has(run)) sliceLedger.set(run, new Map());
@@ -640,6 +694,8 @@ export function collectSamples(perSummary) {
         );
       }
       seen.set(slice.index, seconds);
+      if (!sliceTaskLedger.has(seen)) sliceTaskLedger.set(seen, new Map());
+      sliceTaskLedger.get(seen).set(slice.index, perTask);
     }
   }
 
@@ -660,7 +716,19 @@ export function collectSamples(perSummary) {
     for (const [name, byCount] of byName) {
       for (const [count, seen] of byCount) {
         if (seen.size === count) {
-          push(name, [...seen.values()].reduce((a, b) => a + b, 0), run);
+          // Each task is summed over the slices of this one run, the same
+          // SUM-within-a-run as the package's; a slice whose summary carried no
+          // per-task map makes the run's per-task reading unknowable, so the
+          // run adds none rather than a partial sum.
+          const sliceTasks = [...(sliceTaskLedger.get(seen)?.values() ?? [])];
+          let perTask = null;
+          if (sliceTasks.length === count && sliceTasks.every((t) => t !== null)) {
+            perTask = new Map();
+            for (const t of sliceTasks) {
+              for (const [taskName, taskSeconds] of t) perTask.set(taskName, (perTask.get(taskName) ?? 0) + taskSeconds);
+            }
+          }
+          push(name, [...seen.values()].reduce((a, b) => a + b, 0), run, perTask);
           continue;
         }
         const missing = [];
@@ -674,7 +742,7 @@ export function collectSamples(perSummary) {
     }
   }
   incompleteSlices.sort((a, b) => a.localeCompare(b, 'en'));
-  return { bySample, cachedNames, incompleteSlices, runReadings };
+  return { bySample, cachedNames, incompleteSlices, runReadings, byTaskSample };
 }
 
 // The packages whose weight rests on fewer than `minimumRuns` executed runs
@@ -767,9 +835,13 @@ export function buildDataset({
   // The prior dataset's `ceilings`, or null when it has none -- a dataset
   // written before the ceilings existed, read as "nothing to hold" (#16468).
   carryCeilings = null,
+  // The prior dataset's `taskSeconds`, or null when it has none -- a dataset
+  // written before the field, whose carried packages then carry no per-task
+  // row (ruling record 7528888514).
+  carryTaskSeconds = null,
   minimumRuns = MINIMUM_EXECUTED_RUNS,
 }) {
-  const { bySample, cachedNames, incompleteSlices, runReadings } = collectSamples(perSummary);
+  const { bySample, cachedNames, incompleteSlices, runReadings, byTaskSample } = collectSamples(perSummary);
 
   if (bySample.size === 0) {
     throw new Error(
@@ -828,6 +900,7 @@ export function buildDataset({
   }
   const provisional = provisionalPackages({ bySample, carriedOver, carryProvisional, minimumRuns });
   const { ceilings, uncapped } = suiteCeilings({ bySample, packages, provisional, prior: carryCeilings });
+  const taskSeconds = taskSecondsOf({ byTaskSample, packages, carriedOver, carryTaskSeconds, sampledTasks: SAMPLED_TASKS, median });
   return {
     note:
       'GENERATED by scripts/measure-test-shard-timings.mjs -- do not hand-edit. Per-package ' +
@@ -846,7 +919,9 @@ export function buildDataset({
     // The bar `provisional` was judged against travels with the list, so a
     // reader never has to know which version of this script wrote the file.
     // The ceiling headroom travels the same way (#16468).
-    provenance: { ...provenance, minimumRuns, ceilingHeadroom: CEILING_HEADROOM },
+    // `taskSeconds` describes its own field here, for the same reason
+    // (ruling record 7528888514).
+    provenance: { ...provenance, minimumRuns, ceilingHeadroom: CEILING_HEADROOM, taskSeconds: TASK_SECONDS_PROVENANCE },
     secondsPerTestFileFallback: fallbackRate(measured, fileCounts),
     packages,
     skippedAsCached: [...cachedNames].sort((a, b) => a.localeCompare(b, 'en')),
@@ -879,6 +954,13 @@ export function buildDataset({
     // is how the diff recognises a dataset written before it, which it reads
     // as a BASELINE rather than as a window that executed nothing.
     density: densityOf(runReadings),
+    // Ruling record 7528888514. Each package's per-task weights (taskSecondsOf).
+    // Beside the weights, never in place of them, for the same reason as
+    // `carriedOver`; LAST, so every byte above it is what it was before the
+    // field existed. Always present, for the same reason as `ceilings`: an
+    // ABSENT `taskSeconds` is how a dataset written before the field is
+    // recognised. Nothing reads it yet.
+    taskSeconds,
   };
 }
 
@@ -1668,11 +1750,15 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // declaration's grammar and its refusals, and the list held to it; ruling
   // record 6212133431: its third class, read in memory and from disk.
   'per-file budget declarations (ruling 6181973363)': 18,
+  // Ruling record 7528888514: the per-task weights the dataset records and
+  // nothing reads yet -- apart, slice-summed per run, cache-refused, carried,
+  // and the golden row that pins every existing field.
+  'per-task durations (ruling 7528888514)': 17,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 6;
+const SELF_TEST_BATTERY_FLOOR = 7;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -3246,6 +3332,203 @@ function selfTest() {
     }
   });
 
+  // -- Per-task weights, recorded and not read (ruling record 7528888514) ----
+  //
+  // `taskSeconds` must obey the package weight's rules exactly: a two-task
+  // package recorded apart, slices summed WITHIN a run and only then medianed,
+  // a cache HIT or failed leg contributing nothing, `--merge-into` carrying a
+  // prior row only on the cache-HIT witness -- and its arrival must leave every
+  // existing field byte-for-byte as it was (the golden row).
+  battery('per-task durations (ruling 7528888514)');
+  const taskRun = (run, tasks) => ({ ...samplesFromSummary(summary(tasks), `${run}`), run });
+  const slicedRepoTask = (pkg, start, end, index, count) => ({
+    ...testRepoTask(pkg, start, end),
+    cliArguments: [`--shard=${index}/${count}`],
+  });
+  const taskSet = (runs, extra = {}) =>
+    buildDataset({
+      perSummary: runs,
+      fileCounts: new Map([['spec', 100], ['ctl', 5], ['cli', 300], ['a', 6], ['cached', 250], ['olds', 20], ['vanished', 30]]),
+      provenance: {},
+      ...extra,
+    });
+
+  // 1. A two-task package is recorded APART, beside an untouched single-task
+  //    control; the package weight stays the sum.
+  check(() => {
+    const r = samplesFromSummary(
+      summary([testTask('spec', 0, 400_000), testRepoTask('spec', 0, 53_900), testTask('ctl', 0, 12_000)]),
+      'f'
+    );
+    const spec = r.taskSamples.get('spec');
+    if (!spec || spec.get('test') !== 400 || spec.get('test:repo') !== 53.9 || r.samples.get('spec') !== 453.9) {
+      throw new Error(`per-task: the two legs were not kept apart (${JSON.stringify([...(spec ?? new Map())])})`);
+    }
+  });
+  const twoTaskSet = taskSet([taskRun('r1', [testTask('spec', 0, 400_000), testRepoTask('spec', 0, 53_900), testTask('ctl', 0, 12_000)])]);
+  check(() => {
+    const row = twoTaskSet.taskSeconds?.spec;
+    if (JSON.stringify(row) !== JSON.stringify({ test: 400, 'test:repo': 53.9 })) {
+      throw new Error(`per-task: a two-task package's row reads ${JSON.stringify(row)}, expected { test: 400, test:repo: 53.9 }`);
+    }
+  });
+  check(() => {
+    if (JSON.stringify(twoTaskSet.taskSeconds?.ctl) !== JSON.stringify({ test: 12 }) || twoTaskSet.packages.spec !== 453.9) {
+      throw new Error(`per-task: the single-task control or the summed weight moved (${JSON.stringify(twoTaskSet.taskSeconds?.ctl)}, ${twoTaskSet.packages.spec})`);
+    }
+  });
+
+  // 2. Slices summed PER RUN, then medianed across runs -- per task. Three runs
+  //    of a 2-slice package whose per-run task sums are 400/40, 600/60 and
+  //    1000/100: the median row is 600/60. Pooling the slice windows would
+  //    answer 300/30, last-wins 1000/100. A task that ran in only one slice of
+  //    a run is that run's whole reading for it.
+  const slicedTaskSet = taskSet([
+    taskRun('r1', [slicedTask('cli', 0, 200_000, 1, 2), slicedRepoTask('cli', 0, 40_000, 1, 2)]),
+    taskRun('r1', [slicedTask('cli', 0, 200_000, 2, 2)]),
+    taskRun('r2', [slicedTask('cli', 0, 300_000, 1, 2), slicedRepoTask('cli', 0, 30_000, 1, 2)]),
+    taskRun('r2', [slicedTask('cli', 0, 300_000, 2, 2), slicedRepoTask('cli', 0, 30_000, 2, 2)]),
+    taskRun('r3', [slicedTask('cli', 0, 500_000, 1, 2), slicedRepoTask('cli', 0, 50_000, 1, 2)]),
+    taskRun('r3', [slicedTask('cli', 0, 500_000, 2, 2), slicedRepoTask('cli', 0, 50_000, 2, 2)]),
+  ]);
+  check(() => {
+    const row = slicedTaskSet.taskSeconds?.cli;
+    if (JSON.stringify(row) !== JSON.stringify({ test: 600, 'test:repo': 60 })) {
+      throw new Error(`per-task: a sliced package's row reads ${JSON.stringify(row)}, expected the per-run-sum median { test: 600, test:repo: 60 }`);
+    }
+  });
+  check(() => {
+    if (slicedTaskSet.packages.cli !== 660) throw new Error(`per-task: the sliced weight moved (${slicedTaskSet.packages.cli}, expected 660)`);
+  });
+  // An incomplete slice set adds no per-task reading either.
+  check(() => {
+    const s = taskSet([
+      taskRun('r1', [slicedTask('cli', 0, 200_000, 1, 2), slicedRepoTask('cli', 0, 40_000, 1, 2), testTask('a', 0, 10_000)]),
+    ]);
+    if (Object.hasOwn(s.taskSeconds, 'cli') || JSON.stringify(s.taskSeconds.a) !== JSON.stringify({ test: 10 })) {
+      throw new Error(`per-task: an incomplete slice set wrote a row (${JSON.stringify(s.taskSeconds)})`);
+    }
+  });
+
+  // 3. A cache HIT (or a failed leg) in a run contributes NO per-task reading
+  //    for that run -- not even for the sibling leg that executed. The r2/r3
+  //    `test` windows (9999 s) would move the median if they leaked in.
+  const hitTaskSet = taskSet([
+    taskRun('r1', [testTask('spec', 0, 400_000), testRepoTask('spec', 0, 40_000)]),
+    taskRun('r2', [testTask('spec', 0, 9_999_000), testRepoTask('spec', 0, 40_000, 'HIT')]),
+    taskRun('r3', [testTask('spec', 0, 9_999_000), testRepoTask('spec', 0, 40_000, 'MISS', 1)]),
+  ]);
+  check(() => {
+    const row = hitTaskSet.taskSeconds?.spec;
+    if (JSON.stringify(row) !== JSON.stringify({ test: 400, 'test:repo': 40 })) {
+      throw new Error(`per-task: a run with a cached or failed leg leaked into the row (${JSON.stringify(row)})`);
+    }
+  });
+  check(() => {
+    if (hitTaskSet.packages.spec !== 440) throw new Error(`per-task: the weight beside it moved (${hitTaskSet.packages.spec})`);
+  });
+
+  // 4. --merge-into: a carried package carries its prior row unchanged on the
+  //    cache-HIT witness; a measured one takes the new reading; an unwitnessed
+  //    one carries nothing; a carried package whose prior dataset had no row
+  //    gets none (never { test: weight }); a malformed prior row is skipped
+  //    like a non-numeric prior weight; a non-map prior field is refused.
+  const hit = (pkg) => ({ taskId: `${pkg}#test`, task: 'test', package: pkg, cache: { status: 'HIT' }, execution: { startTime: 0, endTime: 90, exitCode: 0 } });
+  const carryRuns = () => [taskRun('m', [testTask('a', 0, 12_000), hit('cached'), hit('olds'), hit('bad')])];
+  const carryWeights = { a: 10, cached: 500, olds: 300, vanished: 700, bad: 50 };
+  const carryRows = { a: { test: 1 }, cached: { test: 450, 'test:repo': 50 }, vanished: { test: 700 }, bad: { test: 'x' } };
+  const carriedTaskSet = taskSet(carryRuns(), { carryFrom: carryWeights, carryTaskSeconds: carryRows });
+  check(() => {
+    if (JSON.stringify(carriedTaskSet.taskSeconds.cached) !== JSON.stringify({ test: 450, 'test:repo': 50 })) {
+      throw new Error(`per-task merge: a cache-witnessed package did not carry its prior row (${JSON.stringify(carriedTaskSet.taskSeconds.cached)})`);
+    }
+  });
+  check(() => {
+    if (JSON.stringify(carriedTaskSet.taskSeconds.a) !== JSON.stringify({ test: 12 })) {
+      throw new Error(`per-task merge: a measured package kept its prior row (${JSON.stringify(carriedTaskSet.taskSeconds.a)})`);
+    }
+  });
+  check(() => {
+    for (const name of ['vanished', 'olds', 'bad']) {
+      if (Object.hasOwn(carriedTaskSet.taskSeconds, name)) {
+        throw new Error(`per-task merge: ${name} got a row it has no witnessed prior row for (${JSON.stringify(carriedTaskSet.taskSeconds[name])})`);
+      }
+    }
+    if (!carriedTaskSet.carriedOver.includes('olds') || carriedTaskSet.packages.olds !== 300) {
+      throw new Error('per-task merge: the control -- olds carries its WEIGHT -- did not hold');
+    }
+  });
+  check(() => {
+    const noPrior = taskSet(carryRuns(), { carryFrom: carryWeights });
+    if (Object.hasOwn(noPrior.taskSeconds, 'cached') || noPrior.packages.cached !== 500) {
+      throw new Error(`per-task merge: a prior dataset without the field still produced a carried row (${JSON.stringify(noPrior.taskSeconds)})`);
+    }
+  });
+  check(() => {
+    if (!threw(() => taskSet(carryRuns(), { carryFrom: carryWeights, carryTaskSeconds: [] }))) {
+      throw new Error('per-task merge: a prior `taskSeconds` that is not a map was accepted');
+    }
+  });
+
+  // 5. THE GOLDEN ROW: every existing field of a mixed set (two-task, sliced,
+  //    cached, carried, failed, provisional) is byte-for-byte what the
+  //    generator wrote before `taskSeconds` existed -- this literal was read
+  //    from the base commit's own buildDataset on the same input, `note`
+  //    aside (a constant). The new field is LAST and documents itself in
+  //    `provenance`.
+  const goldenTask = (pkg, task, ms, { status = 'MISS', exitCode = 0, shard = null } = {}) => ({
+    taskId: `${pkg}#${task}`,
+    task,
+    package: pkg,
+    cache: { status },
+    execution: { startTime: 0, endTime: ms, exitCode },
+    ...(shard ? { cliArguments: [`--shard=${shard}`] } : {}),
+  });
+  const goldenSet = buildDataset({
+    perSummary: [
+      taskRun('r1', [goldenTask('spec', 'test', 400_000), goldenTask('spec', 'test:repo', 53_900), goldenTask('a', 'test', 10_000), goldenTask('cli', 'test', 200_000, { shard: '1/2' }), goldenTask('cached', 'test', 90, { status: 'HIT' })]),
+      taskRun('r1', [goldenTask('cli', 'test', 210_000, { shard: '2/2' }), goldenTask('cli', 'test:repo', 20_000, { shard: '2/2' })]),
+      taskRun('r2', [goldenTask('spec', 'test', 450_000), goldenTask('spec', 'test:repo', 61_000), goldenTask('a', 'test', 30_000), goldenTask('cli', 'test', 300_000, { shard: '1/2' }), goldenTask('cli', 'test:repo', 30_000, { shard: '1/2' })]),
+      taskRun('r2', [goldenTask('cli', 'test', 310_000, { shard: '2/2' })]),
+      taskRun('r3', [goldenTask('spec', 'test', 500_000), goldenTask('spec', 'test:repo', 40_000, { status: 'HIT' }), goldenTask('a', 'test', 20_000), goldenTask('b', 'test', 5_000, { exitCode: 1 })]),
+    ],
+    fileCounts: new Map([['spec', 100], ['a', 10], ['cli', 300], ['cached', 50], ['old', 20]]),
+    provenance: { measuredAt: 'golden' },
+    carryFrom: { a: 9, cached: 250, old: 40 },
+    carryProvisional: ['old'],
+    carryCeilings: { cached: 400 },
+  });
+  const GOLDEN_EXISTING_FIELDS =
+    '{"provenance":{"measuredAt":"golden","minimumRuns":3,"ceilingHeadroom":1.25},"secondsPerTestFileFallback":3.412,' +
+    '"packages":{"a":20,"cached":250,"cli":535,"spec":482.45},"skippedAsCached":["cached","spec"],"skippedIncompleteSlices":[],' +
+    '"carriedOver":["cached"],"provisional":["cli","spec"],"ceilings":{"a":37.5,"cached":400},' +
+    '"uncapped":{"cli":"provisional","spec":"provisional"},"density":{"runs":[{"run":"r1","executed":3},' +
+    '{"run":"r2","executed":3},{"run":"r3","executed":1}],"shares":{"a":0.0254,"cli":0.5115,"spec":0.4702}}}';
+  check(() => {
+    const existing = structuredClone(goldenSet);
+    delete existing.note;
+    delete existing.taskSeconds;
+    delete existing.provenance.taskSeconds;
+    if (JSON.stringify(existing) !== GOLDEN_EXISTING_FIELDS) {
+      throw new Error(`per-task golden: an existing field changed:\n  got      ${JSON.stringify(existing)}\n  expected ${GOLDEN_EXISTING_FIELDS}`);
+    }
+  });
+  check(() => {
+    const row = JSON.stringify(goldenSet.taskSeconds);
+    const expected = JSON.stringify({ a: { test: 20 }, cli: { test: 510, 'test:repo': 25 }, spec: { test: 425, 'test:repo': 57.45 } });
+    if (row !== expected) throw new Error(`per-task golden: taskSeconds reads ${row}, expected ${expected}`);
+  });
+  check(() => {
+    if (Object.keys(goldenSet).at(-1) !== 'taskSeconds' || goldenSet.provenance.taskSeconds !== TASK_SECONDS_PROVENANCE) {
+      throw new Error(`per-task golden: the field is not last, or provenance does not describe it (${Object.keys(goldenSet).join(', ')})`);
+    }
+  });
+  check(() => {
+    if (!/nothing reads it yet/.test(TASK_SECONDS_PROVENANCE)) {
+      throw new Error('per-task provenance: the text no longer says nothing reads the field (ruling record 7528888514)');
+    }
+  });
+
   // -- The floor: every declared battery RAN, and ran its cases (#13489) ----
   //
   // Evaluated after every battery has had its chance and BEFORE the verdict, so
@@ -3517,6 +3800,7 @@ function main() {
   let carryFrom = null;
   let carryProvisional = null;
   let carryCeilings = null;
+  let carryTaskSeconds = null;
   if (mergeInto !== null) {
     const prior = JSON.parse(readFileSync(mergeInto, 'utf8'));
     if (!prior || typeof prior.packages !== 'object' || prior.packages === null) {
@@ -3534,6 +3818,10 @@ function main() {
     // one. A prior dataset with no `ceilings` key predates them -- nothing to
     // hold, so this refresh sets the first table.
     carryCeilings = Object.hasOwn(prior, 'ceilings') ? prior.ceilings : null;
+    // A carried package carries its per-task row on the same witness (ruling
+    // record 7528888514). A prior dataset with no `taskSeconds` key predates
+    // the field: its carried packages get no row, never an inferred one.
+    carryTaskSeconds = Object.hasOwn(prior, 'taskSeconds') ? prior.taskSeconds : null;
   }
 
   const fileCounts = new Map();
@@ -3552,6 +3840,7 @@ function main() {
     carryFrom,
     carryProvisional,
     carryCeilings,
+    carryTaskSeconds,
     provenance: {
       measuredAt: new Date().toISOString().slice(0, 10),
       summaries: inputs.map((i) => path.basename(i.file)),

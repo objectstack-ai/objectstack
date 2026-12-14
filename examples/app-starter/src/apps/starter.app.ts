@@ -10,6 +10,11 @@ import { App } from '@objectstack/spec/ui';
  * every environment carries; the package declares no copy of them, so
  * uninstalling it leaves every task and note in place. No entry carries a
  * label: each shows the current, localized label of what it opens.
+ *
+ * A package whose manifest type is 'app' holds at most one app, so this is
+ * the one: to put another object in the Console, add a navigation entry for it
+ * below (a 'group' entry with children nests them) rather than a second app,
+ * and give it a list view — `objectstack generate view OBJECT` writes one.
  */
 export const StarterApp = App.create({
   name: 'biz_app',

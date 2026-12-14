@@ -100,7 +100,10 @@ const NAMESPACE_ROUTES_ADMITTING_OTHERS: Readonly<Record<string, string>> = {
 };
 
 /** Platform-admin-gated mounts outside the namespace, each named. */
-const GATED_OUTSIDE_NAMESPACE: readonly string[] = ['/api/v1/auth/organization/add-member'];
+const GATED_OUTSIDE_NAMESPACE: readonly string[] = [
+  '/api/v1/auth/organization/add-member',
+  '/api/v1/auth/organization/admit-invitation',
+];
 
 function isPlatformAdminGatedDoor(target: string): boolean {
   if (GATED_OUTSIDE_NAMESPACE.includes(target)) return true;
@@ -225,13 +228,19 @@ function offered(source: string, subject: Subject, record: Record<string, unknow
 
 /**
  * Rows to evaluate on: the empty row, plus every combination of the values a
- * record term could ask for — true, false, an arbitrary string, and each string
- * literal the predicate itself compares against.
+ * record term could ask for — true, false, an arbitrary string, each string
+ * literal the predicate itself compares against, and, for a predicate that
+ * reads a time (`datetime(...)` against `now()`), an instant a day ahead and a
+ * day behind, as a list row carries a datetime.
  */
 function candidateRows(source: string): Array<Record<string, unknown>> {
   const paths = [...new Set([...source.matchAll(/record\.([a-z_][a-z0-9_]*)/gi)].map((m) => m[1]))];
   const literals = [...source.matchAll(/'([^']*)'|"([^"]*)"/g)].map((m) => m[1] ?? m[2]);
-  const values: unknown[] = [true, false, 'x', ...new Set(literals)];
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const instants = source.includes('datetime(')
+    ? [new Date(Date.now() + DAY_MS).toISOString(), new Date(Date.now() - DAY_MS).toISOString()]
+    : [];
+  const values: unknown[] = [true, false, 'x', ...new Set(literals), ...instants];
   let rows: Array<Record<string, unknown>> = [{}];
   for (const path of paths) {
     rows = rows.flatMap((row) => values.map((v) => ({ ...row, [path]: v })));

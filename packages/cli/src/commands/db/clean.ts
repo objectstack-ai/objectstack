@@ -5,7 +5,7 @@ import { statSync, existsSync } from 'node:fs';
 import chalk from 'chalk';
 import { operatorFacingErrorText } from '@objectstack/types';
 import { printError } from '../../utils/format.js';
-import { resolveTelemetryDbPath } from '../../utils/telemetry-datasource.js';
+import { legacyTelemetrySiblingPath, resolveTelemetryDbPath } from '../../utils/telemetry-datasource.js';
 
 /**
  * `os db clean` — one-time SQLite space reclamation (ADR-0057 §3.4).
@@ -60,8 +60,11 @@ export default class DbClean extends Command {
       return;
     }
 
-    // Clean the telemetry sibling too when one exists (ADR-0057 §3.6).
-    const telemetrySibling = resolveTelemetryDbPath({ primaryPath: primary, env: process.env, dev: true });
+    // Clean the telemetry file too when one exists (ADR-0057 §3.6): the one
+    // `OS_TELEMETRY_DB` names, else the legacy sibling an earlier development
+    // boot left beside the primary (no boot reads it any more; it is still a
+    // file that can be reclaimed).
+    const telemetrySibling = resolveTelemetryDbPath({ env: process.env }) ?? legacyTelemetrySiblingPath(primary);
     const targets = [primary, telemetrySibling].filter(
       (p): p is string => !!p && existsSync(p),
     );

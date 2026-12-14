@@ -126,7 +126,7 @@
  *   datasets.<dataset>.dimensions.<dim>.label
  *   datasets.<dataset>.measures.<measure>.label
  *   reports.<report>.label / .description
- *   picklists.<picklist>.label
+ *   picklists.<picklist>.label / .description
  *   picklists.<picklist>.options.<value>   (a `picklistExtensions` entry's options too)
  *   pages.<page>.label / .description
  *   pages.<page>.title / .subtitle   (from the page's `page:header` component)
@@ -2061,6 +2061,7 @@ function walkDatasets(config: any, out: ExpectedEntry[]): void {
  * Emit the picklist copy surface:
  *
  *   picklists.<name>.label
+ *   picklists.<name>.description   (optional, like a report's or a book's)
  *   picklists.<name>.options.<value>
  *
  * A picklist is translated ONCE: every field that references it inherits the
@@ -2096,6 +2097,7 @@ function walkPicklists(config: any, out: ExpectedEntry[]): void {
     const name = picklist.name;
     if (typeof name !== 'string' || name.length === 0) continue;
     pushEntry(out, ['picklists', name, 'label'], picklist.label, 'picklist');
+    pushOptional(out, ['picklists', name, 'description'], picklist.description, 'picklist');
     walkOptions(name, picklist.options);
   }
   const extensions: any[] = Array.isArray(config?.picklistExtensions) ? config.picklistExtensions : [];

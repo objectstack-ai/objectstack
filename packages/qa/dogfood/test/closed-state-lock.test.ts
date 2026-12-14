@@ -29,6 +29,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { MAX_BULK_PER_ROW_HOOK_ROWS } from '@objectstack/spec/data';
+import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 import { SysRecycleBin } from '@objectstack/platform-objects/system';
 import { SysUser } from '@objectstack/platform-objects/identity';
 import { changeRecordsOwner, transferUserAssignedWork } from '@objectstack/core';
@@ -165,13 +166,23 @@ async function stored(table: string, col: string): Promise<string[]> {
   return rows.map((r) => `${r.id}:${r[col]}`).sort();
 }
 
-async function refusal(run: () => Promise<unknown>): Promise<{ code?: unknown; status?: unknown; reason?: unknown; blockingObject?: unknown; message?: unknown }> {
+async function refusal(run: () => Promise<unknown>): Promise<{ code?: unknown; status?: unknown; reason?: unknown; blockingObject?: unknown; message?: unknown; userMessage?: unknown }> {
   try {
     await run();
   } catch (e) {
     return e as never;
   }
   throw new Error('expected the write to be refused, and it landed');
+}
+
+/**
+ * [D4, D8] #38518: a refusal that could not judge the write carries the
+ * catalog's opaque sentence as its `userMessage` (no default locale: en), and
+ * its `message` stays the developer's sentence.
+ */
+function expectUnjudgedSentence(err: { userMessage?: unknown; message?: unknown }): void {
+  expect(err.userMessage).toBe(BUILTIN_OPERATION_MESSAGES.en.record_closed_unjudged);
+  expect(String(err.message)).toMatch(/^RECORD_LOCKED: the closed-state lock could not judge /);
 }
 
 const by = (context: unknown) => ({ context }) as never;
@@ -355,6 +366,7 @@ for (const [label, shape] of SHAPES) {
       await boot(shape);
       const err = await refusal(() => engine.insert(LINE, { name: 'n', qty: 1, invoice: { id: 'inv_open' } }, by(CALLER)));
       expect([err.code, err.reason]).toEqual(['RECORD_LOCKED', 'cannot_judge']);
+      expectUnjudgedSentence(err);
     });
 
     it('cannot judge: a read of the state that fails', async () => {
@@ -367,6 +379,7 @@ for (const [label, shape] of SHAPES) {
       }) as typeof find;
       const err = await refusal(() => engine.update(LINE, { id: 'l_open', qty: 9 }, by(CALLER)));
       expect([err.code, err.reason]).toEqual(['RECORD_LOCKED', 'cannot_judge']);
+      expectUnjudgedSentence(err);
       expect(await stored(LINE, 'qty')).toContain('l_open:1');
     });
 
@@ -436,6 +449,21 @@ for (const [label, shape] of SHAPES) {
       }
     });
 
+    it('cannot judge: a delete whose cascade\'s read of the state fails removes no row', async () => {
+      await boot(shape);
+      const find = driver.find.bind(driver);
+      (driver as unknown as { find: typeof find }).find = (async (object: string, ast: unknown, opts: unknown) => {
+        // The cascade's probe of the invoices it reaches carries the closed predicate in its where.
+        if (object === INVOICE && JSON.stringify((ast as { where?: unknown })?.where ?? null).includes('"paid"')) throw new Error('store unavailable');
+        return find(object as never, ast as never, opts as never);
+      }) as typeof find;
+      const err = await refusal(() => engine.delete(CUSTOMER, { where: { id: 'cu1' }, context: CALLER } as never));
+      expect([err.code, err.reason]).toEqual(['RECORD_LOCKED', 'cannot_judge']);
+      expectUnjudgedSentence(err);
+      expect(await stored(CUSTOMER, 'name')).toEqual(['cu1:Acme']);
+      expect(await stored(INVOICE, 'status')).toHaveLength(4);
+    });
+
     it('a referential clear lands on a closed record: exactly the cleared field', async () => {
       await boot(shape);
       await engine.delete(CONTACT, { where: { id: 'ct1' }, context: CALLER } as never);
@@ -459,6 +487,7 @@ describe('[ADR-0162 D4] the per-row ceiling on a store that cannot run the line 
     await seedLines(MAX_BULK_PER_ROW_HOOK_ROWS + 1);
     const err = await refusal(() => engine.update(LINE, { qty: 5 }, multi({ qty: 4 })));
     expect([err.code, err.reason]).toEqual(['RECORD_LOCKED', 'cannot_judge']);
+    expectUnjudgedSentence(err);
     expect(String(err.message)).toContain(String(MAX_BULK_PER_ROW_HOOK_ROWS));
   }, 60_000);
 
@@ -509,6 +538,22 @@ describe('[ADR-0162 D7] restore', () => {
     await engine.restore(entry, { context: SYS } as never);
     expect(await stored(INVOICE, 'status')).toContain('inv_paid:paid');
     expect((await stored(LINE, 'invoice')).filter((r) => r.endsWith(':inv_paid'))).toHaveLength(2);
+  });
+
+  it('cannot judge: a restore whose read of the live master\'s state fails puts nothing back', async () => {
+    await boot({ probe: true, transactions: true }, { recycleBin: true });
+    await engine.delete(LINE, { where: { id: 'l_open' }, context: CALLER } as never);
+    const entry = await entryFor(LINE, 'l_open');
+    const find = driver.find.bind(driver);
+    (driver as unknown as { find: typeof find }).find = (async (object: string, ast: unknown, opts: unknown) => {
+      // The restore's probe of the live master carries the closed predicate in its where.
+      if (object === INVOICE && JSON.stringify((ast as { where?: unknown })?.where ?? null).includes('"paid"')) throw new Error('store unavailable');
+      return find(object as never, ast as never, opts as never);
+    }) as typeof find;
+    const err = await refusal(() => engine.restore(entry, { context: CALLER } as never));
+    expect([err.code, err.reason]).toEqual(['RECORD_LOCKED', 'cannot_judge']);
+    expectUnjudgedSentence(err);
+    expect(await stored(LINE, 'invoice')).not.toContain('l_open:inv_open');
   });
 
   it('CONTROL: a line restored under an open master lands for the caller', async () => {

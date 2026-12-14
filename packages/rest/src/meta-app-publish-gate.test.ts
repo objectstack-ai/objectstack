@@ -421,9 +421,11 @@ describe('#7566 — `GET /meta/app?id=` narrows the list instead of being droppe
         expect(namesFrom((await getList(rest, 'view')).body).sort()).toEqual(['acct_view', 'all_leads']);
     });
 
-    // [#29236] …and so is a bracketed `object` on a type that reads no `object`.
+    // [#29236] …and so is a bracketed `object` on a type that reads no `object`
+    // ([#40386] `agent`: the app list itself now reads `object`, by its object
+    // navigation items, and judges `object[` with its own located sentence).
     it('a bracketed `object` key on another list type is refused as a name the list does not read', async () => {
-        const res = await getList(setup(['manage_users']).rest, 'app', { 'object[]': 'lead' });
+        const res = await getList(setup(['manage_users']).rest, 'agent', { 'object[]': 'lead' });
 
         expect(res.statusCode).toBe(400);
         expect(res.body?.error?.code).toBe('VALIDATION_ERROR');

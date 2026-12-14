@@ -1,6 +1,6 @@
 {
   "name": "@objectstack/platform-objects",
-  "version": "19.0.0-next.6",
+  "version": "19.0.0",
   "license": "Apache-2.0",
   "description": "Core platform object schemas for ObjectStack — identity, security, audit, tenant, and metadata objects",
   "type": "commonjs",
@@ -128,7 +128,8 @@
   },
   "dependencies": {
     "@objectstack/metadata-core": "workspace:*",
-    "@objectstack/spec": "workspace:*"
+    "@objectstack/spec": "workspace:*",
+    "@objectstack/types": "workspace:*"
   },
   "devDependencies": {
     "@objectstack/core": "workspace:*",

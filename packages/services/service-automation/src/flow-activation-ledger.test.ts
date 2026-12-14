@@ -1148,7 +1148,7 @@ describe('#10243 — the process-local `flowEnabled` map is retired', () => {
     // [#25222] The engine's source is `engine.ts` plus every module a method's
     // body moved to: a grep-level pin reads them all, or a moved body is a place
     // the retired mechanism could come back unseen.
-    const ENGINE_SOURCES = ['./engine.ts', './flow-registration-checks.ts', './plugin-extension-api.ts', './dag-traversal.ts', './run-history.ts', './run-resume.ts', './dispatch-claims.ts', './flow-definitions.ts', './subflow-guards.ts', './consumed-suspension-restore.ts', './node-text-rendering.ts'];
+    const ENGINE_SOURCES = ['./engine.ts', './engine-enablement.ts', './flow-registration-checks.ts', './plugin-extension-api.ts', './dag-traversal.ts', './run-history.ts', './run-resume.ts', './dispatch-claims.ts', './flow-definitions.ts', './subflow-guards.ts', './consumed-suspension-restore.ts', './node-text-rendering.ts'];
     const engineSources = ENGINE_SOURCES.map((path) =>
         readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8'),
     );
@@ -1172,12 +1172,12 @@ describe('#10243 — the process-local `flowEnabled` map is retired', () => {
         expect(writes.length).toBeGreaterThan(0);
 
         const writingMethods = engineSources
-            // A class member of `engine.ts`, or a moved body's top-level
-            // declaration. A moved body's statements sit at the four-space
+            // A class member of `engine.ts` or of the enablement module
+            // (#38905 item 7), or a moved body's top-level declaration. A moved body's statements sit at the four-space
             // indent a class member's name has in `engine.ts`, so a module is
             // cut only where a line starts in column 0.
             .flatMap((source, i) => source.split(
-                ENGINE_SOURCES[i] === './engine.ts' ? /\n    (?=[a-zA-Z]|\/\*\*)|\n(?=export function |\/\*\*)/ : /\n(?=\S)/,
+                ENGINE_SOURCES[i] === './engine.ts' || ENGINE_SOURCES[i] === './engine-enablement.ts' ? /\n    (?=[a-zA-Z]|\/\*\*)|\n(?=export function |\/\*\*)/ : /\n(?=\S)/,
             ))
             .filter((chunk) => /this\.flowLedgerDisabled\.(add|delete)\(/.test(chunk));
         for (const chunk of writingMethods) {

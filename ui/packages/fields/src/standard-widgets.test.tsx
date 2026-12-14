@@ -383,7 +383,10 @@ describe('Standard Field Widgets', () => {
         />
       );
       const input = screen.getByDisplayValue('https://example.com');
-      expect(input).toHaveAttribute('type', 'url');
+      // A text input with the URL keyboard: the browser's own URL check
+      // (unlocalized, and refusing a bare domain) never blocks the submit.
+      expect(input).toHaveAttribute('type', 'text');
+      expect(input).toHaveAttribute('inputMode', 'url');
     });
 
     it('should render clickable link in readonly mode', () => {
@@ -397,6 +400,80 @@ describe('Standard Field Widgets', () => {
       );
       const link = screen.getByRole('link');
       expect(link).toHaveAttribute('href', 'https://example.com');
+    });
+  });
+
+  // A url field accepts a bare domain (objectstack#40630): the spec's one rule,
+  // `normalizeUrlFieldValue`, the server also applies on every write.
+  describe('UrlField — a bare domain (objectstack#40630)', () => {
+    it('on blur, a bare domain becomes its https:// form', () => {
+      const onChange = vi.fn();
+      render(<UrlField value="acme.example" onChange={onChange} field={{ type: 'url' } as any} />);
+      fireEvent.blur(screen.getByDisplayValue('acme.example'));
+      expect(onChange).toHaveBeenCalledWith('https://acme.example');
+    });
+
+    it('on blur, a value the rule does not read is left as typed', () => {
+      for (const typed of ['https://acme.example', '/api/v1/storage/files/1', 'not a url', 'javascript:alert(1)']) {
+        const onChange = vi.fn();
+        const onBlur = vi.fn();
+        const { unmount } = render(<UrlField value={typed} onChange={onChange} onBlur={onBlur} field={{ type: 'url' } as any} />);
+        fireEvent.blur(screen.getByDisplayValue(typed));
+        expect(onChange, typed).not.toHaveBeenCalled();
+        // The host's own blur handler still runs.
+        expect(onBlur, typed).toHaveBeenCalledTimes(1);
+        unmount();
+      }
+    });
+
+    it('on blur, a URL pasted with surrounding whitespace is trimmed, in the form and in a list cell', () => {
+      for (const inCell of [false, true]) {
+        const onChange = vi.fn();
+        const { container, unmount } = render(
+          <UrlField value={'  https://acme.example/a  '} onChange={onChange} field={{ type: 'url' } as any} inCell={inCell} />,
+        );
+        fireEvent.blur(container.querySelector('input')!);
+        expect(onChange, `inCell=${inCell}`).toHaveBeenCalledWith('https://acme.example/a');
+        unmount();
+      }
+    });
+
+    it('in a list cell, the input is text with the URL keyboard and normalizes on blur', () => {
+      const onChange = vi.fn();
+      const { container } = render(<UrlField value="www.acme.example/path" onChange={onChange} field={{ type: 'url' } as any} inCell />);
+      const input = container.querySelector('input')!;
+      expect(input).toHaveAttribute('type', 'text');
+      expect(input).toHaveAttribute('inputMode', 'url');
+      fireEvent.blur(input);
+      expect(onChange).toHaveBeenCalledWith('https://www.acme.example/path');
+    });
+
+    it('read-only, a stored bare domain links to its https:// form', () => {
+      render(<UrlField value="acme.example" onChange={mockOnChange} field={{ type: 'url' } as any} readonly />);
+      const link = screen.getByRole('link');
+      expect(link).toHaveAttribute('href', 'https://acme.example');
+      expect(link).toHaveTextContent('acme.example');
+    });
+
+    it('read-only, javascript: and data: values never become a link', () => {
+      for (const stored of ['javascript:alert(1)', 'data:text/html,hi', 'not a url']) {
+        const { unmount } = render(<UrlField value={stored} onChange={mockOnChange} field={{ type: 'url' } as any} readonly />);
+        expect(screen.queryByRole('link'), stored).toBeNull();
+        expect(screen.getByText(stored)).toBeInTheDocument();
+        unmount();
+      }
+    });
+
+    it('read-only, a same-origin /… path links; //host and ftp:// do not (objectstack#40630)', () => {
+      const { unmount } = render(<UrlField value="/api/v1/storage/files/1" onChange={mockOnChange} field={{ type: 'url' } as any} readonly />);
+      expect(screen.getByRole('link')).toHaveAttribute('href', '/api/v1/storage/files/1');
+      unmount();
+      for (const stored of ['//evil.example', 'ftp://files.acme.example/a.txt']) {
+        const { unmount: unmountEach } = render(<UrlField value={stored} onChange={mockOnChange} field={{ type: 'url' } as any} readonly />);
+        expect(screen.queryByRole('link'), stored).toBeNull();
+        expect(screen.getByText(stored)).toBeInTheDocument();
+        unmountEach();
+      }
     });
   });
 

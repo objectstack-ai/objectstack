@@ -23,10 +23,13 @@ import {
   relatedListIdsIn,
   type DefaultPageColumns,
   type RecordPageFieldTab,
+  type RecordPageLongTextTab,
   type RecordPageTier,
 } from './synth/recordPageColumns';
 import { deriveFieldGroupDetailEntries } from './synth/buildDefaultPageSchema';
-import { fieldGroupPredicateVisible, lazyPredicateRecord } from './fieldPredicateVisibility';
+import { usePermissions } from '@object-ui/permissions';
+import { dropFieldPredicateHidden, fieldGroupPredicateVisible, lazyPredicateRecord } from './fieldPredicateVisibility';
+import { LongTextFieldTabContext } from './LongTextFieldTabFace';
 import { useDetailTranslation } from './useDetailTranslation';
 import { RecordBodyTablesContext, RelatedEnlargeContext, RelatedListEnlargedContext } from './relatedListCompact';
 import { ApprovalBandOnceScope, DefaultRecordPageContext, DetailsColumnCapContext, FieldTabTitledGroupContext } from './defaultRecordPage';
@@ -90,7 +93,7 @@ export interface RecordPageColumnsProps {
   /**
    * Told the tab on screen whenever it changes: `RECORD_TAB_OVERVIEW` for the
    * details as a tab, else the open tab's id — addressed, or implied (the
-   * first of the row on a pinned page whose address names none).
+   * first of a row pinned or led by a long-text tab, the address naming none).
    */
   onShownTabChange?: (id: string) => void;
   /**
@@ -125,7 +128,7 @@ export interface RecordPageColumnsProps {
    * related list's full table, or the 动态 stream in full (`timeline`), drawn
    * under the record header and its tab row, until Esc or 「详情」
    * (`onCloseEnlargedRelated`). An id naming nothing on the page draws the
-   * page.
+   * page; `RECORD_TAB_OVERVIEW`, 「详情」 where a long-text tab leads (#40473).
    */
   enlargedRelated?: RelatedCardId;
   onCloseEnlargedRelated?: () => void;
@@ -341,6 +344,45 @@ const FieldTabBody: React.FC<{ tab: RecordPageFieldTab; fieldList: Omit<RecordFi
     </RecordFieldListContext.Provider>
   );
 };
+
+/**
+ * The long-text field tabs (objectstack#40473) the record page draws: a tab
+ * is drawn when its field is one the reader may read and its own
+ * `visibleWhen` admits on this record, judged by the call `record:details`
+ * makes for the same field — the tab would otherwise open on nothing. With no
+ * object definition on the record context every tab is kept, as its body is.
+ */
+function useDrawnLongTextTabs(tabs: readonly RecordPageLongTextTab[]): RecordPageLongTextTab[] {
+  const ctx = useRecordContext();
+  const scope = usePredicateScope();
+  const perms = usePermissions();
+  if (tabs.length === 0) return [];
+  const objSchema = (ctx as { objectSchema?: any } | null)?.objectSchema;
+  const objectName = typeof ctx?.objectName === 'string' ? ctx.objectName : '';
+  const readable = tabs.filter(
+    (tab) => !perms?.isLoaded || !objectName || perms.checkField(objectName, tab.field, 'read'),
+  );
+  if (!objSchema) return readable;
+  return dropFieldPredicateHidden(readable, {
+    objectFields: objSchema?.fields,
+    record: lazyPredicateRecord((ctx as { data?: Record<string, unknown> } | null)?.data, objSchema?.fields),
+    scope,
+    where: (name) => `field '${name}' of its long-text tab on object '${objectName}'`,
+  });
+}
+
+/**
+ * A long-text field's tab body (objectstack#40473): its `record:details`
+ * node, whose one field `DetailSection` draws with the tab's face
+ * (`LongTextFieldTabFace`) — no label, an empty state, the field's own editor.
+ */
+const LongTextTabBody: React.FC<{ tab: RecordPageLongTextTab }> = ({ tab }) => (
+  <LongTextFieldTabContext.Provider value={tab.field}>
+    <div className={COLUMN_STACK} data-record-long-text-tab={tab.id}>
+      {drawNodes(tab.children)}
+    </div>
+  </LongTextFieldTabContext.Provider>
+);
 
 const LINE_BUTTON =
   'rounded-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -671,22 +713,35 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     enlargedRelated && !panelNodes.has(enlargedRelated)
       ? columns.details.find((n) => relatedNodeId(n) === enlargedRelated)
       : undefined;
-  // objectstack#37802 — the object's field tabs, right after the overview, in
-  // declared order, before every related and built-in tab. Fixed: the reader's
+  // objectstack#37802 — the object's field tabs, right after the overview
+  // (and its long-text tabs, below), in declared order, before every related
+  // and built-in tab. Fixed: the reader's
   // arrangement neither moves nor hides them (they carry no `arrange`).
   const fieldTabs = useDrawnFieldTabs(columns.fieldTabs ?? []);
-  const { sectionLabel } = useSafeFieldLabel();
+  const { sectionLabel, fieldLabel } = useSafeFieldLabel();
   const { language } = useObjectTranslation();
   const fieldTabTitle = (tab: RecordPageFieldTab): string => {
     const raw = tab.label != null ? pickLocalized(tab.label as any, language) : undefined;
     const fallback = typeof raw === 'string' && raw ? raw : tab.groups[0] ?? tab.id;
     return preferenceObject && tab.groups[0] ? sectionLabel(preferenceObject, tab.groups[0], fallback) : fallback;
   };
-  const otherTabs: RecordTab[] = fieldTabs.map((tab) => ({
+  // objectstack#40473 — each long-text field's tab, first of all, in
+  // field-definition order, ahead of the field tabs (ruling 7535965032:
+  // fixed at the front, as the field tabs are), so the first of them is the
+  // tab a pinned page opens on. Fixed for the reader: their arrangement
+  // neither moves nor hides it (it carries no `arrange`).
+  const longTextTabs = useDrawnLongTextTabs(columns.longTextTabs ?? []);
+  const longTextTabTitle = (tab: RecordPageLongTextTab): string => {
+    const raw = tab.label != null ? pickLocalized(tab.label as any, language) : undefined;
+    const fallback = typeof raw === 'string' && raw ? raw : tab.field;
+    return preferenceObject ? fieldLabel(preferenceObject, tab.field, fallback) : fallback;
+  };
+  const otherTabs: RecordTab[] = longTextTabs.map((tab) => ({ id: tab.id, label: longTextTabTitle(tab) }));
+  otherTabs.push(...fieldTabs.map((tab) => ({
     id: tab.id,
     label: fieldTabTitle(tab),
     ...(tab.icon ? { icon: tab.icon } : {}),
-  }));
+  })));
   otherTabs.push(...resolved.order.map(arrangedTab));
   if (bodyTableNode) otherTabs.push({ id: enlargedRelated!, label: relatedNodeTitle(bodyTableNode) });
   if (attachmentsNode) otherTabs.push({ id: RECORD_TAB_ATTACHMENTS, label: attachmentsTitle, count: attachmentCount });
@@ -723,12 +778,16 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     enlargedRelated && (otherTabs.some((tab) => tab.id === enlargedRelated) || resolved.hidden.includes(enlargedRelated))
       ? enlargedRelated
       : undefined;
-  const impliedTab = pinned && !requested ? otherTabs[0].id : undefined;
+  // objectstack#40473 items 2, 8 — unpinned, long-text tabs lead 「详情」; the first opens by default.
+  const leadTab = !pinned && pinOverview !== false ? longTextTabs[0]?.id : undefined;
+  const overviewAsked = !!leadTab && enlargedRelated === RECORD_TAB_OVERVIEW;
+  const impliedTab = requested || overviewAsked ? undefined : pinned ? otherTabs[0].id : leadTab;
   const openTab = requested ?? impliedTab;
   const activeTab = openTab ?? RECORD_TAB_OVERVIEW;
+  const openOverview = leadTab && onEnlargeRelated ? () => onEnlargeRelated(RECORD_TAB_OVERVIEW) : onCloseEnlargedRelated;
 
   // Esc leaves a tab for 「详情」; pinned, the details are on screen already.
-  const closeFace = pinned ? undefined : onCloseEnlargedRelated;
+  const closeFace = pinned ? undefined : openOverview;
   const blockFace = (id: string, title: string, node: any) => (
     <EnlargedFace id={id} title={title} onClose={closeFace}>
       <SchemaRenderer schema={toRenderableSchema(node)} />
@@ -741,6 +800,13 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
         <RecordTimelineCountContext.Provider value={reportTimelineCount}>
           {drawNodes(columns.timeline)}
         </RecordTimelineCountContext.Provider>
+      </EnlargedFace>
+    );
+  } else if (openTab && longTextTabs.some((tab) => tab.id === openTab)) {
+    const tab = longTextTabs.find((t) => t.id === openTab)!;
+    face = (
+      <EnlargedFace id={tab.id} title={longTextTabTitle(tab)} onClose={closeFace}>
+        <LongTextTabBody key={tab.id} tab={tab} />
       </EnlargedFace>
     );
   } else if (openTab && fieldTabs.some((tab) => tab.id === openTab)) {
@@ -773,7 +839,7 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   const otherTabIds = otherTabs.map((tab) => tab.id).join('\n');
   React.useEffect(() => {
     const before = shownBefore.current;
-    shownBefore.current = { record: recordKey, implied: impliedTab };
+    shownBefore.current = { record: recordKey, implied: pinned ? impliedTab : undefined };
     if (pinned || !before.implied || before.record !== recordKey || enlargedRelated) return;
     if (!otherTabIds.split('\n').includes(before.implied)) return;
     onEnlargeRelated?.(before.implied, { replace: true });
@@ -785,11 +851,11 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     onShownTabChange?.(activeTab);
   }, [activeTab, onShownTabChange]);
 
-  const tabs: RecordTab[] = pinned
-    ? otherTabs
-    : [{ id: RECORD_TAB_OVERVIEW, label: t('detail.recordTabOverview', { defaultValue: 'Details' }) }, ...otherTabs];
+  const overviewTab: RecordTab = { id: RECORD_TAB_OVERVIEW, label: t('detail.recordTabOverview', { defaultValue: 'Details' }) };
+  const lead = leadTab ? longTextTabs.length : 0;
+  const tabs = pinned ? otherTabs : [...otherTabs.slice(0, lead), overviewTab, ...otherTabs.slice(lead)];
   const selectTab = (id: string) => {
-    if (id === RECORD_TAB_OVERVIEW) onCloseEnlargedRelated?.();
+    if (id === RECORD_TAB_OVERVIEW) openOverview?.();
     else if (id !== impliedTab) onEnlargeRelated?.(id);
   };
   const editArrangement = (edit: RelatedArrangementEdit) =>

@@ -24,7 +24,7 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
 | `activities` | `true` | Activity timeline (`sys_activity` mirror of CRUD); `false` stops mirroring and hides the timeline |
 | `aiReadable` | — | Platform `sys_*` objects only; on an app object, `false` included, refused at parse |
 
-## Field Groups (MVP)
+## Field Groups
 
 - Declare groups on `ObjectSchema.fieldGroups` — **array order is the display order**.
 - A group lists its members, in display order, in its own `fields`. Absent,
@@ -35,6 +35,8 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
   (`'none'` always open · `'expanded'` foldable, starts open ·
   `'collapsed'` starts closed). Forms keep it; the default record page
   lets readers fold any titled group.
+- `columns` (`1` | `2`) sets, at most, the group's record-page columns (forms
+  ignore it); refused beside `relatedList`.
 - Hide a whole group, header included, with `visibleWhen` (CEL over
   `record.*`; FALSE or a fault hides it) or `requiresFeature` (a deployment
   feature flag from `PUBLIC_AUTH_FEATURES` in `@objectstack/spec/kernel`; an
@@ -55,7 +57,7 @@ export default ObjectSchema.create({
   sharingModel: 'private',
 
   fieldGroups: [
-    { key: 'contact_info', label: 'Contact Information', icon: 'user', fields: ['name', 'email', 'phone'] },
+    { key: 'contact_info', label: 'Contact Information', icon: 'user', columns: 2, fields: ['name', 'email', 'phone'] },
     { key: 'billing', label: 'Billing', collapse: 'collapsed', fields: ['vat_id', 'billing_address'] },
     { key: 'system', label: 'System', fields: ['created_at', 'created_by'] },
   ],
@@ -85,7 +87,7 @@ export default ObjectSchema.create({
   description: 'A customer-reported issue tracked to resolution.',
   icon: 'life-buoy',
   color: 'orange',
-  sharingModel: 'private',                 // required in practice
+  sharingModel: 'private', // only its owner reads a case; others: readScope or a sharing rule, not a select policy
   highlightFields: ['subject', 'status', 'priority'],
   enable: {
     trackHistory: true,
@@ -131,8 +133,7 @@ export default ObjectSchema.create({
 });
 ```
 
-Declared `indexes` are a separate decision — see
-[Index Strategy](../rules/indexing.md).
+Declared `indexes`: [Index Strategy](../rules/indexing.md).
 
 ### Lifecycle Hooks
 
@@ -160,8 +161,6 @@ contract**, and the canonical patterns.
 
 ## Metadata Protection (`protection`)
 
-Package authors can lock shipped metadata against edits / deletes.
-
 The `protection` block is **declared on the source schema** (`*.object.ts`,
 `*.app.ts`, `*.view.ts`, …) and stripped at load time — it never appears in
 the runtime envelope. The runtime instead populates `_lock`, `_lockReason`,
@@ -174,21 +173,20 @@ A type excerpt, so `check:skill-examples` skips it:
 
 ```ts
 protection?: {
-  /** Lock level — controls what Studio can do to this item. */
   lock: 'none' | 'no-overlay' | 'no-delete' | 'full';
-  /** REQUIRED — reason shown in the Studio lock banner (1–500 chars). */
+  /** REQUIRED: shown in the Studio lock banner (1–500 chars). */
   reason: string;
-  /** Optional doc URL — renders as a "View docs" link in the banner. */
+  /** Renders as a "View docs" link in the banner. */
   docsUrl?: string;
 }
 ```
 
-| `lock` | Edit | Delete | Typical use |
+| `lock` | Edit | Delete | Use |
 |:---|:---:|:---:|:---|
-| `none` (default) | ✅ | ✅ | Normal authored metadata |
-| `no-overlay` | ❌ | ✅ | Platform-defined schema a deployment may drop (e.g. `sys_role`) |
-| `no-delete` | ✅ | ❌ | The object may be extended but must exist |
-| `full` | ❌ | ❌ | Core admin UI / platform identity (e.g. `sys_user`, `app/setup`) |
+| `none` (default) | ✅ | ✅ | Authored metadata |
+| `no-overlay` | ❌ | ✅ | Platform-defined schema a deployment may drop (`sys_role`) |
+| `no-delete` | ✅ | ❌ | Extendable, but must exist |
+| `full` | ❌ | ❌ | Core admin UI / platform identity (`sys_user`, `app/setup`) |
 
 ### Example
 
@@ -212,7 +210,7 @@ export const SysUserObject = ObjectSchema.create({
 The same block works on non-object metadata (apps, views, dashboards, flows,
 agents, tools, skills, reports, email-templates). Enforcement: `PUT`/`DELETE` on
 `/api/v1/meta/:type/:name` return `403 item_locked`, and an artifact lock
-overrides a package lock. Default to **no** `protection` block for
+overrides a package lock. The block is for a code package's source: leave it off
 tenant-authored metadata.
 
 ## Search Fields (`searchableFields`)
@@ -273,6 +271,8 @@ is not object-level `ownership` (`'user' | 'business_unit' | 'org' | 'none'`).
 `place: [{ field: 'tax_id', group: 'basic', after: 'industry' }, { list: 'acme_contract', after: 'crm_opportunity' }]`
 puts the extension's own fields, groups (`{ group: { key, label }, after }`) and child lists
 after (or `before`) a named item, where the target declares `fieldGroups` / `relatedLists`.
+`os validate` / `os build` accept a child list on another app package's object only in one
+artifact (`composeStacks`, `manifest: 'preserve'`), not through `dependencies`.
 
 **A `fieldPatches` patch** (`SKILL.md` trap 3) carries display keys only:
 `label`, `description`, `inlineHelpText`,
@@ -291,9 +291,8 @@ serves the patch text.
 **An object an installed package ships** is extended from the
 base's paired `.custom` package (`hotcrm.custom`; **objectstack-platform**
 § Customizing an installed package), never replaced: it takes no `overrides`
-declaration. Every field the pair adds ends in `__c` (`region__c`). The suffix is
-reserved to the pair, so a `__c` field in any other package, or an unsuffixed
-field in a `.custom` extension, is refused at save, publish and install and by
+declaration. Every field the pair adds ends in `__c` (`region__c`). A `__c` field in
+any other package, or an unsuffixed field in a `.custom` extension, is refused at save, publish and install and by
 `os validate` / `os build`.
 Only the pair's extension also writes `fieldGroups`, `relatedLists` and `actionLayout`
 (**objectstack-ui**), shaped as on an object. A written key replaces that arrangement
@@ -303,3 +302,14 @@ field shows after the last group, an unnamed tab after the listed ones, and
 refused at those doors: use `place`, or for an action its own `locations` and `order`.
 Studio's **Add field** on a base object writes the same extension, as an
 `object_extension` item of the pair.
+A kernel object (its package's scope is `system` or `cloud`: `sys_user`, not `sys_task`)
+takes no `object_extension` item from another package, a pair included: save, publish,
+restore and a pair's install answer `400 VALIDATION_ERROR` at `extend`, which `os validate` /
+`os build` do not foresee. Keep the data in an object of your own
+with a lookup to it.
+
+**A shared list (`picklist`) an installed package ships** gains values as a
+`picklist_extension` item of the pair, stored under the list's name:
+`{ extend: 'industry', options: [{ label: 'Aerospace', value: 'aerospace__c' }] }`.
+It only adds, and every value (not its label) ends in `__c`: `aerospace` is refused
+`400 VALIDATION_ERROR` at `options.0.value`. Studio's **Add option** writes the same item.

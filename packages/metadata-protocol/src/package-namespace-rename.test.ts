@@ -422,3 +422,37 @@ describe('planNamespaceRename — a flow name follows the flow, at every site th
         expect(itemOf(rename.rewrite('flow', 'crm_parent', flowItems[3]!.body)).nodes[1].config.flowName).toBe('crm_child');
     });
 });
+
+describe('rewriteSeed — a seed is data; only `object` and `dependsOn` follow the copy (#39358)', () => {
+    const seedItems: NamespaceRenameItem[] = [
+        { type: 'object', name: 'crm_account', body: { name: 'crm_account', fields: { title: { type: 'text' } } } },
+        { type: 'object', name: 'crm_lead', body: { name: 'crm_lead', fields: { crm_account: { type: 'lookup', reference: 'crm_account' } } } },
+        // A bare legacy object, renamed with the target prefix in front.
+        { type: 'object', name: 'band', body: { name: 'band' } },
+        // An unprefixed object spelled like a COPY name: `crm_x`'s copy is `acme_x`.
+        { type: 'object', name: 'crm_x', body: { name: 'crm_x' } },
+        { type: 'object', name: 'acme_x', body: { name: 'acme_x' } },
+    ];
+    const rename = planNamespaceRename({
+        sourcePackageId: 'com.example.crm', sourceNamespace: 'crm', targetNamespace: 'acme', items: seedItems, retryVerb: 'duplicate',
+    });
+
+    it('maps `object` and every `dependsOn` entry whole, leaves the records, `externalId` and other names as written, and stamps no `name`', () => {
+        const seed = {
+            object: 'crm_lead', externalId: 'title', dependsOn: ['crm_account', 'band', 'sys_user'],
+            records: [{ title: 'crm_lead', object: 'crm_account', band: 'band' }],
+        };
+        expect(rename.rewriteSeed(seed)).toEqual({
+            object: 'acme_lead', externalId: 'title', dependsOn: ['acme_account', 'acme_band', 'sys_user'],
+            records: [{ title: 'crm_lead', object: 'crm_account', band: 'band' }],
+        });
+        // The input is not mutated.
+        expect(seed.dependsOn).toEqual(['crm_account', 'band', 'sys_user']);
+    });
+
+    it('`objectNamed`: an `object` the caller already named is not mapped a second time', () => {
+        expect(rename.objectRenames.get('acme_x')).toBe('acme_acme_x');
+        expect(rename.rewriteSeed({ object: 'acme_x', records: [], dependsOn: ['crm_x'] }, { objectNamed: true }))
+            .toEqual({ object: 'acme_x', records: [], dependsOn: ['acme_x'] });
+    });
+});

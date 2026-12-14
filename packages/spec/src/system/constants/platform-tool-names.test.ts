@@ -87,6 +87,20 @@ describe('PLATFORM_PROVIDED_TOOL_NAMES — internal invariants', () => {
     expect(isPlatformProvidedToolName('list_flow_run')).toBe(false);
   });
 
+  it('lists the ask agent\'s read-only approval-inbox and flow-definition readers', () => {
+    // Cloud `service-ai-studio` registers both; while the registry lacked them,
+    // a skill naming either read as a fictional tool, and the chat step fell
+    // back to the English sentence-cased title for want of a label keyed on
+    // the registry.
+    for (const name of ['list_my_approvals', 'describe_flow']) {
+      expect(PLATFORM_TOOLS_BY_PACKAGE['service-ai-studio']).toContain(name);
+      expect(isPlatformProvidedToolName(name)).toBe(true);
+    }
+    // The control: near-miss spellings nobody registers still miss.
+    expect(isPlatformProvidedToolName('list_approvals')).toBe(false);
+    expect(isPlatformProvidedToolName('describe_flows')).toBe(false);
+  });
+
   it('each group is sorted, so diffs stay reviewable', () => {
     for (const [pkg, names] of Object.entries(PLATFORM_TOOLS_BY_PACKAGE)) {
       expect([...names].sort(), pkg).toEqual([...names]);

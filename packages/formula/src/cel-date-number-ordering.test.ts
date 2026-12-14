@@ -204,12 +204,12 @@ describe('a flow condition refuses a date ordered against a number, one pin per 
     expect([...r.errors, ...r.warnings]).toEqual([]);
   });
 
-  it('a record-scoped site is not asked: its answer is the one it had', () => {
+  it('[#40542] a record-scoped site is asked too, under its own arm', () => {
     const r = validateExpression('predicate', 'record.due_date > 5', {
       scope: 'record',
       fieldTypes: { due_date: 'date' },
       faultOutcome: 'fail-closed',
     });
-    expect([...r.errors, ...r.warnings].map((e) => e.code)).toEqual([]);
+    expect([...r.errors, ...r.warnings].map((e) => e.code)).toEqual(['date-number-ordering-fail-closed']);
   });
 });

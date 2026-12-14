@@ -22,8 +22,13 @@ import {
   criteriaFields,
   reportAccessUpgrade,
   type AccessUpgradeNotifier,
+  type AccessUpgradeReport,
   type DeclaredRuleLike,
+  ACCESS_UPGRADE_NOTICE_LISTED_LIMIT,
+  accessUpgradeNotice,
 } from './access-upgrade-report.js';
+import { SetupAppTranslations } from '@objectstack/platform-objects/apps';
+import { SecurityTranslations } from './translations/index.js';
 
 const OWNER_ENV = 'OS_PLATFORM_OWNER_EMAIL';
 const OPERATOR = 'operator@vendor.example';
@@ -501,5 +506,129 @@ describe('criteria fields', () => {
   it('reads field names through the logical operators, first path segment only', () => {
     expect([...criteriaFields({ $and: [{ region: 'west' }, { $or: [{ 'owner.name': 'x' }, { stage: { $in: ['a'] } }] }] })].sort())
       .toEqual(['owner', 'region', 'stage']);
+  });
+});
+
+// [#40643] The notice an administrator reads: each finding listed itself with
+// the step it suggests, plainly saying so when none needs their action,
+// bounded, and naming the Setup page that holds the full findings (never the
+// server log).
+describe('[#40643] the access upgrade notice', () => {
+  const report = (over: Partial<AccessUpgradeReport>): AccessUpgradeReport => ({
+    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], absent: [], ...over,
+  });
+  const SETUP_EN = "The full findings are in this notification's event under Setup › Notifications › Notification Events.";
+
+  it('a dead switch with no effect: the notice says nothing needs the administrator\'s action', () => {
+    const notice = accessUpgradeNotice(report({
+      orphans: [{ type: 'position', name: 'old_lead', packageId: VENDOR, switchedOff: false }],
+    }));
+    expect(notice.keyedText.bodyKey).toBe('messages.securityAccessUpgradeNoticeBodyNoAction');
+    expect(notice.body).toBe('A package upgrade removed access items your settings name. Nothing was changed, and nothing '
+      + "here needs your action:\n• Position 'old_lead': its switch names an item no installed package ships any more "
+      + `and has no effect. No action is needed.\n${SETUP_EN}`);
+  });
+
+  it('CONTROL: a switched-off orphan asks for a review, so the body asks for action', () => {
+    const notice = accessUpgradeNotice(report({
+      orphans: [{ type: 'permission', name: 'old_rep', packageId: VENDOR, switchedOff: true }],
+    }));
+    expect(notice.keyedText.bodyKey).toBe('messages.securityAccessUpgradeNoticeBody');
+    expect(notice.body).not.toMatch(/server log|\[security\]/);
+    expect(notice.body.split('\n').at(-1)).toBe(SETUP_EN);
+  });
+
+  it('each finding is one item with its step: a re-enablement said once, a collision once per rule, references and denies by kind', () => {
+    const notice = accessUpgradeNotice(report({
+      reEnablements: [{
+        type: 'permission', name: 'sales_rep', packageId: VENDOR,
+        candidates: [{ name: 'sales_representative', positions: ['sales_lead'] }, { name: 'sales_rep_v2', positions: [] }],
+      }],
+      orphans: [{ type: 'permission', name: 'sales_rep', packageId: VENDOR, switchedOff: true }],
+      collisions: [
+        { rule: 'west_deals', packageId: VENDOR, rowId: 'r1', organizationId: 'org_a' },
+        { rule: 'west_deals', packageId: VENDOR, rowId: 'r2', organizationId: 'org_b' },
+      ],
+      brokenReferences: [{
+        type: 'sharing_rule', name: 'east_deals', rowId: 'r3', organizationId: 'org_a',
+        missing: [{ kind: 'field', name: 'crm_deal.region' }, { kind: 'field', name: 'crm_deal.zone' }],
+      }, {
+        type: 'permission', name: 'ops_clone', missing: [{ kind: 'object', name: 'crm_gone' }, { kind: 'capability', name: 'export_all' }],
+      }],
+      uncoveredDenies: [{
+        managedSet: 'sales_rep', packageId: VENDOR, customerSet: 'sales_clone', object: 'crm_deal',
+        fields: [{ field: 'crm_deal.margin', denies: 'read' }, { field: 'crm_deal.stage', denies: 'edit' }],
+      }],
+    }));
+    expect(notice.keyedText.params.findings.list.map((i) => i.key)).toEqual([
+      'messages.securityAccessUpgradeItemReEnablement',
+      'messages.securityAccessUpgradeItemCollision',
+      'messages.securityAccessUpgradeItemBrokenFields',
+      'messages.securityAccessUpgradeItemBrokenObjects',
+      'messages.securityAccessUpgradeItemBrokenCapabilities',
+      'messages.securityAccessUpgradeItemUncoveredReadDeny',
+      'messages.securityAccessUpgradeItemUncoveredEditDeny',
+    ]);
+    expect(notice.body.split('\n').slice(1, -1)).toEqual([
+      "• Permission set 'sales_rep': you switched it off, and package com.acme.crm no longer ships that name but now ships "
+        + 'sales_representative, sales_rep_v2, which no switch covers; one of them may be the same item, active again under a '
+        + 'new name. Review them and switch the renamed one off.',
+      "• Sharing rule 'west_deals': a sharing rule stored here has the name of a sharing rule a package declares, so the "
+        + 'stored rule answers and the declared one is not applied. Rename the stored rule, and switch the declared one off '
+        + 'if it must not grant.',
+      "• Sharing rule 'east_deals': it names fields the installed packages no longer have (crm_deal.region, crm_deal.zone), "
+        + 'so that part grants nothing. Edit it to name what the upgraded package ships, or remove those names.',
+      "• Permission set 'ops_clone': it names objects the installed packages no longer have (crm_gone), so that part grants "
+        + 'nothing. Edit it to name what the upgraded package ships, or remove those names.',
+      "• Permission set 'ops_clone': it names capabilities the installed packages no longer have (export_all), so that part "
+        + 'grants nothing. Edit it to name what the upgraded package ships, or remove those names.',
+      "• Permission set 'sales_clone': it grants crm_deal, while set 'sales_rep' of package com.acme.crm hides its fields "
+        + "margin; this set has no entry for them, so they stay visible through it. If this set was copied from 'sales_rep', "
+        + 'add entries that hide those fields.',
+      "• Permission set 'sales_clone': it grants editing crm_deal, while set 'sales_rep' of package com.acme.crm makes its "
+        + "fields stage read-only; this set has no entry for them, so they stay editable through it. If this set was copied "
+        + "from 'sales_rep', add entries that make those fields read-only.",
+    ]);
+    // The object is named by its label in the reader's language, the kind by a catalog word.
+    expect(notice.keyedText.params.findings.list[5]!.params.object).toEqual({ object: 'crm_deal', fallback: 'crm_deal' });
+    expect(notice.keyedText.params.findings.list[0]!.params.kind)
+      .toEqual({ key: 'messages.securityAccessUpgradeKindPermissionSet', fallback: 'Permission set' });
+  });
+
+  it(`lists at most ${ACCESS_UPGRADE_NOTICE_LISTED_LIMIT} items, then says how many more`, () => {
+    const orphans = Array.from({ length: ACCESS_UPGRADE_NOTICE_LISTED_LIMIT + 5 }, (_, i) => ({
+      type: 'position' as const, name: `pos_${String(i).padStart(2, '0')}`, packageId: VENDOR, switchedOff: true,
+    }));
+    const notice = accessUpgradeNotice(report({ orphans }));
+    const list = notice.keyedText.params.findings.list;
+    expect(list).toHaveLength(ACCESS_UPGRADE_NOTICE_LISTED_LIMIT + 1);
+    expect(list.at(-1)).toMatchObject({ key: 'messages.securityAccessUpgradeItemMore', params: { count: '5' } });
+    expect(notice.body.split('\n').slice(-2)).toEqual(['• 5 more item(s) are not listed here.', SETUP_EN]);
+  });
+
+  it('zh-CN: the body names 系统设置 › 消息通知 › 通知事件 and no server log', () => {
+    const zh = (SecurityTranslations['zh-CN'] as { messages: Record<string, string> }).messages;
+    expect(zh.securityAccessUpgradeNoticeTitle).toBe('升级改变了你的访问设置所覆盖的范围');
+    expect(zh.securityAccessUpgradeNoticeBody).toBe('软件包升级重命名、移除了你的访问设置所指向的共享规则、权限集、岗位或能力，'
+      + '或与其同名冲突。系统未做任何更改。请逐项查看下列内容，并按建议处理：\n• {{findings}}\n'
+      + '完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。');
+  });
+
+  // The Setup path is the one the Setup app serves in that language: each
+  // segment is the served label of the app, of group_notifications and of
+  // nav_notification_events in that locale's pack.
+  it('every locale: both bodies name the Setup path spelled from that locale\'s own Setup pack labels', () => {
+    const locales = Object.keys(SecurityTranslations);
+    expect(locales).toHaveLength(11);
+    for (const locale of locales) {
+      const pack = (SetupAppTranslations as Record<string, any>)[locale]?.apps?.setup;
+      const path = [pack?.label, pack?.navigation?.group_notifications?.label, pack?.navigation?.nav_notification_events?.label];
+      expect(path.every((segment) => typeof segment === 'string' && segment !== ''), locale).toBe(true);
+      const messages = (SecurityTranslations[locale] as { messages: Record<string, string> }).messages;
+      for (const id of ['securityAccessUpgradeNoticeBody', 'securityAccessUpgradeNoticeBodyNoAction']) {
+        expect(messages[id], `${locale} ${id}`).toContain(path.join(' › '));
+        expect(messages[id], `${locale} ${id}`).not.toMatch(/server log|\[security\]|日志|日誌|ログ|registro del servidor/);
+      }
+    }
   });
 });

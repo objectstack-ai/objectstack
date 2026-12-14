@@ -22,6 +22,7 @@ import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/secu
 import type { MetadataMutationEvent, SysMetadataEngine } from '@objectstack/metadata-protocol';
 import { SysMetadataRepository, shadowedStoredRowsOf } from '@objectstack/metadata-protocol';
 import { AutomationEngine } from './engine.js';
+import { shareAdvancingRuns } from './advancing-run-registry.js';
 import type { AutomationEngineOptions, FlowContender, FlowHistorySource, FlowNameResolver, RefusalI18nService, RunSummaryLogLevel } from './engine.js';
 import type { FlowParsed } from '@objectstack/spec/automation';
 // [ADR-0150 D3] The ONE package-scoped resolver, read through its exports only
@@ -2510,6 +2511,19 @@ export class AutomationServicePlugin implements Plugin {
                     durableStore = candidate;
                     this.engine.setSuspendedRunStore(durableStore);
                     ctx.logger.info('[Automation] Suspended-run persistence enabled (sys_automation_run)');
+                    // [#40798, ruling 7626593042] Where other processes share
+                    // this store, they share the marks of the runs this one is
+                    // resuming too: kept in the cluster KV with a time-to-live,
+                    // renewed while the resume runs. The in-process driver
+                    // shares nothing, so it is left out and nothing is written.
+                    const cluster = this.clusterService(ctx);
+                    if (cluster && cluster.driver !== 'memory') {
+                        shareAdvancingRuns(this.engine, cluster.kv);
+                        ctx.logger.info(
+                            `[Automation] a run being resumed is marked in the cluster KV (driver '${cluster.driver}'), so every ` +
+                                'process reads it as running until it parks again or ends',
+                        );
+                    }
                     // #10220 — persisted dispatch-claim ledger. Attached under
                     // the same guard as the durable run store: it needs the same
                     // engine surface, and its object rode the same manifest

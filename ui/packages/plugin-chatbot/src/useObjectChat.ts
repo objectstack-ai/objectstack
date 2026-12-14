@@ -841,6 +841,8 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
           charts: msg.charts,
           recordCitations: msg.recordCitations,
           turnEnd: msg.turnEnd,
+          // objectstack#40182 — the live result tables go back as their queries.
+          tables: msg.tables,
         });
         if (msg.reasoning) {
           parts.push({ type: 'reasoning', text: msg.reasoning });

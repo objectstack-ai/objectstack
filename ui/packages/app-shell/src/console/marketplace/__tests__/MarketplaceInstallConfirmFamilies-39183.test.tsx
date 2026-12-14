@@ -247,7 +247,7 @@ describe('the package page: the confirm in front of the local Install confirms e
 
     await installLocally();
     await waitFor(() => expect(localPosts).toHaveLength(1));
-    expect(localPosts[0]).toEqual({ packageId: 'pkg_crm' });
+    expect(localPosts[0]).toEqual({ packageId: 'pkg_crm', earlierSampleData: 'ask' });
 
     // 1. Unique scope: the door's own sentence per finding, said as this runtime's ask.
     let dialog = await screen.findByTestId('install-preview-dialog');
@@ -257,7 +257,7 @@ describe('the package page: the confirm in front of the local Install confirms e
     expect(screen.queryByText(/confirmGlobalUniques/)).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: '«marketplace.install.uniqueScope.confirm»' }));
     await waitFor(() => expect(localPosts).toHaveLength(2));
-    expect(localPosts[1]).toEqual({ packageId: 'pkg_crm', confirmGlobalUniques: [UNIQUE_CODE.id, UNIQUE_EMAIL.id] });
+    expect(localPosts[1]).toEqual({ packageId: 'pkg_crm', earlierSampleData: 'ask', confirmGlobalUniques: [UNIQUE_CODE.id, UNIQUE_EMAIL.id] });
 
     // 2. Access: its findings replace the uniques; the resend keeps the uniques confirmed.
     dialog = await screen.findByTestId('install-preview-dialog');
@@ -269,6 +269,7 @@ describe('the package page: the confirm in front of the local Install confirms e
     await waitFor(() => expect(localPosts).toHaveLength(3));
     expect(localPosts[2]).toEqual({
       packageId: 'pkg_crm',
+      earlierSampleData: 'ask',
       confirmGlobalUniques: [UNIQUE_CODE.id, UNIQUE_EMAIL.id],
       confirmAccessUpgrade: 'access-upgrade:a1',
     });
@@ -281,6 +282,7 @@ describe('the package page: the confirm in front of the local Install confirms e
     await waitFor(() => expect(localPosts).toHaveLength(4));
     expect(localPosts[3]).toEqual({
       packageId: 'pkg_crm',
+      earlierSampleData: 'ask',
       confirmGlobalUniques: [UNIQUE_CODE.id, UNIQUE_EMAIL.id],
       confirmAccessUpgrade: 'access-upgrade:a1',
       confirmSchemaUpgrade: 'schema-upgrade:s1',
@@ -299,12 +301,12 @@ describe('the package page: the confirm in front of the local Install confirms e
     let dialog = await screen.findByTestId('install-preview-dialog');
     fireEvent.click(await within(dialog).findByRole('button', { name: '«marketplace.install.accessUpgrade.confirm»' }));
     await waitFor(() => expect(localPosts).toHaveLength(2));
-    expect(localPosts[1]).toEqual({ packageId: 'pkg_crm', confirmAccessUpgrade: 'access-upgrade:old' });
+    expect(localPosts[1]).toEqual({ packageId: 'pkg_crm', earlierSampleData: 'ask', confirmAccessUpgrade: 'access-upgrade:old' });
 
     dialog = await screen.findByTestId('install-preview-dialog');
     fireEvent.click(await within(dialog).findByRole('button', { name: '«marketplace.install.accessUpgrade.confirm»' }));
     await waitFor(() => expect(localPosts).toHaveLength(3));
-    expect(localPosts[2]).toEqual({ packageId: 'pkg_crm', confirmAccessUpgrade: 'access-upgrade:new' });
+    expect(localPosts[2]).toEqual({ packageId: 'pkg_crm', earlierSampleData: 'ask', confirmAccessUpgrade: 'access-upgrade:new' });
   });
 
   it('cancelling the confirm installs nothing, and the page\'s Install starts over with no confirmation', async () => {
@@ -320,7 +322,7 @@ describe('the package page: the confirm in front of the local Install confirms e
 
     await installLocally();
     await waitFor(() => expect(localPosts).toHaveLength(2));
-    expect(localPosts[1]).toEqual({ packageId: 'pkg_crm' });
+    expect(localPosts[1]).toEqual({ packageId: 'pkg_crm', earlierSampleData: 'ask' });
   });
 
   it('a refusal listing nothing to confirm is said in the console\'s words, and no confirm opens', async () => {

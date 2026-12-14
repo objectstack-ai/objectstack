@@ -113,9 +113,11 @@ const CHAIN = {
   x: { type: 'text', readonlyWhen: "record.c == 'open'" },
   y: { type: 'text', readonlyWhen: "record.x == 'xv'" },
 };
+// `b` also reads its own incoming value, so neither lock is TRUE on the stored
+// row: the cycle is settled on the row the write stores alone.
 const CYCLE_NONE = {
   a: { type: 'text', readonlyWhen: "record.b == 'x'" },
-  b: { type: 'text', readonlyWhen: "record.a == 'old_a'" },
+  b: { type: 'text', readonlyWhen: "record.a == 'old_a' && record.b == 'x'" },
 };
 const CYCLE_TWO = {
   a: { type: 'text', readonlyWhen: "record.b == 'new_b'" },
@@ -167,7 +169,7 @@ describe('a readonlyWhen cycle no longer over-locks the rest of the update (#199
       fields: {
         ...CHAIN,
         a: { type: 'text', readonlyWhen: "record.b == 'x' && record.x == 'xv'" },
-        b: { type: 'text', readonlyWhen: "record.a == 'old_a'" },
+        b: { type: 'text', readonlyWhen: "record.a == 'old_a' && record.b == 'x'" },
         tag: { type: 'text' },
       },
     } as any);

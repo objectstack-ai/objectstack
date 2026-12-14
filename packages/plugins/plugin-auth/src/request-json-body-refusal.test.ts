@@ -39,6 +39,9 @@ import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { envelopeViolations } from '@objectstack/spec/api';
 import type { PluginContext } from '@objectstack/core';
+// Paid at collection, not inside a clocked case (check-test-source-alias): the auth chain reaches
+// `import('@objectstack/core/egress')` from sso-discovery-egress.ts.
+import '@objectstack/core/egress';
 import { AuthPlugin } from './auth-plugin.js';
 // The import route loads this module with a dynamic `import()` on its first
 // request, and that first load (`@objectstack/rest`'s import framework among
@@ -147,6 +150,8 @@ beforeAll(async () => {
     isSsoOnlyMode: () => false,
     isPhoneNumberEnabled: () => false,
     isEmailServiceAvailable: () => false,
+    // The import door judges live delivery (#40439): no mail transport here.
+    isEmailDeliveryLive: () => false,
     isPhoneOtpDeliverable: () => false,
     getConsoleUrl: () => undefined,
     noteMustChangePasswordIssued: () => undefined,

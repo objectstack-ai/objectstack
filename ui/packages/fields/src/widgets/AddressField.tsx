@@ -174,55 +174,65 @@ export function AddressField({ value, onChange, field, readonly, error, ...props
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <Label htmlFor={subId('city')} className="text-xs">{t('fields.address.city')}</Label>
-          <Input
-            id={subId('city')}
-            type="text"
-            value={address.city || ''}
-            onChange={(e) => handleFieldChange('city', e.target.value)}
-            disabled={readonly || props.disabled}
-            aria-invalid={!!error}
-          />
-        </div>
+      {/*
+        Street keeps its own row; the four short parts share ONE grid, two per
+        row in a narrow field and all four side by side once the field is wide
+        (derived forms give `address` the whole row). The query measures this
+        row, so an address an author pinned to one cell of a wide form stays two
+        by two. The containment sits on the row and not on the whole widget: the
+        street input still gives the widget its intrinsic width in a host that
+        sizes to content, and this row stretches to it. Ids, DOM order and
+        labels are unchanged.
+      */}
+      <div className="@container" data-slot="address-parts">
+        <div className="grid grid-cols-2 gap-3 @xl:grid-cols-4">
+          <div>
+            <Label htmlFor={subId('city')} className="text-xs">{t('fields.address.city')}</Label>
+            <Input
+              id={subId('city')}
+              type="text"
+              value={address.city || ''}
+              onChange={(e) => handleFieldChange('city', e.target.value)}
+              disabled={readonly || props.disabled}
+              aria-invalid={!!error}
+            />
+          </div>
 
-        <div>
-          <Label htmlFor={subId('state')} className="text-xs">{t('fields.address.state')}</Label>
-          <Input
-            id={subId('state')}
-            type="text"
-            value={address.state || ''}
-            onChange={(e) => handleFieldChange('state', e.target.value)}
-            disabled={readonly || props.disabled}
-            aria-invalid={!!error}
-          />
-        </div>
-      </div>
+          <div>
+            <Label htmlFor={subId('state')} className="text-xs">{t('fields.address.state')}</Label>
+            <Input
+              id={subId('state')}
+              type="text"
+              value={address.state || ''}
+              onChange={(e) => handleFieldChange('state', e.target.value)}
+              disabled={readonly || props.disabled}
+              aria-invalid={!!error}
+            />
+          </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <Label htmlFor={subId('postalCode')} className="text-xs">{t('fields.address.postalCode')}</Label>
-          <Input
-            id={subId('postalCode')}
-            type="text"
-            value={postalCode || ''}
-            onChange={(e) => handleFieldChange('postalCode', e.target.value)}
-            disabled={readonly || props.disabled}
-            aria-invalid={!!error}
-          />
-        </div>
+          <div>
+            <Label htmlFor={subId('postalCode')} className="text-xs">{t('fields.address.postalCode')}</Label>
+            <Input
+              id={subId('postalCode')}
+              type="text"
+              value={postalCode || ''}
+              onChange={(e) => handleFieldChange('postalCode', e.target.value)}
+              disabled={readonly || props.disabled}
+              aria-invalid={!!error}
+            />
+          </div>
 
-        <div>
-          <Label htmlFor={subId('country')} className="text-xs">{t('fields.address.country')}</Label>
-          <Input
-            id={subId('country')}
-            type="text"
-            value={address.country || ''}
-            onChange={(e) => handleFieldChange('country', e.target.value)}
-            disabled={readonly || props.disabled}
-            aria-invalid={!!error}
-          />
+          <div>
+            <Label htmlFor={subId('country')} className="text-xs">{t('fields.address.country')}</Label>
+            <Input
+              id={subId('country')}
+              type="text"
+              value={address.country || ''}
+              onChange={(e) => handleFieldChange('country', e.target.value)}
+              disabled={readonly || props.disabled}
+              aria-invalid={!!error}
+            />
+          </div>
         </div>
       </div>
     </div>

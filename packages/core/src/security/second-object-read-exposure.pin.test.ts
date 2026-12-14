@@ -179,12 +179,12 @@ const CALLERS: Record<string, Classification> = {
     wiring: { file: 'packages/metadata-protocol/src/protocol-query-validation.ts', call: 'this.refuseUnservedRelationTarget(' },
     pin: 'packages/metadata-protocol/src/protocol.relation-condition-target-exposure.test.ts',
   },
-  'packages/plugins/plugin-approvals/src/approval-service.ts': {
+  'packages/plugins/plugin-approvals/src/approval-service/approval-display.ts': {
     kind: 'decided',
-    read: "the approvals inbox's `payload_display` (`ApprovalService.enrichRows` reads referenced records' titles under a system context)",
+    read: "the approvals inbox's `payload_display` (`ApprovalDisplay.enrichRows` reads referenced records' titles under a system context)",
     operation: 'get',
-    decision: { file: 'packages/plugins/plugin-approvals/src/approval-service.ts', fn: 'servesPayloadDisplayTarget' },
-    wiring: { file: 'packages/plugins/plugin-approvals/src/approval-service.ts', call: 'this.servesPayloadDisplayTarget(' },
+    decision: { file: 'packages/plugins/plugin-approvals/src/approval-service/approval-display.ts', fn: 'servesPayloadDisplayTarget' },
+    wiring: { file: 'packages/plugins/plugin-approvals/src/approval-service/approval-display.ts', call: 'this.servesPayloadDisplayTarget(' },
     pin: 'packages/plugins/plugin-approvals/src/payload-display-target-exposure.test.ts',
   },
   'packages/metadata-protocol/src/protocol-record-reads.ts': {
@@ -292,6 +292,17 @@ const CALLERS: Record<string, Classification> = {
       "field; the target refusal only keeps a source saved through this door from naming another object. Pinned by " +
       '`packages/services/service-knowledge/src/__tests__/affinity-38503.test.ts` (a refused save makes no engine call; ' +
       'a `user`-only source reads no row; a `business_unit` source reads its user row and units alone, as the caller)',
+  },
+  // [#38505] A knowledge source's `expand.follow` (ADR-0161, the dated note of 2026-11-29 under K1).
+  'packages/services/service-knowledge/src/knowledge-expand.ts': {
+    kind: 'decided',
+    read:
+      "a knowledge search's `expand.follow` (`relatedOfAnswer` reads, as the caller, the record each followed lookup " +
+      "of an answered hit points at, projected to `id` and the target's display field)",
+    operation: 'get',
+    decision: { file: 'packages/services/service-knowledge/src/knowledge-expand.ts', fn: 'relatedReadOf' },
+    wiring: { file: 'packages/services/service-knowledge/src/knowledge-expand.ts', call: 'relatedReadOf(object, ctx, deps)' },
+    pin: 'packages/services/service-knowledge/src/__tests__/expand-follow-38505.test.ts',
   },
   'packages/qa/scenarios/src/score/scenario-graph.ts': {
     kind: 'not-a-served-read',
@@ -634,6 +645,7 @@ describe('[#22661] every read that reaches a second object asks that object its 
       expect(decided.map((d) => d.decision.fn).sort()).toEqual([
         'assertObjectsExposed',
         'refuseUnservedRelationTarget',
+        'relatedReadOf',
         'servesExpansionTarget',
         'servesLabelTarget',
         'servesPayloadDisplayTarget',

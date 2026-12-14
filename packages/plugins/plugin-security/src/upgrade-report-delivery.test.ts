@@ -108,7 +108,7 @@ const logger = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() });
 
 async function deliver(
   tables: Record<string, Row[]>,
-  opts: { walled?: boolean; ownerOrganization?: string; failOn?: string; messaging?: { emit: any } | null } = {},
+  opts: { walled?: boolean; ownerOrganization?: string; failOn?: string; messaging?: { emit: any } | null; notice?: UpgradeReportNotice } = {},
 ) {
   process.env[OWNER_EMAIL_ENV] = OPERATOR;
   if (opts.ownerOrganization !== undefined) process.env[OWNER_ORG_ENV] = opts.ownerOrganization;
@@ -118,7 +118,7 @@ async function deliver(
   const delivery = await deliverUpgradeReport(
     fakeEngine(tables, opts.failOn),
     { walled: opts.walled ?? true, messaging, logger: log },
-    NOTICE,
+    opts.notice ?? NOTICE,
   );
   const errors = log.error.mock.calls.map(([m, , meta]) => ({ m: String(m), meta }));
   const warns = log.warn.mock.calls.map(([m, meta]) => ({ m: String(m), meta }));
@@ -272,6 +272,23 @@ describe('walled, who can see the in-app copy', () => {
     expect(r.emit).toHaveBeenCalledTimes(1);
     expect(r.warns.some((w) => w.m.includes('could not be read (sys_member is unreachable)'))).toBe(true);
   });
+});
+
+// [#40531] A notice carrying catalog keys hands them to messaging under both
+// postures, so each recipient reads it in their own language. The walled arm is
+// its own emit, so it is pinned beside the single one.
+describe('keyedText reaches the emit under both postures', () => {
+  const keyedText = { titleKey: 'messages.t', bodyKey: 'messages.b', params: { n: '1' } };
+  for (const [posture, opts] of [
+    ['single', { walled: false }],
+    ['walled', { walled: true, ownerOrganization: OWNER_ORG }],
+  ] as const) {
+    it(`${posture}: the emit carries the notice's keyedText unchanged`, async () => {
+      const r = await deliver(deployment(), { ...opts, notice: { ...NOTICE, keyedText } });
+      expect(r.delivery).toMatchObject({ outcome: 'notified' });
+      expect(r.emit!.mock.calls[0][0].keyedText).toEqual(keyedText);
+    });
+  }
 });
 
 describe('single never reads the setting', () => {

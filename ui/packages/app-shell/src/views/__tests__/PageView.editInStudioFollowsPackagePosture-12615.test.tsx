@@ -36,6 +36,8 @@ vi.mock('react-router-dom', () => ({
   useParams: () => ({ pageName: 'welcome' }),
   useSearchParams: () => [new URLSearchParams(), vi.fn()],
   useNavigate: () => navigateSpy,
+  // PageView reads the navigation type for its page action address (objectstack#40228).
+  useNavigationType: () => 'POP',
   useHref: () => '/',
   useLocation: () => ({ pathname: '/apps/x/page/welcome', search: '' }),
 }));

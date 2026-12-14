@@ -11,7 +11,9 @@
  * shell then renders the CURRENT label of whatever the entry opens — the view's
  * label when it names a labelled view, else the object's / dashboard's label,
  * and — by the objectstack#39426 ruling, which extended the same rule — the
- * report's / page's label. Nothing is stored for that case: no `inherited` flag, no materialised copy.
+ * report's / page's label. The objectstack#40629 ruling (「同意方案 A」) made
+ * the object rung the object's PLURAL label (`pluralLabel`, else `label`);
+ * pinned in the last block below. Nothing is stored for that case: no `inherited` flag, no materialised copy.
  * That is what makes a renamed target show its new name on the next render
  * instead of a snapshot taken when the entry was authored.
  *
@@ -188,5 +190,31 @@ describe('the three sibling label sites this ruling does NOT cover stay required
     expect(result.success).toBe(false);
     expect(result.error?.issues.some((issue) => issue.path.join('.') === 'label')).toBe(true);
     expect(AppSchema.safeParse({ name: 'crm', label: 'CRM' }).success).toBe(true);
+  });
+});
+
+/**
+ * objectstack#40629 — the maintainer's 「同意方案 A」 amends ONE rung of the
+ * absent-label ladder: an entry that opens an OBJECT shows the object's plural
+ * label (`pluralLabel`, falling back to `label` when the object declares
+ * none), because it opens the object's list, which the list page itself titles
+ * with the plural. The view, dashboard, report and page rungs are unchanged.
+ *
+ * The describe text is the contract an author (and an AI writing metadata)
+ * reads, and what the reference docs are generated from, so the rung is pinned
+ * on it: on every branch that spreads the nav-item base, the object rung names
+ * `pluralLabel` and its fallback, and no branch still reads "the object's /
+ * dashboard's … label" (the pre-amendment singular).
+ */
+describe('nav item label — an absent label on an object entry inherits the PLURAL (objectstack#40629)', () => {
+  it.each(SPREAD_BRANCHES)('the %s branch describe names the plural rung and its fallback', (_kind, schema) => {
+    const describe = (schema as unknown as { shape: { label: { description?: string } } }).shape.label.description ?? '';
+
+    expect(describe).toContain("else the object's plural label (`pluralLabel`, falling back to the object's `label` when it declares none)");
+    // The other rungs are still named, in their old order.
+    expect(describe).toContain("the view's label when it names a labelled view");
+    expect(describe).toContain("else the dashboard's / report's / page's label");
+    // The singular object rung is gone.
+    expect(describe).not.toContain("else the object's / dashboard's");
   });
 });

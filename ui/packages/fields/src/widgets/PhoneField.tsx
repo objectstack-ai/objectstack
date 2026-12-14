@@ -33,7 +33,7 @@ export function PhoneField({ value, onChange, field, readonly, error, inCell, on
         type="tel"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={config?.placeholder || '(555) 123-4567'}
+        placeholder={config?.placeholder}
         disabled={domProps.disabled}
         aria-invalid={!!error}
       />
@@ -47,7 +47,7 @@ export function PhoneField({ value, onChange, field, readonly, error, inCell, on
       className={cn(PHONE_TOUCH_HEIGHT, domProps.className)}
       value={value || ''}
       onChange={(e) => onChange(e.target.value)}
-      placeholder={config?.placeholder || '(555) 123-4567'}
+      placeholder={config?.placeholder}
       disabled={readonly || domProps.disabled}
       aria-invalid={!!error}
     />

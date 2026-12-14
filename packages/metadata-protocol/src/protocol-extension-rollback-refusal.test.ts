@@ -4,15 +4,17 @@
  * [#39698] The rollback door's refusal of an extension name two packages hold,
  * judged on its own: both extension types refuse with the ADR-0112 envelope
  * naming every holder; one holder, none, or any other type is admitted
- * without a refusal. The doors' end-to-end pins (history answered, rollback
- * refused and no row moved, one holder still restored) live with the real
- * store in `@objectstack/runtime`'s `meta-object-extension-item.test.ts` and
- * `meta-picklist-extension-item.test.ts`.
+ * without a refusal. [#40349] One holder is answered as the owner of the
+ * versions the rollback may restore (that holder's slot, sole) with the type's
+ * remedy; none, or any other type, answers nothing. The doors' end-to-end pins
+ * (history answered, rollback refused and no row moved, one holder restoring
+ * only its own versions) live with the real store in `@objectstack/runtime`'s
+ * `meta-object-extension-item.test.ts` and `meta-picklist-extension-item.test.ts`.
  */
 
 import { describe, it, expect } from 'vitest';
 import { PackageScopedNameRefusedError } from '@objectstack/core';
-import { refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
+import { EXTENSION_WRITER_RECORDED_TYPES, refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
 
 const hostOf = (rows: ReadonlyArray<Record<string, unknown>>) => {
     const asked: Array<[string, string]> = [];
@@ -27,7 +29,7 @@ const hostOf = (rows: ReadonlyArray<Record<string, unknown>>) => {
     };
 };
 
-const refusalOf = async (run: () => Promise<void>) => {
+const refusalOf = async (run: () => Promise<unknown>) => {
     try {
         await run();
     } catch (e) {
@@ -57,16 +59,30 @@ describe('[#39698] refuseAmbiguousExtensionRollback', () => {
         expect(asked).toEqual([[type, name]]);
     });
 
-    it.each(['object_extension', 'picklist_extension'])('%s: one holder (its rows counted once), or none, is admitted', async (type) => {
-        for (const rows of [[], [{ package_id: 'com.acme.crm.custom' }], [{ package_id: 'com.acme.crm.custom' }, { package_id: 'com.acme.crm.custom' }]]) {
+    it.each(['object_extension', 'picklist_extension'])('%s: one holder (its rows counted once) is admitted as the sole owner of the versions restored', async (type) => {
+        for (const rows of [[{ package_id: 'com.acme.crm.custom' }], [{ package_id: 'com.acme.crm.custom' }, { package_id: 'com.acme.crm.custom' }]]) {
             const { host } = hostOf(rows);
-            await expect(refuseAmbiguousExtensionRollback(host, type, 'crm_account'), JSON.stringify(rows)).resolves.toBeUndefined();
+            const owner = await refuseAmbiguousExtensionRollback(host, type, 'crm_account');
+            expect(owner?.versionOf, JSON.stringify(rows)).toEqual({ packageId: 'com.acme.crm.custom', sole: true });
+            expect(owner?.remedy, JSON.stringify(rows)).toMatch(/^To return one package's /);
         }
+    });
+
+    it.each(['object_extension', 'picklist_extension'])('%s: no holder is admitted with no owner, as before', async (type) => {
+        const { host } = hostOf([]);
+        await expect(refuseAmbiguousExtensionRollback(host, type, 'crm_account')).resolves.toBeUndefined();
     });
 
     it('a row bound to no package is not counted as a holder', async () => {
         const { host } = hostOf([{ package_id: null }, { package_id: '' }, { package_id: 'com.acme.crm.custom' }]);
-        await expect(refuseAmbiguousExtensionRollback(host, 'object_extension', 'crm_account')).resolves.toBeUndefined();
+        expect((await refuseAmbiguousExtensionRollback(host, 'object_extension', 'crm_account'))?.versionOf)
+            .toEqual({ packageId: 'com.acme.crm.custom', sole: true });
+        const unbound = hostOf([{ package_id: null }, { package_id: '' }]);
+        await expect(refuseAmbiguousExtensionRollback(unbound.host, 'object_extension', 'crm_account')).resolves.toBeUndefined();
+    });
+
+    it('[#40349] the two extension types, and no other, record their writer on history', () => {
+        expect([...EXTENSION_WRITER_RECORDED_TYPES].sort()).toEqual(['object_extension', 'picklist_extension']);
     });
 
     it('any other type is not asked: the store is not read', async () => {

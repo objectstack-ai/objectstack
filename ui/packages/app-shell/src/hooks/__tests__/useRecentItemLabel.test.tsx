@@ -324,8 +324,10 @@ describe('useRecentItemLabel / useNavTargetLabel — a served object or list vie
     const empty: Served = { objects: [], byType: { view: [], object: [] } };
     const recent = renderHook(() => useRecentItemLabel(), { wrapper: wrapper('zh-CN', empty) });
     expect(recent.result.current(objectEntry)).toBe('任务列表');
+    // objectstack#40629 — an unlabelled object entry names the list, as the
+    // recent row does: the bundle's plural, not its singular `任务`.
     const nav = renderHook(() => useNavTargetLabel(), { wrapper: wrapper('zh-CN', empty) });
-    expect(nav.result.current({ kind: 'object', objectName: 'showcase_task' })).toBe('任务');
+    expect(nav.result.current({ kind: 'object', objectName: 'showcase_task' })).toBe('任务列表');
   });
 
   it('zh-CN: control — a pending draft object’s label, which no server translated, still goes through the bundle', () => {

@@ -163,6 +163,17 @@ const flag = (args: readonly string[], name: string) => {
   const i = args.indexOf(name);
   return i < 0 ? undefined : args[i + 1];
 };
+/**
+ * The `npx` command tokens in printed output: a whitespace-separated word that
+ * is `npx`, or an executable path ending in `/npx` (quotes stripped). A path
+ * that merely contains the letters — a `mkdtemp` suffix such as
+ * `gallery-publish-work-npxHMG` — is not a command and is not counted.
+ */
+const npxCommandTokens = (text: string) =>
+  text
+    .split(/\s+/)
+    .map((t) => t.replace(/^['"]+|['"]+$/g, ''))
+    .filter((t) => t === 'npx' || t.endsWith('/npx'));
 const io = () => {
   const out: string[] = [];
   const err: string[] = [];
@@ -343,7 +354,7 @@ describe('gallery-publish --dry-run', () => {
     expect(o.out).toContain(`    npm install --ignore-scripts --no-save --no-package-lock --no-audit --no-fund --prefix ${join(cliDir, VERSION)} @objectstack/cli@${VERSION}   # once per version, before any gallery code runs; the tree is fingerprinted`);
     expect(o.out).toContain('    npm install --include=dev --no-audit --no-fund');
     expect(o.out).toContain(`    ${process.execPath} ${join(w, 'asset_lifecycle', CLI_RUN)} build`);
-    expect(text).not.toContain('npx');
+    expect(npxCommandTokens(text)).toEqual([]);
     expect(o.out).toContain(
       `    env -i PATH="$PATH" HOME=${join(cliDir, 'home', 'asset_lifecycle')} OS_CLOUD_API_KEY=[redacted] OS_CLOUD_URL=https://cloud.objectos.ai ${process.execPath} ${join(cliDir, VERSION, CLI_RUN)} package publish --manifest-id ai.objectos.gallery.asset-lifecycle --version ${VERSION} --visibility marketplace --submit --readme-file ${join(w, 'asset_lifecycle.listing.md')} --license Apache-2.0 --icon-url https://cdn.example.org/asset_lifecycle.png --description '${APP.summary.en}' --homepage-url https://github.com/objectstack-ai/gallery/tree/main/apps/asset_lifecycle --note 'Built and verified on ObjectStack ${VERSION}: scenario run ${APP.run} on ${APP.runDate}.'`,
     );
@@ -351,6 +362,28 @@ describe('gallery-publish --dry-run', () => {
     expect(o.out[o.out.length - 1]).toBe('gallery-publish --dry-run: 1 to publish, 1 to skip; nothing was built or published');
     expect(existsSync(w)).toBe(false);
     expect(existsSync(cliDir)).toBe(false);
+  });
+});
+
+describe('gallery-publish --dry-run — the npx check reads command tokens, not letters in a path', () => {
+  it('counts `npx` as a word or an executable path, never as letters inside a temp directory name', () => {
+    expect(npxCommandTokens('    node /tmp/gallery-publish-work-npxHMG/asset_lifecycle/run.js build')).toEqual([]);
+    expect(npxCommandTokens('    node /tmp/gallery-publish-work-ABnpx1/x.js --dir /tmp/npxdir')).toEqual([]);
+    expect(npxCommandTokens('    npx @objectstack/cli build')).toEqual(['npx']);
+    expect(npxCommandTokens('    cd /w && /usr/local/bin/npx objectstack build')).toEqual(['/usr/local/bin/npx']);
+    expect(npxCommandTokens("    sh -c 'npx' build")).toEqual(['npx']);
+  });
+
+  it('a --work DIR whose name contains npx does not fail the dry run\'s check', async () => {
+    const f = fakes({ catalog: undefined });
+    const o = io();
+    const w = join(temp('gallery-publish-work-npx'), 'not-created');
+    const code = await main(['--gallery', gallery(), '--id-prefix', 'ai.objectos.gallery', '--icon-url', 'https://cdn.example.org/{id}.png', '--work', w, '--dry-run'], { ...f.deps, io: o.io });
+    expect(code).toBe(0);
+    const text = o.out.join('\n');
+    expect(text).toContain(join(w, 'asset_lifecycle', CLI_RUN));
+    expect(text).toContain('npx');
+    expect(npxCommandTokens(text)).toEqual([]);
   });
 });
 

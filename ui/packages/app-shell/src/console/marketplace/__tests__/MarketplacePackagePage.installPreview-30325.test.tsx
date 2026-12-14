@@ -33,7 +33,7 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useObjectTranslation: () => ({
     t: (key: string, o?: Record<string, unknown>) => {
-      const facts = ['name', 'count', 'set'].filter((k) => o?.[k] !== undefined).map((k) => `${k}=${String(o?.[k])}`);
+      const facts = ['name', 'count', 'set', 'version', 'from'].filter((k) => o?.[k] !== undefined).map((k) => `${k}=${String(o?.[k])}`);
       return facts.length > 0 ? `«${key}|${facts.join('|')}»` : `«${key}»`;
     },
     language: 'en',
@@ -156,7 +156,7 @@ describe('the local Install confirms what it adds first (objectstack#30325)', ()
     await openConfirm();
     fireEvent.click(screen.getByTestId('install-preview-confirm'));
 
-    expect(await screen.findByText('«marketplace.install.localSuccess|name=Acme CRM»')).toBeInTheDocument();
+    expect(await screen.findByText('«marketplace.install.localSuccess|name=Acme CRM|version=6.0.0»')).toBeInTheDocument();
     expect(posts()).toHaveLength(1);
     expect(screen.queryByTestId('install-preview-dialog')).not.toBeInTheDocument();
   });
@@ -365,6 +365,9 @@ const installedAt = (version: string, extra: Record<string, unknown> = {}) => ({
 });
 const NOT_LOADED = { notLoaded: { code: 'OS_PROTOCOL_INCOMPATIBLE', requiredRange: '^99' } };
 
+/** The page's button for an install at an older version: the update to the latest. */
+const UPDATE_BUTTON = '«marketplace.install.updateTo|version=6.0.0»';
+
 /** Open the local menu and pick its Reinstall. */
 async function reinstallFromMenu() {
   const trigger = await screen.findByRole('button', { name: '«marketplace.detail.moreOptions»' });
@@ -391,12 +394,49 @@ describe('an installed, current version reads as up to date, with Reinstall in t
     await waitFor(() => expect(posts()).toHaveLength(1));
   });
 
-  it('CONTROL: installed at an older version, Reinstall stays the page\'s button and no up-to-date status is drawn', async () => {
+  it('installed at an older version: the page\'s button is the update to the latest, not Reinstall, and no up-to-date status is drawn', async () => {
     await boot({ status: 200, body: BUNDLE }, CATALOG_PACKAGE, [installedAt('5.0.0')]);
     render(<MarketplacePackagePage />);
 
-    expect(await screen.findByRole('button', { name: '«marketplace.action.reinstall»' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: UPDATE_BUTTON })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '«marketplace.action.reinstall»' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('marketplace-up-to-date')).not.toBeInTheDocument();
+  });
+
+  it('the update\'s confirm names the update: its title, its opening line with both versions, and its action', async () => {
+    await boot({ status: 200, body: BUNDLE }, CATALOG_PACKAGE, [installedAt('5.0.0')]);
+    render(<MarketplacePackagePage />);
+    await waitFor(() => expect(calls).toContain(`GET ${MANIFEST_PATH}`));
+    await act(async () => {});
+    fireEvent.click(await screen.findByRole('button', { name: UPDATE_BUTTON }));
+    const dialog = await screen.findByTestId('install-preview-dialog');
+
+    expect(within(dialog).getByText('«marketplace.update.dialogTitle|name=Acme CRM»')).toBeInTheDocument();
+    expect(within(dialog).getByText('«marketplace.install.preview.updateIntro|version=6.0.0|from=5.0.0»')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/reinstallTitle|reinstallIntro/)).not.toBeInTheDocument();
+    expect(within(dialog).getByTestId('install-preview-confirm')).toHaveTextContent('«marketplace.action.updateTo»');
+    fireEvent.click(within(dialog).getByTestId('install-preview-confirm'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+  });
+
+  it('CONTROL: a version that does not compare keeps Reinstall as the page\'s button and the reinstall\'s confirm', async () => {
+    await boot({ status: 200, body: BUNDLE }, CATALOG_PACKAGE, [installedAt('not-a-version')]);
+    render(<MarketplacePackagePage />);
+    await waitFor(() => expect(calls).toContain(`GET ${MANIFEST_PATH}`));
+    await act(async () => {});
+    fireEvent.click(await screen.findByRole('button', { name: '«marketplace.action.reinstall»' }));
+    const dialog = await screen.findByTestId('install-preview-dialog');
+
+    expect(within(dialog).getByText('«marketplace.install.preview.reinstallTitle|name=Acme CRM»')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('install-preview-confirm')).toHaveTextContent('«marketplace.action.reinstall»');
+  });
+
+  it('CONTROL: an older version that is not loaded keeps Reinstall as the page\'s button (it is the repair)', async () => {
+    await boot({ status: 200, body: BUNDLE }, CATALOG_PACKAGE, [installedAt('5.0.0', NOT_LOADED)]);
+    render(<MarketplacePackagePage />);
+
+    expect(await screen.findByRole('button', { name: '«marketplace.action.reinstall»' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: UPDATE_BUTTON })).not.toBeInTheDocument();
   });
 
   it('CONTROL: installed at the latest version but not loaded, Reinstall stays the page\'s button (it is the repair)', async () => {
@@ -426,7 +466,7 @@ describe('the reinstall confirm says this environment\'s customizations are kept
     render(<MarketplacePackagePage />);
     await waitFor(() => expect(calls).toContain(`GET ${MANIFEST_PATH}`));
     await act(async () => {});
-    fireEvent.click(await screen.findByRole('button', { name: '«marketplace.action.reinstall»' }));
+    fireEvent.click(await screen.findByRole('button', { name: UPDATE_BUTTON }));
     const dialog = await screen.findByTestId('install-preview-dialog');
 
     expect(within(dialog).getByTestId('install-preview-keeps-customizations')).toHaveTextContent(KEPT);
@@ -444,7 +484,7 @@ describe('the reinstall confirm says this environment\'s customizations are kept
     render(<MarketplacePackagePage />);
     await waitFor(() => expect(calls).toContain(`GET ${MANIFEST_PATH}`));
     await act(async () => {});
-    fireEvent.click(await screen.findByRole('button', { name: '«marketplace.action.reinstall»' }));
+    fireEvent.click(await screen.findByRole('button', { name: UPDATE_BUTTON }));
     const dialog = await screen.findByTestId('install-preview-dialog');
 
     expect(within(dialog).queryByTestId('install-preview-keeps-customizations')).not.toBeInTheDocument();

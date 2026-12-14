@@ -36,7 +36,7 @@ import { installAuditWriters, type MessagingEmitSurface } from './audit-writers.
 import { MENTION_EMAIL_TEMPLATES, MENTION_EMAIL_WINDOW_MS } from './mention-email.js';
 import { SysActivity, SysAuditLog, SysComment } from './objects/index.js';
 import { AuditTranslations } from './translations/index.js';
-import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
+import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization, installMemberships } from './default-organization.testkit.js';
 
 /**
  * The built-in mail as a reader sees it: the body paragraph, a blank line, the
@@ -157,6 +157,8 @@ async function boot(): Promise<Rig> {
   for (const [id, name] of [[ALICE, 'Alice'], [CAROL, 'Carol'], [DAVE, 'Dave'], [MEI, 'Mei']]) {
     await engine.insert('sys_user', { id, name, email: `${id}@example.com`, locale: LOCALES[id] }, { context: SYSTEM });
   }
+  // An in-app message reaches members of its own organization only.
+  await installMemberships(engine as any, [ALICE, CAROL, DAVE, MEI]);
   await engine.insert(TASK, { id: 't1', title: 'Launch plan' }, { context: SYSTEM });
 
   return {

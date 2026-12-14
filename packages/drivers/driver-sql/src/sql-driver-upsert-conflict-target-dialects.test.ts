@@ -105,6 +105,7 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { SqlDriver } from '../src/index.js';
 import {
   DIALECT_CELLS,
+  LIVE_CELL_TIMEOUT_MS,
   declareDialectCell,
   declareUnprovisionedCell,
   type DialectCell,
@@ -192,6 +193,9 @@ function declareRefusalSweep(cell: DialectCell): void {
     let driver: SqlDriver;
     let knexInstance: any;
 
+    // Hooks carry the live cell budget by hand: `declareDialectCell`'s suite
+    // `timeout` reaches tests only, so a hook would otherwise keep vitest's 10 s
+    // `hookTimeout`, and this DDL crosses that on a loaded live server.
     beforeAll(async () => {
       driver = new SqlDriver(cell.config());
       knexInstance = (driver as any).knex;
@@ -200,14 +204,14 @@ function declareRefusalSweep(cell: DialectCell): void {
       await knexInstance.schema.dropTableIfExists(PLAIN.name);
       await knexInstance.schema.dropTableIfExists(TWO_KEYS.name);
       await driver.initObjects([BACKED, PLAIN, TWO_KEYS]);
-    });
+    }, LIVE_CELL_TIMEOUT_MS);
 
     afterAll(async () => {
       await knexInstance?.schema.dropTableIfExists(BACKED.name).catch(() => {});
       await knexInstance?.schema.dropTableIfExists(PLAIN.name).catch(() => {});
       await knexInstance?.schema.dropTableIfExists(TWO_KEYS.name).catch(() => {});
       await driver?.disconnect?.();
-    });
+    }, LIVE_CELL_TIMEOUT_MS);
 
     // ───────────────────────────────────────────────────────────────────
     // Pin 1 — the envelope. `code` AND `status`, never a bare toThrow().
@@ -581,12 +585,12 @@ function declareExhaustionPins(cell: DialectCell): void {
       knexInstance = (driver as any).knex;
       await knexInstance.schema.dropTableIfExists(EXHAUSTED.name);
       await driver.initObjects([EXHAUSTED]);
-    });
+    }, LIVE_CELL_TIMEOUT_MS);
 
     afterAll(async () => {
       await knexInstance?.schema.dropTableIfExists(EXHAUSTED.name).catch(() => {});
       await driver?.disconnect?.();
-    });
+    }, LIVE_CELL_TIMEOUT_MS);
 
     it('does not rewrite the row’s `auto_number` when nothing is left to merge', async () => {
       await driver.upsert(EXHAUSTED.name, { email: 'ex@b.com' }, ['email']);
@@ -895,7 +899,7 @@ function declareMysqlPreflightRefusal(cell: DialectCell): void {
       await knexInstance.schema.dropTableIfExists(NO_RIVAL.name);
       await knexInstance.schema.dropTableIfExists(TENANTED.name);
       await driver.initObjects([MISMATCHED, WRONG_KEY, SINGLE_KEY, NO_RIVAL, TENANTED]);
-    });
+    }, LIVE_CELL_TIMEOUT_MS);
 
     afterAll(async () => {
       await knexInstance?.schema.dropTableIfExists(MISMATCHED.name).catch(() => {});
@@ -904,7 +908,7 @@ function declareMysqlPreflightRefusal(cell: DialectCell): void {
       await knexInstance?.schema.dropTableIfExists(NO_RIVAL.name).catch(() => {});
       await knexInstance?.schema.dropTableIfExists(TENANTED.name).catch(() => {});
       await driver?.disconnect?.();
-    });
+    }, LIVE_CELL_TIMEOUT_MS);
 
     // The live cells share one database with every other suite in this package,
     // so each case starts from an empty table rather than from its neighbour.
@@ -914,7 +918,7 @@ function declareMysqlPreflightRefusal(cell: DialectCell): void {
       await knexInstance(SINGLE_KEY.name).delete();
       await knexInstance(NO_RIVAL.name).delete();
       await knexInstance(TENANTED.name).delete();
-    });
+    }, LIVE_CELL_TIMEOUT_MS);
 
     /**
      * ① of the three consequences #8592 recorded: the identical call that is

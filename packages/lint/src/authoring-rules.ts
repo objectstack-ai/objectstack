@@ -106,6 +106,7 @@ import { validateViewContainers } from './validate-view-containers.js';
 import { validateWidgetBindings } from './validate-widget-bindings.js';
 import { validateAppNavigationPresent, validateObjectShellReach } from './validate-app-shell-reach.js';
 import { validateDatasetMeasureAggregates } from './validate-dataset-measure-aggregates.js';
+import { validateDatasetRecordModeMeasures } from './validate-dataset-record-mode-measures.js';
 import { validateDatasetMemberVocabulary } from './validate-dataset-member-vocabulary.js';
 import { validateDashboardActionRefs } from './validate-dashboard-action-refs.js';
 import { validateDashboardWidgetOptions } from './validate-dashboard-widget-options.js';
@@ -136,11 +137,15 @@ import { validateFieldConsumers } from './validate-field-consumers.js';
 import { validateSemanticRoles } from './validate-semantic-roles.js';
 import { validateFormLayout } from './validate-form-layout.js';
 import { validatePublicFormFileFields } from './validate-public-form-file-fields.js';
+import { validateRequiredInGatedSections } from './validate-required-in-gated-section.js';
 import { validateFormConsumers, validateFormPublicAddresses } from './validate-form-items.js';
 import { validateThankYouRecordFields } from './validate-thank-you-record-fields.js';
 import { validateAssignmentRules } from './validate-assignment-rules.js';
 import { validateAiContext } from './validate-ai-context.js';
 import { validateKnowledgeSource } from './validate-knowledge-source.js';
+import { validateAiToolRecords } from './validate-ai-tool-records.js';
+import { validateAgentWriteBack } from './validate-agent-write-back.js';
+import { validateAgentDeclarations, type AgentSkillCatalog } from './validate-ai-agent-authoring.js';
 import { validateSeedStateMachine } from './validate-seed-state-machine.js';
 import { validateVisibilityPredicates } from './validate-visibility-predicates.js';
 import { validatePredicatePathRefs } from './validate-predicate-path-refs.js';
@@ -197,6 +202,7 @@ import { objectExtensionsByTarget, objectsAsServed } from './object-graph.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { UserTextParams } from './finding-user-text.js';
 import type { StoredObjectExtension } from './object-graph.js';
+import type { AiToolRecordDoorReach } from './validate-ai-tool-records.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -407,6 +413,25 @@ export interface AuthoringRuleContext {
    * module-internal `duplicateFieldLabelFindings`).
    */
   storedObjectExtensions?: readonly StoredObjectExtension[];
+  /**
+   * [ADR-0109 M2 publish half, ruled A′ on objectstack#40552] Set by the
+   * runtime gate on a `tool` write only: the packages' actions, flows and
+   * objects as the host read them, with the written record's package named.
+   * Read by `validateAiToolRecords`, which judges the written record against
+   * them as the CLI's per-package pass judges it. Absent on a `tool` write
+   * (a host that cannot list, a write bound to no package), that rule judges
+   * nothing there; absent on the CLI, the stack itself is the reach.
+   */
+  toolRecordReach?: AiToolRecordDoorReach;
+  /**
+   * [ADR-0164 D1, point 1] Set by the runtime gate on an `agent` write only:
+   * every skill the deployment holds, as the host read them (registry and
+   * stored rows folded, the batch's own skill drafts on top), `complete` when
+   * the host could list. Read by `validateAgentDeclarations`, which then
+   * refuses a skill name none of them carries. Absent (the CLI, or a host that
+   * cannot list), the stack's own skills are judged and an unknown name is not.
+   */
+  agentSkills?: AgentSkillCatalog;
   /**
    * [#32666] Set by the runtime gate on its SUBJECT pass only, which judges
    * the subject collections it withholds from every other pass
@@ -1175,6 +1200,37 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['dataset'],
     run: (stack) => validateDatasetMeasureAggregates(stack),
+  },
+  // [ADR-0144 "At build", ADR-0158 U7 R1] The authoring-time leg of the
+  // record-mode aggregate rule: a raw measure over a record-currency amount or
+  // a record-unit quantity that no declared dimension can group, and a derived
+  // sum across units. The dataset compile (`measure-record-mode-grouping.ts`,
+  // `service-analytics`) refuses the same dataset with `400 DATASET_INVALID`;
+  // this leg refuses it at the save door, where the author is standing.
+  // `parsed`, like the dataset rules above, for the same positions. On the
+  // runtime door for `dataset` AND `object` (L2 N4, filing gate 7627703965):
+  // an object save that turns a summed field to `record` mode, or re-points
+  // its code or unit field, breaks every stored dataset that totals it
+  // ungrouped, and the compile then refuses each whole dataset. The object
+  // write's snapshot carries every stored dataset (`datasets` is never
+  // narrowed), so that NEW finding is this write's; a dataset that was already
+  // ungrouped before the write is cancelled by the #22118 stored pass as a
+  // pre-existing condition on another entry, so an unrelated object edit is
+  // not refused for it. ⚠️ Limit, read from the publish code: a package's
+  // "Publish all" (and the draft verdict of a package-bound object draft)
+  // folds the written object's own draft into the stored pass, so the dataset
+  // already reads as ungrouped there and the edit is not refused; the
+  // per-item doors are. The changeset, `validating-metadata.mdx` §6 and the
+  // semantic entry say so.
+  {
+    name: 'validateDatasetRecordModeMeasures',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-dataset-record-mode-measures.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['dataset', 'object'],
+    run: (stack) => validateDatasetRecordModeMeasures(stack),
   },
   // ADR-0149 D1 — a dataset measure or dimension with neither `synonyms` nor a
   // `description` answers only to its own name and label, so a question asked
@@ -2021,6 +2077,25 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     runtimeTypes: ['form'],
     run: (stack) => validatePublicFormFileFields(stack),
   },
+  // Ruling C on #39852 — an object-required field (no default) inside a form
+  // section whose `visibleWhen` reads the acting user is refused: a signed-in
+  // user the predicate hides the section from cannot submit the form, and the
+  // record save, which reads no form (#13252), names a field off their screen.
+  // The author-time fence ADR-0113 names, moved off the retired `view`
+  // inspector into the one registry every door runs. Gating, so all three
+  // commands run it. Runtime publish gate: a `form` write's snapshot carries
+  // `objects` as context; `object` is not declared, for the reason the
+  // file-field rule above gives.
+  {
+    name: 'validateRequiredInGatedSections',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-required-in-gated-section.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['form'],
+    run: (stack) => validateRequiredInGatedSections(stack),
+  },
   // Ruling B on #28005 — a form's `thank-you` panel may name, as
   // `{{record.field_name}}`, only a field the engine generates on insert
   // (`RUNTIME_OWNED_FIELD_TYPES`): any other stored value may come from a hook
@@ -2168,6 +2243,82 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     runtimeTypes: ['knowledge_source'],
     run: (stack, ctx) =>
       validateKnowledgeSource(stack, {
+        ...(ctx.packageScope ? { packageScope: ctx.packageScope } : {}),
+        wholeCollection: ctx.runtimeWriteType !== undefined && !ctx.packageScope,
+      }),
+  },
+  // [ADR-0109 amendment, the M2 lint row of "Who enforces what, by milestone"]
+  // A tool record's binding judged against its target: the target exists and
+  // is in the record's reach (own package; the pair's base app, A9), an
+  // `action` target has a headless path, every input the action requires has
+  // a source, and an advisory where a record fixes an input of an action that
+  // MCP still runs un-narrowed (A12). GATING: each error names a binding the
+  // tool-record door refuses on every call. Protocol 19's semantic entry
+  // `tool-record-binding-target-checked` carries the narrowing.
+  //
+  // [ruled A′ on objectstack#40552] The publish verdict is the second door the
+  // ADR's paragraph under its table owes, for a record saved in an environment:
+  // on a `tool` write the host hands in the packages' targets as a side input
+  // (`toolRecordReach`), so the per-write snapshot (`RuntimeStackContext`)
+  // still carries no `actions`, and the ruling that keeps them out of it keeps
+  // governing `skill` writes (the `validateAiToolReferences` note in
+  // `reference-integrity-suite.ts`). Without that input the door judges
+  // nothing: the host says so on the verdict.
+  {
+    name: 'validateAiToolRecords',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-ai-tool-records.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['tool'],
+    run: (stack, ctx) => {
+      if (ctx.runtimeWriteType === undefined) return validateAiToolRecords(stack);
+      return ctx.toolRecordReach !== undefined ? validateAiToolRecords(stack, ctx.toolRecordReach) : [];
+    },
+  },
+  // [ADR-0164 D1, point 1 「三处都拦」] What a customer agent may declare:
+  // no platform-reserved name, no `surface: 'build'`, `ask`-surface skills
+  // only (`access` / `permissions` are the retired keys the strict agent
+  // parse refuses before this `parsed` rule runs, #40906; an older package's
+  // agent is converted forward first). GATING on all three commands
+  // (the package build) and on the runtime `agent` door (publish); the
+  // install-local door (`@objectstack/cloud-connection`) asks the same
+  // judgement, `customerAgentBoundViolations` (`@objectstack/lint/runtime`),
+  // of every agent the install would register — each package body's, each
+  // body's nested `plugins[]` entries', and a multi-package artifact's
+  // residual top level. A platform package's stack (manifest scope
+  // `system` / `cloud`) is not judged here. The `app.defaultAgent` limb of
+  // the same module stays in the reference-integrity suite at `warning`.
+  {
+    name: 'validateAgentDeclarations',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-ai-agent-authoring.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['agent'],
+    run: (stack, ctx) =>
+      validateAgentDeclarations(stack, ctx.agentSkills !== undefined ? { agentSkills: ctx.agentSkills } : {}),
+  },
+  // [cloud#5023 slice 1] An agent's `writeBack` target: an object the stack
+  // has, a field it declares, of type text / textarea / markdown. GATING on
+  // all three commands and on the runtime `agent` door (the slice's
+  // acceptance: such a target is refused at publish with the reason). The
+  // rule reads `agents` and `objects` and no other collection; `objects` is
+  // the context every per-write snapshot carries, and under a stated package
+  // scope it is the write's closure, so the scope is passed through as the
+  // `validateKnowledgeSource` row does.
+  {
+    name: 'validateAgentWriteBack',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-agent-write-back.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['agent'],
+    run: (stack, ctx) =>
+      validateAgentWriteBack(stack, {
         ...(ctx.packageScope ? { packageScope: ctx.packageScope } : {}),
         wholeCollection: ctx.runtimeWriteType !== undefined && !ctx.packageScope,
       }),

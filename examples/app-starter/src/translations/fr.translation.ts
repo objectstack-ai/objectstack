@@ -173,6 +173,7 @@ export const fr: TranslationData = {
     },
   },
   permissions: {
+    biz_member: { label: 'Membres de l\'application de démarrage', description: 'Consulte, crée et modifie les entreprises, contacts et articles d\'aide.' },
     biz_staff: {
       label: 'Personnel de l\'application de démarrage',
       description: 'Consulte et exporte les entreprises, contacts et articles d\'aide.',

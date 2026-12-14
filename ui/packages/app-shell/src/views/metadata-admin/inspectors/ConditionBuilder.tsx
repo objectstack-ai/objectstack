@@ -180,6 +180,10 @@ interface CatalogField {
 /** One declared choice, in the spec's `SelectOption` shape. */
 interface ChoiceOption { value: string; label: string }
 
+/** A subject's declared choices, keyed like {@link declaredSubjectValues}. */
+type ChoiceOptionsOf = (subject: string) => readonly ChoiceOption[] | undefined;
+const NO_CHOICE_SUBJECTS: ChoiceOptionsOf = () => undefined;
+
 /**
  * Whether a type stores codes picked from a closed list: the spec's single-
  * and multi-choice option types, less `tags`, whose values are free-form (a
@@ -730,13 +734,35 @@ function fmtValue(v: string, quote: Quote = "'"): string {
   if (t === 'true' || t === 'false' || t === 'null') return t;
   if (t !== '' && !Number.isNaN(Number(t))) return t;
   if (REFERENCE_RE.test(t)) return t;
-  // `quote` defaults to the single quote this function has always emitted, so
-  // a row the author built here — and every row parsed from single-quoted CEL
-  // — is byte-for-byte what it was before `88b15fddc`. Only a row parsed
-  // from a DOUBLE-quoted literal carries `"`, and those did not reach row mode
-  // at all until this change.
-  const esc = quote === "'" ? t.replace(/'/g, "\\'") : t.replace(/"/g, '\\"');
+  return fmtStringLiteral(t, quote);
+}
+
+/**
+ * `v` as a CEL string literal, whatever it is spelled like. `quote` defaults to
+ * the single quote {@link fmtValue} has always emitted, so a row the author
+ * built here — and every row parsed from single-quoted CEL — is byte-for-byte
+ * what it was before `88b15fddc`. Only a row parsed from a DOUBLE-quoted
+ * literal carries `"`, and those did not reach row mode at all until then.
+ */
+function fmtStringLiteral(v: string, quote: Quote = "'"): string {
+  const esc = quote === "'" ? v.replace(/'/g, "\\'") : v.replace(/"/g, '\\"');
   return `${quote}${esc}${quote}`;
+}
+
+/**
+ * A row's comparand. On a choice subject, a value that is one of the field's
+ * option values is the string the field stores, so it is always written as a
+ * string literal (objectstack#39456): an option spelled `true`, `false`,
+ * `null` or `123`, or shaped like a path (`user.x`), would otherwise compile
+ * to a bool, null, a number or a field reference, and the condition would
+ * never match the record holding that option. Any other value — a stored
+ * literal no option carries, a comparison with null, a reference to another
+ * field — reads as {@link fmtValue} always read it.
+ */
+function fmtRowValue(r: Row, optionsOf: ChoiceOptionsOf): string {
+  const options = optionsOf(r.subject);
+  if (options && options.some((o) => o.value === r.value)) return fmtStringLiteral(r.value, r.quote);
+  return fmtValue(r.value, r.quote);
 }
 
 /**
@@ -784,7 +810,7 @@ function emptyCheckClauses(subject: string, arm: EmptyOperatorArm, empty: boolea
 
 /** One row's CEL, and whether it is more than one clause — such a row is
  *  parenthesised when it is joined with others. */
-function compileRow(r: Row, valueOf: SubjectValueOf): { cel: string; compound: boolean } {
+function compileRow(r: Row, valueOf: SubjectValueOf, optionsOf: ChoiceOptionsOf = NO_CHOICE_SUBJECTS): { cel: string; compound: boolean } {
   if (r.op === 'truthy' || r.op === 'falsy') {
     const declared = valueOf(r.subject);
     // A boolean compiles as it always did, and so does an undeclared subject:
@@ -804,9 +830,9 @@ function compileRow(r: Row, valueOf: SubjectValueOf): { cel: string; compound: b
   if (r.op === 'contains' || r.op === 'notContains') {
     // objectstack#36167 — list membership, in the one spelling the flow edge's
     // rows write too; null-safe, as CEL's `in` faults on a `null` list.
-    return { cel: listMembershipCel(r.subject, fmtValue(r.value, r.quote), r.op === 'contains'), compound: true };
+    return { cel: listMembershipCel(r.subject, fmtRowValue(r, optionsOf), r.op === 'contains'), compound: true };
   }
-  const cmp =`${r.subject} ${r.op} ${fmtValue(r.value, r.quote)}`;
+  const cmp =`${r.subject} ${r.op} ${fmtRowValue(r, optionsOf)}`;
   // objectstack#27513 — an ordering comparison on a field faults on a `null`
   // value and the server refuses it at publish; behind `!= null` it is well
   // typed for every value. The same guard the "can't be negative" preset
@@ -828,8 +854,13 @@ function withGuard(r: Row, fieldSubjects: ReadonlySet<string>): Row {
 }
 
 /** Compile rows → CEL. Rows without a subject are skipped (in-progress). */
-function compile(rows: Row[], join: '&&' | '||', valueOf: SubjectValueOf = NOTHING_DECLARED): string {
-  const terms = rows.filter((r) => r.subject).map((r) => compileRow(r, valueOf));
+function compile(
+  rows: Row[],
+  join: '&&' | '||',
+  valueOf: SubjectValueOf = NOTHING_DECLARED,
+  optionsOf: ChoiceOptionsOf = NO_CHOICE_SUBJECTS,
+): string {
+  const terms = rows.filter((r) => r.subject).map((r) => compileRow(r, valueOf, optionsOf));
   return terms
     .map((term) => (term.compound && terms.length > 1 ? `(${term.cel})` : term.cel))
     .join(` ${join} `);
@@ -990,10 +1021,11 @@ function initFrom(
   value: string,
   valueOf: SubjectValueOf,
   listOpsOf: ListOpsOf = NO_LIST_SUBJECTS,
+  optionsOf: ChoiceOptionsOf = NO_CHOICE_SUBJECTS,
 ): { rows: Row[]; join: '&&' | '||'; raw: boolean } {
   const p = parse(value || '', valueOf);
   const offered = (r: Row) => opChoicesFor(valueOf(r.subject), listOpsOf(r.subject)).some((o) => o.value === r.op);
-  if (p && p.rows.every(offered) && norm(compile(p.rows, p.join, valueOf)) === norm(value || '')) {
+  if (p && p.rows.every(offered) && norm(compile(p.rows, p.join, valueOf, optionsOf)) === norm(value || '')) {
     return { rows: p.rows, join: p.join, raw: false };
   }
   return { rows: [], join: '&&', raw: !!value };
@@ -1175,6 +1207,8 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     () => choiceSubjectOptions(fields, fieldPrefix, includePrevious),
     [fields, fieldPrefix, includePrevious],
   );
+  /** objectstack#39456 — a picked option compiles as the string it is. */
+  const optionsOf: ChoiceOptionsOf = (subject) => choiceOptions.get(subject);
   /** The operators the row's subject is offered. */
   const opsFor = (subject: string) => opChoicesFor(valueOf(subject), listOpsOf(subject));
   /**
@@ -1201,12 +1235,14 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
   // listing a function that is new every render.
   const valueOfRef = React.useRef(valueOf);
   const listOpsOfRef = React.useRef(listOpsOf);
+  const optionsOfRef = React.useRef(optionsOf);
   React.useEffect(() => {
     valueOfRef.current = valueOf;
     listOpsOfRef.current = listOpsOf;
+    optionsOfRef.current = optionsOf;
   });
 
-  const init = React.useMemo(() => initFrom(value, valueOf, listOpsOf), []); // first mount only
+  const init = React.useMemo(() => initFrom(value, valueOf, listOpsOf, optionsOf), []); // first mount only
   const [rows, setRowsState] = React.useState<Row[]>(init.rows);
   const [join, setJoin] = React.useState<'&&' | '||'>(init.join);
   const [raw, setRaw] = React.useState<boolean>(init.raw);
@@ -1221,7 +1257,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     if (v === lastEmitted.current) return;
     lastEmitted.current = v;
     editedSinceRead.current = false;
-    const next = initFrom(v, valueOfRef.current, listOpsOfRef.current);
+    const next = initFrom(v, valueOfRef.current, listOpsOfRef.current, optionsOfRef.current);
     setRowsState(next.rows);
     setJoin(next.join);
     setRaw(next.raw);
@@ -1241,14 +1277,14 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     if (readDeclaredKey.current === declaredKey) return;
     readDeclaredKey.current = declaredKey;
     if (editedSinceRead.current) return;
-    const next = initFrom(lastEmitted.current, valueOfRef.current, listOpsOfRef.current);
+    const next = initFrom(lastEmitted.current, valueOfRef.current, listOpsOfRef.current, optionsOfRef.current);
     setRowsState(next.rows);
     setJoin(next.join);
     setRaw(next.raw);
   }, [declaredKey]);
 
   const emit = (nextRows: Row[], nextJoin: '&&' | '||') => {
-    const cel = compile(nextRows, nextJoin, valueOf);
+    const cel = compile(nextRows, nextJoin, valueOf, optionsOf);
     lastEmitted.current = cel;
     onCommit(cel);
   };
@@ -1298,7 +1334,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     onBlockingIssuesChangeRef.current?.(blockingIssues);
   }, [blockingIssues]);
 
-  const compiled = compile(rows, join, valueOf);
+  const compiled = compile(rows, join, valueOf, optionsOf);
 
   if (raw) {
     return (
@@ -1306,7 +1342,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
         <div className="flex items-center justify-between">
           {label ? <Label className="text-xs text-muted-foreground">{label}</Label> : <span />}
           <button type="button" disabled={disabled}
-            onClick={() => { const n = initFrom(value, valueOf, listOpsOf); if (!value || !n.raw) { editedSinceRead.current = false; setRowsState(n.rows); setJoin(n.join); setRaw(false); } }}
+            onClick={() => { const n = initFrom(value, valueOf, listOpsOf, optionsOf); if (!value || !n.raw) { editedSinceRead.current = false; setRowsState(n.rows); setJoin(n.join); setRaw(false); } }}
             className="inline-flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground disabled:opacity-50">
             <ListFilter className="h-3 w-3" /> {tLocal('engine.inspector.condition.builder')}
           </button>

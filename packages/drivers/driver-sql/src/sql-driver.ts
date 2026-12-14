@@ -293,6 +293,7 @@ import { ColumnCreationFacet } from './sql-driver-column-creation.js';
 import { DatabaseHelpersFacet } from './sql-driver-database-helpers.js';
 // [#29520 codemod] SQLite serialisation: the methods of the same names below hand the bodies what they read (`SqliteSerialisationHost`).
 import { SqliteSerialisationFacet } from './sql-driver-sqlite-serialisation.js';
+import { sqliteLegacyBooleanTextSql } from './sql-driver-boolean-text-cell.js';
 // [cloud#3652 D3] Declared renames: the methods of the same names below hand the bodies what they read (`DeclaredRenameHost`).
 import { DeclaredRenameFacet } from './sql-driver-declared-rename.js';
 import type { DeclaredRenameCarry, DeclaredRenamePlan } from './declared-rename.js';
@@ -608,6 +609,8 @@ export class SqlDriver implements IDataDriver {
    * {@link needsLegacyTimeRepair} to drop the repair expression.
    */
   protected canonicalTimeFields: Record<string, Set<string>> = {};
+  /** SQLite boolean columns proved free of legacy text; contract in `sql-driver-boolean-text-cell.ts`. */
+  protected canonicalBooleanFields: Record<string, Set<string>> = {};
   /**
    * Federation read path (ADR-0015). For external objects whose physical
    * remote table differs from the object name, these map between the two so
@@ -4977,17 +4980,13 @@ export class SqlDriver implements IDataDriver {
    * `sql-driver-schema-sync.ts`.
    */
   protected backfillCanonicalBooleans(table: string, tableExisted: boolean): Promise<void> {
-    const readBooleanFields = () => this.booleanFields;
-    const readIsSqlite = () => this.isSqlite;
-    const readKnex = () => this.knex;
-    const readLogger = () => this.logger;
-    const host: ThisParameterType<typeof backfillCanonicalBooleans> = {
-      get booleanFields() { return readBooleanFields(); },
-      get isSqlite() { return readIsSqlite(); },
-      get knex() { return readKnex(); },
-      get logger() { return readLogger(); },
-    };
-    return backfillCanonicalBooleans.call(host, table, tableExisted);
+    // The filter facet's host carries every member the body reads (`booleanFields`, `canonicalBooleanFields`, `isSqlite`, `knex`, `logger`).
+    return backfillCanonicalBooleans.call(filterHelpersHost.of(this), table, tableExisted);
+  }
+
+  /** The legacy boolean text predicate over `columnSql`, for a subclass proving a column clean by a read (`sql-driver-boolean-text-cell.ts`). */
+  protected sqliteLegacyBooleanTextSql(columnSql: string): string {
+    return sqliteLegacyBooleanTextSql(columnSql);
   }
 
   /**
@@ -7091,8 +7090,8 @@ export class SqlDriver implements IDataDriver {
    * they must use instead so the column reads in the storage form the coerced
    * comparand is in.
    *
-   * Everything but a SQLite `Field.datetime` gets its `columnSql` back verbatim.
-   * That one case gets the {@link sqliteEpochMsSql} CASE, because the column is
+   * Everything but a SQLite `Field.datetime` (or a SQLite boolean not proved clean) gets its `columnSql` back verbatim.
+   * The datetime case gets the {@link sqliteEpochMsSql} CASE, because the column is
    * mixed INTEGER-epoch / ISO-TEXT and coercing only the value matches whichever
    * half the writer happened to produce (#3912). Coercing the value is therefore
    * necessary but NOT sufficient — a caller that binds `temporalFilterValue`
@@ -9711,6 +9710,7 @@ export class SqlDriver implements IDataDriver {
       applyTextOperatorOverNonTextColumn: (...a) => driver.applyTextOperatorOverNonTextColumn(...a),
       assertOperatorAppliesToColumn: (...a) => driver.assertOperatorAppliesToColumn(...a),
       get booleanFields() { return driver.booleanFields; },
+      get canonicalBooleanFields() { return driver.canonicalBooleanFields; },
       get canonicalDatetimeFields() { return driver.canonicalDatetimeFields; },
       get canonicalTimeFields() { return driver.canonicalTimeFields; },
       coerceFilterValue: (...a) => driver.coerceFilterValue(...a),

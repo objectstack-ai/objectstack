@@ -94,7 +94,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "الأحدث",
+        label: "إجراءات الأشخاص",
         emptyState: {
           title: "لا توجد أحداث تدقيق",
           message: "سيظهر النشاط هنا عندما يتفاعل المستخدمون مع المنصّة."
@@ -117,7 +117,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "الإعدادات"
       },
       all_events: {
-        label: "الكل"
+        label: "الكل، بما في ذلك أحداث النظام"
       }
     }
   },

@@ -3,8 +3,9 @@
 
 /**
  * #21733 — the card's acceptance, run against the BUILT CLI: a plain `os dev`
- * restart on a no-plugins scaffold self-heals safe drift, and provisions the
- * `telemetry` sibling, exactly as `content/docs/deployment/cli.mdx` says.
+ * restart on a no-plugins scaffold self-heals safe drift, and provisions a
+ * `telemetry` sibling only where `OS_TELEMETRY_DB` names one, exactly as
+ * `content/docs/deployment/cli.mdx` says (no default sibling since #40440).
  *
  * ## The defect, measured at the public door before the fix
  *
@@ -26,11 +27,13 @@
  *
  * - boot 1 — a fresh `os dev` creates the plain `(organization_id, qa_code)`
  *   composite (ADR-0131 D1: no COALESCE) and no legacy single-column UNIQUE;
- *   with `OS_TELEMETRY_DB=0` it provisions no telemetry sibling (the opt-out).
+ *   with no `OS_TELEMETRY_DB` it provisions no telemetry sibling (#40440: no
+ *   boot has a default sibling; lifecycle rows stay in the primary).
  * - boot 2 — after the staging step plants the legacy platform-wide UNIQUE on
  *   `qa_code` beside the composite, a plain `os dev` restart drops it (a pure
- *   relaxation, the composite survives), says `auto-reconciled`, and provisions
- *   `A.telemetry.db` (default-on in dev for a file-backed SQLite primary).
+ *   relaxation, the composite survives), says `auto-reconciled`, and, with
+ *   `OS_TELEMETRY_DB=B.telemetry.db`, provisions that file and still no
+ *   `A.telemetry.db`.
  * - boot 3 — a production boot (`os serve`, `NODE_ENV` unset) on the restaged
  *   file reports the drift and leaves it: production never auto-migrates.
  *
@@ -112,6 +115,7 @@ interface BootRecord {
   /** The legacy global UNIQUE's DDL after the boot stopped; `undefined` when absent. */
   legacySql: string | undefined;
   telemetryExists: boolean;
+  explicitTelemetryExists: boolean;
   output: string;
 }
 
@@ -232,6 +236,7 @@ async function recordBoot(leg: 'fresh' | 'restart' | 'production', boot: Promise
       indexSql: readIndexSql(INDEX),
       legacySql: readIndexSql(LEGACY),
       telemetryExists: existsSync(join(dir, 'A.telemetry.db')),
+      explicitTelemetryExists: existsSync(join(dir, 'B.telemetry.db')),
       output,
     };
   } catch (error) {
@@ -256,12 +261,12 @@ beforeAll(async () => {
   writeDefineStackConfig(dir, SCAFFOLD);
   db = join(dir, 'A.db');
 
-  // Boot 1: fresh, with the telemetry opt-out.
-  await recordBoot('fresh', bootUntilReady(['dev', '--no-watch', '-d', 'file:A.db', '-p', KERNEL_ASSIGNED_PORT], { OS_TELEMETRY_DB: '0' }));
+  // Boot 1: fresh, no OS_TELEMETRY_DB — no default sibling (#40440).
+  await recordBoot('fresh', bootUntilReady(['dev', '--no-watch', '-d', 'file:A.db', '-p', KERNEL_ASSIGNED_PORT], {}));
 
-  // Boot 2: the card's restart, on the staged legacy index, telemetry default-on.
+  // Boot 2: the card's restart, on the staged legacy index, with a sibling named by OS_TELEMETRY_DB.
   if (existsSync(db)) stageLegacyIndex();
-  await recordBoot('restart', bootUntilReady(['dev', '--no-watch', '-d', 'file:A.db', '-p', KERNEL_ASSIGNED_PORT], {}));
+  await recordBoot('restart', bootUntilReady(['dev', '--no-watch', '-d', 'file:A.db', '-p', KERNEL_ASSIGNED_PORT], { OS_TELEMETRY_DB: 'B.telemetry.db' }));
 
   // Boot 3: production (`os serve`, NODE_ENV unset) on the restaged legacy index.
   if (existsSync(db)) stageLegacyIndex();
@@ -278,11 +283,11 @@ afterAll(async () => {
 });
 
 describe('#21733 — a plain `os dev` (standalone stack) self-heals and provisions telemetry', () => {
-  it('a fresh `os dev` creates the plain organization composite, and OS_TELEMETRY_DB=0 provisions no sibling', () => {
+  it('a fresh `os dev` creates the plain organization composite, and with no OS_TELEMETRY_DB provisions no sibling', () => {
     const fresh = recorded('fresh');
     expect(isPlainComposite(fresh.indexSql), `fresh boot index: ${fresh.indexSql}`).toBe(true);
     expect(fresh.legacySql, 'the fresh boot created the legacy global unique itself').toBeUndefined();
-    expect(fresh.telemetryExists, 'OS_TELEMETRY_DB=0 still created A.telemetry.db').toBe(false);
+    expect(fresh.telemetryExists, 'a plain dev boot created A.telemetry.db (no default sibling since #40440)').toBe(false);
   });
 
   it('a plain `os dev` restart relaxes the staged legacy global unique to the organization composite', () => {
@@ -293,9 +298,10 @@ describe('#21733 — a plain `os dev` (standalone stack) self-heals and provisio
     expect(restart.output).toContain('[schema-drift] auto-reconciled replace_unique_index on scaf_item.qa_code');
   });
 
-  it('the same restart provisions the `telemetry` sibling next to the file-backed primary', () => {
+  it('the same restart provisions the `telemetry` sibling OS_TELEMETRY_DB names, and no default sibling', () => {
     const restart = recorded('restart');
-    expect(restart.telemetryExists, 'no A.telemetry.db after a dev boot on file:A.db').toBe(true);
+    expect(restart.explicitTelemetryExists, 'no B.telemetry.db after a dev boot with OS_TELEMETRY_DB=B.telemetry.db').toBe(true);
+    expect(restart.telemetryExists, 'a dev boot created the old default A.telemetry.db').toBe(false);
   });
 
   it('a production boot reports the staged drift and does not auto-migrate it', () => {

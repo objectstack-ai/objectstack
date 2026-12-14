@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   validateAiToolReferences as validateAiToolReferencesUnrecorded,
+  AI_SKILL_ANSWERS_FROM_UNKNOWN,
   AI_SKILL_CONTEXT_OMITTED,
   AI_SKILL_CONTEXT_UNKNOWN,
   AI_SKILL_TOOL_UNRESOLVED,
@@ -309,6 +310,48 @@ describe('validate-ai-tool-references', () => {
       'Replace "action_convert_*" with each tool it stands for: "action_crm_lead__convert_contact", '
         + '"action_crm_lead__convert_lead"',
     );
+  });
+
+  // A legacy `action_<action>` spelling that is ALSO a name of its own (a
+  // top-level action's tool, a tool record). An exact claim names that one
+  // tool. A wildcard is expanded by the runtime over every tool the prefix
+  // reaches, so the fix names the name's own tool AND each object-bound action
+  // it is the legacy spelling of.
+  it('lists a top-level action AND the object-bound action of the same bare name for a wildcard on the legacy prefix', () => {
+    const findings = validateAiToolReferences({
+      objects: [{ name: 'crm_case', actions: [exposed('close', 'flow')] }],
+      actions: [exposed('close', 'flow')],
+      skills: [{ name: 's', tools: ['action_close*'] }],
+    });
+    expect(findings.map((f) => [f.rule, f.severity])).toEqual([[AI_SKILL_TOOL_WILDCARD, 'error']]);
+    expect(findings[0].hint).toBe(
+      'Replace "action_close*" with each tool it stands for: "action_close", "action_crm_case__close"',
+    );
+  });
+
+  it('lists a tool record AND the object-bound action whose legacy spelling is the record\'s name, for a wildcard', () => {
+    const findings = validateAiToolReferences({
+      tools: [{ name: 'action_convert_lead', label: 'Convert lead', description: 'x' }],
+      objects: [{ name: 'crm_lead', actions: [exposed('convert_lead', 'flow')] }],
+      skills: [{ name: 's', tools: ['action_convert*'] }],
+    });
+    expect(findings.map((f) => [f.rule, f.severity])).toEqual([[AI_SKILL_TOOL_WILDCARD, 'error']]);
+    expect(findings[0].hint).toBe(
+      'Replace "action_convert*" with each tool it stands for: "action_convert_lead", "action_crm_lead__convert_lead"',
+    );
+  });
+
+  it('offers a tool record its own name for an exact near-miss, beside an object-bound action whose legacy spelling it is', () => {
+    // `action_convert_lead` is the tool record's own name, not an alias of
+    // `action_crm_lead__convert_lead`: a declared name is offered as itself.
+    const findings = validateAiToolReferences({
+      tools: [{ name: 'action_convert_lead', label: 'Convert lead', description: 'x' }],
+      objects: [{ name: 'crm_lead', actions: [exposed('convert_lead', 'flow')] }],
+      skills: [{ name: 's', tools: ['action_convert_lea'] }],
+    });
+    expect(findings.map((f) => f.rule)).toEqual([AI_SKILL_TOOL_UNRESOLVED]);
+    expect(findings[0].message).toContain('Did you mean "action_convert_lead"?');
+    expect(findings[0].message).not.toContain('action_crm_lead__convert_lead');
   });
 
   it('refuses a wildcard that matches nothing, with the two spellings a tool is named by', () => {
@@ -673,6 +716,27 @@ describe('validate-ai-tool-references', () => {
 // [#31531] An object-bound action's tool is `action_<object>__<action>`
 // (spec's `actionToolName`, the cloud runtime's spelling); the legacy
 // `action_<action>` still resolves because the cloud runtime still resolves it.
+describe('ai-skill-answers-from-unknown', () => {
+  const objects = [{ name: 'acme_handbook', fields: { title: { type: 'text' }, body: { type: 'markdown' } } }];
+  const run = (answersFrom: unknown) => validateAiToolReferences({
+    objects, skills: [{ name: 'handbook_qa', tools: ['search_knowledge'], answersFrom }],
+  }).filter((f) => f.rule === AI_SKILL_ANSWERS_FROM_UNKNOWN);
+
+  it('is silent when every object and field exists', () => {
+    expect(run([{ object: 'acme_handbook', fields: ['body'] }])).toEqual([]);
+    expect(run(undefined)).toEqual([]);
+  });
+
+  it('reports an object or a field the stack does not define', () => {
+    expect(run([{ object: 'acme_handbok', fields: ['body'] }])).toMatchObject([
+      { severity: 'warning', path: 'skills[0].answersFrom[0].object', message: expect.stringContaining('acme_handbook') },
+    ]);
+    expect(run([{ object: 'acme_handbook', fields: ['body', 'text'] }])).toMatchObject([
+      { path: 'skills[0].answersFrom[0].fields[1]' },
+    ]);
+  });
+});
+
 describe('[#31531] the qualified action tool name — ai-skill-tool-unresolved', () => {
   const exposedOn = (name: string) => ({
     name,
@@ -953,6 +1017,7 @@ describe('[#22161] one-line fixes — ai-skill-tool-unresolved', () => {
       'refused before it is resolved, whatever it matches',
       '`action_<object>__<action>`',
       'the old `action_<action>` spelling stands for the qualified name of each object-bound action',
+      'and for itself too when that spelling is also a tool\'s own name',
       'a top-level action as `action_<name>`',
       'a platform tool by its registered name',
       'matches nothing',

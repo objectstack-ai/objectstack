@@ -234,6 +234,7 @@ on:
       - '.github/workflows/shard-timings-refresh.yml'
       - 'scripts/ci/select-shard-timings-run.mjs'
       - 'scripts/measure-test-shard-timings.mjs'
+      - 'scripts/measure-test-shard-timings-task-seconds.mjs'
 
 # Read-only at the top level; the one job widens to exactly what it writes.
 permissions:

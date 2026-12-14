@@ -1,309 +1,25 @@
 # @objectstack/plugin-approvals
 
-## 19.0.0-next.6
+## 19.0.0
 
 ### Minor Changes
 
-- 793e077: fix(automation)!: a decision a delegated agent makes moves the run to a segment bounded as that delegation
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: semantic
-  
-  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no stored row is converted; three published runtime interfaces gain optional members, and what moves is what `runAs: 'user'` bounds after a decision a delegated agent makes, so the fix (grant the write to the decider and the scope to the agent, or decide in person) is a choice made by hand, not a mechanical conversion -->
-  
-  **BREAKING** for an approval decided by an OAuth-delegated agent: the flow nodes after that decision are bounded by the agent's consented scope and by the decider's own grants. To admit a write the segment is refused, grant it to the decider and have the agent consent to the scope, or have the decider decide in person.
-  
-  - **The rule.** A decision a delegated agent makes moves the run to a segment bounded as that delegation (ADR-0090 D10): the agent principal, on its scope ceiling, intersected with the decider's own grants, exactly as the same agent's own request is. It holds for `runAs: 'user'` flows and for the hooks a `runAs: 'system'` segment's writes fire, and for a stranded decision's replay.
-  - **The contract.** `ResumeSignal` (`@objectstack/spec/contracts`) gains three optional members a service that owns the suspension sets beside `resumedBy`: `onBehalfOf`, `performedBy` and `permissions`; `@objectstack/plugin-approvals`' exported `ApprovalResumeSurface` and `StrandedContinuationSignal` gain the same three. Honoured only with the in-process service marker and only for the delegator the signal names as its decider (any other delegation runs the decider's segment on an empty ceiling); they only narrow.
-  - **Unchanged.** A decision the decider makes in person and an AI service account's decision.
-  - **Outside this rule.** A send-back, a resubmit, a recall and an SLA auto-decision name no decider, so this rule does not bound them; what a recall, resubmit or send-back an OAuth-delegated agent asks for runs as is the continuation rule's.
-
-### Patch Changes
-
-- 821e3fe: refactor(plugin-approvals): the approval service's action-link page declarations and actor helpers move to their own modules
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  No behaviour change. The ADR-0043 action page's declarations (`ACTION_TOKEN_TTL_MS`, `ActionTokenOutcome`, `actionRedemptionPage` and the page's private helpers) and the helpers that read who is acting off an execution context now live in modules of their own inside the package; the package exports the same names with the same values and types.
-- ee22787: refactor(plugin-approvals): the approval service's approver-directory bounds and refusals move to their own modules
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  No behaviour change. The approver directory's read bounds, its refusal (`ApproverDirectoryUnreadableError`), the approver-type sets, the expression-approver roots and context (`ApproverExpressionContext`), and the package-scoped refusal helpers now live in modules of their own inside the package; the package exports the same names with the same values and types.
-- fc65ca9: fix(plugin-approvals): a request whose run was in flight across a publish that relabelled its flow names its route and steps by the labels its own requests stored
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: an approver or submitter reading an approval request whose run started on a flow's body and was still running when an override of that flow (or an edit) renamed its approval steps and was published.
-  
-  - **Before:** the request's own step label named the step as the body the run ran (the base), but its `flow_route` and `flow_steps` named every step from the body published now, so one read named the step being decided two ways.
-  - **Now:** unless the run is known to have run the body published now (the same content checksum check that decides whether the route says the approval has ended), each step one of the run's requests reached is named by the label that request stored. Steps no request of the run reached yet keep the published body's label. A run that did run the published body is named exactly as before. A reader's translated step label still comes first.
-- 35398d8: feat(plugin-approvals): the approval notification topics carry their texts as catalog keys in eleven languages and declare the variables they send
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: an administrator picking an approval topic for a notification preference or template. The texts are shown in the administrator's language only once the preference-options door passes the caller's locale (#39969); until then that door serves the English fallback.
-  
-  - **Before:** the fifteen approval topics registered with the messaging service's topic registry carried English text only, and declared no variables, so a template author was offered the generic variables.
-  - **After:** each topic's name and description, and each variable's description, is a key of the plugin's own translation bundle in its eleven languages, with the English as the fallback. Every topic declares `title`, `body` and `actionUrl`; the four that also go by e-mail (`approval.requested`, `approval.reminder`, `approval.approved`, `approval.rejected`) declare `approvalUrl` as well — exactly the payload members the approval service sends under each.
-  
-  Nothing to do on upgrade.
-- 5a65139: feat(messaging): a notification mail carries the sender's picture inline; an html-only mail gets a text part
-  
-  Clause-②: yes (widening) — widened: `EmailSenderSurface.send` input gains `attachments`, `EmailChannelOptions` gains `getStorage` and `showSenderAvatarToOutsideRecipients`
-  Metadata-protocol: none
-  
-  Who sees it: every recipient of a notification mail whose notice names the person who acted (an approval, a mention, a reply), and every recipient of an html-only mail.
-  
-  - **The sender's picture.** A notification template's html body may place `{{ sender_avatar }}`. The email channel then attaches the acting person's stored profile picture to the message as an inline part and the hole renders an image that references it. Only a PNG, JPEG or GIF of at most 64 KiB, uploaded by that person to this platform's own storage, is attached; anything else (no picture, a picture held as an outside address, a larger file) leaves the hole empty, never a broken image. Outside addresses are never fetched, and the stored file stays private: no public address and no signed link is made.
-  - **Outside recipients.** A recipient outside the notification's organization (a typed address, or a user who is not a member) gets the mail without the picture unless the new Mail Delivery setting "Show the sender's picture to outside recipients" is on. It is off by default.
-  - **Where the hole may sit.** `sender_avatar` is the one platform-built picture hole. A notification template is accepted with it only in the text of an ordinary element, and refused on save, naming it, anywhere else (an attribute value, a title, a textarea). The email-template authoring rule refuses it in the same places. The template preview renders it empty.
-  - **The built-in approval and mention mails** are now html: the picture first, then the body with its line breaks kept, then the link as plain text. A built-in template whose html the save-time check would refuse is now refused when it is registered.
-  - **Text part.** A mail sent with html and no text now gets a plain-text part derived from the html, stored with the sent mail, so a queued or recovered delivery sends the same text. A text the caller gives is sent as given.
-  - **Resend.** An inline part now keeps its content id on Resend, so the image shows instead of arriving as an attachment beside a broken image.
-- 28d9947: fix(types): a write refused under `strictReadonlyWrites` is answered `403 FIELD_NOT_ACCESSIBLE`, not `404 OBJECT_NOT_FOUND`; plus record-lock and audit retention texts
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  - **@objectstack/types:** the shared data-error classification now reads the engine's `ERR_READONLY_FIELD_REJECTED` refusal by its code and answers `403 FIELD_NOT_ACCESSIBLE`, naming the object and the read-only fields, the same answer the record-file door and the change-owner verb already give it. Before, the engine's sentence quoted the object and said "not", so the unknown-object text heuristic answered `404 OBJECT_NOT_FOUND` ("Object 'X' is not registered"). No public data door passes `strictReadonlyWrites` without translating the refusal itself, so this reaches in-process callers that let the refusal through.
-  - **@objectstack/plugin-approvals:** the data layer's lock read no longer reads a line object's foreign keys a second time for the approval-passage check when none of its masters declares `closedStates` (no such master can be in a passage). Answers are unchanged.
-  - **@objectstack/plugin-audit:** the README now says that a permanent delete (the recycle bin's purge) does not erase the copies of a record's field values in the audit log, the activity feed or notifications, and how long each one lasts.
-  - **@object-ui/plugin-report:** the package README documented `ReportBuilder` as removed in the 9.0 cutover while the package exports it. It now documents the exported builder and its props, including the `emptySource` slot (a host block under the data source picker, handed `pickSource`), and keeps the removal note for the pre-9.0 authoring parts that are really gone (`ScheduleConfig`, `ChartConfig`, the column and grouping editors, the drill-handler helpers).
-- 97244dd: fix(approvals)!: an agent never moves another person's run
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: none
-  Skills-docs: none — no published skill teaches delegated-agent approval or parent-run identity; content/docs/automation/flows.mdx and approvals.mdx teach the rule
-  
-  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no stored row is converted; the exported AutomationEngine.suspensionOf and ApprovalResumeSurface.suspensionOf answers gain four optional members, and what moves is which agent act on a nested run is admitted and what a parent continues as, so the fix (the person acts in person) is a choice made by hand, not a mechanical conversion -->
-  
-  **BREAKING** for an OAuth-delegated agent acting on an approval inside a `subflow` child or a `map` item whose parent chain belongs to another person than the one the agent acts for: its decision or recall answers `403 PERMISSION_DENIED`, and a parent such an agent's act still ends continues as its own person on an empty ceiling. To move that run, the person it belongs to acts in person.
-  
-  - **The rule.** An agent never moves another person's run. A run belongs to the person it acts for when it runs as an agent's delegation, else to its own user.
-  - **Decide and recall.** When an OAuth-delegated agent decides (a vote that does not end the request included) or recalls an approval request inside a `subflow` child or a `map` item, and any parent run above the child belongs to another person than the one the agent acts for, the request answers `403 PERMISSION_DENIED`. Nothing is written: the request stays pending, its run stays parked and no parent is woken. The whole parent chain is read, up to 32 parents; a chain that cannot be read to its end (more than 32 parents, one that loops back on a run already read, or one that names a parent that is not parked) is refused, so a person's own agent is refused on a nested run whose parent is not parked, and the person acts in person.
-  - **Record delete.** A delete has already landed when it voids a pending `map` item, so it is not refused. When another person's agent made it, the batch above the item continues as its own person on an empty ceiling, keeping its own agent client when it runs as its person's delegation and its own impersonating administrator when it names one. When the engine cannot say who the batch belongs to, a delete an agent made leaves the batch parked.
-  - **Engine.** When a child's ending act is for another person than the one its parent belongs to, the parent continues as its own person on an empty ceiling, at every hop up the chain; a re-sent continuation after a repair included. `AutomationEngine.suspensionOf(runId)` now also returns `parentRunId` (the parent a parked nested run wakes), `person` (the person the run belongs to), `clientId` (the agent client a run that runs as its person's delegation acts through) and `impersonatedBy` (the administrator the run's own context names as impersonating its user). That is the widening half of this change.
-  - **Unchanged.** An approver who decides or recalls in person; a person's own agent on a chain that person started; a parent that names no person.
-- 4a1e898: fix(approvals)!: a continuation a delegated agent asks for runs as that delegation, or is refused
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: none
-  
-  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no published interface gains a member; the approvals doors answer an OAuth-delegated agent's flow-moving request on that delegation's bounds -->
-  
-  **BREAKING** for an approval request an OAuth-delegated agent recalls, resubmits or sends back: a recall or a resubmit the agent asks for runs the rest of the request's own run on the agent's consented scope intersected with the person's own grants (a parent flow or batch that run wakes is carried by the parent-wake rule), and a send-back the agent asks for is refused `403 PERMISSION_DENIED` before anything is recorded. To admit a step that is now refused, grant it to the person and have the agent consent to the scope, or have the person recall, resubmit or send back in person.
-  
-  - **The rule.** A continuation a delegated agent asks for runs as that delegation, or is refused (ADR-0090 D10), as a decision it makes does. `recall` and `resubmit` carry the requester and the delegation on the resume the approvals service owns, so the segment runs as the agent principal on its ceiling, intersected with the person's grants; a stranded recall's replay is bounded the same way. `revise` (send back) cannot be bound to the approver the agent acts for, so it is refused. A decision, recall, resubmit or send-back whose delegation link names no person, or a decision that names no acting user beside its delegation, is refused the same way, never read as made in person.
-  - **The contract.** `ResumeSignal.resumedBy` (`@objectstack/spec/contracts`) now also names the requester of a recall or a resubmit an OAuth-delegated agent asked for, beside the delegation members; its shape is unchanged.
-  - **Unchanged.** A recall, resubmit or send-back the person asks for in person, an AI service account's, a system context's that carries no delegation, and the SLA sweep's; a token action link decides as the slot's person.
-- ce93cf9: fix(automation)!: a child run ended through a delegation wakes its parent bounded as that delegation
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: none
-  
-  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no published interface gains a member; the exported ApprovalService's cancelForDeletedRecord gains one optional context parameter, and the parent run a delegated act wakes is bounded as that delegation -->
-  
-  **BREAKING** for a flow whose approval sits in a `subflow` child or a `map` item and is decided, recalled or resubmitted through an OAuth-delegated agent, or whose record that agent deletes: when that act ends the child, the parent run's next steps are bounded by the agent's consented scope and by the person's own grants, up the chain. To admit a step that is now refused, grant it to the person and have the agent consent to the scope, or have the person act in person.
-  
-  - **The rule.** A child run ended through a delegation wakes its parent bounded as that delegation (ADR-0090 D10), as the child's own segment is: the engine-built parent resume carries the same decider and delegation, so the parent's next segment runs as the agent principal on its ceiling, intersected with the person's grants, and so does every ancestor above it. It holds whether the child is resumed by its own id or through an ancestor's, at any depth, and for a recall that cancels a returned `map` item and wakes its batch. The parent is bounded when the child's ending segment runs as a delegation, whoever resumed that segment; an ending delegation that names no acting user bounds the parent on an empty ceiling. A parent woken bounded whose next steps fail and that is restored stays bounded when its continuation is re-sent. A record delete an OAuth-delegated agent makes that voids a pending `map` item wakes its batch bounded as that delegation too; a delete whose delegation names no person leaves the batch parked. That delete is the widening half of this change: the exported `ApprovalService.cancelForDeletedRecord` accepts an optional execution context, which carries the deleting writer's delegation.
-  - **Another person's run.** An agent never moves another person's run: a parent that belongs to another person than the one the ending delegation acts for continues as its own person on an empty ceiling, not as that delegation.
-  - **Unchanged.** A child whose ending segment runs for its own user, however it was ended; a parent already running as a delegation for the same person, which keeps its own delegation.
-  - **Never wider.** A parent already running as a delegation for the same person keeps its own delegation on the narrower of its own ceiling and the ending act's, whichever agent client ended the child.
-- Updated dependencies [80ff391]
-- Updated dependencies [37c9ccb]
-- Updated dependencies [43ae80e]
-- Updated dependencies [d769237]
-- Updated dependencies [9e0ca91]
-- Updated dependencies [147f389]
-- Updated dependencies [eecae94]
-- Updated dependencies [9e0ca91]
-- Updated dependencies [1a3eb7f]
-- Updated dependencies [170be52]
-- Updated dependencies [1e0063f]
-- Updated dependencies [726956e]
-- Updated dependencies [d6508b1]
-- Updated dependencies [27d92b1]
-- Updated dependencies [54e71e9]
-- Updated dependencies [d99b3da]
-- Updated dependencies [b88d069]
-- Updated dependencies [ef4e8c5]
-- Updated dependencies [c9a2c40]
-- Updated dependencies [28d9947]
-- Updated dependencies [c24c527]
-- Updated dependencies [1d3472c]
-- Updated dependencies [8b98deb]
-- Updated dependencies [40bc109]
-- Updated dependencies [aa37e2d]
-- Updated dependencies [2f640d9]
-- Updated dependencies [b9be251]
-- Updated dependencies [ec852d7]
-- Updated dependencies [ac67006]
-- Updated dependencies [5df2570]
-- Updated dependencies [a817739]
-- Updated dependencies [db16a83]
-- Updated dependencies [478d982]
-- Updated dependencies [111b057]
-- Updated dependencies [6bf6e7f]
-- Updated dependencies [91734b2]
-- Updated dependencies [c385d91]
-- Updated dependencies [e5d395d]
-- Updated dependencies [01503f8]
-- Updated dependencies [95469b0]
-- Updated dependencies [eb7cce2]
-- Updated dependencies [5d570e0]
-- Updated dependencies [784e769]
-- Updated dependencies [1602a49]
-- Updated dependencies [c0847eb]
-- Updated dependencies [cf323ff]
-- Updated dependencies [af29db1]
-- Updated dependencies [40b59f0]
-- Updated dependencies [03e32b3]
-- Updated dependencies [b82e007]
-- Updated dependencies [a071255]
-- Updated dependencies [4a1e898]
-- Updated dependencies [793e077]
-- Updated dependencies [57357ab]
-- Updated dependencies [d5be690]
-- Updated dependencies [6f32107]
-  - @objectstack/spec@19.0.0-next.6
-  - @objectstack/platform-objects@19.0.0-next.6
-  - @objectstack/core@19.0.0-next.6
-  - @objectstack/formula@19.0.0-next.6
-  - @objectstack/types@19.0.0-next.6
-  - @objectstack/metadata-core@19.0.0-next.6
-
-## 19.0.0-next.5
-
-### Patch Changes
-
-- c966840: refactor(plugin-approvals): the approval service's collaborator surfaces and options move to their own module
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  No behaviour change. `ApprovalEngine`, `ApprovalClock`, `ApprovalResumeSurface`, `ApprovalMessagingSurface`, `ApprovalBuiltinTemplate`, `ApprovalServiceOptions`, `ApproverQueueSource` and the object-read admission types now live in a module of their own inside the package; the package exports the same names with the same types, and the built JavaScript is byte-identical.
-- ce01a26: refactor(plugin-approvals): the approval service's timing constants and run-liveness tables move to their own modules
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  No behaviour change. The reminder and SLA-escalation constants (`REMIND_COOLDOWN_MS`, `ESCALATION_JOB_NAME`, `ESCALATION_SCAN_INTERVAL_MS`, `SLA_ACTOR_ID`, `ESCALATION_ENABLED_FLIP_CUTOFF_MS`) and the run-liveness and stranded-request tables and types (`RUN_STATUS_LIVENESS`, `REQUEST_STATUS_STRANDABILITY`, `StrandedRunState`, `StrandedApprovalRequest`, …) now live in modules of their own inside the package; the package exports the same names with the same values and types.
-- e43597b: fix(approvals): a run the engine fails or cancels closes the approval request it was waiting on
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: approvers and submitters of a record whose approval flow the automation engine ended without a decision.
-  
-  - **Before:** when the engine failed a run that was waiting at an approval step (a fan-out whose other branch's sub-flow also paused, a sub-flow inside a loop or other region body whose child paused) or cancelled it (`cancelRun`, or the child run such a refusal cancels), the request the step had opened stayed `pending`. It kept its place in the approver's inbox, the record kept its `pending` approval status, and a decision on it answered `409 RESUME_TARGET_LOST`, until the dead-run sweep's next pass recalled it.
-  - **Now:** the request is closed at the moment the engine ends the run, the way the dead-run sweep closes one: it becomes `recalled`, its timeline records that the owning flow run failed or was cancelled (no person is named), nobody is asked to decide it any more, and the record's approval status field is put back as on a recall. A decision on it is refused as on any closed request.
-  - A request that a decision, a recall or a record-delete cancel already ended is left exactly as that act wrote it; a decision that resumes the run writes nothing new.
-  - Not yet covered: a request opened by an approval step whose pause the engine never stored, because a branch beside it had already parked or failed the run before the step suspended. That request is still closed by the dead-run sweep's next pass.
-- 5f55f96: fix(spec,approvals): approval and permission-set help say what the form does, in plain words; the approval index objects ship translation bundles
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  - The permission-set form's API-name help no longer says a Chinese label fills nothing: the create form keeps Latin letters and digits and spells Chinese in pinyin, and only a label with neither (Japanese kana, for example) leaves the name to be typed.
-  - The approval step's Value and Organization help explain what an expression can read (the record now, the record as submitted, flow variables and earlier results) and what the top and parent organization choices mean, with `current.*`, `trigger.*`, `vars.*`, `$root` and `$parent` kept only as examples.
-  - `sys_approval_approver` and `sys_approval_token` are now in the approvals plugin's translation extract, so their labels have a bundle entry in every locale instead of none.
-- ec3df88: fix(approvals): a queue or position approver's members are shown with the queue or position they stand for
-  
-  Clause-②: yes
-  Metadata-protocol: none
-  
-  Who sees it: anyone reading a record's approvals panel while its step waits on a `queue` or `position` approver.
-  
-  - **Before**: the step opens one slot per member of the queue or position, and the panel named each person with nothing saying which queue or position they came from. Five names read as five separate approvers.
-  - **Now**: each person's chip says where they came from, `Zhang Wei · Billing Desk`. A queue's label is the one the server resolved for the queue the step addressed in its own flow's package; a position's is its declared item's label; else the machine name made readable.
-  
-  The approvals read (`GET /approvals/requests` and `GET /approvals/requests/:id`) serves a new optional field on each request, `pending_approver_origins`: each still-pending slot that a `queue` or `position` approver expanded to, mapped to the approver reference(s) it came from (`{ "u7": ["queue:billing_desk"] }`). It is declared on `ApprovalRequestRow` (`@objectstack/spec/contracts`). The answer is the membership when the step opened, recorded as the request opens; it is never re-read. A person named outright, a literal `position:NAME` slot (an unstaffed position, which already names itself), and a request opened before this release carry no entry.
-  
-  Beside it the same reads serve a second new optional field, `pending_approver_origin_labels`: each `queue:NAME` origin mapped to the label of the queue the step resolved, at the step's flow package and directory organization (`{ "queue:billing_desk": "Billing Desk" }`), also declared on `ApprovalRequestRow` and recorded when the step opened. Two packages may each ship a queue of the same name; this label is the one the step actually used. A reference with no entry (no queue resolver, a failed read) reads as its name.
-  
-  Where the console must label a queue by its bare name itself and the registry lists that name more than once, it shows the name made readable rather than either package's label.
-  
-  A legacy stored `queue:NAME` slot, which no current release writes, now reads as the queue's label instead of a truncated raw reference; the reference stays on hover.
-- 0bfa522: fix(plugin-approvals): the out-of-office delegation form says its dates are in local time, and no longer offers a Delegator picker
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: anyone filling in an out-of-office delegation (Approvals → Delegations), and an administrator on the Setup grid.
-  
-  - **Valid From and Valid Until state the same, true time basis.** Valid Until's help used to say the time was UTC, and Valid From's said nothing; the form's date-and-time control takes both in the browser's local time and saves an exact moment. Both now say so, in every shipped locale. What is stored, and how the window is judged, is unchanged.
-  - **The Delegator is no longer an editable picker.** A delegation always names its author as the delegator, so the field now declares `uiReadonly: true`: the create and edit dialogs show it locked and filled with you, with no clear or browse control, grids and the record page do not offer to edit it, and the console leaves it out of the write so a new delegation is saved with the acting user as before (`defaultValue: 'current_user'`, and the delegation write guard stamps an omitted delegator). REST, import and system writes keep the field, and the write guard still refuses a delegator other than the caller with `403 FORBIDDEN`.
-- 3adf532: feat(service-messaging): each sending feature registers its notification topics, and the preference options door serves each one's name, when it fires and its variables
+- e6fa510: feat(approvals): an escalation deadline can count working time on an organization's working calendar (`escalation.clock: 'working_time'`)
   
   Clause-②: yes (widening)
-  Metadata-protocol: none
+  Metadata-protocol: added
+  Skills-docs: follow-up owed — skills/objectstack-automation/references/state-machines-and-approvals.md
   
-  `GET /api/v1/messaging/preference-options` now serves, for each topic a sending feature registered, a `label`, a one-sentence `description` of when it fires and, where the sender declared them, its `variables`. The topic pickers in the Console still show the bare topic id: drawing the name and description is a later Console change (#39651). Which platform topics are offered now follows composition: a platform topic is offered only where the feature that sends it is composed and registers it, and four topics are newly offered on a fresh boot (`approval.approved`, `approval.rejected`, `approval.abandoned`, `org.announcement`). `GET /api/v1/messaging/me/preferences` lists each person's own notification preferences from the same topics, so a person's own list gains and loses the same topics by composition. A typed or stored topic value is still accepted everywhere: the list is a suggestion, not a closed set.
+  An approval node's `escalation` gains two optional keys (ADR-0157 D5):
   
-  - `@objectstack/service-messaging`: `MessagingService.registerNotificationTopics(descriptors)` registers the topics a feature sends: each descriptor carries the topic id, a `label` and a `description` (each an English `fallback`, with an optional catalog `key`), and optional `variables`. A malformed descriptor, or a topic another feature already registered, is refused with a `TypeError` and nothing from the call is kept. `GET /api/v1/messaging/preference-options` serves each registered topic with its `label` and `description`, and its `variables` only when the descriptor declares them (absent means not declared yet, so the generic variables apply; `[]` means the sender declared none), rendered in the caller's language where the catalog has an entry; topics that come only from flows or stored notifications carry none of the three. No sender declares variables yet. The registry is the door's only platform source: the fixed topic list the package kept (`PLATFORM_NOTIFICATION_TOPICS`, never exported) is deleted, and every topic it offered is now registered by the feature that sends it. The plugin registers the Slack link removal notice (`messaging.slack_link_removed`), the in-app message door's topic (`org.announcement`, now offered on a fresh boot) and core's Change Owner notice. The new types `NotificationTopicDescriptor`, `NotificationTopicText` and `NotificationTopicVariable` are exported.
-  - `@objectstack/core`: exports `CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR`, the Change Owner topic's name and description.
-  - `@objectstack/plugin-audit`: registers `collab.mention` and `collab.reply`.
-  - `@objectstack/plugin-security`: registers `security.access_upgrade` and `system.upgrade_impact`.
-  - `@objectstack/plugin-auth`: registers `auth.phone_otp` and `auth.phone_invite`.
-  - `@objectstack/plugin-approvals`: registers the fifteen topics the approval service sends, among them `approval.approved`, `approval.rejected` and `approval.abandoned`, which no topic picker offered before.
+  - **`clock`**: `'wall_clock'` (the default) or `'working_time'`. Under `wall_clock` nothing changes: `timeoutHours` counts elapsed hours from `created_at`, nights, weekends and holidays included, and every request already open keeps its deadline (a stored snapshot carries no `clock`). Under `working_time` the hours count only the working periods of a working calendar (`sys_work_calendar`), skipping its holidays and counting its make-up workdays: a request opened at 17:00 on a Friday with `timeoutHours: 4`, on 09:00-12:00 and 13:00-18:00 periods, escalates at 12:00 on the next working day.
+  - **`calendar`**: the code of the working calendar to count on. Left out, the request organization's default calendar counts. There is never a fallback to wall-clock hours.
   
-  Each sender registers when the messaging service offers the member. A refusal is logged at `warn` without stopping the boot, and the registry keeps nothing from the refused call: those topics are then not offered at all (one collision drops every topic of that sender's call) unless a flow names one or the organization has stored one. The notices themselves are sent exactly as before.
-- Updated dependencies [1cbcf46]
-- Updated dependencies [38f702c]
-- Updated dependencies [a549983]
-- Updated dependencies [af457fe]
-- Updated dependencies [3af1b4b]
-- Updated dependencies [301a378]
-- Updated dependencies [c19307a]
-- Updated dependencies [f32b7d6]
-- Updated dependencies [c9ea363]
-- Updated dependencies [d07ece7]
-- Updated dependencies [5c00c57]
-- Updated dependencies [f00ab66]
-- Updated dependencies [eb947b6]
-- Updated dependencies [bb2c500]
-- Updated dependencies [5c2a41a]
-- Updated dependencies [79d7153]
-- Updated dependencies [061948f]
-- Updated dependencies [526d87e]
-- Updated dependencies [8f241d4]
-- Updated dependencies [d362eaa]
-- Updated dependencies [8b1560b]
-- Updated dependencies [4eef1f5]
-- Updated dependencies [3c0e8b4]
-- Updated dependencies [5f55f96]
-- Updated dependencies [3e83ef2]
-- Updated dependencies [42bf4c9]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [011532e]
-- Updated dependencies [01edf99]
-- Updated dependencies [259cc46]
-- Updated dependencies [ec3df88]
-- Updated dependencies [14de0ff]
-- Updated dependencies [6e07cd8]
-- Updated dependencies [458575c]
-- Updated dependencies [fcdb79d]
-- Updated dependencies [3adf532]
-- Updated dependencies [bf95e78]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [69dd4b0]
-- Updated dependencies [69dd4b0]
-  - @objectstack/platform-objects@19.0.0-next.5
-  - @objectstack/spec@19.0.0-next.5
-  - @objectstack/formula@19.0.0-next.5
-  - @objectstack/core@19.0.0-next.5
-  - @objectstack/metadata-core@19.0.0-next.5
-  - @objectstack/types@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Minor Changes
-
+  The approvals sweep and the request read share one deadline function. A `working_time` deadline is counted again on every sweep and every read and is never stored, so a holiday entered after a request opened moves its deadline; an escalation that already fired stays fired (single-shot, ADR-0042). When the calendar cannot count the deadline (no calendar has the code, the organization has no default, or the calendar is not maintained as far as the deadline needs), the request does not escalate, the next sweep tries again, and the request read carries a new additive field, `sla_due_refusal` (`code`, `reason` or `date`, `message`), in place of `sla_due_at`. The approvals inbox shows "Calendar can't compute" with the reason where the SLA countdown sits, in every console language.
+  
+  `@objectstack/lint` refuses a `calendar` written beside the wall clock (`approval-escalation-calendar-without-working-time`, error): nothing would read it. Whether the named calendar exists is the organization's runtime data and is never checked at publish. The Studio approval inspector offers the clock and, under working time only, the calendar.
+  
+  Not released alone: this ships in the same release as the working-calendar objects and service and the working-day formula functions (ADR-0157 D4).
 - 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
   
   feat(approvals)!: on an object that declares `closedStates`, the document is held for the whole approval (ADR-0162 D5, Execution item 8, the hold)
@@ -325,648 +41,28 @@
   An approval that opened before its object declared `closedStates` left no marks and is not held. The approvals-family lock read (`getRecordLock`, the `/lock` and `/locks` routes) answers for a pending request only, as published: in a passage it answers `{ "locked": false }`.
   
   <!-- adr-0087: not-required (no-migration-prescription) no key, value or metadata type is removed or renamed: what changes is when a caller's edit of such a record is refused, which no metadata rewrite can migrate -->
-
-### Patch Changes
-
-- 6f82fd0: fix(approvals): "The approval ended here" survives a restart and a re-registration of the flow, and is never served for a body the run did not run
-  
-  Clause-②: yes (widening: AutomationEngine gains getRunFlowChecksum and getFlowBodyChecksum; RunRecord gains optional flowChecksum; the exported ApprovalResumeSurface drops the optional getFlowVersionHistory and gains optional getRunFlowChecksum and getFlowBodyChecksum)
-  Metadata-protocol: none
-  
-  A decided approval request's route says where the record's approval went next, and `flow_route.outcome.ended` says the approval ended. It is served only for a run that ran the flow body armed now. That used to be proven from this process's registration history (the newest registration, registered before the run started), so every restart and every re-registration of the flow, a package reload included, dropped the line from every earlier request of that flow. Two narrow cases served it for a body the run did not run: a rollback made before the run started and undone after it, and a replica that registered an edit before another replica started the run on the older body.
-  
-  The witness is now the body's content. A run's terminal `sys_automation_run` row carries `flow_checksum`, the content checksum of the body it ran (the identity the metadata history keys a stored flow's versions by), stamped on the run's context where it starts and carried through every pause and resume. The approvals plugin serves `ended` only when that checksum equals the checksum of the body armed now. A restart, another server, or the same content registered again keeps the answer; a body with other content never answers in the run's place.
-  
-  - `@objectstack/service-automation`: `AutomationEngine.getRunFlowChecksum(runId)` (a finished run's checksum, read as `getRun` reads it: memory, then terminal row; `undefined` for a run not finished) and `AutomationEngine.getFlowBodyChecksum(flow)`; `RunRecord.flowChecksum`. A run records none when it finished before this release, its body could not be hashed, it was parked before this release and its pause pinned none, it resumed on another body because the one it started on could no longer be found, or it failed after a resume and can still be restored (a strand: its row keeps the pause's pin in `flow_checksum` for the restore, as before, and that pin is never read back as the body the run ran).
-  - `@objectstack/plugin-approvals`: reads the two; no longer reads `getFlowVersionHistory` (dropped from the exported `ApprovalResumeSurface`). A later step is now a request of the run opened after this one was decided, not merely after it opened: a node that fans out to two approval steps opens two requests of one run side by side, and the sibling is no longer served as where the approval went.
-  - `@objectstack/spec`: the `ended` sentence on `ApprovalRequestRow.flow_route.outcome` says this.
-  
-  Upgrading: a run that finished before this release has no checksum on its row, so its decided requests do not say the approval ended (they already lost the line at the restart the upgrade makes). Runs that finish after it keep the line.
-- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
-  
-  fix(approvals): an abandoned approval never writes a closed value on its status mirror (ADR-0162 D5, Execution item 7)
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A request is abandoned by its submitter's recall (while it is pending, or in the revise window after a send-back), by the override arm of a recall (an administrator, or a system context), and by the sweep that releases a record held by a dead run. Each puts a value back on the field the approval mirrors its status onto. Where the object's `closedStates` lists any value for that field (ADR-0162 D1), the mirror now chooses that value so that it never closes the document again:
-  
-  - **`recalled`** is written where the field declares it and the object does not close on it, as before. A declared `recalled` the object closes on is withheld, and a `warn` line says so: listing `recalled` among the closed values closes nothing through the mirror.
-  - **Otherwise the order**: the value held at submit, the field's declared default, empty. A closed value is passed over at each step, and on a required field an empty value at submit is passed over for the default. A pass is logged at `info`.
-  - **A closed value the approval did not write is left alone.** Where the field holds a closed value, the mirror asks the request table once, by the request's root run and record, whether a request of the same approval on the same record had that value as its status. Where none did, it writes nothing and logs it at `info`. A request of the approval on another record (another item of a `map`) does not count. Where it cannot tell (the request records no root run, or a request on the record that records none was opened since the approval's run started), it goes down the order.
-  
-  Every other write of the mirror is unchanged, and so is every write on an object that closes on no value of the mirror field.
-- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
-  
-  feat(approvals): an approval that cannot show itself in progress on a field its object closes on does not open (ADR-0162 Execution item 7, the check)
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  Widened: `sys_approval_request` gains the engine-written, read-only column `between_steps_json`; `ApprovalService` gains `noteSweepClockScheduled()`, and the input of `ApprovalService.openNodeRequest` gains the optional member `locale` (the run's locale, for the refusal's wording); the plugin's message catalog gains twelve `approvalOpening*` sentences in all 11 locale packs.
-  
-  At an approval's first request the plugin now reads the approval whole: the flow its root run was started on and every flow a `subflow` or a `map` in it names, to any depth. Where a step can act on an object that declares `closedStates`:
-  
-  - **The between-two-steps set is stamped** on the request, and every later request of the same approval carries the same set. It lists the nodes after which a step of the approval can still follow, so that a run that stops there can later be told from one that stopped after the last step.
-  - **The approval does not open** where a step mirrors onto a field the object closes on at `pending`, `returned`, `approved` or `rejected`, and one of these is missing: the field declares `pending` and the object closes on neither `pending` nor `returned`; a `state_machine` rule on the field that declares the moves out of a closed `approved` or `rejected` includes `pending` among them; the field has no `readonlyWhen` and no request-status option has a `visibleWhen`; every step that can act on the object mirrors onto the same field; no node that can pause the run (a `wait`, a `screen`, a node type with no descriptor) stands between two steps, and no `map` runs an approval step for items it does not show are not records. An approval one of whose flows cannot be read does not open either, and neither does one on a host that runs no `job` service.
-  
-  A refused approval fails its run at the step with `VALIDATION_FAILED` and one sentence per gap naming the flow, the step, the object, the field and what is missing, in the run's locale. No request row is written.
-  
-  Not judged, and unchanged: an application in which no object declares `closedStates`; an approval whose objects declare none, once it has been read whole (in an application where some object declares the key, an approval one of whose flows cannot be read is refused, whatever objects the parts that were read act on, since its objects cannot be known); a request whose run hands no root run; a later request of an approval already open (also one opened before the object declared the key); a request that cannot be placed because an earlier request on the record since its root run started records no root run. A writing node between two steps of a flow that runs as the user is not refused.
-- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
-  
-  refactor(approvals): the first-request check asks the opening judge in `@objectstack/metadata-core` (ADR-0162 D5)
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The check an approval's first request makes on a field its object closes on now calls `judgeApprovalOpening` from `@objectstack/metadata-core`, the same judge the authoring rule `validateApprovalClosedStates` asks. `approval-opening-check.ts` re-exports it and its types under the names it exported before. Which approvals open, the refusal and its sentences are unchanged.
-- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
-  
-  fix(approvals): the opening refusal no longer says the object closes on its approval field when its only gaps are the host's or an unreadable flow
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  Widened: the plugin's message catalog gains the sentence `approvalOpeningRefusedClosedStatesLead` in all 11 locale packs.
-  
-  An approval's first request is refused when an object it can act on declares `closedStates` and the host runs no job service, or when a flow it runs cannot be read. Those gaps are raised whatever field the object closes on. The refusal's lead used to say "the object closes on its approval field" in every case, which is false for an object that closes on another field. Where every gap is one of those two, the lead now says only what is true: the approval can act on an object that declares `closedStates`. The sentences per gap are unchanged.
-- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
-  
-  feat(approvals): on a field its object closes on, an approval's decision is written when the approval is over (ADR-0162 Execution item 8, the outcome)
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  Widened: `sys_approval_request` gains the engine-written, read-only datetime column `unjudged_since` (the mark) and an index on it; the `getRun` member of the automation surface the plugin declares (`ApprovalResumeSurface`) now also types the step log the engine already returns; the plugin's message catalog gains `approvalAbandonedTitle` and `approvalAbandonedBody` in all 11 locale packs, sent on the topic `approval.abandoned`.
-  
-  What changes, only for an approval the check stamped when it opened (one with a step that can act on an object that declares `closedStates`):
-  
-  - **The decision is held back.** Where the object closes on the step's mirror field at `approved` or `rejected`, neither decision is written onto the record when it is made. The request records it as before, and the field keeps `pending`. Every other status (`pending` as a request opens, `returned` at a send-back, what a recall leaves) is written as before.
-  - **The mark.** Every decision on a request of such an approval sets `unjudged_since` in the update that records it, also where nothing is held back. It is cleared when the approval is judged, and when the approval's next request opens on the record. A recall, an administrator's override and the dead-run sweep clear it on the approval's earlier requests.
-  - **The door judges the approval.** After a decision (by a person or the SLA clock), a send-back (and its auto-rejection), a resubmission, a recall and the continuation of a restored run, the plugin reads the run that carries the record and the approval's requests on it. Finished (the run completed, stopped after the last step, or is parked at a pause no step can follow): it writes the latest request's decision, as the person who decided it. In progress (a request is open, or the run is parked at a pause a step can follow): nothing. Ended between two steps (the run stopped on a node a step could still follow, a failure the flow routed at the top level ended it, or a later step could not open, whatever the flow did with that): the approval is abandoned. Cannot tell (the run is being advanced or cannot be read): nothing, and the mark stays.
-  - **An abandoned approval.** The latest request is marked abandoned, the field is put back by item 7's order (never a closed value, and nothing where another approval's request is open on the record on the same field), a timeline line with no actor says why and what the record was put back to, and the submitter is told on `approval.abandoned` instead of `approval.approved` or `approval.rejected`. The decisions already made stay on their requests.
-  - **A restored run is refused.** `continueRestoredRun` refuses a request of an abandoned approval with `INVALID_STATE` and tells the operator to cancel the restored run.
-  
-  Unchanged: an object that declares no `closedStates`; an approval that opened before its object declared the key, or whose requests could not be placed. An approval on an object that declares the key on another field than the approval's holds nothing back: its decisions are written at once, as before, and the door only clears the mark.
-- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
-  
-  feat(approvals): the reconciler, and the door reads every run of an approval (ADR-0162 Execution item 8)
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  Widened: `ApprovalService` gains `reconcileMarkedApprovals(options?)`, which the plugin runs on the sweep clock beside the escalation, dead-run and stranded-request sweeps; the `getRun` member of the automation surface the plugin declares types the step log's `childRunIds` and `childRunIdsTruncated`, the run's `trigger`, `completedAt` and `summary`, and an optional `{ strict }` read; the plugin's message catalog gains `approvalFlowNotContinuedTitle` and `approvalFlowNotContinuedBody` in all 11 locale packs, sent to the organization's administrators on the topic `approval.flow_not_continued`; `PLATFORM_NOTIFICATION_TOPICS` of `@objectstack/service-messaging`, the topics a notification preference may name, gains that topic.
-  
-  Only for an approval the check stamped when it opened (one with a step that can act on an object that declares `closedStates`):
-  
-  - **The door reads every run of the approval.** Where it read the run that carries the record and the latest request's own run, it now walks the tree from the run that carries the record, following the child runs each delegating step records: every `subflow` child, and every `map` item run that does not carry another record (an item that is a record carries an approval of its own). It reads the whole tree before it answers, and one run decides for the whole approval: one that the store could not answer for, or that reports a status of a run in motion (`pending`, `running`, `retrying`), makes it cannot tell; otherwise one parked at a node a step can follow, in progress; otherwise one that ended between two steps, abandoned. A run parked at such a node on a child run says what its child says, so the walk reads the child, at any depth. The automation engine reports none of those three statuses for a flow run today: a run it is advancing reads as paused with its pause gone, or as a run with no row, and is held by the rule for a run that stopped, below. So a sibling child whose failure the flow routed, a middle run two levels down that failed, an item run that failed before its step, and a run between two others that is being advanced are no longer read as finished. A failure routed to a pause no step follows is read as abandoned, as on the base. A stop is answered where a request of the approval opened after it. One judgement reads at most 200 runs beside those it kept as ended: past them it is cannot tell, keeps what it read, and the next judgement reads on. That has an end: once the approval's marks have stood for the hour of the age bound, a judgement reads on only while it keeps a run the approval had not kept (the kept list holds 200 runs), and the judgement that keeps none places the approval by the step last decided, below. Two costs come with that rule. A tree the judgements cannot finish is placed without being finished, and from about 399 runs a tree can be one no judgement finishes: the walk reads the runs it starts from before the runs below them, so for a `map` of 199 items that each call a `subflow`, every judgement reads the run and its 199 items and none of the runs below them. And the placement follows from the shape of the flow, so an approval submitted again on the same flow can meet the same end: the remedy is the flow's, not the submitter's. Reading on can take up to 200 further visits of the reconciler after the hour: one each sweep (every 5 minutes by default, the plugin's `escalationScanIntervalMs`), or one each turn of its walk where more requests are marked than one sweep reads. A run parked on a child run that such a judgement did not get to says nothing of its own, and the child a parked run waits on is read next, before the runs beside it.
-  - **The plugin keeps what it read.** At every door, one that leaves the next request pending included, and as each request opens, the approval's latest request keeps, in its config snapshot (`__runsRead`): the runs that are not read again (`ended`), the runs read to their end over a child run that was not (`open`), a failure between two steps found in a run that ended, and the states the last judgement read that say a run has stopped (`stood`), which the rule for a run that stopped uses, below. A run is kept as ended only once it was read to an end and every child run its steps name is kept as ended too. So a child whose read failed, a child with no row, and the runs past the 200 one judgement reads are read on the next pass, which starts from the open runs as well. A run that a stored step names and that a pass did not read is never left out without a word: it is read on a later pass, it counts as passed by the rule below, or the approval is cannot tell and then placed. A run that no stored step names any more is not covered by that: see the limit of this release, below. A run the plugin read before the automation engine trimmed its history is not needed again, so an approval whose refused outcome is tried again after its run's history went is judged as it would have been.
-  - **A run with no row, under a run that went on past it, is passed.** A run the engine has no row for counts as passed, and is kept as ended, where a run the plugin read went on past the step that names it: that step succeeded, and the run reached an end of its flow, or logged a later step and is not parked at that step. So an early child run trimmed before the plugin read it does not hold the approval back. A step that failed is never passed, also where the flow routed the failure and went on. A run the plugin had read to its end over an unread child, and whose own row is gone since, is not passed either: nothing names that child any more.
-  - **A step log the engine marked, or the history row cut, is cannot tell.** Two logs are read as cut, and are not judged from as they stand: one with a step that carries the engine's mark `childRunIdsTruncated` (its execution started more child runs than the 200 a step names, or the history row shed the step's list to fit its size), and the log of a run that ended whose history row keeps fewer steps than the run logged (the row bounds the log by bytes, to a tail of it or to none, while the run's summary still counts every step). Within the age bound nothing is written; past it the approval is placed by the step last decided, as for a run with no row, below. A run whose log is cut is not kept as ended, the child runs it does name are still read, and it speaks for none of them: no run it names counts as passed. A summary that is absent or dropped its per-node detail gives nothing to compare, and reads as cut.
-  - **The limit of this release: a log that loses whole steps carries no mark (ruling 7268216330 on #37767).** The engine marks one thing: a step whose child-run links were shed carries `childRunIdsTruncated`, above. A log that loses whole steps carries no mark, whichever way it loses them: the engine's compaction of a log of more than 200 steps, the history row's halving of a log over its 64 KB cap, a row stored as null. The plugin reads what the log kept, and a child run named only by a dropped step reads as one the run went past: it is not read. For a halved row and a null row the plugin can still tell that steps are missing, from the run's summary, which counts every step: that is the second log read as cut, above, and the approval is held and then placed. For a compacted log it cannot tell. A run that logged more than 200 steps is stored with 200 of them: every top-level step and every failed step, then the most recent of the rest (the most recent 200 of the top-level and failed steps, where those alone pass 200), and it is judged from those, as before this change. What an operator gets in that case: a `subflow` or `map` step the compaction dropped (one that succeeded inside a `loop`, `parallel` or `try_catch` region, or an early step of a very long run) no longer names the child runs it started; a failure the flow routed inside such a child run, between two steps, is not seen; and the approval can be written as finished, with no notice and no line in the log. A process that still holds the run in memory reads its whole log, so this is a judgement made once that process is gone. No approval is judged worse than before this change, whose door read no child run.
-  - **The kept reading is its own key.** It is written onto the snapshot read again just before the write, and only while the column still reads the same, at most three times. It cannot write a stale snapshot over a note another writer left there (`__laterStepNotOpened`, `__strandedContinuation`). The judgement reads the note that a later step could not open once it has read the runs, so a note that lands while they are read is judged with.
-  - **A run that stopped, placed by the step last decided.** A run the engine has no row for and that no run the plugin read speaks for (its history is gone, or a process stopped while advancing it), a run whose step log is cut, above, a tree of more runs than the judgements can read in full, above, and the latest request's own run still parked at the step its decision was recorded on (a process stopped before the run was resumed), in the run that carries the record or in a child run any number of levels below it, are cannot tell for an hour from the approval's marks (the age bound). Past it, each has stopped at the step last decided once two judgements in a row read it in the same state, for the same run. The hour is counted from the marks and not from the run's last movement, and a run the engine is resuming reads as paused with its pause gone or as a run with no row; so an approval whose flow waits longer than the hour between two steps by design (a `wait` node, a batch over records whose items are approved one by one, a child run parked outside the approval's steps) is past the bound whenever it resumes. Only an approval that holds nothing back can wait so: the check at its opening refuses each of the three between two steps of an approval on a field its object closes on. There a placement ends the hold and writes nothing. The judgement that reads a run in such a state first therefore does not place it (it cannot tell, and a run parked on a child that has ended is in progress), and keeps the state it read (`stood` in `__runsRead`); the next judgement places the run if it reads the same, and reads it anew if it does not. A judgement within the hour keeps what it read as well, a door's included, so an approval read in that state within the hour is placed by the first visit past it, and one that was not takes one visit more. A reading that could not be kept leaves on the request the reading kept before it: the next judgement stands on that earlier one, so a state kept earlier can still count, and where none was kept nothing is placed. An approval whose reading is never kept is therefore held with no end. Two passes that each fall inside a resume of the same run still read it as stopped. Whether a later step can follow that step is asked in the flow its request records, so a node of another flow that carries the step's id does not answer for it. Where one can, the approval is abandoned: the record is put back, the submitter is told and submits again, the decisions already made stay on their requests, and a run still parked there is cancelled, with the runs that wait on it up to the run that carries the record, through a `map` whose items are not records as through a `subflow`. The cancel follows the put-back, and is not tried again once the put-back has landed: where it fails, or the process stops between the two, the run stays parked, the approval stays abandoned, and the door that continues a restored run refuses it. At the last step, the outcome is written and, once that write has landed, the administrators are told that the flow could not be seen through to its end after that step; the run's pause is left for an operator. A refused write sends no such notice, and the pass on which the write lands sends it. The notice says what to do in each case: continue or cancel a run that is still paused, and where the run has ended or no run is left, check that the steps after the decision were done. An approval placed for a cut log or a tree too large to read can be one whose flow did go on, which the plugin could not read in full: at its last step the administrators get the notice for a flow that ran, and where a later step can follow, the submitter submits again.
-  - **The reconciler.** Each pass reads two windows of at most 200 marked requests (`unjudged_since`): the oldest marks, and the next page of a walk over every marked request by id, so that marks which stay cannot keep the newer ones from being read. It judges each approval among them once, as the door would have: it writes the outcome in the name of the request's recorded decider, abandons the approval, or, where nothing was held back, clears the mark and writes nothing (where it concluded that a run had stopped, a line in the log says so). It ends what no door saw: a run that was cancelled, a parent run cancelled while its child's request was pending, and the stopped runs above. Past the age bound it also reads as stopped where it stood a run that reports paused while its pause is gone, and a run parked at a `subflow` or a `map` whose child run has ended or has no row, each once two judgements in a row read it so, as above. The item run of a `map` whose items are records is such a child once it is in a terminal status: its steps are an approval of the item's own record and are not read, only whether it has ended, and it is kept as ended only once it has.
-  - **A refused write is tried again.** A refused outcome or put-back leaves the marks, and the next pass tries it again. The timeline line and the administrators' notice (keyed per request and status) are left once for one refusal; the same holds for the line an abandoned approval leaves.
-  - **A deleted record.** Where the approval's record was deleted, the reconciler clears the marks of its requests and writes nothing: no retry and no notice.
-  - **The stranded-request report** (`inspectStrandedRequests`) leaves a decided request the check stamped to the door and the reconciler, and still reports a returned one.
-  
-  - **A refusing end is an end.** The door reads a run that reached an end of the flow as having ended there, a refusing end (`outcome: 'refused'`) included, as it already did for a completed run.
-  
-  Unchanged: an object that declares no `closedStates`; an approval that opened before its object declared the key.
-- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
-  
-  fix(approvals): on a field the object closes on, a refused write of the approval status mirror is no longer swallowed (ADR-0162 Execution item 8)
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A validation rule, an option's `visibleWhen` or a hook of the app can refuse the write that mirrors an approval's status onto the record. The mirror used to log every such refusal at `warn` and go on. On a field the object closes on at `approved` or `rejected` (`closedStates`, ADR-0162 D1):
-  
-  - **The `pending` of an approval's first request.** The approval does not open. The request's row is voided as `cancelled`, nobody's inbox lists it, no lock is taken, and the run fails at that step with the refusal's own message. The record keeps the value it held, a closed one included.
-  - **Every other write** (a decision, a send-back, a recall's put-back, a later request's `pending`, the dead-run sweep's put-back). The field keeps the value it held, and the refusal is reported three ways: an `error` line naming the write and the fix, a line with no actor on the request's timeline carrying the refusal's message, and a notice to the organization's administrators under the new topic `approval.status_mirror_refused`, which the notification preference options now list.
-  
-  An object that declares no closed state is unchanged: its mirror still logs a refused write at `warn`, and its approval still opens.
-- 7b68db9: feat(data): one record lock read, for closed states and approvals
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: added
-  
-  An app can now ask whether a record is locked, and by which lock, in one read that covers both locks a record can be under: a declared closed state (an object's `closedStates`, or a `master_detail` line of a closed record) and an approval. Before this, a client could only ask the approvals read, which knows nothing of closed states, so a closed invoice looked editable until the save was refused.
-  
-  - `GET /api/v1/data/{object}/{id}/lock` answers one record: `{ locked, lockSource?, lockReason? }`. `lockReason` is `closed_state` or `approval`, `lockSource` is `record` or `master`, and both are present exactly when `locked` is true. A record the caller cannot read, or that does not exist, answers 404.
-  - `POST /api/v1/data/{object}/locks` answers a page of up to 200 records, body `{ "recordIds": [...] }`; a record the caller cannot read answers `locked: null`. A longer list is refused whole with 400.
-  - `client.data.getRecordLock(object, id)` and `client.data.getRecordLocks(object, recordIds)` call them. The shapes are `RecordLockSchema`, `GetRecordLocksRequestSchema` and `GetRecordLocksResponseSchema` in `@objectstack/spec/api`.
-  
-  Every user who can read the record is told, even when field permissions hide the state field. The answer never names the field, the value, the approval request or its participants. The read works without the approvals plugin; then only closed states lock.
-  
-  The upload-link door now asks this read before it issues a file-field link: a closed record is refused with "the record is closed, so no file can be added to it", a record an approval holds with the existing approval sentence.
-  
-  Nothing existing changes: the approvals read (`/api/v1/approvals/records/...`), its SDK methods and service members answer exactly as before.
-- ad83af4: plugin-approvals: the approval service's engine reads are typed against `EngineQueryOptions`
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The four engine `find` calls in the approval service that passed their options as `any` (the manager lookup, the out-of-office delegation lookup, the live-record re-read and the request list) now declare them as `EngineQueryOptions`, so the compiler refuses an options key the engine does not read. Typing only: the emitted JavaScript and type declarations are unchanged, and no behaviour changes.
-- 5704d13: fix(plugin-approvals): an approval's run is read by the steps it logged by its end, not a fan-out branch that went on after it
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  When a flow's node fans out to branches that run together and one branch fails, the automation engine does not stop the others: they go on appending steps to the run's log after the run has ended. The approvals plugin read the last top-level step of a terminal run as where it stopped, and any later step as the run going on past a step, so a step another branch completed after the run's end moved both readings: the reconciler placed a failed run at the other branch's node (and told a failure the flow never routed as one it went on from), and took a child run with no history row as passed. Both readings now use only the steps the run completed by its `completedAt`; a run that names no `completedAt`, and a step completed in the same millisecond, read as before.
-  
-  Also: the terminal history row serializes a log under its size cap once, not twice (`@objectstack/service-automation`); the source comment over the step log's `childRunIds` no longer says a reader reaches every run of its tree from the log alone, since the list is bounded and can be shed (`@objectstack/spec`, comment only, no schema change).
-- d0bce70: fix(plugin-approvals): an approval step opens no request on a run that has already ended
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  The widening, two additions: the exported `ApprovalAutomationSurface` gains an optional member, `getRun?: ApprovalResumeSurface['getRun']`, the run log read the approval step makes before it opens a request (a host that passes an engine without it opens the step as before); and the exported `ApprovalService` gains a public method, `abandonAtRefusedStep({ runId, nodeId, object, recordId, runStatus, rootRunId? })`, which the approval step calls once when it refuses, described below. It is meant for the approval step only.
-  
-  When a flow's node fans out to branches that run together and one branch fails, the run ends while the other branches keep going. A branch that reached an approval step after that still opened a request there: the step's approver was notified and asked to decide for a run that can never resume, and the record was held `pending` until the dead-run sweep recalled the request (every 5 minutes by default, and never on a host with no job service).
-  
-  The approval step now reads its run's log before it opens a request. Where the run has already ended (completed, failed, cancelled, timed out, refused or missed) and the log shows a step completed after that end, so another branch went on to this step, it opens no request, sends no notice and leaves nothing pending. The step is logged as failed with a sentence naming the run and how it ended; the run keeps the status and error it ended with. Because the step fails, an authored `fault` out-edge on it is taken, on the run that has already ended.
-  
-  The record then ends `recalled` (or its value at submit, where its options do not declare `recalled`) on every object, abandoned and never approved, and the approver of the next step is never asked:
-  
-  - On an object that closes on its approval field, the decision before the fan-out was held back, and the plugin's fan-out judge puts the record back, through the door or the reconciler. The refusal writes nothing more there.
-  - On any other object, the decision before the fan-out was already written to the field (`approved`, say), and no judge runs. The refusal puts the record back itself, as the dead-run sweep does for an approval whose run died: one `recall` row with no actor on the approval's latest request on the record, whether the run itself or any run of its tree opened it (the root run, a `subflow` body or a `map` item, so also the parent or a sibling of a run that is itself a child), naming the run, how it ended and the step that opened nothing, then the status field set to `recalled`. That latest request keeps the decision its approver recorded; no request row is written. If the put-back fails, the step's error says so, and the record keeps the value its last decision wrote.
-  
-  A run that is still running, or still being resumed onto the step, opens it as before. So does a run that stranded and was restored and is now resumed again: its log still reads the end it stranded with, but nothing logged after it. A run whose status cannot be read also opens the step: an unreadable run is not taken for an ended one. Where a branch reaches the step before it has logged any step past the run's end (the step is the first node after the fan-out and the failure landed first), the step still opens, and the dead-run sweep recalls the request as before.
-- a0ee7d2: fix(plugin-approvals): an approval whose flow fans out and one branch fails is abandoned, never approved
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  When a flow's node fans out to branches that run together and one branch fails, or reaches an `end` that refuses, the run ends while the other branches keep going. The approval plugin could judge such an approval approved. The judgement after the decision ran as the run ended, while a branch that could still lead to the next approval step had not finished. It placed the run at the failed branch, which leads to no later step, so the record took `approved` and the next approver was never asked. The reconciler, reading the stored log later, could put the record back to `recalled`, so the two judgements could disagree.
-  
-  The maintainer ruled that when the run ends, an approval step on another branch that has not finished counts as not done, and the approval is abandoned. The judgement after the decision and the reconciler now read every case pinned here the same way. The record is put back (`recalled`, or the value at submit where the object closes on `recalled`), and the request's timeline names the node where the unfinished branch stood.
-  
-  How a branch is read as unfinished:
-  
-  - The judge reads the flow's out-edges that run together, and the steps the run logged by its end. It follows each branch of a fan-out past the nodes it had already logged, to the first node it had not reached. A branch counts where a step can still follow that node.
-  - An approval step's branch is the one its request's decision took (`approve`, `reject` or `revise`), so the branch a decision did not take is not read as open, even where two labels share a target. Where the label a node took is not recorded (a `decision` that declares `conditions`, or an approval step with no request row), every branch of it counts, whatever the run logged: which targets logged cannot tell the label, and a label no edge carries makes the engine run every edge. This can put a record back after a branch the flow did not take, also in a flow with no parallel branches. The seat accepted that cost in writing, the direction ADR-0162 tolerates as a resubmission. It never reads as finished a branch the engine ran. A node that chooses no label runs all its out-edges, even where they carry labels, so every branch of it counts.
-  - On a branch, a target of a conditional or default edge counts as decided only once the run logged a step for it, or a `skipped` step that passed it over. Otherwise it is undecided or still running, and counts as unfinished.
-  - A step logged as `skipped` (a gate that did not open) does not count as the node having run.
-  - Where the flow's body cannot be read when the run is judged, a branch that has logged nothing cannot be seen. The approval is then not judged until the reconciler's age bound has passed. After that it is put back where a step can follow the step last decided, the same rule as for a run that cannot be read.
-  
-  A run that ends `refused` after the approval's latest request was rejected keeps `rejected`, even with another branch still open. The ruling concerns a record marked approved with an approver missing, and a rejection is an approver's decision. This applies to a refused run only. A run that failed, was cancelled or timed out was already put back before this change when it stopped between two steps, whatever the latest decision, and it still is.
-  
-  A failure another branch logged after the run ended is also no longer read as a failure the flow went on from. The outcome was abandoned before as well; the timeline now names the branch that was still open instead.
-- 57657df: fix(plugin-approvals): a refused fan-out run and a run held in memory are read by the steps logged by the run's end
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  When a flow's node fans out to branches that run together, the automation engine does not stop the other branches when one branch pauses, fails or reaches an `end` that refuses. They go on adding steps to the run's log. The previous fix read a failed run by the steps it completed by its `completedAt`. Two readings still counted the later steps:
-  
-  - **A run held in memory** (`suspendedRunStore: 'memory'`, no data engine, or a pause whose durable save failed). The held suspension was the live step log. A run cancelled or failed where it waited therefore ended with the other branch's steps, and the reconciler placed it at the other branch's node. The engine now copies the step log at the pause, as a durable store already does when it saves the run, and each read gets its own copy (`@objectstack/service-automation`).
-  - **A run that reached an `end`** (`completed` or `refused`). A refusing `end` stops the run the way a failure does, and every successful step counted as passed, including a step another branch completed after the refusal. Such a step is no longer passed, so a child run it names with no history row reads as undetermined.
-  
-  A run with no `completedAt`, and a step completed in the same millisecond as the run, read as before. The readers' source comments now state that both instants come from one clock, and that the run is written from its suspension as it was at the pause.
-- eb8895f: Setup entries contributed by capability packages name the new group ids; the Approvals Inbox leaves Setup
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Setup's navigation was regrouped into ten groups (#39050). The entries these packages contribute now name the new group ids directly, so a boot carrying them draws no `nav_contribution_group_renamed` notice. Where a retired group was split, each entry names the group the regrouping put it in:
-  
-  - **Access & Sharing:** Position Holders and Permission Set Assignment (`@objectstack/plugin-security`, formerly in People & Organization) after Positions and Permissions, then Sharing Rules and Record Shares (`@objectstack/plugin-sharing`).
-  - **Apps & AI:** Browse Marketplace (`@objectstack/cloud-connection`) right after Installed Apps; Knowledge and Knowledge Sync Status (`@objectstack/service-knowledge`) before AI Model Service; Connect an AI Assistant (`@objectstack/mcp`) last.
-  - **Routing & Approvals:** Requests, Action History and Delegations (`@objectstack/plugin-approvals`), then Assignment Rules, Queues and Queue Members (`@objectstack/plugin-sharing`). Moving these three does not change who sees them. Each already carries the `manage_platform_settings` gate that Routing & Approvals requires, so a Setup user without that permission was not shown them before and is not shown them now.
-  - **Audit & Data:** the Audit Log (`@objectstack/plugin-audit`) first.
-  - **Company Settings:** Branding (`@objectstack/service-settings`) first.
-  - **Notifications:** Notification Templates first and Notification Preferences after the email and SMS channels (`@objectstack/service-messaging`).
-  - **Login & Security:** SSO Providers and SCIM Credentials (`@objectstack/plugin-auth`), when wired.
-  - **Integrations & Developer:** Datasources (`@objectstack/service-datasource`), Cloud Connection (`@objectstack/cloud-connection`), Webhooks and HTTP Deliveries (`@objectstack/plugin-webhooks`), Slack (`@objectstack/service-messaging`).
-  
-  Connect an AI Assistant keeps its Setup audience: it sat in a group gated on `manage_platform_settings`, and Apps & AI carries no gate, so the entry now carries that gate itself. A Setup user without `manage_platform_settings` still does not see it; everyone keeps the Account app's entry.
-  
-  The Approvals Inbox entry (`nav_approvals_inbox`) is no longer in Setup. It opened the caller's own approval inbox, the page the personal app's inbox opens; Setup keeps the administrator's entries (Requests, Action History, Delegations). A request opened from Requests is its record page, where the decision is taken. The inbox's own address is unchanged.
-  
-  No action needed: nothing an app author writes changes.
-- 08255e0: feat(approvals): the service that owns an approval step can refuse a decision before it is recorded
-  
-  Clause-②: yes
-  Metadata-protocol: none
-  
-  A service that owns a flow's approval steps registers a check with `approvals.registerDecisionAdmission({ flow, check })` (`ApprovalDecisionAdmission` in `@objectstack/spec/contracts`, an optional member of `IApprovalService`). Every decision on an approval step of that flow is asked of it after the approvals service's own refusals and before anything is written: an approve or a reject through any door (REST, the action door, the action link, the SLA sweep's auto-decision), for a slot holder and for the administrator override alike, and a send-back, asked as what it records: `revise`, or `reject` once the step's revision budget is spent. A recall is not asked. A refusal (`{ userMessage, message? }`) answers `403 FORBIDDEN` with that `userMessage`; nothing is recorded, the request stays pending with its approvers and approver index unchanged, the run stays parked and no one is notified. Any other non-nullish answer refuses too, without a `userMessage`. A check that throws fails closed: its throw reaches the caller and nothing is recorded. An SLA auto-decision the check refuses leaves the request pending; the sweep's single-shot `escalate` marker is already written, so the sweep does not ask again. One admission per flow name; a second registration throws.
-  
-  Before this, a rule the owning flow enforced in a node after the approval could only refuse after the decision was recorded: the door answered `500 RESUME_FAILED`, the request read decided and the submitter was told nothing. Nothing changes for a flow with no admission registered. To adopt it, register the check where the flow is registered, probing for the member first (an implementation without it still satisfies the contract).
-- Updated dependencies [c7478b3]
-- Updated dependencies [be2df75]
-- Updated dependencies [3c617a2]
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [6f82fd0]
-- Updated dependencies [7d6742a]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [7b68db9]
-- Updated dependencies [9da8804]
-- Updated dependencies [babd67f]
-- Updated dependencies [e542b7b]
-- Updated dependencies [f13adae]
-- Updated dependencies [8338d07]
-- Updated dependencies [58695bb]
-- Updated dependencies [5704d13]
-- Updated dependencies [3872243]
-- Updated dependencies [d7d4605]
-- Updated dependencies [44d0f88]
-- Updated dependencies [1095535]
-- Updated dependencies [dbf6d27]
-- Updated dependencies [7f72b49]
-- Updated dependencies [a294369]
-- Updated dependencies [0c6f679]
-- Updated dependencies [4374517]
-- Updated dependencies [fb32a1c]
-- Updated dependencies [84d209d]
-- Updated dependencies [fc7534a]
-- Updated dependencies [77d1564]
-- Updated dependencies [f28c39f]
-- Updated dependencies [7341b89]
-- Updated dependencies [1fe9c62]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [f7c791f]
-- Updated dependencies [afc64fc]
-- Updated dependencies [3497d8e]
-- Updated dependencies [0c45d66]
-- Updated dependencies [b706ec6]
-- Updated dependencies [b706ec6]
-- Updated dependencies [1f95c61]
-- Updated dependencies [1536c07]
-- Updated dependencies [08255e0]
-- Updated dependencies [93a189f]
-- Updated dependencies [69061e8]
-- Updated dependencies [1a66d75]
-- Updated dependencies [2b06762]
-- Updated dependencies [724b369]
-- Updated dependencies [8c023b2]
-- Updated dependencies [cf90b4b]
-- Updated dependencies [c99c8a5]
-- Updated dependencies [ad4984f]
-- Updated dependencies [a5e49ac]
-- Updated dependencies [398a798]
-- Updated dependencies [dabe860]
-- Updated dependencies [5a0bb8d]
-- Updated dependencies [05e645b]
-  - @objectstack/spec@19.0.0-next.4
-  - @objectstack/formula@19.0.0-next.4
-  - @objectstack/metadata-core@19.0.0-next.4
-  - @objectstack/core@19.0.0-next.4
-  - @objectstack/platform-objects@19.0.0-next.4
-  - @objectstack/types@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Patch Changes
-
-- 58b513a: **Shipped in 19.0.0-next.2**, whose CHANGELOG missed this entry; listed here one prerelease late.
-  
-  feat(spec)!: an action's `locations` say what it acts on, not the part of the page it sits in
-  
-  **BREAKING** (19.0.0): `ACTION_LOCATIONS` is `list`, `record`, `record_page`, `record_row`, `record_related`, `record_section`. The four words that named a part of a page are retired: `list_toolbar`, `list_item`, `record_header` and `record_more`. `record` is new: the action acts on one record, so it is drawn on the record page's header and in each list row's menu. Which actions are buttons and in what order stays the object's `actionLayout`.
+- 793e077: fix(automation)!: a decision a delegated agent makes moves the run to a segment bounded as that delegation
   
   Clause-②: yes (narrowing)
-  Metadata-protocol: narrowed
-  Skills-docs: follow-up #37895
+  Metadata-protocol: semantic
   
-  <!-- adr-0087: registered action-locations-acted-on -->
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no stored row is converted; three published runtime interfaces gain optional members, and what moves is what `runAs: 'user'` bounds after a decision a delegated agent makes, so the fix (grant the write to the decider and the scope to the agent, or decide in person) is a choice made by hand, not a mechanical conversion -->
   
-  A replacement with a registered conversion, so `yes (narrowing)` as on main's precedents (`.changeset/pre/37086-define-metadata-form-rename.md`, `.changeset/pre/37304-knowledge-source-governed-type.md`). Narrowed: the four retired words are refused wherever a location is read. Widened in the same change: the four newly accepted values `list`, `record`, `record_page` and `record_row` at the same positions; the new `@object-ui/types` export `actionFoldedIntoMenu`; and eight new `@object-ui/i18n` Studio keys for the location labels (en, zh), which replace the eight keys of the retired words.
+  **BREAKING** for an approval decided by an OAuth-delegated agent: the flow nodes after that decision are bounded by the agent's consented scope and by the decider's own grants. To admit a write the segment is refused, grant it to the decider and have the agent consent to the scope, or have the decider decide in person.
   
-  FROM → TO (each action is drawn in exactly the places it was drawn before):
-  
-  - `locations: ['list_toolbar']` → `locations: ['list']`.
-  - `locations: ['list_item']` → `locations: ['record_row']`.
-  - `locations: ['record_header']` or `['record_more']` → `locations: ['record_page']`.
-  - `record_header` or `record_more` beside `list_item` → `locations: ['record']`.
-  - `locations: ['record_more']` without `record_header` (the action lived only in the record header's ⋯ menu) → `locations: ['record_page'], component: 'action:menu'`. The fold is the action's `component`, the key that already sends an action into an action bar's overflow menu.
-  - A component's single `location` (`record:quick_actions`, `action:group`, `action:bar`): `list_toolbar` → `list`, `list_item` → `record_row`, `record_header` → `record_page`.
-  
-  An old word is refused at authoring with the word to write instead. `os migrate meta --from 18 --write` rewrites sources (ADR-0087 conversion `action-locations-acted-on`, retired from the load path from day one, as every protocol-19 entry). Stored items (`applyConversionsToStoredItem`, `os migrate meta --stored`) and built artifacts replay the same conversion. It leaves a TODO, and changes nothing, where no lossless rewrite exists: a `record_more`-only action also on `list_toolbar` that does not already carry `component: 'action:menu'` (the list toolbar folds `action:menu` too); an action at `record_header` with an authored `component: 'action:menu'` (the record page header folded it into its ⋯ menu while a `record:quick_actions` bar at `record_header` drew it as a button, and `record_page` has one state for both); a component whose `location` is `record_more`; and an `action:group` at `record_header` with a `record_more`-only member. A site left as stored keeps its old word, which a protocol-19 runtime matches to no surface: that action or block is drawn nowhere until it is rewritten by hand. The protocol-19 upgrade guide carries the same step as the semantic entry `action-locations-page-parts-retired`.
-  
-  Also in this change:
-  
-  - `@object-ui/types`: `actionRendersAt` reads `record` as covering `record_page` and `record_row`. The new `actionFoldedIntoMenu(action)` answers whether an action is folded into the ⋯ (`component: 'action:menu'`). `arrangedHeaderActions` pins and unpins through `component` and no longer writes locations.
-  - `@object-ui/components`: the record `page:header` routes every folded action to its ⋯ menu, and every other `record_page` action takes the inline budget, as `record_header` actions did.
-  - `@object-ui/plugin-detail`: `record:quick_actions` defaults to `record_page` and leaves folded actions out at that location, as it left out `record_more`-only ones. The related list reads `record` as a row action.
-  - `@object-ui/core`, `@objectstack/runtime`: the record-scoped checks (`isRecordScopedAction`, `requiresRecord`) accept `record`.
-  - `@objectstack/lint`: the record-page header, related-list and action-layout rules read the new words.
-  - Studio: the action inspector, the `record:quick_actions` location dropdown and the action preview offer `record` and draw the fold as "record_page · ⋯".
-  - `@objectstack/platform-objects`, the examples and every other package: declarations and prose rewritten to the new words. The packages listed as `patch` change comments, test fixtures or authoring copy, except three that ship rewritten words: `@objectstack/plugin-approvals` and `@objectstack/service-datasource` (their declared actions' `locations`) and `@object-ui/layout` (a location literal it passes at runtime).
-  
-  Not moved: #37895 (the `skills/**` teaching of the new words; Blocked-by this change).
-- f28091a: Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  Deleting a record whose approval is still pending now ends the flow run that
-  was waiting on it. The run is cancelled in the same step that voids the
-  approval request, with the reason that the record it is about was deleted:
-  neither the `approve` nor the `reject` branch runs. Before, the run stayed
-  paused forever, looking exactly like a run still waiting for a decision.
-  
-  - When the approval sits inside one or more `subflow` nodes on the same
-    record, every run up that chain is cancelled too, deepest first. No subflow
-    parent is resumed (that would read as the subflow having completed).
-  - When the run is one item of a batch (`map`), the batch is woken and goes on
-    to its next item, recording the deleted one as cancelled — the same as a
-    withdrawal during a revision window.
-  - The delete is never refused or failed for this. A run that cannot be
-    cancelled stays paused and is named in the warning, as before.
-  - Runs left paused by deletes made before this release are not cleaned up.
-    To find them, look for approval requests with status `cancelled` and cancel
-    reason `record_deleted`: each names its flow run, which an administrator
-    cancels by hand.
-  
-  `ApprovalService.cancelForDeletedRecord` answers a new `cancelledRuns` list;
-  `suspendedRuns` now lists only the runs that could not be cancelled.
-- d08d2ae: fix(plugin-approvals): a locked record's refusal names it only by a field the writer may read
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The `RECORD_LOCKED` refusal raised while an approval holds a record names that record by its display field only when the field is one a caller can be served: a display field declared `internal: true`, or of a credential type (`secret`, `password`), never titles it. When the field-visibility source cannot answer, the refusal names no title. In both cases the refusal keeps its code (`RECORD_LOCKED`), its status (409) and its sentence, naming the object's label: "This Opportunity is locked while an approval is in progress, …". An ordinary display field still names the record as before.
-- Updated dependencies [b503291]
-- Updated dependencies [f38a3ca]
-- Updated dependencies [22e1089]
-- Updated dependencies [e606bab]
-- Updated dependencies [9670e99]
-- Updated dependencies [8455490]
-- Updated dependencies [c2a3e61]
-- Updated dependencies [4d5cfa9]
-- Updated dependencies [d33183a]
-- Updated dependencies [d578952]
-- Updated dependencies [74a15cb]
-- Updated dependencies [81f2ff8]
-- Updated dependencies [6ee2a63]
-- Updated dependencies [ad3d04f]
-- Updated dependencies [751e839]
-- Updated dependencies [c06dac7]
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [4997cae]
-- Updated dependencies [7e1b2b9]
-- Updated dependencies [a56e1da]
-- Updated dependencies [1f1cd21]
-- Updated dependencies [10321fa]
-- Updated dependencies [fce6f78]
-- Updated dependencies [fe0473d]
-- Updated dependencies [3550665]
-- Updated dependencies [148c6eb]
-- Updated dependencies [0a71cde]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [038ccf5]
-- Updated dependencies [191235b]
-- Updated dependencies [33a0d4f]
-- Updated dependencies [ee2ffca]
-- Updated dependencies [fd9ac00]
-- Updated dependencies [5df10ec]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [7870900]
-- Updated dependencies [98099ea]
-- Updated dependencies [3ffa92d]
-- Updated dependencies [2db5c6c]
-- Updated dependencies [9609c13]
-- Updated dependencies [cd10d6a]
-- Updated dependencies [da08375]
-- Updated dependencies [86ce7a3]
-- Updated dependencies [49c09ed]
-- Updated dependencies [fea0712]
-- Updated dependencies [9cbb41b]
-- Updated dependencies [08a1a89]
-- Updated dependencies [8db60b1]
-- Updated dependencies [f9c6f92]
-- Updated dependencies [d59478f]
-- Updated dependencies [a7f7f3f]
-- Updated dependencies [34daac1]
-- Updated dependencies [03f39cc]
-- Updated dependencies [898b056]
-- Updated dependencies [d085e6c]
-- Updated dependencies [bd46e3d]
-- Updated dependencies [7d6692e]
-- Updated dependencies [216524a]
-- Updated dependencies [c665d05]
-- Updated dependencies [d95948d]
-- Updated dependencies [d994002]
-- Updated dependencies [7971d24]
-- Updated dependencies [61cde6d]
-- Updated dependencies [ba2d960]
-- Updated dependencies [945334e]
-- Updated dependencies [4fd11b9]
-- Updated dependencies [6c5a317]
-- Updated dependencies [b29b77a]
-- Updated dependencies [f5f77c8]
-- Updated dependencies [f4d02e6]
-- Updated dependencies [f19ee34]
-- Updated dependencies [91fc398]
-- Updated dependencies [c1fb1fe]
-- Updated dependencies [a5fe764]
-- Updated dependencies [d042837]
-- Updated dependencies [c35318c]
-- Updated dependencies [1dccbb1]
-- Updated dependencies [62eecbc]
-- Updated dependencies [b993a58]
-- Updated dependencies [a5e71ae]
-- Updated dependencies [0d68ce2]
-- Updated dependencies [2d6102c]
-- Updated dependencies [4b57756]
-- Updated dependencies [0346b57]
-- Updated dependencies [e6b424b]
-- Updated dependencies [94b3463]
-- Updated dependencies [d316627]
-- Updated dependencies [f576dee]
-- Updated dependencies [643519b]
-- Updated dependencies [c8b1dbb]
-- Updated dependencies [f950e92]
-- Updated dependencies [fc198b2]
-- Updated dependencies [5d8d69d]
-- Updated dependencies [fd06b7a]
-  - @objectstack/spec@19.0.0-next.3
-  - @objectstack/formula@19.0.0-next.3
-  - @objectstack/platform-objects@19.0.0-next.3
-  - @objectstack/metadata-core@19.0.0-next.3
-  - @objectstack/core@19.0.0-next.3
-  - @objectstack/types@19.0.0-next.3
-
-## 19.0.0-next.2
+  - **The rule.** A decision a delegated agent makes moves the run to a segment bounded as that delegation (ADR-0090 D10): the agent principal, on its scope ceiling, intersected with the decider's own grants, exactly as the same agent's own request is. It holds for `runAs: 'user'` flows and for the hooks a `runAs: 'system'` segment's writes fire, and for a stranded decision's replay.
+  - **The contract.** `ResumeSignal` (`@objectstack/spec/contracts`) gains three optional members a service that owns the suspension sets beside `resumedBy`: `onBehalfOf`, `performedBy` and `permissions`; `@objectstack/plugin-approvals`' exported `ApprovalResumeSurface` and `StrandedContinuationSignal` gain the same three. Honoured only with the in-process service marker and only for the delegator the signal names as its decider (any other delegation runs the decider's segment on an empty ceiling); they only narrow.
+  - **Unchanged.** A decision the decider makes in person and an AI service account's decision.
+  - **Outside this rule.** A send-back, a resubmit, a recall and an SLA auto-decision name no decider, so this rule does not bound them; what a recall, resubmit or send-back an OAuth-delegated agent asks for runs as is the continuation rule's.
 
 ### Patch Changes
 
-- 0bfdee9: fix(approvals): the stranded-request inspection keeps finding new strands past 500 decided requests
+- f1cd3d4: refactor(plugin-approvals): the approval service resumes a request's run through its one internal runs module
   
   Clause-②: no
   Metadata-protocol: none
   
-  The read-only inspection that rides the approvals sweep (every five minutes) names decided requests (`approved`, `rejected`, `returned`) whose flow run can no longer advance. It read up to 500 decided requests with no order and no cursor, so once a deployment held more than 500, the page it read was whatever the database handed back, and a request stranded today could stay unseen on every sweep.
-  
-  Each sweep now reads two ordered windows of at most 500 rows, both filtered and ordered by the database:
-  
-  - the most recently decided requests (by `updated_at`), so a decision whose run could not advance is named on the next sweep;
-  - the next 500 of a walk over every decided request by id, which resumes where the previous sweep stopped and starts again once it reaches the end. Every decided request is read at least once every ceil(decided / 500) sweeps, which also covers more than 500 decisions between two sweeps.
-  
-  A sweep reads at most 1,000 rows instead of 500. The walk's position is kept in memory, so after a restart it starts again from the first id. The inspection still only reports, in the same log line and the same result; nothing is rewritten.
-- Updated dependencies [34f7078]
-- Updated dependencies [0b539b6]
-- Updated dependencies [ab04434]
-- Updated dependencies [abf1eeb]
-- Updated dependencies [c23e556]
-- Updated dependencies [b4c99b8]
-- Updated dependencies [27ee984]
-- Updated dependencies [dbe0716]
-- Updated dependencies [3c53b85]
-- Updated dependencies [0b87f12]
-- Updated dependencies [b316afa]
-- Updated dependencies [8b47659]
-- Updated dependencies [a145e24]
-- Updated dependencies [6e2a8f2]
-  - @objectstack/spec@19.0.0-next.2
-  - @objectstack/platform-objects@19.0.0-next.2
-  - @objectstack/core@19.0.0-next.2
-  - @objectstack/formula@19.0.0-next.2
-  - @objectstack/metadata-core@19.0.0-next.2
-  - @objectstack/types@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Patch Changes
-
-- 9b622bb: feat(service-messaging): a keyed notification param can be a list, each item rendered in the recipient's language; the approval "no one can approve" notice names a slate of any size in the reader's language
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  - `EmitInput.keyedText.params` accepts a new value shape, `{ list, separator }`. Each `list` item is `{ key, params?, fallback }`: a catalog sentence with its own `{{hole}}` params, rendered per recipient. An item param can be text, `{ key, fallback }` or `{ object, fallback }`, but not another list. A sentence with no entry falls back to the item's `fallback`. The rendered items are joined by the `separator` entry (`{ key, fallback }`), so a list of any length reads in one language. A list holds 1 to `NOTIFICATION_LIST_PARAM_MAX_ITEMS` (100) items, and `emit()` refuses a malformed one before it writes anything. The new exports are the types `NotificationListParam`, `NotificationListItem` and `NotificationScalarParam`, and the constant `NOTIFICATION_LIST_PARAM_MAX_ITEMS`. Every existing param shape renders as before.
-  - The widening reaches the read side too. `NotificationTextParam` is now `NotificationScalarParam | NotificationListParam`, so the exported channel contract `Notification.keyedText` can carry a list param. A channel that reads `keyedText.params` must handle the list shape.
-  - An older reader does not understand a list row. After a rollback to a version before this one, it reads the row's keys as malformed and delivers or shows the whole notice as its stored English literal, title and body alike. Nothing fails. Within one install this cannot otherwise happen, because the two packages always release together.
-  - The approval submitter's notice for a request no one else can approve now names a slate of two or more slots through this list param, one `approvalNoApproverSlot` clause per slot, joined by `approvalNoApproverSlotSeparator`. Before, a slate of more than 8 slots named its slots in English inside a zh-CN, ja-JP or other non-English sentence. Now every slot reads in the recipient's language. The literal English body is unchanged. A slate of more slots than a list param holds (more than 100) is sent with the slots as one English clause list instead, as before, so `emit()` does not refuse the notice and the submitter is still told.
-  - The `approvalNoApproverHoldingSlots2` to `…Slots8` sentences stay in the packs, because notices already delivered carry those keys and are rendered again whenever the inbox is read.
-- c9741f4: fix(approvals): the Approval Actions list and an action's record page name the step and the platform's own notes in the reader's language
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  `sys_approval_action` read through the generic data door (Setup's Approval Actions list, an action's record page, the export) now serves, to a reader with a locale, the same text the approvals door's timeline serves:
-  
-  - `step_label`: the step's label from the app's language pack (`flows.<flow>.approvals.<step>.label`), as the Approval Requests list already did. Before, the stored authoring-language snapshot was served to every reader.
-  - `comment` on the rows the platform writes itself: the administrators' routing note, the submitter exclusion note and the no-approver note, which are stored as data on the request, and the cancellation written when the record a pending request is about is deleted ("Auto-cancelled: the … record '…' this request is about was deleted"), now a catalog sentence (`approvalAutoCancelledRecordDeleted`, in all eleven shipped languages) composed from the request's own columns. The approvals door's timeline serves that cancellation in the reader's language too.
-  
-  A comment a person wrote is served as written. A list that selects `step_label` or `comment` without the columns their text is picked by is served exactly the columns it selected. Storage is unchanged: the stored step label stays the authored text and the stored comment the English, which is what a system read, a reader with no locale and a language the pack does not hold are served. Nothing to migrate.
-- f19ae3a: feat(automation): every run of a tree is handed its root run and the run that carries its record, and each approval request records both in columns of its own
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  ADR-0162 Execution item 7, "The root run". A `subflow` body or a `map` item knew only its immediate parent (`$parentRunId`), so nothing could tell which runs, and which requests, belong to one whole approval.
-  
-  - **`@objectstack/service-automation`.** The engine stamps every run's context with its root run, `$rootRun`: `{ runId, flowName, object, startedAt }`, the run the tree was started on, its flow's key, the object it was started on (its context's `object`, with or without a record; `null` when it names none, never a `map` item's own object) and when it started. A run with no parent is its own root, also on each retry attempt; a child carries its parent's over, at any depth, and the stamp rides every suspension. Beside it, `$recordRun`: `{ runId, object, recordId }`, the highest run from this one up over which the record does not change, which is the root run or a `map` item run whose item is a record (a `subflow` child, and an item that is not a record, inherit their parent's). New: `AutomationEngine.rootRunOf(context)` and `recordRunOf(context)`, which answer them, and the `RootRun` and `RecordRun` types. A run parked before this release carries neither and gets both when it is resumed, derived in one walk of its links to its parents, before the suspension is consumed: a parent the store cannot read refuses that resume with `STORE_UNAVAILABLE` (nothing consumed, retry verbatim), and a parent that is no longer parked stamps the run `null` on both, said once at `warn`, while the run goes on; a child such a run starts inherits the `null`, and a `null` stamp is not walked again.
-  - **`@objectstack/plugin-approvals`.** The approval node hands both to `openNodeRequest` (new optional `rootRun` and `recordRun` inputs, types `ApprovalRootRun` and `ApprovalRecordRun`), and each request records `root_run_id`, `root_run_started_at` and `record_run_id` as it opens, three new read-only columns on `sys_approval_request` (in its free-text search set beside `flow_run_id`) with indexes on `(root_run_id, object_name, record_id)` and `(record_run_id)`. A run the engine could not place (the derivation above could not read its tree whole), and any run on an automation service without `rootRunOf`, opens its approval step as before, with the three columns empty. `ApprovalRootRun` and `ApprovalRecordRun` are exported from the plugin's index.
-  
-  Nothing to migrate. The columns are added by schema sync; requests opened before this release keep them empty.
-- 94b0314: fix(approvals): a step decided in a `subflow` child no longer tells the submitter "approved" while the parent opens a further step
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The decision that ends an approval tells its submitter the outcome (`approval.approved` / `approval.rejected`); a decision that ends only a step tells no one. To tell the two apart, the platform looked for a pending request on the decided request's own run. A step decided inside a `subflow` child hands the next step to the parent run, which opens it under the parent's run id, so nothing pending was found and the submitter was told "approved" while the next step was still open.
-  
-  The check now looks across the run that carries the request's record (`record_run_id`, recorded on each request since requests record their root run). A `subflow` child shares that run with its parent, so a further step on either side keeps the first decision quiet, and the decision that ends the approval tells the submitter as before.
-  
-  - A `map` item whose item is a record carries a run of its own, so each item's submitter is still told that item's outcome when its last step is decided, while the batch goes on to the next item.
-  - A request opened before requests recorded the run that carries their record is judged on its own run, as before.
-  
-  Nothing to migrate.
-- Updated dependencies [0296d97]
-- Updated dependencies [bb76b8c]
-- Updated dependencies [d9bc148]
-- Updated dependencies [c42a045]
-- Updated dependencies [58570d8]
-- Updated dependencies [81c68b3]
-- Updated dependencies [eb683b8]
-- Updated dependencies [561fe12]
-- Updated dependencies [0196476]
-- Updated dependencies [f722411]
-- Updated dependencies [c3a4a30]
-- Updated dependencies [b1c41e5]
-- Updated dependencies [ea1b70a]
-- Updated dependencies [dedc16c]
-- Updated dependencies [adb65d1]
-- Updated dependencies [adb65d1]
-- Updated dependencies [87af66e]
-- Updated dependencies [ddd5941]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [bebc2cf]
-- Updated dependencies [c3da753]
-- Updated dependencies [9a65a48]
-- Updated dependencies [9b99640]
-- Updated dependencies [712df42]
-- Updated dependencies [579b857]
-- Updated dependencies [68aa1be]
-- Updated dependencies [d92684a]
-- Updated dependencies [50b4bf8]
-- Updated dependencies [6b7b305]
-- Updated dependencies [91875c7]
-- Updated dependencies [520cf3f]
-- Updated dependencies [1bc265f]
-- Updated dependencies [39fafc0]
-- Updated dependencies [b1490f2]
-- Updated dependencies [44ccf94]
-- Updated dependencies [1dbf19a]
-- Updated dependencies [14badad]
-- Updated dependencies [f4d6bc5]
-- Updated dependencies [3e87d7b]
-- Updated dependencies [8071f35]
-- Updated dependencies [f07d63a]
-- Updated dependencies [709a087]
-- Updated dependencies [54dc93a]
-- Updated dependencies [56c9cae]
-- Updated dependencies [c826e8a]
-- Updated dependencies [8fbae19]
-- Updated dependencies [b620c4b]
-- Updated dependencies [babd660]
-  - @objectstack/spec@19.0.0-next.1
-  - @objectstack/platform-objects@19.0.0-next.1
-  - @objectstack/core@19.0.0-next.1
-  - @objectstack/metadata-core@19.0.0-next.1
-  - @objectstack/formula@19.0.0-next.1
-  - @objectstack/types@19.0.0-next.1
-
-## 19.0.0-next.0
-
-### Minor Changes
-
-- e6fa510: feat(approvals): an escalation deadline can count working time on an organization's working calendar (`escalation.clock: 'working_time'`)
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: added
-  Skills-docs: follow-up owed — skills/objectstack-automation/references/state-machines-and-approvals.md
-  
-  An approval node's `escalation` gains two optional keys (ADR-0157 D5):
-  
-  - **`clock`**: `'wall_clock'` (the default) or `'working_time'`. Under `wall_clock` nothing changes: `timeoutHours` counts elapsed hours from `created_at`, nights, weekends and holidays included, and every request already open keeps its deadline (a stored snapshot carries no `clock`). Under `working_time` the hours count only the working periods of a working calendar (`sys_work_calendar`), skipping its holidays and counting its make-up workdays: a request opened at 17:00 on a Friday with `timeoutHours: 4`, on 09:00-12:00 and 13:00-18:00 periods, escalates at 12:00 on the next working day.
-  - **`calendar`**: the code of the working calendar to count on. Left out, the request organization's default calendar counts. There is never a fallback to wall-clock hours.
-  
-  The approvals sweep and the request read share one deadline function. A `working_time` deadline is counted again on every sweep and every read and is never stored, so a holiday entered after a request opened moves its deadline; an escalation that already fired stays fired (single-shot, ADR-0042). When the calendar cannot count the deadline (no calendar has the code, the organization has no default, or the calendar is not maintained as far as the deadline needs), the request does not escalate, the next sweep tries again, and the request read carries a new additive field, `sla_due_refusal` (`code`, `reason` or `date`, `message`), in place of `sla_due_at`. The approvals inbox shows "Calendar can't compute" with the reason where the SLA countdown sits, in every console language.
-  
-  `@objectstack/lint` refuses a `calendar` written beside the wall clock (`approval-escalation-calendar-without-working-time`, error): nothing would read it. Whether the named calendar exists is the organization's runtime data and is never checked at publish. The Studio approval inspector offers the clock and, under working time only, the calendar.
-  
-  Not released alone: this ships in the same release as the working-calendar objects and service and the working-day formula functions (ADR-0157 D4).
-
-### Patch Changes
-
+  No behaviour change. The resume of a request's run (the pre-flight that refuses a decision whose run can no longer be resumed, the one resume that carries the service's authority, the report of a host with no automation engine to advance a run, and the resume of an outcome already recorded) now lives in the same internal runs module each `ApprovalService` builds once. It reads the service's automation engine when it asks, so an engine attached after the service is built is the one used; the continuation a stranded resume was carrying is still journalled by the service itself. The package exports the same names, and `ApprovalService` keeps the same public members and types.
 - 8f49499: fix(approvals): a recall or subflow-parent strand reports the hook refusal that stranded the run
   
   Clause-②: yes
@@ -1222,6 +318,42 @@
   - **The REST door.** The approvals routes answer a refusal the service marked with `userMessage` at the top level of their flat `{ code, error }` body, beside `error`, on every mapped row. A refusal with no marking answers exactly as before.
   - **The console.** The record page's `type: 'api'` actions (the request's Approve button) read a flat body's top-level `userMessage` as well as the `error.userMessage` of the ADR-0112 envelope, and show it in place of the English `error`. The Approval Center's inline decision toast shows a marked refusal as written, before its generic line.
   - **The submitter notice.** A notice for a slate of 2 to 8 slots names each slot inline, one keyed type word and value per slot (`approvalNoApproverHoldingSlots2` to `…Slots8`, derived from each pack's own `approvalNoApproverHolding`, `approvalNoApproverSlot` and `approvalNoApproverSlotSeparator`), so the messaging service renders every slot in the recipient's language at delivery. A slate of more than 8 slots still names its slots in English inside the recipient's sentence. The literal English body is unchanged.
+- 58b513a: **Shipped in 19.0.0-next.2**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(spec)!: an action's `locations` say what it acts on, not the part of the page it sits in
+  
+  **BREAKING** (19.0.0): `ACTION_LOCATIONS` is `list`, `record`, `record_page`, `record_row`, `record_related`, `record_section`. The four words that named a part of a page are retired: `list_toolbar`, `list_item`, `record_header` and `record_more`. `record` is new: the action acts on one record, so it is drawn on the record page's header and in each list row's menu. Which actions are buttons and in what order stays the object's `actionLayout`.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #37895
+  
+  <!-- adr-0087: registered action-locations-acted-on -->
+  
+  A replacement with a registered conversion, so `yes (narrowing)` as on main's precedents (`.changeset/pre/37086-define-metadata-form-rename.md`, `.changeset/pre/37304-knowledge-source-governed-type.md`). Narrowed: the four retired words are refused wherever a location is read. Widened in the same change: the four newly accepted values `list`, `record`, `record_page` and `record_row` at the same positions; the new `@object-ui/types` export `actionFoldedIntoMenu`; and eight new `@object-ui/i18n` Studio keys for the location labels (en, zh), which replace the eight keys of the retired words.
+  
+  FROM → TO (each action is drawn in exactly the places it was drawn before):
+  
+  - `locations: ['list_toolbar']` → `locations: ['list']`.
+  - `locations: ['list_item']` → `locations: ['record_row']`.
+  - `locations: ['record_header']` or `['record_more']` → `locations: ['record_page']`.
+  - `record_header` or `record_more` beside `list_item` → `locations: ['record']`.
+  - `locations: ['record_more']` without `record_header` (the action lived only in the record header's ⋯ menu) → `locations: ['record_page'], component: 'action:menu'`. The fold is the action's `component`, the key that already sends an action into an action bar's overflow menu.
+  - A component's single `location` (`record:quick_actions`, `action:group`, `action:bar`): `list_toolbar` → `list`, `list_item` → `record_row`, `record_header` → `record_page`.
+  
+  An old word is refused at authoring with the word to write instead. `os migrate meta --from 18 --write` rewrites sources (ADR-0087 conversion `action-locations-acted-on`, retired from the load path from day one, as every protocol-19 entry). Stored items (`applyConversionsToStoredItem`, `os migrate meta --stored`) and built artifacts replay the same conversion. It leaves a TODO, and changes nothing, where no lossless rewrite exists: a `record_more`-only action also on `list_toolbar` that does not already carry `component: 'action:menu'` (the list toolbar folds `action:menu` too); an action at `record_header` with an authored `component: 'action:menu'` (the record page header folded it into its ⋯ menu while a `record:quick_actions` bar at `record_header` drew it as a button, and `record_page` has one state for both); a component whose `location` is `record_more`; and an `action:group` at `record_header` with a `record_more`-only member. A site left as stored keeps its old word, which a protocol-19 runtime matches to no surface: that action or block is drawn nowhere until it is rewritten by hand. The protocol-19 upgrade guide carries the same step as the semantic entry `action-locations-page-parts-retired`.
+  
+  Also in this change:
+  
+  - `@object-ui/types`: `actionRendersAt` reads `record` as covering `record_page` and `record_row`. The new `actionFoldedIntoMenu(action)` answers whether an action is folded into the ⋯ (`component: 'action:menu'`). `arrangedHeaderActions` pins and unpins through `component` and no longer writes locations.
+  - `@object-ui/components`: the record `page:header` routes every folded action to its ⋯ menu, and every other `record_page` action takes the inline budget, as `record_header` actions did.
+  - `@object-ui/plugin-detail`: `record:quick_actions` defaults to `record_page` and leaves folded actions out at that location, as it left out `record_more`-only ones. The related list reads `record` as a row action.
+  - `@object-ui/core`, `@objectstack/runtime`: the record-scoped checks (`isRecordScopedAction`, `requiresRecord`) accept `record`.
+  - `@objectstack/lint`: the record-page header, related-list and action-layout rules read the new words.
+  - Studio: the action inspector, the `record:quick_actions` location dropdown and the action preview offer `record` and draw the fold as "record_page · ⋯".
+  - `@objectstack/platform-objects`, the examples and every other package: declarations and prose rewritten to the new words. The packages listed as `patch` change comments, test fixtures or authoring copy, except three that ship rewritten words: `@objectstack/plugin-approvals` and `@objectstack/service-datasource` (their declared actions' `locations`) and `@object-ui/layout` (a location literal it passes at runtime).
+  
+  Not moved: #37895 (the `skills/**` teaching of the new words; Blocked-by this change).
 - 24ff03c: feat(plugin-approvals): approval requests, actions and delegations carry a palette colour
   
   Clause-②: no
@@ -1230,6 +362,16 @@
   The console draws an object's icon as a white glyph on a square of the object's palette colour, and an object that declares no `color` is drawn in the neutral `gray`. Until now no built-in object declared one, so every platform object read the same. Approval requests, the approval action history and delegations are now `orange` (approvals and work routing).
   
   Each colour is one of the palette names (`OBJECT_COLORS`), picked by business family, not by status: people and organisation `blue`, security and access `purple`, approvals and work routing `orange`, messaging and notifications `pink`, integrations `teal`, reference data and preferences `green`, audit `amber`. Objects nobody opens in the console (credential and token stores, queues, run logs, engine bookkeeping) keep no `color` and stay `gray`. Nothing about the objects' fields, data or API changes.
+- 9b622bb: feat(service-messaging): a keyed notification param can be a list, each item rendered in the recipient's language; the approval "no one can approve" notice names a slate of any size in the reader's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `EmitInput.keyedText.params` accepts a new value shape, `{ list, separator }`. Each `list` item is `{ key, params?, fallback }`: a catalog sentence with its own `{{hole}}` params, rendered per recipient. An item param can be text, `{ key, fallback }` or `{ object, fallback }`, but not another list. A sentence with no entry falls back to the item's `fallback`. The rendered items are joined by the `separator` entry (`{ key, fallback }`), so a list of any length reads in one language. A list holds 1 to `NOTIFICATION_LIST_PARAM_MAX_ITEMS` (100) items, and `emit()` refuses a malformed one before it writes anything. The new exports are the types `NotificationListParam`, `NotificationListItem` and `NotificationScalarParam`, and the constant `NOTIFICATION_LIST_PARAM_MAX_ITEMS`. Every existing param shape renders as before.
+  - The widening reaches the read side too. `NotificationTextParam` is now `NotificationScalarParam | NotificationListParam`, so the exported channel contract `Notification.keyedText` can carry a list param. A channel that reads `keyedText.params` must handle the list shape.
+  - An older reader does not understand a list row. After a rollback to a version before this one, it reads the row's keys as malformed and delivers or shows the whole notice as its stored English literal, title and body alike. Nothing fails. Within one install this cannot otherwise happen, because the two packages always release together.
+  - The approval submitter's notice for a request no one else can approve now names a slate of two or more slots through this list param, one `approvalNoApproverSlot` clause per slot, joined by `approvalNoApproverSlotSeparator`. Before, a slate of more than 8 slots named its slots in English inside a zh-CN, ja-JP or other non-English sentence. Now every slot reads in the recipient's language. The literal English body is unchanged. A slate of more slots than a list param holds (more than 100) is sent with the slots as one English clause list instead, as before, so `emit()` does not refuse the notice and the submitter is still told.
+  - The `approvalNoApproverHoldingSlots2` to `…Slots8` sentences stay in the packs, because notices already delivered carry those keys and are rendered again whenever the inbox is read.
 - 586c3a2: fix(plugin-approvals): the approvals inbox search finds a request by the record title, process label, object label and requester name its row shows
   
   Clause-②: no
@@ -1268,12 +410,551 @@
   Which rows count as readable is unchanged at both doors. The two doors keep different readability anchors on purpose: the single door counts any returned row, the batch door only the row whose id is the asked id; aligning them would narrow a published answer (seat ruling 7152650156 on #37151). So an id the database matches only under another spelling (a different letter case, `07` for a numeric `7`) answers `null` in the batch door. The single-record door counts the row it finds as readable and judges it, as before: a line of a held master answers `'master'`, because that check reads the row found, but a record's own request is looked up by the id as asked, so a record held by its own request may answer `{ locked: false }` under another spelling. A client asking with the ids the server gave it gets the same answer from both doors.
   
   `@objectstack/client`: `client.approvals.getRecordLock` and `getRecordLocks` type the answer with the optional `lockSource?: 'record' | 'master'`.
+- 6f82fd0: fix(approvals): "The approval ended here" survives a restart and a re-registration of the flow, and is never served for a body the run did not run
+  
+  Clause-②: yes (widening: AutomationEngine gains getRunFlowChecksum and getFlowBodyChecksum; RunRecord gains optional flowChecksum; the exported ApprovalResumeSurface drops the optional getFlowVersionHistory and gains optional getRunFlowChecksum and getFlowBodyChecksum)
+  Metadata-protocol: none
+  
+  A decided approval request's route says where the record's approval went next, and `flow_route.outcome.ended` says the approval ended. It is served only for a run that ran the flow body armed now. That used to be proven from this process's registration history (the newest registration, registered before the run started), so every restart and every re-registration of the flow, a package reload included, dropped the line from every earlier request of that flow. Two narrow cases served it for a body the run did not run: a rollback made before the run started and undone after it, and a replica that registered an edit before another replica started the run on the older body.
+  
+  The witness is now the body's content. A run's terminal `sys_automation_run` row carries `flow_checksum`, the content checksum of the body it ran (the identity the metadata history keys a stored flow's versions by), stamped on the run's context where it starts and carried through every pause and resume. The approvals plugin serves `ended` only when that checksum equals the checksum of the body armed now. A restart, another server, or the same content registered again keeps the answer; a body with other content never answers in the run's place.
+  
+  - `@objectstack/service-automation`: `AutomationEngine.getRunFlowChecksum(runId)` (a finished run's checksum, read as `getRun` reads it: memory, then terminal row; `undefined` for a run not finished) and `AutomationEngine.getFlowBodyChecksum(flow)`; `RunRecord.flowChecksum`. A run records none when it finished before this release, its body could not be hashed, it was parked before this release and its pause pinned none, it resumed on another body because the one it started on could no longer be found, or it failed after a resume and can still be restored (a strand: its row keeps the pause's pin in `flow_checksum` for the restore, as before, and that pin is never read back as the body the run ran).
+  - `@objectstack/plugin-approvals`: reads the two; no longer reads `getFlowVersionHistory` (dropped from the exported `ApprovalResumeSurface`). A later step is now a request of the run opened after this one was decided, not merely after it opened: a node that fans out to two approval steps opens two requests of one run side by side, and the sibling is no longer served as where the approval went.
+  - `@objectstack/spec`: the `ended` sentence on `ApprovalRequestRow.flow_route.outcome` says this.
+  
+  Upgrading: a run that finished before this release has no checksum on its row, so its decided requests do not say the approval ended (they already lost the line at the restart the upgrade makes). Runs that finish after it keep the line.
 - 66452df: feat(platform-objects,services,plugins): platform select options declare the colours they render with
   
   Clause-②: no
   Metadata-protocol: semantic
   
   The renderer now colours a select option only when its author declared a colour. Every platform-shipped option that took its colour from the renderer's value table now declares that colour itself, in the same palette family, so no platform badge turns neutral: `sys_notification.severity` and `inbox_message.severity` (info blue, warning yellow, critical red), and the status and state options of jobs, imports, emails, flow and sync runs, credentials, deliveries, receipts, uploads, files, invitations, signing and trusted keys, tasks, approval requests, metadata rows and audience-binding suggestions, and the `completed` activity type. Stored values and labels are unchanged.
+- c9741f4: fix(approvals): the Approval Actions list and an action's record page name the step and the platform's own notes in the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `sys_approval_action` read through the generic data door (Setup's Approval Actions list, an action's record page, the export) now serves, to a reader with a locale, the same text the approvals door's timeline serves:
+  
+  - `step_label`: the step's label from the app's language pack (`flows.<flow>.approvals.<step>.label`), as the Approval Requests list already did. Before, the stored authoring-language snapshot was served to every reader.
+  - `comment` on the rows the platform writes itself: the administrators' routing note, the submitter exclusion note and the no-approver note, which are stored as data on the request, and the cancellation written when the record a pending request is about is deleted ("Auto-cancelled: the … record '…' this request is about was deleted"), now a catalog sentence (`approvalAutoCancelledRecordDeleted`, in all eleven shipped languages) composed from the request's own columns. The approvals door's timeline serves that cancellation in the reader's language too.
+  
+  A comment a person wrote is served as written. A list that selects `step_label` or `comment` without the columns their text is picked by is served exactly the columns it selected. Storage is unchanged: the stored step label stays the authored text and the stored comment the English, which is what a system read, a reader with no locale and a language the pack does not hold are served. Nothing to migrate.
+- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  fix(approvals): an abandoned approval never writes a closed value on its status mirror (ADR-0162 D5, Execution item 7)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A request is abandoned by its submitter's recall (while it is pending, or in the revise window after a send-back), by the override arm of a recall (an administrator, or a system context), and by the sweep that releases a record held by a dead run. Each puts a value back on the field the approval mirrors its status onto. Where the object's `closedStates` lists any value for that field (ADR-0162 D1), the mirror now chooses that value so that it never closes the document again:
+  
+  - **`recalled`** is written where the field declares it and the object does not close on it, as before. A declared `recalled` the object closes on is withheld, and a `warn` line says so: listing `recalled` among the closed values closes nothing through the mirror.
+  - **Otherwise the order**: the value held at submit, the field's declared default, empty. A closed value is passed over at each step, and on a required field an empty value at submit is passed over for the default. A pass is logged at `info`.
+  - **A closed value the approval did not write is left alone.** Where the field holds a closed value, the mirror asks the request table once, by the request's root run and record, whether a request of the same approval on the same record had that value as its status. Where none did, it writes nothing and logs it at `info`. A request of the approval on another record (another item of a `map`) does not count. Where it cannot tell (the request records no root run, or a request on the record that records none was opened since the approval's run started), it goes down the order.
+  
+  Every other write of the mirror is unchanged, and so is every write on an object that closes on no value of the mirror field.
+- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(approvals): an approval that cannot show itself in progress on a field its object closes on does not open (ADR-0162 Execution item 7, the check)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Widened: `sys_approval_request` gains the engine-written, read-only column `between_steps_json`; `ApprovalService` gains `noteSweepClockScheduled()`, and the input of `ApprovalService.openNodeRequest` gains the optional member `locale` (the run's locale, for the refusal's wording); the plugin's message catalog gains twelve `approvalOpening*` sentences in all 11 locale packs.
+  
+  At an approval's first request the plugin now reads the approval whole: the flow its root run was started on and every flow a `subflow` or a `map` in it names, to any depth. Where a step can act on an object that declares `closedStates`:
+  
+  - **The between-two-steps set is stamped** on the request, and every later request of the same approval carries the same set. It lists the nodes after which a step of the approval can still follow, so that a run that stops there can later be told from one that stopped after the last step.
+  - **The approval does not open** where a step mirrors onto a field the object closes on at `pending`, `returned`, `approved` or `rejected`, and one of these is missing: the field declares `pending` and the object closes on neither `pending` nor `returned`; a `state_machine` rule on the field that declares the moves out of a closed `approved` or `rejected` includes `pending` among them; the field has no `readonlyWhen` and no request-status option has a `visibleWhen`; every step that can act on the object mirrors onto the same field; no node that can pause the run (a `wait`, a `screen`, a node type with no descriptor) stands between two steps, and no `map` runs an approval step for items it does not show are not records. An approval one of whose flows cannot be read does not open either, and neither does one on a host that runs no `job` service.
+  
+  A refused approval fails its run at the step with `VALIDATION_FAILED` and one sentence per gap naming the flow, the step, the object, the field and what is missing, in the run's locale. No request row is written.
+  
+  Not judged, and unchanged: an application in which no object declares `closedStates`; an approval whose objects declare none, once it has been read whole (in an application where some object declares the key, an approval one of whose flows cannot be read is refused, whatever objects the parts that were read act on, since its objects cannot be known); a request whose run hands no root run; a later request of an approval already open (also one opened before the object declared the key); a request that cannot be placed because an earlier request on the record since its root run started records no root run. A writing node between two steps of a flow that runs as the user is not refused.
+- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  refactor(approvals): the first-request check asks the opening judge in `@objectstack/metadata-core` (ADR-0162 D5)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The check an approval's first request makes on a field its object closes on now calls `judgeApprovalOpening` from `@objectstack/metadata-core`, the same judge the authoring rule `validateApprovalClosedStates` asks. `approval-opening-check.ts` re-exports it and its types under the names it exported before. Which approvals open, the refusal and its sentences are unchanged.
+- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  fix(approvals): the opening refusal no longer says the object closes on its approval field when its only gaps are the host's or an unreadable flow
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Widened: the plugin's message catalog gains the sentence `approvalOpeningRefusedClosedStatesLead` in all 11 locale packs.
+  
+  An approval's first request is refused when an object it can act on declares `closedStates` and the host runs no job service, or when a flow it runs cannot be read. Those gaps are raised whatever field the object closes on. The refusal's lead used to say "the object closes on its approval field" in every case, which is false for an object that closes on another field. Where every gap is one of those two, the lead now says only what is true: the approval can act on an object that declares `closedStates`. The sentences per gap are unchanged.
+- f19ae3a: feat(automation): every run of a tree is handed its root run and the run that carries its record, and each approval request records both in columns of its own
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  ADR-0162 Execution item 7, "The root run". A `subflow` body or a `map` item knew only its immediate parent (`$parentRunId`), so nothing could tell which runs, and which requests, belong to one whole approval.
+  
+  - **`@objectstack/service-automation`.** The engine stamps every run's context with its root run, `$rootRun`: `{ runId, flowName, object, startedAt }`, the run the tree was started on, its flow's key, the object it was started on (its context's `object`, with or without a record; `null` when it names none, never a `map` item's own object) and when it started. A run with no parent is its own root, also on each retry attempt; a child carries its parent's over, at any depth, and the stamp rides every suspension. Beside it, `$recordRun`: `{ runId, object, recordId }`, the highest run from this one up over which the record does not change, which is the root run or a `map` item run whose item is a record (a `subflow` child, and an item that is not a record, inherit their parent's). New: `AutomationEngine.rootRunOf(context)` and `recordRunOf(context)`, which answer them, and the `RootRun` and `RecordRun` types. A run parked before this release carries neither and gets both when it is resumed, derived in one walk of its links to its parents, before the suspension is consumed: a parent the store cannot read refuses that resume with `STORE_UNAVAILABLE` (nothing consumed, retry verbatim), and a parent that is no longer parked stamps the run `null` on both, said once at `warn`, while the run goes on; a child such a run starts inherits the `null`, and a `null` stamp is not walked again.
+  - **`@objectstack/plugin-approvals`.** The approval node hands both to `openNodeRequest` (new optional `rootRun` and `recordRun` inputs, types `ApprovalRootRun` and `ApprovalRecordRun`), and each request records `root_run_id`, `root_run_started_at` and `record_run_id` as it opens, three new read-only columns on `sys_approval_request` (in its free-text search set beside `flow_run_id`) with indexes on `(root_run_id, object_name, record_id)` and `(record_run_id)`. A run the engine could not place (the derivation above could not read its tree whole), and any run on an automation service without `rootRunOf`, opens its approval step as before, with the three columns empty. `ApprovalRootRun` and `ApprovalRecordRun` are exported from the plugin's index.
+  
+  Nothing to migrate. The columns are added by schema sync; requests opened before this release keep them empty.
+- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(approvals): on a field its object closes on, an approval's decision is written when the approval is over (ADR-0162 Execution item 8, the outcome)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Widened: `sys_approval_request` gains the engine-written, read-only datetime column `unjudged_since` (the mark) and an index on it; the `getRun` member of the automation surface the plugin declares (`ApprovalResumeSurface`) now also types the step log the engine already returns; the plugin's message catalog gains `approvalAbandonedTitle` and `approvalAbandonedBody` in all 11 locale packs, sent on the topic `approval.abandoned`.
+  
+  What changes, only for an approval the check stamped when it opened (one with a step that can act on an object that declares `closedStates`):
+  
+  - **The decision is held back.** Where the object closes on the step's mirror field at `approved` or `rejected`, neither decision is written onto the record when it is made. The request records it as before, and the field keeps `pending`. Every other status (`pending` as a request opens, `returned` at a send-back, what a recall leaves) is written as before.
+  - **The mark.** Every decision on a request of such an approval sets `unjudged_since` in the update that records it, also where nothing is held back. It is cleared when the approval is judged, and when the approval's next request opens on the record. A recall, an administrator's override and the dead-run sweep clear it on the approval's earlier requests.
+  - **The door judges the approval.** After a decision (by a person or the SLA clock), a send-back (and its auto-rejection), a resubmission, a recall and the continuation of a restored run, the plugin reads the run that carries the record and the approval's requests on it. Finished (the run completed, stopped after the last step, or is parked at a pause no step can follow): it writes the latest request's decision, as the person who decided it. In progress (a request is open, or the run is parked at a pause a step can follow): nothing. Ended between two steps (the run stopped on a node a step could still follow, a failure the flow routed at the top level ended it, or a later step could not open, whatever the flow did with that): the approval is abandoned. Cannot tell (the run is being advanced or cannot be read): nothing, and the mark stays.
+  - **An abandoned approval.** The latest request is marked abandoned, the field is put back by item 7's order (never a closed value, and nothing where another approval's request is open on the record on the same field), a timeline line with no actor says why and what the record was put back to, and the submitter is told on `approval.abandoned` instead of `approval.approved` or `approval.rejected`. The decisions already made stay on their requests.
+  - **A restored run is refused.** `continueRestoredRun` refuses a request of an abandoned approval with `INVALID_STATE` and tells the operator to cancel the restored run.
+  
+  Unchanged: an object that declares no `closedStates`; an approval that opened before its object declared the key, or whose requests could not be placed. An approval on an object that declares the key on another field than the approval's holds nothing back: its decisions are written at once, as before, and the door only clears the mark.
+- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(approvals): the reconciler, and the door reads every run of an approval (ADR-0162 Execution item 8)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Widened: `ApprovalService` gains `reconcileMarkedApprovals(options?)`, which the plugin runs on the sweep clock beside the escalation, dead-run and stranded-request sweeps; the `getRun` member of the automation surface the plugin declares types the step log's `childRunIds` and `childRunIdsTruncated`, the run's `trigger`, `completedAt` and `summary`, and an optional `{ strict }` read; the plugin's message catalog gains `approvalFlowNotContinuedTitle` and `approvalFlowNotContinuedBody` in all 11 locale packs, sent to the organization's administrators on the topic `approval.flow_not_continued`; `PLATFORM_NOTIFICATION_TOPICS` of `@objectstack/service-messaging`, the topics a notification preference may name, gains that topic.
+  
+  Only for an approval the check stamped when it opened (one with a step that can act on an object that declares `closedStates`):
+  
+  - **The door reads every run of the approval.** Where it read the run that carries the record and the latest request's own run, it now walks the tree from the run that carries the record, following the child runs each delegating step records: every `subflow` child, and every `map` item run that does not carry another record (an item that is a record carries an approval of its own). It reads the whole tree before it answers, and one run decides for the whole approval: one that the store could not answer for, or that reports a status of a run in motion (`pending`, `running`, `retrying`), makes it cannot tell; otherwise one parked at a node a step can follow, in progress; otherwise one that ended between two steps, abandoned. A run parked at such a node on a child run says what its child says, so the walk reads the child, at any depth. The automation engine reports none of those three statuses for a flow run today: a run it is advancing reads as paused with its pause gone, or as a run with no row, and is held by the rule for a run that stopped, below. So a sibling child whose failure the flow routed, a middle run two levels down that failed, an item run that failed before its step, and a run between two others that is being advanced are no longer read as finished. A failure routed to a pause no step follows is read as abandoned, as on the base. A stop is answered where a request of the approval opened after it. One judgement reads at most 200 runs beside those it kept as ended: past them it is cannot tell, keeps what it read, and the next judgement reads on. That has an end: once the approval's marks have stood for the hour of the age bound, a judgement reads on only while it keeps a run the approval had not kept (the kept list holds 200 runs), and the judgement that keeps none places the approval by the step last decided, below. Two costs come with that rule. A tree the judgements cannot finish is placed without being finished, and from about 399 runs a tree can be one no judgement finishes: the walk reads the runs it starts from before the runs below them, so for a `map` of 199 items that each call a `subflow`, every judgement reads the run and its 199 items and none of the runs below them. And the placement follows from the shape of the flow, so an approval submitted again on the same flow can meet the same end: the remedy is the flow's, not the submitter's. Reading on can take up to 200 further visits of the reconciler after the hour: one each sweep (every 5 minutes by default, the plugin's `escalationScanIntervalMs`), or one each turn of its walk where more requests are marked than one sweep reads. A run parked on a child run that such a judgement did not get to says nothing of its own, and the child a parked run waits on is read next, before the runs beside it.
+  - **The plugin keeps what it read.** At every door, one that leaves the next request pending included, and as each request opens, the approval's latest request keeps, in its config snapshot (`__runsRead`): the runs that are not read again (`ended`), the runs read to their end over a child run that was not (`open`), a failure between two steps found in a run that ended, and the states the last judgement read that say a run has stopped (`stood`), which the rule for a run that stopped uses, below. A run is kept as ended only once it was read to an end and every child run its steps name is kept as ended too. So a child whose read failed, a child with no row, and the runs past the 200 one judgement reads are read on the next pass, which starts from the open runs as well. A run that a stored step names and that a pass did not read is never left out without a word: it is read on a later pass, it counts as passed by the rule below, or the approval is cannot tell and then placed. A run that no stored step names any more is not covered by that: see the limit of this release, below. A run the plugin read before the automation engine trimmed its history is not needed again, so an approval whose refused outcome is tried again after its run's history went is judged as it would have been.
+  - **A run with no row, under a run that went on past it, is passed.** A run the engine has no row for counts as passed, and is kept as ended, where a run the plugin read went on past the step that names it: that step succeeded, and the run reached an end of its flow, or logged a later step and is not parked at that step. So an early child run trimmed before the plugin read it does not hold the approval back. A step that failed is never passed, also where the flow routed the failure and went on. A run the plugin had read to its end over an unread child, and whose own row is gone since, is not passed either: nothing names that child any more.
+  - **A step log the engine marked, or the history row cut, is cannot tell.** Two logs are read as cut, and are not judged from as they stand: one with a step that carries the engine's mark `childRunIdsTruncated` (its execution started more child runs than the 200 a step names, or the history row shed the step's list to fit its size), and the log of a run that ended whose history row keeps fewer steps than the run logged (the row bounds the log by bytes, to a tail of it or to none, while the run's summary still counts every step). Within the age bound nothing is written; past it the approval is placed by the step last decided, as for a run with no row, below. A run whose log is cut is not kept as ended, the child runs it does name are still read, and it speaks for none of them: no run it names counts as passed. A summary that is absent or dropped its per-node detail gives nothing to compare, and reads as cut.
+  - **The limit of this release: a log that loses whole steps carries no mark (ruling 7268216330 on #37767).** The engine marks one thing: a step whose child-run links were shed carries `childRunIdsTruncated`, above. A log that loses whole steps carries no mark, whichever way it loses them: the engine's compaction of a log of more than 200 steps, the history row's halving of a log over its 64 KB cap, a row stored as null. The plugin reads what the log kept, and a child run named only by a dropped step reads as one the run went past: it is not read. For a halved row and a null row the plugin can still tell that steps are missing, from the run's summary, which counts every step: that is the second log read as cut, above, and the approval is held and then placed. For a compacted log it cannot tell. A run that logged more than 200 steps is stored with 200 of them: every top-level step and every failed step, then the most recent of the rest (the most recent 200 of the top-level and failed steps, where those alone pass 200), and it is judged from those, as before this change. What an operator gets in that case: a `subflow` or `map` step the compaction dropped (one that succeeded inside a `loop`, `parallel` or `try_catch` region, or an early step of a very long run) no longer names the child runs it started; a failure the flow routed inside such a child run, between two steps, is not seen; and the approval can be written as finished, with no notice and no line in the log. A process that still holds the run in memory reads its whole log, so this is a judgement made once that process is gone. No approval is judged worse than before this change, whose door read no child run.
+  - **The kept reading is its own key.** It is written onto the snapshot read again just before the write, and only while the column still reads the same, at most three times. It cannot write a stale snapshot over a note another writer left there (`__laterStepNotOpened`, `__strandedContinuation`). The judgement reads the note that a later step could not open once it has read the runs, so a note that lands while they are read is judged with.
+  - **A run that stopped, placed by the step last decided.** A run the engine has no row for and that no run the plugin read speaks for (its history is gone, or a process stopped while advancing it), a run whose step log is cut, above, a tree of more runs than the judgements can read in full, above, and the latest request's own run still parked at the step its decision was recorded on (a process stopped before the run was resumed), in the run that carries the record or in a child run any number of levels below it, are cannot tell for an hour from the approval's marks (the age bound). Past it, each has stopped at the step last decided once two judgements in a row read it in the same state, for the same run. The hour is counted from the marks and not from the run's last movement, and a run the engine is resuming reads as paused with its pause gone or as a run with no row; so an approval whose flow waits longer than the hour between two steps by design (a `wait` node, a batch over records whose items are approved one by one, a child run parked outside the approval's steps) is past the bound whenever it resumes. Only an approval that holds nothing back can wait so: the check at its opening refuses each of the three between two steps of an approval on a field its object closes on. There a placement ends the hold and writes nothing. The judgement that reads a run in such a state first therefore does not place it (it cannot tell, and a run parked on a child that has ended is in progress), and keeps the state it read (`stood` in `__runsRead`); the next judgement places the run if it reads the same, and reads it anew if it does not. A judgement within the hour keeps what it read as well, a door's included, so an approval read in that state within the hour is placed by the first visit past it, and one that was not takes one visit more. A reading that could not be kept leaves on the request the reading kept before it: the next judgement stands on that earlier one, so a state kept earlier can still count, and where none was kept nothing is placed. An approval whose reading is never kept is therefore held with no end. Two passes that each fall inside a resume of the same run still read it as stopped. Whether a later step can follow that step is asked in the flow its request records, so a node of another flow that carries the step's id does not answer for it. Where one can, the approval is abandoned: the record is put back, the submitter is told and submits again, the decisions already made stay on their requests, and a run still parked there is cancelled, with the runs that wait on it up to the run that carries the record, through a `map` whose items are not records as through a `subflow`. The cancel follows the put-back, and is not tried again once the put-back has landed: where it fails, or the process stops between the two, the run stays parked, the approval stays abandoned, and the door that continues a restored run refuses it. At the last step, the outcome is written and, once that write has landed, the administrators are told that the flow could not be seen through to its end after that step; the run's pause is left for an operator. A refused write sends no such notice, and the pass on which the write lands sends it. The notice says what to do in each case: continue or cancel a run that is still paused, and where the run has ended or no run is left, check that the steps after the decision were done. An approval placed for a cut log or a tree too large to read can be one whose flow did go on, which the plugin could not read in full: at its last step the administrators get the notice for a flow that ran, and where a later step can follow, the submitter submits again.
+  - **The reconciler.** Each pass reads two windows of at most 200 marked requests (`unjudged_since`): the oldest marks, and the next page of a walk over every marked request by id, so that marks which stay cannot keep the newer ones from being read. It judges each approval among them once, as the door would have: it writes the outcome in the name of the request's recorded decider, abandons the approval, or, where nothing was held back, clears the mark and writes nothing (where it concluded that a run had stopped, a line in the log says so). It ends what no door saw: a run that was cancelled, a parent run cancelled while its child's request was pending, and the stopped runs above. Past the age bound it also reads as stopped where it stood a run that reports paused while its pause is gone, and a run parked at a `subflow` or a `map` whose child run has ended or has no row, each once two judgements in a row read it so, as above. The item run of a `map` whose items are records is such a child once it is in a terminal status: its steps are an approval of the item's own record and are not read, only whether it has ended, and it is kept as ended only once it has.
+  - **A refused write is tried again.** A refused outcome or put-back leaves the marks, and the next pass tries it again. The timeline line and the administrators' notice (keyed per request and status) are left once for one refusal; the same holds for the line an abandoned approval leaves.
+  - **A deleted record.** Where the approval's record was deleted, the reconciler clears the marks of its requests and writes nothing: no retry and no notice.
+  - **The stranded-request report** (`inspectStrandedRequests`) leaves a decided request the check stamped to the door and the reconciler, and still reports a returned one.
+  
+  - **A refusing end is an end.** The door reads a run that reached an end of the flow as having ended there, a refusing end (`outcome: 'refused'`) included, as it already did for a completed run.
+  
+  Unchanged: an object that declares no `closedStates`; an approval that opened before its object declared the key.
+- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  fix(approvals): on a field the object closes on, a refused write of the approval status mirror is no longer swallowed (ADR-0162 Execution item 8)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A validation rule, an option's `visibleWhen` or a hook of the app can refuse the write that mirrors an approval's status onto the record. The mirror used to log every such refusal at `warn` and go on. On a field the object closes on at `approved` or `rejected` (`closedStates`, ADR-0162 D1):
+  
+  - **The `pending` of an approval's first request.** The approval does not open. The request's row is voided as `cancelled`, nobody's inbox lists it, no lock is taken, and the run fails at that step with the refusal's own message. The record keeps the value it held, a closed one included.
+  - **Every other write** (a decision, a send-back, a recall's put-back, a later request's `pending`, the dead-run sweep's put-back). The field keeps the value it held, and the refusal is reported three ways: an `error` line naming the write and the fix, a line with no actor on the request's timeline carrying the refusal's message, and a notice to the organization's administrators under the new topic `approval.status_mirror_refused`, which the notification preference options now list.
+  
+  An object that declares no closed state is unchanged: its mirror still logs a refused write at `warn`, and its approval still opens.
+- 7b68db9: feat(data): one record lock read, for closed states and approvals
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An app can now ask whether a record is locked, and by which lock, in one read that covers both locks a record can be under: a declared closed state (an object's `closedStates`, or a `master_detail` line of a closed record) and an approval. Before this, a client could only ask the approvals read, which knows nothing of closed states, so a closed invoice looked editable until the save was refused.
+  
+  - `GET /api/v1/data/{object}/{id}/lock` answers one record: `{ locked, lockSource?, lockReason? }`. `lockReason` is `closed_state` or `approval`, `lockSource` is `record` or `master`, and both are present exactly when `locked` is true. A record the caller cannot read, or that does not exist, answers 404.
+  - `POST /api/v1/data/{object}/locks` answers a page of up to 200 records, body `{ "recordIds": [...] }`; a record the caller cannot read answers `locked: null`. A longer list is refused whole with 400.
+  - `client.data.getRecordLock(object, id)` and `client.data.getRecordLocks(object, recordIds)` call them. The shapes are `RecordLockSchema`, `GetRecordLocksRequestSchema` and `GetRecordLocksResponseSchema` in `@objectstack/spec/api`.
+  
+  Every user who can read the record is told, even when field permissions hide the state field. The answer never names the field, the value, the approval request or its participants. The read works without the approvals plugin; then only closed states lock.
+  
+  The upload-link door now asks this read before it issues a file-field link: a closed record is refused with "the record is closed, so no file can be added to it", a record an approval holds with the existing approval sentence.
+  
+  Nothing existing changes: the approvals read (`/api/v1/approvals/records/...`), its SDK methods and service members answer exactly as before.
+- 94b0314: fix(approvals): a step decided in a `subflow` child no longer tells the submitter "approved" while the parent opens a further step
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The decision that ends an approval tells its submitter the outcome (`approval.approved` / `approval.rejected`); a decision that ends only a step tells no one. To tell the two apart, the platform looked for a pending request on the decided request's own run. A step decided inside a `subflow` child hands the next step to the parent run, which opens it under the parent's run id, so nothing pending was found and the submitter was told "approved" while the next step was still open.
+  
+  The check now looks across the run that carries the request's record (`record_run_id`, recorded on each request since requests record their root run). A `subflow` child shares that run with its parent, so a further step on either side keeps the first decision quiet, and the decision that ends the approval tells the submitter as before.
+  
+  - A `map` item whose item is a record carries a run of its own, so each item's submitter is still told that item's outcome when its last step is decided, while the batch goes on to the next item.
+  - A request opened before requests recorded the run that carries their record is judged on its own run, as before.
+  
+  Nothing to migrate.
+- 0bfdee9: fix(approvals): the stranded-request inspection keeps finding new strands past 500 decided requests
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The read-only inspection that rides the approvals sweep (every five minutes) names decided requests (`approved`, `rejected`, `returned`) whose flow run can no longer advance. It read up to 500 decided requests with no order and no cursor, so once a deployment held more than 500, the page it read was whatever the database handed back, and a request stranded today could stay unseen on every sweep.
+  
+  Each sweep now reads two ordered windows of at most 500 rows, both filtered and ordered by the database:
+  
+  - the most recently decided requests (by `updated_at`), so a decision whose run could not advance is named on the next sweep;
+  - the next 500 of a walk over every decided request by id, which resumes where the previous sweep stopped and starts again once it reaches the end. Every decided request is read at least once every ceil(decided / 500) sweeps, which also covers more than 500 decisions between two sweeps.
+  
+  A sweep reads at most 1,000 rows instead of 500. The walk's position is kept in memory, so after a restart it starts again from the first id. The inspection still only reports, in the same log line and the same result; nothing is rewritten.
+- ad83af4: plugin-approvals: the approval service's engine reads are typed against `EngineQueryOptions`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The four engine `find` calls in the approval service that passed their options as `any` (the manager lookup, the out-of-office delegation lookup, the live-record re-read and the request list) now declare them as `EngineQueryOptions`, so the compiler refuses an options key the engine does not read. Typing only: the emitted JavaScript and type declarations are unchanged, and no behaviour changes.
+- 16f8859: refactor(plugin-approvals): the approval service reads the automation engine around a request's run through one internal runs module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The reads of the automation engine around a request's run (which package's body a flow runs, which engine slot and body a request's flow is filed under, whether the step being opened is a node of the armed body, the `revise` edge a send-back needs, the pause a recorded continuation was refused on, whether a run ended having run the armed body, and how a refused resume or a stranded subflow parent is read) now live in an internal module each `ApprovalService` builds once. It reads the service's automation engine when it asks, so an engine attached after the service is built is the one read. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- 821e3fe: refactor(plugin-approvals): the approval service's action-link page declarations and actor helpers move to their own modules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The ADR-0043 action page's declarations (`ACTION_TOKEN_TTL_MS`, `ActionTokenOutcome`, `actionRedemptionPage` and the page's private helpers) and the helpers that read who is acting off an execution context now live in modules of their own inside the package; the package exports the same names with the same values and types.
+- 24ec8f4: refactor(plugin-approvals): the approval service asks one actors module who the caller is and when a request's SLA falls due
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The override gate, the acting-identity check, the submitter's slots, the platform-administrator standing with its per-request memo, the slot a caller takes and the SLA deadline now live in an `ApprovalActors` module that each `ApprovalService` builds once. A tenancy posture attached after construction (`attachTenancyPosture`) still takes effect on the next call. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- ee22787: refactor(plugin-approvals): the approval service's approver-directory bounds and refusals move to their own modules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The approver directory's read bounds, its refusal (`ApproverDirectoryUnreadableError`), the approver-type sets, the expression-approver roots and context (`ApproverExpressionContext`), and the package-scoped refusal helpers now live in modules of their own inside the package; the package exports the same names with the same values and types.
+- 434a2a3: refactor(plugin-approvals): the approval service asks one internal holders module who holds a team, a business unit or a queue
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The team expansion with its two organization screens, the business-unit descent with its two tenant scopes, the queue expansion through the ownership-queue service and the read that takes every holder read to completion now live in an internal module that each `ApprovalService` builds once. Its reads run with the service's own system context, and an ownership-queue service that arrives after construction is still the one a `queue` approver expands through. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- c966840: refactor(plugin-approvals): the approval service's collaborator surfaces and options move to their own module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. `ApprovalEngine`, `ApprovalClock`, `ApprovalResumeSurface`, `ApprovalMessagingSurface`, `ApprovalBuiltinTemplate`, `ApprovalServiceOptions`, `ApproverQueueSource` and the object-read admission types now live in a module of their own inside the package; the package exports the same names with the same types, and the built JavaScript is byte-identical.
+- 877e4a8: refactor(plugin-approvals): the approval service's read-door, walk-bound and run-record declarations move to their own modules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The objects whose definition the approval service serves as their schema-read delegate, the shape of one read of its participant rule, the bounds on the pending requests one deleted record can cancel and on the walk down a chain of parked runs, the root-run, record-run and auto-approval outcome types an approval node is handed or answers, and the record a request's run keeps for naming its route and steps (with the stored label it serves) now live in modules of their own inside the package. `ApprovalRootRun`, `ApprovalRecordRun` and `ApprovalNodeAutoOutcome` are still exported from the package under the same names with the same types.
+- 4266f76: refactor(plugin-approvals): the approval service's row mapping, SLA deadline and notice helpers move to their own modules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The internal helpers that turn a stored approval request or action row into what the service serves (with the pending slate as every door reads it and each decision attachment), compute a request's wall-clock SLA deadline and serve a working calendar's refusal to count it, build an approval notification's payload, mint a row id, read the organization a value or team row names, and judge a blank decision output now live in modules of their own inside the package. None of them was exported, so the package exports the same names with the same values and types.
+- ce01a26: refactor(plugin-approvals): the approval service's timing constants and run-liveness tables move to their own modules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The reminder and SLA-escalation constants (`REMIND_COOLDOWN_MS`, `ESCALATION_JOB_NAME`, `ESCALATION_SCAN_INTERVAL_MS`, `SLA_ACTOR_ID`, `ESCALATION_ENABLED_FLIP_CUTOFF_MS`) and the run-liveness and stranded-request tables and types (`RUN_STATUS_LIVENESS`, `REQUEST_STATUS_STRANDABILITY`, `StrandedRunState`, `StrandedApprovalRequest`, …) now live in modules of their own inside the package; the package exports the same names with the same values and types.
+- db0748f: refactor(plugin-approvals): the approval service's kept-runs reading and between-steps helpers move to their own modules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The internal helpers that keep what the service read of an approval's runs, read the between-steps stamp and mark a request carries, and check a status field's declared values now live in modules of their own inside the package. None of them was exported, so the package exports the same names with the same values and types.
+- 61657d9: **Shipped in 19.0.0-next.6**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  refactor(plugin-approvals): the approval service's status-mirror vocabulary and run step-log readers move to their own modules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The status mirror's markers, notice topics and snapshot keys, and the readers of a run's step log (where a terminal run stopped, which steps it logged after its end, whether its log was cut, the child runs it names) together with the bounds on what one judgement of an approval reads (`MAX_RUNS_READ_PER_APPROVAL`, `RECONCILER_AGE_BOUND_MS`, `HISTORY_STEPS_KEPT`) now live in modules of their own inside the package; the package exports the same names with the same values and types.
+- 7c38a6e: refactor(plugin-approvals): the approval service asks its one internal holders module for position, tier, manager and administrator holders too
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The position expansion and its membership-tier limb, the manager lookup with its organization screen, the organization-administrator probe behind an empty `admin_rescue` slate, and the check that a reassign target or a `user` approver resolves to someone now live in the internal holders module each `ApprovalService` builds once. Their reads run with the service's own system context. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- c8afe48: refactor(plugin-approvals): the approval service asks one internal resolver module for out-of-office delegation, expression approvers and an approver's directory organization
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The organization an approver's directory is read in, the `expression` approver's evaluation and expansion, the out-of-office delegation walk and its delegation read, the check that an address names an account, and the warnings a slot logs when it reaches the platform administrators' slot or its read fails now live in an internal resolver module that each `ApprovalService` builds once, over its one holders module. The delegation read runs with the service's own system context, and a tenancy posture attached after construction (`attachTenancyPosture`) still takes effect on the next call. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- de6de6d: refactor(plugin-approvals): the approval service resolves every approver slate through its one internal resolver module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. Expanding a step's approvers into a slate (the per-group tags, the queue and position origins, an `expression` approver's sub-groups) and resolving each approver entry to its people (the deprecated `role` spelling, the directory organization, the `user` and `field` account checks, the group and `manager` reads, the empty-lookup fallback literal and its warnings) now live in the internal resolver module each `ApprovalService` builds once. The slates a request opens on, its fallback and administrators slates, and a legacy request's re-resolution at decision time are all expanded there, with the service's own clock. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- 5704d13: fix(plugin-approvals): an approval's run is read by the steps it logged by its end, not a fan-out branch that went on after it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a flow's node fans out to branches that run together and one branch fails, the automation engine does not stop the others: they go on appending steps to the run's log after the run has ended. The approvals plugin read the last top-level step of a terminal run as where it stopped, and any later step as the run going on past a step, so a step another branch completed after the run's end moved both readings: the reconciler placed a failed run at the other branch's node (and told a failure the flow never routed as one it went on from), and took a child run with no history row as passed. Both readings now use only the steps the run completed by its `completedAt`; a run that names no `completedAt`, and a step completed in the same millisecond, read as before.
+  
+  Also: the terminal history row serializes a log under its size cap once, not twice (`@objectstack/service-automation`); the source comment over the step log's `childRunIds` no longer says a reader reaches every run of its tree from the log alone, since the list is bounded and can be shed (`@objectstack/spec`, comment only, no schema change).
+- fc65ca9: fix(plugin-approvals): a request whose run was in flight across a publish that relabelled its flow names its route and steps by the labels its own requests stored
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an approver or submitter reading an approval request whose run started on a flow's body and was still running when an override of that flow (or an edit) renamed its approval steps and was published.
+  
+  - **Before:** the request's own step label named the step as the body the run ran (the base), but its `flow_route` and `flow_steps` named every step from the body published now, so one read named the step being decided two ways.
+  - **Now:** unless the run is known to have run the body published now (the same content checksum check that decides whether the route says the approval has ended), each step one of the run's requests reached is named by the label that request stored. Steps no request of the run reached yet keep the published body's label. A run that did run the published body is named exactly as before. A reader's translated step label still comes first.
+- d0bce70: fix(plugin-approvals): an approval step opens no request on a run that has already ended
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The widening, two additions: the exported `ApprovalAutomationSurface` gains an optional member, `getRun?: ApprovalResumeSurface['getRun']`, the run log read the approval step makes before it opens a request (a host that passes an engine without it opens the step as before); and the exported `ApprovalService` gains a public method, `abandonAtRefusedStep({ runId, nodeId, object, recordId, runStatus, rootRunId? })`, which the approval step calls once when it refuses, described below. It is meant for the approval step only.
+  
+  When a flow's node fans out to branches that run together and one branch fails, the run ends while the other branches keep going. A branch that reached an approval step after that still opened a request there: the step's approver was notified and asked to decide for a run that can never resume, and the record was held `pending` until the dead-run sweep recalled the request (every 5 minutes by default, and never on a host with no job service).
+  
+  The approval step now reads its run's log before it opens a request. Where the run has already ended (completed, failed, cancelled, timed out, refused or missed) and the log shows a step completed after that end, so another branch went on to this step, it opens no request, sends no notice and leaves nothing pending. The step is logged as failed with a sentence naming the run and how it ended; the run keeps the status and error it ended with. Because the step fails, an authored `fault` out-edge on it is taken, on the run that has already ended.
+  
+  The record then ends `recalled` (or its value at submit, where its options do not declare `recalled`) on every object, abandoned and never approved, and the approver of the next step is never asked:
+  
+  - On an object that closes on its approval field, the decision before the fan-out was held back, and the plugin's fan-out judge puts the record back, through the door or the reconciler. The refusal writes nothing more there.
+  - On any other object, the decision before the fan-out was already written to the field (`approved`, say), and no judge runs. The refusal puts the record back itself, as the dead-run sweep does for an approval whose run died: one `recall` row with no actor on the approval's latest request on the record, whether the run itself or any run of its tree opened it (the root run, a `subflow` body or a `map` item, so also the parent or a sibling of a run that is itself a child), naming the run, how it ended and the step that opened nothing, then the status field set to `recalled`. That latest request keeps the decision its approver recorded; no request row is written. If the put-back fails, the step's error says so, and the record keeps the value its last decision wrote.
+  
+  A run that is still running, or still being resumed onto the step, opens it as before. So does a run that stranded and was restored and is now resumed again: its log still reads the end it stranded with, but nothing logged after it. A run whose status cannot be read also opens the step: an unreadable run is not taken for an ended one. Where a branch reaches the step before it has logged any step past the run's end (the step is the first node after the fan-out and the failure landed first), the step still opens, and the dead-run sweep recalls the request as before.
+- a0ee7d2: fix(plugin-approvals): an approval whose flow fans out and one branch fails is abandoned, never approved
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a flow's node fans out to branches that run together and one branch fails, or reaches an `end` that refuses, the run ends while the other branches keep going. The approval plugin could judge such an approval approved. The judgement after the decision ran as the run ended, while a branch that could still lead to the next approval step had not finished. It placed the run at the failed branch, which leads to no later step, so the record took `approved` and the next approver was never asked. The reconciler, reading the stored log later, could put the record back to `recalled`, so the two judgements could disagree.
+  
+  The maintainer ruled that when the run ends, an approval step on another branch that has not finished counts as not done, and the approval is abandoned. The judgement after the decision and the reconciler now read every case pinned here the same way. The record is put back (`recalled`, or the value at submit where the object closes on `recalled`), and the request's timeline names the node where the unfinished branch stood.
+  
+  How a branch is read as unfinished:
+  
+  - The judge reads the flow's out-edges that run together, and the steps the run logged by its end. It follows each branch of a fan-out past the nodes it had already logged, to the first node it had not reached. A branch counts where a step can still follow that node.
+  - An approval step's branch is the one its request's decision took (`approve`, `reject` or `revise`), so the branch a decision did not take is not read as open, even where two labels share a target. Where the label a node took is not recorded (a `decision` that declares `conditions`, or an approval step with no request row), every branch of it counts, whatever the run logged: which targets logged cannot tell the label, and a label no edge carries makes the engine run every edge. This can put a record back after a branch the flow did not take, also in a flow with no parallel branches. The seat accepted that cost in writing, the direction ADR-0162 tolerates as a resubmission. It never reads as finished a branch the engine ran. A node that chooses no label runs all its out-edges, even where they carry labels, so every branch of it counts.
+  - On a branch, a target of a conditional or default edge counts as decided only once the run logged a step for it, or a `skipped` step that passed it over. Otherwise it is undecided or still running, and counts as unfinished.
+  - A step logged as `skipped` (a gate that did not open) does not count as the node having run.
+  - Where the flow's body cannot be read when the run is judged, a branch that has logged nothing cannot be seen. The approval is then not judged until the reconciler's age bound has passed. After that it is put back where a step can follow the step last decided, the same rule as for a run that cannot be read.
+  
+  A run that ends `refused` after the approval's latest request was rejected keeps `rejected`, even with another branch still open. The ruling concerns a record marked approved with an approver missing, and a rejection is an approver's decision. This applies to a refused run only. A run that failed, was cancelled or timed out was already put back before this change when it stopped between two steps, whatever the latest decision, and it still is.
+  
+  A failure another branch logged after the run ended is also no longer read as a failure the flow went on from. The outcome was abandoned before as well; the timeline now names the branch that was still open instead.
+- 57657df: fix(plugin-approvals): a refused fan-out run and a run held in memory are read by the steps logged by the run's end
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a flow's node fans out to branches that run together, the automation engine does not stop the other branches when one branch pauses, fails or reaches an `end` that refuses. They go on adding steps to the run's log. The previous fix read a failed run by the steps it completed by its `completedAt`. Two readings still counted the later steps:
+  
+  - **A run held in memory** (`suspendedRunStore: 'memory'`, no data engine, or a pause whose durable save failed). The held suspension was the live step log. A run cancelled or failed where it waited therefore ended with the other branch's steps, and the reconciler placed it at the other branch's node. The engine now copies the step log at the pause, as a durable store already does when it saves the run, and each read gets its own copy (`@objectstack/service-automation`).
+  - **A run that reached an `end`** (`completed` or `refused`). A refusing `end` stops the run the way a failure does, and every successful step counted as passed, including a step another branch completed after the refusal. Such a step is no longer passed, so a child run it names with no history row reads as undetermined.
+  
+  A run with no `completedAt`, and a step completed in the same millisecond as the run, read as before. The readers' source comments now state that both instants come from one clock, and that the run is written from its suspension as it was at the pause.
+- e43597b: fix(approvals): a run the engine fails or cancels closes the approval request it was waiting on
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: approvers and submitters of a record whose approval flow the automation engine ended without a decision.
+  
+  - **Before:** when the engine failed a run that was waiting at an approval step (a fan-out whose other branch's sub-flow also paused, a sub-flow inside a loop or other region body whose child paused) or cancelled it (`cancelRun`, or the child run such a refusal cancels), the request the step had opened stayed `pending`. It kept its place in the approver's inbox, the record kept its `pending` approval status, and a decision on it answered `409 RESUME_TARGET_LOST`, until the dead-run sweep's next pass recalled it.
+  - **Now:** the request is closed at the moment the engine ends the run, the way the dead-run sweep closes one: it becomes `recalled`, its timeline records that the owning flow run failed or was cancelled (no person is named), nobody is asked to decide it any more, and the record's approval status field is put back as on a recall. A decision on it is refused as on any closed request.
+  - A request that a decision, a recall or a record-delete cancel already ended is left exactly as that act wrote it; a decision that resumes the run writes nothing new.
+  - Not yet covered: a request opened by an approval step whose pause the engine never stored, because a branch beside it had already parked or failed the run before the step suspended. That request is still closed by the dead-run sweep's next pass.
+- eb8895f: Setup entries contributed by capability packages name the new group ids; the Approvals Inbox leaves Setup
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup's navigation was regrouped into ten groups (#39050). The entries these packages contribute now name the new group ids directly, so a boot carrying them draws no `nav_contribution_group_renamed` notice. Where a retired group was split, each entry names the group the regrouping put it in:
+  
+  - **Access & Sharing:** Position Holders and Permission Set Assignment (`@objectstack/plugin-security`, formerly in People & Organization) after Positions and Permissions, then Sharing Rules and Record Shares (`@objectstack/plugin-sharing`).
+  - **Apps & AI:** Browse Marketplace (`@objectstack/cloud-connection`) right after Installed Apps; Knowledge and Knowledge Sync Status (`@objectstack/service-knowledge`) before AI Model Service; Connect an AI Assistant (`@objectstack/mcp`) last.
+  - **Routing & Approvals:** Requests, Action History and Delegations (`@objectstack/plugin-approvals`), then Assignment Rules, Queues and Queue Members (`@objectstack/plugin-sharing`). Moving these three does not change who sees them. Each already carries the `manage_platform_settings` gate that Routing & Approvals requires, so a Setup user without that permission was not shown them before and is not shown them now.
+  - **Audit & Data:** the Audit Log (`@objectstack/plugin-audit`) first.
+  - **Company Settings:** Branding (`@objectstack/service-settings`) first.
+  - **Notifications:** Notification Templates first and Notification Preferences after the email and SMS channels (`@objectstack/service-messaging`).
+  - **Login & Security:** SSO Providers and SCIM Credentials (`@objectstack/plugin-auth`), when wired.
+  - **Integrations & Developer:** Datasources (`@objectstack/service-datasource`), Cloud Connection (`@objectstack/cloud-connection`), Webhooks and HTTP Deliveries (`@objectstack/plugin-webhooks`), Slack (`@objectstack/service-messaging`).
+  
+  Connect an AI Assistant keeps its Setup audience: it sat in a group gated on `manage_platform_settings`, and Apps & AI carries no gate, so the entry now carries that gate itself. A Setup user without `manage_platform_settings` still does not see it; everyone keeps the Account app's entry.
+  
+  The Approvals Inbox entry (`nav_approvals_inbox`) is no longer in Setup. It opened the caller's own approval inbox, the page the personal app's inbox opens; Setup keeps the administrator's entries (Requests, Action History, Delegations). A request opened from Requests is its record page, where the decision is taken. The inbox's own address is unchanged.
+  
+  No action needed: nothing an app author writes changes.
+- 08255e0: feat(approvals): the service that owns an approval step can refuse a decision before it is recorded
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A service that owns a flow's approval steps registers a check with `approvals.registerDecisionAdmission({ flow, check })` (`ApprovalDecisionAdmission` in `@objectstack/spec/contracts`, an optional member of `IApprovalService`). Every decision on an approval step of that flow is asked of it after the approvals service's own refusals and before anything is written: an approve or a reject through any door (REST, the action door, the action link, the SLA sweep's auto-decision), for a slot holder and for the administrator override alike, and a send-back, asked as what it records: `revise`, or `reject` once the step's revision budget is spent. A recall is not asked. A refusal (`{ userMessage, message? }`) answers `403 FORBIDDEN` with that `userMessage`; nothing is recorded, the request stays pending with its approvers and approver index unchanged, the run stays parked and no one is notified. Any other non-nullish answer refuses too, without a `userMessage`. A check that throws fails closed: its throw reaches the caller and nothing is recorded. An SLA auto-decision the check refuses leaves the request pending; the sweep's single-shot `escalate` marker is already written, so the sweep does not ask again. One admission per flow name; a second registration throws.
+  
+  Before this, a rule the owning flow enforced in a node after the approval could only refuse after the decision was recorded: the door answered `500 RESUME_FAILED`, the request read decided and the submitter was told nothing. Nothing changes for a flow with no admission registered. To adopt it, register the check where the flow is registered, probing for the member first (an implementation without it still satisfies the contract).
+- 5f55f96: fix(spec,approvals): approval and permission-set help say what the form does, in plain words; the approval index objects ship translation bundles
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The permission-set form's API-name help no longer says a Chinese label fills nothing: the create form keeps Latin letters and digits and spells Chinese in pinyin, and only a label with neither (Japanese kana, for example) leaves the name to be typed.
+  - The approval step's Value and Organization help explain what an expression can read (the record now, the record as submitted, flow variables and earlier results) and what the top and parent organization choices mean, with `current.*`, `trigger.*`, `vars.*`, `$root` and `$parent` kept only as examples.
+  - `sys_approval_approver` and `sys_approval_token` are now in the approvals plugin's translation extract, so their labels have a bundle entry in every locale instead of none.
+- ec3df88: fix(approvals): a queue or position approver's members are shown with the queue or position they stand for
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading a record's approvals panel while its step waits on a `queue` or `position` approver.
+  
+  - **Before**: the step opens one slot per member of the queue or position, and the panel named each person with nothing saying which queue or position they came from. Five names read as five separate approvers.
+  - **Now**: each person's chip says where they came from, `Zhang Wei · Billing Desk`. A queue's label is the one the server resolved for the queue the step addressed in its own flow's package; a position's is its declared item's label; else the machine name made readable.
+  
+  The approvals read (`GET /approvals/requests` and `GET /approvals/requests/:id`) serves a new optional field on each request, `pending_approver_origins`: each still-pending slot that a `queue` or `position` approver expanded to, mapped to the approver reference(s) it came from (`{ "u7": ["queue:billing_desk"] }`). It is declared on `ApprovalRequestRow` (`@objectstack/spec/contracts`). The answer is the membership when the step opened, recorded as the request opens; it is never re-read. A person named outright, a literal `position:NAME` slot (an unstaffed position, which already names itself), and a request opened before this release carry no entry.
+  
+  Beside it the same reads serve a second new optional field, `pending_approver_origin_labels`: each `queue:NAME` origin mapped to the label of the queue the step resolved, at the step's flow package and directory organization (`{ "queue:billing_desk": "Billing Desk" }`), also declared on `ApprovalRequestRow` and recorded when the step opened. Two packages may each ship a queue of the same name; this label is the one the step actually used. A reference with no entry (no queue resolver, a failed read) reads as its name.
+  
+  Where the console must label a queue by its bare name itself and the registry lists that name more than once, it shows the name made readable rather than either package's label.
+  
+  A legacy stored `queue:NAME` slot, which no current release writes, now reads as the queue's label instead of a truncated raw reference; the reference stays on hover.
+- 0bfa522: fix(plugin-approvals): the out-of-office delegation form says its dates are in local time, and no longer offers a Delegator picker
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone filling in an out-of-office delegation (Approvals → Delegations), and an administrator on the Setup grid.
+  
+  - **Valid From and Valid Until state the same, true time basis.** Valid Until's help used to say the time was UTC, and Valid From's said nothing; the form's date-and-time control takes both in the browser's local time and saves an exact moment. Both now say so, in every shipped locale. What is stored, and how the window is judged, is unchanged.
+  - **The Delegator is no longer an editable picker.** A delegation always names its author as the delegator, so the field now declares `uiReadonly: true`: the create and edit dialogs show it locked and filled with you, with no clear or browse control, grids and the record page do not offer to edit it, and the console leaves it out of the write so a new delegation is saved with the acting user as before (`defaultValue: 'current_user'`, and the delegation write guard stamps an omitted delegator). REST, import and system writes keep the field, and the write guard still refuses a delegator other than the caller with `403 FORBIDDEN`.
+- 3adf532: feat(service-messaging): each sending feature registers its notification topics, and the preference options door serves each one's name, when it fires and its variables
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `GET /api/v1/messaging/preference-options` now serves, for each topic a sending feature registered, a `label`, a one-sentence `description` of when it fires and, where the sender declared them, its `variables`. The topic pickers in the Console still show the bare topic id: drawing the name and description is a later Console change (#39651). Which platform topics are offered now follows composition: a platform topic is offered only where the feature that sends it is composed and registers it, and four topics are newly offered on a fresh boot (`approval.approved`, `approval.rejected`, `approval.abandoned`, `org.announcement`). `GET /api/v1/messaging/me/preferences` lists each person's own notification preferences from the same topics, so a person's own list gains and loses the same topics by composition. A typed or stored topic value is still accepted everywhere: the list is a suggestion, not a closed set.
+  
+  - `@objectstack/service-messaging`: `MessagingService.registerNotificationTopics(descriptors)` registers the topics a feature sends: each descriptor carries the topic id, a `label` and a `description` (each an English `fallback`, with an optional catalog `key`), and optional `variables`. A malformed descriptor, or a topic another feature already registered, is refused with a `TypeError` and nothing from the call is kept. `GET /api/v1/messaging/preference-options` serves each registered topic with its `label` and `description`, and its `variables` only when the descriptor declares them (absent means not declared yet, so the generic variables apply; `[]` means the sender declared none), rendered in the caller's language where the catalog has an entry; topics that come only from flows or stored notifications carry none of the three. No sender declares variables yet. The registry is the door's only platform source: the fixed topic list the package kept (`PLATFORM_NOTIFICATION_TOPICS`, never exported) is deleted, and every topic it offered is now registered by the feature that sends it. The plugin registers the Slack link removal notice (`messaging.slack_link_removed`), the in-app message door's topic (`org.announcement`, now offered on a fresh boot) and core's Change Owner notice. The new types `NotificationTopicDescriptor`, `NotificationTopicText` and `NotificationTopicVariable` are exported.
+  - `@objectstack/core`: exports `CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR`, the Change Owner topic's name and description.
+  - `@objectstack/plugin-audit`: registers `collab.mention` and `collab.reply`.
+  - `@objectstack/plugin-security`: registers `security.access_upgrade` and `system.upgrade_impact`.
+  - `@objectstack/plugin-auth`: registers `auth.phone_otp` and `auth.phone_invite`.
+  - `@objectstack/plugin-approvals`: registers the fifteen topics the approval service sends, among them `approval.approved`, `approval.rejected` and `approval.abandoned`, which no topic picker offered before.
+  
+  Each sender registers when the messaging service offers the member. A refusal is logged at `warn` without stopping the boot, and the registry keeps nothing from the refused call: those topics are then not offered at all (one collision drops every topic of that sender's call) unless a flow names one or the organization has stored one. The notices themselves are sent exactly as before.
+- 35398d8: feat(plugin-approvals): the approval notification topics carry their texts as catalog keys in eleven languages and declare the variables they send
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator picking an approval topic for a notification preference or template. The texts are shown in the administrator's language only once the preference-options door passes the caller's locale (#39969); until then that door serves the English fallback.
+  
+  - **Before:** the fifteen approval topics registered with the messaging service's topic registry carried English text only, and declared no variables, so a template author was offered the generic variables.
+  - **After:** each topic's name and description, and each variable's description, is a key of the plugin's own translation bundle in its eleven languages, with the English as the fallback. Every topic declares `title`, `body` and `actionUrl`; the four that also go by e-mail (`approval.requested`, `approval.reminder`, `approval.approved`, `approval.rejected`) declare `approvalUrl` as well — exactly the payload members the approval service sends under each.
+  
+  Nothing to do on upgrade.
+- 5a65139: feat(messaging): a notification mail carries the sender's picture inline; an html-only mail gets a text part
+  
+  Clause-②: yes (widening) — widened: `EmailSenderSurface.send` input gains `attachments`, `EmailChannelOptions` gains `getStorage` and `showSenderAvatarToOutsideRecipients`
+  Metadata-protocol: none
+  
+  Who sees it: every recipient of a notification mail whose notice names the person who acted (an approval, a mention, a reply), and every recipient of an html-only mail.
+  
+  - **The sender's picture.** A notification template's html body may place `{{ sender_avatar }}`. The email channel then attaches the acting person's stored profile picture to the message as an inline part and the hole renders an image that references it. Only a PNG, JPEG or GIF of at most 64 KiB, uploaded by that person to this platform's own storage, is attached; anything else (no picture, a picture held as an outside address, a larger file) leaves the hole empty, never a broken image. Outside addresses are never fetched, and the stored file stays private: no public address and no signed link is made.
+  - **Outside recipients.** A recipient outside the notification's organization (a typed address, or a user who is not a member) gets the mail without the picture unless the new Mail Delivery setting "Show the sender's picture to outside recipients" is on. It is off by default.
+  - **Where the hole may sit.** `sender_avatar` is the one platform-built picture hole. A notification template is accepted with it only in the text of an ordinary element, and refused on save, naming it, anywhere else (an attribute value, a title, a textarea). The email-template authoring rule refuses it in the same places. The template preview renders it empty.
+  - **The built-in approval and mention mails** are now html: the picture first, then the body with its line breaks kept, then the link as plain text. A built-in template whose html the save-time check would refuse is now refused when it is registered.
+  - **Text part.** A mail sent with html and no text now gets a plain-text part derived from the html, stored with the sent mail, so a queued or recovered delivery sends the same text. A text the caller gives is sent as given.
+  - **Resend.** An inline part now keeps its content id on Resend, so the image shows instead of arriving as an attachment beside a broken image.
+- 28d9947: fix(types): a write refused under `strictReadonlyWrites` is answered `403 FIELD_NOT_ACCESSIBLE`, not `404 OBJECT_NOT_FOUND`; plus record-lock and audit retention texts
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **@objectstack/types:** the shared data-error classification now reads the engine's `ERR_READONLY_FIELD_REJECTED` refusal by its code and answers `403 FIELD_NOT_ACCESSIBLE`, naming the object and the read-only fields, the same answer the record-file door and the change-owner verb already give it. Before, the engine's sentence quoted the object and said "not", so the unknown-object text heuristic answered `404 OBJECT_NOT_FOUND` ("Object 'X' is not registered"). No public data door passes `strictReadonlyWrites` without translating the refusal itself, so this reaches in-process callers that let the refusal through.
+  - **@objectstack/plugin-approvals:** the data layer's lock read no longer reads a line object's foreign keys a second time for the approval-passage check when none of its masters declares `closedStates` (no such master can be in a passage). Answers are unchanged.
+  - **@objectstack/plugin-audit:** the README now says that a permanent delete (the recycle bin's purge) does not erase the copies of a record's field values in the audit log, the activity feed or notifications, and how long each one lasts.
+  - **@object-ui/plugin-report:** the package README documented `ReportBuilder` as removed in the 9.0 cutover while the package exports it. It now documents the exported builder and its props, including the `emptySource` slot (a host block under the data source picker, handed `pickSource`), and keeps the removal note for the pre-9.0 authoring parts that are really gone (`ScheduleConfig`, `ChartConfig`, the column and grouping editors, the drill-handler helpers).
+- 17aa635: fix(plugin-approvals): a reminder refused inside the cool-down tells the submitter, in their language, how long until the next one is accepted
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `POST /api/v1/approvals/requests/:id/remind` inside the reminder cool-down still answers `429 THROTTLED` with the same English `error`, and now also carries a `userMessage` in the caller's language (the request's `Accept-Language`, every language the approvals bundle ships): a reminder was already sent, and the next one can be sent in a stated wait, in hours and minutes rounded up to the minute. The wait is counted from the newest reminder and the same cool-down the throttle tests. The console shows that text instead of the English sentence wherever Send reminder is pressed: the action's dialog and toast, and the record page approvals panel's own Send reminder button (which falls back to its fixed "try again later" line when the server sends no such text).
+- 97244dd: fix(approvals)!: an agent never moves another person's run
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches delegated-agent approval or parent-run identity; content/docs/automation/flows.mdx and approvals.mdx teach the rule
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no stored row is converted; the exported AutomationEngine.suspensionOf and ApprovalResumeSurface.suspensionOf answers gain four optional members, and what moves is which agent act on a nested run is admitted and what a parent continues as, so the fix (the person acts in person) is a choice made by hand, not a mechanical conversion -->
+  
+  **BREAKING** for an OAuth-delegated agent acting on an approval inside a `subflow` child or a `map` item whose parent chain belongs to another person than the one the agent acts for: its decision or recall answers `403 PERMISSION_DENIED`, and a parent such an agent's act still ends continues as its own person on an empty ceiling. To move that run, the person it belongs to acts in person.
+  
+  - **The rule.** An agent never moves another person's run. A run belongs to the person it acts for when it runs as an agent's delegation, else to its own user.
+  - **Decide and recall.** When an OAuth-delegated agent decides (a vote that does not end the request included) or recalls an approval request inside a `subflow` child or a `map` item, and any parent run above the child belongs to another person than the one the agent acts for, the request answers `403 PERMISSION_DENIED`. Nothing is written: the request stays pending, its run stays parked and no parent is woken. The whole parent chain is read, up to 32 parents; a chain that cannot be read to its end (more than 32 parents, one that loops back on a run already read, or one that names a parent that is not parked) is refused, so a person's own agent is refused on a nested run whose parent is not parked, and the person acts in person.
+  - **Record delete.** A delete has already landed when it voids a pending `map` item, so it is not refused. When another person's agent made it, the batch above the item continues as its own person on an empty ceiling, keeping its own agent client when it runs as its person's delegation and its own impersonating administrator when it names one. When the engine cannot say who the batch belongs to, a delete an agent made leaves the batch parked.
+  - **Engine.** When a child's ending act is for another person than the one its parent belongs to, the parent continues as its own person on an empty ceiling, at every hop up the chain; a re-sent continuation after a repair included. `AutomationEngine.suspensionOf(runId)` now also returns `parentRunId` (the parent a parked nested run wakes), `person` (the person the run belongs to), `clientId` (the agent client a run that runs as its person's delegation acts through) and `impersonatedBy` (the administrator the run's own context names as impersonating its user). That is the widening half of this change.
+  - **Unchanged.** An approver who decides or recalls in person; a person's own agent on a chain that person started; a parent that names no person.
+- f28091a: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Deleting a record whose approval is still pending now ends the flow run that
+  was waiting on it. The run is cancelled in the same step that voids the
+  approval request, with the reason that the record it is about was deleted:
+  neither the `approve` nor the `reject` branch runs. Before, the run stayed
+  paused forever, looking exactly like a run still waiting for a decision.
+  
+  - When the approval sits inside one or more `subflow` nodes on the same
+    record, every run up that chain is cancelled too, deepest first. No subflow
+    parent is resumed (that would read as the subflow having completed).
+  - When the run is one item of a batch (`map`), the batch is woken and goes on
+    to its next item, recording the deleted one as cancelled — the same as a
+    withdrawal during a revision window.
+  - The delete is never refused or failed for this. A run that cannot be
+    cancelled stays paused and is named in the warning, as before.
+  - Runs left paused by deletes made before this release are not cleaned up.
+    To find them, look for approval requests with status `cancelled` and cancel
+    reason `record_deleted`: each names its flow run, which an administrator
+    cancels by hand.
+  
+  `ApprovalService.cancelForDeletedRecord` answers a new `cancelledRuns` list;
+  `suspendedRuns` now lists only the runs that could not be cancelled.
+- 4a1e898: fix(approvals)!: a continuation a delegated agent asks for runs as that delegation, or is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no published interface gains a member; the approvals doors answer an OAuth-delegated agent's flow-moving request on that delegation's bounds -->
+  
+  **BREAKING** for an approval request an OAuth-delegated agent recalls, resubmits or sends back: a recall or a resubmit the agent asks for runs the rest of the request's own run on the agent's consented scope intersected with the person's own grants (a parent flow or batch that run wakes is carried by the parent-wake rule), and a send-back the agent asks for is refused `403 PERMISSION_DENIED` before anything is recorded. To admit a step that is now refused, grant it to the person and have the agent consent to the scope, or have the person recall, resubmit or send back in person.
+  
+  - **The rule.** A continuation a delegated agent asks for runs as that delegation, or is refused (ADR-0090 D10), as a decision it makes does. `recall` and `resubmit` carry the requester and the delegation on the resume the approvals service owns, so the segment runs as the agent principal on its ceiling, intersected with the person's grants; a stranded recall's replay is bounded the same way. `revise` (send back) cannot be bound to the approver the agent acts for, so it is refused. A decision, recall, resubmit or send-back whose delegation link names no person, or a decision that names no acting user beside its delegation, is refused the same way, never read as made in person.
+  - **The contract.** `ResumeSignal.resumedBy` (`@objectstack/spec/contracts`) now also names the requester of a recall or a resubmit an OAuth-delegated agent asked for, beside the delegation members; its shape is unchanged.
+  - **Unchanged.** A recall, resubmit or send-back the person asks for in person, an AI service account's, a system context's that carries no delegation, and the SLA sweep's; a token action link decides as the slot's person.
+- ce93cf9: fix(automation)!: a child run ended through a delegation wakes its parent bounded as that delegation
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no published interface gains a member; the exported ApprovalService's cancelForDeletedRecord gains one optional context parameter, and the parent run a delegated act wakes is bounded as that delegation -->
+  
+  **BREAKING** for a flow whose approval sits in a `subflow` child or a `map` item and is decided, recalled or resubmitted through an OAuth-delegated agent, or whose record that agent deletes: when that act ends the child, the parent run's next steps are bounded by the agent's consented scope and by the person's own grants, up the chain. To admit a step that is now refused, grant it to the person and have the agent consent to the scope, or have the person act in person.
+  
+  - **The rule.** A child run ended through a delegation wakes its parent bounded as that delegation (ADR-0090 D10), as the child's own segment is: the engine-built parent resume carries the same decider and delegation, so the parent's next segment runs as the agent principal on its ceiling, intersected with the person's grants, and so does every ancestor above it. It holds whether the child is resumed by its own id or through an ancestor's, at any depth, and for a recall that cancels a returned `map` item and wakes its batch. The parent is bounded when the child's ending segment runs as a delegation, whoever resumed that segment; an ending delegation that names no acting user bounds the parent on an empty ceiling. A parent woken bounded whose next steps fail and that is restored stays bounded when its continuation is re-sent. A record delete an OAuth-delegated agent makes that voids a pending `map` item wakes its batch bounded as that delegation too; a delete whose delegation names no person leaves the batch parked. That delete is the widening half of this change: the exported `ApprovalService.cancelForDeletedRecord` accepts an optional execution context, which carries the deleting writer's delegation.
+  - **Another person's run.** An agent never moves another person's run: a parent that belongs to another person than the one the ending delegation acts for continues as its own person on an empty ceiling, not as that delegation.
+  - **Unchanged.** A child whose ending segment runs for its own user, however it was ended; a parent already running as a delegation for the same person, which keeps its own delegation.
+  - **Never wider.** A parent already running as a delegation for the same person keeps its own delegation on the narrower of its own ceiling and the ending act's, whichever agent client ended the child.
+- d08d2ae: fix(plugin-approvals): a locked record's refusal names it only by a field the writer may read
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `RECORD_LOCKED` refusal raised while an approval holds a record names that record by its display field only when the field is one a caller can be served: a display field declared `internal: true`, or of a credential type (`secret`, `password`), never titles it. When the field-visibility source cannot answer, the refusal names no title. In both cases the refusal keeps its code (`RECORD_LOCKED`), its status (409) and its sentence, naming the object's label: "This Opportunity is locked while an approval is in progress, …". An ordinary display field still names the record as before.
 - 8e415bd: fix(approvals)!: an approver reassigns only their own slot
   
   Clause-②: no (narrowing)
@@ -1295,17 +976,34 @@
   **Reading the lock answers for a line too.** `IApprovalService.getRecordLock` (and `GET /api/v1/approvals/records/:object/:recordId/lock`) now answers `{ locked: true }` for a `master_detail` child row while the record it belongs to is held by a locking pending approval: the same rows whose insert, update and delete the server refuses with `409 RECORD_LOCKED`. It used to answer `{ locked: false }` for them, so a page could offer an edit the server then refused. A row the caller cannot read still answers as a missing one.
   
   **Deleting a record while its approval is pending removes its lines again.** The delete lands and cancels the pending request, as before the lines were locked; its `master_detail` lines are removed with it. The whole delete is refused `409 RECORD_LOCKED`, and the record, its lines and its request stay, when the line object has a second relation that also cascades on delete, or when the delete does not run inside an open transaction: a datasource that declares `supports.transactionsUnsupported`, a cascade across datasources, a record and its lines together on a datasource other than the default one, or a delete carrying the handle of a transaction that has already finished. Server code that owns the transaction must not catch the refused delete and commit anyway. A line is never removed by deleting a different record, except that when the locked record is itself the child of a record whose delete cascades to it (a `master_detail` child, or a `lookup` child with `deleteBehavior: 'cascade'`), deleting that parent removes the locked record and its lines and cancels its request.
+- Updated dependencies [2fa5aec]
+- Updated dependencies [18cba2c]
+- Updated dependencies [919e7a0]
+- Updated dependencies [1a55571]
+- Updated dependencies [c7478b3]
+- Updated dependencies [0296d97]
 - Updated dependencies [8236d9b]
 - Updated dependencies [1d28405]
 - Updated dependencies [b02484e]
 - Updated dependencies [7a3f86c]
 - Updated dependencies [9abc732]
+- Updated dependencies [80ff391]
 - Updated dependencies [52a2398]
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
 - Updated dependencies [a73edb3]
+- Updated dependencies [1cbcf46]
 - Updated dependencies [1c05546]
+- Updated dependencies [38f702c]
 - Updated dependencies [42b4d09]
+- Updated dependencies [22e1089]
 - Updated dependencies [4ffe9d3]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
 - Updated dependencies [b38e133]
+- Updated dependencies [34f7078]
 - Updated dependencies [f796089]
 - Updated dependencies [8f49499]
 - Updated dependencies [d053c7d]
@@ -1319,7 +1017,10 @@
 - Updated dependencies [f4dbcc2]
 - Updated dependencies [9c29d73]
 - Updated dependencies [4026c44]
+- Updated dependencies [4d5cfa9]
 - Updated dependencies [0739dee]
+- Updated dependencies [0b539b6]
+- Updated dependencies [bb76b8c]
 - Updated dependencies [89364b4]
 - Updated dependencies [dfc6bbf]
 - Updated dependencies [97b9d1e]
@@ -1333,8 +1034,13 @@
 - Updated dependencies [4b1eb0e]
 - Updated dependencies [c0716ed]
 - Updated dependencies [7bd5d28]
+- Updated dependencies [cf4d9b2]
 - Updated dependencies [8856afc]
+- Updated dependencies [d9bc148]
 - Updated dependencies [9062756]
+- Updated dependencies [c42a045]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
 - Updated dependencies [cdb327f]
 - Updated dependencies [6ffa816]
 - Updated dependencies [09ba0c7]
@@ -1343,6 +1049,7 @@
 - Updated dependencies [e75a528]
 - Updated dependencies [5dd856f]
 - Updated dependencies [5dd856f]
+- Updated dependencies [be2df75]
 - Updated dependencies [61722e9]
 - Updated dependencies [8384d18]
 - Updated dependencies [f6902e9]
@@ -1364,7 +1071,9 @@
 - Updated dependencies [f7b172f]
 - Updated dependencies [a0b01fa]
 - Updated dependencies [5d2ce34]
+- Updated dependencies [ab04434]
 - Updated dependencies [59392ed]
+- Updated dependencies [74a15cb]
 - Updated dependencies [c99156e]
 - Updated dependencies [c8e9bec]
 - Updated dependencies [7ee7a61]
@@ -1379,11 +1088,13 @@
 - Updated dependencies [4fb7169]
 - Updated dependencies [d953558]
 - Updated dependencies [af566c2]
+- Updated dependencies [81f2ff8]
 - Updated dependencies [cedc094]
 - Updated dependencies [bb1c55d]
 - Updated dependencies [d7c257e]
 - Updated dependencies [40e22f1]
 - Updated dependencies [17ed9e7]
+- Updated dependencies [6ee2a63]
 - Updated dependencies [5dbcc02]
 - Updated dependencies [bc9ace2]
 - Updated dependencies [d6be99d]
@@ -1397,9 +1108,11 @@
 - Updated dependencies [170ca48]
 - Updated dependencies [d33bf5a]
 - Updated dependencies [a98c077]
+- Updated dependencies [ad3d04f]
 - Updated dependencies [236c804]
 - Updated dependencies [d71fe59]
 - Updated dependencies [c261a7c]
+- Updated dependencies [58570d8]
 - Updated dependencies [f548bdc]
 - Updated dependencies [e72f2aa]
 - Updated dependencies [a5a5312]
@@ -1407,9 +1120,13 @@
 - Updated dependencies [a23164e]
 - Updated dependencies [8c5a81e]
 - Updated dependencies [6943af1]
+- Updated dependencies [81c68b3]
 - Updated dependencies [6db1dc2]
 - Updated dependencies [78437e2]
+- Updated dependencies [751e839]
 - Updated dependencies [ed4d322]
+- Updated dependencies [eb683b8]
+- Updated dependencies [c06dac7]
 - Updated dependencies [0628e08]
 - Updated dependencies [b7fe94a]
 - Updated dependencies [0b2118f]
@@ -1421,6 +1138,7 @@
 - Updated dependencies [ad92dfd]
 - Updated dependencies [bb89b2d]
 - Updated dependencies [8da2b7e]
+- Updated dependencies [abf1eeb]
 - Updated dependencies [ec545de]
 - Updated dependencies [7c9b22b]
 - Updated dependencies [9742142]
@@ -1432,7 +1150,10 @@
 - Updated dependencies [70d07fd]
 - Updated dependencies [73f2cf4]
 - Updated dependencies [60e79ed]
+- Updated dependencies [561fe12]
+- Updated dependencies [0196476]
 - Updated dependencies [595844b]
+- Updated dependencies [f722411]
 - Updated dependencies [28588d0]
 - Updated dependencies [3b58921]
 - Updated dependencies [c45dd80]
@@ -1440,6 +1161,8 @@
 - Updated dependencies [cb2d6aa]
 - Updated dependencies [d463c46]
 - Updated dependencies [7501d0c]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [45ef94e]
 - Updated dependencies [573a376]
 - Updated dependencies [cbc06ff]
@@ -1447,14 +1170,26 @@
 - Updated dependencies [d24e4ab]
 - Updated dependencies [f66340a]
 - Updated dependencies [fed637c]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
+- Updated dependencies [37c9ccb]
 - Updated dependencies [24ff03c]
 - Updated dependencies [7a7ab47]
+- Updated dependencies [c23e556]
 - Updated dependencies [08f4bad]
+- Updated dependencies [c3a4a30]
 - Updated dependencies [70f454a]
 - Updated dependencies [8644ce7]
 - Updated dependencies [8aecf6d]
+- Updated dependencies [b4c99b8]
 - Updated dependencies [8ddadc1]
 - Updated dependencies [a03bc4e]
+- Updated dependencies [a56e1da]
+- Updated dependencies [27ee984]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [b1c41e5]
+- Updated dependencies [ea1b70a]
+- Updated dependencies [10321fa]
 - Updated dependencies [021524c]
 - Updated dependencies [129e637]
 - Updated dependencies [13f5466]
@@ -1474,11 +1209,13 @@
 - Updated dependencies [1cda7ea]
 - Updated dependencies [9c57bd2]
 - Updated dependencies [fbb62e1]
+- Updated dependencies [43ae80e]
 - Updated dependencies [5078f2f]
 - Updated dependencies [01967c3]
 - Updated dependencies [5078f2f]
 - Updated dependencies [8b1841f]
 - Updated dependencies [012f0a1]
+- Updated dependencies [dedc16c]
 - Updated dependencies [227e952]
 - Updated dependencies [422df61]
 - Updated dependencies [06c1f54]
@@ -1488,14 +1225,21 @@
 - Updated dependencies [0439a04]
 - Updated dependencies [5bf7242]
 - Updated dependencies [f92d271]
+- Updated dependencies [adb65d1]
+- Updated dependencies [adb65d1]
+- Updated dependencies [fce6f78]
 - Updated dependencies [3d4f423]
 - Updated dependencies [d7f299c]
 - Updated dependencies [f9fda2a]
 - Updated dependencies [91138ec]
 - Updated dependencies [9981f27]
+- Updated dependencies [87af66e]
 - Updated dependencies [3801775]
 - Updated dependencies [40570d6]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
 - Updated dependencies [2a6f26a]
+- Updated dependencies [ddd5941]
 - Updated dependencies [b7dee0e]
 - Updated dependencies [68250f6]
 - Updated dependencies [fd462c5]
@@ -1503,24 +1247,313 @@
 - Updated dependencies [6831e04]
 - Updated dependencies [efaafe3]
 - Updated dependencies [875ae40]
+- Updated dependencies [1de73c0]
 - Updated dependencies [da50177]
+- Updated dependencies [fe0473d]
 - Updated dependencies [7e9c50c]
+- Updated dependencies [6f82fd0]
 - Updated dependencies [5cf9941]
 - Updated dependencies [204356a]
 - Updated dependencies [59571b2]
 - Updated dependencies [c94191d]
 - Updated dependencies [ebac615]
+- Updated dependencies [d58bf7a]
+- Updated dependencies [dbe0716]
+- Updated dependencies [3550665]
 - Updated dependencies [98b17fe]
+- Updated dependencies [148c6eb]
+- Updated dependencies [bebc2cf]
 - Updated dependencies [8d60333]
 - Updated dependencies [db46566]
+- Updated dependencies [0a71cde]
 - Updated dependencies [088852b]
 - Updated dependencies [66452df]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
 - Updated dependencies [2776e88]
+- Updated dependencies [c3da753]
+- Updated dependencies [191235b]
+- Updated dependencies [9a65a48]
+- Updated dependencies [9b99640]
+- Updated dependencies [712df42]
+- Updated dependencies [33a0d4f]
 - Updated dependencies [083e040]
+- Updated dependencies [579b857]
+- Updated dependencies [68aa1be]
+- Updated dependencies [d92684a]
+- Updated dependencies [50b4bf8]
+- Updated dependencies [6b7b305]
+- Updated dependencies [91875c7]
+- Updated dependencies [520cf3f]
+- Updated dependencies [1bc265f]
+- Updated dependencies [39fafc0]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [b1490f2]
+- Updated dependencies [44ccf94]
+- Updated dependencies [1dbf19a]
+- Updated dependencies [7d6742a]
+- Updated dependencies [14badad]
+- Updated dependencies [f4d6bc5]
+- Updated dependencies [3e87d7b]
+- Updated dependencies [8071f35]
+- Updated dependencies [f07d63a]
+- Updated dependencies [709a087]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [54dc93a]
+- Updated dependencies [3c53b85]
+- Updated dependencies [56c9cae]
+- Updated dependencies [5df10ec]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [c826e8a]
+- Updated dependencies [8fbae19]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [b620c4b]
+- Updated dependencies [7870900]
+- Updated dependencies [98099ea]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [0b87f12]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [b316afa]
+- Updated dependencies [8b47659]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [d769237]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [a145e24]
+- Updated dependencies [d59478f]
+- Updated dependencies [6e2a8f2]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [d085e6c]
+- Updated dependencies [bd46e3d]
+- Updated dependencies [7d6692e]
+- Updated dependencies [9da8804]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [a549983]
+- Updated dependencies [61cde6d]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [6c5a317]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [af457fe]
+- Updated dependencies [c35318c]
+- Updated dependencies [1dccbb1]
+- Updated dependencies [babd67f]
+- Updated dependencies [62eecbc]
+- Updated dependencies [b993a58]
+- Updated dependencies [e542b7b]
+- Updated dependencies [a5e71ae]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [2d6102c]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [f13adae]
+- Updated dependencies [e6b424b]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [94b3463]
+- Updated dependencies [5704d13]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [3872243]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [d7d4605]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [44d0f88]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [b9292dd]
+- Updated dependencies [eec55aa]
+- Updated dependencies [0c6f679]
+- Updated dependencies [d78a817]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [fc7534a]
+- Updated dependencies [77d1564]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [afc64fc]
+- Updated dependencies [3497d8e]
+- Updated dependencies [0c45d66]
+- Updated dependencies [c19307a]
+- Updated dependencies [b706ec6]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [170be52]
+- Updated dependencies [1e0063f]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [724b369]
+- Updated dependencies [c9ea363]
+- Updated dependencies [8c023b2]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [d07ece7]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [726956e]
+- Updated dependencies [061948f]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d6508b1]
+- Updated dependencies [d362eaa]
+- Updated dependencies [27d92b1]
+- Updated dependencies [8b1560b]
+- Updated dependencies [4eef1f5]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [54e71e9]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [01edf99]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [3adf532]
+- Updated dependencies [d99b3da]
+- Updated dependencies [bf95e78]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [2475dac]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [28d9947]
+- Updated dependencies [c24c527]
+- Updated dependencies [1d3472c]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [8f24289]
+- Updated dependencies [1265a30]
+- Updated dependencies [5df2570]
+- Updated dependencies [a817739]
+- Updated dependencies [db16a83]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [6bf6e7f]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [860fa47]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [33a4274]
+- Updated dependencies [b82e007]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [fd4fd3d]
+- Updated dependencies [5c80f89]
+- Updated dependencies [b931a45]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [a071255]
+- Updated dependencies [01e2725]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [5d8d69d]
 - Updated dependencies [66c854d]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
 - Updated dependencies [b3247dd]
+- Updated dependencies [98a4b0c]
 - Updated dependencies [372ce7c]
 - Updated dependencies [c059e60]
+- Updated dependencies [398a798]
+- Updated dependencies [57357ab]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [babd660]
 - Updated dependencies [df8a1b8]
 - Updated dependencies [75925e1]
 - Updated dependencies [7d50dc8]
@@ -1530,17 +1563,22 @@
 - Updated dependencies [4e55e4e]
 - Updated dependencies [64b278e]
 - Updated dependencies [695b9db]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
 - Updated dependencies [ecd4b2b]
+- Updated dependencies [05e645b]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
 - Updated dependencies [d280de9]
 - Updated dependencies [f9dd033]
 - Updated dependencies [6296909]
 - Updated dependencies [660e7cd]
-  - @objectstack/spec@19.0.0-next.0
-  - @objectstack/types@19.0.0-next.0
-  - @objectstack/platform-objects@19.0.0-next.0
-  - @objectstack/formula@19.0.0-next.0
-  - @objectstack/core@19.0.0-next.0
-  - @objectstack/metadata-core@19.0.0-next.0
+  - @objectstack/spec@19.0.0
+  - @objectstack/platform-objects@19.0.0
+  - @objectstack/formula@19.0.0
+  - @objectstack/types@19.0.0
+  - @objectstack/core@19.0.0
+  - @objectstack/metadata-core@19.0.0
 
 ## 18.6.0
 

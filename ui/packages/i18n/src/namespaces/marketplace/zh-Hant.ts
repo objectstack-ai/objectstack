@@ -8,6 +8,24 @@
  */
 const zhHant = {
   marketplace: {
+    // objectstack#39798 — the install's question about an earlier install's sample rows, and the not-loaded notice.
+    earlierSampleData: {
+      title: "之前安裝留下的示例資料還在",
+      body: "{{name}} 之前的安裝留下了 {{count}} 條示例記錄。本次安裝還沒有載入自己的示例資料。要怎麼處理？",
+      body_one: "{{name}} 之前的安裝留下了 {{count}} 條示例記錄。本次安裝還沒有載入自己的示例資料。要怎麼處理？",
+      body_other: "{{name}} 之前的安裝留下了 {{count}} 條示例記錄。本次安裝還沒有載入自己的示例資料。要怎麼處理？",
+      bodyInLanguages: "{{name}} 之前的安裝留下了 {{count}} 條示例記錄（{{languages}}）。本次安裝還沒有載入自己的示例資料。要怎麼處理？",
+      bodyInLanguages_one: "{{name}} 之前的安裝留下了 {{count}} 條示例記錄（{{languages}}）。本次安裝還沒有載入自己的示例資料。要怎麼處理？",
+      bodyInLanguages_other: "{{name}} 之前的安裝留下了 {{count}} 條示例記錄（{{languages}}）。本次安裝還沒有載入自己的示例資料。要怎麼處理？",
+      keep: "保留它們，同時載入新的示例資料",
+      clear: "刪除這 {{count}} 條記錄，再載入新的示例資料",
+      clear_one: "刪除這 {{count}} 條記錄，再載入新的示例資料",
+      clear_other: "刪除這 {{count}} 條記錄，再載入新的示例資料",
+      none: "不要示例資料",
+      notLoadedRestored: "資料庫重置後，此應用已恢復，但沒有載入示例資料。",
+      notLoadedHeld: "此應用安裝時沒有載入示例資料。",
+      load: "載入示例資料",
+    },
       title: '應用市場',
       subtitle: '瀏覽已通過稽核、釋出到 ObjectStack 目錄中的應用。點選應用檢視詳情並安裝到你的某個環境中。',
       searchPlaceholder: '按名稱或標識搜尋應用…',
@@ -192,7 +210,7 @@ const zhHant = {
         preview: {
           title: "安裝 {{name}}？",
           reinstallTitle: "重新安裝 {{name}}？",
-          keepsCustomizations: "此環境對 {{name}} 的定製會保留：重新安裝只替換軟體包自身的中繼資料，儲存在其定製包中的更改保持不變。",
+          keepsCustomizations: "此環境對 {{name}} 的定製會保留：覆蓋安裝只替換軟體包自身的中繼資料，儲存在其定製包中的更改保持不變。",
           intro: "安裝會向此執行環境加入以下內容：",
           reading: "正在讀取此軟體包將加入的內容…",
           unreadable: "安裝前無法讀取此軟體包將加入的內容。安裝結果會說明載入了什麼。",
@@ -205,6 +223,8 @@ const zhHant = {
           suggestsEveryone: "安裝後會建議將「{{set}}」授予所有已登入使用者（Everyone 職位）。在你接受之前不會授予任何權限。",
           // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
           reinstallIntro: '重新安裝會再次註冊此軟體包，包含以下內容：',
+          // objectstack#39472 — the opening line of an install over an OLDER version: the update's, not the reinstall's.
+          updateIntro: '更新會在已安裝的 v{{from}} 之上安裝 v{{version}}，包含以下內容：',
           sampleLanguage: '示例資料語言',
           sampleLanguageReading: '正在讀取…',
           sampleLanguageAll: '應用自帶的所有語言',

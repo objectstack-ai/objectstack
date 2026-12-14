@@ -159,7 +159,21 @@ const DECLARED_META_TYPES: ReadonlySet<string> = new Set(REGISTRY_DECLARED_META_
  * which has no plural spelling of its own).
  */
 export function canonicalMetaUrlType(type: string): string {
-  return META_URL_TO_SINGULAR[type] ?? type;
+  return isMappedMetaUrlSpelling(type) ? META_URL_TO_SINGULAR[type] : type;
+}
+
+/**
+ * Is `type` one of the map's OWN keys? Every lookup in this module asks this,
+ * never `type in META_URL_TO_SINGULAR` or `META_URL_TO_SINGULAR[type] ?? …`:
+ * both of those also answer for a name the frozen map INHERITS from
+ * `Object.prototype` (`constructor`, `toString`, `__proto__`, …), so such a
+ * segment read as a recognised spelling, skipped the unknown-type refusal and
+ * failed further in with a 500 / 503 instead of the 400 an unknown type earns.
+ * `pluralToSingular` (`manifest-collection-spelling.ts`) guards its own map
+ * the same way.
+ */
+function isMappedMetaUrlSpelling(type: string): boolean {
+  return Object.prototype.hasOwnProperty.call(META_URL_TO_SINGULAR, type);
 }
 
 /** Candidate singulars for a spelling, by inverting {@link restPluralOfMetaType}. */
@@ -212,7 +226,7 @@ function singularCandidates(type: string): string[] {
  * {@link metaUrlSpellingRefusal}, never this predicate on its own.
  */
 function unmappedDeclaredTypeSpelling(type: string): string | null {
-  if (type in META_URL_TO_SINGULAR) return null;
+  if (isMappedMetaUrlSpelling(type)) return null;
   if (DECLARED_META_TYPES.has(type)) return null;
   for (const candidate of singularCandidates(type)) {
     if (DECLARED_META_TYPES.has(candidate)) return candidate;
@@ -321,7 +335,7 @@ const CANONICAL_META_TYPES: ReadonlySet<string> = new Set(Object.values(META_URL
  * module refuses to contain.
  */
 export function unrecognisedMetaTypeRefusal(urlType: string): { type: string } | null {
-  if (urlType in META_URL_TO_SINGULAR) return null;
+  if (isMappedMetaUrlSpelling(urlType)) return null;
   if (CANONICAL_META_TYPES.has(urlType)) return null;
   return { type: urlType };
 }

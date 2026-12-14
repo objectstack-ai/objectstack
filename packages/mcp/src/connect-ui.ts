@@ -85,24 +85,13 @@ export const CONNECT_AGENT_PAGE: Page = {
   type: 'app' as const,
   template: 'default',
   kind: 'full' as const,
+  // One line on what connecting does; the console draws the label and this
+  // line in its page header, so no `page:header` repeats the page's name
+  // (#39047). That an assistant acts as the person is said once on the page,
+  // under the widget's Connected rail.
+  description: 'Look up data and get things done in this system from Claude, Doubao and other AI assistants.',
   isDefault: false,
   regions: [
-    {
-      name: 'header',
-      width: 'full' as const,
-      components: [
-        {
-          type: 'page:header',
-          properties: {
-            title: 'Connect an AI Assistant',
-            // One line on what connecting does. That an assistant acts as the
-            // person is said once on the page, under the widget's Connected rail.
-            subtitle: 'Look up data and get things done in this system from Claude, Doubao and other AI assistants.',
-            // `icon` removed here (#6946): `page:header` never drew one — retired from the spec.
-          },
-        },
-      ],
-    },
     {
       name: 'main',
       components: [{ type: 'mcp:connect-agent', properties: {} }],

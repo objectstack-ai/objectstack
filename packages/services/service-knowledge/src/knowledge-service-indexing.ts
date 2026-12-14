@@ -91,6 +91,7 @@ import {
   systemContext,
 } from './knowledge-service-top-level.js';
 import type { KnowledgeService } from './knowledge-service.js';
+import { syncBacklogOf } from './knowledge-sync-backlog.js';
 
 /**
  * The `KnowledgeService` members the bodies in this module read: every one
@@ -1282,8 +1283,9 @@ export function stopBuilds(
 ): void {
   this.buildsStopped = true;
   // [#38479] A record sync still waiting for the boot's enablement reading
-  // (a boot that failed before it) completes without a sync, so the queue's
-  // worker is not left waiting while it is unsubscribed.
+  // (a boot that failed before it) stops waiting, so the queue's worker is not
+  // left waiting while it is unsubscribed. [#39421] Its message is released to
+  // the queue's retry, not completed (`enablementSettled`).
   for (const wake of this.enablementWaiters.splice(0)) wake(false);
   for (const key of [...this.pendingReconciles.keys()]) this.cancelPendingReconcile(key);
 }
@@ -1350,7 +1352,7 @@ export async function reconcileOf(
   this: Pick<
     KnowledgeIndexingHost,
     'clearRepairedFailures' | 'options' | 'readIndexStateOf' | 'rebuildOf' | 'reconcileExclusion' |
-    'reconcileUnlistedReported'
+    'reconcileUnlistedReported' | 'syncStateWriteFailed'
   >,
   entry: KnowledgeSourceEntry,
 ): Promise<KnowledgeReconcileEntry> {
@@ -1380,6 +1382,11 @@ export async function reconcileOf(
     // completed re-read every row, so the syncs that failed before it began
     // are repaired or no longer apply.
     if (record.status === 'done') await this.clearRepairedFailures(entry, record.startedAt);
+    // [#38489] A walk that completed and purged covers the syncs queued before
+    // it began: the source's backlog restarts at zero, no message read.
+    if (record.status === 'done' && record.result?.ok !== false && typeof record.result?.purged === 'number') {
+      await syncBacklogOf(this).reset(entry.key);
+    }
     return { sourceId: entry.face, record };
   } catch (err) {
     const message = `the reconcile failed for it (${operatorText(err)}).`;

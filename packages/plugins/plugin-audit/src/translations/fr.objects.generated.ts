@@ -94,7 +94,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "Récents",
+        label: "Actions des personnes",
         emptyState: {
           title: "Aucun événement d’audit",
           message: "L’activité apparaîtra ici à mesure que les utilisateurs interagissent avec la plateforme."
@@ -117,7 +117,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Configuration"
       },
       all_events: {
-        label: "Tous"
+        label: "Tout, y compris les événements système"
       }
     }
   },

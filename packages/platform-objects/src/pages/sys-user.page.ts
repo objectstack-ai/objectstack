@@ -253,6 +253,10 @@ export const SysUserDetailPage: Page = {
                           // the source rows and their primary flag.
                           label: { en: 'Reporting Line', 'zh-CN': '汇报关系', 'ja-JP': 'レポートライン', 'es-ES': 'Línea de reporte', 'zh-Hant': '匯報關係', ar: 'التسلسل الإداري', fr: 'Ligne hiérarchique', 'pt-BR': 'Linha de reporte', ru: 'Подчинённость', de: 'Berichtslinie', ko: '보고 라인' },
                           fields: ['manager_id'],
+                          // Drawn when no manager is set too (#39801): approvals
+                          // that route to the manager need one, and a hidden
+                          // section gave the admin no hint that it is missing.
+                          hideEmpty: false,
                         },
                         {
                           label: { en: 'Account Status', 'zh-CN': '账号状态', 'ja-JP': 'アカウントの状態', 'es-ES': 'Estado de la cuenta', 'zh-Hant': '帳號狀態', ar: 'حالة الحساب', fr: 'État du compte', 'pt-BR': 'Status da conta', ru: 'Статус учётной записи', de: 'Kontostatus', ko: '계정 상태' },
@@ -279,6 +283,11 @@ export const SysUserDetailPage: Page = {
                       sort: [{ field: 'name', order: 'asc' }],
                       limit: 25,
                       showViewAll: true,
+                      // No toolbar (#39801): without this the list inherits the
+                      // user list's own (Invite / Create User / Platform Admins /
+                      // Register AI Service Account), none of which acts on
+                      // this person's reports.
+                      actions: [],
                       title: { en: 'Direct Reports', 'zh-CN': '直接下属', 'ja-JP': '直属の部下', 'es-ES': 'Subordinados directos', 'zh-Hant': '直屬部屬', ar: 'المرؤوسون المباشرون', fr: 'Collaborateurs directs', 'pt-BR': 'Subordinados diretos', ru: 'Прямые подчинённые', de: 'Direkte Mitarbeiter', ko: '직속 팀원' },
                     },
                   },

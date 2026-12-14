@@ -50,7 +50,7 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
  * The notice's sentence for an install answer, or `null` when the answer
  * carries none (the range was checked, or an older runtime answered).
  */
-export function protocolCheckSkippedText(answer: unknown, t: Translate): string | null {
+export function protocolCheckSkippedText(answer: unknown, t: Translate, name?: string): string | null {
   const notice = (answer as { protocolCheckSkipped?: unknown } | null | undefined)?.protocolCheckSkipped;
   if (!notice || typeof notice !== 'object') return null;
   const n = notice as Record<string, unknown>;
@@ -59,6 +59,9 @@ export function protocolCheckSkippedText(answer: unknown, t: Translate): string 
     && (n.reason !== 'unparsed-range' || isText(n.requiredRange));
   if (known) {
     return t(LINE_KEY[n.reason as ProtocolCheckSkippedReason], {
+      // objectstack#39802 — the sentence names the app as the reader knows
+      // it; the package id only when the caller has no name.
+      name: name?.trim() || n.packageId,
       packageId: n.packageId,
       protocolVersion: n.protocolVersion,
       requiredRange: isText(n.requiredRange) ? n.requiredRange : '',
@@ -68,7 +71,7 @@ export function protocolCheckSkippedText(answer: unknown, t: Translate): string 
 }
 
 /** {@link protocolCheckSkippedText} in the current locale. */
-export function useProtocolCheckSkippedText(): (answer: unknown) => string | null {
+export function useProtocolCheckSkippedText(): (answer: unknown, name?: string) => string | null {
   const { t } = useObjectTranslation();
-  return useCallback((answer: unknown) => protocolCheckSkippedText(answer, t as Translate), [t]);
+  return useCallback((answer: unknown, name?: string) => protocolCheckSkippedText(answer, t as Translate, name), [t]);
 }

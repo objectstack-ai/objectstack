@@ -63,6 +63,18 @@
  *    holders it can reach both hold, is reported here too, with the
  *    resolver's refusal naming every candidate.
  *
+ * And it lists PER NAME, from the registry:
+ *
+ * 7. **[ADR-0150 D3, maintainer ruling 2026-12-11] Permission-set names
+ *    read with no package that two or more packages already hold** — a
+ *    set every member receives by default (`isDefault`, or bound to the
+ *    `everyone` / `guest` anchor) or a name grants carry with no package
+ *    (`findCallerlessPermissionSetDoubleHolders`, `@objectstack/core`). Such a
+ *    name keeps one holder: the install and save doors refuse a second, but
+ *    the cold boot judges nothing, so a deployment that held two before the
+ *    rule is told here, naming the name, its holders and its uses, until one
+ *    holder renames its set or is uninstalled.
+ *
  * It reads no `sys_position` row: positions are read from the catalog. The catalog row objects are retired (C3
  * stage 8), so no composition provisions that table, and a Setup-authored
  * position row with no definition — or a name several such rows carry — is
@@ -101,6 +113,9 @@
 import {
   boundGrantPackages,
   catalogEntryAddress,
+  describeCallerlessPermissionSetUses,
+  findCallerlessPermissionSetDoubleHolders,
+  type CallerlessPermissionSetDoubleHolder,
   resolveCatalogReference,
   staleGrantBesideBoundGrant,
   storedPermissionSetScope,
@@ -254,6 +269,8 @@ export interface CatalogReferenceReport {
   organizations: OrganizationCatalogReferences[];
   /** Position definitions naming a permission set the catalog does not resolve, by position name. */
   positions: PositionNamingUnresolvedSets[];
+  /** [ADR-0150 D3, ruling 2026-12-11] Names resolved with no package that two or more packages hold — absent when none. */
+  callerlessDoubleHolders?: CallerlessPermissionSetDoubleHolder[];
   /** The objects this composition does not provision; their part of the report was not read. */
   absent: string[];
   /** Set when a read did not happen; no finding is reported past it. */
@@ -577,6 +594,8 @@ export async function collectCatalogReferences(
 
   report.organizations = [...byOrganization.values()].sort((a, b) => compareKeys(a.organizationId, b.organizationId));
   report.positions.sort((a, b) => compareKeys(a.position, b.position));
+  const doubles = findCallerlessPermissionSetDoubleHolders((engine as { registry?: unknown } | null | undefined)?.registry);
+  if (doubles.length > 0) report.callerlessDoubleHolders = doubles;
   return report;
 }
 
@@ -745,7 +764,25 @@ function logReport(report: CatalogReferenceReport, logger?: CatalogReferenceRepo
     );
   }
 
-  const clean = report.organizations.length === 0 && report.positions.length === 0;
+  const doubles = report.callerlessDoubleHolders ?? [];
+  if (doubles.length > 0) {
+    logError(
+      logger,
+      `[security] ${doubles.length} permission-set name(s) read with no package are held by two or more ` +
+        'packages (ADR-0150 D3): a permission set every member receives by default, and a name grants carry with ' +
+        'no package, keep one holder. Nothing was changed. ' +
+        "Fix: rename the set in all but one holder's package (then bind or grant again what named the old name), " +
+        'or uninstall all but one holder. ' +
+        doubles.slice(0, LOGGED_LIMIT).map((d) => `"${d.name}" is held by ${d.packageIds.map((p) => `package "${p}"`).join(' and ')}: `
+          + describeCallerlessPermissionSetUses(d.name, d.uses)).join(' '),
+      {
+        count: doubles.length,
+        names: listed(doubles.map((d) => ({ permissionSet: d.name, packageIds: d.packageIds, uses: d.uses }))),
+      },
+    );
+  }
+
+  const clean = report.organizations.length === 0 && report.positions.length === 0 && doubles.length === 0;
   // A composition with neither object has no assignment or grant to report on.
   if (clean && report.absent.length < 2) {
     logger?.info?.(

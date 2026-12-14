@@ -56,6 +56,8 @@ interface Setup {
   renderError?: unknown;
   noMint?: boolean;
   revokeError?: Error;
+  /** When given, every member the service reads off the engine or its registry is pushed here, by name. */
+  touched?: string[];
 }
 
 const configured: PrintPlacementResolution = {
@@ -97,14 +99,26 @@ async function harness(setup: Setup = {}): Promise<Harness> {
   const service = new PrintService({
     placement,
     driver: placement.state === 'configured' ? (driver as ChromiumDriver) : null,
-    getEngine: () =>
-      ({
-        findOne,
-        registry: {
-          getItem: metadataGet,
-          getObject: () => ('object' in setup ? setup.object : { name: 'invoice', enable: { files: true } }),
-        },
-      }) as never,
+    getEngine: () => {
+      const registry = {
+        getItem: metadataGet,
+        getObject: () => ('object' in setup ? setup.object : { name: 'invoice', enable: { files: true } }),
+      };
+      const engine = { findOne, registry };
+      const touched = setup.touched;
+      if (!touched) return engine as never;
+      // Every member read is recorded, by its path, so a test can say which
+      // verbs the service asked of the engine.
+      const recorded = <T extends object>(target: T, prefix: string): T =>
+        new Proxy(target, {
+          get(obj, key, receiver) {
+            if (typeof key === 'string') touched.push(`${prefix}${key}`);
+            const value = Reflect.get(obj, key, receiver);
+            return key === 'registry' ? recorded(value as object, 'registry.') : value;
+          },
+        });
+      return recorded(engine, '') as never;
+    },
     getMinter: () => (setup.noMint ? undefined : minter),
     logger: { error: loggerError },
   });
@@ -259,6 +273,22 @@ describe('PrintService — the page (step ③)', () => {
     expectNothingStarted(h);
   });
 
+  it('an `app` holding a lone UTF-16 surrogate: VALIDATION_ERROR / 400 at validation, before the record is read (objectstack#39179)', async () => {
+    // A paired surrogate is well-formed: it prints, its URL segment encoded.
+    const astral = await harness();
+    await astral.service.printRecordToPdf({ ...REQUEST, app: 'sales\u{1F600}' }, USER);
+    expect(astral.driver.renderPdf.mock.calls[0]![0].url).toContain(`/apps/${encodeURIComponent('sales\u{1F600}')}/`);
+
+    const h = await harness();
+    for (const app of ['sales\ud83d', '\udc00sales']) {
+      const r = await refusalOf(h.service.printRecordToPdf({ ...REQUEST, app }, USER));
+      expect([r.code, r.status]).toEqual(['VALIDATION_ERROR', 400]);
+      expect(r.message).toContain("'app'");
+    }
+    expect(h.findOne).not.toHaveBeenCalled();
+    expectNothingStarted(h);
+  });
+
   it('an unknown page: RESOURCE_NOT_FOUND / 404, and the record is never read', async () => {
     const h = await harness({ page: undefined });
     const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
@@ -337,6 +367,20 @@ describe('PrintService — read access is the whole permission; nothing is store
     const out = await h.service.printRecordToPdf(REQUEST, USER);
     expect(out).toEqual({ pdf: PDF, size: PDF.byteLength, filename: 'invoice_print-inv_1.pdf', contentType: 'application/pdf' });
     expect(h.findOne).toHaveBeenCalledTimes(1);
+  });
+
+  it("the engine is asked for the caller's own read and the registry, and nothing else: no edit check, no write (objectstack#39179)", async () => {
+    // The engine is the service's only door to data (`PrintServiceDeps`), so
+    // an edit check or a write of any kind would read a member off it. Every
+    // member read is recorded; the read itself carries the caller's own
+    // context and a plain `where` on the id, with no permission option.
+    const touched: string[] = [];
+    const h = await harness({ touched });
+    await h.service.printRecordToPdf(REQUEST, USER);
+    expect(new Set(touched)).toEqual(new Set(['findOne', 'registry', 'registry.getItem', 'registry.getObject']));
+    expect(touched.filter((k) => k === 'findOne')).toHaveLength(1);
+    expect(h.findOne.mock.calls).toEqual([['invoice', { where: { id: 'inv_1' } }, { context: USER }]]);
+    expect(h.findOne.mock.calls[0]![2].context).toBe(USER);
   });
 });
 

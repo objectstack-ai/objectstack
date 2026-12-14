@@ -1770,6 +1770,46 @@ export function registerAuthzMiddleware(
         // row and a 404 for a missing one. A caller who can read the row but
         // may not write it keeps the 403 below; nothing is disclosed to them.
         const addressedId = this.addressedByIdWriteId(opCtx, nestedInOperation, referentialFieldClearWrite);
+        // [#7451] The refusal an ordinary business user is most likely to
+        // meet: they hold the object grant, and the ROW is what they may
+        // not touch. A DIFFERENT situation from the CRUD-grant denial
+        // above, so a different catalog key — `record_access_denied`. The
+        // remedy differs too, which is the test: "ask an administrator"
+        // is wrong here, because the record's owner can often share it.
+        //
+        // The sentence names nothing, and unlike #7414's gate this one
+        // COULD have named honestly (the row is the one the caller just
+        // addressed by id). It still does not: the only spellings
+        // available here are the object's API name and an opaque row id,
+        // and reaching a LABEL means the ladder whose last rung is the
+        // API name — the exact leak #7414 refused. The user knows which
+        // record they clicked.
+        //
+        // [#40773] Both branches below raise it, so a refusal one branch
+        // maps to it is mapped to it by the other too.
+        const recordAccessDenied = (): PermissionDeniedError => {
+          const developerMessage =
+            `[Security] Access denied: not permitted to ${opCtx.operation} this ` +
+            `'${opCtx.object}' record (row-level security)`;
+          logGateRefusal(ctx.logger, opCtx, developerMessage, {
+            operation: opCtx.operation,
+            object: opCtx.object,
+            recordId: targetId,
+            positions,
+            userId: opCtx.context?.userId ?? 'unknown',
+          });
+          return new PermissionDeniedError(
+            userFacingDenialMessage(ctx, 'record_access_denied', denialLocalesOf(opCtx.context)),
+            {
+              operation: opCtx.operation,
+              object: opCtx.object,
+              positions,
+              permissionSets: explicitPermissionSets,
+              recordId: targetId,
+            },
+            developerMessage,
+          );
+        };
         if (writeParts.length > 0) {
           // The write predicates are the PLATFORM's, composed here — never the
           // caller's own predicate. They ride into the caller-context re-read
@@ -1782,80 +1822,66 @@ export function registerAuthzMiddleware(
           const platformWritePredicate = markFilterSubtreeProvenance({ $and: writeParts }, 'policy');
           // Three outcomes of the re-read, classified by `readUnlessRefused`
           // (#7505): a row or no row; a declared 4xx refusal (the read door
-          // refuses this caller), which keeps the record-level denial below,
-          // one answer for every id; anything else is a store fault and
-          // propagates as raised — an outage is neither a hidden row nor a
-          // refusal, and answering it as either would relabel it.
+          // refuses this caller), which is no row to write; anything else is
+          // a store fault and propagates as raised — an outage is neither a
+          // hidden row nor a refusal, and answering it as either would
+          // relabel it.
           const reRead = await readUnlessRefused(() =>
             this.ql.findOne(opCtx.object, {
               where: { $and: [{ id: targetId }, platformWritePredicate] },
               context: opCtx.context,
             }),
           );
-          const reReadRefused = reRead.refused;
           const visible: unknown = reRead.refused ? null : reRead.value;
-          if (
-            !visible &&
-            !reReadRefused &&
-            addressedId !== undefined &&
-            (await this.callerCannotReadAddressedRow(opCtx, addressedId))
-          ) {
-            throw recordNotFoundError(opCtx.object, addressedId as string | number, opCtx.context);
+          // [#39225] A refused re-read asks the read door too. Whether a row
+          // reaches this branch or the one below follows the row's own
+          // sharing verdict (an `allow` drops the platform floor and can
+          // leave no write-class filter at all), so the caller's own row and
+          // another user's row of one object can take different branches. A
+          // caller the read door refuses the object (403: the read grant
+          // withheld, a capability the object requires for a read and not for
+          // a write) must get that one refusal from either (#21829 ruling B),
+          // for every id alike, as the branch below and the predicate leg
+          // answer it; the record-level 403 here would tell the caller's own
+          // row apart from another's and from a missing id. Any other refusal
+          // of the re-read (a policy predicate the driver will not compile, a
+          // refusal of the re-read alone) keeps the record-level 403 below,
+          // one answer for every id, as before.
+          if (!visible && addressedId !== undefined) {
+            if (reRead.refused) {
+              const asked = await readUnlessRefused(() => this.getCallerPreImage(opCtx, addressedId));
+              if (asked.refused && declaredHttpStatus(asked.error) === 403) throw asked.error;
+            } else if (await this.callerCannotReadAddressedRow(opCtx, addressedId)) {
+              throw recordNotFoundError(opCtx.object, addressedId as string | number, opCtx.context);
+            }
           }
-          if (!visible) {
-            // [#7451] The refusal an ordinary business user is most likely to
-            // meet: they hold the object grant, and the ROW is what they may
-            // not touch. A DIFFERENT situation from the CRUD-grant denial
-            // above, so a different catalog key — `record_access_denied`. The
-            // remedy differs too, which is the test: "ask an administrator"
-            // is wrong here, because the record's owner can often share it.
-            //
-            // The sentence names nothing, and unlike #7414's gate this one
-            // COULD have named honestly (the row is the one the caller just
-            // addressed by id). It still does not: the only spellings
-            // available here are the object's API name and an opaque row id,
-            // and reaching a LABEL means the ladder whose last rung is the
-            // API name — the exact leak #7414 refused. The user knows which
-            // record they clicked.
-            const developerMessage =
-              `[Security] Access denied: not permitted to ${opCtx.operation} this ` +
-              `'${opCtx.object}' record (row-level security)`;
-            logGateRefusal(ctx.logger, opCtx, developerMessage, {
-              operation: opCtx.operation,
-              object: opCtx.object,
-              recordId: targetId,
-              positions,
-              userId: opCtx.context?.userId ?? 'unknown',
-            });
-            throw new PermissionDeniedError(
-              userFacingDenialMessage(ctx, 'record_access_denied', denialLocalesOf(opCtx.context)),
-              {
-                operation: opCtx.operation,
-                object: opCtx.object,
-                positions,
-                permissionSets: explicitPermissionSets,
-                recordId: targetId,
-              },
-              developerMessage,
-            );
-          }
-        } else if (
-          addressedId !== undefined &&
-          (await this.callerCannotReadAddressedRow(opCtx, addressedId))
-        ) {
+          if (!visible) throw recordAccessDenied();
+        } else if (addressedId !== undefined) {
           // [#21771] The principal no write-class row filter binds: the read
           // question is the only row-level question asked here, so a row the
           // read door hides (a data middleware's parent-derived visibility
           // included) answers not-found before any later gate can tell it
           // apart from a missing one. A caller the read door REFUSES (the read
           // grant withheld, a capability the object requires for a read and
-          // not for a write) is answered that refusal, thrown by the question
-          // itself, for every id alike: a caller who cannot read the object
-          // writes none of its records by id. (The branch above needs no such
-          // step: a caller whose read is refused makes the caller-context
-          // re-read throw for every id, and the record-level 403 is one answer
-          // for all of them.)
-          throw recordNotFoundError(opCtx.object, addressedId as string | number, opCtx.context);
+          // not for a write: a 403) is answered that refusal, for every id
+          // alike: a caller who cannot read the object writes none of its
+          // records by id. The branch above asks the same question and throws
+          // the same refusal ([#39225]).
+          //
+          // [#40773] Any other refusal of the read (a select policy the driver
+          // will not compile, `INVALID_FILTER` / 400) is answered the
+          // record-level 403, as the branch above answers it. Which branch a
+          // row takes follows its sharing verdict, so rethrowing the read's 400
+          // here told the caller's own row apart from another user's row and
+          // from a missing id, all three of which the branch above answers 403.
+          const asked = await readUnlessRefused(() => this.getCallerPreImage(opCtx, addressedId));
+          if (asked.refused) {
+            if (declaredHttpStatus(asked.error) === 403) throw asked.error;
+            throw recordAccessDenied();
+          }
+          if (asked.value == null) {
+            throw recordNotFoundError(opCtx.object, addressedId as string | number, opCtx.context);
+          }
         }
       }
     }

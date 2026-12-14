@@ -70,7 +70,7 @@ import { getMetadataTypeSchema } from '@objectstack/spec/kernel';
 
 import { AUTHORING_COMMANDS, AUTHORING_RULES, runAuthoringRules } from './authoring-rules.js';
 import { lintLivenessProperties } from './lint-liveness-properties.js';
-import { REFERENCE_INTEGRITY_RULES } from './reference-integrity-suite.js';
+import { REFERENCE_INTEGRITY_RULES, validateReferenceIntegrity } from './reference-integrity-suite.js';
 import {
   buildRuntimeWriteSnapshots,
   runRuntimeAuthoringRules,
@@ -654,16 +654,25 @@ describe('#19527 — `skill` stays outside the door by design: tool references a
   });
 
   it('⭐ DARK — `validateAiToolReferences` keeps the frozen `flow` default', () => {
-    // `['flow']` restated rather than imported: the suite's
-    // `DEFAULT_MEMBER_RUNTIME_TYPES` is module-private, and the assertion below
-    // is about the member NOT naming `skill`, which no default can supply.
+    // Asked of the suite's own dispatch (`validateReferenceIntegrity` with a
+    // `runtimeWriteType`), never a restatement of its member filter or its
+    // default: the member runs for a `flow` write and does not run for a
+    // `skill` write. Same stack both times, so the zero is the dispatch.
     const member = REFERENCE_INTEGRITY_RULES.find((r) => r.name === 'validateAiToolReferences');
     expect(member, 'the member left the suite — re-point this pin or retire it').toBeDefined();
+    const stack = {
+      objects: OBJECTS,
+      skills: [{ name: 'probe_skill', label: 'Probe', description: 'Probe.', tools: ['no_such_tool_anywhere'] }],
+    };
+    const unresolvedFor = (runtimeWriteType: string) =>
+      ruleIds(validateReferenceIntegrity(stack, { runtimeWriteType })).filter((r) => r === 'ai-skill-tool-unresolved');
+    // Firing control: the default member surface reaches it.
+    expect(unresolvedFor('flow')).toEqual(['ai-skill-tool-unresolved']);
     expect(
-      member!.runtimeTypes ?? ['flow'],
+      unresolvedFor('skill'),
       'by design (ruling 5791822697): skill tool references are a whole-stack verdict — '
         + 'at the door this member advises `unresolved` about references that do resolve',
-    ).not.toContain('skill');
+    ).toEqual([]);
   });
 
   it('⭐ the guard invariant holds with `skill` outside it', () => {
@@ -1041,7 +1050,9 @@ describe('#19542 — DARK: what the five crossings did NOT widen', () => {
     expect(runtimeAuthoringRulesFor('capability')).toEqual([]);
     expect(runtimeAuthoringRulesFor('doc')).toEqual([]);
     expect(runtimeAuthoringRulesFor('external_catalog')).toEqual([]);
-    expect(runtimeAuthoringRulesFor('tool')).toEqual([]);
+    // `tool` left this list when its own rule crossed (ADR-0109 M2 publish
+    // half, ruled A′ on objectstack#40552): that rule and no other.
+    expect(runtimeAuthoringRulesFor('tool').map((r) => r.name)).toEqual(['validateAiToolRecords']);
   });
 
   it('every crossed entry still answers the surface question as data', () => {

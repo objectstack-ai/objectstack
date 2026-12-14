@@ -130,6 +130,7 @@ import {
   planObjectFormulas,
   resolveAffordance,
   resolveFieldRuleState,
+  servedObjectLabel,
   type FieldRuleFaults,
   type ObjectFormulaPlan,
   type FieldRulePredicate,
@@ -177,7 +178,7 @@ import {
   usePredicateScope,
   type ApiFetch,
 } from '@object-ui/react';
-import { pickLocalized, useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
+import { pickLocalized, recordSaveMessage, useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
 import type { FormFieldSpec, FormSectionSpec, FormViewSpec } from '@object-ui/app-shell';
 import type { ObjectFormSection } from '@object-ui/types';
 import { PublicFormSubmitResponseSchema } from '@objectstack/spec/api';
@@ -211,6 +212,12 @@ interface ObjectSchemaPayload {
    * updated when the contract moves.
    */
   fieldGroups?: unknown;
+  /**
+   * The object's declared record-name field (ADR-0079 step 1), carried so a
+   * submit's confirmation names the record by it rather than by the field the
+   * resolver would otherwise derive.
+   */
+  nameField?: string;
 }
 
 interface ObjectFieldDef {
@@ -1917,6 +1924,11 @@ async function loadInternalForm(
           // such line — `loadPublicForm` forwards the server's `objectSchema`
           // object whole.
           fieldGroups: objSpec.fieldGroups,
+          // Copied for the same reason: the submit confirmation names the
+          // record through `getRecordDisplayName`, whose first rung is the
+          // declared `nameField` (ADR-0079). Left out, the toast falls through
+          // to a derived field and can name the record by the wrong one.
+          nameField: objSpec.nameField,
         };
       }
     }
@@ -3071,7 +3083,28 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
         mode === 'public'
           ? await submitPublic(identifier, payload)
           : await submitInternal(loaded.object, payload, editingId, channel);
-      toast.success(t('form.submitted'), { id: outcomeToastId });
+      // An internal submit names the record it wrote, through the ONE builder
+      // every record save surface shares (`recordSaveMessage`,
+      // `ux-conventions.write-feedback`): `Task "Quarterly review" created`.
+      // The public route keeps its bare confirmation: its answer is not
+      // `CreateDataResponse`, and the anonymous visitor is not shown the
+      // object's name. Both stay under `outcomeToastId`, so the confirmation
+      // still replaces an earlier refusal in place (objectui#7252).
+      const confirmation =
+        mode === 'public'
+          ? t('form.submitted')
+          : recordSaveMessage(t, {
+              label: servedObjectLabel(
+                loaded.objectSchema ?? { name: loaded.object },
+                language,
+                objectLabel,
+                loaded.object,
+              ),
+              objectDef: loaded.objectSchema,
+              saved: unwrapTransportEnvelope(result)?.record,
+              mode: editingId ? 'edit' : 'create',
+            });
+      toast.success(confirmation, { id: outcomeToastId });
       // Behaviour after submit
       switch (behavior.kind) {
         case 'created-record': {

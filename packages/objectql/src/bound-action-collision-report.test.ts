@@ -425,3 +425,60 @@ describe('ObjectQL action handlers keyed (package, objectName, name)', () => {
         expect(await engine.executeAction('bc_org', 'rename', {}, { packageId: OWNER })).toBe('base');
     });
 });
+
+describe('the unqualified handler listing reports the engine\'s own answer for a call that names no package', () => {
+    const OWNER = 'com.test.owner';
+    const TWIN = 'com.test.twin';
+
+    /** Every key of the unqualified listing: whether it is listed refused, and whether a call naming no package is refused there. */
+    const agreement = async (engine: ObjectQL) => Promise.all(engine.listRegisteredActions().map(async (row) => {
+        const refusedByDispatch = await engine.executeAction(row.objectName, row.actionName, {}).then(
+            () => false,
+            (error: any) => error?.code === 'RESOURCE_CONFLICT' && error?.status === 409,
+        );
+        return { key: `${row.objectName}:${row.actionName}`, listed: row.refused === true, refusedByDispatch };
+    }));
+
+    it('a key where dispatch refuses the call is listed refused, and no other key is', async () => {
+        const engine = new ObjectQL();
+        // Two packages' code under one object-bound key: refused.
+        engine.registerAction('bc_org', 'rename', () => 'owner', `app:${OWNER}`);
+        engine.registerAction('bc_org', 'rename', () => 'twin', `app:${TWIN}`);
+        // One package beside host code on an object-bound key: the last registration runs.
+        engine.registerAction('bc_org', 'close', () => 'owner', `app:${OWNER}`);
+        engine.registerAction('bc_org', 'close', () => 'host');
+        // One package beside host code on the object-less key: refused.
+        engine.registerAction('global', 'digest', () => 'owner', `app:${OWNER}`);
+        engine.registerAction('global', 'digest', () => 'host');
+        // One package alone: runs.
+        engine.registerAction('bc_org', 'archive', () => 'owner', `app:${OWNER}`);
+        const rows = await agreement(engine);
+        expect(rows).toEqual([
+            { key: 'bc_org:rename', listed: true, refusedByDispatch: true },
+            { key: 'bc_org:close', listed: false, refusedByDispatch: false },
+            { key: 'global:digest', listed: true, refusedByDispatch: true },
+            { key: 'bc_org:archive', listed: false, refusedByDispatch: false },
+        ]);
+    });
+
+    it('an override over one package\'s code beside another package\'s is listed refused: the code beneath it is an owner', async () => {
+        const engine = new ObjectQL();
+        engine.registerAction('bc_org', 'rename', () => 'owner', `app:${OWNER}`);
+        engine.registerAction('bc_org', 'rename', () => 'twin', `app:${TWIN}`);
+        engine.registerActionOverride('bc_org', 'rename', () => 'override', 'metadata-service', OWNER);
+        expect(await agreement(engine)).toEqual([{ key: 'bc_org:rename', listed: true, refusedByDispatch: true }]);
+        // Withdrawing the other package leaves one code owner: the override runs and the key is not refused.
+        engine.removeActionsByPackage(`app:${TWIN}`);
+        expect(await agreement(engine)).toEqual([{ key: 'bc_org:rename', listed: false, refusedByDispatch: false }]);
+        expect(await engine.executeAction('bc_org', 'rename', {})).toBe('override');
+    });
+
+    it('a call naming a package is listed without a refusal mark: its own refusals leave the key out', async () => {
+        const engine = new ObjectQL();
+        engine.registerAction('bc_org', 'rename', () => 'owner', `app:${OWNER}`);
+        engine.registerAction('bc_org', 'rename', () => 'twin', `app:${TWIN}`);
+        expect(engine.listRegisteredActions({ packageId: OWNER })).toEqual([
+            { objectName: 'bc_org', actionName: 'rename', package: `app:${OWNER}`, coordinate: OWNER },
+        ]);
+    });
+});

@@ -417,6 +417,7 @@ export const TYPE_SCOPED_KEYS: ReadonlyArray<{ key: string; types: ReadonlySet<s
   { key: 'body', types: new Set(['script']), refused: (v) => v !== undefined },
   { key: 'onSuccess', types: new Set(['api', 'script', 'flow']), refused: (v) => v !== undefined },
   { key: 'outcomeMessages', types: new Set(['api', 'script']), refused: (v) => v !== undefined },
+  { key: 'outcomeSeverity', types: new Set(['api', 'script']), refused: (v) => v !== undefined },
   { key: 'undoable', types: new Set(['api']), refused: (v) => v === true },
 ];
 

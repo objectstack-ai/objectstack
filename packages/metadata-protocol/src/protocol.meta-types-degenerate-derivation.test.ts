@@ -283,10 +283,13 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
         // [#39182] 55 → 56: `notices` (the notices the action's confirm or
         // param dialog draws, each while its condition holds) joined the
         // accepted set, and the sample names it.
-        expect(Object.keys(properties).length + retiredTopLevelCount('action')).toBe(56);
+        // [#40960] 56 → 57: `outcomeSeverity` (the toast tone per handler
+        // outcome, beside `outcomeMessages`) joined the accepted set, and the
+        // sample names it.
+        expect(Object.keys(properties).length + retiredTopLevelCount('action')).toBe(57);
         // A sample an author would actually address, and the one #17500's
         // repeater titles need a node to sit on.
-        for (const key of ['name', 'label', 'objectName', 'type', 'params', 'locations', 'outcomeMessages', 'requiresMembershipReach', 'disabledReason', 'pressed', 'submitText', 'cancelText', 'overrides', 'preflight', 'refusals', 'texts', 'notices']) {
+        for (const key of ['name', 'label', 'objectName', 'type', 'params', 'locations', 'outcomeMessages', 'requiresMembershipReach', 'disabledReason', 'pressed', 'submitText', 'cancelText', 'overrides', 'preflight', 'refusals', 'texts', 'notices', 'outcomeSeverity']) {
             expect(Object.keys(properties)).toContain(key);
         }
     });
@@ -425,9 +428,16 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // (ADR-0085's Note of 2026-11-27).
     // [#37802] `object` 55 → 56: `fieldTabs`, the record page's field tabs
     // (the same Note).
+    // [ADR-0109 amendment A4, A8] `tool` 14 → 15: `binding`, the action or
+    // flow a tool record runs, required on every authored record.
+    // [ADR-0109 amendment, "Policy fields"] `tool` 15 → 17: `effect` (required
+    // on a flow binding) and the record's own `requiresConfirmation`.
+    // [cloud#5023 slice 1] `agent` 24 → 26: `description` (what the agent
+    // does, for the administrators who choose it) and `writeBack` (the text
+    // field a run's answer is written into).
     const CARD_PROPERTY_COUNTS: Record<string, number> = {
-        agent: 24, app: 24, dashboard: 21, dataset: 17, field: 89, flow: 24,
-        hook: 24, object: 56, page: 28, position: 14, report: 24, skill: 18, tool: 14,
+        agent: 26, app: 24, dashboard: 21, dataset: 17, field: 89, flow: 24,
+        hook: 24, object: 56, page: 28, position: 14, report: 24, skill: 19, tool: 17,
     };
 
     it.each(Object.entries(CARD_PROPERTY_COUNTS))(

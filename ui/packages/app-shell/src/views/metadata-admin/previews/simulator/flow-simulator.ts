@@ -26,6 +26,7 @@
  */
 
 import {
+  FLOW_DECISION_DEFAULT_BRANCH_LABEL,
   flowNodeConfigRefusals,
   flowNodeValueTemplateRefusals,
   isExpressionEnvelopeShaped,
@@ -50,11 +51,12 @@ const MAX_STEPS = 500;
 
 /**
  * The branch a decision reports when none of its `config.conditions` matched:
- * the runtime's `DEFAULT_BRANCH_LABEL` (`@objectstack/service-automation`),
- * which the spec does not export. An out-edge labelled so, or failing that the
- * `isDefault` edge, claims it.
+ * the spec's `FLOW_DECISION_DEFAULT_BRANCH_LABEL`, the constant the runtime's
+ * engine imports as its own `DEFAULT_BRANCH_LABEL` (#36584), read here too so
+ * the simulator and the engine cannot spell it apart. An out-edge labelled so,
+ * or failing that the `isDefault` edge, claims it.
  */
-const DEFAULT_BRANCH_LABEL = 'default';
+const DEFAULT_BRANCH_LABEL = FLOW_DECISION_DEFAULT_BRANCH_LABEL;
 
 /** A branch label that narrows a node's out-edges (see {@link FlowSimulator.route}). */
 interface BranchSelection {

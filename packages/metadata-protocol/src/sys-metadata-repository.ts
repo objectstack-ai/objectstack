@@ -68,6 +68,7 @@ import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
 // written body without what the type's redactor marks not carried forward.
 import { historySnapshotBody } from '@objectstack/metadata/history-snapshot';
 import { ENVIRONMENT_HISTORY_MARK, PACKAGE_SLOTTED_STORE_TYPES, historyRowAttribution, refusePlatformRecordRestore } from '@objectstack/metadata';
+import { EXTENSION_WRITER_RECORDED_TYPES } from './protocol-extension-rollback-refusal.js';
 import { readEnvWithDeprecation } from '@objectstack/types';
 import type {
   MetadataRepository,
@@ -572,15 +573,24 @@ export function versionNotFoundError(
  * `(package, name)` (`PACKAGE_SLOTTED_STORE_TYPES`): the row's package, or the
  * environment's mark for the package-less row — the column `DatabaseLoader`
  * writes for the same table, so one rule ({@link historyRowAttribution}) says
- * whose version a row is whichever writer recorded it. Every other type
- * leaves the column out, as before.
+ * whose version a row is whichever writer recorded it.
+ *
+ * [#40349, ruling 7517889498 A] And for the two extension types stored one row
+ * per writing package (`EXTENSION_WRITER_RECORDED_TYPES`: `object_extension`,
+ * `picklist_extension`): the row's package, so the rollback of a name one
+ * holder is left with restores only that holder's versions. Such a row is
+ * always bound to a package (a write naming none is refused), so no
+ * environment mark is written; a row bound to none leaves the column out.
+ * Every other type leaves the column out, as before.
  */
 function historySnapshotPackageColumn(
   type: string,
   binding: string | null | undefined,
 ): { package_id?: string } {
+  const bound = typeof binding === 'string' && binding !== '';
+  if (EXTENSION_WRITER_RECORDED_TYPES.has(type)) return bound ? { package_id: binding } : {};
   if (!PACKAGE_SLOTTED_STORE_TYPES.has(type)) return {};
-  return { package_id: typeof binding === 'string' && binding !== '' ? binding : ENVIRONMENT_HISTORY_MARK };
+  return { package_id: bound ? binding : ENVIRONMENT_HISTORY_MARK };
 }
 
 /**
@@ -2043,6 +2053,12 @@ export class SysMetadataRepository implements MetadataRepository {
        */
       versionOf?: HistoryVersionOwner;
       /**
+       * [#40349] The sentence the `404` of a version not `versionOf`'s closes
+       * with, after "Nothing was restored.": the type's remedy. Omitted →
+       * none, as before.
+       */
+      versionOfRemedy?: string;
+      /**
        * [#37130] Refuse the restore when the active row it would write is the
        * platform's own record (`refusePlatformRecordRestore`,
        * `@objectstack/metadata`: `409 RESOURCE_CONFLICT`, the metadata
@@ -2068,7 +2084,10 @@ export class SysMetadataRepository implements MetadataRepository {
     });
     if (!row) throw versionNotFoundError(ref, targetVersion);
     if (opts.versionOf !== undefined && !isVersionOf(row as Record<string, unknown>, opts.versionOf)) {
-      throw versionOfAnotherSlotError(ref, targetVersion, opts.versionOf, row as Record<string, unknown>, 'Nothing was restored.');
+      throw versionOfAnotherSlotError(
+        ref, targetVersion, opts.versionOf, row as Record<string, unknown>,
+        opts.versionOfRemedy !== undefined ? `Nothing was restored. ${opts.versionOfRemedy}` : 'Nothing was restored.',
+      );
     }
     const raw = (row as any).metadata;
     if (raw === null || raw === undefined) {

@@ -1,7 +1,8 @@
 // The translations in this directory: one file per language, put into one
 // bundle below. objectstack.config.ts lists the bundle by name in
-// `translations`, and the same languages in its `i18n` block — the Console's
-// language menu offers only the languages listed there.
+// `translations`, and the same languages in its `i18n` block: the app's own
+// languages. The Console's language menu offers every platform language; one
+// not listed there shows this app's content in `defaultLocale`, marked `*`.
 //
 // To ship fewer languages, delete a language's file, its import and its entry
 // below, and its tag in `supportedLocales` in objectstack.config.ts. `en` is

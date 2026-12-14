@@ -9,7 +9,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -22,6 +22,9 @@ const fake = vi.hoisted(() => ({
   packages: new Map<string, { writable: boolean; manifest: { id: string; version?: string } }>(),
   save: undefined as unknown as (...args: unknown[]) => Promise<unknown>,
   toast: { success: (..._args: unknown[]) => undefined, error: (..._args: unknown[]) => undefined },
+  /** What `readAfterSubmitSources` answers (objectstack#40327), and the failure it throws instead when set. */
+  routing: {} as Record<string, unknown>,
+  routingFails: null as string | null,
 }));
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
@@ -63,13 +66,22 @@ vi.mock('../metadata-admin/useMetadata.js', async (importOriginal) => {
   };
   return { ...(await importOriginal<Record<string, unknown>>()), useMetadataClient: () => client };
 });
+// [#40327] Where a submission goes is read through the data door and the
+// engine's status; faked here at the one reader, so no test reaches a socket.
+vi.mock('./publicForms.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  readAfterSubmitSources: async () => {
+    if (fake.routingFails) throw new Error(fake.routingFails);
+    return fake.routing;
+  },
+}));
 vi.mock('../studio-design/packages-io.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   fetchListedPackageManifests: async () => fake.packages,
 }));
 
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
-import { PublicFormsSetupPage } from './PublicFormsSetupPage';
+import { AFTER_SUBMIT_RECIPE_URL, PublicFormsSetupPage } from './PublicFormsSetupPage';
 
 const sharing = (enabled?: boolean) => ({
   ...(enabled === undefined ? {} : { enabled }),
@@ -122,6 +134,8 @@ beforeEach(() => {
   fake.save = async () => ({});
   fake.toast.success = vi.fn();
   fake.toast.error = vi.fn();
+  fake.routing = { declaredRules: [], ruleActivation: new Map(), organizationRules: [], flows: [], flowStates: [] };
+  fake.routingFails = null;
 });
 afterEach(cleanup);
 
@@ -142,6 +156,17 @@ describe('PublicFormsSetupPage', () => {
     expect(fake.listed).toEqual(['form']);
     expect(screen.getByTestId('public-forms-no-switch')).toHaveTextContent('«publicFormsSetup.noSwitchPermission»');
     expect(screen.getByTestId('public-form-switch-web_to_lead')).toBeDisabled();
+  });
+
+  // objectstack#40303 — a form with no label or title is listed by its object's
+  // label, never by its first section's heading.
+  it('names a form with no label or title by its object, not its first section', async () => {
+    fake.items = [form(true, { label: undefined, title: undefined, sections: [{ name: 'about', label: 'About you', fields: [] }] })];
+    fake.packages.set('crm', { writable: true, manifest: { id: 'crm' } });
+    render(<PublicFormsSetupPage />, { wrapper: host(ADMIN) });
+    const row = await screen.findByTestId('public-form-row-web_to_lead');
+    expect(within(row).getAllByRole('cell')[0]).toHaveTextContent('Lead');
+    expect(row).not.toHaveTextContent('About you');
   });
 
   for (const [how, enabled] of [['enabled: false', false], ['no enabled', undefined]] as const) {
@@ -354,5 +379,99 @@ describe('PublicFormsSetupPage', () => {
       expect(said()).not.toContain('refusalAddressTaken');
       warn.mockRestore();
     });
+  });
+});
+
+describe('[#40327] each row says where a submission goes', () => {
+  const tellOwner = (name: string, label: string) => ({
+    name,
+    label,
+    nodes: [
+      { id: 'start', type: 'start', config: { objectName: 'crm_lead', triggerType: 'record-after-create' } },
+      { id: 'tell', type: 'notify', config: {} },
+    ],
+  });
+  const line = async () => {
+    render(<PublicFormsSetupPage />, { wrapper: host(ADMIN) });
+    return screen.findByTestId('public-form-after-submit-web_to_lead');
+  };
+  const howTo = () => screen.queryByTestId('public-form-after-submit-howto-web_to_lead');
+
+  beforeEach(() => {
+    fake.items = [form(true)];
+    fake.packages.set('crm', { writable: true, manifest: { id: 'crm' } });
+  });
+
+  it('nothing routes the object: no assignment rule, no notification flow, and the recipe\'s link', async () => {
+    const el = await line();
+    expect(el).toHaveTextContent(
+      '«publicFormsSetup.afterSubmit» ' +
+        JSON.stringify({ owner: '«publicFormsSetup.afterSubmitNoRule»', notify: '«publicFormsSetup.afterSubmitNoFlow»' }),
+    );
+    expect(howTo()).toHaveAttribute('href', AFTER_SUBMIT_RECIPE_URL);
+    expect(howTo()).toHaveAttribute('target', '_blank');
+    expect(howTo()).toHaveTextContent('«publicFormsSetup.afterSubmitHowTo»');
+  });
+
+  it('a rule only: names the rules, says no flow tells anyone, keeps the link', async () => {
+    fake.routing = {
+      ...fake.routing,
+      organizationRules: [
+        { name: 'web_leads', label: 'Web leads', object_name: 'crm_lead', active: true },
+        { name: 'events', label: 'Event leads', object_name: 'crm_lead', active: true },
+      ],
+    };
+    const el = await line();
+    expect(el).toHaveTextContent(
+      JSON.stringify({
+        owner: '«publicFormsSetup.afterSubmitRules» {"names":"Event leads and Web leads"}',
+        notify: '«publicFormsSetup.afterSubmitNoFlow»',
+      }),
+    );
+    expect(howTo()).toBeInTheDocument();
+  });
+
+  it('a flow only: says no rule assigns an owner, names the flow, keeps the link', async () => {
+    fake.routing = { ...fake.routing, flows: [tellOwner('tell', 'Tell sales')], flowStates: [{ name: 'tell', enabled: true }] };
+    const el = await line();
+    expect(el).toHaveTextContent(
+      JSON.stringify({
+        owner: '«publicFormsSetup.afterSubmitNoRule»',
+        notify: '«publicFormsSetup.afterSubmitFlows» {"names":"Tell sales"}',
+      }),
+    );
+    expect(howTo()).toBeInTheDocument();
+  });
+
+  it('both: names the rule and the flow, and offers no link', async () => {
+    fake.routing = {
+      ...fake.routing,
+      declaredRules: [{ name: 'lead_rr', label: 'Leads to sales', object: 'crm_lead' }],
+      flows: [tellOwner('tell', 'Tell sales')],
+      flowStates: [{ name: 'tell', enabled: true }],
+    };
+    const el = await line();
+    expect(el).toHaveTextContent(
+      JSON.stringify({
+        owner: '«publicFormsSetup.afterSubmitRules» {"names":"Leads to sales"}',
+        notify: '«publicFormsSetup.afterSubmitFlows» {"names":"Tell sales"}',
+      }),
+    );
+    expect(howTo()).not.toBeInTheDocument();
+  });
+
+  it('a read that fails says the line cannot be read, never "nothing", and the page still works', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    fake.routingFails = 'GET /data/sys_assignment_rule: HTTP 503';
+    const el = await line();
+    expect(el).toHaveAttribute('data-unreadable', 'true');
+    expect(el).toHaveTextContent('«publicFormsSetup.afterSubmitUnreadable»');
+    expect(el).not.toHaveTextContent('afterSubmitNoRule');
+    expect(el).not.toHaveTextContent('503');
+    expect(howTo()).toBeInTheDocument();
+    expect(screen.getByTestId('public-form-row-web_to_lead')).toHaveAttribute('data-on', 'true');
+    expect(screen.getByTestId('public-form-switch-web_to_lead')).not.toBeDisabled();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

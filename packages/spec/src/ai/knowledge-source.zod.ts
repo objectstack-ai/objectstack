@@ -374,13 +374,162 @@ function refuseAffinityOutsideMetadataFields(
   });
 }
 
-/** Both cross-key rules of the object arm. */
+/**
+ * The most passages `source.expand.window` brings on each side of a hit's
+ * passage ({@link KnowledgeExpandSchema}`.window`). The bound is the refill
+ * cap of a search: a search reads at most `topK × 20` passages of a source
+ * (the knowledge service's `SEARCH_REFILL_FACTOR`), twenty for each hit it
+ * answers, and a hit with its neighbours is at most `1 + 2 × 9 = 19`
+ * passages, so what one answered hit brings stays within what the search may
+ * read for it.
+ */
+export const KNOWLEDGE_EXPAND_MAX_WINDOW = 9;
+
+const WINDOW_RULE = `\`window\` is a whole number from 1 to ${KNOWLEDGE_EXPAND_MAX_WINDOW}`;
+
+/**
+ * The most records one `multiple` lookup of `source.expand.follow` brings for
+ * one hit ({@link KnowledgeExpandSchema}`.follow`): the first ten ids the
+ * field holds, in the order it holds them, each brought only when the caller
+ * may read it. A hop brings a name, not content, so ten names keep one hit's
+ * answer short; a record past the tenth is read with the record tools from
+ * the hit's own record.
+ */
+export const KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS = 10;
+
+/**
+ * What a hit of this source brings with it (ADR-0161, the dated note of
+ * 2026-11-29 under K1): `window`, its neighbouring passages in the same
+ * document; `follow`, for each lookup it names, the record that lookup points
+ * at. `expand: {}` declares nothing and reads as the key left out.
+ */
+export const KnowledgeExpandSchema = lazySchema(() => strictObject(
+  {
+    surface: 'this source\'s `expand`',
+    history: 'This shape is strict from birth — `expand` had no earlier spelling, so an unknown key here was never accepted.',
+  },
+  {
+    /**
+     * The passages on each side of the hit's passage, in the same document,
+     * that the hit brings with it, counted across headings. A whole number
+     * from 1 to {@link KNOWLEDGE_EXPAND_MAX_WINDOW} (9: a hit with its
+     * neighbours is at most 19 passages, within the 20 the search's refill cap
+     * reads for each answered hit). They are not hits: they are not counted in
+     * `topK` and not ordered, and a passage already answered, or already
+     * brought by an earlier hit, is left out. Refused on a source whose split
+     * is `whole`, where a document is one passage.
+     */
+    window: z.number({ error: () => `${WINDOW_RULE}.` })
+      .int({ error: () => `${WINDOW_RULE}, for example \`window: 1\`.` })
+      .min(1, { error: () => `${WINDOW_RULE}: a window of no passages brings nothing. Write at least \`window: 1\`, or remove \`expand\`.` })
+      .max(KNOWLEDGE_EXPAND_MAX_WINDOW, {
+        error: () => `\`window\` is at most ${KNOWLEDGE_EXPAND_MAX_WINDOW}: a hit with ${KNOWLEDGE_EXPAND_MAX_WINDOW} passages on `
+          + `each side is ${2 * KNOWLEDGE_EXPAND_MAX_WINDOW + 1} passages, within the 20 a search may read for each hit it `
+          + 'answers. Write a smaller number; to read a whole record, read it with the record tools.',
+      })
+      .optional()
+      .describe(`Passages on each side of a hit, in the same document, that the hit brings with it, 1 to ${KNOWLEDGE_EXPAND_MAX_WINDOW}`),
+    /**
+     * Lookups to follow one hop: names of `lookup` or `master_detail` fields
+     * of the indexed object, each also listed in `source.metadataFields`. For
+     * each, a hit brings the record the field points at as `{ field, object,
+     * id, title? }`, the title being that object's display field. The id is
+     * read from the hit's record as it reads now, and the related record is
+     * read as the caller, under every gate a read through the record tools
+     * passes; nothing of it is stored in an index. A related record the
+     * caller may not read, one that no longer exists and an empty lookup all
+     * bring nothing, with no marker and no count. A `multiple` lookup brings
+     * the first {@link KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS} records it names
+     * (10). One hop only: the related record's own lookups are not followed.
+     * Saving a source also refuses a member that is not a `lookup` or
+     * `master_detail` field, or whose target the record tools serve to no
+     * caller (a system object without `enable.aiReadable`).
+     */
+    follow: z.array(z.string().min(1, {
+      message:
+        '`knowledge_source.source.expand.follow` lists field names: an empty string names no field, so no record is '
+        + 'followed for that member. Remove the member, or write the name of a lookup field listed in `metadataFields`, '
+        + 'for example `follow: [\'account\']`.',
+    }))
+      .optional()
+      .describe(`Lookup or master_detail fields listed in metadataFields: a hit brings the record each points at (object, id, display title), one hop; a multiple lookup brings its first ${KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS}`),
+  },
+));
+
+/**
+ * `source.expand.window` on a `whole` split brings nothing: a document is one
+ * passage, so it has no neighbours (ADR-0078).
+ */
+function refuseWindowOnWholeSplit(
+  value: { split?: { strategy?: string }; expand?: { window?: number } },
+  ctx: z.RefinementCtx,
+): void {
+  if (value.expand?.window === undefined || value.split?.strategy !== 'whole') return;
+  ctx.addIssue({
+    code: 'custom',
+    path: ['expand', 'window'],
+    message:
+      '`knowledge_source.source.expand.window` brings the passages beside a hit\'s passage, and this source\'s split is '
+      + '`whole`: each document is one passage, so a hit has no neighbours to bring. Choose split strategy '
+      + '\'recursive\' or \'markdown\' (changing the split rebuilds the index), or remove `expand.window`.',
+  });
+}
+
+/**
+ * Each member of `source.expand.follow` is one of `source.metadataFields`
+ * (the hop reads the id from the hit's record, and source admission holds
+ * only the listed fields queryable by the caller), and names a field once.
+ */
+function refuseFollowOutsideMetadataFields(
+  value: { metadataFields?: string[]; expand?: { follow?: string[] } },
+  ctx: z.RefinementCtx,
+): void {
+  const follow = value.expand?.follow;
+  if (follow === undefined) return;
+  const listed = value.metadataFields ?? [];
+  const seen = new Map<string, number>();
+  follow.forEach((field, i) => {
+    if (typeof field !== 'string' || field === '') return;
+    const first = seen.get(field);
+    if (first !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['expand', 'follow', i],
+        message:
+          `\`knowledge_source.source.expand.follow\` names '${field}' twice (members ${first} and ${i}): a hit brings the `
+          + 'record a lookup points at once. Remove the second member.',
+      });
+      return;
+    }
+    seen.set(field, i);
+    if (listed.includes(field)) return;
+    ctx.addIssue({
+      code: 'custom',
+      path: ['expand', 'follow', i],
+      message:
+        `\`knowledge_source.source.expand.follow[${i}]\` names '${field}', which is not one of \`source.metadataFields\` `
+        + `(${listed.length === 0 ? 'the list is empty' : listed.map((f) => `'${f}'`).join(', ')}): a hit follows a lookup `
+        + 'of its own record, and a source serves only the fields it lists, so the hop would read a field the source '
+        + `does not serve. Add '${field}' to \`metadataFields\` (adding it rebuilds the index), or name a field listed there.`,
+    });
+  });
+}
+
+/** The cross-key rules of the object arm. */
 function refineObjectSource(
-  value: { documentBy?: string; metadataFields?: string[]; affinity?: Array<{ field?: string; mode?: string }> },
+  value: {
+    documentBy?: string;
+    metadataFields?: string[];
+    affinity?: Array<{ field?: string; mode?: string }>;
+    split?: { strategy?: string };
+    expand?: { window?: number; follow?: string[] };
+  },
   ctx: z.RefinementCtx,
 ): void {
   refuseDocumentByOutsideMetadataFields(value, ctx);
   refuseAffinityOutsideMetadataFields(value, ctx);
+  refuseWindowOnWholeSplit(value, ctx);
+  refuseFollowOutsideMetadataFields(value, ctx);
 }
 
 /**
@@ -527,6 +676,27 @@ export const ObjectKnowledgeSourceSchema = lazySchema(() => strictObject(
      */
     retrieval: KnowledgeRetrievalSchema.optional()
       .describe('How this source is searched: mode vector, keyword or hybrid; omitted means the store\'s default, and changing it rebuilds nothing'),
+    /**
+     * [ADR-0161, the dated note of 2026-11-29 under K1] What a hit of this
+     * source brings with it ({@link KnowledgeExpandSchema}). `window`: the
+     * passages on each side of the hit's passage, in the same document, which
+     * ride beside the hit as its `neighbours` on a `search_knowledge` answer.
+     * They are cut again from the record as it reads now, and only when that
+     * record's document is the one the index holds; when it is not, or the
+     * store does not take the service's passages (`capabilities.chunks`), the
+     * hit is answered as before, without neighbours. Under
+     * `granularity: 'record'` they are the neighbours of the passage that
+     * stands for the record or the group. A source without the key is answered
+     * exactly as before. It enters neither the index fingerprint nor the recipe
+     * hash, so adding it rebuilds nothing. Refused on a `whole` split.
+     * `follow`: lookups of the hit's record, each listed in
+     * {@link metadataFields}; a hit brings the record each points at, its
+     * object, id and display title, read as the caller, as its `related` on a
+     * `search_knowledge` answer. A record the caller may not read, one that
+     * no longer exists and an empty lookup bring nothing, alike.
+     */
+    expand: KnowledgeExpandSchema.optional()
+      .describe('What a hit brings with it: window, the passages on each side of its passage; follow, the record each listed lookup points at; adding it rebuilds nothing'),
   },
 ).superRefine(refineObjectSource));
 
@@ -661,6 +831,9 @@ export type KnowledgeAffinityMode = z.input<typeof KnowledgeAffinityModeSchema>;
 export type KnowledgeAffinityModeParsed = z.infer<typeof KnowledgeAffinityModeSchema>;
 export type KnowledgeAffinityEntry = z.input<typeof KnowledgeAffinityEntrySchema>;
 export type KnowledgeAffinityEntryParsed = z.infer<typeof KnowledgeAffinityEntrySchema>;
+export type KnowledgeExpand = z.input<typeof KnowledgeExpandSchema>;
+/** Post-parse shape of {@link KnowledgeExpand} (ADR-0122). */
+export type KnowledgeExpandParsed = z.infer<typeof KnowledgeExpandSchema>;
 export type KnowledgeRetrievalMode = z.input<typeof KnowledgeRetrievalModeSchema>;
 export type KnowledgeRetrieval = z.input<typeof KnowledgeRetrievalSchema>;
 export type KnowledgeRetrievalParsed = z.infer<typeof KnowledgeRetrievalSchema>;

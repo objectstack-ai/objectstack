@@ -94,7 +94,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "Recentes",
+        label: "Ações de pessoas",
         emptyState: {
           title: "Nenhum evento de auditoria",
           message: "A atividade aparecerá aqui conforme os usuários interagirem com a plataforma."
@@ -117,7 +117,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Configuração"
       },
       all_events: {
-        label: "Todos"
+        label: "Tudo, incluindo eventos do sistema"
       }
     }
   },

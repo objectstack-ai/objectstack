@@ -184,7 +184,8 @@ export const mailTestActionHandler: SettingsActionHandler = async ({ values }) =
       severity: 'error',
       message: `provider='${provider}' is not a delivery provider this server supports, so NO mail is being sent `
         + `(a stored value from an older release, most likely). Fix: pick one of ${OFFERED_PROVIDERS.join(' / ')} `
-        + 'in Settings → Mail → Provider and save. SendGrid and Amazon SES are configured as SMTP — '
+        + 'in Setup → Notifications → Email Channel → Provider and save. '
+        + 'SendGrid and Amazon SES are configured as SMTP — '
         + 'smtp.sendgrid.net (username "apikey", password = your API key), or '
         + 'email-smtp.<region>.amazonaws.com with SES SMTP credentials.',
     };

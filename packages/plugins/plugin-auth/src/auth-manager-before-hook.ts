@@ -278,8 +278,10 @@ export async function globalBeforeHook(
   // lock's refusal at session creation tells a sign-in from a new session for
   // an account the caller is already signed in as by the session of record,
   // never by the request's own view of it, and judges the same request where
-  // the endpoint context does not reach the database hooks. Lockout on only;
-  // see `auth-manager-sign-in-lockout.ts`.
+  // the endpoint context does not reach the database hooks. Lockout on only,
+  // and not on an endpoint that never opens a session (`/get-session`, which
+  // every authenticated request pays: objectstack#40640); see
+  // `auth-manager-sign-in-lockout.ts`.
   await recordLockoutRequest.call(this, ctx);
   // ADR-0069 D2: a change-email link no longer opens a session (better-auth
   // 1.7.29), so a locked account's link is refused here instead of at

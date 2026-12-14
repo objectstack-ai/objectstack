@@ -19,7 +19,10 @@
  */
 
 import { ITEM_KEY_DISCRIMINATORS, isTenantAuthored, packageDependencyClosure, pairsOf } from '@objectstack/metadata-core';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { storedItemPackageId } from '@objectstack/metadata/stored-item-package';
+import { isOwnPackageItemRow } from './protocol-own-package-item.js';
+import { pluralToSingular } from '@objectstack/spec/shared';
+import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { isAggregatedViewContainer, isServedViewItem } from '@objectstack/spec/ui';
 import {
     type ItemAddress,
@@ -35,7 +38,7 @@ import {
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { formRequestScope, inFormRequestScope, readEffectiveFormList, servedViewItemAnswer, withProjectedPerPackageForms, type FormReadHost } from './protocol-form-reads.js';
-import { getMetaItem } from './protocol-meta-item-reads.js';
+import { getMetaItem, refuseAmbiguousBareDocRead } from './protocol-meta-item-reads.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { mergePackageAwareOverlay, servedViewExpansion, withoutServedRowName } from './protocol-overlay-merge.js';
 import {
@@ -45,6 +48,7 @@ import {
     envelopePackageId,
     mergeArtifactProtection,
     perPackageLayerEnvelope,
+    servesEnvironmentOwnItem,
     withRowBinding,
 } from './protocol-package-bindings.js';
 import { storedEntryRow } from './protocol-stored-overlay-types.js';
@@ -312,7 +316,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         items = [...listRegistry(request.type)];
         // Normalize singular/plural using explicit mapping
         if (items.length === 0) {
-            const alt = PLURAL_TO_SINGULAR[request.type] ?? SINGULAR_TO_PLURAL[request.type];
+            const alt = otherCollectionSpelling(request.type);
             if (alt) items = [...listRegistry(alt)];
         }
     } else {
@@ -325,7 +329,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         // correct navigation URL.
         items = [...listRegistry(request.type)];
         if (items.length === 0) {
-            const alt = PLURAL_TO_SINGULAR[request.type] ?? SINGULAR_TO_PLURAL[request.type];
+            const alt = otherCollectionSpelling(request.type);
             if (alt) items = [...listRegistry(alt)];
         }
     }
@@ -336,6 +340,34 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
     // [#21922] …and a code-defined datasource name serves the
     // MetadataService's code definition, merged in below. One predicate
     // for both: {@link declinesStoredRow}, whose registry half this is.
+    // [#38977, ruling 6942962369] …except the environment's own `doc` entry
+    // (the registry's package-less bare-slot item) beside one or more enabled
+    // holders of its name, on the effective list that names no package: the
+    // bare by-name read serves that entry first ({@link
+    // refuseAmbiguousBareDocRead}), so the list lists it too. Judged by the
+    // by-name read's own verdict, so the two doors cannot disagree on which
+    // entry is the environment's; every other type and name keeps the
+    // decline, and a list scoped to a package never lists the entry. The
+    // entry is held out of every merge below and listed after them: in a
+    // merge, a package-less item STANDS IN for each package's item of its
+    // name (ADR-0048), which would serve the entry's body in every holder's
+    // slot, under that holder's `_packageId`, in place of the holder's doc.
+    const environmentOwnDocNames = new Set<string>();
+    if (!packageId && layer === 'effective' && pluralToSingular(request.type) === 'doc') {
+        for (const it of items) {
+            const name = (it as { name?: unknown } | null | undefined)?.name;
+            if (typeof name === 'string' && host.isStoredEntryOfDeclinedName(request.type, it)
+                && servesEnvironmentOwnItem(refuseAmbiguousBareDocRead(host, name, bundleMemberOf('doc', it)), it)) {
+                environmentOwnDocNames.add(name);
+            }
+        }
+    }
+    const servesEnvironmentOwnDoc = (it: unknown): boolean => {
+        const name = (it as { name?: unknown } | null | undefined)?.name;
+        return typeof name === 'string' && environmentOwnDocNames.has(name)
+            && it !== null && typeof it === 'object' && storedItemPackageId(it) === undefined;
+    };
+    const environmentOwnDocs = environmentOwnDocNames.size > 0 ? items.filter(servesEnvironmentOwnDoc) : [];
     items = items.filter((it) => !host.isStoredEntryOfDeclinedName(request.type, it));
 
     // Always consult the DB so metadata persisted by the seeder /
@@ -393,7 +425,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             ? lockRows.filter((row) => pairsOfScope.includes(row?.package_id))
             : [];
         if ((records && records.length > 0) || standInRows.length > 0 || overrideRows.length > 0) {
-            const isView = (PLURAL_TO_SINGULAR[request.type] ?? request.type) === 'view';
+            const isView = pluralToSingular(request.type) === 'view';
             const overlays = host.storedOverlayEntries(request, records);
             // [#36894] Each parsed row's change time, carried into the merge
             // with its body ({@link storedEntryChangedAt}): the item a slot
@@ -718,7 +750,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
                 // {@link findEnvironmentRows}.
                 let rs = await host.findEnvironmentRows('sys_metadata', { where: whereClause, context: { isSystem: true } });
                 if (!rs || rs.length === 0) {
-                    const alt = PLURAL_TO_SINGULAR[request.type] ?? SINGULAR_TO_PLURAL[request.type];
+                    const alt = otherCollectionSpelling(request.type);
                     if (alt) {
                         const altWhere: Record<string, unknown> = { type: alt, state: 'draft' };
                         if (pkg) altWhere.package_id = pkg;
@@ -1015,6 +1047,11 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             }
             const shippers = shippersOf.get(itemName)!;
             if (shippers.has(bound)) return true;
+            // [#34402 ruling A, ADR-0150 D2] …and a package's OWN item of the
+            // name ({@link isOwnPackageItemRow}) is a holder of its own beside
+            // the shippers, listed as a second shipper's item is (ADR-0048
+            // §3.3), never dropped as a dependent's copy of the shipper's.
+            if (isOwnPackageItemRow(host.engine, request.type, itemName, { package_id: bound, metadata: it })) return true;
             if (shippers.size > 1) {
                 return ![...shippers].some((shipper) =>
                     isServedOverrideRowOf({ type: request.type, package_id: bound, metadata: it }, shipper, installed)
@@ -1158,6 +1195,13 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         });
     }
 
+    // [#38977] The environment's own doc entries held out of the merges
+    // above, listed beside the holders' docs, in place of any package-less
+    // copy of their names a merge served.
+    if (environmentOwnDocs.length > 0) {
+        items = [...(items as unknown[]).filter((it) => !servesEnvironmentOwnDoc(it)), ...environmentOwnDocs];
+    }
+
     // [#21761] Each listed item's lock is selected from ITS address, by the
     // selection the by-name reads and the `_lock` gate make
     // ({@link overlayLockLayerAt}), over the rows read above: the strictest
@@ -1169,7 +1213,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
     // the item the doors gate. [#21803] The artifact layer likewise: every
     // installed package that ships the item's name
     // ({@link artifactLockLayerAt}), the packages read once for the type.
-    const otherType = PLURAL_TO_SINGULAR[request.type] ?? SINGULAR_TO_PLURAL[request.type];
+    const otherType = otherCollectionSpelling(request.type);
     const lockRowsByName = new Map<string, any[]>();
     for (const row of lockRows) {
         const name = String(row?.name);
@@ -1197,7 +1241,13 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         const itemPackageId = envelopePackageId(packageId, it);
         // [#23074] …and to the item's own bundle member, whose artifact
         // alone may lend it an envelope ({@link mergeArtifactProtection}).
-        let a = host.lookupArtifactItem(request.type, itemName, itemPackageId, bundleMemberOf(request.type, it));
+        // [#38977, ruling 6942962369] …and the environment's own doc entry
+        // wears none ({@link servesEnvironmentOwnItem}, the same verdict), as the bare by-name
+        // read serves it: the package-less lookup would answer the first
+        // registered holder's artifact.
+        let a = servesEnvironmentOwnDoc(it)
+            ? undefined
+            : host.lookupArtifactItem(request.type, itemName, itemPackageId, bundleMemberOf(request.type, it));
         // [#28831] …and on the per-package layer, an item bound to a
         // package wears ITS OWN package's artifact envelope, or none
         // ({@link perPackageLayerEnvelope}): never another package's, which
@@ -1205,6 +1255,17 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         // artifact of the name.
         if (layer === 'per-package') {
             a = perPackageLayerEnvelope(request.type, it, itemPackageId, a, lockRowsByName.get(String(itemName)) ?? [], installed);
+        }
+        // [#34402 ruling A, ADR-0150 D2] …and a package's OWN item of a name
+        // another package ships ({@link isOwnPackageItemRow}) wears no other
+        // package's envelope on any layer: the lookup's fallback is the
+        // shipper's artifact, which would serve the item under the shipper's
+        // package and lock, where the by-name read at its address serves it
+        // under its own.
+        if (a !== undefined && typeof itemName === 'string' && typeof itemPackageId === 'string'
+            && (a as { _packageId?: unknown })._packageId !== itemPackageId
+            && isOwnPackageItemRow(host.engine, request.type, itemName, { package_id: itemPackageId, metadata: it })) {
+            a = undefined;
         }
         let itemLock: ItemLock | undefined;
         if (typeof itemName === 'string' && (it as any)?._draft !== true) {

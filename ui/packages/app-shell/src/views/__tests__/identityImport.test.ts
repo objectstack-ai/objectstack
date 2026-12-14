@@ -9,6 +9,7 @@ import {
   buildTemporaryPasswordCsv,
   IDENTITY_IMPORT_BATCH_SIZE,
   IDENTITY_IMPORT_OBJECT,
+  type IdentityImportRowResult,
 } from '../identityImport';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { clearSharedDiscoveryCache } from '../../../../data-objectstack/src/sharedDiscovery';
@@ -88,6 +89,25 @@ describe('mergeIdentityBatchResults', () => {
     const failed = merged.results[2] as any;
     expect(failed.code).toBe('INVALID_PHONE');
     expect(failed.identity).toBe('+8613800000000');
+  });
+
+  it('[#40439] carries each row\'s delivery to the result step, and none where the server sent none', () => {
+    const merged = mergeIdentityBatchResults(
+      [
+        {
+          summary: { total: 3, created: 3, updated: 0, skipped: 0, errors: 0, dryRun: false },
+          rows: [
+            { row: 1, ok: true, action: 'created', id: 'u1', delivery: 'email' },
+            { row: 2, ok: true, action: 'created', id: 'u2', delivery: 'temporary', temporaryPassword: 'Pw-Two!234567890' },
+            { row: 3, ok: true, action: 'created', id: 'u3' },
+          ],
+        },
+      ],
+      [[{ email: 'a@x.co' }, { email: 'b@x.co' }, { email: 'c@x.co' }]],
+      { dryRun: false, writeMode: 'insert' },
+    );
+    expect(merged.results.map((r) => (r as IdentityImportRowResult).delivery)).toEqual(['email', 'temporary', undefined]);
+    expect('delivery' in merged.results[2]!).toBe(false);
   });
 });
 

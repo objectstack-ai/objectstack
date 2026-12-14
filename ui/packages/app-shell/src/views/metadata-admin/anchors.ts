@@ -41,6 +41,21 @@ const datasetCell = (value: unknown): React.ReactNode =>
   );
 
 /**
+ * The action list's Object Name and the dataset and sharing-rule lists' Object
+ * column name the object by its label (`./objectNameCell.tsx`), loaded on first draw for the
+ * reason the dataset cell above is.
+ */
+const ObjectValueCell = React.lazy(() =>
+  import('./objectNameCell.js').then((m) => ({ default: m.ObjectValueCell })),
+);
+const objectCell = (value: unknown): React.ReactNode =>
+  React.createElement(
+    React.Suspense,
+    { fallback: typeof value === 'string' ? value : null },
+    React.createElement(ObjectValueCell, { value }),
+  );
+
+/**
  * Whether `regions` place a component on a `full` record page, by the spec's
  * own reading: `checkPageRecordPlacesComponent` is the refusal the save door
  * raises at `regions` for a `full` record page that places none.
@@ -426,6 +441,8 @@ export function registerBuiltinAnchors(): void {
       order: 55,
     }],
     createFields: ['label', 'name', 'objectName', 'icon'],
+    // The spec's `objectName` column, by the object's label.
+    listCells: { objectName: { render: objectCell } },
     createDerive: [
       { from: 'label', to: 'name', transform: 'slugify', untilUserEdits: true },
     ],
@@ -536,6 +553,14 @@ export function registerBuiltinAnchors(): void {
     // description.
   });
 
+  // A dataset: the spec's `object` column, by the object's label. Only the
+  // cell is registered; everything else the dataset list and editor draw is
+  // the served type entry's, as before.
+  registerMetadataResource({
+    type: 'dataset',
+    listCells: { object: { render: objectCell } },
+  });
+
   // objectui#12982 — the declared sharing rules Setup lists read-only
   // (`sharing-rule-catalog.ts`): what each grants, and the package that
   // declares it.
@@ -546,6 +571,9 @@ export function registerBuiltinAnchors(): void {
     // objectstack#36860 — name / label / object / shared with / access level
     // are the spec's columns; the declaring package is served beside each row.
     listCells: {
+      // objectstack#40579 — the protected object by its label, as the action
+      // and dataset lists name theirs.
+      object: { render: objectCell },
       sharedWith: {
         render: (value) => {
           const v = value as { type?: unknown; value?: unknown } | null | undefined;

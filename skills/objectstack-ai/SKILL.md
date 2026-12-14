@@ -2,18 +2,17 @@
 name: objectstack-ai
 description: >
   Design ObjectStack AI skills, tools, knowledge sources, and the open-edition
-  MCP server surface. Use when the user is adding `*.skill.ts` / `*.tool.ts`,
-  configuring an LLM provider, wiring the tools a skill grants, indexing
-  ObjectStack data as a knowledge source for RAG, or writing a context pack
-  (`aiContexts`). Agents themselves are
-  platform-internal (`ask` / `build`) — third parties extend them via skills,
-  not by authoring `*.agent.ts`. Do not use for general LLM prompting questions
-  unrelated to ObjectStack metadata.
+  MCP server surface. Use when the user is adding `*.skill.ts` / `*.tool.ts` /
+  `*.agent.ts`, configuring an LLM provider, wiring the tools a skill grants,
+  indexing ObjectStack data as a knowledge source for RAG, or writing a context
+  pack (`aiContexts`). Chat agents (`ask` / `build`) are the platform's: skills
+  extend them. Do not use for general LLM prompting questions unrelated to
+  ObjectStack metadata.
 license: Apache-2.0
 compatibility: Requires @objectstack/spec 19.x (Zod v4 schemas)
 metadata:
   author: objectstack-ai
-  version: "19.0.0-next.6"
+  version: "19.0.0"
   domain: ai
   tags: agent, tool, skill, knowledge, context-pack, llm, embedding, mcp
 ---
@@ -49,22 +48,23 @@ export default defineSkill({
 });
 ```
 
-- **Skills are the one extension.** The `agent` type is closed: a stack-authored
-  `*.agent.ts` is filtered out ☁️ (`os validate` warns), and `agent.tools` /
-  `agent.knowledge` are refused. Declare the tools in a `defineSkill` under the
-  stack's `skills`; its `surface` ☁️ names the platform agent that takes
-  them. Scope retrieval on the
+- **Skills extend chat**: `agent.tools` / `agent.knowledge` are refused.
+  Declare the tools in a `defineSkill` under the stack's `skills`; its
+  `surface` ☁️ names the platform agent that takes them. Scope retrieval on the
   knowledge source (`aiExposed`, `source.where`).
+- **Your own agent is a job, not chat**: `instructions` run ☁️ on one record
+  and answer into a `writeBack` field:
+  [references/agents.md](./references/agents.md).
 - **One app's `ask` skills share 8,000 characters**
   (`PACKAGE_SKILL_TEXT_CAP`, `@objectstack/spec/ai`): each active skill with
   `surface` `'ask'` (the default) or `'both'` counts its heading (`label`,
   `name`), `description`, `instructions` and `tools` line; a `'build'` skill
   counts nothing. Over it, `os validate`, `os build` and the metadata save
   refuse the app; a save that trims it always lands.
-- **Every `tools` name resolves** to a platform tool
+- **Name every tool in `tools`**: a platform tool
   (`PLATFORM_PROVIDED_TOOL_NAMES`, `@objectstack/spec/system`), this
-  stack's action tool, `action_*` or a `stack.tools` record,
-  or `os validate` warns (`ai-skill-tool-unresolved`). Over MCP a skill is its
+  stack's action tool or a `stack.tools` record. `os validate` warns on any
+  other and refuses a wildcard (`action_*`). Over MCP a skill is its
   `instructions`, as a prompt: the HTTP door offers it only when the server
   lists every tool it binds.
 - **`triggerConditions`** ☁️ route on context the client reports (`appName`,
@@ -156,9 +156,9 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
   tool's argument.
 - **`split: { strategy: 'markdown', maxChars: 600 }`**: `recursive` (the
   default), `markdown` (per heading) or `whole`. Passages never overlap: no
-  key adds one. An app cutting its own passages indexes those child records
-  with `strategy: 'whole'` and `documentBy` (the parent link):
-  `granularity: 'record'` without `groupBy` then answers one hit per parent.
+  key adds one.
+- **Ordering hits for the asker, what a hit brings, an app's own passages**:
+  [references/knowledge-sources.md](./references/knowledge-sources.md).
 
 ## Common Pitfalls
 

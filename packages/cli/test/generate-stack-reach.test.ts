@@ -261,7 +261,7 @@ describe('[#20215] refused: the write would stop a loading config from loading',
     expect(runs.flowControl.code, out(runs.flowControl)).toBe(0);
     expect(runs.actionControl.code, out(runs.actionControl)).toBe(0);
     expect(readFileSync(join(dirs.wired, 'src', 'actions', 'index.ts'), 'utf-8'))
-      .toContain("export { default as approve } from './approve.action';");
+      .toContain("export { default as approve } from './approve.action.js';");
     // The action's own name carries the namespace (ruling C on #30798).
     expect(runs.actionControl.stdout).toContain(`'${NS}_approve'`);
     // The bindings, named: the object passed, and the stack's only flow.
@@ -278,7 +278,7 @@ describe('[#20215] the barrel step asks which names the barrel exports, not what
   it('`os g dashboard port` into the empty `export {};` barrel exports `port`, and reaches', () => {
     expect(runs.dashboardPort.code, out(runs.dashboardPort)).toBe(0);
     expect(readFileSync(join(dirs.wired, 'src', 'dashboards', 'index.ts'), 'utf-8'))
-      .toContain("export { default as port } from './port.dashboard';");
+      .toContain("export { default as port } from './port.dashboard.js';");
     expect(runs.dashboardPort.stdout).not.toContain('import * as dashboards');
   });
 });
@@ -288,7 +288,7 @@ describe('[#20215] not wired: exit 0, the config untouched, and the lines that w
     expect(runs.viewPreFix.code, out(runs.viewPreFix)).toBe(0);
     expect(existsSync(join(dirs.preFix, 'src', 'views', 'item.view.ts'))).toBe(true);
     expect(readFileSync(join(dirs.preFix, CONFIG), 'utf-8')).toBe(before.preFixConfig[CONFIG]);
-    expect(runs.viewPreFix.stdout).toContain("import * as views from './src/views';");
+    expect(runs.viewPreFix.stdout).toContain("import * as views from './src/views/index.js';");
     expect(runs.viewPreFix.stdout).toContain('views: Object.values(views),');
     expect(runs.viewPreFix.stdout).toContain(`'${NS}_item'`);
   });
@@ -296,7 +296,7 @@ describe('[#20215] not wired: exit 0, the config untouched, and the lines that w
   it('a directory with no config', () => {
     expect(runs.dashboardBare.code, out(runs.dashboardBare)).toBe(0);
     expect(existsSync(join(dirs.bare, 'src', 'dashboards', 'sales.dashboard.ts'))).toBe(true);
-    expect(runs.dashboardBare.stdout).toContain("import * as dashboards from './src/dashboards';");
+    expect(runs.dashboardBare.stdout).toContain("import * as dashboards from './src/dashboards/index.js';");
   });
 });
 

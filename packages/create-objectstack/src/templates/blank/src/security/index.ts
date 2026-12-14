@@ -3,5 +3,3 @@
 // export of this file to the stack, so a permission exported here is part of it,
 // and a permission file this index does not export is never loaded.
 export {};
-export { default as member } from './member.permission';
-export { default as staff } from './staff.permission';

@@ -252,6 +252,7 @@ const DECLARED_WATCH_HINTS = [
   'packages/drivers/driver-sql/src/sql-driver-aggregation.ts',
   'packages/drivers/driver-sql/src/sql-driver-autonumber.ts',
   'packages/drivers/driver-sql/src/sql-driver-balanced-group.ts',
+  'packages/drivers/driver-sql/src/sql-driver-boolean-text-cell.ts',
   'packages/drivers/driver-sql/src/sql-driver-bulk-operations.ts',
   'packages/drivers/driver-sql/src/sql-driver-class-head.ts',
   'packages/drivers/driver-sql/src/sql-driver-declared-rename.ts',

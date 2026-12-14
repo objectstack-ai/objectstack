@@ -785,6 +785,7 @@ export const DECLARATION_READER_FILES = Object.freeze([
   'test/published-subpath-hook-body.pin.test.ts',
   'test/scaffold-emission-typechecks.test.ts',
   'test/scaffold-test-script-passes.test.ts',
+  'test/scaffold-typechecks-under-nodenext.test.ts',
 ]);
 
 // The run's queue population holds every listed reader; a nightly-tier run

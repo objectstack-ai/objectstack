@@ -364,10 +364,19 @@ describe('the phone card follows the object\'s highlightFields (objectstack#3789
     expect(labels(first)).toEqual(['Quantity']);
   });
 
-  it('drops an empty highlighted part rather than drawing it', async () => {
+  // objectstack#39024 — the highlight card keeps the empty part as a slot for
+  // its wide columns, but the narrow line still leaves it out: the slot is
+  // hidden below the card's wide width and prints no value.
+  it('leaves an empty highlighted part out of the narrow line rather than drawing it', async () => {
     const { second } = await lineCards(RELATED, ['total_price', 'quantity', 'unit_price', 'discount']);
     expect(within(second).getByTestId('grid-card-amount').textContent).toBe('CN¥10,000.00');
-    expect(labels(second)).toEqual(['Quantity', 'Sales Price']);
+    const narrowLabels = within(second).queryAllByTestId('grid-card-subtitle-label')
+      .filter((el) => !el.closest('[data-empty-value]'))
+      .map((el) => el.textContent?.trim());
+    expect(narrowLabels).toEqual(['Quantity', 'Sales Price']);
+    const empty = within(second).getByTestId('grid-card-subtitle-empty').closest('[data-empty-value]') as HTMLElement;
+    expect(empty).toHaveClass('hidden', '@lg:flex');
+    expect(empty.textContent).not.toMatch(/\d/);
   });
 
   it('draws a highlighted field no column shows, and the fetch asks for it', async () => {

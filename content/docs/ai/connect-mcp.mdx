@@ -194,7 +194,9 @@ these defaults:
   used (at most once an hour) and shows on the API Keys page.
 - **Keys created before the policy.** A key that was created with no expiry
   date gets one year of grace from the moment the deployment started enforcing
-  the policy (recorded once, as `api_key_policy_started_at`). The date is
+  the policy (recorded once, and shown as `api_key_policy_started_at`, the
+  value that setting takes until an operator saves another; resetting it
+  returns to the recorded date). The date is
   written onto the key's `expires_at` the first time it is used, so the API
   Keys page shows it, and the refusal after it names it. A key with no recorded
   use counts its inactivity from that same moment (or from its own creation,
@@ -557,6 +559,13 @@ can reach is the **default exposure policy (v1)**:
   sign-in phone) withheld, on results and on filters. Names repeat, so where
   several people share one, the agent tells them apart by email. No write tool
   opens it.
+  `sys_task` and `sys_note` declare it too, so an agent answers "which of my
+  tasks are overdue?" or reads your notes: it is served the rows your own task
+  and note lists show you, a task you created or one assigned to you, a note
+  you created, and never another member's private task or note. A task or note
+  that names a record (`object_name` + `record_id`) is served with that pair as
+  stored; the agent learns that record's name only by reading the record
+  itself, as you. No write tool opens either.
 - **Actions require the author's opt-in**: `ai: { exposed: true }` plus an
   `ai.description` of at least 40 characters, and the action must be callable
   without a UI. In the open framework that means three types — `script`
@@ -662,9 +671,10 @@ empty list until then.
 **A skill is offered only where its tools are.** A skill's instructions teach
 the model to call the tools it binds, so `prompts/list` and `prompts/get` offer
 a skill only when the connection's own tool list carries every entry of its
-`tools`: a plain name by a tool of that name, a trailing wildcard (`describe_*`)
-by any listed tool it matches, and any entry that starts with `action_`
-(`action_*` included) also by `run_action`. `case_triage` above is offered on a
+`tools`: a plain name by a tool of that name, and any entry that starts with
+`action_` also by `run_action`. A trailing wildcard is a platform-skill pattern
+(`os validate` refuses one in an app skill): where a skill carries one, it is
+served by any listed tool it matches. `case_triage` above is offered on a
 connection that lists `query_records` and `run_action`. A token without the `actions:execute` scope
 lists no `run_action`, so it is not offered `case_triage`, and `prompts/get`
 answers it as it answers an unknown prompt name. A skill that binds no tool is
@@ -680,12 +690,15 @@ shortened to its head plus a hash, so take the exact spelling from
 `actionToolName` in `@objectstack/spec/ai` rather than writing a long one by
 hand. The older `action_<action>` spelling of an object-bound Action still
 resolves, but to every exposed Action of that name, whatever its object.
-`action_*` keeps its meaning: every exposed Action.
+A skill your app ships names each of those tools, one entry per tool:
+`os validate` refuses a trailing wildcard such as `action_*` there
+(`ai-skill-tool-wildcard`) and lists the names to write in its place. Only the
+platform's own skills subscribe with `action_*`, to every exposed Action.
 
 **A skill written for the in-product agents opts out.** The binding answers
 whether a connection *can* run a playbook, not whether the playbook is written
 for MCP: a skill can bind tools MCP serves under the same names
-(`create_record`, `action_*` through `run_action`) and still tell the model to
+(`create_record`, an `action_` tool through `run_action`) and still tell the model to
 call in-product tools or wait for the in-product approval card. Set
 `mcpPrompt: false` on such a skill and it is never offered as a prompt:
 `prompts/list` leaves it out and `prompts/get` answers it as an unknown prompt
@@ -706,6 +719,16 @@ export const RecordWritingSkill = defineSkill({
   mcpPrompt: false, // written for the in-product agents only
 });
 ```
+
+**A skill offered as a prompt is public to whoever connects.** On MCP the model
+runs in the client, so serving the prompt and showing its text are the same act:
+any signed-in user whose connection is offered the skill can read its
+`instructions` in full through `prompts/get`. The `/meta` reads hold a skill's
+`instructions` back from a caller that holds neither `manage_metadata` nor
+`studio.access`; the prompt surface does not, by design. Keep internal policy
+or approval thresholds you do not want members to read out of a skill offered
+over MCP, or set `mcpPrompt: false` on that skill so it is never offered as a
+prompt on any connection.
 
 **Only the instructions half projects.** A skill's `tools` / `surface` /
 `triggerConditions` are bound by the **in-product agent runtime** (the `ask` /

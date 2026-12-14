@@ -67,6 +67,21 @@
  * false one. A regular-expression literal is not blanked; one that spells a
  * whole write call is the accepted remainder.
  *
+ * [#37838] Three more remainders of reading without a parse, accepted and
+ * listed here so none reads as a guarantee:
+ *
+ *   - A template literal is blanked from its opening backtick to the next
+ *     backtick, `${ }` included. A template nested inside `${ }` therefore
+ *     ends the outer one early, and the nested template's own text is read as
+ *     code: a call spelled there is a FALSE finding.
+ *   - A regular-expression literal holding a quote (`/'/`) opens a string at
+ *     that quote, so the rest of the line is read inverted: code after it is
+ *     blanked (a missed finding) and string text after it is read as code.
+ *   - A function parameter that shadows a bound alias is not a declaration
+ *     the "declared once" count sees, so `function f(api) { api.object(…)
+ *     .update(…) }` beside `const api = ctx.api` is read as the alias: a
+ *     FALSE finding.
+ *
  * ## Severity
  *
  * `error`: the grant is a fact of the metadata and the refusal is a fact of

@@ -46,12 +46,14 @@ import { installedManifestsOfEngine } from './installed-manifests.js';
 import { packageDependencyClosure, pairsOf, type PackageClosureRegistry } from '@objectstack/metadata-core';
 import { disabledExactAddressHolder } from './protocol-exact-qualifier.js';
 import type { PrereadActiveRows } from './protocol-meta-item-reads.js';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
 import { RELATED_LISTS_ARRANGEMENT_DECORATION, type RelatedListsArrangement } from '@objectstack/spec/data';
+import type { MetadataReadDecoration } from '@objectstack/spec/kernel';
 import { overlayMemberValue, overlayMemberWhere } from './migrations/overlay-index.js';
 import { isServedOverrideRowOf } from './served-override.js';
 import { servesEnvironmentRowBesideShippers } from './protocol-environment-row-beside-shippers.js';
+import { isOwnPackageItemRow } from './protocol-own-package-item.js';
 import {
     isActionWithheldByDisabledPackage,
     isItemOfDisabledPackage,
@@ -549,6 +551,68 @@ async function storedRowHoldersRefusal(
 }
 
 /**
+ * [#34402 ruling A 7666203447, ADR-0150 D3/D10, ADR-0146 D2] The read naming
+ * no package of a name an enabled package ships, beside a stored row that is
+ * ANOTHER package's own item of the name ({@link isOwnPackageItemRow}: bound to
+ * a package that is no shipper, no shipper's pair, meets no shipper, depends on
+ * no shipper of an overridable type, and declares no `overrides`): the name
+ * has two holders, so the read is refused naming each
+ * (`409 RESOURCE_CONFLICT`, `ambiguous-in-environment`), as a name two
+ * packages ship is. It served the shipper's item, or the registry's one bare
+ * slot's entry, whichever was registered last: a different package's item by
+ * load order.
+ *
+ * The holders are the enabled shippers and the enabled packages such rows are
+ * bound to. A disabled package holds nothing here. `undefined` when no such
+ * row is stored, leaving the read as it was: a shipper's own row, its pair's
+ * row and a package-less row are judged by the reads as before. The plain
+ * read throws it ({@link readMetaItemFace}); the layered door answers it as its
+ * step 1c (`packagelessLayeredReadRefusal`).
+ */
+export async function ownItemHoldersRefusal(
+    host: Pick<ServedRowHost, 'engine' | 'shippedArtifactsOf' | 'readItemActiveRows' | 'declinesStoredRow' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
+    type: string, name: string, member?: string,
+): Promise<PackageScopedNameRefusedError | undefined> {
+    const registry: any = host.engine?.registry;
+    const disabled = (id: string): boolean => typeof registry?.isPackageDisabled === 'function' && registry.isPackageDisabled(id) === true;
+    const shippers = [...shippingPackageIds(host.shippedArtifactsOf(type, name, undefined, member))].filter((id) => !disabled(id));
+    if (shippers.length === 0) return undefined;
+    let activeRows: Awaited<ReturnType<ServedRowHost['readItemActiveRows']>>;
+    try {
+        activeRows = await host.readItemActiveRows(type, name);
+    } catch (error) {
+        host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+        return undefined;
+    }
+    const singular = pluralToSingular(type);
+    const memberWhere = { type: singular, name, state: 'active', ...overlayMemberWhere(singular, member) };
+    const owners = new Set<string>();
+    for (const row of activeRows) {
+        if (!rowMatchesOverlayWhere(row, memberWhere)) continue;
+        if (!isOwnPackageItemRow(host.engine, type, name, row)) continue;
+        const packageId = (row as { package_id?: unknown }).package_id as string;
+        if (!disabled(packageId)) owners.add(packageId);
+    }
+    if (owners.size === 0) return undefined;
+    const holders = [...new Set([...shippers, ...owners])].sort();
+    if (holders.length < 2) return undefined;
+    const base = {
+        status: 'refused' as const,
+        reason: 'ambiguous-in-environment' as const,
+        type: type as PackageScopedResolvableType,
+        name,
+        callerPackageId: null,
+        candidates: holders.map((packageId) => ({ kind: 'package' as const, packageId })),
+    };
+    const error = new PackageScopedNameRefusedError({ ...base, message: packageScopedRefusalMessage(base) });
+    // The layered chains' step 1c answers it too ({@link packagelessLayeredReadRefusal}
+    // asks this judgment first), so the chains hand it over as they hand over
+    // {@link storedRowHoldersRefusal}'s.
+    Object.defineProperty(error, STORED_ROW_HOLDERS_REFUSAL, { value: true });
+    return error;
+}
+
+/**
  * [#32183, #32354] The judgment of the address a read naming no package takes
  * for a name a disabled package also holds: the registry's served holder
  * ({@link servedHolderAddressOf}), else the stored rows' ({@link
@@ -664,7 +728,7 @@ export async function declaredMemberOverrideAddressOf(
         host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
         activeRows = [];
     }
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     const where = { type: singular, name, state: 'active', ...overlayMemberWhere(singular, addressed) };
     const installed = installedManifestsOfEngine(host.engine);
     return activeRows.some((row) => rowMatchesOverlayWhere(row, where) && isServedOverrideRowOf(row, shipper, installed))
@@ -756,7 +820,7 @@ export async function rowHeldBaseAddressOf(
     // addresses it (reachable without `?member=` and from `/published`). That
     // mirror is left as it was: a dependent's canonical row over a base that
     // holds only another member is served naming no package (the S1 pin).
-    return typeof overlayMemberValue(PLURAL_TO_SINGULAR[type] ?? type, member) === 'string' ? base : undefined;
+    return typeof overlayMemberValue(pluralToSingular(type), member) === 'string' ? base : undefined;
 }
 
 /**
@@ -775,7 +839,7 @@ async function rowHeldBaseJudgment(
 ): Promise<{ base: string; atMember: ReadonlySet<string>; pairAmongHolders: boolean } | undefined> {
     const registry: any = host.engine?.registry;
     if (typeof registry?.readsByPackage !== 'function' || registry.readsByPackage(type) !== true) return undefined;
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     // [#34441 contract review M1] A bundled type only. For a type with no
     // members every row of the name is at the member, and the registry names
     // every holder (`packageScopedHoldersOf` with no discriminator: a bundle
@@ -906,14 +970,94 @@ export function withRelatedListsArrangementDecoration(registry: unknown, item: u
     };
 }
 
+/** [#39738] The served object read's validation-rule provenance key, one of `METADATA_READ_DECORATIONS`. */
+const VALIDATION_RULE_PROVENANCE_DECORATION = '_validationRuleProvenance' satisfies MetadataReadDecoration;
+
+/**
+ * [#39738, ruling 7411414171 (B)] One validation rule of a served object, as
+ * the registry fold that serves it decided: the package whose rule it is, and
+ * whether it runs. `active`: the rule is in the served `validations` (its own
+ * `active: false` aside, which is the rule's switch, not this). `held`: a
+ * `.custom` package's copy under a name a package ships; the fold left it
+ * out, so it does not run, and `heldBy` names the package whose rule runs
+ * under that name.
+ */
+export interface ValidationRuleProvenance {
+    readonly name: string;
+    /** The package that contributes the rule; absent when its contributor names none. */
+    readonly packageId?: string;
+    readonly state: 'active' | 'held';
+    /** `held` only: the package whose rule runs under the name; absent when its contributor names none. */
+    readonly heldBy?: string;
+}
+
+/**
+ * [#39738] The key under which the registry fold leaves a served object's
+ * rule provenance on the body it serves (`SchemaRegistry.getObject`), as a
+ * non-enumerable property: no spread, clone or serialisation of the body
+ * carries it, so it reaches a client only through
+ * {@link withValidationRuleProvenanceDecoration}. A registered symbol
+ * (`Symbol.for`), so the writer (`@objectstack/objectql`) and this reader
+ * agree even where the two load different builds of this package.
+ */
+export const SERVED_VALIDATION_RULE_PROVENANCE: unique symbol = Symbol.for('objectstack.servedValidationRuleProvenance');
+
+/** [#39738] The rule provenance the fold left on a served object body, or `undefined` when it left none. */
+export function servedValidationRuleProvenanceOf(served: unknown): readonly ValidationRuleProvenance[] | undefined {
+    if (served === null || typeof served !== 'object') return undefined;
+    const provenance = (served as { [SERVED_VALIDATION_RULE_PROVENANCE]?: unknown })[SERVED_VALIDATION_RULE_PROVENANCE];
+    return Array.isArray(provenance) ? provenance as readonly ValidationRuleProvenance[] : undefined;
+}
+
+/**
+ * [#39738, ruling 7411414171 (B)] `item` with the served object read's
+ * `_validationRuleProvenance` decoration: each served validation rule with
+ * the package it is folded from and `state: 'active'`, then each `.custom`
+ * copy the fold holds (`state: 'held'`, `heldBy` the package whose rule runs
+ * under its name), as the registry fold left it on the object it serves
+ * ({@link servedValidationRuleProvenanceOf} over `SchemaRegistry.getObject`).
+ * `item` itself when no package extends the object (every served rule is
+ * then the owner's), when the registry cannot answer, or when `item` is a
+ * pending draft's body (`_draft: true`): a draft is never folded, so the
+ * published fold's list would not describe its `validations`.
+ *
+ * Why it is served: which package a served rule comes from, and that a
+ * customer's copy does not run, are decisions of the registry fold. A console
+ * that compared rule bodies to guess them answered wrong for a copy identical
+ * to the package's rule and for an extender's rule; it reads this instead.
+ *
+ * A read decoration (`METADATA_READ_DECORATIONS`, `@objectstack/spec`), on the
+ * faces {@link withWithheldFieldsDecoration} is stamped on and no other.
+ */
+export function withValidationRuleProvenanceDecoration(registry: unknown, item: unknown, name?: string): unknown {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
+    const body = item as Record<string, unknown>;
+    // [#39738, L2 S1] A pending draft's body (`previewDrafts`, `?preview=draft`,
+    // MCP `get_metadata_item` with no `state`) was never folded with its
+    // extenders, so the published fold's provenance would describe rules that
+    // body does not carry. It is served undecorated.
+    if (body._draft === true) return item;
+    const objectName = typeof name === 'string' && name !== '' ? name : body.name;
+    const r = registry as { getObject?: (name: string) => unknown } | null | undefined;
+    if (typeof objectName !== 'string' || typeof r?.getObject !== 'function') return item;
+    const provenance = servedValidationRuleProvenanceOf(r.getObject(objectName));
+    if (provenance === undefined) return item;
+    return { ...body, [VALIDATION_RULE_PROVENANCE_DECORATION]: provenance.map((entry) => ({ ...entry })) };
+}
+
 /**
  * `item` with every decoration the served object read derives from the
- * registry: {@link withWithheldFieldsDecoration} and
- * {@link withRelatedListsArrangementDecoration}. `item` itself when neither
+ * registry: {@link withWithheldFieldsDecoration},
+ * {@link withRelatedListsArrangementDecoration} and
+ * {@link withValidationRuleProvenanceDecoration}. `item` itself when none
  * applies. The one call of the served by-name read and the served list.
  */
 export function withServedObjectDecorations(registry: unknown, item: unknown, name?: string): unknown {
-    return withRelatedListsArrangementDecoration(registry, withWithheldFieldsDecoration(registry, item, name), name);
+    return withValidationRuleProvenanceDecoration(
+        registry,
+        withRelatedListsArrangementDecoration(registry, withWithheldFieldsDecoration(registry, item, name), name),
+        name,
+    );
 }
 
 /** The body of `ObjectStackProtocolImplementation#readMetaItemFace`; the method's docblock there is its contract. */
@@ -970,6 +1114,13 @@ export async function readMetaItemFace(
     // ({@link servesEnvironmentRowBesideShippers}): no holder's address.
     const environmentRow = !request.packageId && request.state !== 'draft'
         && await servesEnvironmentRowBesideShippers(judgeHost, request.type, request.name, member);
+    // [#34402 ruling A] …and a name a package ships beside another package's
+    // own stored item of it has two holders: refused naming each
+    // ({@link ownItemHoldersRefusal}), never one of them by load order.
+    if (!request.packageId && !environmentRow) {
+        const refused = await ownItemHoldersRefusal(judgeHost, request.type, request.name, member);
+        if (refused !== undefined) throw refused;
+    }
     const servedAddress = request.packageId || environmentRow
         ? undefined
         : await servedAddressOf(judgeHost, request.type, request.name, member, { refuseWithoutDisabled: true })

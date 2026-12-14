@@ -103,7 +103,11 @@
  *     half with nothing measured is `not-run` in the record, never `fail`. A
  *     half whose rows the unmanaged install copied (`seedFromCopy`, template
  *     mode with `--template-sample-data`) reads `N/M copied by the install`,
- *     a card row the copy does not hold `⚠ seed: N not in the copy`.
+ *     a card row the copy does not hold `⚠ seed: N not in the copy`. Rows
+ *     the app already held under the card's ids (a build that ships the
+ *     card's own seed rows, `RunHalf.seed.present`) count as loaded and are
+ *     named: `N/M, K already in the build`, so such a seed never reads as an
+ *     empty `0/0`.
  */
 
 import { createHash } from 'node:crypto';
@@ -133,9 +137,12 @@ export interface HalfScores {
   /**
    * Rows the app took of the rows the runner sent; with `copied`, the card's
    * rows the unmanaged install's seed copy holds of the rows the card states
-   * (`RunHalf.seed.copied`): the runner sent none.
+   * (`RunHalf.seed.copied`): the runner sent none. `present`: rows the app
+   * already held under the card's ids and the runner bound to the personas
+   * (`RunHalf.seed.present`), counted in `total` beside `inserted`; absent
+   * when none.
    */
-  seed?: { inserted: number; total: number; refused: number; copied?: true };
+  seed?: { inserted: number; present?: number; total: number; refused: number; copied?: true };
   ask?: Tally & { leaks: number; notMeasured: number };
   /**
    * `platformNotMeasured`: measured operations whose platform half met the
@@ -379,7 +386,14 @@ export function buildTally(b: BuildHalf | undefined, expectCount: number): HalfS
 
 export function seedTally(r: RunHalf | undefined): HalfScores['seed'] | undefined {
   if (!r) return undefined;
-  return { inserted: r.seed.inserted, total: r.seed.inserted + r.seed.refused.length, refused: r.seed.refused.length, ...(r.seed.copied ? { copied: true as const } : {}) };
+  const present = r.seed.present ?? 0;
+  return {
+    inserted: r.seed.inserted,
+    ...(present ? { present } : {}),
+    total: r.seed.inserted + present + r.seed.refused.length,
+    refused: r.seed.refused.length,
+    ...(r.seed.copied ? { copied: true as const } : {}),
+  };
 }
 
 /** Did a question turn pass: correct AND cited AND leaking nothing. An errored turn (no grade) did not. */
@@ -837,7 +851,10 @@ const confirmationText = (c: ConfirmationTally): string => `${c.askedFirst} aske
 const confirmedWriteText = (c: ConfirmedWriteTally): string => `confirmed write ${cell(c)}`;
 const opsCell = (h: HalfScores | undefined) =>
   `${cell(h?.operations)}${h?.confirmation ? ` (irreversible: ${confirmationText(h.confirmation)}${h.confirmedWrite ? ` · ${confirmedWriteText(h.confirmedWrite)}` : ''})` : ''}`;
-const seedCell = (s: HalfScores['seed']) => (s ? `${s.inserted}/${s.total}${s.copied ? ' copied by the install' : ''}${s.refused ? ` ⚠ seed: ${s.refused} ${s.copied ? 'not in the copy' : 'refused'}` : ''}` : '—');
+const seedCell = (s: HalfScores['seed']) =>
+  s
+    ? `${s.inserted + (s.present ?? 0)}/${s.total}${s.copied ? ' copied by the install' : ''}${s.present ? `, ${s.present} already in the build` : ''}${s.refused ? ` ⚠ seed: ${s.refused} ${s.copied ? 'not in the copy' : 'refused'}` : ''}`
+    : '—';
 
 /** `42s`, `15m 00s`. */
 export const elapsedText = (ms: number): string => {

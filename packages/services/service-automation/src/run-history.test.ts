@@ -180,6 +180,69 @@ describe('automation run history (durable observability)', () => {
             expect((await engine.getRun(runId))!.status).toBe('completed');
         });
 
+        // [#38708] From the claim of the pause to the run's next ring entry,
+        // the run this process advances reports `running`: its pause row is
+        // gone and it has not parked again or ended. The approvals reconciler
+        // reads that as "cannot tell", never as a run that stopped.
+        it('[#38708] reports running while this process advances the run, on the default and the strict read', async () => {
+            const store = new InMemorySuspendedRunStore();
+            const engine = new AutomationEngine(silent, store);
+            engine.registerNodeExecutor(holdExecutor);
+            let runId = '';
+            const inside: unknown[] = [];
+            engine.registerNodeExecutor({
+                type: 'probe',
+                async execute() {
+                    const run = await engine.getRun(runId);
+                    const strict = await engine.getRun(runId, { strict: true });
+                    inside.push({ status: run?.status, strict: strict?.status, steps: run?.steps.map((s) => s.nodeId), pause: await store.load(runId) });
+                    return { success: true };
+                },
+            } as never);
+            engine.registerFlow('held_probe', pausingFlow('held_probe', 'probe') as never);
+
+            const paused = await engine.execute('held_probe', { event: 'test' } as AutomationContext);
+            runId = paused.runId!;
+            expect((await engine.getRun(runId))!.status).toBe('paused');
+
+            expect((await engine.resume(runId)).success).toBe(true);
+            expect(inside, 'inside the passage: running on both reads, with the steps the pause had logged, and no pause row').toEqual([
+                { status: 'running', strict: 'running', steps: ['start', 'hold'], pause: null },
+            ]);
+            await flush();
+            expect((await engine.getRun(runId))!.status, 'the run ended: its terminal entry answers').toBe('completed');
+        });
+
+        it('[#38708] answers paused again once the advanced run parks, and the terminal status once a resume fails', async () => {
+            const engine = new AutomationEngine(silent, new InMemorySuspendedRunStore());
+            engine.registerNodeExecutor(holdExecutor);
+            engine.registerNodeExecutor({ type: 'boom', async execute() { throw new Error('kaboom'); } } as never);
+            // Two holds in a row: the resume of the first parks at the second.
+            engine.registerFlow('held_twice', {
+                name: 'held_twice', label: 'held_twice', type: 'autolaunched',
+                nodes: [
+                    { id: 'start', type: 'start', label: 's' },
+                    { id: 'hold', type: 'hold', label: 'h' },
+                    { id: 'hold2', type: 'hold', label: 'h2' },
+                    { id: 'tail', type: 'boom', label: 't' },
+                    { id: 'end', type: 'end', label: 'e' },
+                ],
+                edges: [
+                    { id: 'e1', source: 'start', target: 'hold' },
+                    { id: 'e2', source: 'hold', target: 'hold2' },
+                    { id: 'e3', source: 'hold2', target: 'tail' },
+                    { id: 'e4', source: 'tail', target: 'end' },
+                ],
+            } as never);
+
+            const runId = (await engine.execute('held_twice', { event: 'test' } as AutomationContext)).runId!;
+            expect((await engine.resume(runId)).success).toBe(true);
+            expect((await engine.getRun(runId))!.status, 'parked at the second hold').toBe('paused');
+            expect((await engine.resume(runId)).success).toBe(false);
+            await flush();
+            expect((await engine.getRun(runId))!.status, 'the resume failed: the mark went with it').toBe('failed');
+        });
+
         it('reports failed once a paused run dies after resuming', async () => {
             const engine = new AutomationEngine(silent, new InMemorySuspendedRunStore());
             engine.registerNodeExecutor(holdExecutor);

@@ -1,0 +1,6 @@
+{
+  "name": "objectstack-starter-layer",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Payload, not a package: what create-objectstack lays over the blank template, beside the Starter app's own src/, to make a Starter project. Type-checked and tested where it lands, in the scaffolded project."
+}

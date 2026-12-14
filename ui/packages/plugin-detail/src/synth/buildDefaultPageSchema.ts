@@ -30,6 +30,7 @@ import { detectStatusField } from '@object-ui/types';
 import { resolveNameField } from '@object-ui/core';
 import { inferDetailColumns } from '../autoLayout';
 import { relatedListEntryNames } from './relatedListEntry';
+import { buildLongTextTabItems, longTextTabFieldOf, longTextTabFields } from './longTextFieldTabs';
 
 /** Minimal shape of an object definition we read here. We deliberately
  *  duck-type so this helper has zero hard dependency on a specific
@@ -287,6 +288,14 @@ export interface BuildPageOptions {
      * `relatedList: 'primary'` one never did.
      */
     keepsTab?: boolean;
+    /**
+     * objectstack#41112 — a record pointer's list of a child that also holds a
+     * lookup / master_detail to this object (the host copies
+     * `deriveRelatedLists`' flag): a bare `relatedLists` entry naming the
+     * child does not place its tab; only `child.field` does
+     * (`relatedListEntryNames`).
+     */
+    byFieldOnly?: boolean;
   }>;
   // objectstack#27055 (Target 3): `showActivity` and `history` are gone too.
   // The timeline is ONE stream — discussion, activity (`sys_activity`) and
@@ -1071,7 +1080,9 @@ export function bodyTablePlacement(
 
 /**
  * Sub-builder: the `page:tabs` node. Emits the 概览 tab (value `details`),
- * always first, then one tab per ordinary related list, the Attachments tab,
+ * always first, then one tab per long-text field (`field:FIELD`,
+ * objectstack#40473), the object's field tabs, one tab per ordinary related
+ * list, the Attachments tab,
  * the Approvals tab and the Timeline tab (the one stream, objectstack#27055:
  * field changes join it under its Changes filter, so there is no History
  * tab), each after the first only when the options give it content
@@ -1162,11 +1173,17 @@ function synthTabs(
   // fields, the body tables (the host draws the approval band and the meta
   // line there). Every group moved out leaves an overview of its tables and
   // an empty field body (`@objectstack/lint` warns of that declaration).
+  // objectstack#40473 — each long-text field (markdown / richtext / html) is
+  // drawn in a tab of its own (`longTextFieldTabs.ts`), so no field body
+  // draws it: the overview and the field tabs hide it, even where a group
+  // names it; the group keeps its other fields.
+  const longTextFields = longTextTabFields(def);
+  const longTextHidden = longTextFields.length > 0 ? longTextFields : undefined;
   const fieldTabs = fieldTabPlacement(def, resolveDetailSections(def, options.sections));
   const overviewChildren = !fieldTabs
-    ? bodyTablePlacement(def, options.sections, undefined, bodies)
+    ? bodyTablePlacement(def, options.sections, longTextHidden, bodies)
     : fieldTabs.overview.length > 0
-      ? bodyTablePlacement(def, fieldTabs.overview, undefined, bodies)
+      ? bodyTablePlacement(def, fieldTabs.overview, longTextHidden, bodies)
       : [componentNode('record:details', { sections: [] }), ...bodies];
   const items: any[] = [
     {
@@ -1175,12 +1192,14 @@ function synthTabs(
       children: overviewChildren,
     },
   ];
+  // objectstack#40473 — the long-text tabs lead, in field-definition order.
+  items.push(...buildLongTextTabItems(def));
   for (const tab of fieldTabs?.tabs ?? []) {
     items.push({
       label: tab.label,
       value: `${RECORD_PAGE_FIELD_TAB_PREFIX}${tab.key}`,
       ...(tab.icon ? { icon: tab.icon } : {}),
-      children: [componentNode('record:details', { sections: tab.sections })],
+      children: [componentNode('record:details', { sections: tab.sections, hideFields: longTextHidden })],
     });
   }
   // objectstack#35595 — EVERY ordinary related list is a tab of its own, in
@@ -1222,7 +1241,7 @@ function synthTabs(
   // objectstack#34590 — the 动态 tab closes the strip.
   if (timeline.length > 0) items.push({ label: 'Activity stream', value: 'timeline', children: timeline });
   return componentNode('page:tabs', {
-    items: arrangeDeclaredTabs(def?.relatedLists, items, readRelatedListsArrangement(def)?.unlisted),
+    items: arrangeDeclaredTabs(def?.relatedLists, items, readRelatedListsArrangement(def)?.unlisted, sides),
   });
 }
 
@@ -1263,9 +1282,16 @@ const BUILTIN_TAB_VALUES: Readonly<Record<RecordPageBuiltinTab, string>> = {
  * tab is not drawn.
  *
  * Which related lists exist is the host's: `deriveRelatedLists` drops the
- * unlisted side lists. A pure, stable reorder of the tabs already built.
+ * unlisted side lists. `related` is the side lists as passed: a pointer list
+ * flagged `byFieldOnly` sits at its `child.field` entry, never at the bare
+ * child's (objectstack#41112). A pure, stable reorder of the tabs already built.
  */
-function arrangeDeclaredTabs(declared: readonly unknown[] | undefined, items: any[], unlistedTabs?: 'shown' | 'hidden'): any[] {
+function arrangeDeclaredTabs(
+  declared: readonly unknown[] | undefined,
+  items: any[],
+  unlistedTabs?: 'shown' | 'hidden',
+  related: ReadonlyArray<{ objectName: string; relationshipField: string; byFieldOnly?: boolean }> = [],
+): any[] {
   const entries = Array.isArray(declared) ? declared : [];
   if (entries.length === 0 && unlistedTabs !== 'hidden') return items;
   const unlistedShown = unlistedTabs === 'shown';
@@ -1280,6 +1306,10 @@ function arrangeDeclaredTabs(declared: readonly unknown[] | undefined, items: an
   const unlistedRelated = tail < names.length ? tail - 0.5 : unlisted;
   const rank = (tab: any): number | null => {
     const value = typeof tab?.value === 'string' ? tab.value : '';
+    // objectstack#40473 — a long-text field's tab is fixed at the front, as a
+    // field tab is (ruling 7535965032): no entry places it, and it leads
+    // every other tab, in field-definition order.
+    if (longTextTabFieldOf(value) !== undefined) return -2;
     // objectstack#37802 — a field tab is not a related list: no entry places
     // it, and it stays right after the overview, in declared order.
     if (value.startsWith(RECORD_PAGE_FIELD_TAB_PREFIX)) return -1;
@@ -1294,7 +1324,13 @@ function arrangeDeclaredTabs(declared: readonly unknown[] | undefined, items: an
     if (value.startsWith('related:')) {
       const id = value.slice('related:'.length);
       const dot = id.indexOf('.');
-      const list = { childObject: id.slice(0, dot), referenceField: id.slice(dot + 1) };
+      const childObject = id.slice(0, dot);
+      const referenceField = id.slice(dot + 1);
+      // objectstack#41112 — the tab's own list, so a pointer list only
+      // `child.field` names is ranked by the one reading the derivation uses.
+      const byFieldOnly = related.some((rel) => rel.byFieldOnly === true
+        && rel.objectName === childObject && rel.relationshipField === referenceField);
+      const list = { childObject, referenceField, byFieldOnly };
       const at = names.findIndex((name) => name !== undefined && !isRecordPageBuiltinTab(name) && relatedListEntryNames(name, list));
       return at === -1 ? unlistedRelated : at;
     }

@@ -184,23 +184,31 @@ export const NotificationTemplate = ObjectSchema.create({
             required: false,
             // The inbox reads no row, so this is the email subject; the SMS
             // channel sends the body, falling back to this only when the
-            // rendered body is empty (`sms-channel.ts`). The variables named
-            // are the ones `renderNotification` (`template-renderer.ts`) puts
-            // in every render's context whatever the topic (title and body
-            // read the notification's own text); no topic declares its own
-            // payload keys, so the rest are named by their spelling.
+            // rendered body is empty (`sms-channel.ts`). The help names what
+            // every render fills: `{{ topic }}`, and each value the topic
+            // sends, as `{{ name }}` or `{{ payload.name }}` — the variables a
+            // topic declares in the registry, which the form's topic picker
+            // lists. `{{ title }}` / `{{ body }}` are a notification's own
+            // title and text (`renderNotification`, `template-renderer.ts`);
+            // a topic sent outside the notification path fills neither — the
+            // auth SMS topics render through `interpolatePhoneSms`
+            // (plugin-auth), which puts only the topic's own values and
+            // `topic` in the context — so the help scopes them to topics sent
+            // as notifications rather than promising them on every topic.
             description: 'The email subject; an SMS sends it only when the body is empty. '
-                + 'Variables: {{ title }} and {{ body }} (the notification\'s own title and text), {{ topic }}, '
-                + 'and {{ payload.<key> }} for any other value its topic sends.',
+                + 'Variables: {{ topic }}, each value the chosen topic sends as {{ name }} or {{ payload.name }} '
+                + '(the topic picker lists them), and, on topics sent as notifications, {{ title }} and {{ body }} '
+                + '(the notification\'s own title and text).',
         }),
 
         body: Field.markdown({
             label: 'Body',
             required: false,
-            // Same variables as `subject`.
+            // Same variables as `subject`, and the same scoping of title/body.
             description: 'Template body, interpreted per `format`. '
-                + 'Variables: {{ title }} and {{ body }} (the notification\'s own title and text), {{ topic }}, '
-                + 'and {{ payload.<key> }} for any other value its topic sends.',
+                + 'Variables: {{ topic }}, each value the chosen topic sends as {{ name }} or {{ payload.name }} '
+                + '(the topic picker lists them), and, on topics sent as notifications, {{ title }} and {{ body }} '
+                + '(the notification\'s own title and text).',
             // [#39569, ruling 7405856818 on #39412 item 2 = B] The record
             // page draws the body with the saved row's preview under it, as
             // the preview door (`notification-template-preview-routes.ts`)

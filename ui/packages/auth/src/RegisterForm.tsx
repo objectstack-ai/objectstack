@@ -10,6 +10,7 @@ import React, { useState } from 'react';
 import { useAuth } from './useAuth.js';
 import { SocialSignInButtons } from './SocialSignInButtons.js';
 import { TurnstileWidget } from './TurnstileWidget.js';
+import { fillPasswordLengthRule, passwordLengthProblem, usePasswordLengthRule } from './password-length-rule.js';
 import type { AuthLinkComponentProps } from './types.js';
 import {
   AUTH_FIELD_LABEL_CLASS,
@@ -28,11 +29,24 @@ export interface RegisterFormLabels {
   emailLabel?: string;
   emailPlaceholder?: string;
   passwordLabel?: string;
+  /**
+   * May carry a `{min}` hole (and `{max}`), filled with the minimum the server
+   * serves (`emailPassword.minPasswordLength`, otherwise 8), like
+   * `socialButton`'s `{provider}`.
+   */
   passwordPlaceholder?: string;
   confirmPasswordLabel?: string;
   confirmPasswordPlaceholder?: string;
   passwordMismatchError?: string;
+  /** Under the password field when it is shorter than the minimum; may carry a `{min}` hole. */
   passwordTooShortError?: string;
+  /**
+   * Under the password field when it is longer than the maximum the server
+   * serves (`emailPassword.maxPasswordLength`); may carry a `{max}` hole.
+   * Unset, the form shows `errorMessages.PASSWORD_TOO_LONG` (the sentence the
+   * server's own refusal reads), then its English default.
+   */
+  passwordTooLongError?: string;
   /** Under the name field when it is left empty. */
   nameRequiredError?: string;
   /** Under the email field when it is left empty. */
@@ -146,9 +160,6 @@ export interface RegisterFormProps {
 /** The confirm field's own error line, named by its `aria-describedby`. */
 const CONFIRM_ERROR_ID = 'register-confirm-password-error';
 
-/** The minimum the form asks for; better-auth's own default. */
-const MIN_PASSWORD_LENGTH = 8;
-
 /** One `@` with something on both sides and no spaces: the server judges the rest. */
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+$/;
 
@@ -241,6 +252,9 @@ export function RegisterForm({
   intro,
 }: RegisterFormProps) {
   const { signUp, isLoading } = useAuth();
+  // The length rule the server serves (objectstack#40443); better-auth's
+  // default minimum of 8 until it answers, or when it serves none.
+  const { rule: lengthRule } = usePasswordLengthRule();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -271,11 +285,21 @@ export function RegisterForm({
     emailLabel: labels.emailLabel ?? 'Email',
     emailPlaceholder: labels.emailPlaceholder ?? 'name@example.com',
     passwordLabel: labels.passwordLabel ?? 'Password',
-    passwordPlaceholder: labels.passwordPlaceholder ?? 'Create a password (min. 8 characters)',
+    passwordPlaceholder: fillPasswordLengthRule(
+      labels.passwordPlaceholder ?? 'Create a password (min. {min} characters)',
+      lengthRule,
+    ),
     confirmPasswordLabel: labels.confirmPasswordLabel ?? 'Confirm Password',
     confirmPasswordPlaceholder: labels.confirmPasswordPlaceholder ?? 'Confirm your password',
     passwordMismatchError: labels.passwordMismatchError ?? 'Passwords do not match',
-    passwordTooShortError: labels.passwordTooShortError ?? 'Password must be at least 8 characters',
+    passwordTooShortError: fillPasswordLengthRule(
+      labels.passwordTooShortError ?? 'Password must be at least {min} characters',
+      lengthRule,
+    ),
+    passwordTooLongError: fillPasswordLengthRule(
+      labels.passwordTooLongError ?? errorMessages?.PASSWORD_TOO_LONG ?? 'Password must be at most {max} characters',
+      lengthRule,
+    ),
     nameRequiredError: labels.nameRequiredError ?? 'Enter your name',
     emailRequiredError: labels.emailRequiredError ?? 'Enter your email address',
     emailInvalidError: labels.emailInvalidError ?? 'Enter an email address such as name@example.com',
@@ -299,7 +323,9 @@ export function RegisterForm({
     if (name.trim() === '') found.name = l.nameRequiredError;
     if (trimmedEmail === '') found.email = l.emailRequiredError;
     else if (!EMAIL_SHAPE.test(trimmedEmail)) found.email = l.emailInvalidError;
-    if (password.length < MIN_PASSWORD_LENGTH) found.password = l.passwordTooShortError;
+    const lengthProblem = passwordLengthProblem(password, lengthRule);
+    if (lengthProblem === 'too_short') found.password = l.passwordTooShortError;
+    else if (lengthProblem === 'too_long') found.password = l.passwordTooLongError;
     if (password !== confirmPassword) found.confirm = l.passwordMismatchError;
     setFieldErrors(found);
     if (Object.keys(found).length > 0) return;
@@ -426,7 +452,7 @@ export function RegisterForm({
                 clearFieldError('password', 'confirm');
               }}
               required
-              minLength={MIN_PASSWORD_LENGTH}
+              minLength={lengthRule.min}
               autoComplete="new-password"
               disabled={isLoading}
               {...fieldErrorProps('password', fieldErrors)}
@@ -448,7 +474,7 @@ export function RegisterForm({
                 clearFieldError('confirm');
               }}
               required
-              minLength={MIN_PASSWORD_LENGTH}
+              minLength={lengthRule.min}
               autoComplete="new-password"
               disabled={isLoading}
               {...fieldErrorProps('confirm', fieldErrors)}

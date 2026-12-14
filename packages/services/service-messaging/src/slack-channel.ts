@@ -11,6 +11,7 @@ import type {
     RecipientReachQuery,
     SendResult,
 } from './channel.js';
+import { resolveEnvPublicOrigin } from '@objectstack/core';
 import { SLACK_CHANNEL_ID, isTokenRefusal, type SlackAnswer, type SlackLinkStore } from './slack-links.js';
 
 /**
@@ -29,7 +30,12 @@ export interface SlackChannelOptions {
     store: SlackLinkStore;
     /**
      * The deployment's public origin a relative `actionUrl` is made absolute
-     * under; default {@link deploymentOrigin}, read per delivery.
+     * under, read per delivery. `MessagingServicePlugin` hands in the
+     * deployment's one resolver (`publicOriginService` from
+     * `@objectstack/core`; ADR-0043, URL clause as amended 2026-12-11), so
+     * the DM names the address every other link that leaves the Console
+     * does. A host that mounts the channel itself and passes nothing gets
+     * {@link deploymentOrigin}: the environment's address alone.
      */
     getPublicOrigin?(): string | undefined;
 }
@@ -189,20 +195,17 @@ export function absoluteLink(actionUrl: string | undefined, origin: string | und
 }
 
 /**
- * The deployment's public origin, in the order the approval e-mail's link
- * reads it: `OS_AUTH_URL` (legacy `BETTER_AUTH_URL`), then `OS_BASE_URL`; an
- * absolute `http(s)` URL with no trailing slash, else `undefined`.
+ * The origin the environment alone names: `OS_AUTH_URL` (legacy
+ * `BETTER_AUTH_URL`), then `OS_BASE_URL`; an absolute `http(s)` URL with no
+ * trailing slash, else `undefined`.
+ *
+ * The chain itself is `@objectstack/core`'s (`resolveEnvPublicOrigin`), the
+ * one the deployment's public-origin resolver falls back to; this is its
+ * answer without a registered origin, which is all a channel mounted outside
+ * a kernel can read.
  */
 export function deploymentOrigin(env: Readonly<Record<string, string | undefined>> = process.env): string | undefined {
-    const raw = env.OS_AUTH_URL ?? env.BETTER_AUTH_URL ?? env.OS_BASE_URL;
-    if (!raw?.trim()) return undefined;
-    try {
-        const url = new URL(raw.trim());
-        if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
-        return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}`;
-    } catch {
-        return undefined;
-    }
+    return resolveEnvPublicOrigin(env).origin;
 }
 
 /**
@@ -223,9 +226,10 @@ export function deploymentOrigin(env: Readonly<Record<string, string | undefined
  * answers something that is not a URL: no mount, the base the channel used
  * before. No `origin`: none, and the DM carries no link.
  *
- * The origin is the caller's: the channel's `getPublicOrigin` option, else
- * {@link deploymentOrigin}. A host that resolves the origin elsewhere hands it
- * in through that option and keeps this mount rule.
+ * The origin is the caller's: the channel's `getPublicOrigin` option —
+ * the deployment's public-origin resolver, where `MessagingServicePlugin`
+ * mounts the channel — else {@link deploymentOrigin}. Whoever resolves the
+ * origin hands it in through that option and keeps this mount rule.
  */
 export function consoleLinkBase(origin: string | undefined, composer: ConsolePageComposer | undefined): string | undefined {
     if (!origin) return undefined;

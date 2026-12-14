@@ -15,8 +15,8 @@
  * a rule onto such a recipient, with `VALIDATION_FAILED` under `recipient_id`
  * and `defineRule`'s own sentence (`SharingService.userRecipientRefusal`,
  * subject `rule`). An unknown id and a user of another organization get the
- * same answer. The system context, and an update that keeps the stored
- * recipient, are not judged.
+ * same answer. The system context, and an update that keeps both the stored
+ * recipient and organization, are not judged.
  *
  * Real `ObjectQL` + `SqlDriver` (better-sqlite3 `:memory:`), so the hook runs
  * on the engine's own write path and `ctx.previous` is the engine's pre-image.
@@ -118,7 +118,7 @@ async function boot(posture: 'single' | 'isolated' | 'group') {
     ql,
     rules,
     storedRules: async () =>
-      (await driver.find('sys_sharing_rule', {} as never)) as unknown as Array<{ id: string; recipient_id: string; active: unknown }>,
+      (await driver.find('sys_sharing_rule', {} as never)) as unknown as Array<{ id: string; recipient_id: string; organization_id: string; active: unknown }>,
     /** A stored rule written straight to the driver: a row saved before this guard. */
     seedRule: (id: string, recipientId: string, recipientType = 'user') =>
       driver.create('sys_sharing_rule', { ...ruleRow(id, recipientId), recipient_type: recipientType } as never),
@@ -295,5 +295,74 @@ describe('[#38254] the organization a write is judged in', () => {
       'sys_sharing_rule', { id: 'srule_r_repoint', organization_id: ORG_B, recipient_id: MEMBER_B }, { context: ORG_A_ADMIN } as never,
     );
     expect((await storedRules()).map((r) => r.recipient_id)).toEqual([MEMBER_B]);
+  });
+});
+
+describe('[#39387] a move to another organization judges the recipient again, re-sent or not', () => {
+  /** Where each stored rule now stands, by recipient. */
+  const placed = async (storedRules: () => Promise<Array<{ recipient_id: string; organization_id: string }>>) =>
+    (await storedRules()).map((r) => `${r.recipient_id}@${r.organization_id}`);
+
+  it('an update that changes only organization_id is judged in the organization it moves to', async () => {
+    const { ql, storedRules, seedRule } = await boot('group');
+    // MEMBER_A resolves in org_a, where the rule stands, and not in org_b: the write names no recipient at all.
+    await seedRule('r_org_only', MEMBER_A);
+    const refusal = await refusalOf(ql.update(
+      'sys_sharing_rule', { id: 'srule_r_org_only', organization_id: ORG_B }, { context: ORG_A_ADMIN } as never,
+    ));
+    expect(refusal?.code).toBe('VALIDATION_FAILED');
+    expect(refusal?.message).toBe(RULE_REFUSAL(MEMBER_A));
+    expect(refusal?.fields).toEqual([{ field: 'recipient_id', code: 'invalid_value', message: RULE_REFUSAL(MEMBER_A) }]);
+    expect(await placed(storedRules)).toEqual([`${MEMBER_A}@${ORG_A}`]);
+  });
+
+  it('control: an organization_id-only move to an organization the stored user is a member of is stored', async () => {
+    const { ql, storedRules, seedRule } = await boot('group');
+    await seedRule('r_org_only_ok', MEMBER_B);
+    await ql.update('sys_sharing_rule', { id: 'srule_r_org_only_ok', organization_id: ORG_B }, { context: ORG_A_ADMIN } as never);
+    expect(await placed(storedRules)).toEqual([`${MEMBER_B}@${ORG_B}`]);
+  });
+
+  it('a full-form save that moves the rule and re-sends the same user is judged in the organization it moves to', async () => {
+    const { ql, storedRules, seedRule } = await boot('group');
+    await seedRule('r_full', MEMBER_A);
+    const refusal = await refusalOf(ql.update(
+      'sys_sharing_rule', { ...ruleRow('r_full', MEMBER_A), organization_id: ORG_B }, { context: ORG_A_ADMIN } as never,
+    ));
+    expect(refusal?.code).toBe('VALIDATION_FAILED');
+    expect(refusal?.message).toBe(RULE_REFUSAL(MEMBER_A));
+    expect(await placed(storedRules)).toEqual([`${MEMBER_A}@${ORG_A}`]);
+  });
+
+  it('control: the same full-form move re-sending a member of the organization it moves to is stored', async () => {
+    const { ql, storedRules, seedRule } = await boot('group');
+    await seedRule('r_full_ok', MEMBER_B);
+    await ql.update(
+      'sys_sharing_rule', { ...ruleRow('r_full_ok', MEMBER_B), organization_id: ORG_B }, { context: ORG_A_ADMIN } as never,
+    );
+    expect(await placed(storedRules)).toEqual([`${MEMBER_B}@${ORG_B}`]);
+  });
+
+  it('control: a full-form save that re-sends the stored organization and a user who has gone is not judged', async () => {
+    const { ql, storedRules, seedRule } = await boot('group');
+    await seedRule('r_full_stay', UNKNOWN);
+    await ql.update(
+      'sys_sharing_rule', { ...ruleRow('r_full_stay', UNKNOWN), active: false }, { context: ORG_A_ADMIN } as never,
+    );
+    const rows = await storedRules();
+    expect(rows.map((r) => `${r.recipient_id}@${r.organization_id}`)).toEqual([`${UNKNOWN}@${ORG_A}`]);
+    expect(Boolean(rows[0]?.active)).toBe(false);
+  });
+
+  it('with no wall, moving a rule whose user has gone is refused; a rule whose user exists moves', async () => {
+    const { ql, storedRules, seedRule } = await boot('single');
+    await seedRule('r_single_gone', UNKNOWN);
+    await seedRule('r_single_ok', MEMBER_B);
+    const refusal = await refusalOf(ql.update(
+      'sys_sharing_rule', { id: 'srule_r_single_gone', organization_id: ORG_B }, { context: ORG_A_ADMIN } as never,
+    ));
+    expect(refusal?.message).toBe(RULE_REFUSAL(UNKNOWN));
+    await ql.update('sys_sharing_rule', { id: 'srule_r_single_ok', organization_id: ORG_B }, { context: ORG_A_ADMIN } as never);
+    expect((await placed(storedRules)).sort()).toEqual([`${MEMBER_B}@${ORG_B}`, `${UNKNOWN}@${ORG_A}`].sort());
   });
 });

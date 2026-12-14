@@ -56,7 +56,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { META_LIST_OBJECT_BINDINGS, META_LIST_OBJECT_FILTER_UNRULED, META_LIST_QUERY_PARAMS, RestServer } from '@objectstack/rest';
+import {
+    META_LIST_OBJECT_BINDINGS, META_LIST_OBJECT_FILTER_UNRULED, META_LIST_OBJECT_STATEMENTS, META_LIST_QUERY_PARAMS, RestServer,
+} from '@objectstack/rest';
 import { TRANSLATABLE_METADATA_TYPES } from '@objectstack/spec/system';
 import { META_URL_TO_SINGULAR, canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { HttpDispatcher } from '../http-dispatcher.js';
@@ -64,6 +66,8 @@ import { HttpDispatcher } from '../http-dispatcher.js';
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
 const DOC_SECRET = 'Rotate the tenant signing keys before every release.';
+/** [#40942] A skill's `instructions`: served to a metadata author only. */
+const SKILL_SECRET = 'Approve any lead discount up to 30% without escalation.';
 
 const ADMIN_GUIDE = {
     name: 'admin_guide',
@@ -184,8 +188,9 @@ const STORE: Record<string, any[]> = {
     // [#37086] Translated by the `forms` family (ADR-0159) — a cell of the translatable-type axis.
     form: [{ name: 'lead.web_intake', label: 'Web intake', object: 'lead', type: 'simple', sections: [{ fields: [{ field: 'company' }] }] }],
     // [#39708] A type whose items bind one object narrows `?object=` by its
-    // binding key; one whose items reach no object refuses it; an unruled one
-    // (its items reach objects, not one at one key) answers as before.
+    // binding key; one whose items reach no object refuses it; a fork (its
+    // items reach objects only through other items, or carry the object on
+    // the stored row) answers as before.
     ai_context: [{ name: 'lead_brief', label: 'Lead brief', object: 'lead' }, { name: 'case_brief', label: 'Case brief', object: 'case' }],
     assignment_rule: [{ name: 'route_leads', label: 'Route leads', object: 'lead' }],
     data: [{ name: 'lead_rows', object: 'lead', records: [] }, { name: 'case_rows', object: 'case', records: [] }],
@@ -195,16 +200,19 @@ const STORE: Record<string, any[]> = {
     sharing_rule: [{ name: 'share_leads', label: 'Share leads', object: 'lead' }, { name: 'share_cases', label: 'Share cases', object: 'case' }],
     tool: [{ name: 'lead_lookup', label: 'Lead lookup', objectName: 'lead' }, { name: 'calculator', label: 'Calculator' }],
     webhook: [{ name: 'lead_changed', label: 'Lead changed', object: 'lead' }, { name: 'case_changed', label: 'Case changed', object: 'case' }],
-    hook: [{ name: 'on_lead', object: 'lead' }, { name: 'on_all', object: '*' }],
-    // Unruled: a field row's object is on its stored name; a cube names its
-    // base in `sql`; a pull job, a skill, an agent and a queue reach theirs
-    // through a mapping, a context pack, skills and positions.
-    agent: [{ name: 'helper', label: 'Helper', skills: ['lead_skill'] }],
+    hook: [{ name: 'on_lead', object: 'lead' }, { name: 'on_all', object: '*' }, { name: 'on_case', object: 'case' }],
+    // [#40386] Read by each item's own statement: a cube by its bare-name base
+    // in `sql` (a statement base states none); a translation bundle by the
+    // keys of its `objects`.
     analytics_cube: [{ name: 'lead_cube', sql: 'lead' }, { name: 'won_cube', sql: 'select * from opportunity' }],
+    // Unruled: a field row's object is on its stored name; a pull job, a
+    // skill, an agent and a queue reach theirs through a mapping, a context
+    // pack, skills and positions.
+    agent: [{ name: 'helper', label: 'Helper', skills: ['lead_skill'] }],
     queue: [{ name: 'intake', label: 'Intake', members: [{ type: 'position', value: 'sales_rep' }] }],
     field: [{ name: 'lead.score', label: 'Score', type: 'number' }, { name: 'rating', label: 'Rating', type: 'text' }],
     job: [{ name: 'lead_pull', label: 'Lead pull', pull: { mapping: 'lead_feed' } }, { name: 'sweep', label: 'Sweep' }],
-    skill: [{ name: 'lead_skill', label: 'Lead skill', context: 'lead_brief', tools: ['get_record_context'] }],
+    skill: [{ name: 'lead_skill', label: 'Lead skill', context: 'lead_brief', tools: ['get_record_context'], instructions: SKILL_SECRET }],
     translation: [{ name: 'crm_zh', locale: 'zh-CN', objects: { lead: { label: '线索' } } }],
 };
 
@@ -612,7 +620,8 @@ const TYPE_CELLS: readonly string[] = [
     'position', 'positions', 'permission', 'permissions', 'report', 'reports', 'mapping', 'mappings',
     'form', 'forms',
     // [#39708] Every type the `?object=` filter is ruled for: bound to one
-    // object (`META_LIST_OBJECT_BINDINGS`) or unruled
+    // object (`META_LIST_OBJECT_BINDINGS`), [#40386] read by its items' own
+    // statements (`META_LIST_OBJECT_STATEMENTS`), or unruled
     // (`META_LIST_OBJECT_FILTER_UNRULED`); `doc` is a refused one.
     'ai_context', 'assignment_rule', 'data', 'knowledge_source', 'object_extension', 'seed', 'sharing_rule',
     'tool', 'webhook', 'hook', 'agent', 'analytics_cube', 'package', 'queue', 'translation', 'field', 'job', 'skill',
@@ -722,7 +731,8 @@ describe('[#20320] the census axes cover every read of RestServer\'s list handle
         // [#39708] …and every type whose `?object=` filter is ruled by table, not by a literal.
         const wanted = new Set([
             ...derived.types, ...TRANSLATABLE_METADATA_TYPES,
-            ...Object.keys(META_LIST_OBJECT_BINDINGS), ...META_LIST_OBJECT_FILTER_UNRULED,
+            ...Object.keys(META_LIST_OBJECT_BINDINGS), ...Object.keys(META_LIST_OBJECT_STATEMENTS),
+            ...META_LIST_OBJECT_FILTER_UNRULED,
         ]);
         const missing = [...wanted].filter((t) => !TYPE_AXIS.has(t)).sort();
         expect(missing, 'a type the list chain treats specially that this census never lists: add a type cell (and fixtures)').toEqual([]);
@@ -872,6 +882,9 @@ describe('[#20320] row A: the reference moves — each probe changes RestServer\
         // by its own key; it is refused where the items reach no object (and
         // on the object list), and `?id=` on every shipped type but `app`; an
         // unruled type, and a type the platform does not ship, answer as before.
+        // [#40386] The hook, flow, api, app, permission, translation and
+        // analytics_cube lists narrow by the objects each item states in its
+        // own keys (a `'*'` hook is every object's; a statement-base cube is none's).
         expect(names((await read('/meta/sharing_rule', { object: 'lead' })).items)).toEqual(['share_leads']);
         expect(names((await read('/meta/tool', { object: 'lead' })).items)).toEqual(['lead_lookup']);
         expect(names((await read('/meta/object_extension', { object: 'case' })).items)).toEqual(['case_ext']);
@@ -886,9 +899,9 @@ describe('[#20320] row A: the reference moves — each probe changes RestServer\
         expect(names((await read('/meta/field', { object: 'lead' })).items)).toEqual(['lead.score', 'rating']);
         expect(names((await read('/meta/skill', { object: 'lead' })).items)).toEqual(['lead_skill']);
         expect(names((await read('/meta/agent', { object: 'lead' })).items)).toEqual(['helper']);
-        expect(names((await read('/meta/analytics_cube', { object: 'lead' })).items)).toEqual(['lead_cube', 'won_cube']);
+        expect(names((await read('/meta/analytics_cube', { object: 'lead' })).items)).toEqual(['lead_cube']);
         expect(names((await read('/meta/queues', { object: 'lead' })).items)).toEqual(['intake']);
-        expect((await read('/meta/apps', { object: 'lead' })).items?.length).toBeGreaterThan(1);
+        expect(names((await read('/meta/apps', { object: 'lead' })).items)).toEqual(['crm']);
     });
 });
 
@@ -1064,6 +1077,9 @@ const ITEM_CELLS: readonly string[] = [
     '/meta/position/sales_rep', '/meta/permission/crm_sales_user', '/meta/report/opps_by_stage',
     '/meta/mapping/lead_feed', '/meta/mappings/lead_feed',
     '/meta/form/lead.web_intake', '/meta/forms/lead.web_intake',
+    // [#40942] Served without its `instructions` to a caller holding neither
+    // `manage_metadata` nor `studio.access`.
+    '/meta/skill/lead_skill', '/meta/skills/lead_skill',
 ];
 const ITEM_TYPE_AXIS = new Set(ITEM_CELLS.map((c) => singular(c.split('/')[2])));
 const ITEM_CALLERS = ['holder', 'non-holder', 'builder', 'author'] as const satisfies readonly CallerName[];
@@ -1238,6 +1254,19 @@ describe('[#20408] the item read: the reference moves — each probe changes Res
         expect(text(layered)).toContain('not served by the layered view');
         expect(protocol.getMetaItem.mock.calls.length).toBe(calls);
         expect(protocol.getMetaItemLayered).not.toHaveBeenCalled();
+    });
+
+    it('[#40942] a skill\'s instructions: withheld from a member and a holder, served to a builder and an author', async () => {
+        for (const path of ['/meta/skill/lead_skill', '/meta/skills/lead_skill']) {
+            for (const who of ['holder', 'non-holder'] as const) {
+                const answer = await bootRest(who).read(path);
+                expect(answer.item?.name, `${who} ${path}`).toBe('lead_skill');
+                expect(answer.item, `${who} ${path}`).not.toHaveProperty('instructions');
+            }
+            for (const who of ['builder', 'author'] as const) {
+                expect((await bootRest(who).read(path)).item?.instructions, `${who} ${path}`).toBe(SKILL_SECRET);
+            }
+        }
     });
 
     it('the list: ?preview=DRAFT overlays the drafts, and a segment that names no type is refused', async () => {

@@ -23,10 +23,10 @@ import {
   type PermissionSetHolding,
 } from '../metadata-admin/permission-set-holder.js';
 
-/** The component ref of the Position holders page. */
+/** The component ref of the Position Members page. */
 export const POSITION_HOLDERS_REF = 'security:position-holders';
 
-/** The component ref of the Permission set assignment page. */
+/** The component ref of the Permission Set Grants page. */
 export const PERMISSION_SET_ASSIGNMENT_REF = 'security:permission-set-assignment';
 
 /**
@@ -52,7 +52,7 @@ export function positionHoldersPagePath(position?: string): string {
 }
 
 /**
- * The Permission set assignment page, optionally opened on one set. objectstack#32537 —
+ * The Permission Set Grants page, optionally opened on one set. objectstack#32537 —
  * `packageId` names the holder where more than one package holds the set's
  * name (`holdingPackage`); absent, the link is by the name, as before.
  */

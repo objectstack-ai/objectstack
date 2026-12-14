@@ -47,7 +47,14 @@
  * than an hour does not shorten them. The link in the mail keeps working
  * throughout. A correct code is spent in one step, a first-writer-wins marker
  * named by a nonce of its issue, so it verifies once, also among checks that
- * overlap; its row is then deleted.
+ * overlap. The marker is what ends a spent code: a check reads it before it
+ * takes an attempt, so a spent code is refused as an address with no code is,
+ * using no check. The code's row is left in place (to expire, or to be
+ * replaced by a resend), so a resend is the only writer of that row, and one
+ * that lands while a correct check is being answered keeps its new code. The
+ * marker outlives the row by {@link VERIFICATION_CODE_SPENT_MARKER_GRACE_SECONDS},
+ * so the vendor's sweep of expired rows never clears the marker while the row
+ * it ends can still be read.
  *
  * The fifth wrong code of an hour ends the code for that hour. Where the
  * link outlives that (an expiry over an hour), the code may be checked again
@@ -94,6 +101,15 @@ export const VERIFICATION_CODE_MAX_ATTEMPTS = 5;
  * the hour before it left.
  */
 export const VERIFICATION_CODE_ATTEMPT_WINDOW_SECONDS = 60 * 60;
+
+/**
+ * How long a spent marker outlives the code it ends: two attempt windows, the
+ * longest an attempt row lives. A spent code's row is not deleted, so the
+ * marker must outlast it: the vendor clears expired rows on its own schedule,
+ * and a marker cleared before its row would let a check that read the row
+ * just inside its expiry spend the code again.
+ */
+export const VERIFICATION_CODE_SPENT_MARKER_GRACE_SECONDS = 2 * VERIFICATION_CODE_ATTEMPT_WINDOW_SECONDS;
 
 /** The three refusals of a code redemption. */
 export const VERIFICATION_CODE_INVALID = 'VERIFICATION_CODE_INVALID';
@@ -304,9 +320,10 @@ export type VerificationCodeRedemption =
 
 /**
  * Redeem a code: the link token it stands for, or the refusal. An address
- * with no code, or a malformed code, is refused without taking an attempt; an
- * expired code says so; every other check takes an attempt before the code is
- * compared. A correct code is spent, once, also among checks that overlap.
+ * with no code, a spent code, or a malformed code is refused without taking
+ * an attempt; an expired code says so; every other check takes an attempt
+ * before the code is compared. A correct code is spent, once, also among
+ * checks that overlap.
  */
 export async function redeemVerificationCode(
   store: VerificationStore,
@@ -322,6 +339,10 @@ export async function redeemVerificationCode(
   const existing = await store.findVerificationValue(identifier);
   const row = existing ? parseStored(existing.value) : null;
   if (!existing || !row) return { ok: false, code: VERIFICATION_CODE_INVALID };
+  // A spent code reads as no code: refused before an attempt is taken.
+  if (await store.findVerificationValue(verificationCodeSpentIdentifier(input.email, row.n))) {
+    return { ok: false, code: VERIFICATION_CODE_INVALID };
+  }
   if (expiryMs(existing) < now) return { ok: false, code: VERIFICATION_CODE_EXPIRED };
   const attempt = await takeAttempt(store, input.email, now);
   if (!attempt) return { ok: false, code: VERIFICATION_CODE_ATTEMPTS_EXHAUSTED };
@@ -335,14 +356,15 @@ export async function redeemVerificationCode(
     return { ok: false, code: VERIFICATION_CODE_INVALID };
   }
   // Spend it in one step: of checks carrying this code at once, the one that
-  // reserves its marker is answered; the others find it spent.
+  // reserves its marker is answered; the others find it spent. The code's row
+  // is not deleted: the marker ends it, and a delete here would take the row
+  // of a resend that landed since it was read.
   const spent = await store.reserveVerificationValue({
     identifier: verificationCodeSpentIdentifier(input.email, row.n),
     value: '1',
-    expiresAt: new Date(expiryMs(existing)),
+    expiresAt: new Date(Math.max(expiryMs(existing), now) + VERIFICATION_CODE_SPENT_MARKER_GRACE_SECONDS * 1000),
   });
   if (!spent) return { ok: false, code: VERIFICATION_CODE_INVALID };
-  await store.deleteVerificationByIdentifier(identifier);
   return { ok: true, token };
 }
 
@@ -359,9 +381,15 @@ export function verificationCodeRefusalResponse(code: VerificationCodeRefusalCod
  * The request seam's half, before the vendor's router: a code request at the
  * link's door (`GET /verify-email` naming a code and no token) travels on
  * under {@link VERIFY_EMAIL_CODE_COUNT_PATH}, so the vendor limiter counts it
- * apart from the link's clicks. Every other request is answered as it came.
+ * apart from the link's clicks. The count path is the seam's own: a request
+ * that arrives there from outside is answered what the vendor's router
+ * answers a path it does not serve (`404`, no body), so it is no second
+ * spelling of the public entry. Every other request goes on as it came.
  */
-export function labelVerificationCodeRequest(request: Request, endpointPath: string | undefined): Request {
+export function labelVerificationCodeRequest(request: Request, endpointPath: string | undefined): Request | Response {
+  if (endpointPath === VERIFY_EMAIL_CODE_COUNT_PATH) {
+    return new Response(null, { status: 404, statusText: 'Not Found' });
+  }
   if (endpointPath !== VERIFY_EMAIL_CODE_DOOR_PATH || !isCodeRequest(request)) return request;
   const url = new URL(request.url);
   url.pathname = `${url.pathname.replace(/\/+$/, '')}/code`;
@@ -370,7 +398,8 @@ export function labelVerificationCodeRequest(request: Request, endpointPath: str
 
 /**
  * The door's half: a `GET` at {@link VERIFY_EMAIL_CODE_COUNT_PATH} that names
- * an address and a code is answered here. A correct code answers the link's
+ * an address and a code is answered here (only the seam sends requests to
+ * that path: one that arrives there from outside is refused before routing). A correct code answers the link's
  * own request, at {@link VERIFY_EMAIL_CODE_DOOR_PATH}, with the link's token in
  * place of the address and code; anything else answers the refusal. Every
  * request at another path is answered `undefined`, to be left as it came.

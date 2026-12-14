@@ -94,7 +94,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "最近",
+        label: "人员操作",
         emptyState: {
           title: "暂无审计事件",
           message: "用户与平台交互后，动态会显示在这里。"
@@ -117,7 +117,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "配置"
       },
       all_events: {
-        label: "全部"
+        label: "全部（含系统事件）"
       }
     }
   },

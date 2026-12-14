@@ -93,6 +93,8 @@ import { ON_SUCCESS_EXECUTORS, onSuccessBesideExecutorRefusal } from './action-o
 import { refuseDeclarativeUpdateContradictions, type DeclarativeUpdateSurface } from './action-declarative-update';
 import { CONFIRM_BESIDE_PARAMS_REFUSAL, declaresConfirmBesideParams } from './action-confirm-beside-params';
 import { NOTICES_WITHOUT_DIALOG_REFUSAL, actionNoticesSchema, declaresNoticesWithoutDialog } from './action-notices';
+// [#40960] The toast tone per outcome, beside `outcomeMessages`: its own module (ruling B, record 7636978050).
+import { ACTION_OUTCOME_SEVERITY_DESCRIBE, ActionOutcomeSeveritySchema, refuseStrayOutcomeSeverity } from './action-outcome-severity';
 import { navigationTargetRefusal } from './navigation-target';
 // [#31840] The same-origin read rule an action's `preflight` reads under — the
 // one a page element's `api` data source reads under too (`page.zod.ts`). An
@@ -1184,10 +1186,15 @@ export const ActionAiSchema = strictObject({
     // unreviewed action must never be silently armed. A near-miss here is
     // therefore the worst kind on this surface: the author believes they set a
     // gate, and the gate does not exist. Name the two people reach for.
+    //
+    // `permissions` used to send the author on to the agent's `access` /
+    // `permissions`. Those two are retired (#40906, ADR-0049): an agent
+    // carries no gate of its own, so this now says what does decide whether
+    // a call runs instead of pointing at a tombstone.
     permissions:
       'AI invocation is not gated by a key here — an agent reaches this action only if a '
-      + "surface-compatible SKILL declares it (ADR-0064), and who may talk to that agent is "
-      + "gated by the agent's `access` / `permissions`. "
+      + 'surface-compatible SKILL declares it (ADR-0064), and the agent acts as the person who '
+      + "runs it, so the call runs only if that person's permission sets allow the action. "
       + 'For a human-approval step on the call itself, use `requiresConfirmation: true`.',
     approval:
       'there is no approval workflow key here — `requiresConfirmation: true` forces a '
@@ -1445,6 +1452,9 @@ const actionObject = () => strictObject({
     // the notices the action's dialog draws. Neither is reachable by distance
     // from `notices`.
     alerts: 'notices', warnings: 'notices',
+    // [#40960] The words for the toast's tone per outcome that are not
+    // reachable by distance from `outcomeSeverity`.
+    outcomeTone: 'outcomeSeverity', outcomeTones: 'outcomeSeverity',
     // [#27946] The card's own second spelling (`active`) and the `*When`
     // predicate family's spelling of the pressed-state predicate.
     active: 'pressed', activeWhen: 'pressed', pressedWhen: 'pressed',
@@ -2097,7 +2107,16 @@ const actionObject = () => strictObject({
    * the holes of whichever it shows — is recorded by symbol in
    * `packages/spec/liveness/action.json`, row `outcomeMessages`.
    */
-  outcomeMessages: z.record(SnakeCaseIdentifierSchema, actionCopy('outcomeMessages')).optional().describe(`Success copy per handler outcome, for type:'api' and type:'script' actions: keys are the snake_case \`outcome\` values the handler returns in its success payload (e.g. archived, already_archived), values the message shown for that outcome. Each message is ${ACTION_OUTCOME_MESSAGE_TEMPLATE_DESCRIBE} An inline locale map ({ en, "zh-CN" }) is accepted too, each value such a sentence. An outcome with no entry here falls back to \`successMessage\`, then to the default text. Not allowed beside \`resultDialog\` (which suppresses the success toast) or \`operation: 'update'\` (no handler, so no outcome).`),
+  outcomeMessages: z.record(SnakeCaseIdentifierSchema, actionCopy('outcomeMessages')).optional().describe(`Result copy per handler outcome, for type:'api' and type:'script' actions: keys are the snake_case \`outcome\` values the handler returns in its success payload (e.g. archived, already_archived, not_delivered), values the message shown for that outcome. An outcome means the work was done and says how it went (its toast tone is \`outcomeSeverity\`'s, success when unset); when the work was not done the handler answers a refusal instead, shown by the error path. Each message is ${ACTION_OUTCOME_MESSAGE_TEMPLATE_DESCRIBE} An inline locale map ({ en, "zh-CN" }) is accepted too, each value such a sentence. An outcome with no entry here falls back to \`successMessage\`, then to the default text. Not allowed beside \`resultDialog\` (which suppresses the success toast) or \`operation: 'update'\` (no handler, so no outcome).`),
+  /**
+   * The toast tone per handler outcome (#40960, ruling B, record 7636978050):
+   * a sibling map from an outcome `outcomeMessages` declares to one of the
+   * closed set in `alert-severity.ts`. Unset ⇒ `success`. Style only — the
+   * action still succeeded. Shape, refusals and rationale live in
+   * `action-outcome-severity.ts`; the console reader is recorded in
+   * `packages/spec/liveness/action.json`, row `outcomeSeverity`.
+   */
+  outcomeSeverity: ActionOutcomeSeveritySchema.optional().describe(ACTION_OUTCOME_SEVERITY_DESCRIBE),
   // Runtime (ActionRunner) already honours this — declared here so authors can
   // set a friendly failure toast instead of surfacing the raw error string.
   errorMessage: I18nLabelSchema.optional().describe('Error message to show when the action fails (overrides the raw error).'),
@@ -2161,8 +2180,11 @@ const actionObject = () => strictObject({
    *   optional `:ss` and fraction, then `Z` or `±hh:mm` (what
    *   `Date.prototype.toISOString` answers). A renderer draws it through its
    *   one date/datetime display path, the one a `datetime` field cell uses, in
-   *   the display zone (the workspace's time zone when one is set, else the
-   *   viewer's own) and the display language, so the dialog and the list
+   *   the display zone (the workspace's time zone; with none set, the
+   *   deployment's default time zone, set by `OS_LOCALIZATION_TIMEZONE` or a
+   *   global setting and UTC when the deployment pins none: the zone the
+   *   server answers and resolves `today` in, never the viewer's own) and the
+   *   display language, so the dialog and the list
    *   beside it show the same date and time. A copy control copies the value
    *   as answered, the ISO string, unchanged. A value that is not such a
    *   string — a date-only `YYYY-MM-DD`, a date-time with no zone designator,
@@ -3488,6 +3510,7 @@ export const ActionSchema = lazySchema(() => actionObject().refine((data) => {
   path: ['undoable'],
 }).superRefine(refuseDeclarativeUpdateContradictions(ACTION_DECLARATIVE_UPDATE))
   .superRefine(refuseInertOutcomeMessages)
+  .superRefine(refuseStrayOutcomeSeverity)
   .superRefine(refuseIdentityAssignmentBodyWrite)
   .superRefine(refuseUndeclaredLiteralActionRefusalCode)
   .superRefine(refuseUndeclaredLiteralActionTextKey)

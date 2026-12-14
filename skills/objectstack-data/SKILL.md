@@ -11,7 +11,7 @@ license: Apache-2.0
 compatibility: Requires @objectstack/spec 19.x (Zod v4 schemas)
 metadata:
   author: objectstack-ai
-  version: "19.0.0-next.6"
+  version: "19.0.0"
   domain: data
   tags: object, field, validation, index, relationship, hook, schema, permission, rls, security, seed, fixture
 ---
@@ -54,8 +54,7 @@ definition as code.
    `defineObjectExtension`, relabelling the owner's fields through
    `fieldPatches` (redeclared in `fields`, a field is taken over and cut off
    from the owner's upgrades). An installed package's object is extended from
-   its paired `.custom` package, each added field ending in `__c`
-   ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
+   its paired `.custom` package, each added field and validation rule ending in `__c`; a kernel object (scope `system`/`cloud`: `sys_user`) is not, `400` at `extend`: look it up from your object ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
 
 ## Where to go
 
@@ -65,7 +64,7 @@ definition as code.
 | A field's type and config, a default, exchange rates (`sys_exchange_rate`), a unit of measure or `uom` (`unitConfig`, never free text), changing a field that has data | [Field Types](./rules/field-types.md) |
 | Names; labels in the request's language | [Naming](./rules/naming.md) |
 | `lookup` or `master_detail`, junctions, delete behaviour, roll-ups, line items | [Relationships](./rules/relationships.md) |
-| Validation rules, state machines | [Validation](./rules/validation.md) |
+| Validation rules, state machines, closing a record (`closedStates`) | [Validation](./rules/validation.md) |
 | `indexes`, unique scope | [Indexing](./rules/indexing.md) |
 | Record hooks: the sandboxed `body`, `ctx.api`, refusals, transactions | [data-hooks.md](./references/data-hooks.md) |
 | Permission sets, RLS, field permissions, `secret`, tenancy, ownership queues | [Security](./rules/security.md) |
@@ -109,7 +108,7 @@ As JSON (in TypeScript the same literal goes inside `ObjectSchema.create({...})`
   request. `public_read_write`: a business object a team shares
   (`private` would hide every colleague's records). `private`: personal or
   sensitive data only its owner should see (HR reviews, pay), widened by
-  sharing rules, RLS or `readScope`/`writeScope`. `public_read`: reference
+  sharing rules. `public_read`: reference
   data everyone reads and the owner maintains (price lists, policies).
   `controlled_by_parent`: a `master_detail` child, inherited from its master.
 - Author `pluralLabel` and `icon` beside `label`. The record title is
@@ -150,9 +149,8 @@ The rest, and a handler named apart from the owner:
 **⚠️ Script validation is inverted:** it **fails** when the expression is
 `true`.
 
-A `state_machine` rule that runs on insert declares `initialStates` (entry
-states only), or publish refuses it: a record could be created already
-`approved`. **There is NO `unique` validation type**:
+A `state_machine` rule that runs on insert declares `initialStates`, or
+publish refuses it. **There is NO `unique` validation type**:
 uniqueness is a unique index with its scope
 ([Validation](./rules/validation.md#uniqueness--use-unique-indexes)).
 
@@ -160,6 +158,6 @@ uniqueness is a unique index with its scope
 
 On a `private` object a permission-set grant may carry `readScope` /
 `writeScope`: `own` (default) · `own_and_reports` · `unit` · `unit_and_below` ·
-`org`. Only `own` and `org` work in open source: the other three need the paid
+`org`. The middle three need the paid
 `@objectstack/security-enterprise` plugin, **fail closed to `own`** without
 it, and need `requires: ['hierarchy-security']` on the stack.

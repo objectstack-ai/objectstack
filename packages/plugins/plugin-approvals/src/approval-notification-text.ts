@@ -29,7 +29,7 @@
  * `object` and `record` ({@link subjectParams}): the object's label and the
  * record's name. [#26181 ruling A′] The name is the record's display title as
  * the one recipient the text is built for may read it, else the record id
- * (`ApprovalService.notify` resolves it per recipient); the #23556 / #23594
+ * (`ApprovalNotifier.notify` resolves it per recipient); the #23556 / #23594
  * ruling B form, label and id for every reader, stands only on the
  * reader-less action-link pages. [#35384] The label rides as the messaging
  * service's typed object-label param, `{ object: <object API name>, fallback }`,

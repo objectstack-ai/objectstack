@@ -21,7 +21,7 @@
 export const RECORD_DELETE_CANCEL_LIMIT = 200;
 
 /**
- * [#37763] Bound on the walk `ApprovalService.voidedRunChain` takes down
+ * [#37763] Bound on the walk `ApprovalRuns.voidedRunChain` takes down
  * a chain of parked runs, so a corrupt correlation cannot loop it. Equal to the
  * engine's own bound on a run's links to its parents (`MAX_DERIVATION_HOPS` in
  * service-automation's `root-run.ts`): a chain the engine can place is one

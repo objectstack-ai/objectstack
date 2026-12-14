@@ -93,7 +93,8 @@ const SURFACES = [
         <RichTextField
           value="hello"
           onChange={() => {}}
-          field={fieldMeta({ type: 'markdown', ...(props.extra ?? {}) })}
+          // `html`: the widget's source textarea; `markdown` and `richtext` draw a formatted editor.
+          field={fieldMeta({ type: 'html', ...(props.extra ?? {}) })}
           error={props.error}
         />,
       ),

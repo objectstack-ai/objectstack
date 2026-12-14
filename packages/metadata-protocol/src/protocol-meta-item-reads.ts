@@ -28,7 +28,8 @@ import {
 import { isPairOf, isSecurityCatalogType, itemDiscriminator } from '@objectstack/metadata-core';
 import { boundObjectOf, storedItemPackageId } from '@objectstack/metadata/stored-item-package';
 import type { FlowRegistration } from '@objectstack/spec/api';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { otherCollectionSpelling } from './collection-spelling-own-key.js';
+import { pluralToSingular } from '@objectstack/spec/shared';
 // [#24395] The draft row's per-key provenance, read back for the strict draft read.
 import { storedDraftChanges } from './draft-changes.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
@@ -347,10 +348,15 @@ export async function judgeBareActionRead(
  * name alone, so its copy is a holder's (the one registered last), and it
  * answered first ({@link bareDocServiceCopyDisplacesEntry}).
  *
- * [#34452, ruling 6942962369] Beside ONE enabled holder too: the
- * environment's own item answers first whatever number of packages hold the
- * name, so the bare doors agree with the registry and `MetadataFacade.get`.
- * They served the one holder's doc while those two served the entry.
+ * [#34452, #38952, #40387, rulings 6942962369, 7380913307 (B), 7520215027 (A)]
+ * Beside ONE enabled holder, a stamp-less registration (no stored row) is
+ * still the environment's entry and answers first. A package-less STORED row
+ * is not: it is that holder's unserved leftover, and the registry does not
+ * hold it there. The hydration declines it, and a late install, enable or
+ * uninstall that leaves one enabled holder takes a hydrated copy down inside
+ * the registry verb (`protocol-leftover-doc-heal.ts`; a refused artifact run
+ * puts it back still recorded), so after those transitions this judge never
+ * meets it and the holder's doc answers. A disable is none of them.
  *
  * @returns the environment's entry beside one or more enabled holders, else
  *   `undefined` (no such entry, or a name no enabled package holds).
@@ -1069,7 +1075,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // takes the same binding instead of reading it again.
     const packagelessRows = readState === 'active' && !request.packageId
         ? await host.packagelessAddress(
-            PLURAL_TO_SINGULAR[request.type] ?? request.type, request.name, member, 'active', activeRows,
+            pluralToSingular(request.type), request.name, member, 'active', activeRows,
         )
         : undefined;
     // [#33904, ADR-0150 D4, ruling 6942962369] …except that the
@@ -1521,7 +1527,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             }
             if (item === undefined) item = host.engine.registry.getItem(request.type, request.name, request.packageId, member);
             if (item === undefined) {
-                const alt = PLURAL_TO_SINGULAR[request.type] ?? SINGULAR_TO_PLURAL[request.type];
+                const alt = otherCollectionSpelling(request.type);
                 if (alt) item = host.engine.registry.getItem(alt, request.name, request.packageId, member);
             }
         }

@@ -245,7 +245,7 @@ describe('[#20197] CONTROLS — neither refusal is a command that refuses everyt
       .toContain(`name: '${NS}_order_line',`);
     // The object name is said out loud, not left to be discovered.
     expect(namespacedControl.stdout).toContain(`${NS}_order_line`);
-    expect(barrelOf(namespaced)).toContain("from './order_line.object'");
+    expect(barrelOf(namespaced)).toContain("from './order_line.object.js'");
   });
 
   it('in the same broken project, `os g dashboard sales` generates: a dashboard names no object', () => {

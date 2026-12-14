@@ -478,7 +478,7 @@ export function SettingsView() {
    * sign-in already read, so this asks no new request. The read goes through a
    * ref so the effect keys on the namespace alone (AGENTS.md #10).
    */
-  const { getAuthConfig } = useAuth();
+  const { getAuthConfig, refreshAuthConfig } = useAuth();
   const getAuthConfigRef = useRef(getAuthConfig);
   useEffect(() => {
     getAuthConfigRef.current = getAuthConfig;
@@ -640,8 +640,17 @@ export function SettingsView() {
    * decides those. `loading` is not flipped, so the form does not flash its
    * placeholder. A failed re-read keeps what is on screen: the save or action
    * itself succeeded, so the page must not turn into an error.
+   *
+   * objectstack#39255 — the served auth config is read again too. A save can
+   * move what it serves (`features.emailDelivery` once mail is set up, the
+   * sign-in doors), and the console reads it once per signed-in stretch, so
+   * without this the invite dialogs kept saying no email goes out until a
+   * reload. A failed re-read keeps the old answer, as above.
    */
   const reread = async (ns: string) => {
+    void Promise.resolve(refreshAuthConfig?.()).catch(() => {
+      // Keep the answer the console holds; the next sign-in reads again.
+    });
     const seq = ++readSeqRef.current;
     try {
       const fresh = await getSettingsNamespace(ns);
@@ -972,7 +981,10 @@ export function SettingsView() {
       </div>
 
       {dirtyKeys.length > 0 ? (
-        <div className="fixed bottom-0 inset-x-0 bg-background/95 backdrop-blur border-t shadow-lg z-40">
+        // objectstack#39802 — sticky to the bottom of the settings pane, not
+        // fixed across the viewport: a fixed bar ran under the sidebar and
+        // covered its account footer.
+        <div className="sticky bottom-0 bg-background/95 backdrop-blur border-t shadow-lg z-40">
           <div className="max-w-3xl mx-auto px-6 py-3 flex items-center justify-between">
             {/* i18next's plural mechanism, NOT an English `change(s)`: the
                 count picks the pack's own plural slot, and the base key serves

@@ -280,6 +280,17 @@ describe('Studio: a pillar segment no pillar has renders a not-found state (obje
     for (const link of links) expect(link).not.toHaveAttribute('aria-current');
   });
 
+  it('points at the menu on the left, and names none of the retired pillars (objectstack#40032)', async () => {
+    servePackages();
+    renderAt(`/studio/${PACKAGE_ID}/bogus_pillar`);
+    const notFound = await screen.findByTestId('studio-pillar-not-found');
+    expect(notFound).toHaveTextContent('pick one from the menu on the left');
+    for (const retired of ['Data', 'Automations', 'Interfaces', 'Access']) {
+      expect(notFound.textContent).not.toMatch(new RegExp(`\\b${retired}\\b`));
+    }
+    expect(menuLinks().length, 'the menu it points at is drawn').toBeGreaterThan(0);
+  });
+
   it('CONTROL — the retired interfaces segment is not "not found": it lands on the Data pillar (objectstack#36502)', async () => {
     servePackages();
     renderAt(`/studio/${PACKAGE_ID}/interfaces`);

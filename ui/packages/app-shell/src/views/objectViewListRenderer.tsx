@@ -818,11 +818,12 @@ export function useObjectViewListRenderer({
             fieldOrder: activeViewDeclaresColumns
                 ? (viewDef.fieldOrder ?? listSchema.fieldOrder)
                 : undefined,
-            // The draft's column order and the reader's widths over the view's.
-            // `{}` when neither has one: this host keeps the layout, so the
+            // The reader's draft column order and widths (a stored view row
+            // carries no column layout since objectstack#36403).
+            // `{}` when there is none: this host keeps the layout, so the
             // grid's own per-browser fallback must not stand in for it (and a
             // Discard must reach the grid).
-            columnState: viewPref?.columnState ?? (viewDef as any).columnState ?? (listSchema as any).columnState ?? {},
+            columnState: viewPref?.columnState ?? {},
             onDensityChange: (mode) => {
                 // objectui#12474 — the reader's density, on their layout in
                 // this browser, never the shared view. Kept as the

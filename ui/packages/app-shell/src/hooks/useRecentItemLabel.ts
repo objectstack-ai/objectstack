@@ -23,9 +23,10 @@
  *    server translated both, by its label order for an overridden item, so
  *    they are drawn as given (objectstack#30311); `useObjectLabel`'s
  *    `objectPluralLabel` under the object's name is asked only when the cache
- *    holds neither. ⛔ Not {@link useNavTargetLabel}: its object rung is the
- *    spec's step 3 for an UNLABELLED NAVIGATION ENTRY ("the object's label",
- *    the singular), a ruling this entry does not reopen;
+ *    holds neither. The object rung of {@link useNavTargetLabel} answers the
+ *    same list name since objectstack#40629 (an unlabelled navigation entry
+ *    for an object shows its plural), so a recent object row and the menu
+ *    entry that opens the same list read alike;
  *  - a dashboard: {@link useNavTargetLabel} — the text the sidebar shows for an
  *    unlabelled navigation entry that opens the same target (the served
  *    label, an inline locale map read in the active language, drawn as given;

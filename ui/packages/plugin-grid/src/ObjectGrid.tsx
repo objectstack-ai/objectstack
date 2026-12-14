@@ -70,8 +70,9 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  WithheldFieldsNotice,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -105,6 +106,7 @@ import type { BulkRecordVerdict, BulkResult } from './hooks/useBulkExecutor';
 import type { BulkActionDef } from '@object-ui/types';
 import { type ObjectGridColumnDraft } from './objectGridColumns';
 import { rowRecordId } from './objectGridLinkCell';
+import { pruneSelectionToRows } from './objectGridSelection';
 import { useGridTranslation } from './objectGridTranslations';
 import { inlineEditRuleRefusals, inlineRuleRefusalError } from './objectGridInlineRules';
 import { DEFAULT_DISPLAY_PAGE_SIZE, DEFAULT_SELECTION_TYPE, type RowHeightMode, resolvePageSize, resolveRowHeightMode } from './objectGridDefaults';
@@ -128,7 +130,7 @@ import {
 import { useObjectGridRowHeightSync } from './objectGridRowHeight';
 import { useObjectGridColumnState } from './objectGridColumnState';
 import { useObjectGridMobile } from './objectGridMobile';
-import { phoneCardHostTitleKey, phoneCardPartIsNumeric, PhoneCardSubtitle } from './objectGridPhoneCardFace';
+import { phoneCardHostTitleKey, phoneCardPartIsNumeric, phoneCardPercentPart, phoneCardTitleDrawsFace, PhoneCardFigures, PhoneCardSubtitle, PhoneCardTitleFace } from './objectGridPhoneCardFace';
 import { useObjectGridGenerateColumns } from './objectGridGenerateColumns';
 import { resolveObjectGridPersistedColumns } from './objectGridPersistedColumns';
 import { resolveObjectGridActionsColumn, resolveObjectGridRowActionOffer } from './objectGridActionsColumn';
@@ -976,12 +978,19 @@ const NO_HELD_RECORDS: ReadonlySet<string> = new Set();
  */
 const UNDECLARED_EXPORT_OPTIONS: Readonly<ListViewExportOptions> = Object.freeze({});
 
+/**
+ * objectstack#40996 — the object-level Delete verdict where the caller deletes
+ * through an owner's delete door: open, with no `userActions` predicates (the
+ * door reads none); each row is narrowed to the caller's own.
+ */
+const OWN_DOOR_DELETE_VERDICT: AffordanceVerdict = Object.freeze({ allowed: true });
+
 export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   schema,
   dataSource,
   onEdit,
   onDelete,
-  rowOperations,
+  rowOperations: hostRowOperations,
   rowAdornment,
   recordLinkAdornment,
   hostCells,
@@ -1294,7 +1303,26 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // `__tests__/gridNonAuthorKeys.test.tsx`.
   const affordanceSource = { objectSchema: objectSchema as SchemaLike | null | undefined, objectName, perms };
   const rowEditVerdict = resolveAffordance('rowEdit', affordanceSource);
-  const rowDeleteVerdict = resolveAffordance('rowDelete', affordanceSource);
+  // objectstack#40996 — a caller with no `delete` grant on an object with an
+  // owner's delete door (the platform's tasks and notes) is offered Delete on
+  // the rows they own, through that door: the `rowDeleteOwn` row of the map.
+  // The door is not the data door, so the generic `rowDelete` verdict stands
+  // in for it as open, `deleteRowsOwned` below narrows it to the caller's own
+  // rows, and the record-level explain verdict (which answers the DATA door's
+  // delete, refused to this caller) is not asked for delete at all.
+  const deletesThroughOwnDoor = resolveOwnRowDelete('rowDeleteOwn', { objectName, perms, userId: perms.userId });
+  const rowDeleteVerdict = deletesThroughOwnDoor ? OWN_DOOR_DELETE_VERDICT : resolveAffordance('rowDelete', affordanceSource);
+  // …and the narrowing to the caller's own rows rides the host's per-row
+  // channel (`rowOperations`, objectui#8674), an intersection with it: a row
+  // someone else owns offers no Delete. The bulk Delete runs every selected
+  // row through the door, which refuses any row the caller does not own and
+  // the summary names it.
+  const rowOperations = deletesThroughOwnDoor
+    ? (row: any): ObjectGridRowOperations | null | undefined => {
+        const host = hostRowOperations?.(row);
+        return ownsOwnRowDoorRow(objectName, row, perms.userId) ? host : { ...host, delete: false };
+      }
+    : hostRowOperations;
   // [#5148] …and the same verdict for `create`, the third face of the shape.
   // Its two siblings above have carried the principal's own grant since #4096
   // while the inline add-record row below rode on the author-declared
@@ -1518,7 +1546,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     objectName,
     recordIds: pageRecordIds,
     update: canEdit || inlineEditable,
-    delete: canDelete,
+    delete: canDelete && !deletesThroughOwnDoor,
     // objectstack#35684 — select-first cells read `update` only when the
     // reader acts on one, so they ask when a cell is first selected
     // (`onCellSelect` below); an editable grid is always select-first
@@ -1836,6 +1864,24 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // list in that list's record drawer shows the outer grid's write too.
     ownWrites: hostCellSelection ? ownWrites : null,
   });
+
+  // objectstack#40991 — the withheld names this grid's own read leaves out (its
+  // filter's comparisons, its declared sort entries while no header click
+  // replaces them), drawn as the list view's notice line above the rows. A
+  // grid whose rows come from a host (`data`, a bound or inline value) draws
+  // none: the host prunes its own request and says so itself.
+  const withheldLeftOut = React.useMemo(
+    () => (!hasInlineData && !!objectName
+      ? withheldNamesLeftOut(readWithheldFieldNames(objectSchema), {
+          filter: schemaFilter,
+          sort: headerSort && headerSort.length > 0 ? undefined : schemaSort,
+          // objectstack#41020 — and the `searchableFields` its search leaves
+          // out, as the list view names them (always, term or not).
+          refs: Array.isArray(schema.searchableFields) ? schema.searchableFields : undefined,
+        })
+      : NO_WITHHELD_NAMES_LEFT_OUT),
+    [hasInlineData, objectName, objectSchema, schemaFilter, schemaSort, headerSort, schema.searchableFields],
+  );
 
   // --- NavigationConfig support ---
   // Must be called before any early returns to satisfy React hooks rules
@@ -2317,9 +2363,16 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // downloaded file agreeing with the screen: both read `schemaFilter`
       // AFTER `toFilterNode`, so an authored `ViewFilterRule[]` cannot reach
       // the wire as bare rule objects on one path and as AST on the other.
-      const filter = Array.isArray(schemaFilter) ? schemaFilter : undefined;
-      const sort = Array.isArray(schemaSort)
-        ? schemaSort
+      //
+      // objectstack#34989 — less what names a field a disabled package
+      // withholds, as the fetch leaves it out (`objectGridRowLoad`): the door
+      // refuses the name, and with it the download.
+      const withheld = readWithheldFieldNames(objectSchema);
+      const servedFilter = withoutWithheldFilterFields(schemaFilter, withheld);
+      const filter = Array.isArray(servedFilter) ? servedFilter : undefined;
+      const servedSort = withoutWithheldSort(schemaSort, withheld);
+      const sort = Array.isArray(servedSort)
+        ? servedSort
             .filter((s: any) => s && s.field)
             .map((s: any) => ({ field: s.field, direction: (s.order as 'asc' | 'desc') ?? 'asc' }))
         : undefined;
@@ -2412,6 +2465,24 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     }
     setShowExport(false);
   }, [data, exportOptions, schema.operations?.export, objectExportOffered, schema.objectName, objectName, objectSchema, objectFields, objectTypesPending, generateColumns, dataSource, hasInlineData, schemaFilter, schemaSort, t]);
+
+  // objectstack#40303 — the selection holds only rows the grid holds
+  // (`./objectGridSelection`): a selected record deleted through the row
+  // callback or gone on a re-read leaves the selection with it. It sits above
+  // the early returns below so every render calls it; `resetSelection` is a
+  // function declaration so it is in scope here.
+  useEffect(() => {
+    if (loading || selectAllMatching) return;
+    const held = pruneSelectionToRows(selectedRows, data);
+    if (held === selectedRows) return;
+    if (held.length === 0 && !cardSelecting) {
+      resetSelection();
+      onRowSelect?.([]);
+      return;
+    }
+    setSelectedRows([...held]);
+    onRowSelect?.([...held]);
+  }, [data, loading]);
 
   // objectui#9050 step 2 — a refused filter: `schema.filter` (a render-time
   // `useMemo`, which would otherwise have thrown out of render), or a
@@ -2559,6 +2630,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // them). The groups drawn keep their exact counts, so nothing is withheld
   // and this is no panel: one line in the draft note's strip, saying the list
   // of groups is not the whole set.
+  const withheldFieldsNote = <WithheldFieldsNotice fields={withheldLeftOut} className="sm:px-4" />;
+
   const groupsPartialNote = serverGroupedFetch && groupHeaders.partial ? (
     <p
       role="status"
@@ -2849,12 +2922,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // hand-wrote `setSelectedRows([]); setSelectAllMatching(false);`, which is
   // this function minus the key bump: Clear emptied the toolbar and left every
   // checkbox ticked. Never re-implement the reset inline — call this.
-  const resetSelection = () => {
+  function resetSelection() {
     setSelectedRows([]);
     setSelectAllMatching(false);
     setSelectionResetKey(k => k + 1);
     setCardSelecting(false);
-  };
+  }
 
   // objectstack#35883 — the cards' selection. A row is the same row object
   // the table selects, keyed by its id; the selection is the grid's one
@@ -3633,18 +3706,26 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     ? hostOnSearchChange
     : setSearchTerm;
 
+  // objectstack#36897 — a column the host draws (`hostCells`, by column
+  // field) takes the host's cell in place of its own. One rule for the table
+  // and the phone card face (objectstack#40579).
+  const hostCellOf = (key: unknown) =>
+    hostCells && typeof key === 'string' && Object.prototype.hasOwnProperty.call(hostCells, key)
+      ? hostCells[key]
+      : undefined;
+  const withHostCells = <C extends { accessorKey?: unknown }>(cols: C[]): C[] =>
+    hostCells
+      ? cols.map((c) => {
+          const draw = hostCellOf(c?.accessorKey);
+          return draw ? { ...c, cell: (value: any, row: any) => draw(value, row) } : c;
+        })
+      : cols;
+
   // objectui#13330 — the host's node beside each row's title (`rowAdornment`):
   // in the declared name field's column when one is shown, else the first
   // shown column. After the cell's own content, never in place of it.
   // objectstack#36897 — the host's own cells (`hostCells`), by column field.
-  const hostCelledColumns = hostCells
-    ? (orderedColumns as any[]).map((c) => {
-        const draw = typeof c?.accessorKey === 'string' && Object.prototype.hasOwnProperty.call(hostCells, c.accessorKey)
-          ? hostCells[c.accessorKey]
-          : undefined;
-        return draw ? { ...c, cell: (value: any, row: any) => draw(value, row) } : c;
-      })
-    : orderedColumns;
+  const hostCelledColumns = withHostCells(orderedColumns as any[]);
   const tableColumns = (() => {
     if (!rowAdornment) return hostCelledColumns;
     const declaredTitle = declaredNameField(objectSchema);
@@ -4466,7 +4547,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // `gridContent`), which draws each group's band followed by its rows as
   // these same cards rather than keeping the desktop table.
   const buildMobileCardRenderer = () => {
-    const displayColumns = generateColumns().filter((c) => c.accessorKey !== '_actions');
+    // objectstack#40579 — the card draws a host's cells as the table does, so
+    // a metadata list's label cells read the same on a phone.
+    const displayColumns = withHostCells(generateColumns().filter((c) => c.accessorKey !== '_actions'));
 
     // Build a lookup of column metadata for smart rendering
     const colMap = new Map<string, ObjectGridColumnDraft>();
@@ -4493,6 +4576,14 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       ? colMap.get(hostTitleKey)
       : nameFieldKey !== undefined ? colMap.get(nameFieldKey) : displayColumns[0];
     const titleKey = hostTitleKey ?? titleCol?.accessorKey ?? nameFieldKey;
+    // objectstack#40742 — a title field that stores a pointer (a reference, a
+    // `referenceVia` pair, a `widget` face such as `recipient-picker`) is drawn
+    // through the field's own face, as the table's cell names it, never as the
+    // stored id. The face is the synthesized grid's draft: the field's renderer
+    // with no record link around it, since the card itself opens the record.
+    const titleFace = titleKey !== undefined && phoneCardTitleDrawsFace(objectFields?.[titleKey])
+      ? synthesizeFieldColumn(titleKey)
+      : null;
     // The body never repeats the title: it is every shown column but the one
     // that titles the card, so a first column the name field displaced (the
     // Owner above) reads as an ordinary body row.
@@ -4633,8 +4724,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
 
     return (row: any, idx: number) => {
       const cardSelected = cardSelecting && selectedKeys.has(cardRowKey(row));
+      // objectstack#39024 — a card that follows highlightFields keeps an empty
+      // value as a slot (a grey dash in its wide column), so stacked cards
+      // keep one column count.
       const subtitle = subtitleColumns.filter(
-        (col) => !isMaskedCardColumn(col.accessorKey) && !isEmptyCardValue(row[col.accessorKey]),
+        (col) => !isMaskedCardColumn(col.accessorKey) && (followsHighlights || !isEmptyCardValue(row[col.accessorKey])),
       );
       const showStatus = statusCol !== undefined && !isEmptyCardValue(row[statusCol.accessorKey]);
       const showAmount = amountCol !== undefined && !isEmptyCardValue(row[amountCol.accessorKey]);
@@ -4759,42 +4853,63 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
               {cardSelected && <Check className="h-3 w-3" strokeWidth={3} />}
             </span>
           )}
-          <div className="min-w-0 flex-1">
+          {/* objectstack#39024 — a card that follows highlightFields spreads
+              its figures by its own box's width (`@container`). */}
+          <div className={cn('min-w-0 flex-1', followsHighlights && '@container')}>
             {titleKey !== undefined && (
               <div data-testid="grid-card-title" className="truncate text-sm font-semibold">
-                {isMaskedCardColumn(titleKey)
+                {titleCol && hostCellOf(titleKey)
+                  // objectstack#40579 — a title column the host draws is drawn
+                  // through the host's cell, as its table cell is.
+                  ? titleCol.cell?.(row[titleKey], row)
+                  : isMaskedCardColumn(titleKey)
                   ? (titleCol
                       ? titleCol.cell?.(row[titleKey], row)
                       // A masked name field no column shows has no `cell`
                       // to draw its mask, so the mask is drawn here.
                       : <MaskedCellRenderer value={row[titleKey]} />)
+                  : titleFace?.cell
+                  ? <PhoneCardTitleFace>{titleFace.cell(row[titleKey], row)}</PhoneCardTitleFace>
                   : (coerceToSafeValue(row[titleKey]) ?? '—')}
                 {/* objectui#13330 — the host's node beside the title. */}
                 {rowAdornment ? <span className="ml-1.5 inline-flex align-middle">{rowAdornment(row)}</span> : null}
               </div>
             )}
-            {/* objectstack#40193 — the parts wrap; a number is never cut. */}
-            <PhoneCardSubtitle
-              parts={subtitle.map((col) => ({
-                key: col.accessorKey,
-                label: subtitlePartLabel(col),
-                value: cardCell(col, row),
-                numeric: phoneCardPartIsNumeric(col, objectFields),
-              }))}
+            {/* objectstack#40193 — the parts wrap; a number is never cut.
+                objectstack#39024 — a percent part is plain text, and a card
+                that follows highlightFields spreads into columns when wide. */}
+            <PhoneCardFigures
+              spread={followsHighlights}
+              subtitle={(
+                <PhoneCardSubtitle
+                  spread={followsHighlights}
+                  emptyLabel={t('grid.empty')}
+                  parts={subtitle.map((col) => {
+                    const empty = isEmptyCardValue(row[col.accessorKey]);
+                    const percent = empty ? undefined : phoneCardPercentPart(col, row[col.accessorKey], objectFields);
+                    const label = subtitlePartLabel(col);
+                    return {
+                      key: col.accessorKey,
+                      label,
+                      // The wide column's label for a part the narrow line
+                      // leaves unlabelled (text, date, select, lookup).
+                      columnLabel: followsHighlights && label === undefined && typeof col.header === 'string' && col.header !== ''
+                        ? col.header
+                        : undefined,
+                      value: empty ? null : percent ? percent.value : cardCell(col, row),
+                      numeric: phoneCardPartIsNumeric(col, objectFields),
+                      zero: percent?.zero,
+                      empty: empty || undefined,
+                    };
+                  })}
+                />
+              )}
+              status={statusOnAmountLine && showStatus ? statusChip('min-w-0 truncate text-xs') : undefined}
+              amount={statusOnAmountLine && showAmount ? cardCell(amountCol, row) : undefined}
+              amountLabel={typeof amountCol?.header === 'string' && amountCol.header !== '' ? amountCol.header : undefined}
+              amountSlot={amountCol !== undefined}
+              emptyLabel={t('grid.empty')}
             />
-            {statusOnAmountLine && (showStatus || showAmount) && (
-              <div data-testid="grid-card-amount-line" className="mt-1 flex min-w-0 items-center gap-2">
-                {showStatus && statusChip('min-w-0 truncate text-xs')}
-                {showAmount && (
-                  <div
-                    data-testid="grid-card-amount"
-                    className="ml-auto shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums"
-                  >
-                    {cardCell(amountCol, row)}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
           {showStatus && !statusOnAmountLine && statusChip('max-w-[45%] shrink-0 truncate text-xs')}
           {/* objectstack#29150 — the row's actions, the desktop row's own
@@ -4875,6 +4990,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           data-testid="object-grid-card-scroller"
         >
         {gridDescription}
+        {withheldFieldsNote}
         {groupingDraftOnlyNote}
         {groupsPartialNote}
         <div className="space-y-2 p-2">
@@ -5507,6 +5623,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         </div>
       )}
       {gridDescription}
+      {withheldFieldsNote}
       {groupingDraftOnlyNote}
       {groupsPartialNote}
       {gridToolbar}

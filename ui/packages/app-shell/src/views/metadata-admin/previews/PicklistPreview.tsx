@@ -24,12 +24,15 @@
  *     `picklistExtensions: [{ extend: NAME, options }]`, each under the package
  *     that declares it, and the values the customer's own pair stores.
  *
- * The list's label and every option label (extensions included) are the
- * SOURCE text, what the package declares; where the reader's translation
- * bundle carries another wording (`picklists.NAME.label`,
- * `picklists.NAME.options.VALUE`, which an extension's options are keyed
- * under too), it is drawn beside the source, from the console's own resolver
- * (`useObjectLabel`), as the object header does (objectstack#39472).
+ * The list's label, its description and every option label (extensions
+ * included) are the SOURCE text, what the package declares; where the reader's
+ * translation bundle carries another wording (`picklists.NAME.label`,
+ * `picklists.NAME.description`, `picklists.NAME.options.VALUE`, which an
+ * extension's options are keyed under too), it is drawn beside the source,
+ * from the console's own resolver (`useObjectLabel`), as the object header
+ * does (objectstack#39472). A description the package leaves out but the
+ * bundle translates is drawn alone: the served list carries it, so readers
+ * see it.
  *
  * ## Where the extensions come from
  *
@@ -94,6 +97,20 @@ function usePicklistExtensions(picklist: string, owner: string | undefined): Loa
       : null,
   );
   return usePickerLoad(load);
+}
+
+/**
+ * Whether the page of this list offers Add option: the list names its owning
+ * package, and the customize door is open to this caller (under its walled
+ * verdict only the platform operator may write into a pair, so the door would
+ * refuse). The one predicate the preview and the edit page's read-only notices
+ * read (objectstack#40208), so no notice sends the admin to another package
+ * while the page offers the add, and none names an add the page does not offer.
+ */
+export function usePicklistAddOptionOffered(draft: Record<string, unknown> | null): boolean {
+  const walled = useCustomizeDoorWalled();
+  const owner = draft && typeof draft._packageId === 'string' ? draft._packageId : '';
+  return !!owner && !walled;
 }
 
 /** The translation that differs from `source`, or `null` where none does. */
@@ -204,12 +221,10 @@ export function PicklistPreview({ name, draft, locale }: MetadataPreviewProps) {
   const description = typeof d.description === 'string' ? d.description : '';
   const owner = typeof d._packageId === 'string' ? d._packageId : undefined;
   const options = shownOptions(d.options);
-  const { picklistLabel } = useObjectLabel();
+  const { picklistLabel, picklistDescription } = useObjectLabel();
   const translatedLabel = picklistName ? differing(picklistLabel(picklistName, ''), label) : null;
-  // The customize door's walled verdict: under it only the platform operator
-  // may write into a pair, so the page offers no add (the door would refuse).
-  const walled = useCustomizeDoorWalled();
-  const canAdd = !!owner && !walled;
+  const translatedDescription = picklistName ? differing(picklistDescription(picklistName, ''), description) : null;
+  const canAdd = usePicklistAddOptionOffered(d);
 
   if (!picklistName) {
     return (
@@ -235,7 +250,16 @@ export function PicklistPreview({ name, draft, locale }: MetadataPreviewProps) {
                   </span>
                   <span className="font-mono text-[10px] text-muted-foreground">{picklistName}</span>
                 </div>
-                {description && <div className="text-xs text-muted-foreground mt-0.5">{description}</div>}
+                {(description || translatedDescription) && (
+                  <div className="text-xs text-muted-foreground mt-0.5" data-testid="picklist-description">
+                    {description}
+                    <TranslatedBeside
+                      translated={translatedDescription}
+                      locale={locale}
+                      testId="picklist-description-translation"
+                    />
+                  </div>
+                )}
               </div>
             </div>
             {owner && (

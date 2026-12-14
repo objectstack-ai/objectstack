@@ -45,6 +45,8 @@ import '@objectstack/lint';
 // It also reaches `import('@object-ui/plugin-detail')` (the command palette's lazy
 // detail surfaces): paid here, at collection, never inside a test's clock.
 import '@object-ui/plugin-detail';
+// And `ToolBindingFields`' lazy `@objectstack/metadata-core` load: same reason.
+import '@objectstack/metadata-core';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 await loadStudioCatalogue('zh');
 
@@ -74,6 +76,7 @@ import { CreatePackageDialog } from './PackagesPage';
 import { useMetadataClient } from './useMetadata';
 import { t, useMetadataLocale } from './i18n';
 import { newAppStep } from '../studio-design/newAppDoor';
+import { draftPublishDoor } from '../__tests__/draftPublishDoor-37440';
 import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress';
 import { StudioDesignSurface } from '../studio-design/StudioDesignSurface';
 import { StudioPillarRedirect } from '../studio-design/StudioPillarRedirect';
@@ -111,6 +114,8 @@ const srv = {
   packages: [] as Array<Record<string, unknown>>,
   apps: [] as Array<Record<string, unknown>>,
   appDrafts: [] as Array<Record<string, unknown>>,
+  /** What the app publish answers under `advisories` (objectstack#41094). */
+  publishAdvisories: [] as Array<Record<string, unknown>>,
   writes: [] as Write[],
 };
 
@@ -119,6 +124,7 @@ beforeEach(() => {
   srv.packages = [];
   srv.apps = [];
   srv.appDrafts = [];
+  srv.publishAdvisories = [];
   srv.writes = [];
   vi.stubGlobal(
     'fetch',
@@ -144,7 +150,11 @@ beforeEach(() => {
           const row = srv.appDrafts.find((d) => d.name === publish[1]);
           srv.appDrafts = srv.appDrafts.filter((d) => d !== row);
           if (row) srv.apps.push(row);
-          return json({ success: true, version: 'v2' });
+          return json({
+            success: true,
+            version: 'v2',
+            ...(srv.publishAdvisories.length > 0 ? { advisories: srv.publishAdvisories } : {}),
+          });
         }
         return json({ success: true });
       }
@@ -165,6 +175,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
+  vi.mocked(toast.warning).mockClear();
 });
 
 function RunningApp() {
@@ -298,6 +309,43 @@ describe('PackageFormDialog with a new-app step: one confirm creates the package
     fireEvent.click(within(dialog).getByTestId('package-form-submit'));
     expect(await within(dialog).findByText(/already uses the identifier/)).toHaveTextContent('Other visits');
     expect(srv.writes).toEqual([]);
+  });
+});
+
+/** A runtime authoring finding as the publish door answers it under `advisories`. */
+function finding(rule: string, message: string): Record<string, unknown> {
+  return { rule, severity: 'warning', path: 'navigation', where: `app "${rule}"`, message, hint: 'Add an entry.' };
+}
+
+/** Create a package named Visits with 「同时创建应用」 ticked; resolves once the app is published. */
+async function createWithApp(): Promise<void> {
+  renderDoor();
+  const dialog = await openNewAppDialog();
+  fireEvent.change(nameInput(dialog), { target: { value: 'Visits' } });
+  await waitFor(() => expect(within(dialog).getByTestId('package-form-submit')).toBeEnabled());
+  fireEvent.click(within(dialog).getByTestId('package-form-submit'));
+  await waitFor(() => expect(toast.success).toHaveBeenCalled(), { timeout: 8000 });
+}
+
+describe('PackageFormDialog with a new-app step: the app it just created is not reported empty (objectstack#41094)', () => {
+  it('the publish answers app-navigation-empty: only the success toast shows', async () => {
+    srv.publishAdvisories = [finding('app-navigation-empty', 'app has no navigation entry')];
+    await createWithApp();
+    expect(toast.success).toHaveBeenCalledWith('Created package “Visits” and its app.');
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: any other finding on that publish is still toasted, without the expected one', async () => {
+    srv.publishAdvisories = [
+      finding('app-navigation-empty', 'app has no navigation entry'),
+      finding('some-other-rule', 'something else to say'),
+    ];
+    await createWithApp();
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledTimes(1));
+    const [, options] = vi.mocked(toast.warning).mock.calls[0];
+    expect(options?.description).toContain('[some-other-rule]');
+    expect(options?.description).not.toContain('app-navigation-empty');
   });
 });
 
@@ -554,5 +602,119 @@ describe('newAppStep: the app write is a create (objectstack#40125)', () => {
       throw other;
     });
     await expect(newAppStep(client as never, 'en-US').create('com.acme.visits', 'visits', 'Visits')).rejects.toBe(other);
+  });
+});
+
+/**
+ * objectstack#36963 — the step's publish is a create's (`publishCreated`,
+ * `If-None-Match: *`) beside the objectstack#37440 draft pin: another writer
+ * publishing the same name between the draft write and the publish refuses
+ * the create, never replaced by the skeleton; the create's own draft is taken
+ * back and the refusal says the name is taken. Over the stateful double of the
+ * `/meta` doors, whose publish judges both pins as the real door does.
+ */
+describe('newAppStep: the publish is a create, If-None-Match: * (objectstack#36963)', () => {
+  const PKG = 'com.acme.visits';
+  function doorClient() {
+    const door = draftPublishDoor();
+    const rows = (body: unknown) => (body ? [body as Record<string, unknown>] : []);
+    const client = {
+      ...door.client,
+      list: vi.fn(async (_type: string, scope: { packageId?: string } = {}) => rows(door.liveOf('app', 'visits', scope.packageId))),
+      listDrafts: vi.fn(async (scope: { packageId?: string } = {}) => rows(door.draftOf('app', 'visits', scope.packageId))),
+    };
+    return { door, client };
+  }
+  const publishOf = (door: ReturnType<typeof draftPublishDoor>) => door.calls.find(([c]) => c === 'publish')?.[3];
+
+  it('PIN: an app another writer publishes in the window refuses the create; theirs stays live, the draft is taken back, the name is said taken', async () => {
+    const { door, client } = doorClient();
+    const publish = client.publish;
+    client.publish = async (type, name, options) => {
+      door.seedLive('app', 'visits', PKG, { name: 'visits', label: 'Field Visits' });
+      return publish(type, name, options);
+    };
+    const refused = await newAppStep(client as never, 'en-US').create(PKG, 'visits', 'Visits').then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(refused?.message).toBe(
+      'This package already has an item of type Application with the identifier “visits”: Field Visits. Open it, or choose another identifier.',
+    );
+    expect(door.liveOf('app', 'visits', PKG)).toEqual({ name: 'visits', label: 'Field Visits' });
+    expect(door.draftOf('app', 'visits', PKG)).toBeUndefined();
+    const draftVersion = (publishOf(door) as { draftVersion?: string }).draftVersion;
+    expect(draftVersion).toMatch(/^draft-/);
+    expect(publishOf(door)).toEqual({ packageId: PKG, draftVersion, ifNoneMatch: '*' });
+    expect(door.calls.find(([c]) => c === 'reset')?.[3]).toEqual({ state: 'draft', packageId: PKG, ifMatch: draftVersion });
+  });
+
+  it("the objectstack#37440 draft pin still holds: another writer's draft write in the window refuses the create and their draft is kept", async () => {
+    const { door, client } = doorClient();
+    const publish = client.publish;
+    client.publish = async (type, name, options) => {
+      door.interleave('app', 'visits', PKG, { name: 'visits', label: 'Their Visits' });
+      return publish(type, name, options);
+    };
+    const refused = await newAppStep(client as never, 'en-US').create(PKG, 'visits', 'Visits').then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(refused?.message).toBe(
+      'This package already has an item of type Application with the identifier “visits”: Their Visits. Open it, or choose another identifier.',
+    );
+    expect(door.liveOf('app', 'visits', PKG)).toBeUndefined();
+    expect(door.draftOf('app', 'visits', PKG)).toEqual({ name: 'visits', label: 'Their Visits' });
+  });
+
+  it('CONTROL: with no write in the window, the create goes live under both pins', async () => {
+    const { door, client } = doorClient();
+    await newAppStep(client as never, 'en-US').create(PKG, 'visits', 'Visits');
+    expect(door.liveOf('app', 'visits', PKG)).toMatchObject({ name: 'visits', label: 'Visits' });
+    expect(publishOf(door)).toEqual({ packageId: PKG, draftVersion: expect.stringMatching(/^draft-/), ifNoneMatch: '*' });
+  });
+
+  it('CONTROL: a publish refused for another reason is thrown as it came', async () => {
+    const { client } = doorClient();
+    const other = Object.assign(new Error('a rule refused it (36963 control)'), { status: 422, code: 'VALIDATION_FAILED' });
+    client.publish = async () => Promise.reject(other);
+    await expect(newAppStep(client as never, 'en-US').create(PKG, 'visits', 'Visits')).rejects.toBe(other);
+  });
+});
+
+/**
+ * objectstack#41095 — the description the author types in the same confirm
+ * carries to the app 「同时创建应用」 makes: Studio · 应用 used to list that app
+ * with an empty description although the author had typed one.
+ */
+describe('PackageFormDialog with a new-app step: the package description carries to its app (objectstack#41095)', () => {
+  const descriptionInput = (dialog: HTMLElement) =>
+    within(dialog).getByLabelText(t('engine.packages.detail.description', localeFixture), { exact: false }) as
+      | HTMLInputElement
+      | HTMLTextAreaElement;
+
+  it('PIN: the app draft carries the description typed for the package', async () => {
+    renderDoor();
+    const dialog = await openNewAppDialog();
+    fireEvent.change(nameInput(dialog), { target: { value: 'Repairs' } });
+    fireEvent.change(descriptionInput(dialog), { target: { value: 'Office equipment repair tracking' } });
+    await waitFor(() => expect(within(dialog).getByTestId('package-form-submit')).toBeEnabled());
+    fireEvent.click(within(dialog).getByTestId('package-form-submit'));
+
+    await waitFor(() => expect(srv.writes).toHaveLength(3), { timeout: 8000 });
+    const [pkg, draft] = srv.writes;
+    expect((pkg.body?.manifest as Record<string, unknown>).description).toBe('Office equipment repair tracking');
+    expect(draft.body?.description).toBe('Office equipment repair tracking');
+  });
+
+  it('CONTROL: with no description typed, the app draft carries no description key', async () => {
+    renderDoor();
+    const dialog = await openNewAppDialog();
+    fireEvent.change(nameInput(dialog), { target: { value: 'Repairs' } });
+    await waitFor(() => expect(within(dialog).getByTestId('package-form-submit')).toBeEnabled());
+    fireEvent.click(within(dialog).getByTestId('package-form-submit'));
+
+    await waitFor(() => expect(srv.writes).toHaveLength(3), { timeout: 8000 });
+    expect(srv.writes[1].body).not.toHaveProperty('description');
   });
 });

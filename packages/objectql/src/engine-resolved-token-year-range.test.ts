@@ -23,9 +23,10 @@
  *
  * The right answer to each `$gt` / `$lt` above was no row; a literal of each
  * resolved value was already refused by the temporal-comparand door, which
- * steps around a placeholder. The refusal sits in front of every driver, so
- * this file's recording driver is enough to pin it (the memory row by
- * construction: the refusal answers before a driver is asked); the REST door
+ * steps around a date macro and leaves it to the resolver. The refusal sits
+ * in front of every driver, so this file's recording driver is enough to pin
+ * it (the memory row by construction: the refusal answers before a driver is
+ * asked); the REST door
  * over SQLite, with the rows, is `packages/rest/src/data-resolved-token-year-range.test.ts`.
  * Every refusal sits beside its control: a placeholder that resolves inside
  * the range reaches the driver as the day it names.

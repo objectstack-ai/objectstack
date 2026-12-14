@@ -408,6 +408,20 @@ describe('[ADR-0151 D6] revoke-key and restore-key: one key, under the restore g
     expect((await keyRow(k)).revoked_reason).toBe('admin_password_reset');
   });
 
+  it('a key the development-seed retirement revoked is restored by a platform administrator only', async () => {
+    const id = await account();
+    const k = await keyOf(id);
+    await engine.update('sys_api_key', { id: k, revoked: true, revoked_reason: 'dev_seed_retired' }, SYSTEM);
+    for (const by of [OWNER, ADMIN]) {
+      const refused = await restoreKey(by, k);
+      expect(refused).toMatchObject(DENIED);
+      expect(JSON.stringify(refused)).toContain('development seed');
+    }
+    expect(await keyRow(k)).toMatchObject({ revoked: true, revoked_reason: 'dev_seed_retired' });
+    expect((await restoreKey(PLATFORM, k)).status).toBe(200);
+    expect(await keyRow(k)).toMatchObject({ revoked: false, revoked_reason: null });
+  });
+
   it('a key revoked because the membership ended is never restored, not by a platform administrator either', async () => {
     const id = await account();
     const k = await keyOf(id);

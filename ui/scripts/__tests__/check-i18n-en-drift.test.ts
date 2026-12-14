@@ -732,8 +732,20 @@ describe('the waiver ledger', () => {
  *
  * 7 -> 6. `search.placeholder` gains components and docs in `en` and all ten
  * translations in the same change, so its waiver expired and was deleted.
+ *
+ * 6 -> 7 (objectstack#39204). `console.studio.accessRequired` follows the Setup
+ * entry's new English name, Permission Set Grants, in `en`; all ten packs
+ * already named that entry by its translated grants label (权限集授权,
+ * 権限セットの付与, …), so none had anything to follow.
+ *
+ * 7 -> 9 (objectstack#40782). `setupAssignments.positionsTitle` and
+ * `setupAssignments.setsTitle`, the two Setup assignment page headings, follow
+ * the entries' new English names, Position Members and Permission Set Grants;
+ * eight packs follow to their own entry labels in the same change, and zh
+ * already read 岗位成员 / 权限集授权 (職位成員 / 權限集授權), so it had nothing
+ * to follow.
  */
-const WAIVER_CEILING = 6;
+const WAIVER_CEILING = 9;
 
 describe('the shipped ledger', () => {
   const ledger = readLedger(repoRoot);

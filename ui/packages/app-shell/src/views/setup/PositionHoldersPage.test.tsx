@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Setup → People & organization → Position holders (ADR-0146 D7): pick a
+ * Setup → People & organization → Position Members (ADR-0146 D7): pick a
  * position from the registry's catalog, then list, add and remove its holders
  * through the section the position's item page renders. The picked position
  * lives in the URL; a refused write is shown in the server's own words, the
@@ -98,7 +98,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-describe('Setup → Position holders', () => {
+describe('Setup → Position Members', () => {
   it('lists the catalog positions and asks for a pick before reading any holder', async () => {
     renderPage();
     const list = await screen.findByRole('list', { name: 'Positions' });

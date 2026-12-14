@@ -181,6 +181,20 @@ describe('#8421 — an unrecognised `/meta` type is refused instead of minted', 
         expect(metaRows(rows).length).toBe(0);
     });
 
+    // A name the spelling map INHERITS from `Object.prototype` is an unknown
+    // type like any other: before the own-key lookup it read as a recognised
+    // spelling, skipped this refusal and failed later with a 503.
+    it.each(['constructor', 'toString', 'hasOwnProperty', '__proto__'])(
+        'refuses PUT /meta/%s/:name, an inherited object-property name, with the same envelope',
+        async (type) => {
+            const { protocol, rows } = makeProtocol();
+            await expect(
+                protocol.saveMetaItem({ type, name: 'probe_item', item: { name: 'probe_item' }, packageId: TEST_PKG }),
+            ).rejects.toMatchObject({ code: 'INVALID_REQUEST', status: 400 });
+            expect(metaRows(rows).length).toBe(0);
+        },
+    );
+
     it("[#10485] `theme` is now on the refused side — the retired kind left the spelling contract", async () => {
         // Until commit 35ad101bc, `theme` was a URL-map-only plugin kind and this suite's
         // ACCEPTED specimen. The retirement removed the `themes: 'theme'` fold

@@ -928,6 +928,23 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       // `sys_approval_action` and `sys_approval_approver` are not named. An
       // external member resolves `external_default` and gets no such line.
       sys_approval_request: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
+      // [ruling 7406107455, letter A; rulings 5173240116 and 6973785798] A
+      // member's own out-of-office approval delegation: while they are away,
+      // the approvals routed to them personally go to the backup they name.
+      // The object is self-service by declaration (its docblock, its form's
+      // help), and before this line only an administrator could reach it.
+      //
+      // This opens the OBJECT. WHICH ROWS is the `sys_approval_delegation_self`
+      // policy below (the delegator is the caller, on read and on write, with
+      // a write check, binding every holder of this grant) and its owner/admin
+      // widener; read both before touching this line. Who may be NAMED as
+      // delegator is plugin-approvals' write guard (`bindDelegationWriteGuard`,
+      // unchanged): only the acting user, an omitted delegator stamped to them.
+      // The backup does not read the row; routing reads it as the system.
+      //
+      // ⛔ No `allowDelete`, for the anchor reason above (ADR-0090 D5): ending a
+      // delegation early is an edit of its end time.
+      sys_approval_delegation: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
       // [ADR-0158 U3, the owning seat's settlement under U3] The organization's
       // own units of measure, READ only, so the label of a quantity's unit
       // displays to every member who reads the quantity. A new read grant on
@@ -989,15 +1006,24 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       // private sharing, and ⛔ no row policy is added for either: a task is
       // read by its creator (`owner_id`, stamped on insert) and its assignee
       // (the declared `sys_task_assignee` rule, a `field` recipient on
-      // `assignee_id` with `edit` access); a note by its creator. Another
-      // member reads neither, by id or by list — the premise the ruling rests
-      // on, pinned with this grant in place by
-      // `task-note-objects-36942.test.ts`. The assignee's edit lands through
+      // `assignee_id` with `edit` access); a note by its creator. [ADR-0139
+      // D7] Each is also READ, never written, by a member who can read the
+      // record it points at (`object_name` + `record_id`): the sharing
+      // service's primary-record arm, pinned by
+      // `task-note-primary-record-read.test.ts`. Any other member reads
+      // neither, by id or by list — the premise the ruling rests on, pinned
+      // with this grant in place by `task-note-objects-36942.test.ts`. The
+      // assignee's edit lands through
       // that share: the `owner_only_writes` floor below defers to an `edit`
       // share, measured there too, so no per-object alternative is added.
       //
-      // ⛔ No `allowDelete`, for the anchor reason above. An external member
-      // resolves `external_default` and gets no such line.
+      // ⛔ No `allowDelete`, for the anchor reason above. [#40893, the
+      // maintainer's 2026-12-11 「能」, narrowing ruling 7131539862 for delete
+      // by owner] The owner deletes their task or note through plugin-auth's
+      // own-row delete doors (`DELETE /api/v1/work/tasks/:id`,
+      // `DELETE /api/v1/work/notes/:id`, `task-note-routes.ts`), authorized by
+      // `owner_id`, not by a bit here (the D5 note, ruling 6879388034). An
+      // external member resolves `external_default` and gets no such line.
       sys_task: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
       sys_note: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
     },
@@ -1175,6 +1201,47 @@ const baseDefaultPermissionSets: PermissionSet[] = [
         operation: 'all',
         using: 'id != null',
         check: 'topic != null',
+        positions: [BUILTIN_IDENTITY_ORG_OWNER, BUILTIN_IDENTITY_ORG_ADMIN],
+      },
+      // [ruling 7406107455, letter A] The WHICH-ROWS half of the
+      // `sys_approval_delegation` grant above, in the notification-preference
+      // shape just above (ruling 6973785798): the object has no owner anchor
+      // and a public sharing default, so without a row policy the grant would
+      // let every member read every colleague's absence, dates and reason.
+      //   - `sys_approval_delegation_self` carries NO `positions`: it binds
+      //     every principal that resolves the grant, so a delegated
+      //     administrator is narrowed to their own rows like a member. Its
+      //     `check` is load-bearing: without one the write check is the OR of
+      //     every applicable `using`, the `owner_only_writes` floor included,
+      //     so a row the member created could be judged by `created_by` alone.
+      //   - `sys_approval_delegation_org_admin` widens organization owners and
+      //     administrators back to every row (Layer 0, the tenant wall,
+      //     AND-composes ahead of it), so their Setup grid is unchanged; the
+      //     platform administrator of a single-organization deployment holds
+      //     the owner identity, so their grid rests on it too.
+      //     `delegated_admin` is deliberately absent.
+      // The widener's `check`, `delegator_id != null`, holds on every row
+      // that can be stored (the field is required, and the write guard stamps
+      // an omitted one before the check runs). An administrator's own create
+      // passes the self policy's check whatever this one says, and a write
+      // naming another delegator is the guard's refusal, so this check admits
+      // exactly one thing: an administrator's edit of another person's row,
+      // as before.
+      // `approval-delegation-own-rows.dogfood.test.ts` (packages/qa/dogfood)
+      // pins both policies per persona at the HTTP door.
+      {
+        name: 'sys_approval_delegation_self',
+        object: 'sys_approval_delegation',
+        operation: 'all',
+        using: 'delegator_id == current_user.id',
+        check: 'delegator_id == current_user.id',
+      },
+      {
+        name: 'sys_approval_delegation_org_admin',
+        object: 'sys_approval_delegation',
+        operation: 'all',
+        using: 'id != null',
+        check: 'delegator_id != null',
         positions: [BUILTIN_IDENTITY_ORG_OWNER, BUILTIN_IDENTITY_ORG_ADMIN],
       },
       {

@@ -95,7 +95,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "快照",
-        help: "提交时的记录快照"
+        help: "运行开始时取得的记录快照：运行自己的副本，在该运行的每个请求上都相同"
+      },
+      prior_values_json: {
+        label: "原值",
+        help: "触发审批的那次更新之前，审批所涉字段的取值、此请求打开时的记录，以及退回时的记录"
       },
       flow_run_id: {
         label: "Flow Run",
@@ -310,7 +314,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           revise: "退回修改",
           resubmit: "重新提交",
           ooo_substitute: "不在岗改派",
-          cancel: "作废"
+          cancel: "作废",
+          restore: "恢复"
         }
       },
       actor_id: {
@@ -340,6 +345,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "转入方",
         help: "该槽位被移交到的待审批地址，按其存储的写法记录：用户 ID、邮箱或岗位地址（仅转签操作）。"
       },
+      restore_outcome: {
+        label: "恢复结果",
+        help: "在恢复记录上：审批请求持有提交前值的每个字段，以及它是否被恢复、或因何被跳过（已改动、关闭值、未写入）。"
+      },
       attachments: {
         label: "附件",
         help: "支持该操作的文件——例如已签署的合同或证明材料。"
@@ -367,7 +376,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_delegation: {
     label: "审批委派",
     pluralLabel: "审批委派",
-    description: "某人不在岗期间，直接指派给其本人的审批会转给其委派人。",
+    description: "某人不在岗期间，直接指派给其本人的审批会转给其委派人。每个人在「账户 → 收件箱 → 外出委派」中设置自己的委派。",
     fields: {
       id: {
         label: "委派 ID"
@@ -410,6 +419,13 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       active: {
         label: "生效中",
+        emptyState: {
+          title: "暂无委派",
+          message: "声明一条不在岗委派，休假期间审批自动改派给候补人。"
+        }
+      },
+      mine: {
+        label: "我的委派",
         emptyState: {
           title: "暂无委派",
           message: "声明一条不在岗委派，休假期间审批自动改派给候补人。"

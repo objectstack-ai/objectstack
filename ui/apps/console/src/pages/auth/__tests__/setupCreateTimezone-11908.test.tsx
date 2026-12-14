@@ -20,13 +20,22 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { toast } from 'sonner';
 import { I18nProvider } from '@object-ui/i18n';
 
 let authState: Record<string, unknown>;
-vi.mock('@object-ui/auth', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useAuth: () => authState,
-}));
+// The public auth config the password length rule reads (objectstack#40443);
+// the hook stands in as the real reader over it (its own read of
+// `getAuthConfig()` is pinned in `@object-ui/auth`).
+let servedConfig: Record<string, unknown> = {};
+vi.mock('@object-ui/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@object-ui/auth')>();
+  return {
+    ...actual,
+    useAuth: () => authState,
+    usePasswordLengthRule: () => ({ rule: actual.readPasswordLengthRule(servedConfig), settled: true }),
+  };
+});
 
 vi.mock('sonner', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
@@ -42,6 +51,7 @@ let zoneReader: MockInstance;
 let createOrganization: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  servedConfig = {};
   browserZone = BROWSER_ZONE;
   zoneReader = vi
     .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
@@ -124,5 +134,49 @@ describe("SetupPage's create branch sends the creator's browser zone (objectui#1
     expect(createOrganization).toHaveBeenCalledTimes(1);
     const sent = createOrganization.mock.calls[0][0] as Record<string, unknown>;
     expect(Object.keys(sent).sort()).toEqual(['name', 'slug']);
+  });
+});
+
+// objectstack#40443 — the first-run wizard's owner password goes through the
+// sign-up door, so it states the length rule the server serves under the field
+// and refuses a password outside it before any request. A server that serves
+// no rule keeps today's field: the "Minimum 8 characters" placeholder.
+describe('SetupPage — the served password length rule (objectstack#40443)', () => {
+  function renderWizard() {
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+        <MemoryRouter initialEntries={['/setup']}>
+          <SetupPage />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+  }
+
+  it('states a served minimum of 12 under the field and refuses 11 characters before any request', async () => {
+    vi.mocked(toast.error).mockClear();
+    servedConfig = { emailPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 } };
+    renderWizard();
+    const field = await screen.findByLabelText('Password');
+    expect(field).toHaveAccessibleDescription('Use at least 12 characters.');
+    expect(field).toHaveAttribute('minlength', '12');
+    expect(field).not.toHaveAttribute('placeholder');
+
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Ada' } });
+    fireEvent.change(screen.getByLabelText('Organization name'), { target: { value: 'Acme Inc.' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@example.com' } });
+    fireEvent.change(field, { target: { value: 'a'.repeat(11) } });
+    fireEvent.submit(field.closest('form') as HTMLFormElement);
+
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toBe('This password is too short. Use at least 12 characters.');
+    expect(authState.signUp).not.toHaveBeenCalled();
+  });
+
+  it('a server that serves no rule keeps today\'s field (placeholder, minimum 8, no line)', async () => {
+    renderWizard();
+    const field = await screen.findByLabelText('Password');
+    expect(field).toHaveAttribute('placeholder', 'Minimum 8 characters');
+    expect(field).toHaveAttribute('minlength', '8');
+    expect(field).not.toHaveAttribute('aria-describedby');
   });
 });

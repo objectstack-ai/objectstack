@@ -187,8 +187,11 @@ export async function handleRequest(this: Pick<RequestRoutingHost, 'config' | 'b
   // path of its own, so better-auth's limiter, which counts per client address
   // and path and runs before any plugin, counts code requests apart from the
   // link's clicks. The door (`verificationCodeDoor`) hands the router the
-  // link's path back (`email-verification-code.ts`).
-  request = labelVerificationCodeRequest(request, this.betterAuthEndpointPath(request));
+  // link's path back (`email-verification-code.ts`). That path is the seam's
+  // own: a request arriving there from outside is answered the router's 404.
+  const labelled = labelVerificationCodeRequest(request, this.betterAuthEndpointPath(request));
+  if (labelled instanceof Response) return labelled;
+  request = labelled;
 
   if (this.betterAuthEndpointPath(request) === STOP_IMPERSONATING_PATH) {
     try {

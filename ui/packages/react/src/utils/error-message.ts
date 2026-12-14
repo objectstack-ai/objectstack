@@ -23,6 +23,7 @@
 
 import { isApiAccessDeniedError, isExternalWriteRefusal } from '@object-ui/core';
 import { errorCodeIs } from '@object-ui/types';
+import type { TranslateFn } from '@object-ui/i18n';
 import type { ApiError } from '@objectstack/spec/api';
 
 /**
@@ -180,6 +181,90 @@ export function delegationScopeMessage(err: unknown): string | null {
  * (`EXTERNAL_WRITE_FORBIDDEN`). Ask it before {@link isPermissionError}.
  */
 export { isExternalWriteRefusal };
+
+/**
+ * The ADR-0112 code the data door answers (405) for an operation the object's
+ * API does not serve (`enable.apiMethods` leaves it out).
+ */
+const OBJECT_API_METHOD_NOT_ALLOWED = 'OBJECT_API_METHOD_NOT_ALLOWED';
+
+/**
+ * The kind of change a write surface attempted, as the person sees it. The
+ * caller names it: the refusal body carries the object and the operations it
+ * DOES serve (`allowed`), never the refused one as a field, and the operation
+ * named inside the server's English sentence is not read back out of prose.
+ * `link` is the related list's Add: existing records attached to the parent.
+ */
+export type RefusedChangeKind = 'create' | 'update' | 'delete' | 'link';
+
+/** The pack key of each kind's sentence; each takes `{{object}}`. */
+const API_METHOD_REFUSAL_KEYS: Record<RefusedChangeKind, string> = {
+  create: 'errors.apiMethodRefused.create',
+  update: 'errors.apiMethodRefused.update',
+  delete: 'errors.apiMethodRefused.delete',
+  link: 'detail.addRefusedApiMethod',
+};
+
+/** The English of each kind's sentence, for a `t` that has no pack loaded. */
+const API_METHOD_REFUSAL_DEFAULTS: Record<RefusedChangeKind, string> = {
+  create: 'New {{object}} records cannot be created here: the app does not allow creating {{object}} records. Ask your administrator if you need it.',
+  update: '{{object}} records cannot be changed here: the app does not allow editing {{object}} records. Ask your administrator if you need it.',
+  delete: '{{object}} records cannot be deleted here: the app does not allow deleting {{object}} records. Ask your administrator if you need it.',
+  link: 'Existing {{object}} records cannot be linked here: the app does not allow this kind of change to {{object}}. Ask your administrator if you need it.',
+};
+
+/** What {@link apiMethodRefusalMessage} needs from the surface that wrote. */
+export interface ApiMethodRefusalInput {
+  /** The kind of change the surface attempted. */
+  change: RefusedChangeKind;
+  /** The API name of the object the surface wrote. */
+  object: string;
+  /**
+   * The display label for an object name, already in the user's language
+   * (the surface's `objectLabel`). Absent, the name itself is shown.
+   */
+  label?: (name: string) => string;
+}
+
+/**
+ * The sentence a person reads when an object's API refuses the write a
+ * surface sent (`405 OBJECT_API_METHOD_NOT_ALLOWED`), or `null` when the
+ * refusal is anything else.
+ *
+ * The server's own text for this refusal is an English sentence for
+ * developers (`API operation 'create' is not allowed on object 'task'`). The
+ * person reads instead, in their language, which kind of change could not be
+ * made to which object and that the app does not allow it, followed by any
+ * sentence the app marked for them ({@link declaredUserMessage}). This is the
+ * one reader every write surface shares, so the wording cannot drift between
+ * them.
+ *
+ * The object is the one the refusal names (`details.object`, the flat body
+ * the client parks there, else the error's own `object`), else the one the
+ * surface wrote; it is shown through `input.label`. The code is read from the
+ * same pair {@link isPermissionError} reads (`code`, then `details.code`). Ask
+ * it before {@link extractWriteErrorMessage}, which would show the English.
+ */
+export function apiMethodRefusalMessage(
+  err: unknown,
+  t: TranslateFn,
+  input: ApiMethodRefusalInput,
+): string | null {
+  if (!err || typeof err !== 'object') return null;
+  const e = err as { details?: unknown; object?: unknown };
+  if (!errorCodeIs(err, OBJECT_API_METHOD_NOT_ALLOWED) && !errorCodeIs(e.details, OBJECT_API_METHOD_NOT_ALLOWED)) {
+    return null;
+  }
+  const details = e.details && typeof e.details === 'object' ? (e.details as { object?: unknown }) : undefined;
+  const name = firstString(details?.object, e.object) ?? input.object;
+  const object = input.label ? input.label(name) : name;
+  const sentence = t(API_METHOD_REFUSAL_KEYS[input.change], {
+    object,
+    defaultValue: API_METHOD_REFUSAL_DEFAULTS[input.change],
+  });
+  const hint = declaredUserMessage(err);
+  return hint ? `${sentence} ${hint}` : sentence;
+}
 
 /** The ADR-0112 code a write answers (409) when a unique index refuses it. */
 const UNIQUE_VIOLATION = 'UNIQUE_VIOLATION';

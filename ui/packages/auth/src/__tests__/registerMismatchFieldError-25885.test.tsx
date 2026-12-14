@@ -21,7 +21,7 @@
  * on a zh-CN page), and only after that was fixed did the visitor learn that
  * the two passwords differ. The form is now `noValidate` and checks every
  * field on submit, so a short, mismatched pair shows both messages together.
- * No minimum length is served by the auth config, so the form keeps 8.
+ * A server that serves no minimum length keeps the form at 8 (objectstack#40443).
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';

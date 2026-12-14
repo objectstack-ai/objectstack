@@ -146,7 +146,7 @@ apply):
 
 ```typescript
 // Object data
-'list_objects'         // List objects (sys_* hidden unless declared enable.aiReadable: sys_approval_request, sys_user)
+'list_objects'         // List objects (sys_* hidden unless declared enable.aiReadable: sys_approval_request, sys_user, sys_task, sys_note)
 'describe_object'      // Object schema: fields + features
 'validate_expression'  // Check a CEL expression against a schema before authoring it
 'query_records'        // Filter / sort / paginate
@@ -278,9 +278,15 @@ Two prompt families are bridged — there is no per-item prompt registration cal
 
 1. **`agent_prompt`** — one dynamic prompt that loads a registered agent's
    system prompt by name, with optional UI context (`objectName`, `recordId`,
-   `viewName`). It is listed only when the boot registers at least one agent,
-   and its `agentName` argument names agents that boot holds; the open
-   framework registers none, so there it is not listed.
+   `viewName`). It serves only the platform's own enabled agents: an agent
+   the platform registers, naming no package and not declared `active: false`.
+   An agent an administrator builds in a package, one an installed package
+   ships, an environment's own agent record and a disabled platform agent are
+   never served, and a `prompts/get` naming one is refused with no instructions;
+   where a single holder has the name, the answer is the one an unknown name
+   gets. It is listed only when the boot registers at least one agent it
+   serves, and its `agentName` argument names only those; the open framework
+   registers none, so there it is not listed.
 2. **One prompt per authored skill** that carries `instructions` (#3905). Write
    a `*.skill.ts`, and its instructions become a prompt a connected MCP client
    can list and fetch.
@@ -293,10 +299,12 @@ serves fresh text without a restart.
 and any server a host installs `registerSkillPrompts` on, offers a skill on
 `prompts/list` and `prompts/get` only when that server lists every tool the
 skill binds (`SkillSchema.tools`), read from the server's own tool registry when
-the prompt request is answered: a plain name by a tool of that name, a trailing
-wildcard by any listed tool it matches, and an action tool entry (`action_<object>__<action>`,
-`action_<action>` or `action_*`) also by `run_action`. A skill that binds no tool is offered as
-before, and `prompts/get` answers a withheld skill as it answers an unknown
+the prompt request is answered: a plain name by a tool of that name, and any
+entry that starts with `action_` (an app skill's `action_<object>__<action>` or
+`action_<action>`) also by `run_action`. A trailing wildcard is a platform-skill
+pattern (`os validate` refuses one in an app skill): where a skill carries one,
+it is served by any listed tool it matches. A skill that binds no tool is offered
+as before, and `prompts/get` answers a withheld skill as it answers an unknown
 prompt name.
 
 ## Extending the server from a host

@@ -279,6 +279,42 @@ after explicit `datasource`/`datasourceMapping`, before the manifest
 data and some (better-auth's `sys_device_code`) are accessed outside the
 engine — splitting their storage would split their brain.
 
+#### Amendment (#40440): one rule for every boot — no default sibling, and a one-time merge back
+
+The CLI used to register the `telemetry` datasource by default on a
+development boot over a file-backed SQLite database (`<db>.telemetry.<ext>`
+beside it), and on a production boot only under `OS_TELEMETRY_DB`. A project
+moved from `os dev` to `os start` on one database file therefore stopped
+reading the audit, activity and notification rows the development boot had
+written: they were in a file the production boot never opened. The maintainer
+ruled one rule for both modes, as the simplest for a new user (2026-12-08,
+ruling record 7535247132 on #40440: 「统一方案二:两边都写主库(dev
+不再单独建文件) 对于新用户,这个不是最简单吗」).
+
+- **No default sibling, in any mode.** The CLI registers the `telemetry`
+  datasource only when `OS_TELEMETRY_DB=<path>` names its file, in a
+  development boot and a production boot alike. With no `OS_TELEMETRY_DB`, and
+  with `OS_TELEMETRY_DB=0|false|off`, the lifecycle-classed objects live in the
+  primary database. The separation above stays the target state, opt-in by the
+  datasource's existence; what is withdrawn is the development default.
+- **One-time merge back.** A serving boot (`os dev`, `os serve`, `os start`)
+  with no `OS_TELEMETRY_DB`, a file-backed SQLite primary and an existing
+  `<db>.telemetry.<ext>` copies that file's rows into the primary before the
+  kernel boots, then reads the primary only. The copy skips a row whose primary
+  key or unique key the primary already holds, and the primary records how far
+  into the file it has copied: a later boot copies nothing twice, and does not
+  bring back a row retention has since deleted. The boot log names the file and
+  says it is left on disk and no longer read.
+- **The boot never deletes or renames the file.**
+- **A merge that cannot complete refuses the boot**, having written nothing,
+  with one sentence that names the file and `OS_TELEMETRY_DB=<file>` as the way
+  to keep using it.
+- **No audit-seal rule is added (ADR-0154).** A merged row keeps its id and its
+  columns, so a row sealed while it was in the sibling verifies `unmodified`
+  from the primary. A row the sibling held unsealed joins the primary's ledger
+  at the merge; where the primary's sealer has already passed that row's
+  window, ADR-0154 D3's late rule applies to it as to any late row.
+
 ## 4. Rollout
 
 P1–P4 are tracked in [#2786](https://github.com/objectstack-ai/objectstack/issues/2786).

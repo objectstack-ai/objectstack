@@ -51,6 +51,7 @@ import { newUnitCommitQueue, openTrioCommitQueue, runOutsideOpenUnits, runOutsid
 import { refuseAppAuthoredPermanentDelete } from './recycle-bin/app-authored-delete.js';
 import type { HookRunAs, HookRunAsRef } from './hook-run-as.js';
 import { scopedContextHost } from './engine-scoped-hosts.js';
+import { withoutApprovalRestoreMark } from './engine-execution-plumbing.js';
 import { ObjectRepository, ScopedContext } from './engine.js';
 import type { ObjectQL } from './engine.js';
 import { isDispatchedActionApi, markDispatchedActionApi } from './engine-object-repository.js';
@@ -106,7 +107,10 @@ export class ScopedContextFacet {
 
   /** The body of `ScopedContext#object`; the method's docblock there is its contract. */
   static object(this: Pick<ScopedContextHost, 'appAuthored' | 'engine' | 'executionContext'>, name: string): ObjectRepository {
-    const repo = new ObjectRepository(name, this.executionContext, this.engine as any);
+    // [ADR-0019 amendment R4 ▲5, #40399] The approval's own-write mark is
+    // spent on the update the approvals plugin names it on: no repository an
+    // api builds writes with it (`withoutApprovalRestoreMark`).
+    const repo = new ObjectRepository(name, withoutApprovalRestoreMark(this.executionContext), this.engine as any);
     // [ADR-0148 D3, ruling A recorded in 6691358077] An app-authored hook's
     // api (and every api derived from it) refuses a permanent delete: the same
     // refusal a sandboxed body's api applies, here for the hook's in-process
@@ -153,6 +157,12 @@ export class ScopedContextFacet {
   static async seedUserGrants(this: Pick<ScopedContextHost, 'derive' | 'engine' | 'executionContext' | 'facade'>, opts?: { membershipUnread?: true }): Promise<ScopedContext> {
     const ctx = this.executionContext;
     if (!ctx.userId) return this.facade;
+    // [ruling 6271152775] Carried grants are kept verbatim, even empty ones
+    // (the member baseline): a carried set may be a ceiling (an OAuth-delegated
+    // agent's scope, ADR-0090 D10) that resolving would re-broaden. A producer
+    // that names a person for attribution carries no arrays, and only then are
+    // the person's own grants resolved. The rule-message reader
+    // (`engine-rule-message-rendering.ts`, `readerContext`) reads the same way.
     const needsGrants = !Array.isArray(ctx.permissions);
     const needsPeers = !Array.isArray(ctx.org_user_ids);
     // [ADR-0093 D8.1, as amended] The membership set the organization wall

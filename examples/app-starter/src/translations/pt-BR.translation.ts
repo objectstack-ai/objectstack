@@ -178,6 +178,7 @@ export const ptBR: TranslationData = {
     },
   },
   permissions: {
+    biz_member: { label: 'Membros do aplicativo inicial', description: 'Consulta, cria e edita empresas, contatos e artigos de ajuda.' },
     biz_staff: {
       label: 'Equipe do aplicativo inicial',
       description: 'Consulta e exporta empresas, contatos e artigos de ajuda.',

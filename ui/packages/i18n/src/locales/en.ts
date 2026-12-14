@@ -60,6 +60,8 @@ const en = {
     remove: 'Remove {{label}}',
     selectFirst: 'Select {{fields}} first',
     selectRecord: 'Select record',
+    // objectstack#39801 — the picker title's screen-reader suffix when several records may be chosen.
+    multipleSelection: '(multiple selection)',
     recordCount: '{{count}} records',
     recordCount_one: '{{count}} record',
     recordCount_other: '{{count}} records',
@@ -571,6 +573,21 @@ const en = {
         linkRemove: 'Remove',
         clearFormatting: 'Clear formatting',
         sourceNotice: 'This text has formatting the editor cannot show, so it opens as HTML. Nothing is removed when you save.',
+        // The `markdown` field's visual / source editor (objectstack#40474).
+        mode: 'Editing mode',
+        modeVisual: 'Visual',
+        modeSource: 'Source',
+        markdownSourceNotice: 'This content has formatting the visual editor cannot keep, so it opened in source mode.',
+        imageDropped: 'Images are not supported here yet, so the pasted image was left out.',
+        forceVisualTitle: 'Open in the visual editor?',
+        forceVisualBody: 'The visual editor cannot keep some of this formatting. Your first edit there rewrites it, and what it cannot keep is removed.',
+        forceVisualCancel: 'Keep source',
+        forceVisualConfirm: 'Open visually',
+        sectionHeading: 'Section heading',
+        subsectionHeading: 'Subsection heading',
+        codeBlock: 'Code block',
+        table: 'Insert table',
+        horizontalRule: 'Divider',
       },
     },
     // objectui#3231 — the "this option list cannot be filled" copy shared by
@@ -1184,6 +1201,13 @@ const en = {
       invalidOption: '"{{value}}" is not one of the allowed options',
       requiredValue: 'This field is required',
       matchAmbiguous: 'Matches more than one existing record — use a unique value or the record id',
+      invalidEmail: 'Not a valid email address',
+      invalidPhone: 'Not a valid phone number — use the international format starting with +',
+      identityMissing: 'The row needs an email or a phone number',
+      phoneNotEnabled: 'Phone sign-in is not enabled here, so phone numbers cannot be imported',
+      inviteNeedsEmail: 'An invitation needs an email on this row — add one, or choose another sign-in setup',
+      inviteNeedsMailService: 'Invitations need a mail service that delivers — set one up, or choose another sign-in setup',
+      userExists: 'A user with this email or phone number already exists',
       history: 'History',
       historyBack: 'Back to import',
       historyDescription: 'Recent imports for this object.',
@@ -1222,6 +1246,8 @@ const en = {
       importNRows_other: 'Import {{count}} Rows',
       importingProgress: 'Importing…',
       required: 'Required',
+      // objectstack#40303: the wizard reads `invalidEmail` instead; this key stays
+      // published, unread, until a separate change retires it.
       invalidType: 'Invalid {{type}}',
       legacyReferenceBlocked: 'Import blocked: {{fields}} are relation fields that need the server import route to resolve names into record IDs, and this connection doesn’t support it. Importing them as plain text would corrupt the data. Upgrade the backend/client, or unmap these columns and import them separately.',
       missingRequiredHint: 'Can’t continue — required field(s) not mapped: {{fields}}. Add a matching column to your file, or go back and upload one that includes it.',
@@ -1466,6 +1492,14 @@ const en = {
     },
   },
   managedByBadge: {
+    // objectstack#39047: the badge names Editable or Read-only; the bucket's
+    // `short` labels below stay published, unread.
+    editable: {
+      short: 'Editable',
+    },
+    readOnly: {
+      short: 'Read-only',
+    },
     config: {
       short: 'Configured here',
       title: 'Administrator configuration',
@@ -2256,6 +2290,7 @@ const en = {
     showEmptyFields_other: 'Show {{count}} empty fields',
     hideEmptyFields: 'Hide empty fields',
     noValue: 'No value',
+    longTextTabAdd: 'Add {{field}}',
     unresolvedReference: 'Unresolved reference: {{value}} was not resolved to a user',
     unresolvedLookupReference: 'Unresolved reference: {{value}} was not resolved to a record on this screen',
     restrictedLookupReference: 'Restricted record',
@@ -2803,7 +2838,7 @@ const en = {
       title: 'App Studio',
       // What a principal without `studio.access` reads at the Studio URL they
       // opened (objectui#12035), in place of the silent redirect home.
-      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Assignment.',
+      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Grants.',
     },
     saveAdvisoryTitle: 'Saved — the authoring check raised {{count}} advisory finding(s)',
     saveAdvisoryTitle_one: 'Saved — the authoring check raised {{count}} advisory finding',
@@ -3505,6 +3540,12 @@ const en = {
       positionsHint: 'Positions: map a column of position machine names, several separated by ";". Each is assigned as in Setup; a name that does not exist, or that you may not assign, is reported on its row, and the user is still created.',
       managerHint: 'Manager: map a column holding each user\'s manager, by email address (or phone number where phone sign-in is on). Managers are linked once every row is in, so a manager further down the file counts; a manager that is not found, or cannot be linked, is reported on its row, and the user is still created.',
       passwordsDownload: 'Download CSV',
+      deliveryTitle: 'How each created user signs in',
+      delivery: {
+        email: 'Email invitation',
+        sms: 'SMS invitation',
+        temporary: 'One-time password',
+      },
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -3872,6 +3913,26 @@ const en = {
       twoFactorUseBackupCodeText: 'Use a backup code instead',
       twoFactorUseAuthenticatorText: 'Use your authenticator app instead',
       twoFactorBackText: 'Back to sign in',
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: 'You must change your password',
+      forcedPasswordChangeDescription: 'An administrator set a temporary password for you. Choose a new password of your own to continue.',
+      forcedPasswordChangeNewPasswordLabel: 'New password',
+      forcedPasswordChangeConfirmPasswordLabel: 'Confirm new password',
+      forcedPasswordChangeRuleText: 'Use at least {min} characters.',
+      forcedPasswordChangeSubmitButton: 'Change password & continue',
+      forcedPasswordChangeSubmittingButton: 'Updating…',
+      forcedPasswordChangeMismatchError: 'New passwords do not match.',
+      forcedPasswordChangeSameAsTemporaryError: 'Choose a new password that is different from your temporary password.',
+      forcedPasswordChangeTooShortError: 'This password is too short. Use at least {min} characters.',
+      forcedPasswordChangeTooLongError: 'This password is too long. Use at most {max} characters.',
+      forcedPasswordChangeServerTooShortError: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
+      forcedPasswordChangeServerTooLongError: 'This password is longer than this system allows. Choose a shorter password.',
+      forcedPasswordChangeWrongPasswordError: 'The password you entered is incorrect. Check it and try again.',
+      forcedPasswordChangeFailedError: 'Could not change password.',
+      forcedPasswordChangeSignOutText: 'Sign out instead',
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: 'Welcome back',
@@ -3965,7 +4026,8 @@ const en = {
         managedPasswordReset: "This deployment signs you in through its identity provider, so no password is set or reset here. Sign in with the identity provider's button on the sign-in page.",
         // objectstack#40296 — the origin check's `INVALID_ORIGIN` (`{{url}}` is the served
         // `features.publicBaseUrl`), an administrator's bare `BANNED_USER`, and the server's
-        // password-length bounds, which are not served, so no number is named.
+        // password-length bounds when the server serves none (a served bound reads
+        // `auth.passwordRule.*`, which names it — objectstack#40443), so no number is named.
         invalidOrigin: "This system does not accept sign-in from the address this page was opened at. Open this page at {{url}} and try again.",
         invalidOriginNoUrl: "This system does not accept sign-in from the address this page was opened at. Open it at the address your administrator gave you and try again.",
         accountDisabled: "Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.",
@@ -3973,8 +4035,17 @@ const en = {
         passwordTooLong: "This password is longer than this system allows. Choose a shorter password.",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: 'Use at least {{min}} characters.',
+      tooShort: 'This password is too short. Use at least {{min}} characters.',
+      tooLong: 'This password is too long. Use at most {{max}} characters.',
+    },
     register: {
       title: 'Create an account',
+      byInvitationTitle: 'Registration is by invitation',
       description: 'Create your account to start building.',
       invitationTitle: 'Create an account to join',
       invitationDescription: 'Register with the email address the invitation was sent to. The invitation can only be accepted with that address.',
@@ -3984,11 +4055,12 @@ const en = {
       emailLabel: 'Email',
       emailPlaceholder: 'name@example.com',
       passwordLabel: 'Password',
-      passwordPlaceholder: 'Create a password (min. 8 characters)',
+      // `{min}` is filled by RegisterForm with the served minimum (objectstack#40443).
+      passwordPlaceholder: 'Create a password (min. {min} characters)',
       confirmPasswordLabel: 'Confirm Password',
       confirmPasswordPlaceholder: 'Confirm your password',
       passwordMismatchError: 'Passwords do not match',
-      passwordTooShortError: 'Password must be at least 8 characters',
+      passwordTooShortError: 'Password must be at least {min} characters',
       // #32021 — each field's own line under it; the form is `noValidate`.
       nameRequiredError: 'Enter your name',
       emailRequiredError: 'Enter your email address',
@@ -4053,6 +4125,7 @@ const en = {
       // ForgotPasswordForm's own hole (packages/auth/src/ForgotPasswordForm.tsx:367).
       phoneLabel: 'Phone number',
       phonePlaceholder: '+1 555 000 0000',
+      phoneDescription: "Enter your phone number and we'll text you a verification code.",
       otpCodeLabel: 'Verification code',
       otpCodePlaceholder: '6-digit code',
       sendOtpButton: 'Get code',
@@ -4306,6 +4379,8 @@ const en = {
       upload: 'Upload',
       replace: 'Replace',
       remove: 'Remove',
+      updated: 'Photo updated.',
+      removed: 'Photo removed.',
     },
     info: {
       title: 'Personal Information',
@@ -4355,6 +4430,13 @@ const en = {
     unauthorized: 'You are not authorized to perform this action.',
     forbidden: 'Access denied.',
     unknown: 'An unexpected error occurred.',
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: 'New {{object}} records cannot be created here: the app does not allow creating {{object}} records. Ask your administrator if you need it.',
+      update: '{{object}} records cannot be changed here: the app does not allow editing {{object}} records. Ask your administrator if you need it.',
+      delete: '{{object}} records cannot be deleted here: the app does not allow deleting {{object}} records. Ask your administrator if you need it.',
+    },
   },
   // A refused write's message (objectui#13332): its first sentence is shown,
   // and the whole server text sits behind the More / Less toggle with a copy
@@ -4434,6 +4516,8 @@ const en = {
     inbox: 'Inbox',
     inboxAriaLabel: 'Open inbox',
     area: 'Area',
+    // objectstack#40310 retired Studio's Package management item; this key stays
+    // published, unread, until a separate change retires it.
     packageManagement: 'Package management',
     searchNavigation: 'Search navigation…',
     recent: 'Recent',
@@ -5233,6 +5317,7 @@ const en = {
     description: 'Please provide the required information to continue.',
     selectPlaceholder: 'Select {{label}}',
     requiredError: '{{label}} is required',
+    placementIncomplete: 'Pick {{label}} too: a placement needs a business unit and at least one position, or neither.',
     lookupPlaceholder: 'Record id for {{label}}',
     lookupHelpText: 'No reference object is configured for this parameter, so the record picker is unavailable. Enter a record id, or ask an administrator to fix the action parameter.',
     unresolvedParam: 'This parameter cannot be shown: the field it is backed by is missing from the object metadata, so the control it needs cannot be built. Ask an administrator to fix the action definition.',
@@ -5549,6 +5634,9 @@ const en = {
       accepted: 'Invitation accepted',
       joinedDescription: 'Welcome to {{orgName}}. You joined as {{role}}.',
       joinedWelcome: 'Welcome to {{orgName}}.',
+      alreadyJoinedTitle: 'Invitation already accepted',
+      alreadyJoinedDescription: 'You have joined {{orgName}}.',
+      openOrganization: 'Open organization',
       verifyEmailTitle: 'Verify your email address',
       verifyEmailDescription: 'The email address of this account must be the invited one, and verified. Verify it, then open the invitation link from your mailbox again.',
       proofInvalid: 'This invitation link can no longer be used. Ask for a new invitation, or sign in to an existing account.',
@@ -5577,6 +5665,8 @@ const en = {
   },
   notifications: {
     regionLabel: 'Notifications',
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: 'Close notification',
     empty: 'No notifications',
     emptyUnread: "You're all caught up",
     filterUnread: 'Unread',
@@ -5734,6 +5824,12 @@ const en = {
   shareRecipientAccess: {
     cannotOpen: 'Cannot open {{object}}',
     remedy: 'This user cannot open any {{object}} record: none of their permission sets grants read on {{object}}, so sharing records with them has no effect. Assign them a permission set that grants read on {{object}}.',
+  },
+  // The sharing-rule face's words for a grant whose rule no list holds any more
+  // (objectstack#39706). `{{value}}` is the grant's stored rule id or name.
+  sharingRuleRef: {
+    deleted: 'Deleted rule',
+    deletedHint: 'No sharing rule holds this value any more: the rule was deleted. Stored value: {{value}}',
   },
   // `cloud:workspace-timezone-notice` — the Cloud welcome page's line naming the
   // timezone a workspace was seeded with at creation (objectui#11930). `{{zone}}`
@@ -5893,6 +5989,8 @@ const en = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Send message',
     scrollToBottom: 'Scroll to the latest message',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: 'Rows read at {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: 'Sends when the current reply finishes',
@@ -6072,6 +6170,7 @@ const en = {
       create_seed: 'Generate sample data',
       delete_field: 'Delete a field',
       delete_package: 'Delete a package',
+      describe_flow: 'Read flow definition',
       describe_metadata: 'Look at the metadata',
       describe_object: 'Look at the object structure',
       get_active_package: 'Check the active package',
@@ -6081,6 +6180,7 @@ const en = {
       get_record_history: 'Read the record history',
       list_flow_runs: 'Check automation runs',
       list_metadata: 'List the existing metadata',
+      list_my_approvals: 'Check my approvals',
       list_objects: 'List the existing objects',
       list_packages: 'List the existing packages',
       load_tools: 'Load more tools',
@@ -6217,8 +6317,8 @@ const en = {
         details: 'Details',
     },
     uninstall: {
-        confirm: 'Uninstall {{manifestId}} v{{version}} from this runtime?\n\nThe app will leave the running kernel at once, together with its permission sets and their grants, and its cached manifest will be removed. Records stored in its objects stay in the database.',
-        confirmNotLoaded: 'Uninstall {{manifestId}} v{{version}} from this runtime?\n\nThe cached manifest will be removed. This runtime did not load the package, so none of it is running.',
+        confirm: 'Uninstall {{name}} v{{version}} from this runtime?\n\nThe app will leave the running kernel at once, together with its permission sets and their grants, and its cached manifest will be removed. Records stored in its objects stay in the database.',
+        confirmNotLoaded: 'Uninstall {{name}} v{{version}} from this runtime?\n\nThe cached manifest will be removed. This runtime did not load the package, so none of it is running.',
         successInList: 'Removed {{manifestId}}: the app has left the running kernel, with its permission sets and their grants. Records stored in its objects stay in the database.',
         successNotLoaded: 'Removed {{manifestId}}. It was not loaded, so no restart is needed.',
     },
@@ -6234,8 +6334,8 @@ const en = {
         },
         // objectstack#30326 — the install answer's data.protocolCheckSkipped: installed, the protocol range unchecked.
         protocolCheckSkipped: {
-          noRange: '{{packageId}} does not state which platform protocol it supports, so it was installed under protocol {{protocolVersion}} without a compatibility check and may not work on this platform version. A build of the package that declares the protocol it supports (engines.protocol) is checked at install.',
-          unparsedRange: '{{packageId}} states its platform protocol as {{requiredRange}}, which this runtime cannot read, so it was installed under protocol {{protocolVersion}} without a compatibility check and may not work on this platform version. A build of the package that declares a range this runtime reads (engines.protocol) is checked at install.',
+          noRange: '{{name}} does not say which platform version it supports, so it was installed without a compatibility check and may not work fully here. If something in it does not work, ask its publisher for an updated version.',
+          unparsedRange: '{{name}} states the platform version it supports in a form this system cannot read ({{requiredRange}}), so it was installed without a compatibility check and may not work fully here. If something in it does not work, ask its publisher for an updated version.',
         },
     },
   },
@@ -7019,10 +7119,10 @@ const en = {
     clientKeep: 'Keep the stored client',
     clientReplace: 'Replace the stored client',
   },
-  // Setup → People & organization: Position holders and Permission set
-  // assignment (ADR-0146 D7).
+  // Setup → People & organization: Position Members and Permission Set
+  // Grants (ADR-0146 D7; renamed with their Setup entries, #39204 / #40782).
   setupAssignments: {
-    positionsTitle: 'Position holders',
+    positionsTitle: 'Position Members',
     positionsSubtitle: 'Pick a position to see who holds it, and add or remove holders. What a position grants is defined on the position itself.',
     positionsList: 'Positions',
     positionsFilter: 'Filter positions',
@@ -7030,7 +7130,7 @@ const en = {
     positionsEmptyBody: 'No position is defined in this environment yet.',
     positionsPick: 'Pick a position to see its holders.',
     positionsLoadFailed: 'Could not read the positions.',
-    setsTitle: 'Permission set assignment',
+    setsTitle: 'Permission Set Grants',
     setsSubtitle: 'Pick a permission set to see who holds it, directly or through a position, and assign or unassign users. What a set grants is defined on the set itself.',
     setsList: 'Permission sets',
     setsFilter: 'Filter permission sets',
@@ -7045,6 +7145,25 @@ const en = {
     notFound: '"{{name}}" is not in this list.',
     retry: 'Try again',
     refresh: 'Refresh',
+    // objectstack#39833 — PositionHoldersSection on a position's Setup page:
+    // who holds the position, and adding or removing them.
+    holders: {
+      title: 'Position holders',
+      add: 'Add holder',
+      remove: 'Remove',
+      empty: 'Nobody holds this position yet.',
+      pickTitle: 'Select organization members to assign this position to (people who already hold it are not listed)',
+      nameColumn: 'Name',
+      emailColumn: 'Email',
+      noMembers: 'This organization has no members to assign yet.',
+      allMembersHold: 'Every member of this organization already holds this position.',
+      membersFailed: 'Could not read the members of this organization.',
+      removeTitle: 'Remove {{name}} from this position?',
+      removeBody: '{{name}} will no longer hold this position or the permission sets it distributes. You can add them again later.',
+      addFailed: 'Failed to assign. Please try again.',
+      removeFailed: 'Failed to remove. Please try again.',
+      loadFailed: 'Could not read the holders of this position.',
+    },
   },
   element: {
     // objectui#10951 — `element:number` authored with an aggregate and no
@@ -7292,6 +7411,13 @@ const en = {
     noSwitchPermission: "Switching forms on or off needs permission to change app configuration, which you don't have.",
     shippedOff: "Off (switched off by its app)",
     statusUnknown: "Unknown (couldn't read its app's version of this form)",
+    afterSubmit: "After submit: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "no assignment rule",
+    afterSubmitRules: "assigned by {{names}}",
+    afterSubmitNoFlow: "no notification flow",
+    afterSubmitFlows: "notified by {{names}}",
+    afterSubmitUnreadable: "After submit: couldn't be read",
+    afterSubmitHowTo: "How to set up",
   },
   slackSetup: {
     title: "Slack direct messages",

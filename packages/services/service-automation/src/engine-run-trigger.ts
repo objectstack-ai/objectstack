@@ -32,7 +32,7 @@ import { runTriggerUserId } from './runtime-identity.js';
  * ({@link AutomationContext.record}, populated by the record-change trigger's
  * `buildContext`) and `id` is the platform primary key. Empty-string and
  * nullish ids are dropped rather than persisted, mirroring
- * {@link AutomationEngine.expandDeclaredLookups}'s guard on the same read — a
+ * `FlowEvaluation#expandDeclaredLookups`'s guard on the same read — a
  * blank `recordId` would read as an attribution the row does not have.
  */
 export function buildRunTrigger(

@@ -110,6 +110,20 @@ export function storedJsonColumnClass(ctx: StrategyContext, object: string, fiel
   }
 }
 
+/**
+ * {@link storedJsonColumnClass} bound to `object`, in the form the read-scope
+ * compiler's `jsonColumnFieldClass` option takes, so a read scope over a
+ * single-value media column meets the same storage answer the `where` door
+ * reads. Only `'single-value-media'` is passed on: the declared population is
+ * the compiler's own `declaredValueShape`.
+ */
+export function readScopeJsonColumnClassResolver(
+  ctx: StrategyContext,
+  object: string,
+): (field: string) => JsonColumnFieldClass | undefined {
+  return (field) => (storedJsonColumnClass(ctx, object, field) === 'single-value-media' ? 'single-value-media' : undefined);
+}
+
 /** {@link comparisonColumnClass} for the (object, field) a leaf binds against. */
 export function whereComparisonColumnClass(
   ctx: StrategyContext,

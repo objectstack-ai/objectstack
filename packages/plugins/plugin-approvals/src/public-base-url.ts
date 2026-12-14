@@ -1,67 +1,58 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { normalizePublicOrigin, type PublicOriginService } from '@objectstack/core';
+
 /**
  * [#30509] The public origin approval links are built under
  * (`ApprovalServiceOptions.publicBaseUrl`): the approval e-mail's link to the
  * request page, and ADR-0043's action link.
  *
- * Order: the plugin's own `publicBaseUrl` option, else the deployment's
- * address in the order `os serve` and plugin-email's template `baseUrl` read
- * it — `OS_AUTH_URL` (legacy `BETTER_AUTH_URL`), then `OS_BASE_URL` — with
- * `??`, so a variable set to the empty string is a value, as there.
+ * It is the DEPLOYMENT's public origin, read from the one resolver every link
+ * that leaves the Console reads (`publicOriginService`, `@objectstack/core`;
+ * ADR-0043, URL clause as amended 2026-12-11) — the Slack DM's link reads the
+ * same one at send time, so a host that configures only this plugin's
+ * `publicBaseUrl` option gets the same absolute destination in the e-mail and
+ * the DM. This plugin is one REGISTRANT of that origin, never a second source
+ * of it: its option is registered in `init()` ({@link registerPublicBaseUrlOption})
+ * and its links are built, from `start()` on, under whatever the resolver
+ * answers — the registered origin, else the deployment's address in the order
+ * `os serve` reads it (`OS_AUTH_URL`, legacy `BETTER_AUTH_URL`, then
+ * `OS_BASE_URL`).
  *
  * ⛔ Never the `http://localhost:<port>` tail plugin-email ends that chain
  * with: an address nobody configured is a guess, and a guessed origin in an
  * e-mail sends the reader somewhere that is not this deployment. With nothing
- * configured, or a value that is not an absolute `http(s)` URL, the answer is
- * the empty origin — links stay relative, as before — and `problem` says why,
- * for the plugin to warn once at boot.
+ * registered and nothing configured, or a value that is not an absolute
+ * `http(s)` URL, the resolver answers no origin — links stay relative, as
+ * before — and says why, for the plugin to warn once at boot.
  */
-export interface PublicBaseUrlResolution {
-  /** The origin, no trailing slash; `''` when none resolved. */
-  readonly url: string;
-  /** Where it came from. */
-  readonly source: 'option' | 'OS_AUTH_URL' | 'BETTER_AUTH_URL' | 'OS_BASE_URL' | 'none';
-  /** Set when `url` is `''`: what was missing or wrong. */
-  readonly problem?: string;
-}
 
-export function resolvePublicBaseUrl(
-  option: string | undefined,
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): PublicBaseUrlResolution {
-  const optionValue = option?.trim();
-  const [source, raw]: [PublicBaseUrlResolution['source'], string | undefined] = optionValue
-    ? ['option', optionValue]
-    : env.OS_AUTH_URL !== undefined
-      ? ['OS_AUTH_URL', env.OS_AUTH_URL]
-      : env.BETTER_AUTH_URL !== undefined
-        ? ['BETTER_AUTH_URL', env.BETTER_AUTH_URL]
-        : env.OS_BASE_URL !== undefined
-          ? ['OS_BASE_URL', env.OS_BASE_URL]
-          : ['none', undefined];
-  if (source === 'none') {
-    return {
-      url: '',
-      source,
-      problem: 'neither the publicBaseUrl option nor OS_AUTH_URL / OS_BASE_URL is set',
-    };
+/** The name this plugin's `publicBaseUrl` option registers the origin under. */
+export const PUBLIC_BASE_URL_REGISTRANT = '@objectstack/plugin-approvals publicBaseUrl option';
+
+/**
+ * Register the plugin's `publicBaseUrl` option as the deployment's public
+ * origin. Called from the plugin's `init()`, before any plugin's `start()`
+ * builds a link.
+ *
+ * Answers what is wrong with the option when it could not be registered — a
+ * value that is not an absolute `http(s)` URL registers nothing, so the
+ * resolver's answer is the deployment's configured address, or none — and
+ * `undefined` otherwise (no option, or registered). The value itself is never
+ * repeated: the answer goes to a boot log.
+ *
+ * A second registrant naming a different origin is the resolver's refusal to
+ * raise (`PublicOriginRegistrationError`), not something to settle here: it
+ * propagates and fails the boot, naming both settings.
+ */
+export function registerPublicBaseUrlOption(origins: PublicOriginService, option: string | undefined): string | undefined {
+  const value = option?.trim();
+  if (!value) return undefined;
+  if (!normalizePublicOrigin(value)) {
+    return 'the publicBaseUrl option is not an absolute http(s) URL such as https://app.example.com, so it registers no origin';
   }
-  const value = String(raw).trim().replace(/\/+$/, '');
-  let parsed: URL | undefined;
-  try {
-    parsed = new URL(value);
-  } catch {
-    parsed = undefined;
-  }
-  if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
-    return {
-      url: '',
-      source: 'none',
-      problem: `${source === 'option' ? 'the publicBaseUrl option' : source} is '${value}', which is not an absolute http(s) URL`,
-    };
-  }
-  return { url: value, source };
+  origins.register(PUBLIC_BASE_URL_REGISTRANT, value);
+  return undefined;
 }
 
 /**
@@ -84,8 +75,8 @@ export type ConsolePageComposer = (path: string) => string | undefined;
  * mention e-mail) do: `/_console` by default, nothing for a deployment that
  * sets it to `/`.
  *
- * The origin stays `publicBaseUrl` (`resolvePublicBaseUrl`, never a guessed
- * one): only the composer's PATH is taken, less any base path the two share,
+ * The origin stays `publicBaseUrl` (the deployment's public origin, never a
+ * guessed one): only the composer's PATH is taken, less any base path the two share,
  * so a deployment under a sub-path is not prefixed twice. No composer, or one
  * that throws or answers something that is not a URL: no mount, the link the
  * plugin built before.

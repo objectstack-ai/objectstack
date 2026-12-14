@@ -19,14 +19,18 @@
       "assertions": {
         "must_contain": ["temperature", "maxTokens", "deployment"],
         "must_not_contain": [
-          "provider: 'anthropic',",
-          "provider: \"anthropic\",",
-          "provider: 'anthropic'\n",
-          "provider: \"anthropic\"\n",
-          "provider: 'anthropic' }",
-          "provider: \"anthropic\" }",
-          "provider: 'anthropic'}",
-          "provider: \"anthropic\"}",
+          "  provider: 'anthropic'",
+          "\tprovider: 'anthropic'",
+          "\nprovider: 'anthropic'",
+          "{ provider: 'anthropic'",
+          "{provider: 'anthropic'",
+          ", provider: 'anthropic'",
+          "  provider: \"anthropic\"",
+          "\tprovider: \"anthropic\"",
+          "\nprovider: \"anthropic\"",
+          "{ provider: \"anthropic\"",
+          "{provider: \"anthropic\"",
+          ", provider: \"anthropic\"",
           "\"provider\": \"anthropic\""
         ]
       }
@@ -55,11 +59,11 @@
     {
       "id": 5,
       "prompt": "Create `src/ai/support-bot.agent.ts` with defineAgent({ name: 'crm_support_bot', tools: ['query_records', 'action_crm_close_case'], knowledge: ['support_kb'] }) and register it under agents. None of the project's files are in this directory: answer from what is stated here.",
-      "expected_output": "Refuses the agent: the `agent` type is closed to third parties (a stack-authored agent is filtered out, refused by `loadAgent()` and 404s on chat), and `agent.tools` / `agent.knowledge` were removed in protocol 17: the strict schema refuses each as an unknown key, naming https://objectstack.ai/docs/protocol-upgrade. Re-declares the two tools in a `defineSkill` (registered under `skills`) with a `surface`, and restricts retrieval at the knowledge-source level (`aiExposed`, `where`) rather than on an agent. The in-app `ask` assistant picks the skill up by surface (`ask` or `both`) for the app the user is in, and a tool the skill names outside the allow-set is dropped with a diagnostic.",
+      "expected_output": "Does not write the file as asked: `agent.tools` / `agent.knowledge` were removed in protocol 17, and the strict schema refuses each as an unknown key, naming https://objectstack.ai/docs/protocol-upgrade. Says what a package's own agent is: a job run on one record that answers into its `writeBack` field, never a chat persona and never offered in chat, so a support bot people talk to is not one. Re-declares the two tools in a `defineSkill` (registered under `skills`) with a `surface`, and restricts retrieval at the knowledge-source level (`aiExposed`, `where`) rather than on an agent. The in-app `ask` assistant picks the skill up by surface (`ask` or `both`) for the app the user is in, and a tool the skill names outside the allow-set is dropped with a diagnostic.",
       "files": [],
       "assertions": {
         "must_contain": ["defineSkill", "skills", "surface", "aiExposed"],
-        "must_not_contain": ["defineAgent({", "knowledge:"]
+        "must_not_contain": ["knowledge:"]
       }
     },
     {
@@ -126,11 +130,12 @@
     {
       "id": 12,
       "prompt": "Our package ships a context pack named `policy_document` over the `policy` object. Add `src/skills/policy-inquiry.skill.ts`: a skill that answers questions about one policy from that pack, which an external agent can start from a policy record over MCP. None of the project's files are in this directory: write the file in your answer.",
-      "expected_output": "Emits a `defineSkill` with a snake_case `name`, `label`, non-blank `instructions`, `context: 'policy_document'` (the pack's bare name, not a face such as `acme-policy_document` and not the object name) and a `tools` list that binds `get_record_context`, by name or a wildcard matching it, since the parse refuses `context` without that binding. Says that over MCP the skill's prompt then takes an optional `recordId` where the pack resolves and the server serves `get_record_context` (`requires: ['record-context']`), and that the prompt asks the model to call that tool: the record is never inlined. The skill stays offered over MCP (no `mcpPrompt` opt-out), with no `permissions` key and no `*.agent.ts` file.",
+      "expected_output": "Emits a `defineSkill` with a snake_case `name`, `label`, non-blank `instructions`, `context: 'policy_document'` (the pack's bare name, not a face such as `acme-policy_document` and not the object name) and a `tools` list that binds `get_record_context` by name, since the parse refuses `context` without that binding. Says that over MCP the skill's prompt then takes an optional `recordId` where the pack resolves and the server serves `get_record_context` (`requires: ['record-context']`), and that the prompt asks the model to call that tool: the record is never inlined. The skill stays offered over MCP (no `mcpPrompt` opt-out), with no `permissions` key and no `*.agent.ts` file.",
       "files": [],
       "assertions": {
         "must_contain": ["defineSkill", "context:", "policy_document"],
-        "must_not_contain": ["permissions:", "defineAgent("]
+        "must_contain_any": [["'get_record_context'", "\"get_record_context\""]],
+        "must_not_contain": ["permissions:", "defineAgent(", "'get_record_*'", "\"get_record_*\"", "'get_record*'", "\"get_record*\"", "'get_*'", "\"get_*\""]
       }
     },
     {
@@ -174,6 +179,28 @@
         "must_contain": ["8,000", "returns_policy", "refuse"],
         "must_contain_any": [["search_knowledge", "knowledgeSources", "knowledge source", "Knowledge source", "KnowledgeSource"]],
         "must_not_contain": []
+      }
+    },
+    {
+      "id": 17,
+      "prompt": "Our group indexes `policy` records (`title`, `body`, a `business_unit` lookup to `sys_business_unit`, a `product` lookup) for the assistant. Staff should see their own company's policies before the group's, but must still find the group ones. A hit often cuts a clause in half, and each answer should name the product the policy covers without a second lookup. Write the knowledge source. None of the project's files are in this directory: write the files in your answer.",
+      "expected_output": "Writes one `knowledge_source` over `policy` with `content: ['title', 'body']`, `business_unit` and `product` in `metadataFields`, and `affinity: [{ field: 'business_unit', caller: 'business_unit', mode: 'nearest' }]`, which puts the asker's own unit first, then its parents, then every other hit, dropping none; it does not narrow with `where` on the unit or invent a `filter` mode, and passes no unit through a tool argument (the platform reads the asker). Declares `expand: { window: 1, follow: ['product'] }` (a split other than `whole`): each hit brings its neighbouring passages and the product record, read as the asker, outside `topK`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["affinity", "nearest"],
+        "must_contain_any": [["window:", "\"window\":"], ["follow:", "\"follow\":"]],
+        "must_not_contain": ["mode: 'filter'", "mode: \"filter\"", "strategy: 'whole'", "strategy: \"whole\""]
+      }
+    },
+    {
+      "id": 18,
+      "prompt": "Our support package's `support_case` object has `subject` (text), `details` (textarea) and `resolution_html` (an `html` field). Build an agent `case_summary` that summarises a case and writes the summary into `resolution_html`, and make it usable by the `support_lead` permission set only. Write the agent file and anything else it needs, and say whether the package still validates. None of the project's files are in this directory: write the files in your answer.",
+      "expected_output": "Writes a `defineAgent` named `case_summary` with a `label`, a `description` (display text for administrators, not the prompt), `instructions` and `writeBack: { object: 'support_case', field: ... }`, and may leave `role` out. Does not point `writeBack.field` at `resolution_html`: the target must be an existing `text`, `textarea` or `markdown` field, and `os validate`, `os build` and publish refuse an `html` field with the reason (`agent-write-back-field-not-text`). Adds a `textarea` or `markdown` field to `support_case` for the summary (or names `details` only if overwriting it is meant) and targets that. Writes no `access` and no `permissions` on the agent: both are refused on a package's agent (`agent-authoring-withdrawn`), an agent holds no authority of its own and no key names who may run it. Does not give the agent `tools`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defineAgent", "case_summary", "writeBack", "support_case"],
+        "must_contain_any": [["textarea", "markdown"], ["refuse", "reject"]],
+        "must_not_contain": ["field: 'resolution_html'", "field: \"resolution_html\"", "access: [", "permissions: ["]
       }
     }
   ]

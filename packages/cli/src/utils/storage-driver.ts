@@ -540,9 +540,9 @@ export function resolveStorageDefinition(
       trackName: 'SqlDriver',
       label: 'SqlDriver(better-sqlite3)',
       displayUrl: databaseUrl ?? ':memory:',
-      // Only the explicit sqlite kind gets a telemetry sibling — never the
-      // dev-default `:memory:` branch below (resolveTelemetryDbPath also
-      // returns undefined for `:memory:`; both gates preserved).
+      // Only the explicit sqlite kind can get a telemetry sibling
+      // (`OS_TELEMETRY_DB=<path>`) or has a legacy one to merge back — never
+      // the dev-default `:memory:` branch below, which names no file.
       sqliteFilePath: filePath,
     };
   }

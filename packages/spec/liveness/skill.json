@@ -65,6 +65,27 @@
       "evidence": "packages/mcp/src/skill-prompts.ts#skillPromptRecordContext — resolves the skill's pack name by ADR-0150 D3 from the skill's package and, when it names a pack, the prompt lists one optional recordId argument and skillPromptResult answers a given id with the fixed get_record_context line and the call's arguments as one JSON object (objectName, recordId, context); packages/lint/src/validate-ai-tool-references.ts#validateAiSkillContext — a name that resolves to no pack is reported (ai-skill-context-unknown).",
       "note": "ADR-0160 D8: the context pack the skill works from. Parse requires get_record_context in tools, so skillBindingServed withholds the skill's prompt on a connection that does not serve the tool; the long-lived stdio server, which has no binding filter, offers the record argument only where it registers the tool. The cloud in-app runtime (row 9) is its second reader and lands there (carrier: cloud)."
     },
+    "answersFrom": {
+      "status": "live",
+      "verifiedAt": "2026-12-08",
+      "evidenceScope": "in-repo",
+      "evidence": "packages/lint/src/validate-ai-tool-references.ts#validateAiSkillAnswersFrom — an object or field the stack does not define is reported (ai-skill-answers-from-unknown).",
+      "note": "Where the text the skill's answers rest on is stored. The cloud in-app ask runtime reads it: it holds an answer until the turn has searched the knowledge base or read a listed field (carrier: cloud). Inert over MCP, where the client's model answers.",
+      "children": {
+        "object": {
+          "status": "live",
+          "verifiedAt": "2026-12-08",
+          "evidenceScope": "in-repo",
+          "evidence": "packages/lint/src/validate-ai-tool-references.ts#validateAiSkillAnswersFrom — an object the stack does not define is reported (ai-skill-answers-from-unknown)."
+        },
+        "fields": {
+          "status": "live",
+          "verifiedAt": "2026-12-08",
+          "evidenceScope": "in-repo",
+          "evidence": "packages/lint/src/validate-ai-tool-references.ts#validateAiSkillAnswersFrom — a field its object does not define is reported (ai-skill-answers-from-unknown)."
+        }
+      }
+    },
     "active": {
       "status": "live",
       "verifiedAt": "2026-09-15",

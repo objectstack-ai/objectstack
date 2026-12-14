@@ -60,21 +60,58 @@ describe('[ADR-0160 D3] HTML headings', () => {
 });
 
 describe('[ADR-0160 D3] outline parsing is linear in body length', () => {
-  /** Milliseconds to read the outline of `text`, best of three. */
-  const timed = (text: string, html: boolean): number => {
-    let best = Infinity;
-    for (let i = 0; i < 3; i++) {
-      const t0 = performance.now();
+  /**
+   * Milliseconds per read of the outline of `text`: the reader is run back to
+   * back until at least `SAMPLE_MS` have passed, and the elapsed time is split
+   * over the reads. One read of a small body takes well under a millisecond,
+   * so it is never timed alone; and a sample shorter than a few scheduler
+   * slices reads whether the process was descheduled, not how fast it reads.
+   */
+  const SAMPLE_MS = 10;
+  const perRead = (text: string, html: boolean): number => {
+    let reads = 0;
+    const t0 = performance.now();
+    let elapsed = 0;
+    do {
       headingsOf(text, html);
-      best = Math.min(best, performance.now() - t0);
+      reads++;
+      elapsed = performance.now() - t0;
+    } while (elapsed < SAMPLE_MS);
+    return elapsed / reads;
+  };
+
+  /**
+   * How much longer a read of `large` takes than a read of `small`, and the
+   * fastest read of `large`. Both are read once untimed (warm-up), then in
+   * alternating pairs, so whatever else the machine runs falls on both halves
+   * of a pair alike; the median pair ratio is the verdict, so a pair that a
+   * burst of load lands on one half of moves nothing.
+   */
+  const ROUNDS = 7;
+  const scaling = (small: string, large: string, html: boolean): { ratio: number; large: number } => {
+    perRead(small, html);
+    perRead(large, html);
+    const ratios: number[] = [];
+    let fastestLarge = Infinity;
+    for (let i = 0; i < ROUNDS; i++) {
+      const s = perRead(small, html);
+      const l = perRead(large, html);
+      ratios.push(l / s);
+      fastestLarge = Math.min(fastestLarge, l);
     }
-    return best;
+    ratios.sort((a, b) => a - b);
+    return { ratio: ratios[ROUNDS >> 1], large: fastestLarge };
   };
 
   // Shapes that make a backtracking reader super-linear: long blank runs
   // inside a heading line, and many openers that never close. Each is read at
-  // two sizes; a linear reader takes a bounded multiple of the small one's
-  // time, and the large one stays well inside any interactive budget.
+  // two sizes ten times apart: a linear reader takes about ten times as long
+  // on the large one, a quadratic one about a hundred, and the bound sits
+  // between them. Both sizes are past the size at which the engine allocates a
+  // string's lowercased copy apart from small objects: across that line a
+  // linear reader read up to twenty-five times slower at ten times the size,
+  // too close to the bound. The large one also stays well inside any
+  // interactive budget.
   const shapes: Array<[string, (n: number) => string, boolean]> = [
     ['blank run in a heading line', (n) => `# a${' \t'.repeat(n)}x`, false],
     ['many heading lines of blanks', (n) => `# a${' '.repeat(200)}x\n`.repeat(n / 200), false],
@@ -85,10 +122,9 @@ describe('[ADR-0160 D3] outline parsing is linear in body length', () => {
 
   for (const [name, make, html] of shapes) {
     it(name, () => {
-      const small = timed(make(20_000), html);
-      const large = timed(make(200_000), html);
+      const { ratio, large } = scaling(make(200_000), make(2_000_000), html);
       expect(large).toBeLessThan(500);
-      expect(large).toBeLessThan(Math.max(small, 1) * 40);
+      expect(ratio).toBeLessThan(40);
     });
   }
 });

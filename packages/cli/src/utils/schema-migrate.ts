@@ -28,7 +28,7 @@
  *
  * Its datasources are the serving boot's too: when `os dev` / `os serve` would
  * keep lifecycle-classed objects in a `telemetry` sibling database (ADR-0057
- * §3.6), this boot provisions that sibling through the same helper
+ * §3.6: `OS_TELEMETRY_DB=<path>`), this boot provisions that sibling through the same helper
  * (`provisionTelemetryDatasource`, #22579), and the plan diffs and applies each
  * object against the database it lives in ({@link SchemaStack.detectManagedDrift}).
  *
@@ -132,9 +132,9 @@ export interface SchemaStack {
    * [#22579] The `telemetry` sibling database (ADR-0057 §3.6) this boot
    * provisioned, as the serving boot would — the file lifecycle-classed
    * objects (`audit` / `telemetry` / `event`) are planned against — or `null`
-   * when the serving boot keeps them in the primary: production without
-   * `OS_TELEMETRY_DB`, `OS_TELEMETRY_DB=0`, or a primary that is not a
-   * file-backed SQLite database. `os migrate plan` / `apply` print it beside
+   * when the serving boot keeps them in the primary: no `OS_TELEMETRY_DB`,
+   * `OS_TELEMETRY_DB=0`, or a primary that is not a file-backed SQLite
+   * database. `os migrate plan` / `apply` print it beside
    * the database in both faces.
    */
   telemetryDatabase: string | null;
@@ -1407,17 +1407,17 @@ export async function bootSchemaStack(
   }
   // [#22579] The `telemetry` sibling datasource (ADR-0057 §3.6), exactly when
   // the serving boot provisions it and through the same helper. Without it,
-  // every lifecycle-classed object a development boot (or an `OS_TELEMETRY_DB`
-  // deployment) keeps in the sibling resolved to the primary here, so `plan`
+  // every lifecycle-classed object an `OS_TELEMETRY_DB` deployment keeps in
+  // the sibling resolved to the primary here, so `plan`
   // listed it as a table to create and `apply` created it there — an empty
   // orphan beside the one the served boot uses.
   //
-  //  - WHETHER and WHERE is the serving boot's answer: its `dev` reading
-  //    (`isDevelopmentBoot` — `--dev`, or `NODE_ENV=development`, the reading
-  //    the composition's auth gate takes too), `OS_TELEMETRY_DB` from the
-  //    environment loaded above, and the primary the standalone stack declares
-  //    (`standaloneTelemetryPrimary`, `serve`'s own key for it).
-  //  - HOW it opens is this boot's: never under the dev self-heal, and on a
+  //  - WHETHER and WHERE is the serving boot's answer: `OS_TELEMETRY_DB` from
+  //    the environment loaded above, beside the primary the standalone stack
+  //    declares (`standaloneTelemetryPrimary`, `serve`'s own key for it). The
+  //    same in every mode: a development boot has no default sibling.
+  //  - HOW it opens is this boot's: never under the dev self-heal (whatever
+  //    the serving boot's `dev` reading, `isDevelopmentBoot`), and on a
   //    read-only probe an absent file opens empty in memory — the posture the
   //    primary has here (`oneShot`).
   //

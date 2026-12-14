@@ -261,11 +261,29 @@ export const SignUpOfferTextSchema = lazySchema(() => z.object({
 
 /**
  * Email/Password Configuration (Public)
+ *
+ * `minPasswordLength` / `maxPasswordLength` are the length range the server's
+ * password doors enforce (better-auth `emailAndPassword.minPasswordLength` /
+ * `maxPasswordLength`, which ADR-0069 maps the `auth.password_min_length` /
+ * `password_max_length` settings onto). plugin-auth serves both from
+ * `getPublicConfig()` (`public-password-length.ts`); they are optional because
+ * a host that predates them serves neither, and a reader then falls back to
+ * better-auth's own default minimum of 8.
  */
 export const EmailPasswordConfigPublicSchema = lazySchema(() => z.object({
   enabled: z.boolean().describe('Whether email/password auth is enabled'),
   disableSignUp: z.boolean().optional().describe('Whether new user registration is disabled'),
   requireEmailVerification: z.boolean().optional().describe('Whether email verification is required'),
+  minPasswordLength: z.number().int().positive().optional().describe(
+    'The shortest password the server accepts, in characters: the length rule the sign-up, reset, set-password and change-password doors enforce '
+    + '(the auth.password_min_length setting, otherwise the library default of 8). The console password forms state it before submit and refuse a shorter password; '
+    + 'absent from a host that does not serve it, in which case a reader assumes 8',
+  ),
+  maxPasswordLength: z.number().int().positive().optional().describe(
+    'The longest password the server accepts, in characters, enforced by the same doors as minPasswordLength '
+    + '(the auth.password_max_length setting, otherwise the library default of 128). The console password forms refuse a longer password before submit; '
+    + 'absent from a host that does not serve it, in which case a reader checks no maximum and the server still refuses',
+  ),
 }));
 
 /**
@@ -384,7 +402,7 @@ export const AuthFeaturesConfigSchema = lazySchema(() => z.object({
   // `AuthManagerOptions.signUpOffer`, only when the host sets it.
   signUpOffer: SignUpOfferTextSchema.optional().describe(
     'What an account created here gets, as a title and one to three short items the host already resolved in the request language. '
-    + 'The register page draws it as given, as one line of small text under its description, for an ordinary sign-up only: not for a sign-up from an invitation, which joins an organization that exists, and not for the deployment\'s first account. '
+    + 'The register page draws it as given, as one line of small text under its description, for an ordinary sign-up only: not for a sign-up from an invitation, which joins an organization that exists, and not for the deployment\'s first account, once the page\'s owner probe has answered that the deployment has no owner yet (before that answer, or when the probe fails, the offer may still show). '
     + 'Display text only: it changes no server behaviour. Served only when the host sets it; absent means the register page says nothing of the kind',
   ),
   turnstileSiteKey: z.string().optional().describe(

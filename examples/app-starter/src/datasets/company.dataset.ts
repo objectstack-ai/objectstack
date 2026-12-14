@@ -3,7 +3,7 @@
 import { defineDataset } from '@objectstack/spec/ui';
 
 /**
- * Company counts (ADR-0021): the dashboard's company tiles bind here and
+ * Company counts, as a dataset: the dashboard's company tiles bind here and
  * select the dimension and measure by name.
  */
 export const CompanyDataset = defineDataset({

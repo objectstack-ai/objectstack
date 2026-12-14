@@ -269,7 +269,7 @@ export interface RunDataContext extends RunIdentityContext {
 /**
  * A flow run's {@link AutomationContext} as run setup leaves it: the context
  * the trigger supplied, plus the identity facts the engine seeds for a
- * `runAs:'user'` run. `AutomationEngine.resolveRunContext` is the only writer.
+ * `runAs:'user'` run. `FlowEvaluation#resolveRunContext` is the only writer.
  *
  * `org_user_ids` is the request path's peer list, from the same resolver: the
  * automation plugin bridges the engine's grants resolver to
@@ -350,7 +350,7 @@ export interface SeededRunContext extends AutomationContext {
   /**
    * Who TRIGGERED the run, recorded when a human decision moved the run's
    * acting identity (`userId`) to the decider (ruling A on `FlowSchema.runAs`;
-   * `AutomationEngine.resolveDecisionSegmentContext` is the only writer).
+   * `FlowEvaluation#resolveDecisionSegmentContext` is the only writer).
    * `null` when the trigger resolved no user. Set on the first switch and kept
    * by every later one, and persisted with the rest of the context through a
    * later pause, so the run's history names its trigger however many

@@ -2434,6 +2434,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "رسائل النتائج",
         helpText: "رسالة نجاح لكل نتيجة من نتائج المعالج، بصيغة JSON: كل مفتاح قيمة `outcome` بصيغة snake_case يعيدها المعالج في حمولة نجاحه، وكل قيمة هي التسمية المعروضة لتلك النتيجة، مثل {\"archived\": \"مؤرشف\", \"already_archived\": \"مؤرشف مسبقًا\"}. يجوز أن تحتوي التسمية على فراغات {{ result.* }}. النتيجة التي لا إدخال لها تُظهر رسالة النجاح؛ والمفتاح الذي لا يعيده المعالج أبدًا لا يظهر أبدًا. غير مسموح بجانب مربع حوار النتيجة أو `operation: 'update'`."
       },
+      outcomeSeverity: {
+        label: "نبرة الإشعار حسب النتيجة",
+        helpText: "نبرة الإشعار لكل نتيجة من نتائج المعالج، بصيغة JSON: كل مفتاح نتيجة معرّفة في الخريطة أعلاه، وكل قيمة واحدة من info أو success أو warning أو error. النتيجة غير المذكورة تُعرض كنجاح. للأسلوب فقط: الإجراء نجح على أي حال."
+      },
       onSuccess: {
         label: "عند النجاح",
         helpText: "التنقل بعد نجاح الإجراء: المسار المراد فتحه، وأين يُفتح."
@@ -3302,9 +3306,13 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "القدرات",
         description: "المهارات ومصادر المعرفة التي يمكن للوكيل استخدامها."
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
-        label: "الوصول والأمان",
-        description: "من يستطيع استخدام هذا الوكيل وما الضمانات التي تنطبق."
+        label: "السلامة",
+        description: "الضمانات وسياسات المحتوى التي يطبقها الوكيل في كل تشغيل."
       }
     },
     fields: {
@@ -3320,6 +3328,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الدور",
         helpText: "شخصية الوكيل (مثل \"أخصائي دعم العملاء\")"
       },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+      },
       avatar: {
         label: "الصورة الرمزية",
         helpText: "عنوان URL لصورة الصورة الرمزية"
@@ -3327,14 +3339,6 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       active: {
         label: "نشط",
         helpText: "تفعيل/تعطيل هذا الوكيل"
-      },
-      surface: {
-        label: "الواجهة",
-        helpText: "واجهة المنتج التي يرتبط بها هذا الوكيل (ADR-0063 §1). لا تُرفق إلا المهارات التي تطابق واجهتها — أو تكون 'both' — ومجموعة أدوات الوكيل هي اتحاد أدوات تلك المهارات. الافتراضي 'ask'.",
-        options: {
-          ask: "Ask (واجهات المحادثة)",
-          build: "Build (واجهات التأليف)"
-        }
       },
       instructions: {
         label: "التعليمات",
@@ -3360,13 +3364,9 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "المهارات",
         helpText: "أسماء المهارات (بنية Agent←Skill←Tool)"
       },
-      access: {
-        label: "الوصول",
-        helpText: "معرّفات المستخدمين أو أسماء الأدوار التي يمكنها الدردشة مع هذا الوكيل"
-      },
-      permissions: {
-        label: "الأذونات",
-        helpText: "الأذونات المطلوبة لاستخدام هذا الوكيل"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "حواجز الحماية",
@@ -3387,6 +3387,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       schemas: {
         label: "المخططات",
         description: "المدخلات التي تقبلها الأداة وشكل مخرجاتها."
+      },
+      binding: {
+        label: "الربط",
+        description: "الإجراء أو التدفق الذي تشغّله الأداة (مطلوب): واحد تعلنه هذه الحزمة، أو لأداة في حزمة تخصيص تطبيق، واحد يعلنه ذلك التطبيق."
       }
     },
     fields: {
@@ -3408,11 +3412,19 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "المعلمات",
-        helpText: "معلمات الإدخال — عرّف خصائص مثل: {name: {type: \"string\", description: \"...\"}}"
+        helpText: "ما يقدّمه النموذج عند استدعاء الأداة: صف لكل معلمة، مع نوعها ووصفها وما إذا كانت مطلوبة"
       },
       outputSchema: {
         label: "مخطط المخرجات",
         helpText: "مخطط المخرجات للتحقق (اختياري)"
+      },
+      binding: {
+        label: "الربط",
+        helpText: "اختر إجراءً (تابعًا لكائن أو على المستوى الأعلى) أو تدفقًا من هذه الحزمة (أو من التطبيق الذي تخصّصه حزمة تخصيص)، ثم اربط كل مدخل من مدخلاته بقيمة ثابتة أو بإحدى المعلمات أعلاه أو بالمستخدم الحالي."
+      },
+      effect: {
+        label: "الأثر",
+        helpText: "مطلوب عند الربط بتدفق، ومرفوض عند الربط بإجراء. read: لا يغيّر الاستدعاء أي شيء، لذا يعمل تدفق هذه الحزمة دون سؤال. write: ينتظر كل استدعاء تأكيد الشخص."
       }
     }
   },
@@ -3451,7 +3463,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "الواجهة",
-        helpText: "واجهة الوكيل التي ترتبط بها هذه المهارة (ADR-0063 §3). ربطها بوكيل تختلف واجهته عنها فشلٌ صريح وقت الحل، لا تخطٍّ صامت. الافتراضي 'ask'.",
+        helpText: "أي وكيل يمكنه استخدام هذه المهارة: Ask يجيب عن الأسئلة في المحادثة، وBuild ينشئ التطبيق ويعدّله، أو اختر كلاهما. الافتراضي: Ask.",
         options: {
           ask: "Ask (واجهات المحادثة)",
           build: "Build (واجهات التأليف)",
@@ -3464,11 +3476,21 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "الأدوات",
-        helpText: "أسماء الأدوات (تدعم حرف البدل: action_*)"
+        helpText: "أسماء الأدوات، اسم واحد لكل إدخال (إجراء على كائن يُكتب action_<object>__<action>)"
       },
       context: {
         label: "حزمة السياق",
         helpText: "حزمة السياق التي تعمل منها هذه المهارة (اسمها). تتطلب get_record_context في الأدوات. عبر MCP تأخذ المطالبة عندئذٍ معرّف سجل اختياريًا"
+      },
+      answersFrom: {
+        label: "مصدر الإجابات",
+        helpText: "الكائنات والحقول التي تحتوي على النص الذي يجب أن تستند إليه الإجابات. لا يجيب المساعد داخل المنتج قبل البحث في هذا النص أو قراءته. يتطلب search_knowledge ضمن الأدوات"
+      },
+      "answersFrom.object": {
+        label: "الكائن"
+      },
+      "answersFrom.fields": {
+        label: "حقول النص"
       },
       triggerConditions: {
         label: "شروط التشغيل",
@@ -3608,6 +3630,18 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           keyword: "الكلمات المفتاحية فقط (حسب الكلمات)",
           hybrid: "هجين (كلاهما)"
         }
+      },
+      "source.expand": {
+        label: "Bring with a hit",
+        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+      },
+      "source.expand.window": {
+        label: "Neighbouring passages",
+        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+      },
+      "source.expand.follow": {
+        label: "Related records",
+        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
       },
       "source.where": {
         label: "Records to index",

@@ -138,6 +138,8 @@ export const CONDITION_SCOPE_BY_METADATA_TYPE = {
   book: 'none',
   connector: 'none',
   dashboard: 'none',
+  /** `anchors.ts` registers `dataset` for its list's object cell; `DatasetSchema` declares no condition key. */
+  dataset: 'none',
   datasource: 'none',
   /** objectui#10188 registers `doc`; `DocSchema` declares no condition key. */
   doc: 'none',

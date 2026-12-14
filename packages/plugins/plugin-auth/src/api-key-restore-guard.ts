@@ -4,9 +4,11 @@
  * Who may restore an API key revoked with a `revoked_reason`, and the one place
  * `sys_api_key.revoked_reason` is kept in step with `revoked`.
  *
- * The column carries four reasons, and each decides a different restorer: a
- * key an administrator's forced password reset revoked (`admin_password_reset`)
- * and a key a platform administrator revoked although it is not theirs
+ * The column carries five reasons, and each decides a different restorer: a
+ * key an administrator's forced password reset revoked (`admin_password_reset`),
+ * a key the boot-time retirement of a development-seed credential revoked
+ * (`dev_seed_retired`, `dev-seed-credential-retirement.ts`) and a key a
+ * platform administrator revoked although it is not theirs
  * (`administrator_suspended`) are restored by a platform administrator only; a
  * key revoked because its owner's membership in the organization ended
  * (`organization_membership_ended`), and a key revoked because the
@@ -23,6 +25,9 @@
  * platform administrator restores it with the Restore API Key action; the
  * owner's road is a new key. A key the owner (or an administrator) revoked from
  * the API Keys list carries no reason, and its owner restores it as before.
+ * A key the development-seed retirement revoked is held the same way: its
+ * owner's account is still on a credential anyone can read from the seed, so
+ * the owner is not the one to reopen it either.
  *
  * ## Why no one restores a key whose owner's membership ended
  *
@@ -88,7 +93,7 @@
  *     is, a platform administrator included. The refusal names the reason and
  *     the new-key road. It is judged first: no standing lifts it.
  *  2. A user-context un-revoke of a row whose stored `revoked_reason` is
- *     `admin_password_reset` or `administrator_suspended` is refused
+ *     `admin_password_reset`, `dev_seed_retired` or `administrator_suspended` is refused
  *     `403 PERMISSION_DENIED` unless the caller has platform-admin standing
  *     (`hasPlatformAdminStanding`, the ADR-0068 D2 rung; fail-closed). The
  *     refusal names the reason and both roads.
@@ -134,7 +139,7 @@
 
 import { hasPlatformAdminStanding } from '@objectstack/core';
 import { SystemObjectName } from '@objectstack/spec/system';
-import { FORCED_RESET_REVOKE_REASON } from './forced-reset-revocation.js';
+import { DEV_SEED_RETIRED_REVOKE_REASON, FORCED_RESET_REVOKE_REASON } from './forced-reset-revocation.js';
 import { MEMBERSHIP_ENDED_REVOKE_REASON } from './membership-ended-session.js';
 import { SCIM_DEACTIVATION_REVOKE_REASON } from './scim-deactivation-key-revocation.js';
 
@@ -194,7 +199,10 @@ function carriesReason(previous: Record<string, unknown>): boolean {
 function restoreRefused(reason: unknown): Error {
   const why = reason === ADMINISTRATOR_SUSPENDED_REVOKE_REASON
     ? 'was suspended by a platform administrator'
-    : 'was revoked by an administrator\'s forced password reset';
+    : reason === DEV_SEED_RETIRED_REVOKE_REASON
+      ? 'was retired when the server started outside development mode, because the account it belongs to '
+        + 'still had its development seed password'
+      : 'was revoked by an administrator\'s forced password reset';
   const err = new Error(
     `PERMISSION_DENIED: This API key ${why}, so only a platform administrator can restore it. Ask a `
       + 'platform administrator to restore it (the Restore API Key action on the API Keys list), or create a '
@@ -301,6 +309,7 @@ export function registerApiKeyRestoreGuard(engine: any, opts: ApiKeyRestoreGuard
       // fabricated "no reason".
       const adminOnly = !previous
         || previous.revoked_reason === FORCED_RESET_REVOKE_REASON
+        || previous.revoked_reason === DEV_SEED_RETIRED_REVOKE_REASON
         || previous.revoked_reason === ADMINISTRATOR_SUSPENDED_REVOKE_REASON;
       if (adminOnly && !(await hasPlatformAdminStanding(engine, String(ctx.session.userId)))) {
         throw restoreRefused(previous?.revoked_reason);
@@ -316,8 +325,8 @@ export function registerApiKeyRestoreGuard(engine: any, opts: ApiKeyRestoreGuard
     packageId: opts.packageId,
   });
   opts.logger?.info(
-    '[ApiKeyRestoreGuard] sys_api_key restore guard registered: a key a forced password reset revoked, or a '
-      + 'platform administrator suspended, is restored by a platform administrator only, and a key revoked '
+    '[ApiKeyRestoreGuard] sys_api_key restore guard registered: a key a forced password reset or the '
+      + 'development-seed retirement revoked, or a platform administrator suspended, is restored by a platform administrator only, and a key revoked '
       + 'because its owner\'s membership ended, or because the directory deactivated its owner, by no one',
   );
 }

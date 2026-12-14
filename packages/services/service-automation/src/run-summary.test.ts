@@ -10,7 +10,7 @@
 import { describe, it, expect } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/objectql';
 import { AutomationEngine } from './engine.js';
-import type { StepLogEntry, NodeExecutor, RunRecord } from './engine.js';
+import type { StepLogEntry, NodeExecutor, RunRecord, RunSummaryLogLevel } from './engine.js';
 import {
     summarizeRun,
     formatRunSummaryLine,
@@ -299,7 +299,7 @@ function sweepEngine(
     // ran and found nothing, which is a distinct run shape from one that never
     // ran at all. Taught to the existing double on purpose — a second fake data
     // engine in this file would be a new double to pin for no new capability.
-    opts?: { findOne?: Record<string, unknown> | null },
+    opts?: { findOne?: Record<string, unknown> | null; runSummaryLog?: RunSummaryLogLevel },
 ) {
     const written: Array<Record<string, unknown>> = [];
     let seq = 0;
@@ -313,7 +313,8 @@ function sweepEngine(
         async delete() { return 0; },
     };
     const ctx: any = { logger, getService: (n: string) => (n === 'data' ? data : undefined) };
-    const engine = new AutomationEngine(logger, store);
+    // [#38905 item 4] The summary level is the run module's, set at construction.
+    const engine = new AutomationEngine(logger, store, opts?.runSummaryLog ? { runSummaryLog: opts.runSummaryLog } : undefined);
     registerCrudNodes(engine, ctx);
     registerLogicNodes(engine, ctx);
     registerLoopNode(engine, ctx);
@@ -382,14 +383,28 @@ describe('flow run summary — a sweep that selects rows and writes none (#4354)
     it('runSummaryLog:"off" silences the line but still MEASURES the run', async () => {
         const rows = [{ id: 'd1', shouldRun: false }];
         const logger = makeLogger();
-        const { engine } = sweepEngine(rows, logger);
-        (engine as unknown as { runSummaryLog: string }).runSummaryLog = 'off';
+        const { engine } = sweepEngine(rows, logger, undefined, { runSummaryLog: 'off' });
         engine.registerFlow('sweep', sweepFlow('sweep') as never);
 
         const res = await engine.execute('sweep', { event: 'schedule', startedBySystem: true } as AutomationContext);
         expect(logger.lines.filter((l: any) => l.msg.startsWith('[automation] run flow='))).toHaveLength(0);
         // Turning the narration down must never turn the measurement off.
         expect(res.summary).toMatchObject({ selected: 1, acted: 0, skipped: 1 });
+    });
+
+    it('runSummaryLog:"debug" moves the line to debug, and each engine keeps its own level (#38905 item 4)', async () => {
+        const rows = [{ id: 'd1', shouldRun: false }];
+        const quiet = makeLogger();
+        const { engine: atDebug } = sweepEngine(rows, quiet, undefined, { runSummaryLog: 'debug' });
+        const loud = makeLogger();
+        const { engine: atInfo } = sweepEngine(rows, loud);
+        for (const engine of [atDebug, atInfo]) {
+            engine.registerFlow('sweep', sweepFlow('sweep') as never);
+            await engine.execute('sweep', { event: 'schedule', startedBySystem: true } as AutomationContext);
+        }
+        const summaryLines = (lines: Array<{ msg: string }>) => lines.filter((l) => l.msg.startsWith('[automation] run flow='));
+        expect([summaryLines(quiet.lines).length, summaryLines(quiet.debugLines).length]).toEqual([0, 1]);
+        expect([summaryLines(loud.lines).length, summaryLines(loud.debugLines).length]).toEqual([1, 0]);
     });
 
     it('records a gate that closes on every one of 40 iterations without inflating runs', async () => {

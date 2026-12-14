@@ -109,6 +109,17 @@
  *          So does `seedSampleData` beside one — a managed install always
  *          loads its sample data — and a `seedSampleData` that is not a
  *          boolean.
+ *          [#39798, ruling 7591829901 D1] A managed install reads
+ *          `earlierSampleData: 'ask' | 'keep'` (absent means `keep`): what it
+ *          does about sample rows an EARLIER install of the package left (an
+ *          uninstall keeps every record). `keep` loads beside them. `ask`, on
+ *          a first install that finds such rows in scope, holds the load and
+ *          answers `seeded: { mode: 'skipped', reason: 'earlier-sample-data',
+ *          earlierSampleData: { count, locales } }`; the ledger entry records
+ *          it (`sampleDataNotLoaded`) and the installer then keeps them and
+ *          loads (the reseed door), clears them (the purge door) and loads, or
+ *          stops there. Another value, or the key beside an unmanaged install,
+ *          answers `400 INVALID_REQUEST` before anything is written.
  *          A mode the package's `installModes` does not permit answers
  *          `422 INSTALL_MODE_NOT_PERMITTED`, before any write.
  *          Either mode reads the body's `withheldMaps` — the connector header
@@ -349,6 +360,7 @@ import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { MARKETPLACE_INSTALLED_UI_BUNDLE } from './marketplace-ui.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
+import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
 import {
     INSTALL_LOCAL_DOOR_SERVICE, TARGET_NAMESPACE_ON_MANAGED_INSTALL_MESSAGE, grantRefusalEvent, recordUnmanagedImportEvent,
     refusalCodeOf, routeContextOf,
@@ -414,6 +426,11 @@ import { unmanagedInstallPostureRefusal, isWritablePackage, READ_ONLY_PACKAGE_SC
 // the predicate every package install asks of such an id — asked by the pair
 // install before the pair's ensure door.
 import { customizationPairManifestRefusal } from '@objectstack/metadata-protocol';
+import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
+// [ADR-0164 D1, point 1] Step 1c-agent-bounds: every agent the install would
+// register, judged by the customer-agent bounds the package build and the
+// publish gate run.
+import { agentBoundsInstallRefusals, deliveredAgents, retiredAgentKeyInstallRefusals } from './marketplace-install-local-agent-bounds.js';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
@@ -1117,6 +1134,24 @@ function namespaceRefusal(manifest: Record<string, any>, manifestId: string): st
 }
 
 /**
+ * The install door judges the manifest it installs. `manifest` is the ONE
+ * flat body this door registers (after `normalizeBundle`): a package declares
+ * its manifest once — flat, or nested once under `manifest:` beside its
+ * collections — and every judge of the install reads this body's own
+ * top-level fields, the ones registration installs. `manifest` is not a
+ * package-manifest key (`ManifestSchema` is closed), so a flat body that
+ * still carries a `manifest` object declares a second manifest nothing
+ * installs: refused, never read. `null` admits the body; otherwise the
+ * refusal sentence.
+ */
+function secondManifestRefusal(manifest: Record<string, any>, manifestId: string): string | null {
+    if (!isPlainObject(manifest.manifest)) return null;
+    return `Package '${manifestId}' declares its manifest twice: \`manifest\` is not a package-manifest key, and a `
+        + 'package body carries its manifest either flat or nested once under `manifest:` beside its collections. '
+        + 'Rebuild the package (`os build`) and install the artifact it writes. Nothing was installed or written.';
+}
+
+/**
  * [#28640 ruling ③A] The operator's line for an install that received
  * withheld maps: each one named, once, at `warn` — the connector is installed
  * and runs, without the headers or environment variables the export held back.
@@ -1191,7 +1226,10 @@ function protocolCheckSkippedOf(verdict: ProtocolCompatAdmitted, packageId: stri
  * nests it under `manifest:` beside the collections (ADR-0130 D4), and a
  * flattened bundle carries its manifest fields at the top. Read for the keys
  * an install decides by — `installModes`, `namespace` — never a second guess
- * at either: each shape has exactly one place for them.
+ * at either: each shape has exactly one place for them. On the install
+ * door's one flat body that place is the body itself: a flat body still
+ * carrying a `manifest` object is refused before any judge reads it
+ * ({@link secondManifestRefusal}).
  */
 function declaredPackageManifest(body: Record<string, any>): Record<string, any> {
     return isPlainObject(body.manifest) ? body.manifest : body;
@@ -1975,6 +2013,17 @@ interface InstallAdmission {
 /** The sample-data doors that seed or purge under the caller's active organization. */
 type SampleDataDoor = 'install' | 'reseed' | 'purge';
 
+/**
+ * [#39798, ruling 7591829901 D1] Sample rows an earlier install of a package
+ * left behind, found by an install that asked first (`earlierSampleData:
+ * 'ask'`): how many, and the languages (the datasets' `locale` tags) they were
+ * found in — empty when only locale-neutral datasets matched.
+ */
+export interface EarlierSampleData {
+    count: number;
+    locales: string[];
+}
+
 function noActiveOrganizationRefusal(door: SampleDataDoor): string {
     const subject = door === 'purge' ? 'Purging sample data'
         : door === 'reseed' ? 'Reseeding sample data'
@@ -2359,13 +2408,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // the original install, and multi-tenant orgs will replay
                 // via the security middleware on next sys_organization insert.
                 await this.applySideEffects(ctx, converted, { seedNow: false });
-                // …EXCEPT when the database no longer has them: the ledger is
+                // …and when the database no longer has them (the ledger is
                 // anchored to <cwd> while the database can be swapped out from
-                // under it (`os dev --fresh`, a deleted dev.db, a --database
-                // switch). Config-declared apps re-seed on every single-tenant
-                // boot via AppPlugin, but a rehydrated marketplace package
-                // would stay empty forever — app visible, tables created,
-                // zero rows. Heal that case.
+                // under it: `os dev --fresh`, a deleted dev.db, a --database
+                // switch), the app is restored WITHOUT its sample data and
+                // marked so Setup offers the load (#39798, ruling 7591829901 D2).
                 await this.maybeHealSampleData(ctx, entry, converted);
                 ctx.logger?.info?.(`[MarketplaceInstallLocal] rehydrated ${entry.manifestId}@${entry.version}`);
             } catch (err: any) {
@@ -2411,35 +2458,34 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     }
 
     /**
-     * Rehydrate-time sample-data healing (the "installed app, empty database"
-     * repair). Runs the bundled seed datasets iff:
+     * Rehydrate-time restore of a package into a database that holds none of
+     * its rows (the "installed app, empty database" case: `os dev --fresh`, a
+     * deleted dev.db, a `--database` switch — the ledger is anchored to <cwd>
+     * while the database can be swapped out from under it).
      *
-     *   • the cached manifest actually bundles seed datasets, AND
-     *   • the user never explicitly purged them (`sampleDataPurged`), AND
+     * [#39798, ruling 7591829901 D2 「恢复应用,不装示例」] The app is restored
+     * (the rehydrate above registered it and created its tables); its sample
+     * data is NOT seeded. A boot has no admin to ask and no organization
+     * language it can trust yet, and an admin who reset the database to start
+     * over did not ask for demo rows in a language nobody chose. Instead the
+     * ledger entry records `sampleDataNotLoaded: { reason: 'restored' }`, the
+     * listing answers it, and Setup offers the one-click load — the reseed
+     * door, which seeds in the organization's language.
+     *
+     * Marked only when:
+     *   • the cached manifest bundles seed datasets, AND
+     *   • the user never explicitly purged them (`sampleDataPurged` — an empty
+     *     database after a purge is the desired state, nothing to offer), AND
      *   • single-tenant mode (multi-tenant seeding is owned by the per-org
-     *     replay on sys_organization insert — the datasets were already merged
-     *     into the kernel's `seed-datasets` service by applySideEffects), AND
+     *     replay on sys_organization insert), AND
      *   • EVERY seeded object is empty. One surviving row anywhere means the
-     *     install-time rows (or the user's own data) are still present, and
-     *     re-upserting would silently revert user edits on every boot.
-     *
-     * [#34405] The load honours the landed-key record (`sys_seed_landed_key`),
-     * as the runtime's boot seed does: a seed row whose key landed in this
-     * organization before and whose row is gone was removed by a person, and is
-     * withheld (counted in `skipped`), not inserted again. A database that lost
-     * its rows and the record with them is healed whole. A heal that landed
-     * no rows but skipped some, with no error, is reported at `info` and
-     * recorded with its real `skipped`, never as an `emptyInstall`. The split
-     * reads the loader's `skipped`, which also counts an `update` row with no
-     * match, so a heal whose only skips are those records settled too. Only a
-     * load that landed nothing otherwise (nothing skipped, or an error) is the
-     * empty install the boot banner escalates.
+     *     install-time rows (or the user's own data) are still present.
      *
      * `converted` is the entry's manifest as rehydrate converted it — the one the
-     * package registered — so the heal seeds what registered, not the raw
-     * ledger bytes.
+     * package registered.
      *
-     * Never throws — a failed heal logs and leaves the boot untouched.
+     * Never throws — a ledger that cannot be written logs and leaves the boot
+     * untouched.
      */
     private maybeHealSampleData = async (ctx: PluginContext, entry: InstalledEntry, converted: any): Promise<void> => {
         // [#34336] Every package body's datasets, through the one reader. The
@@ -2473,103 +2519,17 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             } catch { /* unknown/missing table reads as empty — keep probing */ }
         }
 
+        entry.withSampleData = false;
+        entry.sampleDataNotLoaded = { reason: 'restored' };
         try {
-            // [#30281] No user starts a boot heal: the setting, then this
-            // package's declared default locale.
-            // [#34405] Honouring the landed-key record, as the runtime's boot
-            // seed does: a new database holds no record and is healed whole,
-            // while seed rows a person deleted from every seeded object stay
-            // deleted.
-            const summary = await this.runInlineSeed(ctx, datasets, 'honour', undefined, { app: converted }, await this.resolveRecordedInstaller(ctx, entry));
-            const landed = (summary.inserted ?? 0) + (summary.updated ?? 0);
-            if (landed > 0) {
-                entry.withSampleData = true;
-                entry.sampleDataPurged = false;
-                try { this.ledger.write(entry); } catch { /* non-fatal */ }
-                ctx.logger?.info?.(`[MarketplaceInstallLocal] healed sample data for ${entry.manifestId}: inserted=${summary.inserted} updated=${summary.updated} errors=${summary.errors}`);
-                // #3430: surface the fresh-DB self-heal in the boot banner — the
-                // info line above is swallowed by the default warn level, so this
-                // was previously only confirmable by querying the database.
-                await this.recordSeedSummary(ctx, {
-                    source: entry.manifestId,
-                    marketplace: true,
-                    inserted: summary.inserted ?? 0,
-                    updated: summary.updated ?? 0,
-                    skipped: summary.skipped ?? 0,
-                    rejected: summary.errors ?? 0,
-                    droppedRefs: summary.droppedRefs ?? 0,
-                    healed: true,
-                });
-            } else if ((summary.skipped ?? 0) > 0 && (summary.errors ?? 0) === 0) {
-                // [#34405] Rows skipped and none landed, no error: a seed a
-                // person emptied is withheld by the landed-key record and stays
-                // empty on every restart. `skipped` also counts an `update` row
-                // with no match, so a heal whose only skips are those lands here
-                // too. A settled seed, not a failed one, so no `emptyInstall`.
-                ctx.logger?.info?.(`[MarketplaceInstallLocal] sample-data heal for ${entry.manifestId} landed no rows: ${summary.skipped} seed row(s) skipped, none in error (a row withheld by the landed-key record, or an update-mode row with no match); the package's sample-data reseed brings withheld rows back`);
-                await this.recordSeedSummary(ctx, {
-                    source: entry.manifestId,
-                    marketplace: true,
-                    inserted: 0,
-                    updated: 0,
-                    skipped: summary.skipped,
-                    rejected: 0,
-                    droppedRefs: summary.droppedRefs ?? 0,
-                });
-            } else {
-                ctx.logger?.warn?.(`[MarketplaceInstallLocal] sample-data heal for ${entry.manifestId} landed no rows${summary.errorSample ? ` — first error: ${summary.errorSample}` : ''}`);
-                // Installed package, seed datasets declared, yet 0 rows landed —
-                // the "app in the switcher, every KPI 0" case. Escalate it in the
-                // banner (emptyInstall ⇒ ⚠) rather than let it pass silently.
-                await this.recordSeedSummary(ctx, {
-                    source: entry.manifestId,
-                    marketplace: true,
-                    inserted: 0,
-                    updated: 0,
-                    skipped: 0,
-                    rejected: summary.errors ?? 0,
-                    emptyInstall: true,
-                });
-            }
+            this.ledger.write(entry);
         } catch (err: any) {
-            ctx.logger?.warn?.(`[MarketplaceInstallLocal] sample-data heal failed for ${entry.manifestId}: ${err?.message ?? err}`);
-            await this.recordSeedSummary(ctx, {
-                source: entry.manifestId,
-                marketplace: true,
-                inserted: 0,
-                updated: 0,
-                skipped: 0,
-                rejected: 0,
-                emptyInstall: true,
-            });
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${entry.manifestId}: restored without its sample data, and the install record could not be updated to say so (${err?.message ?? err}); Setup may not offer the load until it is`);
         }
-    };
-
-    /**
-     * Append a per-source outcome onto the kernel's `seed-summary` service so
-     * the CLI boot banner can print it (#3430). Resolved lazily through the
-     * runtime's shared writer contract; guarded so a runtime that predates the
-     * helper — or a test that mocks `@objectstack/runtime` without it — simply
-     * skips the banner line instead of crashing the heal path.
-     */
-    private recordSeedSummary = async (
-        ctx: PluginContext,
-        outcome: {
-            source: string;
-            marketplace?: boolean;
-            inserted: number;
-            updated: number;
-            skipped: number;
-            rejected: number;
-            droppedRefs?: number;
-            healed?: boolean;
-            emptyInstall?: boolean;
-        },
-    ): Promise<void> => {
-        try {
-            const mod: any = await import('@objectstack/runtime');
-            if (typeof mod?.recordSeedOutcome === 'function') mod.recordSeedOutcome(ctx, outcome);
-        } catch { /* banner summary is best-effort — never break the heal */ }
+        ctx.logger?.info?.(
+            `[MarketplaceInstallLocal] restored ${entry.manifestId} into a database that holds none of its rows; its `
+            + 'sample data was not loaded. Load it from Setup → Installed apps, in the organization\'s language.',
+        );
     };
 
     /**
@@ -2578,7 +2538,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * alongside every config app's and every other package's rather than clobbering
      * them — a per-org replayer replays the whole union on the next
      * `sys_organization` insert. Resolved lazily through `@objectstack/runtime` and
-     * guarded exactly like {@link recordSeedSummary}: a runtime that predates the
+     * guarded: a runtime that predates the
      * helper — or a test that mocks the module without it — falls back to an
      * equivalent inline merge. Returns the post-merge total for the log line.
      *
@@ -2980,6 +2940,37 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }, 400);
         }
 
+        // 0⁗. [#39798, ruling 7591829901 D1 「安装前询问」] What a managed
+        //     install does about sample rows an EARLIER install of the package
+        //     left behind (an uninstall keeps every record). `keep` — and
+        //     absence, the API's behaviour — loads this install's sample data
+        //     beside them. `ask` holds the load when such rows are found, so the
+        //     admin chooses: keep them and load (the reseed door), clear them and
+        //     load (the purge door's counted confirm, then the reseed door), or
+        //     no sample data. Nothing is deleted or overwritten by this door.
+        const earlierSampleData: unknown = body?.earlierSampleData;
+        if (earlierSampleData !== undefined && earlierSampleData !== 'ask' && earlierSampleData !== 'keep') {
+            return c.json({
+                success: false,
+                error: {
+                    code: 'INVALID_REQUEST',
+                    message: `\`earlierSampleData\` must be 'ask' or 'keep', received ${JSON.stringify(earlierSampleData)}. `
+                        + 'Omit it to keep earlier sample rows and load this install\'s beside them. Nothing was installed or written.',
+                },
+            }, 400);
+        }
+        if (earlierSampleData !== undefined && installMode === 'unmanaged') {
+            return c.json({
+                success: false,
+                error: {
+                    code: 'INVALID_REQUEST',
+                    message: '`earlierSampleData` says what a managed install does about sample rows an earlier install left '
+                        + 'behind, and this install is an unmanaged copy, whose sample data `seedSampleData` chooses. Omit '
+                        + '`earlierSampleData`. Nothing was installed or written.',
+                },
+            }, 400);
+        }
+
         // ── Offline path: an inline manifest was supplied (file import). ──
         // Bypass the cloud-fetch entirely; no OS_CLOUD_URL required.
         const inlineManifest = body?.manifest && typeof body.manifest === 'object' ? body.manifest : null;
@@ -3183,6 +3174,53 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const refusal = namespaceRefusal(manifest, manifestId);
             if (refusal !== null) {
                 return c.json({ success: false, error: { code: 'PLUGIN_MANIFEST_INVALID', message: refusal } }, callerManifest ? 400 : 502);
+            }
+        }
+
+        // 1b‴. ⭐ THE DOOR JUDGES THE MANIFEST IT INSTALLS ({@link secondManifestRefusal}):
+        //      every judge below reads this flat body's own top-level fields,
+        //      the ones registration installs, so a body that declares a
+        //      second manifest is refused here, at the same converged point and
+        //      with the id gate's status split, before any judgement of the
+        //      package and before any write.
+        {
+            const refusal = secondManifestRefusal(manifest, manifestId);
+            if (refusal !== null) {
+                return c.json({ success: false, error: { code: 'PLUGIN_MANIFEST_INVALID', message: refusal } }, callerManifest ? 400 : 502);
+            }
+        }
+
+        // 1b⁗. [#40601] ⭐ THE PLATFORM'S MARKERS ARE NOT AN AUTHOR'S. A
+        //      platform package loads in-process and never arrives through
+        //      this door, so a package declaring a platform-reserved namespace
+        //      (`ManifestSchema.namespace`: "base", "system", "sys"),
+        //      `scope: 'system'` or an id under `com.objectstack.` is an
+        //      author's package readers would take for the platform's. Before
+        //      this, the namespace-ownership check below skipped those
+        //      namespaces ("nothing held") and the package installed. Refused
+        //      `INVALID_REQUEST` with the markers named, with the id gate's
+        //      status split, before any judgement or write — the package
+        //      itself and every package a composed artifact bundles.
+        {
+            const bundled: unknown[] = Array.isArray(manifest.packages)
+                ? manifest.packages.map((entry: unknown) => (isPlainObject(entry) && isPlainObject((entry as any).manifest) ? (entry as any).manifest : undefined))
+                : [];
+            // The registry is read for the pair exemption only: the id of an
+            // installed platform package's `.custom` pair is not a marker.
+            let registry: { getPackage?(id: string): any } | undefined;
+            try { registry = ctx.getService<IObjectQLEngine>('objectql')?.registry; } catch { /* no data engine — nothing installed */ }
+            for (const candidate of [manifest, ...bundled]) {
+                if (candidate === undefined) continue;
+                const refusal = platformReservedMarkerRefusal(candidate, {
+                    packageId: candidate === manifest ? manifestId : undefined,
+                    installed: (id) => registry?.getPackage?.(id),
+                });
+                if (refusal !== undefined) {
+                    return c.json({
+                        success: false,
+                        error: { code: 'INVALID_REQUEST', message: refusal.message, details: refusal.details },
+                    }, callerManifest ? 400 : 502);
+                }
             }
         }
 
@@ -3411,6 +3449,91 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         details: { refusals },
                     },
                 }, UNRUNNABLE_REFUSAL_STATUS);
+            }
+        }
+
+        // 1c-agent-bounds. [ADR-0164 D1, point 1 「三处都拦」] ⭐ EVERY AGENT
+        //     THE INSTALL WOULD REGISTER STAYS WITHIN THE CUSTOMER-AGENT
+        //     BOUNDS, judged where the three steps above are and for the same
+        //     reason: before the manifest service sees the artifact, so a
+        //     refused install registers, writes and ledgers nothing, on the
+        //     managed and the unmanaged branch alike. Which agents is the
+        //     registration's own answer — the flat body, each `packages[]`
+        //     body, each body's nested `plugins[]`, and the residual top level
+        //     of a multi-package artifact, each under the name it registers
+        //     under (`name`, else `id`) — and the judge is the one the package
+        //     build and the publish gate run: see
+        //     `marketplace-install-local-agent-bounds.ts`. Every delivered
+        //     package is judged whatever its manifest `scope` says: a platform
+        //     package loads in-process and never arrives here. The skills an
+        //     agent may name are the ones the install delivers and the
+        //     deployment's (the protocol's listing, registered and stored
+        //     alike); a name in neither is refused only when that listing
+        //     answered. The answer is this door's own body refusal,
+        //     `VALIDATION_ERROR` / 422, one row per broken bound in
+        //     `details.refusals`.
+        //
+        //     [#40906] The body judged is the CONVERTED one — the body that
+        //     registers — so this step reads what the registration reads. An
+        //     older package's agent that still carries the retired `access` /
+        //     `permissions` arrives with both keys deleted by the forward
+        //     conversion and installs; read raw, the residual rule's at-rest
+        //     package read refused that body, and the fallback judged the
+        //     whole top level, a body's agent twice. An agent that keeps a key
+        //     after the conversion (a floor past the retirement, or no declared
+        //     range, which the registration does not convert) is refused here,
+        //     on both branches, in the agent schema's own tombstone words: the
+        //     registration does not parse an agent body, and the unmanaged
+        //     copy converts each item whatever the floor, so neither branch
+        //     would refuse it later.
+        //     ADR-0087 D2 — converted forward ONCE here
+        //     ({@link convertPackageBodyForward}): the converted body is also
+        //     what the access check compares (2c), what registers (3), what
+        //     the binder binds (4c) and what the side effects replay (5). The
+        //     ledger entry (4) keeps the body as installed, and rehydrate
+        //     converts it again at every boot.
+        const converted = this.convertPackageBodyForward(ctx, manifest);
+        {
+            const delivered = deliveredAgents(converted);
+            if (delivered.agents.length > 0) {
+                let listed: unknown[] | undefined;
+                let lister: OverrideGateLister | undefined;
+                try { lister = ctx.getService<OverrideGateLister>('protocol'); } catch { /* no protocol service: no listing */ }
+                if (typeof lister?.getMetaItems === 'function') {
+                    try {
+                        listed = listedItems(await lister.getMetaItems({ type: 'skill' }));
+                    } catch (err) {
+                        // Said, because the unknown-skill bound is skipped for
+                        // this install: a skill no delivered package holds is
+                        // then not judged.
+                        ctx.logger?.warn?.(
+                            `[MarketplaceInstallLocal] ${manifestId}: the deployment's skill listing failed, so an agent's skill `
+                            + `that no delivered package holds is not judged by this install: ${err instanceof Error ? err.message : String(err)}`,
+                        );
+                    }
+                }
+                // [#40906] A retired key the conversion left (a floor past the
+                // retirement, or no declared range) is refused first, in the
+                // agent schema's own tombstone words; its row carries no hint.
+                const refusals: Array<{ message: string; hint?: string }> = [
+                    ...retiredAgentKeyInstallRefusals(delivered),
+                    ...agentBoundsInstallRefusals(delivered, listed),
+                ];
+                if (refusals.length > 0) {
+                    const n = refusals.length;
+                    const first = refusals[0]!;
+                    return c.json({
+                        success: false,
+                        error: {
+                            code: UNRUNNABLE_REFUSAL_CODE,
+                            message: `Package '${manifestId}' cannot be installed: `
+                                + (first.hint !== undefined ? `${first.message}. ${first.hint}` : first.message)
+                                + (n > 1 ? ` (${n - 1} more in \`details.refusals\`.)` : '')
+                                + ' Nothing was installed or written.',
+                            details: { refusals },
+                        },
+                    }, UNRUNNABLE_REFUSAL_STATUS);
+                }
             }
         }
 
@@ -3765,13 +3888,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }, 409);
         }
 
-        // ADR-0087 D2 — the fetched bundle is a published artifact, so it is
-        // converted forward ONCE here ({@link convertPackageBodyForward}); the
-        // converted body is what the access check compares (2c), what
-        // registers (3), what the binder binds (4c) and what the side effects
-        // replay (5). The ledger entry (4) keeps the body as installed, and
-        // rehydrate converts it again at every boot.
-        const converted = this.convertPackageBodyForward(ctx, manifest);
+        // ADR-0087 D2 — the fetched bundle is a published artifact, so it was
+        // converted forward ONCE, at step 1c-agent-bounds above (`converted`);
+        // that body is what the access check compares (2c), what registers
+        // (3), what the binder binds (4c) and what the side effects replay (5).
 
         // 2c. [ADR-0126 §6 wall 3] ⭐ AN UPGRADE NEVER UN-MAKES AN ACCESS
         //     CHOICE UNCONFIRMED. On a re-install over an installed package —
@@ -4114,7 +4234,23 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //      • load translation bundles into the i18n service
         //      • stash seed datasets on the kernel + run them now so the
         //        installed app has demo data on first paint.
-        const seededSummary = await this.applySideEffects(ctx, converted, { seedNow: true, c, userId });
+        // [#39798 D1] Asked only on a FIRST install (no ledger entry before
+        // this one, and none unreadable): over an installed package the rows in
+        // scope are its own current samples, which an upgrade replays as always.
+        const holdOnEarlierRows = earlierSampleData === 'ask' && !previousEntry && !previousLookup.failure;
+        const seededSummary = await this.applySideEffects(ctx, converted, {
+            seedNow: true,
+            c,
+            userId,
+            ...(holdOnEarlierRows ? { holdOnEarlierRows } : {}),
+        });
+        if (seededSummary.seeded.earlierSampleData) {
+            entry.withSampleData = false;
+            entry.sampleDataNotLoaded = { reason: 'earlier-sample-data', ...seededSummary.seeded.earlierSampleData };
+            try {
+                this.ledger.write(entry);
+            } catch { /* non-fatal — the answer carries the count either way */ }
+        }
         // `skipped` counts too: an all-skip run means the rows are ALREADY in
         // the database (e.g. a reinstall/upgrade over live sample data) — the
         // install carries sample data either way. Leaving the flag false here
@@ -4342,6 +4478,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         version: e.version,
                         installedAt: e.installedAt,
                         ...(marker ? { notLoaded: marker } : { withSampleData: withSampleData.has(e.manifestId) }),
+                        // [#39798] Sample data deliberately not loaded (a boot
+                        // restore, or an install that found earlier rows and
+                        // asked): Setup says so and offers the load. Only while
+                        // the caller's scope holds none of the package's rows.
+                        ...(!marker && e.sampleDataNotLoaded && !withSampleData.has(e.manifestId)
+                            ? { sampleDataNotLoaded: e.sampleDataNotLoaded }
+                            : {}),
                         ...(operator ? { installedBy: e.installedBy } : {}),
                     };
                 }),
@@ -6783,7 +6926,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (!this.ledger.has(manifestId)) {
             const copy = await this.unmanagedCopySeedDatasets(ctx, manifestId);
             if (copy === null) {
-                return c.json({ success: false, error: { code: 'RESOURCE_NOT_FOUND', message: `No marketplace install for ${manifestId}.` } }, 404);
+                return c.json({ success: false, error: noSampleDataInstallError(ctx, manifestId, 'reseed') }, 404);
             }
             if ('notSeeded' in copy) {
                 return c.json({
@@ -6909,6 +7052,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             try {
                 entry.withSampleData = true;
                 entry.sampleDataPurged = false;
+                delete entry.sampleDataNotLoaded; // [#39798] the load it offered has run
                 this.ledger.write(entry);
             } catch { /* non-fatal */ }
         }
@@ -6972,7 +7116,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (!this.ledger.has(manifestId)) {
             const copy = await this.unmanagedCopySeedDatasets(ctx, manifestId);
             if (copy === null) {
-                return c.json({ success: false, error: { code: 'RESOURCE_NOT_FOUND', message: `No marketplace install for ${manifestId}.` } }, 404);
+                return c.json({ success: false, error: noSampleDataInstallError(ctx, manifestId, 'purge') }, 404);
             }
             if ('notSeeded' in copy) {
                 return c.json({
@@ -7242,6 +7386,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             try {
                 entry.withSampleData = false;
                 entry.sampleDataPurged = true;
+                delete entry.sampleDataNotLoaded; // [#39798] emptied on purpose, nothing held
                 this.ledger.write(entry);
             } catch { /* non-fatal */ }
         }
@@ -7360,7 +7505,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // read is the purge's 503, never a 0.
             const copy = await this.unmanagedCopySeedDatasets(ctx, manifestId);
             if (copy === null) {
-                return c.json({ success: false, error: { code: 'RESOURCE_NOT_FOUND', message: `No marketplace install for ${manifestId}.` } }, 404);
+                return c.json({ success: false, error: noSampleDataInstallError(ctx, manifestId, 'count') }, 404);
             }
             if ('notSeeded' in copy) return answer(0, 0);
             if ('failure' in copy) return this.unreadableCopyReceipt(c, ctx, manifestId, copy, 'count');
@@ -8096,8 +8241,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     private applySideEffects = async (
         ctx: PluginContext,
         manifest: any,
-        opts: { seedNow: boolean; c?: any; door?: Exclude<SampleDataDoor, 'purge'>; userId?: string },
-    ): Promise<{ translationsLoaded: number; seeded: { mode: 'inline' | 'replayer' | 'skipped' | 'refused'; inserted?: number; updated?: number; skipped?: number; errors?: number; reason?: string; errorSample?: string; errorList?: any[]; droppedRefs?: number; objects?: SeedObjectTally[] } }> => {
+        opts: { seedNow: boolean; c?: any; door?: Exclude<SampleDataDoor, 'purge'>; userId?: string; holdOnEarlierRows?: boolean },
+    ): Promise<{ translationsLoaded: number; seeded: { mode: 'inline' | 'replayer' | 'skipped' | 'refused'; inserted?: number; updated?: number; skipped?: number; errors?: number; reason?: string; errorSample?: string; errorList?: any[]; droppedRefs?: number; objects?: SeedObjectTally[]; earlierSampleData?: EarlierSampleData } }> => {
         const appId = String(manifest?.id ?? 'unknown');
         let translationsLoaded = 0;
         let seedSummary: any = { mode: 'skipped', reason: 'no-datasets' };
@@ -8239,7 +8384,19 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                             ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${appId}: ${reason}`);
                         }
                     }
-                    if (!multiTenant || organizationId) {
+                    // [#39798 D1] An install that asked first holds its load
+                    // when rows an earlier install left behind are in scope.
+                    const earlier = (!multiTenant || organizationId) && opts.holdOnEarlierRows
+                        ? await this.earlierSampleRows(ctx, ql, metadata, datasets, organizationId, appId)
+                        : undefined;
+                    if (earlier) {
+                        seedSummary = { mode: 'skipped', reason: 'earlier-sample-data', earlierSampleData: earlier };
+                        ctx.logger?.info?.(
+                            `[MarketplaceInstallLocal] ${appId}: ${earlier.count} sample row(s) an earlier install left behind are `
+                            + `still here${earlier.locales.length > 0 ? ` (${earlier.locales.join(', ')})` : ''}; this install's `
+                            + 'sample data is held for the installer\'s choice',
+                        );
+                    } else if (!multiTenant || organizationId) {
                         // [#30281] The installing (or reseeding) user and this
                         // package's own declared default locale.
                         // [#34405] The reseed re-seeds; the install and the
@@ -8280,6 +8437,56 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
 
         return { translationsLoaded, seeded: seedSummary };
+    };
+
+    /**
+     * [#39798, ruling 7591829901 D1] The sample rows an earlier install of this
+     * package left in scope, counted before this install loads its own: the
+     * rows the purge would delete for the package's datasets — every language
+     * the package ships, since the earlier install may have loaded another —
+     * with the languages they were found in. `undefined` when there are none,
+     * and when they cannot be counted: a count that did not run never holds
+     * the load (the load then runs as `keep` would, which deletes and
+     * overwrites nothing), and is said once.
+     */
+    private earlierSampleRows = async (
+        ctx: PluginContext,
+        ql: any,
+        metadata: any,
+        datasets: PurgeSeedDataset[],
+        organizationId: string | undefined,
+        appId: string,
+    ): Promise<EarlierSampleData | undefined> => {
+        try {
+            const { SeedLoaderService } = await import('@objectstack/runtime');
+            const loader = new (SeedLoaderService as any)(ql, metadata, ctx.logger);
+            const graphOf = (sets: PurgeSeedDataset[]) => loader.buildDependencyGraph([...new Set(sets.map((d) => String(d.object)))]);
+            const quiet = () => { /* an unidentifiable record is not an earlier row */ };
+            const { count } = await countSeedRows({ engine: ql, datasets, graph: await graphOf(datasets), organizationId, report: quiet });
+            if (count === 0) return undefined;
+            // Which languages: each locale's own datasets, asked for ANY row.
+            const byLocale = new Map<string, PurgeSeedDataset[]>();
+            for (const dataset of datasets) {
+                const locales = (dataset as { locale?: unknown }).locale;
+                if (!Array.isArray(locales)) continue;
+                for (const locale of locales) {
+                    if (typeof locale !== 'string') continue;
+                    byLocale.set(locale, [...(byLocale.get(locale) ?? []), dataset]);
+                }
+            }
+            const locales: string[] = [];
+            for (const [locale, sets] of byLocale) {
+                const match = await matchSeedRows({ engine: ql, datasets: sets, graph: await graphOf(sets), organizationId, report: quiet, firstOnly: true });
+                if (match.rows.length > 0) locales.push(locale);
+            }
+            return { count, locales };
+        } catch (err: any) {
+            ctx.logger?.warn?.(
+                `[MarketplaceInstallLocal] ${appId}: whether an earlier install left sample rows behind could not be counted `
+                + `(${err?.message ?? err}); this install loads its sample data beside whatever is there, deleting nothing`,
+            );
+            return undefined;
+        }
     };
 
     /**
@@ -8330,31 +8537,6 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 + `wrote — the owner stamp was refused: ${o.error ?? 'no reason given'}`,
                 { object: o.object, ownerUserId: owner.userId, refused: o.refused },
             );
-        }
-    };
-
-    /**
-     * [#30324] The person a boot heal names as its rows' owner: the installer
-     * the ledger entry records (`installedBy`), when that is a person who can
-     * still sign in — a `sys_user` row a system read finds. No boot request
-     * carries a person, so this is the one the heal has; an entry with none,
-     * or an installer since removed, names nobody (the rows keep no owner, as
-     * before) and says which.
-     */
-    private resolveRecordedInstaller = async (ctx: PluginContext, entry: InstalledEntry): Promise<SeedOwnerOfLoad> => {
-        const door = 'sample-data heal';
-        const installedBy = entry?.installedBy;
-        if (!isStampableOwner(installedBy)) {
-            return { userId: null, door, none: `the install ledger records no installer for ${entry?.manifestId}` };
-        }
-        try {
-            const ql = ctx.getService<IObjectQLEngine>('objectql');
-            const rows: unknown = await ql.find('sys_user', { where: { id: installedBy }, fields: ['id'], limit: 1 }, { context: { isSystem: true } });
-            const found = (Array.isArray(rows) ? rows[0] : (rows as { items?: unknown[] } | null)?.items?.[0]) as { id?: unknown } | undefined;
-            if (found && String(found.id) === installedBy) return { userId: installedBy, door };
-            return { userId: null, door, none: `the recorded installer ${installedBy} of ${entry.manifestId} is no longer a user` };
-        } catch (err: any) {
-            return { userId: null, door, none: `the recorded installer ${installedBy} of ${entry.manifestId} could not be looked up: ${err?.message ?? err}` };
         }
     };
 

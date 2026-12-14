@@ -1463,6 +1463,7 @@ export class SharingRuleService implements ISharingRuleService {
   ): Promise<DeclaredRulePassResult | null> {
     const pass = await reconcileDeclaredRuleAcrossOrganizations({
       find: (object, options) => this.engine.find(object, { ...options, context: SYSTEM_CTX }),
+      count: this.keysetCount(SYSTEM_CTX),
       getSchema: typeof this.engine.getSchema === 'function' ? (object) => this.engine.getSchema!(object) : undefined,
       isInert: (rule) => this.isInertMatchAll(rule),
       recipientsOnRow: (rule, row) => this.recipientsNamedOnRecord(rule, row),
@@ -2244,7 +2245,11 @@ export class SharingRuleService implements ISharingRuleService {
     const filter = (rule.criteria ?? {}) as Record<string, unknown>;
     try {
       return await readEveryKeysetPage(
-        { find: (object, options) => this.engine.find(object, { ...options, context }), pageSize: this.keysetPageSize },
+        {
+          find: (object, options) => this.engine.find(object, { ...options, context }),
+          count: this.keysetCount(context),
+          pageSize: this.keysetPageSize,
+        },
         rule.object_name,
         filter,
         fields,
@@ -3011,8 +3016,21 @@ export class SharingRuleService implements ISharingRuleService {
   private systemReadPort(): KeysetReadPort {
     return {
       find: (object, options) => this.engine.find(object, { ...options, context: SYSTEM_CTX }),
+      count: this.keysetCount(SYSTEM_CTX),
       pageSize: this.keysetPageSize,
     };
+  }
+
+  /**
+   * [#39893] The keyset pager's hook-free count in `context`, the context its
+   * pages are read in: the engine's `count`, which runs no `afterFind` hook, so
+   * an empty page a hook emptied is told from the end of the read
+   * ({@link keysetPages}). `undefined` when the engine has no `count`; the
+   * pager then ends on the first empty page.
+   */
+  private keysetCount(context: ExecutionContext): KeysetReadPort['count'] {
+    if (typeof this.engine.count !== 'function') return undefined;
+    return (object, options) => this.engine.count!(object, { ...options, context });
   }
 
   /**

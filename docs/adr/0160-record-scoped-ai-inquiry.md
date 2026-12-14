@@ -392,7 +392,7 @@ Beside the contract and the rule above, this record says only how `focus` meets 
 
 `SkillSchema` gains `context?: string`, the name of an `ai_context` item: the pack this skill works from.
 
-A skill that declares `context` binds `get_record_context` in `tools`, by name or by a wildcard that matches it; one that does not is refused at parse. A runtime that filters tools per skill needs the binding for the first read and for an `anchor` re-read. It also lets `packages/mcp/src/skill-prompts.ts#skillBindingServed` withhold the skill on a connection that does not serve the tool.
+A skill that declares `context` binds `get_record_context` in `tools` by name; one that does not is refused at parse. A wildcard that matches the name also passes the parse, as a platform-skill pattern; in an app (package) skill `os validate` refuses the wildcard entry itself (`ai-skill-tool-wildcard`). A runtime that filters tools per skill needs the binding for the first read and for an `anchor` re-read. It also lets `packages/mcp/src/skill-prompts.ts#skillBindingServed` withhold the skill on a connection that does not serve the tool.
 
 Two readers:
 

@@ -24,7 +24,7 @@ export const skillForm = defineMetadataForm({
         // control. Three members here, not the agent's two: a skill may bind to
         // both surfaces, and that third member is the whole reason the key is
         // separately authorable.
-        { field: 'surface', type: 'select', colSpan: 1, helpText: "Agent surface this skill binds to (ADR-0063 §3). Binding it to an agent whose surface disagrees is a hard failure at resolve time, not a silent skip. Default 'ask'.", options: [
+        { field: 'surface', type: 'select', colSpan: 1, helpText: 'Which agent can use this skill: Ask answers questions in conversation, Build creates and changes the app, or choose Both. Defaults to Ask.', options: [
           { label: 'Ask (conversational surfaces)', value: 'ask' },
           { label: 'Build (authoring surfaces)', value: 'build' },
           { label: 'Both', value: 'both' },
@@ -36,10 +36,23 @@ export const skillForm = defineMetadataForm({
       description: 'How the agent should reason with this skill.',
       fields: [
         { field: 'instructions', widget: 'textarea', helpText: 'Instructions for AI — tell it how to use these tools together' },
-        { field: 'tools', widget: 'string-tags', required: true, helpText: 'Tool names (supports wildcard: action_*)' },
+        { field: 'tools', widget: 'string-tags', required: true, helpText: 'Tool names, one per entry (an action on an object as action_<object>__<action>)' },
         // [ADR-0160 D8] `context` names the context pack the skill works from
         // (#19331's precedent: a declared key gets its control).
         { field: 'context', helpText: 'Context pack this skill works from (its name). Requires get_record_context in Tools. Over MCP the prompt then takes an optional record id' },
+        {
+          field: 'answersFrom',
+          type: 'repeater',
+          helpText: 'Objects and fields that hold the text the answers must rest on. The in-product assistant then gives no answer before it has searched or read that text. Requires search_knowledge in Tools',
+          // Row-property names as on `triggerConditions` below: `label` equals
+          // the item schema's `.meta({ title })`.
+          fields: [
+            { field: 'object', label: 'Object', widget: 'ref:object' },
+            // Typed, not picked: a field picker draws the form's one bound object,
+            // never a row's.
+            { field: 'fields', label: 'Text Fields', widget: 'string-tags' },
+          ],
+        },
       ],
     },
     {

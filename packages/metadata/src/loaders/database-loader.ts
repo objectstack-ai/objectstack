@@ -2169,13 +2169,15 @@ export class DatabaseLoader implements MetadataLoader {
       if (!bySlot.has(key)) bySlot.set(key, row);
     }
     // [#37013] A package's first row never takes over the platform's row.
-    // Read off the stored body as written: the stamp is no conversion's. For a
+    // [#40450] Judged by the one reader of the platform's own record
+    // (`isPlatformRecordRow`: the column names no package, and the stored body
+    // as written carries the mark; the stamp is no conversion's). For a
     // type whose slot holds a row per member, the row judged is the written
     // member's — the one the write would take over — not the slot's first.
     const writtenMember = storedRowMemberOf(type, data);
-    const platformRow = (slot: string) => isPlatformOrigin(storedRowBodyOf(writtenMember === undefined
+    const platformRow = (slot: string) => isPlatformRecordRow(writtenMember === undefined
       ? bySlot.get(slot)
-      : rows.find((row) => slotOf(row) === slot && (memberOf(row) ?? null) === writtenMember)));
+      : rows.find((row) => slotOf(row) === slot && (memberOf(row) ?? null) === writtenMember));
     const { key, replaces } = storeRowWriteKey(bySlot, type, name, data, platformRow);
     // [#31699 R4-A, #32422; epic ruling 6799056319] A bundled type's slot holds
     // a row per member: the write goes to the row of the member the body
@@ -2483,9 +2485,10 @@ export class DatabaseLoader implements MetadataLoader {
         : options?.packageId === undefined && options?.platformOnly === true
           ? [...bySlot.keys()].filter((key) => slotPackageOf(key) === undefined)
           : storeRemovalKeys(bySlot, type, name, options?.packageId).keys;
-      // [#37013] The platform's withdrawal takes its own rows only: a
-      // package-less row whose stored body the platform wrote.
-      const taken = (row: Record<string, unknown>) => options?.platformOnly !== true || isPlatformOrigin(storedRowBodyOf(row));
+      // [#37013, #40450] The platform's withdrawal takes its own rows only: a
+      // package-less row whose stored body the platform wrote
+      // (`isPlatformRecordRow`).
+      const taken = (row: Record<string, unknown>) => options?.platformOnly !== true || isPlatformRecordRow(row);
       for (const key of keys) {
         for (const row of bySlot.get(key) ?? []) if (taken(row)) await this._delete(this.tableName, row.id as string);
       }
@@ -2508,8 +2511,10 @@ export class DatabaseLoader implements MetadataLoader {
       return;
     }
     // [#37013] The platform's withdrawal takes the row only when the
-    // platform's registration wrote it.
-    if (options?.platformOnly === true && !isPlatformOrigin(storedRowBodyOf(existing))) return;
+    // platform's registration wrote it: [#40450, #37656 N2] the one reader of the
+    // platform's own record, so a row bound to a package by its column (an
+    // earlier adoption kept the body's mark) is that package's and stays.
+    if (options?.platformOnly === true && !isPlatformRecordRow(existing)) return;
 
     // Delete from the main metadata table using the record's ID
     await this._delete(this.tableName, existing.id as string);
@@ -2723,7 +2728,10 @@ function generateId(): string {
  * registered. A row bound to a package by its column is that package's,
  * whatever its body keeps. The one reader of the fact: the restore refusal
  * ({@link refusePlatformRecordRestore}), the metadata protocol's overlay
- * census and its adoption of orphans ask it, so they cannot disagree.
+ * census and its adoption of orphans ask it, and so do [#40450] the
+ * platform's withdrawal ({@link DatabaseLoader.delete} with `platformOnly`)
+ * and the write that judges whether a package's first row takes over the
+ * platform's row, so they cannot disagree.
  */
 export function isPlatformRecordRow(row: Record<string, unknown> | null | undefined): boolean {
   if (!row || storedRowColumnPackageId(row) !== null) return false;

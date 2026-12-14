@@ -50,6 +50,7 @@ const es = {
     remove: 'Quitar {{label}}',
     selectFirst: 'Seleccione primero {{fields}}',
     selectRecord: 'Seleccionar registro',
+    multipleSelection: '(selección múltiple)',
     recordCount: '{{count}} registros',
     recordCount_one: '{{count}} registro',
     recordCount_many: '{{count}} de registros',
@@ -402,6 +403,20 @@ const es = {
         linkRemove: "Quitar",
         clearFormatting: "Borrar formato",
         sourceNotice: "Este texto tiene un formato que el editor no puede mostrar, así que se abre como HTML. Al guardar no se elimina nada.",
+        mode: "Modo de edición",
+        modeVisual: "Visual",
+        modeSource: "Código fuente",
+        markdownSourceNotice: "Este contenido tiene un formato que el editor visual no puede conservar, así que se abrió en modo de código fuente.",
+        imageDropped: "Aquí todavía no se admiten imágenes, así que se omitió la imagen pegada.",
+        forceVisualTitle: "¿Abrir en el editor visual?",
+        forceVisualBody: "El editor visual no puede conservar parte de este formato. Tu primera edición allí lo reescribe, y lo que no puede conservar se elimina.",
+        forceVisualCancel: "Mantener código fuente",
+        forceVisualConfirm: "Abrir en visual",
+        sectionHeading: "Encabezado de sección",
+        subsectionHeading: "Encabezado de subsección",
+        codeBlock: "Bloque de código",
+        table: "Insertar tabla",
+        horizontalRule: "Separador",
       },
     },
     options: {
@@ -872,6 +887,13 @@ const es = {
       invalidOption: "«{{value}}» no es una de las opciones permitidas",
       requiredValue: "Este campo es obligatorio",
       matchAmbiguous: "Coincide con más de un registro existente: use un valor único o el id del registro",
+      invalidEmail: "La dirección de correo electrónico no es válida",
+      invalidPhone: "El número de teléfono no es válido: use el formato internacional que empieza por +",
+      identityMissing: "La fila necesita un correo electrónico o un número de teléfono",
+      phoneNotEnabled: "El inicio de sesión por teléfono no está habilitado aquí, así que no se pueden importar números de teléfono",
+      inviteNeedsEmail: "Una invitación necesita un correo electrónico en esta fila: añada uno o elija otra configuración de inicio de sesión",
+      inviteNeedsMailService: "Las invitaciones necesitan un servicio de correo que entregue: configure uno o elija otra configuración de inicio de sesión",
+      userExists: "Ya existe un usuario con este correo electrónico o número de teléfono",
       history: "Historial",
       historyBack: "Volver a la importación",
       historyDescription: "Importaciones recientes de este objeto.",
@@ -1194,6 +1216,12 @@ const es = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "Editable",
+    },
+    readOnly: {
+      short: "Solo lectura",
+    },
     systemWritable: {
       short: "Integrado · editable",
       title: "Definido por la plataforma, editable por el administrador",
@@ -1952,6 +1980,7 @@ const es = {
     showEmptyFields_other: "Mostrar {{count}} campos vacíos",
     hideEmptyFields: "Ocultar campos vacíos",
     noValue: "Sin valor",
+    longTextTabAdd: 'Añadir {{field}}',
     unresolvedReference: "Referencia sin resolver: {{value}} no se resolvió como un usuario",
     unresolvedLookupReference: "Referencia sin resolver: {{value}} no se resolvió como un registro en esta pantalla",
     restrictedLookupReference: "Registro restringido",
@@ -2410,6 +2439,12 @@ const es = {
       positionsHint: "Puestos: asigne una columna con nombres de máquina de puestos, varios separados por «;». Cada uno se asigna como en Setup; un nombre que no existe o que usted no puede asignar se informa en su fila, y el usuario se crea igualmente.",
       managerHint: "Responsable: asigne una columna con el responsable de cada usuario, por dirección de correo (o número de teléfono si el inicio de sesión por teléfono está activo). Los responsables se vinculan cuando todas las filas están dentro, así que cuenta también uno que aparece más abajo en el archivo; un responsable que no se encuentra o no se puede vincular se informa en su fila, y el usuario se crea igualmente.",
       passwordsDownload: "Descargar CSV",
+      deliveryTitle: "Cómo inicia sesión cada usuario creado",
+      delivery: {
+        email: "Invitación por correo electrónico",
+        sms: "Invitación por SMS",
+        temporary: "Contraseña de un solo uso",
+      },
     },
     ai: {
       pendingDrafts: {
@@ -3349,6 +3384,26 @@ const es = {
       twoFactorUseBackupCodeText: "Usar un código de respaldo",
       twoFactorUseAuthenticatorText: "Usar la aplicación de autenticación",
       twoFactorBackText: "Volver a iniciar sesión",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "Debe cambiar su contraseña",
+      forcedPasswordChangeDescription: "Un administrador le asignó una contraseña temporal. Elija una contraseña nueva propia para continuar.",
+      forcedPasswordChangeNewPasswordLabel: "Nueva contraseña",
+      forcedPasswordChangeConfirmPasswordLabel: "Confirmar nueva contraseña",
+      forcedPasswordChangeRuleText: "Usa al menos {min} caracteres.",
+      forcedPasswordChangeSubmitButton: "Cambiar contraseña y continuar",
+      forcedPasswordChangeSubmittingButton: "Actualizando…",
+      forcedPasswordChangeMismatchError: "Las nuevas contraseñas no coinciden.",
+      forcedPasswordChangeSameAsTemporaryError: "Elija una nueva contraseña distinta de su contraseña temporal.",
+      forcedPasswordChangeTooShortError: "Esta contraseña es demasiado corta. Usa al menos {min} caracteres.",
+      forcedPasswordChangeTooLongError: "Esta contraseña es demasiado larga. Usa como máximo {max} caracteres.",
+      forcedPasswordChangeServerTooShortError: "Esta contraseña es más corta que la longitud mínima de este sistema. Elige una contraseña más larga o pregunta a tu administrador cuál es el mínimo.",
+      forcedPasswordChangeServerTooLongError: "Esta contraseña es más larga de lo que permite este sistema. Elige una contraseña más corta.",
+      forcedPasswordChangeWrongPasswordError: "La contraseña que ha introducido es incorrecta. Revísela e inténtelo de nuevo.",
+      forcedPasswordChangeFailedError: "No se pudo cambiar la contraseña.",
+      forcedPasswordChangeSignOutText: "Cerrar sesión en su lugar",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "Bienvenido de nuevo",
@@ -3377,8 +3432,17 @@ const es = {
         terms: "Términos",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "Usa al menos {{min}} caracteres.",
+      tooShort: "Esta contraseña es demasiado corta. Usa al menos {{min}} caracteres.",
+      tooLong: "Esta contraseña es demasiado larga. Usa como máximo {{max}} caracteres.",
+    },
     register: {
       title: "Crear una cuenta",
+      byInvitationTitle: 'El registro es solo por invitación',
       description: "Ingresa tu información para comenzar",
       invitationTitle: "Crea una cuenta para unirte",
       invitationDescription: "Regístrate con el correo al que se envió la invitación. Solo se puede aceptar con esa dirección.",
@@ -3388,11 +3452,11 @@ const es = {
       emailLabel: "Correo electrónico",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Contraseña",
-      passwordPlaceholder: "Crear una contraseña (mín. 8 caracteres)",
+      passwordPlaceholder: "Crear una contraseña (mín. {min} caracteres)",
       confirmPasswordLabel: "Confirmar contraseña",
       confirmPasswordPlaceholder: "Confirma tu contraseña",
       passwordMismatchError: "Las contraseñas no coinciden",
-      passwordTooShortError: "La contraseña debe tener al menos 8 caracteres",
+      passwordTooShortError: "La contraseña debe tener al menos {min} caracteres",
       nameRequiredError: 'Introduce tu nombre',
       emailRequiredError: 'Introduce tu correo electrónico',
       emailInvalidError: 'Introduce un correo como nombre@ejemplo.com',
@@ -3450,6 +3514,7 @@ const es = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "Número de teléfono",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "Ingresa tu número de teléfono y te enviaremos un código de verificación por SMS.",
       otpCodeLabel: "Código de verificación",
       otpCodePlaceholder: "Código de 6 dígitos",
       sendOtpButton: "Obtener código",
@@ -3655,6 +3720,8 @@ const es = {
       upload: "Subir",
       replace: "Reemplazar",
       remove: "Quitar",
+      updated: 'Foto actualizada.',
+      removed: 'Foto eliminada.',
     },
     info: {
       title: "Información personal",
@@ -3704,6 +3771,13 @@ const es = {
     unauthorized: "No está autorizado para realizar esta acción.",
     forbidden: "Acceso denegado.",
     unknown: "Ha ocurrido un error inesperado.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "Aquí no se pueden crear registros nuevos de {{object}}: la aplicación no permite crear registros de {{object}}. Pida ayuda a su administrador si lo necesita.",
+      update: "Aquí no se pueden modificar registros de {{object}}: la aplicación no permite editar registros de {{object}}. Pida ayuda a su administrador si lo necesita.",
+      delete: "Aquí no se pueden eliminar registros de {{object}}: la aplicación no permite eliminar registros de {{object}}. Pida ayuda a su administrador si lo necesita.",
+    },
   },
   refusalDetails: {
     more: "Más",
@@ -4320,6 +4394,7 @@ const es = {
     description: "Ingrese la información requerida para continuar.",
     selectPlaceholder: "Seleccionar {{label}}",
     requiredError: "{{label}} es obligatorio",
+    placementIncomplete: "Elija también {{label}}: una ubicación necesita una unidad de negocio y al menos un puesto, o ninguno de los dos.",
     unresolvedParam: 'No se puede mostrar este parámetro: el campo en el que se basa no está en los metadatos del objeto, por lo que no se puede construir el control necesario. Pide a un administrador que corrija la definición de la acción.',
     carryOverHint: 'Se conserva sin cambios (solo lectura)',
     preflight: {
@@ -4720,6 +4795,9 @@ const es = {
       accepted: "Invitación aceptada",
       joinedDescription: "Te damos la bienvenida a {{orgName}}. Te uniste como {{role}}.",
       joinedWelcome: "Te damos la bienvenida a {{orgName}}.",
+      alreadyJoinedTitle: "Invitación ya aceptada",
+      alreadyJoinedDescription: "Te uniste a {{orgName}}.",
+      openOrganization: "Abrir organización",
       verifyEmailTitle: "Verifica tu dirección de correo",
       verifyEmailDescription: "La dirección de correo de esta cuenta debe ser la invitada y estar verificada. Verifícala y vuelve a abrir el enlace de invitación desde tu buzón.",
       proofInvalid: "Este enlace de invitación ya no se puede usar. Pide una nueva invitación o inicia sesión en una cuenta existente.",
@@ -4748,6 +4826,8 @@ const es = {
   },
   notifications: {
     regionLabel: "Notificaciones",
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: "Cerrar notificación",
     groupCount: "{{count}} notificaciones",
     groupUnread: "{{count}} sin leer",
     groupUnread_one: "{{count}} sin leer",
@@ -4901,6 +4981,10 @@ const es = {
     cannotOpen: 'No puede abrir {{object}}',
     remedy: 'Este usuario no puede abrir ningún registro de {{object}}: ninguno de sus conjuntos de permisos concede lectura sobre {{object}}, así que compartir registros con él no tiene efecto. Asígnele un conjunto de permisos que conceda lectura sobre {{object}}.',
   },
+  sharingRuleRef: {
+    deleted: 'Regla eliminada',
+    deletedHint: 'Ya no hay ninguna regla de uso compartido para este valor: la regla se eliminó. Valor guardado: {{value}}',
+  },
   cloudWorkspaceTimezoneNotice: {
     seeded: "La zona horaria del entorno se configuró en {{zone}} a partir de su navegador al crearlo. Puede cambiarla en Configuración → Configuración de la empresa → Idioma y región.",
   },
@@ -5032,6 +5116,8 @@ const es = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Enviar mensaje',
     scrollToBottom: 'Ir al último mensaje',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: 'Filas leídas a las {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "Se enviará cuando termine la respuesta actual",
@@ -5213,6 +5299,7 @@ const es = {
       create_seed: "Generar datos de ejemplo para los objetos",
       delete_field: "Eliminar un campo",
       delete_package: "Eliminar un paquete",
+      describe_flow: "Leer la definición del flujo",
       describe_metadata: "Revisar los metadatos",
       describe_object: "Revisar la estructura del objeto",
       get_active_package: "Comprobar el paquete activo",
@@ -5222,6 +5309,7 @@ const es = {
       get_record_history: "Leer el historial del registro",
       list_flow_runs: "Revisar las ejecuciones del flujo",
       list_metadata: "Listar los metadatos existentes",
+      list_my_approvals: "Revisar mis aprobaciones pendientes",
       list_objects: "Listar los objetos existentes",
       list_packages: "Listar los paquetes existentes",
       load_tools: "Cargar más herramientas",
@@ -5356,8 +5444,8 @@ const es = {
       details: "Detalles",
     },
     uninstall: {
-      confirm: "¿Desinstalar {{manifestId}} v{{version}} de este runtime?\n\nLa aplicación se retirará de inmediato del kernel en ejecución, junto con sus conjuntos de permisos y sus asignaciones, y el manifiesto en caché será eliminado. Los registros almacenados en sus objetos permanecen en la base de datos.",
-      confirmNotLoaded: "¿Desinstalar {{manifestId}} v{{version}} de este runtime?\n\nEl manifiesto en caché será eliminado. Este runtime no cargó el paquete, así que ninguna parte de él está en ejecución.",
+      confirm: "¿Desinstalar {{name}} v{{version}} de este runtime?\n\nLa aplicación se retirará de inmediato del kernel en ejecución, junto con sus conjuntos de permisos y sus asignaciones, y el manifiesto en caché será eliminado. Los registros almacenados en sus objetos permanecen en la base de datos.",
+      confirmNotLoaded: "¿Desinstalar {{name}} v{{version}} de este runtime?\n\nEl manifiesto en caché será eliminado. Este runtime no cargó el paquete, así que ninguna parte de él está en ejecución.",
       successInList: "{{manifestId}} eliminado: la aplicación se retiró del kernel en ejecución, junto con sus conjuntos de permisos y sus asignaciones. Los registros almacenados en sus objetos permanecen en la base de datos.",
       successNotLoaded: "{{manifestId}} eliminado. No estaba cargado, así que no es necesario reiniciar.",
     },
@@ -5372,8 +5460,8 @@ const es = {
         unreadableDeclaration: "{{packageId}} declara sus dependencias en una forma que la instalación no puede leer. Escríbalas como un mapa de ID de paquete a rango de versiones y vuelva a publicar el paquete.",
       },
       protocolCheckSkipped: {
-        noRange: "{{packageId}} no indica qué protocolo de plataforma admite, por lo que se instaló con el protocolo {{protocolVersion}} sin comprobar la compatibilidad y es posible que no funcione en esta versión de la plataforma. Una compilación del paquete que declare el protocolo que admite (engines.protocol) se comprueba al instalarla.",
-        unparsedRange: "{{packageId}} declara su protocolo de plataforma como {{requiredRange}}, que este entorno de ejecución no puede leer, por lo que se instaló con el protocolo {{protocolVersion}} sin comprobar la compatibilidad y es posible que no funcione en esta versión de la plataforma. Una compilación del paquete que declare un rango legible (engines.protocol) se comprueba al instalarla.",
+        noRange: "{{name}} no indica qué versión de la plataforma admite, así que se instaló sin comprobar la compatibilidad y puede que no funcione del todo aquí. Si algo no funciona, pide al editor una versión actualizada.",
+        unparsedRange: "{{name}} indica la versión de plataforma que admite de una forma que este sistema no puede leer ({{requiredRange}}), así que se instaló sin comprobar la compatibilidad y puede que no funcione del todo aquí. Si algo no funciona, pide al editor una versión actualizada.",
       },
     },
   },
@@ -6278,7 +6366,7 @@ const es = {
     clientReplace: "Reemplazar el cliente guardado",
   },
   setupAssignments: {
-    positionsTitle: "Titulares de puestos",
+    positionsTitle: "Miembros de posiciones",
     positionsSubtitle: "Elija un puesto para ver quién lo ocupa y añadir o quitar titulares. Lo que concede un puesto se define en el propio puesto.",
     positionsList: "Puestos",
     positionsFilter: "Filtrar puestos",
@@ -6286,7 +6374,7 @@ const es = {
     positionsEmptyBody: "Aún no hay ningún puesto definido en este entorno.",
     positionsPick: "Elija un puesto para ver sus titulares.",
     positionsLoadFailed: "No se pudieron leer los puestos.",
-    setsTitle: "Asignación de conjuntos de permisos",
+    setsTitle: "Concesiones de conjuntos de permisos",
     setsSubtitle: "Elija un conjunto de permisos para ver quién lo tiene, directamente o a través de un puesto, y asignar o desasignar usuarios. Lo que concede un conjunto se define en el propio conjunto.",
     setsList: "Conjuntos de permisos",
     setsFilter: "Filtrar conjuntos de permisos",
@@ -6300,6 +6388,23 @@ const es = {
     notFound: "\"{{name}}\" no está en esta lista.",
     retry: "Reintentar",
     refresh: "Actualizar",
+    holders: {
+      title: "Titulares del puesto",
+      add: "Añadir titular",
+      remove: "Quitar",
+      empty: "Nadie ocupa este puesto todavía.",
+      pickTitle: "Seleccione los miembros de la organización a los que asignar este puesto (quienes ya lo ocupan no aparecen)",
+      nameColumn: "Nombre",
+      emailColumn: "Correo electrónico",
+      noMembers: "Esta organización aún no tiene miembros que asignar.",
+      allMembersHold: "Todos los miembros de esta organización ya ocupan este puesto.",
+      membersFailed: "No se pudieron leer los miembros de esta organización.",
+      removeTitle: "¿Quitar a {{name}} de este puesto?",
+      removeBody: "{{name}} dejará de ocupar este puesto y de recibir los conjuntos de permisos que concede. Puede volver a añadirlo más adelante.",
+      addFailed: "No se pudo asignar. Inténtelo de nuevo.",
+      removeFailed: "No se pudo quitar. Inténtelo de nuevo.",
+      loadFailed: "No se pudieron leer los titulares de este puesto.",
+    },
   },
   element: {
     number: {
@@ -6519,6 +6624,13 @@ const es = {
     noSwitchPermission: "Para activar o desactivar formularios se necesita permiso para cambiar la configuración de la aplicación, y usted no lo tiene.",
     shippedOff: "Desactivado (por su aplicación)",
     statusUnknown: "Desconocido (no se pudo leer la versión de la aplicación de este formulario)",
+    afterSubmit: "Tras el envío: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "sin regla de asignación",
+    afterSubmitRules: "asignado por {{names}}",
+    afterSubmitNoFlow: "sin flujo de aviso",
+    afterSubmitFlows: "avisado por {{names}}",
+    afterSubmitUnreadable: "Tras el envío: no se pudo leer",
+    afterSubmitHowTo: "Cómo configurarlo",
   },
   slackSetup: {
     title: "Mensajes directos de Slack",

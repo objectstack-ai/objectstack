@@ -59,6 +59,12 @@ export * from './stack-organization-record-page.js';
 // in packages that cannot import each other (`@objectstack/service-automation`
 // and `@objectstack/runtime`'s seed load), and both already depend on this one.
 export * from './organization-locale.js';
+// The deployment's public origin — the one resolver of the address a link that
+// leaves the Console is made absolute under (ADR-0043, URL clause as amended
+// 2026-12-11). Here for the same reason: its readers
+// (`@objectstack/service-messaging`'s Slack channel, `@objectstack/plugin-approvals`)
+// cannot import each other, and both already depend on this package.
+export * from './public-origin.js';
 // The language a sentence in a tool's result is written in — one picker for
 // the dataset tools (`@objectstack/service-analytics`) and the MCP record
 // tools (`@objectstack/mcp`), which cannot import each other.
@@ -228,6 +234,11 @@ export * from './utils/fixed-read-leaf-refusal.js';
 // The ledger's OBJECT stays declared in `@objectstack/platform-objects`; only
 // the row contract lives here, reached by table NAME.
 export * from './utils/metadata-activation-store.js';
+
+// [ADR-0164 point 4, #41034] The disable switch of a customer agent, read off
+// the same ledger: the activation door writes it, and the consult point of
+// the agent run route (cloud's `service-ai`) is to read it.
+export * from './ai/agent-activation.js';
 
 // Export the shared single-record 404 (#4435/#5138, moved down here in #7867) —
 // the one `RECORD_NOT_FOUND` envelope `protocol.updateData`/`deleteData`,

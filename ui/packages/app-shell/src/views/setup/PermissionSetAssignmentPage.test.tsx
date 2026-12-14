@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Setup → People & organization → Permission set assignment (ADR-0146 D7):
+ * Setup → People & organization → Permission Set Grants (ADR-0146 D7):
  * pick a permission set from the registry's catalog, then list, assign and
  * unassign its users through the section the set's own editor renders. The
  * picked set lives in the URL; a refused write is shown in the server's own
@@ -109,7 +109,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-describe('Setup → Permission set assignment', () => {
+describe('Setup → Permission Set Grants', () => {
   it('lists the catalog permission sets and asks for a pick before reading any grant', async () => {
     renderPage();
     const list = await screen.findByRole('list', { name: 'Permission sets' });
@@ -173,7 +173,7 @@ describe('Setup → Permission set assignment', () => {
   });
 });
 
-describe('Setup → Permission set assignment: a name more than one package holds (objectstack#32537)', () => {
+describe('Setup → Permission Set Grants: a name more than one package holds (objectstack#32537)', () => {
   const heldTwice = [
     { name: 'territory', label: 'Territory', _packageId: 'com.acme.crm' },
     { name: 'territory', label: 'Territory', _packageId: 'com.acme.sales' },

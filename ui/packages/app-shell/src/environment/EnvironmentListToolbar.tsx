@@ -70,7 +70,9 @@ const CREATE_ACTION = 'create_environment';
  * Deep-link support (#844, re-based onto the DECLARED slot by objectui#5216):
  * an object nav entry declaring `runAction: 'create_environment'` resolves to
  * an environments href carrying `?runAction=`, and landing on it auto-opens the
- * create dialog once entitlements have resolved — so the welcome page's "Create
+ * create dialog once entitlements have resolved (the address only opens: the
+ * create action's param dialog is what makes it open, and an action that asks
+ * nothing first would not run — see `useNavRunAction`) — so the welcome page's "Create
  * your environment" CTA lands the user IN the dialog instead of on the list,
  * hunting for a second create button.
  *

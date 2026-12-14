@@ -42,6 +42,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/cloud-connection/src/marketplace-install-local-config-app-refusal.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/cloud-connection/src/marketplace-install-local-config-app-refusal.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/cloud-connection/src/marketplace-install-local-install-modes.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -354,6 +364,26 @@
     {
       "file": "packages/metadata-protocol/src/protocol-14038-list-commits-created-at-iso.test.ts",
       "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-object-extension-item.kernel-owner.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-package-commits.seed-copy.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-package-commits.seed-copy.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-package-commits.seed-copy.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {
@@ -832,6 +862,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.customer-agent-publish-bounds.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.customer-agent-publish-bounds.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.customer-agent-publish-bounds.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.dashboard-dataset-publish-gate.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -1238,6 +1283,11 @@
     },
     {
       "file": "packages/metadata-protocol/src/protocol.i18n-bundle-list-merge.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.inherited-type-name-read-paths-40481.test.ts",
       "verb": "findOne",
       "pinned": 1
     },
@@ -2482,6 +2532,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.tool-record-publish-verdict.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.tool-record-publish-verdict.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.tool-record-publish-verdict.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.translation-apps-door-38649.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3022,6 +3087,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/seed-loader-unique-conflict-39798.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/seed-loader-unique-conflict-39798.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/seed-loader-unique-conflict-39798.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/seed-loader-unresolved-drop.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3383,6 +3463,21 @@
     },
     {
       "file": "packages/objectql/src/package-scoped-exact-qualifier.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/objectql/src/package-scoped-heal-on-install.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/objectql/src/package-uninstall-lent-envelope-heal.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/objectql/src/package-uninstall-lent-envelope-heal.test.ts",
       "verb": "findOne",
       "pinned": 1
     },
@@ -3852,6 +3947,31 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-approvals/src/approval-recall-notifies-approvers-40763.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/approval-recall-notifies-approvers-40763.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/approval-returned-ended-run-40803.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/approval-returned-ended-run-40803.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/approval-service/prior-values-restore-40399.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-approvals/src/approval-tenant-positions-name-authority.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3947,6 +4067,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-approvals/src/prior-values-store-40399.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/prior-values-store-40399.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-approvals/src/recall-refusal-user-copy.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3973,6 +4103,16 @@
     },
     {
       "file": "packages/plugins/plugin-approvals/src/record-reader-visibility.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/restore-prior-values-40399.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/restore-prior-values-40399.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -4102,6 +4242,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-auth/src/admin-import-users-existing.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-auth/src/admin-import-users-manager-pass.test.ts",
       "verb": "update",
       "pinned": 2
@@ -4143,6 +4288,16 @@
     },
     {
       "file": "packages/plugins/plugin-auth/src/anonymous-session-refusal.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-auth/src/api-key-policy-anchor-40808.pin.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-auth/src/api-key-policy-anchor-real-driver-40923.pin.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -4277,6 +4432,11 @@
       "pinned": 2
     },
     {
+      "file": "packages/plugins/plugin-auth/src/forced-reset-revocation.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-auth/src/idp-locale-claim.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -4318,6 +4478,21 @@
     },
     {
       "file": "packages/plugins/plugin-auth/src/implicit-account-linking.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-auth/src/invitation-already-accepted.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-auth/src/invitation-already-accepted.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-auth/src/invitation-already-accepted.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -4428,6 +4603,21 @@
     },
     {
       "file": "packages/plugins/plugin-auth/src/organization-add-member.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-auth/src/organization-admit-invitation.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-auth/src/organization-admit-invitation.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-auth/src/organization-admit-invitation.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -4882,6 +5072,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-security/src/package-own-item-reads.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/package-own-item-reads.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/package-own-item-reads.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-security/src/packaged-permission-set-lock-gate.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -5033,6 +5238,21 @@
     },
     {
       "file": "packages/plugins/plugin-security/src/select-only-write-visibility.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/share-link-public-answer-field-security.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/share-link-public-answer-field-security.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/share-link-public-answer-field-security.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -5312,6 +5532,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-webhooks/src/webhook-test-member.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/qa/dogfood/test/datasource-meta-door-reaches-admin-door.dogfood.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -5333,6 +5558,11 @@
     },
     {
       "file": "packages/qa/http-conformance/src/hono-webhooks-redeliver.conformance.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/qa/http-conformance/src/hono-webhooks-test.conformance.test.ts",
       "verb": "findOne",
       "pinned": 1
     },
@@ -5777,6 +6007,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/runtime/src/domains/catalog-activation-agent.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/runtime/src/domains/catalog-activation-door.test.ts",
       "verb": "update",
       "pinned": 1
@@ -5883,6 +6118,21 @@
     },
     {
       "file": "packages/runtime/src/domains/share-links-enforcement-context.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/domains/share-links-public-answer-field-shape.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/domains/share-links-public-answer-field-shape.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/domains/share-links-public-answer-field-shape.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -6227,6 +6477,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-automation/src/run-checksum-unpaused-40462.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-automation/src/run-checksum-unpaused-40462.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-automation/src/run-summary.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -6364,6 +6624,11 @@
     {
       "file": "packages/services/service-job/src/shutdown-drain-34046.test.ts",
       "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-knowledge/src/__tests__/boot-window-38479.test.ts",
+      "verb": "delete",
       "pinned": 1
     },
     {
@@ -6608,6 +6873,11 @@
     },
     {
       "file": "packages/services/service-settings/src/settings-organization-reach.pin.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-settings/src/settings-record-once-40808.test.ts",
       "verb": "update",
       "pinned": 1
     },

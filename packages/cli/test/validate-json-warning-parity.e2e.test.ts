@@ -64,6 +64,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { childEnv } from './helpers/serve-process.js';
 import { linkSpec } from './helpers/define-stack-fixture.js';
+import { cleanStack, cleanStackSource } from './helpers/clean-stack.js';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
 const CLI = resolve(HERE, '../bin/run-dev.js');
@@ -119,12 +120,21 @@ export default defineStack({
     sharingModel: 'private',
     fields: { title: { type: 'text', label: 'Title' } },
   }],
+  flows: [{
+    name: 'parity_flow',
+    label: 'Lookup flow',
+    type: 'autolaunched',
+    nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],
+    edges: [{ id: 'e1', source: 'start', target: 'end', type: 'default' }],
+  }],
   tools: [{
     name: 'parity_lookup',
     label: 'Lookup',
     description: 'Look up a ticket',
     parameters: { type: 'object', properties: {} },
     outputSchema: { type: 'object' },
+    binding: { type: 'flow', name: 'parity_flow' },
+    effect: 'read',
   }],
 }, { strict: false });
 `,
@@ -133,32 +143,11 @@ export default defineStack({
 ];
 
 /**
- * The zero-warning control — see the test that uses it.
- *
- * The app opens its object from navigation and the object declares a list
- * view: without the entry the app-shell rules raise `app-navigation-empty` and
- * `object-unreachable-from-navigation`, and with the entry but no view they
- * raise `object-without-view`.
+ * The zero-warning control — see the test that uses it. The shared clean stack
+ * (`helpers/clean-stack.ts`), which a per-PR test holds to drawing nothing, so
+ * a new rule that fires on it goes red before merge rather than here.
  */
-const CLEAN_SOURCE = `
-import { defineStack } from '@objectstack/spec';
-
-export default defineStack({
-  manifest: { id: 'com.example.clean', name: 'clean', version: '1.0.0', type: 'app', namespace: 'clean' },
-  objects: [{
-    name: 'clean_ticket',
-    label: 'Ticket',
-    sharingModel: 'private',
-    fields: { title: { type: 'text', label: 'Title' } },
-    listViews: { all: { type: 'grid', columns: ['title'] } },
-  }],
-  apps: [{
-    name: 'clean_app',
-    label: 'Clean App',
-    navigation: [{ id: 'nav_ticket', type: 'object', label: 'Tickets', objectName: 'clean_ticket' }],
-  }],
-}, { strict: false });
-`;
+const CLEAN_SOURCE = cleanStackSource(cleanStack('clean'));
 
 interface Run {
   code: number;

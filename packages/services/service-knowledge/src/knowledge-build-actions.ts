@@ -18,8 +18,10 @@
  * - `index_status` — payload `{}` or `{ "source": "ID" }`. Answers, per
  *   source, what its adapter holds against what the service expects
  *   (`readIndexState`), and the source's sync state (`syncStateOf`): its last
- *   build, with its counts while it runs and once it ended, and its record
- *   syncs that failed and are not yet repaired. Beside the sources, the
+ *   build, with its counts while it runs and once it ended, its record
+ *   syncs that failed and are not yet repaired, and [#38489] while it is not
+ *   zero its backlog: the record syncs published and not yet settled
+ *   (`backlog`; absent at zero). Beside the sources, the
  *   record-sync messages waiting on the queue (`pendingRecordSyncs`, every
  *   source's together). [#38692 phase 1a] Each source's retrieval reading
  *   (`retrieval`: its effective mode and where it came from, the modes its
@@ -62,7 +64,7 @@ import {
 } from './knowledge-build.js';
 import type { KnowledgeHeldReading, KnowledgeService, KnowledgeSourceDescription } from './knowledge-service.js';
 import { heldSourcesText } from './knowledge-service-top-level.js';
-import type { KnowledgeStoredBuild, KnowledgeSyncFailures } from './knowledge-sync-state.js';
+import type { KnowledgeStoredBuild, KnowledgeSyncBacklog, KnowledgeSyncFailures } from './knowledge-sync-state.js';
 import { KNOWLEDGE_RECORD_SYNC_QUEUE } from './knowledge-record-sync-queue.js';
 import type { KnowledgeRetrievalReading } from './knowledge-retrieval-mode.js';
 import type { KnowledgeRetrievalMode, KnowledgeSource } from '@objectstack/spec/ai';
@@ -138,6 +140,12 @@ export interface KnowledgeIndexStatusEntry {
   failures: KnowledgeSyncFailures | null;
   /** Why the sync state could not be read; absent when it was. */
   syncStateError?: string;
+  /**
+   * [#38489] The source's record syncs published and not yet settled, while
+   * there are any: how far its search is behind while its worker drains.
+   * Absent at zero, and when the sync state could not be read.
+   */
+  backlog?: KnowledgeSyncBacklog;
   /**
    * The source's retrieval mode (#38692 phase 1a): the mode its searches run
    * and where it came from, the modes its adapter runs, and whether its
@@ -464,7 +472,7 @@ export function knowledgeIndexStatusActionHandler(service: KnowledgeBuildActions
 async function readSyncState(
   service: KnowledgeBuildActionsService,
   sourceId: string,
-): Promise<Pick<KnowledgeIndexStatusEntry, 'build' | 'failures' | 'syncStateError'>> {
+): Promise<Pick<KnowledgeIndexStatusEntry, 'build' | 'failures' | 'syncStateError' | 'backlog'>> {
   if (!service.hasDurableSyncState()) {
     // No durable record composed: this node's last build, as before it existed.
     const record = service.buildRecord(sourceId);
@@ -472,7 +480,11 @@ async function readSyncState(
   }
   try {
     const state = await service.syncStateOf(sourceId);
-    return { build: state.build === null ? null : indexStatusBuild(sourceId, state.build), failures: state.failures };
+    return {
+      build: state.build === null ? null : indexStatusBuild(sourceId, state.build),
+      failures: state.failures,
+      ...(state.backlog.count > 0 ? { backlog: state.backlog } : {}),
+    };
   } catch (err) {
     return {
       build: null,

@@ -44,7 +44,8 @@ const { navigate, params } = vi.hoisted(() => ({
   params: { value: {} as { appName?: string } },
 }));
 
-vi.mock('react-router-dom', () => ({
+vi.mock('react-router-dom', async () => ({
+  Link: (await import('./routerLinkStub.js')).Link,
   useNavigate: () => navigate,
   useParams: () => params.value,
 }));

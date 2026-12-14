@@ -15,8 +15,8 @@ const REQUEST = 'sys_approval_request';
 const SNAPSHOT = JSON.stringify({ name: 'INV-1', cost_code: 'SYNTH-SIDE-COPY-58' });
 
 describe('[#32442] the side-copy list', () => {
-  it('names exactly the request snapshot column, and reads an inherited name as unlisted', () => {
-    expect([...SIDE_COPY_COLUMNS.entries()]).toEqual([[REQUEST, ['payload_json']]]);
+  it('names exactly the request snapshot column and the prior values column beside it (#40399), and reads an inherited name as unlisted', () => {
+    expect([...SIDE_COPY_COLUMNS.entries()]).toEqual([[REQUEST, ['payload_json', 'prior_values_json']]]);
     expect(SIDE_COPY_OBJECTS).toEqual([REQUEST]);
     for (const name of ['constructor', '__proto__', 'toString', 'crm_note', 42, undefined]) {
       expect(sideCopyColumnsOf(name)).toEqual([]);
@@ -93,3 +93,52 @@ describe('[#32442] the ledger redaction drops the listed column from a copy at r
   });
 });
 
+
+describe('[#40399] the prior values column beside the snapshot is omitted from every copy as the snapshot is', () => {
+  // ADR-0019 R3: `prior_values_json` holds the same subject record's field
+  // values (the prior values, the reading as the request opened, the reading
+  // as it was sent back), narrowed per reader on the request row.
+  const HELD = JSON.stringify({ prior_values: { discount: 20 }, opening_reading: { cost_code: 'SYNTH-SIDE-COPY-40399' } });
+  const requestRow = (status: string) => ({ status, payload_json: SNAPSHOT, prior_values_json: HELD });
+
+  it('the writer\'s helper omits both columns from a copy, keeping every other key', () => {
+    const copy: Record<string, unknown> = requestRow('pending');
+    expect(omitSideCopyFromCopy(REQUEST, copy)).toBe(true);
+    expect(copy).toEqual({ status: 'pending' });
+    const held: Record<string, unknown> = { status: 'pending', prior_values_json: HELD };
+    expect(omitSideCopyFromCopy(REQUEST, held)).toBe(true);
+    expect(held).toEqual({ status: 'pending' });
+  });
+
+  it('the at-rest rewrite removes it from both audit snapshots and both activity halves', () => {
+    const audit = planSideCopyAuditRowPatch({
+      object_name: REQUEST,
+      old_value: JSON.stringify(requestRow('pending')),
+      new_value: JSON.stringify(requestRow('approved')),
+    })!;
+    expect(JSON.parse(audit.old_value as string)).toEqual({ status: 'pending' });
+    expect(JSON.parse(audit.new_value as string)).toEqual({ status: 'approved' });
+    const activity = planSideCopyActivityRowPatch({
+      object_name: REQUEST,
+      metadata: JSON.stringify({ old: requestRow('pending'), new: requestRow('approved') }),
+    })!;
+    expect(JSON.parse(activity.metadata as string)).toEqual({ old: { status: 'pending' }, new: { status: 'approved' } });
+  });
+
+  it('the ledger redaction drops it from a copy at rest, for a reader served every request field', async () => {
+    const all = {
+      getReadableFields: async () => ['status', 'payload_json', 'prior_values_json'],
+      getQueryableFields: async () => ['status', 'payload_json', 'prior_values_json'],
+    };
+    const row: Record<string, unknown> = {
+      action: 'update',
+      object_name: REQUEST,
+      old_value: JSON.stringify(requestRow('pending')),
+      new_value: JSON.stringify(requestRow('approved')),
+    };
+    await redactAuditLogRows([row], all, { userId: 'u_reader' });
+    expect(JSON.parse(row.old_value as string)).toEqual({ status: 'pending' });
+    expect(JSON.parse(row.new_value as string)).toEqual({ status: 'approved' });
+    expect(JSON.stringify(row)).not.toContain('SYNTH-SIDE-COPY-40399');
+  });
+});

@@ -35,6 +35,7 @@ import { type TenancyPosture, postureEnforcesWall } from '@objectstack/spec/secu
 import { resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import { documentUnitValueOf } from './knowledge-tools.js';
 import type { ResolvedSplit } from './split/index.js';
+import type { KnowledgeHitExpansion } from './knowledge-expand.js';
 import type { KnowledgeSourceEntry } from './knowledge-source-registry.js';
 import { type KnowledgeTenancyPostureResolver, documentOrganizationId } from './knowledge-organization-scope.js';
 import {
@@ -331,6 +332,12 @@ export interface KnowledgeSearchReport {
   hits: KnowledgeHit[];
   /** The sources that refused, each with its code; empty when none did. */
   refused: KnowledgeSearchRefusal[];
+  /**
+   * What each hit of {@link hits} brings with it, keyed by the hit object
+   * itself: present only when at least one hit brings something, so a search
+   * whose sources declare no `expand` answers exactly the two members above.
+   */
+  expansions?: ReadonlyMap<KnowledgeHit, KnowledgeHitExpansion>;
 }
 
 /**
@@ -404,6 +411,12 @@ export interface SearchTarget {
     | { refusal: Omit<KnowledgeSearchRefusal, 'sourceId'> | undefined };
   organizationIds?: string[];
   fingerprint?: string;
+  /**
+   * The split the documents of this source were cut by for this adapter, the
+   * one {@link fingerprint} is computed over; absent for an adapter that does
+   * not take chunks. Read to cut a record again for `source.expand.window`.
+   */
+  split?: ResolvedSplit;
   scope?: AdapterScopeTerm[];
   /** Each hit is checked against its live record before it is served ({@link KnowledgeService.dropUnverifiedHits}). */
   verifyHits?: true;

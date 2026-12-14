@@ -47,7 +47,7 @@
  * ```
  */
 
-import React, { forwardRef, useMemo } from 'react';
+import React, { createContext, forwardRef, useContext, useMemo } from 'react';
 import { ComponentRegistry, isActionSwitchedOff } from '@object-ui/core';
 import type { UIActionSchema, ActionBarSchema, ActionComponent } from '@object-ui/types';
 import { ACTION_LOCATIONS, actionRendersAt } from '@object-ui/types';
@@ -58,6 +58,30 @@ import { useIsMobile } from '../../hooks/use-mobile';
 import { ButtonGroup } from '../../custom/button-group';
 import { withEvaluatedProperties } from './static-params';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
+
+/**
+ * objectstack#40749 — the host page's own menu entries, drawn at the end of
+ * this bar's one overflow menu instead of in a second menu of the host's.
+ *
+ * A list page used to draw two "more" menus side by side: this bar's ⋯ for the
+ * toolbar actions that spilled past `maxVisible` (or were placed there with
+ * `action:menu`), and the page's own ⋮ for Object settings, the object's
+ * description, Import / Export and the favorites entry. A host that draws a bar
+ * provides its entries here instead, and the bar draws them after its own
+ * overflow entries, behind a separator.
+ *
+ * The entries are host-rendered menu content (`DropdownMenuItem`,
+ * `DropdownMenuLabel`, …), not actions: they keep their own handlers and test
+ * ids, and this bar runs none of them. With entries present the bar draws its
+ * overflow menu even when no action of its own lands there, and when the bar's
+ * own `visible` gate hides it, or every action is filtered away, the menu is
+ * still drawn alone, so the host's entries are never lost with it.
+ *
+ * Read by the bar, not by `action:menu`: a provider around a bar reaches that
+ * bar's overflow menu only, never an inline member. `null` (the default) means
+ * no host entries.
+ */
+export const ActionBarHostMenuContext = createContext<React.ReactNode>(null);
 
 function useActionsLabel(): string {
   // useObjectTranslation is provider-safe (never throws); no try/catch, which
@@ -131,6 +155,9 @@ const ActionBarRenderer = forwardRef<HTMLDivElement, { schema: ActionBarSchema; 
     // The `SchemaRenderer` memo's `properties` evaluation, for the members this
     // bar draws itself (objectui#10290) — see `renderMember` below.
     const evaluateBag = useConfigBagEvaluator();
+    // objectstack#40749 — the host's entries for this bar's overflow menu.
+    const hostMenuItems = useContext(ActionBarHostMenuContext);
+    const hasHostMenu = hostMenuItems !== null && hostMenuItems !== undefined && hostMenuItems !== false;
 
     // Filter business actions by location and deduplicate by name
     const filteredActions = useMemo(() => {
@@ -273,24 +300,30 @@ const ActionBarRenderer = forwardRef<HTMLDivElement, { schema: ActionBarSchema; 
       return [...overflowActions, firstWithSeparator, ...restSys];
     }, [overflowActions, systemActions]);
 
-    if (schema.visible && !isVisible) return null;
-    if (filteredActions.length === 0 && systemActions.length === 0) return null;
+    // A hidden bar, or one with nothing of its own, still draws the host's
+    // entries (objectstack#40749): the menu alone, with none of the bar's actions.
+    const barHidden = !!schema.visible && !isVisible;
+    if (barHidden && !hasHostMenu) return null;
+    if (filteredActions.length === 0 && systemActions.length === 0 && !hasHostMenu) return null;
+    const shownRow = barHidden ? [] : inlineRow;
+    const shownOverflow = barHidden ? [] : combinedOverflow;
 
     const direction = schema.direction || 'horizontal';
     const gap = schema.gap || 'gap-2';
 
     // Render a single overflow menu for any combination of business-overflow
     // + system actions. This guarantees at most ONE "More" button per bar.
-    const MenuRenderer = combinedOverflow.length > 0 ? ComponentRegistry.get('action:menu') : null;
+    const MenuRenderer = shownOverflow.length > 0 || hasHostMenu ? ComponentRegistry.get('action:menu') : null;
     const overflowMenu = MenuRenderer ? (
       // eslint-disable-next-line react-hooks/static-components -- ComponentRegistry.get returns a registered renderer (stable reference), not a component created during render
       <MenuRenderer
         schema={{
           type: 'action:menu' as const,
-          actions: combinedOverflow,
+          actions: shownOverflow,
           variant: schema.variant || 'ghost',
           size: schema.size || 'sm',
         }}
+        hostMenuItems={hasHostMenu ? hostMenuItems : undefined}
         // The row, same as the inline members below. Without it an action's
         // `visible` / `disabled` predicate answered a different question purely
         // because the action had spilled past `maxVisible` — and on mobile
@@ -345,7 +378,7 @@ const ActionBarRenderer = forwardRef<HTMLDivElement, { schema: ActionBarSchema; 
         {...rest}
         {...{ 'data-obj-id': dataObjId, 'data-obj-type': dataObjType, style }}
       >
-        {inlineRow.map((entry, index) => {
+        {shownRow.map((entry, index) => {
           if (!Array.isArray(entry)) {
             return renderMember(entry, entry.component || 'action:button');
           }
@@ -367,7 +400,7 @@ const ActionBarRenderer = forwardRef<HTMLDivElement, { schema: ActionBarSchema; 
           );
         })}
 
-        {combinedOverflow.length > 0 && overflowMenu}
+        {overflowMenu}
       </div>
     );
   },

@@ -16,7 +16,7 @@
  * `'unsupported'` means "no cross-replica advance guarantee is offered by this
  * store". Said HERE it is a statement about a write that has already landed
  * against the shared row: the conditional delete went out, its verdict was
- * discarded, and {@link AutomationEngine.claimAdvance} reads `'unsupported'`
+ * discarded, and `SuspensionModule#claimAdvance` reads `'unsupported'`
  * as `unguarded` — so a replica that ACTUALLY LOST the compare-and-set (0 rows
  * affected) resumed anyway. That is the doubled side effect #14333 exists to
  * prevent, occurring on the one composition that declares itself unable to

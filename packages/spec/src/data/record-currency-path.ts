@@ -27,12 +27,17 @@
  *   refusal of a record-mode child reads it to name the home amount to roll up.
  * - {@link isTenantCurrencyAmount}: is a child field an amount in the
  *   organization's home (tenant) currency by declaration, a stored `currency`
- *   field in `dynamic` mode? The test (d) reads.
+ *   field in `dynamic` mode?
+ * - {@link isTenantCurrencySummary}: is a child field a `sum` / `min` / `max` /
+ *   `avg` summary that itself declares `currencyMode: 'dynamic'` (#39070)?
+ *   {@link isTenantCurrencyRollupSource}, either one, is the test (d) reads.
  * - {@link recordCurrencyDynamicRollupNotHomeError}: (d), a
- *   `currencyMode: 'dynamic'` roll-up over a child field that is not such an
- *   amount.
+ *   `currencyMode: 'dynamic'` roll-up over a child field that is neither.
+ * - {@link dynamicRollupChainDefectOf} and {@link recordCurrencyDynamicRollupChainError}:
+ *   (d), a chain of `dynamic` summaries that returns to itself, or whose lower
+ *   link reads no amount in the home currency.
  *
- * Messages only and three predicates: each door decides when a pair is judged.
+ * Messages, five predicates and one walk: each door decides when a pair is judged.
  */
 
 import { VALUE_DOMAIN_FIELD_TYPES } from './field.zod';
@@ -214,7 +219,7 @@ export function storedHomeAmountSourceOf(fields: Record<string, unknown>, field:
  * [ADR-0144 D8 rule 5, seat ruling record 7000258793] Is `def` an amount in the
  * organization's home currency by declaration: a stored `currency` field in
  * `dynamic` mode (an absent `currencyConfig` or `currencyMode` is `dynamic`)?
- * The test (d) reads for the child field a `dynamic` summary may roll up.
+ * One of the two child fields (d) admits ({@link isTenantCurrencyRollupSource}).
  *
  * `dynamic` means "the field has no currency of its own — amounts display in
  * the tenant default currency (the `localization.currency` setting)"
@@ -224,11 +229,101 @@ export function storedHomeAmountSourceOf(fields: Record<string, unknown>, field:
  * one such field (D8 rule 5: "the home field is a `dynamic`-mode currency
  * field"). A `record` or `fixed` amount, a plain `number`, a `formula` and a
  * `summary` are not: the first two name another currency, and the others
- * declare no `currency` amount the roll-up reads.
+ * declare no `currency` amount the roll-up reads (a summary that declares
+ * `dynamic` itself is {@link isTenantCurrencySummary}'s).
  */
 export function isTenantCurrencyAmount(def: unknown): boolean {
   if (!isRecord(def) || def.type !== 'currency') return false;
   return (currencyConfigOf(def)?.currencyMode ?? 'dynamic') === 'dynamic';
+}
+
+/** The functions of a roll-up that reads a child amount: every `summaryOperations.function` but `count`. */
+const AMOUNT_ROLLUP_FUNCTIONS: ReadonlySet<string> = new Set(['sum', 'min', 'max', 'avg']);
+
+/**
+ * [#39070, seat word 7606566574] Is `def` a `summary` that declares itself an
+ * amount in the home currency: a `sum` / `min` / `max` / `avg` roll-up
+ * declaring a `currencyConfig` in `dynamic` mode (an absent `currencyMode` is
+ * `dynamic`, so `{}` counts)? A summary with no `currencyConfig` carries no
+ * currency, and a `count` counts rows, so neither is one.
+ *
+ * One link only: the summary's own declaration is read and trusted, because
+ * both doors judge that summary's own (d) (`defineStack` and the engine
+ * registry, in both registration orders). So an ACYCLIC chain of such
+ * summaries ends, link by link, at a `currency` field in `dynamic` mode, the
+ * amount {@link isTenantCurrencyAmount} admits. A chain that returns to a
+ * summary already on it (a summary rolling up itself through a self
+ * `master_detail`, or two objects rolling up each other) has no such amount
+ * behind it; the doors refuse it with {@link dynamicRollupChainDefectOf} and
+ * {@link recordCurrencyDynamicRollupChainError}, not this one-link test.
+ */
+export function isTenantCurrencySummary(def: unknown): boolean {
+  if (!isRecord(def) || def.type !== 'summary') return false;
+  const ops = def.summaryOperations;
+  if (!isRecord(ops) || typeof ops.function !== 'string' || !AMOUNT_ROLLUP_FUNCTIONS.has(ops.function)) return false;
+  const config = currencyConfigOf(def);
+  return config !== undefined && (config.currencyMode ?? 'dynamic') === 'dynamic';
+}
+
+/**
+ * [ADR-0144 D8 rule 5; #39070] The test (d) reads for the child field a
+ * `dynamic` summary may roll up: an amount in the home currency
+ * ({@link isTenantCurrencyAmount}), or a summary that declares itself one
+ * ({@link isTenantCurrencySummary}).
+ */
+export function isTenantCurrencyRollupSource(def: unknown): boolean {
+  return isTenantCurrencyAmount(def) || isTenantCurrencySummary(def);
+}
+
+/** What ends a chain of `dynamic` summaries at no amount in the home currency ({@link dynamicRollupChainDefectOf}). */
+export type DynamicRollupChainDefect =
+  /** The chain returns to a summary already on it: `OBJECT.FIELD` names from that summary back to itself. */
+  | { readonly cycle: readonly string[] }
+  /** A lower link (`OBJECT.FIELD`) is a `dynamic` summary over a child field that is neither kind (d) admits. */
+  | { readonly broken: string; readonly child: string };
+
+/**
+ * [#39070, L1 R1 and L2 on PR #40722] Walk the chain under a `dynamic` roll-up
+ * whose child is a {@link isTenantCurrencySummary}, and answer what ends it at
+ * no amount in the home currency, or `undefined` when nothing does.
+ *
+ * From `start` (an `OBJECT.FIELD` summary), each step reads the link's child
+ * field through `fieldsOf`. A `currency` amount in `dynamic` mode
+ * ({@link isTenantCurrencyAmount}) ends the chain well. A child that is itself
+ * such a summary is the next link. A child that is already on the walk closes a
+ * `cycle`: `['node.total', 'node.total']` for a summary that rolls up itself
+ * through a self `master_detail`, `['a.x', 'b.y', 'a.x']` for two objects that
+ * roll up each other. A child of any other kind makes that link `broken` (a
+ * lower link's own (d) refusal, which a door may hold grandfathered for a
+ * stored row). An object `fieldsOf` cannot resolve, or a field it does not
+ * hold, is no verdict. Each step visits a new summary, so the walk ends.
+ */
+export function dynamicRollupChainDefectOf(
+  start: { readonly object: string; readonly field: string },
+  fieldsOf: (object: string) => Record<string, unknown> | undefined,
+): DynamicRollupChainDefect | undefined {
+  const path: string[] = [];
+  let object = start.object;
+  let field = start.field;
+  for (;;) {
+    const key = `${object}.${field}`;
+    path.push(key);
+    const fields = fieldsOf(object);
+    const def = fields !== undefined && hasOwnKey(fields, field) ? fields[field] : undefined;
+    if (!isTenantCurrencySummary(def)) return undefined;
+    const ops = (def as { summaryOperations: Record<string, unknown> }).summaryOperations;
+    if (typeof ops.object !== 'string' || typeof ops.field !== 'string') return undefined;
+    const childKey = `${ops.object}.${ops.field}`;
+    const seen = path.indexOf(childKey);
+    if (seen >= 0) return { cycle: [...path.slice(seen), childKey] };
+    const childFields = fieldsOf(ops.object);
+    if (childFields === undefined || !hasOwnKey(childFields, ops.field)) return undefined;
+    const childDef = childFields[ops.field];
+    if (isTenantCurrencyAmount(childDef)) return undefined;
+    if (!isTenantCurrencySummary(childDef)) return { broken: key, child: childKey };
+    object = ops.object;
+    field = ops.field;
+  }
 }
 
 /** The fields of `fields` that {@link isTenantCurrencyAmount} admits, as the (d) prescription names them. */
@@ -237,11 +332,46 @@ function tenantCurrencyAmountsOf(fields: Record<string, unknown>): string[] {
 }
 
 /**
- * [ADR-0144 D6, D8 rule 5] (d): a `summary` (`sum`, `min`, `max`, `avg`)
+ * [#39070] Why a child `summary` is not a field (d) admits, and what to
+ * declare instead; `undefined` when `childDef` is no summary, or one whose
+ * `fixed` declaration the general arms already word.
+ */
+function summaryChildReason(
+  rollup: RecordCurrencyRecordRollup,
+  named: string,
+  childDef: unknown,
+  amounts: readonly string[],
+): string | undefined {
+  if (!isRecord(childDef) || childDef.type !== 'summary') return undefined;
+  const ops = isRecord(childDef.summaryOperations) ? childDef.summaryOperations : undefined;
+  if (ops?.function === 'count') {
+    return `${named} is a 'count' summary: it counts rows and is not an amount in any currency. Delete \`currencyConfig\` `
+      + 'on this summary.';
+  }
+  const config = currencyConfigOf(childDef);
+  const otherwise = `roll up an amount of '${rollup.childObject}' in the home currency`
+    + `${amounts.length > 0 ? ` (${amounts.map((h) => `'${h}'`).join(', ')})` : ''}, or delete \`currencyConfig\` on this summary.`;
+  if (config === undefined) {
+    // A summary with no `currencyConfig` carries no currency; one that rolls
+    // up an amount in the home currency says so itself.
+    return `${named} is a 'summary' field with no \`currencyConfig\`, so it carries no currency. When it rolls up an amount `
+      + `in the home currency, declare \`currencyConfig: { currencyMode: 'dynamic' }\` on ${named} too, and this roll-up of `
+      + `it is admitted; otherwise ${otherwise}`;
+  }
+  if (config.currencyMode === 'record') {
+    return `${named} is a summary in its own record's currency (\`currencyMode: 'record'\`), not the home currency. `
+      + `Instead, ${otherwise}`;
+  }
+  return undefined;
+}
+
+/**
+ * [ADR-0144 D6, D8 rule 5; #39070] (d): a `summary` (`sum`, `min`, `max`, `avg`)
  * declaring `currencyMode: 'dynamic'` (or a `currencyConfig` with no
- * `currencyMode`) rolls up `childDef`, a field of `childFields` that is not an
- * amount in the home currency ({@link isTenantCurrencyAmount}), with the
- * declaration the child field does support. The faces draw a `dynamic` summary
+ * `currencyMode`) rolls up `childDef`, a field of `childFields` that is neither
+ * an amount in the home currency nor a summary declaring itself one
+ * ({@link isTenantCurrencyRollupSource}), with the declaration the child field
+ * does support. The faces draw a `dynamic` summary
  * in the organization's home currency, which the amounts it reads are not
  * known to be in.
  */
@@ -268,7 +398,7 @@ export function recordCurrencyDynamicRollupNotHomeError(
       ? 'a \'currency\' field in `fixed` mode with no `defaultCurrency` code (the currency it is fixed to is missing)'
       : `a 'currency' field whose \`currencyMode\` ${typeof mode === 'string' ? `'${mode}'` : String(mode)} is none of `
         + '`dynamic`, `fixed` and `record`';
-  const why = config?.currencyMode === 'record'
+  const why = summaryChildReason(rollup, named, childDef, amounts) ?? (config?.currencyMode === 'record'
     ? `${named} is an amount in ${typeof config.currencyField === 'string' && config.currencyField.includes('.') ? 'its parent\'s' : 'each record\'s own'} `
       + `currency (\`currencyMode: 'record'\`), not the home currency. `
       + (home !== undefined
@@ -285,9 +415,38 @@ export function recordCurrencyDynamicRollupNotHomeError(
             + 'roll up one of them, '
           : `'${rollup.childObject}' has no amount in the home currency; `)
         + 'or delete `currencyConfig` on the summary, or declare `currencyMode: \'fixed\'` if every amount it reads is in '
-        + 'one currency.';
+        + 'one currency.');
+  return dynamicRollupHead(rollup) + why;
+}
+
+/** The head of every (d) refusal: what a `dynamic` roll-up may read, and what this one reads. */
+function dynamicRollupHead(rollup: RecordCurrencyRecordRollup): string {
   return `Object '${rollup.object}' field '${rollup.field}' currencyConfig: \`currencyMode: 'dynamic'\` on a summary is `
     + 'admitted only for a roll-up of an amount in the organization\'s home currency: a child `currency` field in '
     + '`dynamic` mode (an absent `currencyMode` is `dynamic`), a stored home amount included, whose every row is in that '
-    + `currency. This summary rolls up ${rollup.fn}(${rollup.childObject}.${rollup.childField}), and ${why}`;
+    + 'currency, or a child `sum` / `min` / `max` / `avg` summary that itself declares `currencyMode: \'dynamic\'` and '
+    + 'whose own chain ends at such an amount. '
+    + `This summary rolls up ${rollup.fn}(${rollup.childObject}.${rollup.childField}), and `;
+}
+
+/**
+ * [#39070, L1 R1 and L2 on PR #40722] (d), the chain arm: a `dynamic` roll-up
+ * over a child summary that declares `dynamic`, whose chain of such summaries
+ * ends at no amount in the home currency ({@link dynamicRollupChainDefectOf}):
+ * it returns to itself, or a lower link reads a field (d) does not admit.
+ */
+export function recordCurrencyDynamicRollupChainError(rollup: RecordCurrencyRecordRollup, defect: DynamicRollupChainDefect): string {
+  if ('cycle' in defect) {
+    const loop = defect.cycle.map((k) => `'${k}'`).join(' → ');
+    return dynamicRollupHead(rollup)
+      + (defect.cycle.length === 2
+        ? `${loop}: the summary rolls up itself, `
+        : `the chain of \`dynamic\` summaries ${loop} returns to where it started, `)
+      + 'so no amount in the home currency is ever read and the total is in no currency. Roll up an amount in the home '
+      + 'currency at one link of the chain, or delete `currencyConfig` on this summary.';
+  }
+  return dynamicRollupHead(rollup)
+    + `its chain reaches '${defect.broken}', a \`dynamic\` summary over '${defect.child}', which is not an amount in the `
+    + 'home currency, so this total is not known to be in that currency either. Make that link roll up an amount in the '
+    + 'home currency first, or delete `currencyConfig` on this summary.';
 }

@@ -351,7 +351,9 @@ describe('ObjectFormDesigner — emits the one legal `FormField.type` spelling (
 
   it('lays a `repeater` field out the way the runtime form resolves it', () => {
     // The canvas asks the width question through the runtime form's own
-    // `span: 'auto'` default (`resolveColSpan`), so the two cannot drift.
+    // `span: 'auto'` default (`resolveColSpan`), with the object field's
+    // declared `type` and `multiple` in the stash, so the two cannot drift
+    // (the multi-file leg is pinned in its own block below).
     // `repeater` is an untyped JSON array in the spec and resolves to the JSON
     // editor (`field:object`) beside `composite` and `record`; that widget is
     // not wide, but the spec `span` docblock lists repeater as wide, and the
@@ -615,5 +617,102 @@ describe('ObjectFormDesigner — an installed object\'s field sources (objectsta
     );
     expect(screen.queryAllByTestId('field-source-mark')).toHaveLength(0);
     expect(card('Visits').getAttribute('aria-roledescription') ?? '').toBe('');
+  });
+});
+
+/**
+ * objectstack#37789 N4 — a `file` or `image` field that declares
+ * `multiple: true` takes the whole row on the runtime form (the multi-file
+ * rule of `resolveColSpan`, read off the object field's stash), so the canvas
+ * hands the declared `multiple` over with the type. Without it the canvas laid
+ * a list of files out in one cell while the form gave it the row.
+ */
+describe('ObjectFormDesigner — a multi-file field takes the row the form gives it (objectstack#37789)', () => {
+  const cardOf = (label: string) => screen.getByText(label).closest('.cursor-grab') as HTMLElement;
+  const draftWith = (field: Record<string, unknown>) => twoColumnGroup([...textFields(15), field], 2);
+
+  it('a `file` field declaring `multiple: true` spans the whole row', () => {
+    render(
+      <ObjectFormDesigner
+        draft={draftWith({ name: 'invoices', type: 'file', label: 'Invoices', multiple: true })}
+        systemFieldNames={new Set()}
+        onChange={noop}
+        onSelectField={noop}
+      />,
+    );
+    expect(cardOf('Invoices').className).toContain('col-span-full');
+  });
+
+  it('an `image` field declaring `multiple: true` spans the whole row', () => {
+    render(
+      <ObjectFormDesigner
+        draft={draftWith({ name: 'photos', type: 'image', label: 'Photos', multiple: true })}
+        systemFieldNames={new Set()}
+        onChange={noop}
+        onSelectField={noop}
+      />,
+    );
+    expect(cardOf('Photos').className).toContain('col-span-full');
+  });
+
+  it('CONTROL — a single `file` field keeps one cell', () => {
+    render(
+      <ObjectFormDesigner
+        draft={draftWith({ name: 'receipt', type: 'file', label: 'Receipt' })}
+        systemFieldNames={new Set()}
+        onChange={noop}
+        onSelectField={noop}
+      />,
+    );
+    expect(cardOf('Receipt')).toBeTruthy();
+    expect(cardOf('Receipt').className).not.toContain('col-span-full');
+  });
+});
+
+describe('ObjectFormDesigner — the record-title field is badged and links to its setting (objectstack#41099)', () => {
+  const titled = {
+    name: 'repair_ticket',
+    fields: [
+      { name: 'name', type: 'text', label: 'Name', required: true },
+      { name: 'device', type: 'text', label: 'Device' },
+    ],
+  };
+
+  it('badges the card of the field named as the title, and no other card', () => {
+    render(
+      <ObjectFormDesigner draft={titled} systemFieldNames={new Set()} onChange={noop} onSelectField={noop} onSelectGroup={noop} titleField="device" />,
+    );
+    const badges = screen.getAllByTestId('field-record-title-badge');
+    expect(badges).toHaveLength(1);
+    // The label comes from the studio catalogue, never the raw key.
+    const label = t('engine.studio.designer.recordTitle', 'en-US');
+    expect(label).not.toBe('engine.studio.designer.recordTitle');
+    expect(badges[0]).toHaveTextContent(label);
+    const card = screen.getByRole('button', { name: /Device/ });
+    expect(within(card).getByTestId('field-record-title-badge')).toBe(badges[0]);
+  });
+
+  it('with no title field, no badge', () => {
+    render(<ObjectFormDesigner draft={titled} systemFieldNames={new Set()} onChange={noop} onSelectField={noop} onSelectGroup={noop} />);
+    expect(screen.queryByTestId('field-record-title-badge')).toBeNull();
+  });
+
+  it('the badge opens the title setting without selecting the card', () => {
+    const onShow = vi.fn();
+    const onSelectField = vi.fn();
+    render(
+      <ObjectFormDesigner
+        draft={titled}
+        systemFieldNames={new Set()}
+        onChange={noop}
+        onSelectField={onSelectField}
+        onSelectGroup={noop}
+        titleField="name"
+        onShowTitleSetting={onShow}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('field-record-title-badge'));
+    expect(onShow).toHaveBeenCalledTimes(1);
+    expect(onSelectField).not.toHaveBeenCalled();
   });
 });

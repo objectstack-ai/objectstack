@@ -14,8 +14,15 @@
 export type TemplateSource = { kind: 'bundled'; dir: string };
 
 export interface TemplateInfo {
+  /** What the template-choice question offers, in a few words. */
+  label: string;
   description: string;
   source: TemplateSource;
+  /**
+   * Lay the platform's Starter app over the bundled files: its `src/` comes
+   * from the example package, the one source both ship (starter-compose.ts).
+   */
+  starterApp?: boolean;
 }
 
 /**
@@ -23,11 +30,21 @@ export interface TemplateInfo {
  * `--help` offers and the README documents (pinned by template-consistency.test.ts).
  */
 export const TEMPLATES: Record<string, TemplateInfo> = {
-  blank: {
+  starter: {
+    label: 'Starter app (recommended)',
     description: 'Companies, contacts and help articles, with tasks and notes from the platform in the menu — ready to extend',
+    source: { kind: 'bundled', dir: 'blank' },
+    starterApp: true,
+  },
+  blank: {
+    label: 'Blank',
+    description: 'An empty app, with tasks and notes from the platform in the menu',
     source: { kind: 'bundled', dir: 'blank' },
   },
 };
+
+/** The template a run that names none, and asks nothing, scaffolds. */
+export const DEFAULT_TEMPLATE = 'starter';
 
 /**
  * Templates this scaffolder used to offer and no longer does.
@@ -68,7 +85,7 @@ export function lookupTemplate(name: string): TemplateLookup {
   return { kind: 'unknown', name };
 }
 
-/** The catalog's names, in registry order — what `--help` lists. */
+/** The catalog's names, in registry order — what `--help` lists and the question offers. */
 export function templateNames(): string[] {
   return Object.keys(TEMPLATES);
 }

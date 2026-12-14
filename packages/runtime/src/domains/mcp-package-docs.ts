@@ -46,6 +46,14 @@
  * A page with no package carries no address (`url`), since the Console
  * route needs one.
  *
+ * ## A name several pages share
+ *
+ * [#38977, ruling 6942962369] A read that sends no `package` answers the
+ * environment's own page of the name (the one with no package) when there is
+ * one, beside any number of apps shipping the name, as `/meta/doc/:name`
+ * serves it. With no such page, a name two or more apps ship is refused
+ * until `package` names one, and the refusal names only those apps.
+ *
  * ## When nothing matches: the contents
  *
  * [#38445] A word the manual does not use finds nothing, however close its
@@ -527,7 +535,15 @@ export function createPackageDocMembers(getSources: () => Promise<PackageDocsSou
         async readPackageDoc(input: { name: string; package?: string; locale?: string }) {
             const sources = await getSources();
             const { docs, books } = await readableDocsAndBooks(sources);
-            const named = docs.filter((d) => d.name === input.name && (!input.package || packageOf(d) === input.package));
+            let named = docs.filter((d) => d.name === input.name && (!input.package || packageOf(d) === input.package));
+            // [#38977, ruling 6942962369] With no package sent, the
+            // environment's own page of the name (the one with no package)
+            // answers first, as the `/meta/doc/:name` read serves it; only
+            // when there is none do several holders refuse below.
+            if (!input.package && named.length > 1) {
+                const own = named.filter((d) => packageOf(d) === undefined);
+                if (own.length === 1) named = own;
+            }
             if (named.length === 0) {
                 throw refusal(
                     RESOURCE_NOT_FOUND,
@@ -537,10 +553,12 @@ export function createPackageDocMembers(getSources: () => Promise<PackageDocsSou
                 );
             }
             if (named.length > 1) {
-                const packages = named.map((d) => packageOf(d) ?? '(none)').join(', ');
+                // Only packages are named: a package-less page answered above,
+                // and a name sent `package` cannot reach here holding one.
+                const packages = [...new Set(named.map(packageOf).filter((p): p is string => p !== undefined))].join(', ');
                 throw refusal(
                     VALIDATION_ERROR,
-                    `Several apps ship a manual page named '${input.name}' (${packages}). Send package to name one.`,
+                    `Several apps ship a manual page named '${input.name}'${packages ? ` (${packages})` : ''}. Send package to name one.`,
                     400,
                 );
             }

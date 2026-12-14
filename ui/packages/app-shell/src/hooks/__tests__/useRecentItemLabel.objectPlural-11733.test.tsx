@@ -8,23 +8,28 @@
 
 /**
  * objectui#11733 — a recent `object` entry is named with the object's PLURAL
- * label, and an unlabelled navigation entry still inherits the singular.
+ * label; and (objectstack#40629) so is an unlabelled navigation entry for the
+ * object, while a record-scoped noun stays singular.
  *
  * A recent object entry opens the object's LIST (`useTrackRouteAsRecent`
  * records `href: …/<object>`), so it is named as that list page is titled
  * since objectui#11696: `objectPluralLabel` over the object's cached metadata.
- * It used to ask `useNavTargetLabel`, whose object rung is the spec's step 3
- * for an unlabelled nav entry — "the object's label", the singular. That rung
- * is a ruling this card does not reopen (objectui#11696), so the change is
- * made at the recent-item call site only, and the last case below pins that
- * `useNavTargetLabel` still answers the singular for the same object.
+ * It used to ask `useNavTargetLabel`, whose object rung was then the spec's
+ * step 3 for an unlabelled nav entry — "the object's label", the singular.
+ *
+ * The maintainer's 「同意方案 A」 (objectstack#40629) amended that rung: an
+ * unlabelled object entry opens the same list, so it inherits the same plural
+ * (`pluralLabel`, else `label`). The second block below pins the amended rung
+ * — the Acceptance of that card — and the singular that record-scoped
+ * surfaces now read through `useObjectRecordNoun`.
  *
  * The `zh-CN` plural differs from the `zh-CN` label on purpose, so each
  * assertion can tell which key was read; the no-plural object is the control.
  *
  * Direction, written before the run: with the recent-item object kind put back
- * on `useNavTargetLabel`, the two plural cells RED (`Project` / `项目`); the
- * control and the nav-entry case GREEN on both sides.
+ * on the singular, the two plural cells RED (`Project` / `项目`); with the
+ * object rung of `useNavTargetLabel` put back on `objectLabel` / the served
+ * `label`, the nav-entry plural cells RED and the no-plural control GREEN.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -33,7 +38,9 @@ import { renderHook } from '@testing-library/react';
 import { MetadataCtx } from '@object-ui/react';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
 import { useRecentItemLabel } from '../useRecentItemLabel';
-import { useNavTargetLabel } from '../useNavTargetLabel';
+import { resolveNavItemLabel } from '@object-ui/layout';
+import type { NavigationItem } from '@object-ui/types';
+import { useNavTargetLabel, useObjectRecordNoun } from '../useNavTargetLabel';
 import type { RecentItem } from '../../context/RecentItemsProvider';
 
 type Lang = 'en' | 'zh-CN';
@@ -48,13 +55,10 @@ const SERVED_PROJECT = {
   'zh-CN': { name: 'showcase_project', label: '项目', pluralLabel: '项目清单' },
 } as const;
 
-function metadata(lang: Lang) {
+function metadata(lang: Lang, objects: readonly unknown[] = [SERVED_PROJECT[lang], { name: 'showcase_note', label: 'Note' }]) {
   return {
     apps: [],
-    objects: [
-      SERVED_PROJECT[lang],
-      { name: 'showcase_note', label: 'Note' },
-    ],
+    objects,
     dashboards: [],
     reports: [],
     pages: [],
@@ -69,7 +73,7 @@ function metadata(lang: Lang) {
   };
 }
 
-function wrapper(lang: Lang) {
+function wrapper(lang: Lang, objects?: readonly unknown[]) {
   const i18n = createI18n({
     defaultLanguage: lang,
     detectBrowserLanguage: false,
@@ -79,7 +83,7 @@ function wrapper(lang: Lang) {
   expect(i18n.language).toBe(lang);
   return ({ children }: { children: ReactNode }) => (
     <I18nProvider instance={i18n} persistLanguage={false}>
-      <MetadataCtx.Provider value={metadata(lang) as never}>{children}</MetadataCtx.Provider>
+      <MetadataCtx.Provider value={metadata(lang, objects) as never}>{children}</MetadataCtx.Provider>
     </I18nProvider>
   );
 }
@@ -108,11 +112,56 @@ describe('useRecentItemLabel — a recent object entry names the list with the p
   it('an object the metadata does not hold still shows its machine name', () => {
     expect(recentLabel('en', 'showcase_gone')).toBe('showcase_gone');
   });
+});
 
-  it('unchanged: an unlabelled nav entry for the same object still inherits the singular (spec step 3)', () => {
-    const en = renderHook(() => useNavTargetLabel(), { wrapper: wrapper('en') });
-    expect(en.result.current({ kind: 'object', objectName: 'showcase_project' })).toBe('Project');
-    const zh = renderHook(() => useNavTargetLabel(), { wrapper: wrapper('zh-CN') });
-    expect(zh.result.current({ kind: 'object', objectName: 'showcase_project' })).toBe('项目');
+/** The text the sidebar draws for `item` — `resolveNavItemLabel` over the console's resolver. */
+function navText(lang: Lang, item: NavigationItem, objects?: readonly unknown[]): string {
+  const { result } = renderHook(() => useNavTargetLabel({ byName: true }), { wrapper: wrapper(lang, objects) });
+  return resolveNavItemLabel(item, (key) => key, result.current, lang);
+}
+
+const PROJECT_ENTRY = { id: 'nav_projects', type: 'object', objectName: 'showcase_project' } as NavigationItem;
+
+describe('useNavTargetLabel — an unlabelled object entry inherits the PLURAL (objectstack#40629, 「同意方案 A」)', () => {
+  it('en: the served pluralLabel, "Projects"', () => {
+    expect(navText('en', PROJECT_ENTRY)).toBe('Projects');
+  });
+
+  it('zh-CN: the served, translated plural — drawn as given', () => {
+    expect(navText('zh-CN', PROJECT_ENTRY)).toBe('项目清单');
+  });
+
+  it('CONTROL: an object that declares no pluralLabel renders its label', () => {
+    expect(navText('en', { id: 'nav_notes', type: 'object', objectName: 'showcase_note' } as NavigationItem)).toBe('Note');
+  });
+
+  it('a present label renders verbatim — never replaced by the plural', () => {
+    expect(navText('en', { ...PROJECT_ENTRY, label: 'My work' } as NavigationItem)).toBe('My work');
+  });
+
+  it('an entry naming a view the metadata does not label falls to the same plural', () => {
+    expect(navText('en', { ...PROJECT_ENTRY, viewName: 'all' } as NavigationItem)).toBe('Projects');
+  });
+
+  it("a renamed pluralLabel shows on the next load (render-time inheritance, nothing stored)", () => {
+    const renamed = [{ name: 'showcase_project', label: 'Project', pluralLabel: 'Initiatives' }];
+    expect(navText('en', PROJECT_ENTRY)).toBe('Projects');
+    expect(navText('en', PROJECT_ENTRY, renamed)).toBe('Initiatives');
+  });
+
+  it('an object no read has served yet takes the bundle plural', () => {
+    expect(navText('zh-CN', PROJECT_ENTRY, [])).toBe('项目清单');
+  });
+
+  it('an object nothing names still shows its machine name', () => {
+    expect(navText('en', { id: 'nav_gone', type: 'object', objectName: 'showcase_gone' } as NavigationItem)).toBe('showcase_gone');
+  });
+
+  it("a record-scoped noun stays singular (useObjectRecordNoun): a record row's object is not a list", () => {
+    const en = renderHook(() => useObjectRecordNoun(), { wrapper: wrapper('en') });
+    expect(en.result.current('showcase_project')).toBe('Project');
+    const zh = renderHook(() => useObjectRecordNoun(), { wrapper: wrapper('zh-CN') });
+    expect(zh.result.current('showcase_project')).toBe('项目');
+    expect(en.result.current('showcase_gone')).toBeUndefined();
   });
 });

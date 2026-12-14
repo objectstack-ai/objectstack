@@ -42,7 +42,7 @@ import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjec
 import { RECORD_DRAWER_PARAM, RECORD_FORM_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_LINK_PARAM } from '../urlParams.js';
 import { appAddressSegment, appRouteSegment, canonicalAppPathname, matchAppBySegment } from '../utils/appRoute.js';
 import { resolveHref, type NavTemplateContext } from '@object-ui/layout';
-import type { NavigationItem } from '@object-ui/types';
+import type { FormField, NavigationItem } from '@object-ui/types';
 
 // Components (eagerly loaded — always needed)
 import { ConsoleLayout } from '../layout/ConsoleLayout.js';
@@ -408,7 +408,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // `dataSource` itself.
   const formDataSource = usePreviewFormDataSource(dataSource);
   const { t, language } = useObjectTranslation();
-  const { objectLabel, objectPluralLabel } = useObjectLabel();
+  const { objectLabel, objectPluralLabel, fieldLabel } = useObjectLabel();
 
 
   // Hidden apps (`App.hidden`) are excluded from app-listing surfaces
@@ -494,13 +494,20 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // it moves to the reader's approvals host below instead of onto Setup's
   // address (`setupAliasApprovals.ts`).
   const setupAliasApprovalsTarget = useSetupAliasApprovalsTarget();
+  // objectstack#40661 — at the app root the move and the landing are ONE
+  // redirect, made by `AppRootLanding` (`canonicalRoot`): this effect moving the
+  // root while the landing then redirected from it was two `replace`s, and the
+  // second ran from a location the browser had already left.
+  const canonicalMovePending = !!canonicalPathname && setupAliasApprovalsTarget === undefined;
+  const canonicalRoot =
+    canonicalMovePending && location.pathname.split('/').filter(Boolean).length === 2 ? canonicalPathname : null;
   useEffect(() => {
-    if (!canonicalPathname || setupAliasApprovalsTarget !== undefined) return;
+    if (!canonicalMovePending || canonicalRoot) return;
     navigate(`${canonicalPathname}${location.search}${location.hash}`, {
       replace: true,
       state: location.state,
     });
-  }, [canonicalPathname, setupAliasApprovalsTarget, location.search, location.hash, location.state, navigate]);
+  }, [canonicalMovePending, canonicalRoot, canonicalPathname, location.search, location.hash, location.state, navigate]);
 
   // objectui#12809 — the lazy metadata buckets the CURRENT route reads at
   // render (`appRouteMetadataReads.ts` declares them per route). This used to
@@ -1061,6 +1068,29 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     ? allObjects.find((o: any) => o.name === formObjectParam)
     : currentObjectDef;
   const isChildFormTask = !!formObjectParam && formObjectParam !== currentObjectDef?.name;
+  // objectstack#40888 — a create from a RECORD POINTER list (a `sys_task` or
+  // `sys_note` tab on a record page): its `formLink` names the pair's id half
+  // first and seeds the object half beside it. The pair is the record the
+  // list belongs to, so the form opens with it LOCKED (ruling 「预填并锁定」):
+  // the id half is drawn as that record, read-only, with the read-only
+  // sentence under it, and the object half is not drawn at all (a machine name
+  // in a text box says nothing to a user); both still open seeded and are
+  // written as seeded. Changing or clearing the link is not offered here. Any
+  // other `formLink` stays an editable opening value, as before.
+  const formLockedPointer = useMemo(
+    () => (editingRecord ? undefined : lockedRecordPointerOf(formObjectDef?.fields, formLinkValues)),
+    [editingRecord, formObjectDef, formLinkValues],
+  );
+  const formLockedFields = useMemo(() => {
+    if (!formLockedPointer || !formObjectDef?.name) return undefined;
+    const def = fieldDefOf(formObjectDef.fields, formLockedPointer.field);
+    const declared = typeof def?.label === 'string' && def.label ? def.label : formLockedPointer.field;
+    return lockedRecordPointerFields(
+      formLockedPointer,
+      fieldLabel(formObjectDef.name, formLockedPointer.field, declared),
+      t('grid.readOnlyReason.readonly', { defaultValue: 'This field is read-only.' }),
+    );
+  }, [formLockedPointer, formObjectDef, fieldLabel, t]);
   // objectstack#39555 — `?form=new` on an object whose generic create is
   // CLOSED (a better-auth table such as `sys_team`, whose served operations
   // are get/list only) opens nothing. The verdict is the create form's own
@@ -1724,6 +1754,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                       app={activeApp}
                       ctx={{ currentUserId: user?.id ?? null }}
                       setupPath={isWorkspaceAdmin ? resolveSetupAppPath(apps) : null}
+                      canonicalRoot={canonicalRoot}
                     />
                   }
                 />
@@ -1907,6 +1938,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                   cancelText: t('common.cancel'),
                   createValues: editingRecord ? undefined : formLinkValues ?? overlayCreateValues,
                 }),
+                ...(formLockedFields ? { customFields: formLockedFields } : {}),
               }}
               dataSource={formDataSource ?? undefined}
             />
@@ -2092,10 +2124,19 @@ function AppRootLanding({
   app,
   ctx,
   setupPath,
+  canonicalRoot,
 }: {
   app: any;
   ctx: NavTemplateContext;
   setupPath: string | null;
+  /**
+   * objectstack#40661 — the app's one address when the URL reached this root
+   * through the app's name alias, else `null`. The root then moves onto it
+   * itself, and the move and the landing are one redirect: straight to the
+   * landing on the app's address. A root that opens no landing moves to the
+   * address's root; one still deciding holds, and moves when it lands.
+   */
+  canonicalRoot: string | null;
 }) {
   const gates = useNavMemberGates();
   const location = useLocation();
@@ -2104,13 +2145,24 @@ function AppRootLanding({
   // redirect to its first entry. Read synchronously, so the first frame does
   // not start a redirect a phone would then undo.
   const phone = usePhoneViewport();
+  // objectstack#40661 — on the name alias, a root that opens no landing moves
+  // onto the app's address as it renders, search, hash and state kept.
+  const onAddress = (page: ReactNode): ReactNode =>
+    canonicalRoot ? (
+      <>
+        {page}
+        <Navigate to={`${canonicalRoot}${location.search}${location.hash}`} replace state={location.state} />
+      </>
+    ) : (
+      page
+    );
   // objectstack#25338 — an app that names objects, none of which this member
   // may read, has nothing for them: its dashboards and pages would answer a
   // grid of "You don't have access" tiles. Say so once, before any landing is
   // chosen. The verdict is the object-read prune's own (`gates.can`), already
   // held for the whole shell, so nothing here waits on a read.
   if (appNamesOnlyUnreadableObjects(app, gates.can)) {
-    return <AppNoAccessEmptyState app={app} setupPath={setupPath} reason="no-readable-object" />;
+    return onAddress(<AppNoAccessEmptyState app={app} setupPath={setupPath} reason="no-readable-object" />);
   }
   const navigation = navEntriesShownToMember(app?.navigation || [], gates);
   const areas = (app?.areas || []) as Array<{ navigation?: NavigationItem[] } | null | undefined>;
@@ -2144,9 +2196,9 @@ function AppRootLanding({
   // reads answer, still says so.
   if (phone) {
     if (appServesNoNavigation(shownApp) && appServesNoNavigation(undecidedApp)) {
-      return <AppNoAccessEmptyState app={app} setupPath={setupPath} />;
+      return onAddress(<AppNoAccessEmptyState app={app} setupPath={setupPath} />);
     }
-    return <PhoneAppHome basePath={location.pathname.replace(/\/+$/, '')} />;
+    return onAddress(<PhoneAppHome basePath={location.pathname.replace(/\/+$/, '')} />);
   }
   if (
     undecidedLanding !== landing ||
@@ -2162,8 +2214,11 @@ function AppRootLanding({
   // keeps a skeleton shaped like the landing until it draws, never a bare
   // `<Navigate>`, which empties the slot for the hand-off.
   // objectstack#39928 — and keeps that kind for the next load's app root.
+  // objectstack#40661 — on the name alias, built on the app's address: one
+  // redirect, never a landing on the alias that would need a move of its own.
   if (landing) {
-    return <RedirectWithRouteSkeleton to={carryQueryOntoLanding(landing, location.search, location.hash)} replace recordsLanding />;
+    const onRoot = canonicalRoot && !landing.startsWith('/') ? `${canonicalRoot.replace(/\/+$/, '')}/${landing}` : landing;
+    return <RedirectWithRouteSkeleton to={carryQueryOntoLanding(onRoot, location.search, location.hash)} replace recordsLanding />;
   }
   // objectui#12079 — an app that shows this member NO navigation (every entry
   // gated away from them, or none served at all) is an app they have no access
@@ -2174,7 +2229,7 @@ function AppRootLanding({
   // member who can see no entry gets this answer, never a page the sidebar
   // hides.
   if (appServesNoNavigation(shownApp)) {
-    return <AppNoAccessEmptyState app={app} setupPath={setupPath} />;
+    return onAddress(<AppNoAccessEmptyState app={app} setupPath={setupPath} />);
   }
 
   // objectstack-ai/objectstack#29771 — a navigation with no in-app landing:
@@ -2184,7 +2239,7 @@ function AppRootLanding({
   // from its menu, instead of the empty `main` it used to render. The member
   // does have access here, so the screen offers no Setup link. Before
   // objectui#12113 this fell through to the Studio app's overview.
-  return <AppNoAccessEmptyState app={app} setupPath={setupPath} reason="menu-only" />;
+  return onAddress(<AppNoAccessEmptyState app={app} setupPath={setupPath} reason="menu-only" />);
 }
 
 /**
@@ -2447,3 +2502,69 @@ function useLazyMetadataSettled(
   return settled;
 }
 
+/** A record pointer a child create opens locked to: the pair's two fields and the record they name. */
+export interface LockedRecordPointer {
+  /** The pair's id half (`record_id`). */
+  field: string;
+  /** The pair's object half (`object_name`), the id half's `referenceVia`. */
+  via: string;
+  objectName: string;
+  recordId: string;
+}
+
+/** One field definition, in either `fields` shape (record or array). */
+function fieldDefOf(fields: unknown, name: string): Record<string, any> | undefined {
+  if (Array.isArray(fields)) return fields.find((f: any) => f && f.name === name);
+  if (!fields || typeof fields !== 'object' || !Object.prototype.hasOwnProperty.call(fields, name)) return undefined;
+  const def = (fields as Record<string, unknown>)[name];
+  return def && typeof def === 'object' ? (def as Record<string, any>) : undefined;
+}
+
+/**
+ * objectstack#40888 — the record pointer a child create opens LOCKED to: the
+ * `formLink` pair (the first pair is the link, objectstack#37246) when its
+ * field is the id half of a record pointer (`referenceVia` on a `text` field)
+ * and the object half is seeded beside it. `undefined` for any other link,
+ * which the form keeps editable.
+ */
+export function lockedRecordPointerOf(
+  fields: unknown,
+  linkValues: Record<string, string> | undefined,
+): LockedRecordPointer | undefined {
+  if (!linkValues) return undefined;
+  const [field] = Object.keys(linkValues);
+  if (!field) return undefined;
+  const def = fieldDefOf(fields, field);
+  const via = def && def.type === 'text' && typeof def.referenceVia === 'string' ? def.referenceVia : undefined;
+  if (!via || via === field) return undefined;
+  const objectName = linkValues[via];
+  const recordId = linkValues[field];
+  if (typeof objectName !== 'string' || objectName === '' || typeof recordId !== 'string' || recordId === '') return undefined;
+  return { field, via, objectName, recordId };
+}
+
+/**
+ * objectstack#40888 — the form's own definitions of a locked pair
+ * (`customFields`, which win over the object's by name): the id half drawn as
+ * the record it names — a read-only `lookup` to the pair's object, so the form
+ * shows that record's name, never its id — with the read-only sentence under
+ * it, and the object half not drawn. Both keep the values the form opens
+ * with, and a hidden field's value is still written.
+ */
+export function lockedRecordPointerFields(
+  pointer: LockedRecordPointer,
+  label: string,
+  lockedText: string,
+): FormField[] {
+  return [
+    {
+      name: pointer.field,
+      label,
+      type: 'lookup',
+      reference: pointer.objectName,
+      readonly: true,
+      description: lockedText,
+    },
+    { name: pointer.via, type: 'text', hidden: true },
+  ];
+}

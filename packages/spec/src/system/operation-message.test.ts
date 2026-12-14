@@ -785,6 +785,25 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
     expect(renderOperationMessage({ messageKey: 'record_closed_opaque' }, { locale: 'de-DE' })).toBe(BUILTIN_OPERATION_MESSAGES.en.record_closed_opaque);
   });
 
+  it('record_closed_unjudged (#38518): every locale, no placeholder, translated, and never says the record is closed', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      const sentence = catalog.record_closed_unjudged;
+      expect(sentence, `${locale} defines record_closed_unjudged`).toBeTypeOf('string');
+      expect(sentence.match(/\{\{\w+\}\}/g) ?? [], locale).toEqual([]);
+      if (locale !== 'en') expect(sentence, locale).not.toBe(BUILTIN_OPERATION_MESSAGES.en.record_closed_unjudged);
+      // The lock does not know the record is closed, so the sentence never says so.
+      expect(sentence, locale).not.toMatch(/closed|已关闭|クローズ|cerrad/i);
+      expect(sentence, locale).not.toMatch(/approval|审批|承認|aprobación/i);
+      expect(sentence, locale).not.toMatch(/RECORD_LOCKED|closedStates|master_detail|cannot_judge|_id\b|cascade/i);
+      const others = Object.entries(catalog).filter(([k]) => k !== 'record_closed_unjudged').map(([, v]) => v);
+      expect(others, locale).not.toContain(sentence);
+    }
+    expect(renderOperationMessage({ messageKey: 'record_closed_unjudged' }, { locale: 'zh-CN' }))
+      .toBe(BUILTIN_OPERATION_MESSAGES['zh-CN'].record_closed_unjudged);
+    expect(renderOperationMessage({ messageKey: 'record_closed_unjudged' }, { locale: 'de-DE' }))
+      .toBe(BUILTIN_OPERATION_MESSAGES.en.record_closed_unjudged);
+  });
+
   it('a deployment translation override wins, under the shared `errors.` address, and a title is printed as written', () => {
     const translate = (k: string) => (k === operationMessageTranslationKey('record_closed') ? '{{object}}《{{title}}》已归档' : k);
     const title = 'Q{{object}}';
@@ -891,8 +910,9 @@ describe('operation message catalog — the domain modules\' 501 sentences (#378
 
   // [#38150] `packages_move_in_unsupported` (the move-in door's 501) in,
   // `packages_orphan_adoption_unsupported` (the retired adopt-orphans door's) out.
-  it('names the thirty-seven keys (thirty-one sentences, six activation nouns)', () => {
-    expect(KEYS).toHaveLength(37);
+  // [ADR-0164 point 4] `catalog_activation_noun_agent` in: the door switches a customer agent.
+  it('names the thirty-eight keys (thirty-one sentences, seven activation nouns)', () => {
+    expect(KEYS).toHaveLength(38);
   });
 
   it.each(KEYS)('%s: every locale translates it and keeps the English placeholders', (key) => {

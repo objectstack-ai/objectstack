@@ -1,7 +1,7 @@
 # Relationship Patterns
 
 - [Relationship Types](#relationship-types)
-- [Patterns](#patterns) — [lookup](#one-to-many-lookup) · [master_detail](#one-to-many-master_detail) · [Junction Object](#many-to-many-junction-object) · [tree](#hierarchical-tree-self-reference)
+- [Patterns](#patterns) — [master_detail](#one-to-many-master_detail) · [Junction Object](#many-to-many-junction-object) · [tree](#hierarchical-tree-self-reference)
 - [Delete Behaviors](#delete-behaviors) · [Roll-up Summaries](#roll-up-summaries)
 - [Inline Editing (Master-Detail Entry)](#inline-editing-master-detail-entry) · [Detail-page related lists](#detail-page-related-lists-the-read-side-mirror)
 - [Incorrect vs Correct](#incorrect-vs-correct)
@@ -16,44 +16,14 @@
 
 ## Patterns
 
-### One-to-Many: lookup
-
-```typescript
-export default ObjectSchema.create({
-  name: 'contact',
-  sharingModel: 'public_read_write',
-  fields: {
-    account_id: {
-      type: 'lookup',
-      reference: 'account',
-    },
-  }
-});
-```
-
 ### One-to-Many: master_detail
 
 ```typescript
-// Parent
-export default ObjectSchema.create({
-  name: 'invoice',
-  sharingModel: 'public_read_write',
-  fields: {
-    invoice_number: { type: 'text', required: true },
-  }
-});
-
-// Child
 export default ObjectSchema.create({
   name: 'invoice_line_item',
   sharingModel: 'controlled_by_parent',
   fields: {
-    invoice_id: {
-      type: 'master_detail',
-      reference: 'invoice',
-      deleteBehavior: 'cascade',
-      required: true,
-    },
+    invoice_id: { type: 'master_detail', reference: 'invoice', deleteBehavior: 'cascade', required: true },
     amount: { type: 'currency', required: true },
   }
 });
@@ -116,18 +86,10 @@ export default ObjectSchema.create({
   name: 'project_assignment',
   sharingModel: 'public_read_write',
   fields: {
-    project_id: {
-      type: 'lookup',
-      reference: 'project',
-      required: true,
-    },
-    employee_id: {
-      type: 'lookup',
-      reference: 'employee',
-      required: true,
-    },
-    role: { type: 'text' },
-    hours_allocated: { type: 'number' },
+    project_id: { type: 'lookup', reference: 'project', required: true },
+    employee_id: { type: 'lookup', reference: 'employee', required: true },
+    assigned_by: { type: 'user' },
+    capacity: { type: 'number' },
   },
   indexes: [
     { fields: ['project_id', 'employee_id'], unique: 'organization' },
@@ -143,10 +105,7 @@ export default ObjectSchema.create({
   sharingModel: 'public_read',
   fields: {
     name: { type: 'text', required: true },
-    parent_category: {
-      type: 'tree',
-      reference: 'category',
-    },
+    parent_category: { type: 'tree', reference: 'category' },
   }
 });
 ```
@@ -154,7 +113,7 @@ export default ObjectSchema.create({
 ## Delete Behaviors
 
 Configure `deleteBehavior` on `master_detail` — `cascade` or `restrict` **only**;
-an authored `set_null` is refused at publish (it would orphan the detail row).
+an authored `set_null` is refused at publish.
 
 | Behavior | Effect | Use Case |
 |:---------|:-------|:---------|
@@ -174,6 +133,9 @@ with `409 DELETE_RESTRICTED`.
 previous owner owns too; declare it where children follow the parent's owner. Parse
 refuses the key on other types, and `cascade` on a `sys_*` reference, `multiple: true`,
 or a child not offering Change Owner itself (a `controlled_by_parent` detail).
+`os validate` and lint also refuse a `cascade` the dialog never offers: on such a child
+through `objectExtensions[].fields`, to a parent in the stack that does not offer Change
+Owner, or on a child whose `enable` does not serve `update`.
 
 ## Roll-up Summaries
 
@@ -203,7 +165,7 @@ Empty collections roll up to `0` for `count`/`sum`, `null` for `min`/`max`/`avg`
 count", any "done / pending / overdue / STATE" count or sum — carries that
 condition in `filter` (a query `where` FilterCondition, ANDed with the
 parent-FK match). Dropped, the field counts EVERY child and shows a plausible
-wrong total that no check on the parent can see — worse than a visible 0. This
+wrong total that no check on the parent can see. This
 is also how one child feeds several totals: completed / in-progress / overdue
 task counts are three `summary` fields over the same child, differing only in
 `filter`. A select's value in `filter` is its option `value`, never its label;
@@ -278,37 +240,29 @@ The rendering side: objectstack-ui → Master-Detail Forms.
 `inlineEdit` only picks how a placed child's rows are entered:
 
 ```typescript
-inlineEdit: 'grid'     // editable line-item grid (fast bulk entry; thin children)
+inlineEdit: 'grid'     // editable line-item grid (fast bulk entry)
 inlineEdit: 'form'     // read-only list; "Add" / per-row edit opens the FULL form
 ```
 
-Omitted (a boolean is refused) — **smart default**: picks `form` when the child has
-rich/form-only fields (textarea, file, image, json, location…) or more than ~8
-editable fields, else `grid`.
+Omitted (a boolean is refused) — **smart default**: `form` when the child has a
+textarea, richtext, html, markdown, json, location or address field, two or more
+file / image / avatar fields, or more than 8 editable fields, else `grid`.
 
 **Modeling a `'grid'` line item for the full editor:**
 
 ```typescript
-// Parent
-Invoice = {
-  fields: {
-    tax_rate: Field.number({ label: 'Tax Rate (%)' }),          // → live Subtotal/Tax/Total stack
-    total: Field.summary({ summaryOperations: {
-      object: 'invoice_line', field: 'amount', function: 'sum' } }),
-  },
-}
-// Child line
-InvoiceLine = {
-  fields: {
-    invoice:  Field.masterDetail('invoice', { inlineEdit: 'grid' }),
-    position: Field.number({ defaultValue: 0 }),
-    product:  Field.lookup('product', { required: true }),
-    description: Field.text(),
-    quantity: Field.number({ required: true, defaultValue: 1 }),
-    unit_price: Field.currency(),
-    amount:   Field.currency({ expression: 'record.quantity * record.unit_price' }),
-  },
-}
+// PARENT `invoice`
+tax_rate: Field.number({ label: 'Tax Rate (%)' }),  // → live Subtotal/Tax/Total stack
+total: Field.summary({ summaryOperations: {
+  object: 'invoice_line', field: 'amount', function: 'sum' } }),
+// CHILD `invoice_line`
+invoice:  Field.masterDetail('invoice', { inlineEdit: 'grid' }),
+position: Field.number({ defaultValue: 0 }),
+product:  Field.lookup('product', { required: true }),
+description: Field.text(),
+quantity: Field.number({ required: true, defaultValue: 1 }),
+unit_price: Field.currency(),
+amount:   Field.currency({ expression: 'record.quantity * record.unit_price' }),
 ```
 
 - **Computed column** — a *stored* `currency`/`number` field with an `expression`
@@ -335,8 +289,7 @@ InvoiceLine = {
 ### Detail-page related lists (the read-side mirror)
 
 On the parent's record detail page every child relationship is a **related list**,
-shown **by default** as a tab with its count, a `master_detail` child too. The
-relationship flags *refine* that:
+shown **by default** as a tab with its count, a `master_detail` child too:
 
 ```typescript
 project: {
@@ -361,10 +314,17 @@ audit_ref: { type: 'master_detail', reference: 'invoice', relatedList: false },
   bare child's name, labelled or not, covers each of its `child.field` lists too) and
   `os validate` refuses the key: drop it, or re-state the entry, shown, with the
   owner's `label`, or the arrangement's own, translated at that key in the `.custom`
-  package's bundle. A child in the stack with no inbound FK
+  package's bundle. A child in the stack with no inbound FK or pointer
   is refused everywhere; one that exists nowhere is refused by `os validate` /
   `os build` (bar a platform or sibling-artifact name) and by a metadata
   write naming no package (one into a package is stored, placing nothing).
+- A child's **record pointer** (a `text` field declaring `referenceVia`: `record_id` on
+  `sys_task` / `sys_note`) is an inbound relationship of every object, listed only where
+  `relatedLists` names the child (`'sys_task'`) or its `child.field`, never by default: its
+  rows pointing at this record, in its own columns and default sort; New prefills the
+  pointer. A child with an FK to the parent too: the bare name is its FK lists, the
+  pointer `child.field`. No field group places one (never a body table;
+  `related-list-group-not-body`): remove the group's `relatedList`, name it in `relatedLists`.
 
 `relatedListTitle` / `relatedListColumns` override the derived title / columns
 (columns: the child's `highlightFields`); an entry's `label` / `columns` win. Audit FKs
@@ -373,10 +333,6 @@ references the parent through several FKs yields **one related list per FK**; a 
 surfaces a "children" list.
 
 ## Incorrect vs Correct
-
-### ❌ Incorrect — Using lookup When master_detail is Needed
-
-A line item on a `lookup` can exist without its parent: use `master_detail`.
 
 ### ❌ Incorrect — Native Many-to-Many
 

@@ -351,7 +351,9 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     const listed = await client.list();
     client.list.mockResolvedValue([
       ...listed,
-      { name: 'crm_case.contact_us', object: 'crm_case', label: 'Contact us', sharing: { publicLink: '/forms/help' }, _packageId: 'com.example.support' },
+      // objectstack#40303 — the open form has no label or title, and its object
+      // (this double's `crm_lead`) none either, so it is shown by its name.
+      { name: 'crm_case.web_to_lead', object: 'crm_case', label: 'web_to_lead', sharing: { publicLink: '/forms/help' }, _packageId: 'com.example.support' },
     ]);
     renderEditor(client);
     const address = await screen.findByTestId('public-form-address');
@@ -359,8 +361,8 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     await user.clear(address);
     await user.type(address, 'help');
     const problem = await screen.findByTestId('public-form-address-problem');
-    expect(problem).toHaveTextContent('The form “Contact us (Support desk)” already uses this address.');
-    expect(problem).not.toHaveTextContent('crm_case.contact_us');
+    expect(problem).toHaveTextContent('The form “web_to_lead (Support desk)” already uses this address.');
+    expect(problem).not.toHaveTextContent('crm_case.web_to_lead');
     expect(problem).not.toHaveTextContent('com.example.support');
   });
 

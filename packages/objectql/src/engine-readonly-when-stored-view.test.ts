@@ -268,39 +268,42 @@ describe('a record-scoped readonlyWhen reads the payload the write STORES (#1988
   });
 
   // ── The static strip's exemptions: the value is stored, so it is read ──
+  //
+  // On the OPEN ticket, so the amount's lock is FALSE on the stored row and
+  // only the status the write stores can lock it.
 
   it('isSystem: the static strip does not run, the status lands, and the lock reads it', async () => {
     await engine.update(
       'ticket',
-      { id: 't1', status: 'open', amount: 999 },
+      { id: 't3', status: 'closed', amount: 999 },
       { context: { isSystem: true } } as any,
     );
-    expect(row('ticket', 't1')).toMatchObject({ status: 'open', amount: 999 });
+    expect(row('ticket', 't3')).toMatchObject({ status: 'closed', amount: 100 });
   });
 
   it('preserveAudit: the static strip keeps the status, so the lock reads it', async () => {
     await engine.update(
       'ticket',
-      { id: 't1', status: 'open', amount: 999 },
+      { id: 't3', status: 'closed', amount: 999 },
       { context: { preserveAudit: true } } as any,
     );
-    expect(row('ticket', 't1')).toMatchObject({ status: 'open', amount: 999 });
+    expect(row('ticket', 't3')).toMatchObject({ status: 'closed', amount: 100 });
   });
 
   it('a hook-written status lands, so the lock reads it', async () => {
     engine.registerHook('beforeUpdate', async (ctx: any) => {
-      if ('amount' in ctx.input.data) ctx.input.data.status = 'open';
+      if ('amount' in ctx.input.data) ctx.input.data.status = 'closed';
     }, { object: 'ticket', priority: 50 });
-    await engine.update('ticket', { id: 't1', amount: 999 });
-    expect(row('ticket', 't1')).toMatchObject({ status: 'open', amount: 999 });
+    await engine.update('ticket', { id: 't3', amount: 999 });
+    expect(row('ticket', 't3')).toMatchObject({ status: 'closed', amount: 100 });
   });
 
   it('a hook overwriting a forged status lands, so the lock reads the hook\'s value', async () => {
     engine.registerHook('beforeUpdate', async (ctx: any) => {
-      ctx.input.data.status = 'open';
+      ctx.input.data.status = 'closed';
     }, { object: 'ticket', priority: 50 });
-    await engine.update('ticket', { id: 't1', status: 'forged', amount: 999 });
-    expect(row('ticket', 't1')).toMatchObject({ status: 'open', amount: 999 });
+    await engine.update('ticket', { id: 't3', status: 'forged', amount: 999 });
+    expect(row('ticket', 't3')).toMatchObject({ status: 'closed', amount: 100 });
   });
 
   // ── #19853's settlement composes ──────────────────────────────────────

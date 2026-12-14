@@ -38,7 +38,8 @@
  * dialect: privilege in this codebase is judged by the ADR-0095 vocabulary
  * (`permissions` / `positions` / derived posture), never by a string comparison
  * against `'admin'` (ADR-0090 D3 bans the `role` spelling outright). See
- * {@link file://./approval-service.ts} `isOverrideActor` for the one predicate.
+ * {@link file://./approval-service/approval-actors.ts} `ApprovalActors.isOverrideActor`
+ * for the one predicate.
  *
  * ## Step 2 is per-row, and it covers PREDICATE writes (#4778)
  *
@@ -122,10 +123,12 @@
  * display field the writer may not be served gives no title, and the sentence
  * degrades as above. Still no record read: the cost is one field-visibility
  * question, on the deny path only, so a write the lock does not refuse asks
- * nothing. With no field-visibility authority wired, the title passes through
- * as before, exactly as the payload snapshot does.
+ * nothing. With no field-visibility authority installed, the title passes
+ * through as before, exactly as the payload snapshot does; an installed one
+ * with no answer for the writer gives no title, as the snapshot is then
+ * withheld.
  *
- * Two answers sit beside that one, both fail-closed:
+ * One answer sits beside that one, also fail-closed:
  *
  *   - a display field no caller is served on any read path — one declared
  *     `internal: true`, or of a credential type — never titles the refusal,
@@ -135,10 +138,11 @@
  *     `@objectstack/objectql`), asked here through the same predicates
  *     (`collectInternalWriteResponseFields`, `@objectstack/core`, restating the
  *     first; `isCredentialFieldType`, `@objectstack/spec/data`, deciding the
- *     second), see {@link recordTitleOf};
- *   - a served-fields source that THROWS gives no title (`failClosedOnThrow`),
- *     where the payload snapshot falls open: the refusal still answers, only
- *     without a title nobody vetted.
+ *     second), see {@link recordTitleOf}.
+ *
+ * An installed served-fields source with no answer for the writer (none for
+ * the object, or it THROWS) gives no title, as the payload snapshot is then
+ * withheld: the refusal still answers, only without a title nobody vetted.
  *
  * Registered under `packageId: 'plugin-approvals:lock'` so it can be cleanly
  * unbound on plugin stop.
@@ -148,7 +152,7 @@ import { collectInternalWriteResponseFields, withoutOperationPrivateKeys } from 
 import { isCredentialFieldType, resolveDisplayField, type EngineQueryOptions } from '@objectstack/spec/data';
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { redactSnapshot, resolveReadableSnapshotFields, type FieldVisibilitySource } from './payload-redaction.js';
+import { resolveReadableSnapshotFields, servedUnder, type FieldVisibilitySource } from './payload-redaction.js';
 import { negotiatedReaderLocale, readerLabelsFor, type ReaderLabelI18n } from './reader-locale-labels.js';
 
 export const APPROVALS_HOOK_PACKAGE = 'plugin-approvals:lock';
@@ -281,7 +285,7 @@ function isWithheldTitleField(schema: unknown, field: string): boolean {
  *   - the derivation tier "first title-eligible field by declaration order"
  *     will happily land on a `text` primary key, so a title pointer spelled
  *     `id` is refused outright — the same `declared !== 'id'` line
- *     `ApprovalService.resolveDisplayField` already draws;
+ *     `ApprovalDisplay.resolveDisplayField` already draws;
  *   - a title whose VALUE is the record id is refused too, so "no id in the
  *     toast" holds structurally rather than by trusting the pointer.
  *
@@ -874,6 +878,28 @@ async function narrowToMatchedRecords(
 }
 
 /**
+ * [#38841] The id a by-id write names, in the writer's spelling AND the
+ * stored row's.
+ *
+ * The engine's by-id update reads the row it is about to write before the
+ * before-phase hooks, and binds it as `previous` (it refuses a missing row
+ * first, so a by-id `beforeUpdate` always has one). A driver can match that
+ * row more loosely than the request table's `record_id` text match: a numeric
+ * key asked as `"07"`, or a case-insensitive collation. Looked up by the
+ * writer's spelling alone, such a write reaches a held row the lookup says is
+ * free. So the stored row's id is asked too, beside the writer's: a request
+ * filed under either spelling holds the write, and none is dropped.
+ * Anything but a single scalar id is left as {@link asIdList} reads it.
+ */
+function byIdAsStored(ctx: any): Array<string | number> | null {
+  const asked = asIdList(ctx?.input?.id);
+  if (!asked || asked.length !== 1) return asked;
+  const stored = (ctx?.previous as Record<string, unknown> | undefined)?.id;
+  if ((typeof stored !== 'string' && typeof stored !== 'number') || stored === '') return asked;
+  return String(stored) === String(asked[0]) ? asked : [asked[0], stored];
+}
+
+/**
  * The pending requests gating the rows THIS write would touch.
  *
  * Four shapes, cheapest first:
@@ -891,7 +917,7 @@ async function gatingRequests(
   ctx: any,
   objectName: string,
 ): Promise<any[]> {
-  const byId = asIdList(ctx?.input?.id);
+  const byId = byIdAsStored(ctx);
   if (byId) {
     const pending = await pendingRequestsForRecords(engine, objectName, byId);
     return withPassage(pending, await passageRequestsFor(engine, objectName, byId));
@@ -942,7 +968,8 @@ function withPassage(pending: any[], passage: any[]): any[] {
  * `fieldVisibility` resolves the field-visibility authority the refusal's title
  * is narrowed by (#23618) — lazily, per refusal, because the security plugin may
  * start after this one. Absent, or resolving nothing, the title is served as
- * before, exactly as the payload snapshot is (`resolveReadableSnapshotFields`).
+ * before, exactly as the payload snapshot is (`resolveReadableSnapshotFields`);
+ * resolving a source that has no answer for the writer, no title is served.
  *
  * `i18nService` resolves the deployment's `i18n` service the refusal is worded
  * with in the writer's locale — the object's translated label and the
@@ -1051,16 +1078,14 @@ export function bindApprovalLockHook(
       // answer the approval inbox narrows its titles and snapshots by (readable,
       // and not masked for this caller), asked with the writer's own envelope.
       // A display field the writer may not be served gives no title, and the
-      // sentence degrades to the label — ⛔ never to the id. A source that
-      // cannot answer (it throws) serves no field here: no title nobody vetted.
-      const served = record
-        ? await resolveReadableSnapshotFields(
-          fieldVisibility?.(), object, writerEnvelope(ctx), logger, { failClosedOnThrow: true },
-        )
+      // sentence degrades to the label — ⛔ never to the id. An installed
+      // source with no answer for the writer (none for the object, or it
+      // throws) serves no field here: no title nobody vetted.
+      const asServed = record
+        ? servedUnder(record, await resolveReadableSnapshotFields(
+          fieldVisibility?.(), object, writerEnvelope(ctx), logger,
+        )) as Record<string, unknown> | undefined
         : undefined;
-      const asServed = record && served !== undefined
-        ? redactSnapshot(record, served).payload as Record<string, unknown>
-        : record;
 
       logger?.info?.(
         `[approvals] update refused RECORD_LOCKED: record '${recordId}' of '${object}' ` +

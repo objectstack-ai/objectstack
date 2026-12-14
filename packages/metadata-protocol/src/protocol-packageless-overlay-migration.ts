@@ -74,11 +74,18 @@
  * customization of it: neither is listed.
  *
  * Two rows of one item from different bindings — a package-less one and one
- * bound to the base — would both land on the pair's one row. The move takes
- * the package-less rows first; a row of an item this run has already moved a
- * row of another binding into the pair is kept, its outcome `failed`, and the
- * next run lists it `shadowed` (the pair holds the item now), with that
- * disposition's two ways out. Nothing is overwritten.
+ * bound to the base — would both land on the pair's one row. The body kept is
+ * the one the item serves today: the served-row order
+ * (`servedOverlayRowCandidates`: the pair's override, then the row bound to
+ * the base, then the package-less row) serves the bound row, so the move
+ * takes the rows bound to a base first, and a package-less row of an item the
+ * census lists a row bound to the base of is kept, its outcome `failed`,
+ * whatever became of the bound row: moved, the pair's override now stands
+ * ahead of it and the next run lists it `shadowed`, with that disposition's
+ * two ways out; kept, the bound row still stands ahead of it. Moved alone, the
+ * package-less row would become the pair's override, first in the order and
+ * ahead of the body served today. ⛔ Never decided by which row reaches the
+ * pair first. Nothing is overwritten.
  *
  * ## The move, one row at a time
  *
@@ -574,23 +581,25 @@ export async function migratePackagelessOverlays(
         for (const row of await environmentRowsOfTypes.call(this, OVERRIDABLE_TYPE_SPELLINGS)) rowsById.set(String(row.id), row);
     }
 
-    // [#29392] The package-less rows first, then the rows bound to a base; an
-    // item this run moved a row of one binding into keeps a row of the other
-    // (module header, "the rows bound to a read-only base").
-    const movedFrom = new Map<string, boolean>();
+    // [#29392, ADR-0159 D7-d] The body kept is the one the item serves today:
+    // the rows bound to a base first, as the served-row order serves them
+    // ahead of a package-less row; a package-less row of an item the census
+    // lists a bound row of is kept, whether that row moved or stayed (module
+    // header, "the rows bound to a read-only base").
+    const itemKeyOf = (row: PackagelessOverlayRow) => `${row.base}\u0000${row.type}\u0000${row.name}\u0000${row.member ?? ''}`;
+    const boundItems = new Set(census.rows.filter((row) => row.boundToBase === true && row.base !== undefined).map(itemKeyOf));
     const toMove = census.rows.filter((row) => row.disposition === 'movable' && row.base !== undefined && row.pair !== undefined);
-    for (const row of [...toMove.filter((r) => !r.boundToBase), ...toMove.filter((r) => r.boundToBase)]) {
+    for (const row of [...toMove.filter((r) => r.boundToBase), ...toMove.filter((r) => !r.boundToBase)]) {
         if (row.base === undefined || row.pair === undefined) continue;
         const line = lineOf(row.base, row.pair);
         const fail = (error: string) => {
             line.failed += 1;
             outcomes.push({ id: row.id, outcome: 'failed', error });
         };
-        const itemKey = `${row.pair}\u0000${row.type}\u0000${row.name}\u0000${row.member ?? ''}`;
         const bound = row.boundToBase === true;
-        if (movedFrom.has(itemKey) && movedFrom.get(itemKey) !== bound) {
-            fail(`'${row.pair}' now holds this item: this run moved its ${bound ? 'package-less row' : `row bound to '${row.base}'`} `
-                + 'there, and the row is kept beside it, never merged. Re-run the preview for the ways out.');
+        if (!bound && boundItems.has(itemKeyOf(row))) {
+            fail(`A row of this item bound to '${row.base}' is served ahead of this package-less row, and its body stays the one `
+                + 'served: the row is kept beside it, never moved over it. Re-run the preview for the ways out.');
             continue;
         }
         const ensuredPair = await ensure(row.base, row.pair);
@@ -650,7 +659,6 @@ export async function migratePackagelessOverlays(
             // hydrated, so its removal heals nothing.
             // [#32366] For the binding the removed row had (step 4's own).
             if (row.state === 'active') await this.restoreArtifactRegistryView(row.type, row.name, null, bound ? row.base : null, row.member);
-            movedFrom.set(itemKey, bound);
             line.moved += 1;
             outcomes.push(addedMember === undefined
                 ? { id: row.id, outcome: 'moved', packageId: row.pair, basedOn: basedOn! }

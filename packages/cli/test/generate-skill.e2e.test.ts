@@ -245,7 +245,7 @@ describe('[#11025] the written path is one the loader can find', () => {
   it('exports itself from a barrel that names the real module', () => {
     // A barrel rebuilt from the metadata name rather than the filename would
     // read `'./lead_qualification'` and resolve to nothing.
-    expect(barrelSource).toContain(`from './${writtenName.replace(/\.ts$/, '')}'`);
+    expect(barrelSource).toContain(`from './${writtenName.replace(/\.ts$/, '.js')}'`);
   });
 });
 
@@ -324,7 +324,7 @@ describe('[#11071] the same rule reaches the other generators, end to end', () =
     // named binding, the starter's barrel shape (`exportsByName` on the `object`
     // generator, commit 0dac4dcf3).
     expect(objectBarrel).toContain(
-      `export { customer } from './${written.replace(/\.ts$/, '')}';`,
+      `export { customer } from './${written.replace(/\.ts$/, '.js')}';`,
     );
   });
 });

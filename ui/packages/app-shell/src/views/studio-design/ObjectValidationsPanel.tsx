@@ -92,10 +92,13 @@
  * name the panel derives ends in `__c` (objectstack#39661): the extension door
  * refuses a customer rule under a package rule's name or without the suffix,
  * and the registry never lets one replace or switch off a package rule. A
- * customer rule already stored under a package rule's name is held, not run:
- * it is listed beside the package's rule, named as taken, and stays editable so
- * it can be renamed or deleted. The two share a name, so a package rule is
- * selected by a key of its own ({@link PACKAGE_RULE_KEY}).
+ * customer rule the server reports as held (`heldRules`, objectstack#39738:
+ * the served object read's rule provenance) does not run: it is listed beside
+ * the package's rule, marked as not running and why, naming the package whose
+ * rule runs, and stays editable so it can be renamed or deleted. A customer
+ * rule not yet published under a package rule's name is only refused, as the
+ * extension door refuses it at Save. The two share a name, so a package rule
+ * is selected by a key of its own ({@link PACKAGE_RULE_KEY}).
  */
 
 import React from 'react';
@@ -967,6 +970,7 @@ export function ObjectValidationsPanel({
   onCelVerdictsChange,
   focus,
   packageRules,
+  heldRules,
 }: {
   draft: Record<string, unknown>;
   onPatch: (patch: Record<string, unknown>) => void;
@@ -977,6 +981,13 @@ export function ObjectValidationsPanel({
    * are taken (see the header).
    */
   packageRules?: readonly unknown[];
+  /**
+   * objectstack#39738 — the customer's rules the server holds (the served
+   * object read's rule provenance), each with the package whose rule runs
+   * under its name: listed as not running. The server's word, never the
+   * panel's guess from the names above.
+   */
+  heldRules?: ReadonlyMap<string, string | undefined>;
   /**
    * Report how many BLOCKING author-time issues the panel is showing — rule
    * guards whose CEL does not parse (objectui#4527). This panel owns no Save;
@@ -1006,8 +1017,16 @@ export function ObjectValidationsPanel({
   // objectstack#39471 — the package's rules, read-only, and the names they hold.
   const locked = React.useMemo(() => readRules(packageRules), [packageRules]);
   const lockedNames = React.useMemo(() => new Set(locked.map((r) => r.name ?? '')), [locked]);
-  // objectstack#39661 — a customer rule under a package rule's name is held: the package's runs.
-  const isHeld = (r: ValidationRuleDraft) => !locked.includes(r) && lockedNames.has(r.name ?? '');
+  // objectstack#39738 — a customer rule the server holds does not run: the package's runs.
+  const isHeld = (r: ValidationRuleDraft) => !locked.includes(r) && heldRules?.has(r.name ?? '') === true;
+  // …and one not yet published under a package rule's name is refused at Save.
+  const isNameTaken = (r: ValidationRuleDraft) => !locked.includes(r) && !isHeld(r) && lockedNames.has(r.name ?? '');
+  const heldLine = (r: ValidationRuleDraft) => {
+    const holder = heldRules?.get(r.name ?? '');
+    return holder
+      ? tFormat('engine.studio.rules.heldDoesNotRun', locale, { name: r.name ?? '', package: holder })
+      : tFormat('engine.studio.rules.heldDoesNotRunUnnamed', locale, { name: r.name ?? '' });
+  };
   const keyOf = (r: ValidationRuleDraft) => (locked.includes(r) ? `${PACKAGE_RULE_KEY}${r.name ?? ''}` : (r.name ?? null));
   // objectstack#39661 — on an installed object every derived name ends in `__c`.
   const suffix = customerRuleSuffix(packageRules !== undefined);
@@ -1463,7 +1482,12 @@ export function ObjectValidationsPanel({
                   </span>
                 )}
                 {isHeld(r) && (
-                  <span data-testid="rule-held-by-package" className="block truncate text-[11px] text-destructive">
+                  <span data-testid="rule-held-by-package" className="block text-[11px] text-destructive">
+                    {heldLine(r)}
+                  </span>
+                )}
+                {isNameTaken(r) && (
+                  <span data-testid="rule-name-taken-by-package" className="block truncate text-[11px] text-destructive">
                     {tFormat('engine.studio.rules.nameTakenByPackage', locale, { name: r.name ?? '' })}
                   </span>
                 )}
@@ -1509,7 +1533,7 @@ export function ObjectValidationsPanel({
                 role="status"
                 className="rounded-md border border-destructive/40 px-3 py-1.5 text-[11px] text-destructive"
               >
-                {tFormat('engine.studio.rules.nameTakenByPackage', locale, { name: sel.name ?? '' })}
+                {heldLine(sel)}
               </p>
             )}
             <label className="block">

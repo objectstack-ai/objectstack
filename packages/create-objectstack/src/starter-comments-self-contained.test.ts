@@ -84,6 +84,21 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const templateRoot = path.resolve(HERE, 'templates');
+// The Starter ships two more trees: the example package's `src/`, its one
+// source (starter-compose.ts), and the project's test and README sections
+// beside the templates.
+const ROOTS: Record<string, string> = {
+  '': templateRoot,
+  'starter-layer/': path.resolve(HERE, 'starter-layer'),
+  'starter-app/src/': path.resolve(HERE, '..', '..', '..', 'examples', 'app-starter', 'src'),
+};
+/** The file a shipped-file path names, in whichever tree it comes from. */
+function absOf(rel: string): string {
+  const prefix = Object.keys(ROOTS)
+    .filter((p) => p && rel.startsWith(p))
+    .sort((a, b) => b.length - a.length)[0] ?? '';
+  return path.join(ROOTS[prefix], rel.slice(prefix.length));
+}
 const contentDocs = path.resolve(HERE, '..', '..', '..', 'content', 'docs');
 
 /**
@@ -100,14 +115,14 @@ const EXCLUDED = new Map<string, string>();
 /** Text files the scaffolder copies into the user's project. */
 function shippedFiles(): string[] {
   const out: string[] = [];
-  const walk = (dir: string) => {
+  const walk = (root: string, prefix: string, dir: string) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const abs = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(abs);
-      else out.push(path.relative(templateRoot, abs).split(path.sep).join('/'));
+      if (entry.isDirectory()) walk(root, prefix, abs);
+      else out.push(prefix + path.relative(root, abs).split(path.sep).join('/'));
     }
   };
-  walk(templateRoot);
+  for (const [prefix, root] of Object.entries(ROOTS)) walk(root, prefix, root);
   return out.sort();
 }
 
@@ -200,6 +215,9 @@ const MONOREPO_ONLY: MonorepoOnlyPattern[] = [
  * root `AGENTS.md`, copied into each project's root).
  */
 function projectRootOf(rel: string): string {
+  // The example's `src/` lands in the project's `src/`.
+  if (rel.startsWith('starter-app/')) return 'starter-app';
+  if (rel.startsWith('starter-layer/')) return 'starter-layer';
   const first = rel.split('/')[0];
   return rel.includes('/') && fs.statSync(path.join(templateRoot, first)).isDirectory() ? first : '';
 }
@@ -237,14 +255,15 @@ function firstHit(entry: MonorepoOnlyPattern, rel: string, text: string): string
   return null;
 }
 
-const read = (rel: string) => fs.readFileSync(path.join(templateRoot, rel), 'utf8');
+const read = (rel: string) => fs.readFileSync(absOf(rel), 'utf8');
 
 describe('shipped template comments are followable by a stranger', () => {
   const files = shippedFiles();
 
   it('reads a real template tree (vacuity guard)', () => {
     expect(files).toContain('blank/objectstack.config.ts');
-    expect(files).toContain('blank/src/objects/company.object.ts');
+    expect(files).toContain('starter-app/src/objects/company.object.ts');
+    expect(files).toContain('starter-layer/tests/app-test.ts');
     expect(files.length).toBeGreaterThan(8);
   });
 
@@ -281,7 +300,7 @@ describe('shipped template comments are followable by a stranger', () => {
       ],
     },
     {
-      file: 'blank/src/objects/company.object.ts',
+      file: 'starter-app/src/objects/company.object.ts',
       facts: [
         { what: 'what the org-wide default means', re: /org-wide default|OWD/i },
         { what: 'that declaring it is required rather than optional', re: /required|refuses/i },

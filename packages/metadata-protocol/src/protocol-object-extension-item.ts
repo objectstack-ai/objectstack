@@ -34,6 +34,10 @@
  * across every writing package's row of a name: the rollback door refuses a
  * name two packages hold, with its twin `picklist_extension`
  * (`refuseAmbiguousExtensionRollback`, `protocol-extension-rollback-refusal.ts`).
+ * [#40349] Each version records the package whose row it is of
+ * (`sys_metadata_history.package_id`), so the rollback of a name one package
+ * holds restores only that package's versions, and those recorded before the
+ * column was written for the type; another package's answers `404`.
  *
  * The body's SHAPE is judged by the doors' own schema gate
  * (`resolveOverlaySchema` → {@link OBJECT_EXTENSION_ITEM_SCHEMA}), with the
@@ -45,7 +49,7 @@
 
 import { z } from 'zod';
 import { EXTENSION_FIELD_SUFFIX, ObjectExtensionSchema, isExtensionFieldName } from '@objectstack/spec/data';
-import { MetadataProtectionFields, isCustomizationPackage } from '@objectstack/spec/kernel';
+import { MetadataProtectionFields, customizationBasePackageId, isCustomizationPackage } from '@objectstack/spec/kernel';
 import { closureDependencyRemedy, narrowObjectsToPackageClosure } from '@objectstack/lint/runtime';
 import type { RuntimePackageScope } from '@objectstack/lint/runtime';
 import { judgeExtensionFieldSuffix, extensionFieldSuffixRefusalError } from './protocol-extension-field-suffix.js';
@@ -53,6 +57,7 @@ import { judgeRedeclaredOwnerFields, redeclaredOwnerFieldRefusalError } from './
 import { judgeExtensionArrangement, extensionArrangementRefusalError } from './protocol-extension-arrangement.js';
 import type { MetadataIssueEntry } from './protocol.js';
 import { installedManifestsOf, pairsOf } from '@objectstack/metadata-core';
+import { kernelPackageScopeIn } from './protocol-customization-package.js';
 
 /** The metadata type of an object extension item. */
 export const OBJECT_EXTENSION_TYPE = 'object_extension' as const;
@@ -132,6 +137,25 @@ function refusal(message: string, path?: string): GateRefusal {
     return err;
 }
 
+/**
+ * Step 5a's reading: the kernel package that owns `target`, with its scope,
+ * or `undefined` when the owner is not a kernel package or cannot be read.
+ * The owner is the registry's `getObjectOwner`, else the resolved object's
+ * `_packageId`; the scope is the installed manifest's, read by the ensure
+ * door's own predicate ({@link kernelPackageScopeIn}).
+ */
+function kernelOwnerOf(
+    registry: ObjectExtensionRegistry,
+    target: string,
+    object: Record<string, unknown>,
+): { packageId: string; scope: string } | undefined {
+    const owner = registry.getObjectOwner?.(target)?.packageId
+        ?? (typeof object._packageId === 'string' ? object._packageId : undefined);
+    if (typeof owner !== 'string' || owner === '') return undefined;
+    const scope = kernelPackageScopeIn(installedManifestsOf(registry), owner);
+    return scope === undefined ? undefined : { packageId: owner, scope };
+}
+
 /** What a door hands the gate: the item, the row name, and the package the row is written into. */
 export interface ObjectExtensionItemSubject {
     /** The body as the door will store it. */
@@ -171,6 +195,24 @@ export interface ObjectExtensionItemSubject {
  *     package's own objects, its declared dependencies' and platform objects
  *     (`narrowObjectsToPackageClosure`, the one predicate), refused with the
  *     closure prescription every save door prints (`closureDependencyRemedy`).
+ *  5a. [ADR-0146 D3; ruling 7652307414, Q2] The target is not a kernel
+ *     object: one whose owner (`getObjectOwner`, else the object's
+ *     `_packageId`) is a kernel package, manifest scope `system` or `cloud`
+ *     ({@link kernelPackageScopeIn}, the ensure door's own reading). No
+ *     kernel object is customizable in this version, and the closure in 5
+ *     holds every platform object, so without this step any app's pair
+ *     added a column to `sys_user`. Only these doors ask it: a code
+ *     package's `objectExtensions` (plugin-auth on `sys_sso_provider`) are
+ *     registered by the engine at boot and never come here. The business
+ *     packages the platform delivers declare `project` (Tasks and Notes,
+ *     Workbench) and are not kernel packages, so a pair still adds a field
+ *     to a task. An owner the registry cannot name or whose manifest it does
+ *     not hold is not judged, the gate's fail-open direction. The owner's
+ *     own write is not judged either: a kernel package is not writable, so
+ *     no door reaches it today, and an extension of its own object would be
+ *     its own declaration. A row stored before this step is not refused when
+ *     the stored rows load; the boot names it
+ *     ({@link storedKernelObjectExtensionLine}).
  *  6. The `__c` reservation (`judgeExtensionFieldSuffix`, #28564), judged as
  *     the package's `objectExtensions` entry; an extension of the package's
  *     own object adds to its own fields, as the judge reads it.
@@ -254,6 +296,18 @@ export function objectExtensionItemRefusal(
             return refusal(
                 `Object extension '${name}' in package '${binding}': object '${target}' is outside the package's `
                 + `dependency closure. ${closureDependencyRemedy(target, binding, 'extend an object the package can reach')}.`,
+                'extend',
+            );
+        }
+
+        // 5a.
+        const kernel = kernelOwnerOf(registry, target, object);
+        if (kernel && kernel.packageId !== binding) {
+            return refusal(
+                `Object extension '${name}' in package '${binding}': object '${target}' is a kernel object (package `
+                + `'${kernel.packageId}', scope '${kernel.scope}'), and no kernel object takes fields or rules from `
+                + 'another package in this version. Keep the data in an object of your own package with a lookup to '
+                + `'${target}', or extend an object an installed app or business package ships.`,
                 'extend',
             );
         }
@@ -694,4 +748,50 @@ export function storedObjectExtensionNotRegisteredLine(
         + (refusals.length > 0 ? `Its body also fails the current spec schema: ${refusalsPhrase(refusals)}. ` : '')
         + `The row itself is untouched and still reachable. ${storedRowFix(name, packageId)}`
     );
+}
+
+/**
+ * [ADR-0146 D3; ruling 7652307414, Q2; ADR-0087 stored-row section: "reads
+ * diagnose, never drop"] The boot's line for a stored `object_extension` row
+ * the registry REGISTERED whose target is a kernel object (step 5a of
+ * {@link objectExtensionItemRefusal}), or `undefined` when it is not one. A
+ * row written before step 5a, by any release, is served as it stands; this
+ * line is its one signal. `error`, by the AGENTS.md degradation-log rule:
+ * after it the boot looks healthy while the row is one its next save,
+ * publish or restore refuses (`400`), and an install of a pair that carries
+ * it on another environment is refused too. It names the row, the kernel
+ * object with its package and scope, the upgrade entry
+ * `object-extension-kernel-object-refused` and the way out:
+ *
+ *  - in a kernel package's own pair (`KERNEL_ID.custom`, which the ensure
+ *    door of 18.3.0 created), the row is served as it is until the kernel
+ *    whitelist version re-identifies that pair (ADR-0146 D3), so the line
+ *    asks for no move;
+ *  - in any other package, keep the data in an object of the package's own
+ *    with a lookup to the kernel object, then delete the row.
+ *
+ * Read only from the registry, after the row registered; the row's name is
+ * its target (one extension per package per target).
+ */
+export function storedKernelObjectExtensionLine(
+    name: string,
+    packageId: string | undefined,
+    registry: ObjectExtensionRegistry | undefined,
+): string | undefined {
+    if (!registry || typeof registry.getObject !== 'function') return undefined;
+    const object = registry.getObject(name);
+    if (!isRecord(object)) return undefined;
+    const kernel = kernelOwnerOf(registry, name, object);
+    if (!kernel || kernel.packageId === packageId) return undefined;
+    const base = customizationBasePackageId(packageId);
+    const inKernelPair = base !== null && kernelPackageScopeIn(installedManifestsOf(registry), base) !== undefined;
+    const head = `[Protocol] [metadata_kernel_object_extension] ${storedRowName(name, packageId)} extends kernel object `
+        + `'${name}' (package '${kernel.packageId}', scope '${kernel.scope}'), which takes no fields or rules from another `
+        + 'package in this version. Registered anyway, so every field it adds is still served and behaves as before; '
+        + 'its next save, publish or restore is refused (400), as the upgrade entry object-extension-kernel-object-refused says. ';
+    return inKernelPair
+        ? head + `The row is in the pair of kernel package '${base}', which is served as it is until the kernel `
+            + 'whitelist version re-identifies it (ADR-0146 D3): leave it in place.'
+        : head + `Keep the data in an object of your own package with a lookup to '${name}', then delete the row `
+            + `(DELETE /api/v1/meta/${OBJECT_EXTENSION_TYPE}/${name}${packageId ? ` naming package '${packageId}'` : ''}).`;
 }

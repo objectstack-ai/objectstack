@@ -7459,7 +7459,7 @@ export class ObjectStackProtocolImplementation implements
      * limbs do not read it the same way — which is the whole defect:
      *
      *  - the ARTIFACT limb folds. {@link lookupArtifactItem} resolves
-     *    `PLURAL_TO_SINGULAR[type] ?? type` and then tries the raw spelling as
+     *    `pluralToSingular(type)` (by own key, #40481) and then tries the raw spelling as
      *    a second lookup, so a plural found the packaged `_lock` anyway.
      *  - the OVERLAY limb did not. It queried `sys_metadata` with the raw
      *    `type`, and `SysMetadataRepository.whereFor` emits the canonical
@@ -8857,6 +8857,7 @@ export class ObjectStackProtocolImplementation implements
         name: string,
         owner: string | null | undefined,
         verb: 'save' | 'publish' | 'restore',
+        body?: unknown,
     ): Promise<(Error & { code: 'NAMESPACE_CONFLICT'; status: 422 }) | undefined> {
         const readEngine = () => this.engine;
         const host: ThisParameterType<typeof permissionSetNameCollisionRefusal> = {
@@ -8865,7 +8866,7 @@ export class ObjectStackProtocolImplementation implements
             rethrowUnlessMetadataStoreUnprovisioned: (...a) => this.rethrowUnlessMetadataStoreUnprovisioned(...a),
             storedOverlayEntries: (...a) => this.storedOverlayEntries(...a),
         };
-        return permissionSetNameCollisionRefusal.call(host, singularType, name, owner, verb);
+        return permissionSetNameCollisionRefusal.call(host, singularType, name, owner, verb, body);
     }
 
     /**
@@ -9584,13 +9585,11 @@ export class ObjectStackProtocolImplementation implements
      *   'active'`. That branch is gone; the skip is what always kept this
      *   pass away from it.)
      *
-     *   Today that is exactly one type, `agent`, and its skip is **permanent
-     *   by design, not a to-do** (#4507): ADR-0063 §2 closes `*.agent.ts` to
-     *   third parties, so the only agent definitions in existence are the two
-     *   the platform ships from version control — where git, not
-     *   `sys_metadata_history`, is the change log. See the note beside the
-     *   `agent` entry in `metadata-plugin.zod.ts` before treating this branch
-     *   as a gap to close.
+     *   Today those are the code-only types, `job` and `api` among them (see
+     *   their entries in `metadata-plugin.zod.ts`). `agent` took this branch
+     *   until ADR-0164 D1 opened it to customer authoring (#40903): its rows
+     *   now have the ordinary write path and migrate like any
+     *   runtime-creatable type, `sys_metadata_history` included.
      * - **Rows that still fail the current schema after conversion.**
      *   `saveMetaItem` rejects them (422) and that rejection is correct: the
      *   body is a genuine contract violation, not chain-owned history. They
@@ -10992,7 +10991,10 @@ export class ObjectStackProtocolImplementation implements
      * package-less row its read falls back to), and the version must be that
      * holder's: another holder's, or one attributed to no package or to the
      * environment while another slot holds the name, answers 404 `VERSION_NOT_FOUND`.
-     * A name one holder holds, named bare, restores any of its versions as before.
+     * A name one holder holds, named bare, restores a version of that holder's slot
+     * (its own, the environment's, or one attributed to no package); a version
+     * recorded as another package's (a holder whose row was deleted) answers 404
+     * `VERSION_NOT_FOUND` naming that package, with nothing written (#40495).
      * `packageId` on any other type is refused `400 VALIDATION_ERROR`, and one naming
      * no installed package where no row is stored is refused
      * `422 WRITABLE_PACKAGE_REQUIRED` (`protocol-history-slots.ts`).
@@ -11085,12 +11087,14 @@ export class ObjectStackProtocolImplementation implements
      *         holds a row of the name nor ships it while another slot holds
      *         one (`not-held-by-qualifier`). The history and rollback doors'
      *         rule (`historySlotOf`).
-     * @throws `VERSION_NOT_FOUND` — 404 (#33308), with `packageId`, when an
-     *         explicit version belongs to another holder's slot, or is
-     *         attributed to no package while two hold the name, saying whose
-     *         it is: nothing is compared. With `packageId` the default `to`
-     *         side is that holder's own active row and the default `from`
-     *         side is found among its own versions.
+     * @throws `VERSION_NOT_FOUND` — 404 (#33308, #40495), with `packageId`,
+     *         or named bare where one row slot holds the name, when an
+     *         explicit version belongs to another holder's slot (named bare:
+     *         a package whose row was deleted), or is attributed to no
+     *         package while two hold the name, saying whose it is: nothing
+     *         is compared. In both cases the default `to` side is that
+     *         holder's own active row and the default `from` side is found
+     *         among its slot's versions.
      * @throws `VALIDATION_ERROR` — 400 (#33308), when `packageId` is named
      *         on a type not stored per `(package, name)`: refused, never
      *         accepted and dropped.

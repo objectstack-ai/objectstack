@@ -146,6 +146,7 @@ export const ja: TranslationData = {
     },
   },
   permissions: {
+    biz_member: { label: 'スターターのメンバー', description: '会社、連絡先、ヘルプ記事を閲覧・作成・編集します。' },
     biz_staff: { label: 'スターターのスタッフ', description: '会社、連絡先、ヘルプ記事を閲覧・エクスポートします。' },
   },
 };

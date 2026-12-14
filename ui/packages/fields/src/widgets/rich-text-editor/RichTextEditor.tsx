@@ -24,7 +24,7 @@
  */
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { EditorContent, generateHTML, generateJSON, useEditor, useEditorState, type Editor } from '@tiptap/react';
+import { EditorContent, generateHTML, generateJSON, useEditor, useEditorState, type Content, type Editor, type Extensions } from '@tiptap/react';
 import {
   Bold,
   Code,
@@ -133,7 +133,7 @@ export interface RichTextEditorProps {
   sourceEditor: React.ReactNode;
 }
 
-type ToolbarState = {
+export type ToolbarState = {
   bold: boolean;
   italic: boolean;
   strike: boolean;
@@ -143,6 +143,7 @@ type ToolbarState = {
   orderedList: boolean;
   blockquote: boolean;
   code: boolean;
+  codeBlock: boolean;
   link: boolean;
   empty: boolean;
   editable: boolean;
@@ -159,13 +160,14 @@ function readToolbarState(editor: Editor | null): ToolbarState {
     orderedList: !!editor?.isActive('orderedList'),
     blockquote: !!editor?.isActive('blockquote'),
     code: !!editor?.isActive('code'),
+    codeBlock: !!editor?.isActive('codeBlock'),
     link: !!editor?.isActive('link'),
     empty: editor ? editor.isEmpty : true,
     editable: !!editor?.isEditable,
   };
 }
 
-function ToolbarButton({
+export function ToolbarButton({
   label,
   pressed,
   disabled,
@@ -201,7 +203,7 @@ function ToolbarButton({
   );
 }
 
-function LinkButton({ editor, active, disabled }: { editor: Editor; active: boolean; disabled: boolean }) {
+export function LinkButton({ editor, active, disabled }: { editor: Editor; active: boolean; disabled: boolean }) {
   const { t } = useObjectTranslation();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
@@ -330,11 +332,49 @@ function Toolbar({ editor, state }: { editor: Editor; state: ToolbarState }) {
   );
 }
 
-function hasFiles(transfer: DataTransfer | null | undefined): boolean {
+export function hasFiles(transfer: DataTransfer | null | undefined): boolean {
   return !!transfer && transfer.files.length > 0;
 }
 
-function FormattedEditor({
+/**
+ * What one stored format needs from the editor: its schema, how a value is
+ * read in and written out, what a paste goes through and its toolbar. The
+ * `richtext` format is {@link HTML_FORMAT}; the `markdown` one lives in
+ * `./MarkdownEditor.tsx`.
+ */
+export interface EditorFormat {
+  extensions: Extensions;
+  /** The stored value of the editor's document: `''` for an empty one. */
+  write(editor: Editor): string;
+  /** What the editor shows for a value set from outside, or `null` when it cannot hold it. */
+  read(value: string): Content | null;
+  transformPastedHTML(html: string): string;
+  /** `true` when the paste was handled (or refused) here. */
+  handlePaste(editor: Editor, event: ClipboardEvent): boolean;
+  /** Pasted plain text as content of the format's own, or `null` for the editor's plain paste. */
+  pastedText?(text: string, editor: Editor): Content | null;
+  toolbar(editor: Editor, state: ToolbarState): React.ReactNode;
+  /** Classes added to the editable element, for nodes only this format's schema has. */
+  contentClass?: string;
+}
+
+const HTML_FORMAT: EditorFormat = {
+  extensions: RICH_TEXT_EXTENSIONS,
+  write: editorValue,
+  read: (value) => {
+    const reading = readEditorValue(value);
+    return reading.mode === 'rich' ? reading.content : null;
+  },
+  transformPastedHTML: (html) => sanitizeHtml(html),
+  // A pasted or dropped file (an image) has nowhere to go: there is no
+  // upload path here, so it is dropped rather than inlined.
+  handlePaste: (_editor, event) =>
+    hasFiles(event.clipboardData) && !event.clipboardData?.getData('text/html') && !event.clipboardData?.getData('text/plain'),
+  toolbar: (editor, state) => <Toolbar editor={editor} state={state} />,
+};
+
+export function FormattedEditor({
+  format,
   content,
   onChange,
   onUnrepresentable,
@@ -350,7 +390,7 @@ function FormattedEditor({
   testId,
   onFocus,
   onBlur,
-}: Omit<RichTextEditorProps, 'sourceEditor'> & { content: string; onUnrepresentable: () => void }) {
+}: Omit<RichTextEditorProps, 'sourceEditor'> & { format: EditorFormat; content: Content; onUnrepresentable: () => void }) {
   // The last value this editor handed out: a `value` prop equal to it is the
   // echo of an edit, anything else came from outside (a form reset).
   const lastEmitted = useRef(value);
@@ -361,6 +401,10 @@ function FormattedEditor({
     maxLengthRef.current = maxLength;
   });
   const editorRef = useRef<Editor | null>(null);
+  // The document as opened (or as last set from outside) and the stored value
+  // it came from: an edit that returns the document to it writes those bytes
+  // back, not a re-serialization of them.
+  const baseline = useRef<{ doc: Editor['state']['doc']; value: string } | null>(null);
 
   const attributes: Record<string, string> = {
     role: 'textbox',
@@ -369,6 +413,7 @@ function FormattedEditor({
       RICH_TEXT_DOCUMENT_CLASS,
       'px-3 py-2 outline-none',
       fullHeight ? 'h-full min-h-full' : minHeightClassForRows(rows),
+      format.contentClass,
     ),
   };
   if (testId) attributes['data-testid'] = testId;
@@ -380,19 +425,25 @@ function FormattedEditor({
   }
 
   const editor = useEditor({
-    extensions: RICH_TEXT_EXTENSIONS,
+    extensions: format.extensions,
     content,
     editable: !disabled,
     autofocus: autoFocus ? 'end' : false,
     editorProps: {
       attributes,
-      transformPastedHTML: (html) => sanitizeHtml(html),
-      // A pasted or dropped file (an image) has nowhere to go: there is no
-      // upload path here, so it is dropped rather than inlined.
-      handlePaste: (_view, event) =>
-        hasFiles(event.clipboardData) &&
-        !event.clipboardData?.getData('text/html') &&
-        !event.clipboardData?.getData('text/plain'),
+      transformPastedHTML: (html) => format.transformPastedHTML(html),
+      handlePaste: (_view, event) => !!editorRef.current && format.handlePaste(editorRef.current, event),
+      // A paste "as plain text" (Shift held) stays plain.
+      clipboardTextParser: (text, _context, plain, view) => {
+        const parsed = plain || !format.pastedText || !editorRef.current ? null : format.pastedText(text, editorRef.current);
+        // ProseMirror reads a falsy answer as "parse it as plain text"; its typing has no such member.
+        if (!parsed) return null as unknown as ReturnType<typeof view.state.doc.slice>;
+        const doc = view.state.schema.nodeFromJSON({ type: 'doc', content: Array.isArray(parsed) ? parsed : [parsed] });
+        // Open at a paragraph edge so a one-line paste joins the line it lands in.
+        const from = doc.firstChild?.isTextblock ? 1 : 0;
+        const to = doc.lastChild?.isTextblock ? doc.content.size - 1 : doc.content.size;
+        return doc.slice(from, Math.max(from, to));
+      },
       handleDrop: (_view, event) => hasFiles((event as DragEvent).dataTransfer),
       // Ctrl/Cmd+Enter belongs to the host (the record page's editor panel
       // saves on it): the editor does not turn it into a line break. A DOM
@@ -406,11 +457,15 @@ function FormattedEditor({
         const cap = maxLengthRef.current;
         const current = editorRef.current;
         if (!cap || !current) return false;
-        return editorValue(current).length + text.length - (to - from) > cap;
+        return format.write(current).length + text.length - (to - from) > cap;
       },
     },
+    onCreate: ({ editor: created }) => {
+      baseline.current = { doc: created.state.doc, value };
+    },
     onUpdate: ({ editor: updated }) => {
-      const next = editorValue(updated);
+      const opened = baseline.current;
+      const next = opened && updated.state.doc.eq(opened.doc) ? opened.value : format.write(updated);
       lastEmitted.current = next;
       onChangeRef.current(next);
     },
@@ -444,14 +499,15 @@ function FormattedEditor({
 
   useEffect(() => {
     if (!editor || value === lastEmitted.current) return;
-    const reading = readEditorValue(value);
-    if (reading.mode === 'source') {
+    const next = format.read(value);
+    if (next === null) {
       onUnrepresentable();
       return;
     }
     lastEmitted.current = value;
-    editor.commands.setContent(reading.content, { emitUpdate: false });
-  }, [editor, value, onUnrepresentable]);
+    editor.commands.setContent(next, { emitUpdate: false });
+    baseline.current = { doc: editor.state.doc, value };
+  }, [editor, value, onUnrepresentable, format]);
 
   return (
     <div
@@ -465,7 +521,7 @@ function FormattedEditor({
       onFocus={onFocus}
       onBlur={onBlur}
     >
-      {editor && <Toolbar editor={editor} state={state} />}
+      {editor && format.toolbar(editor, state)}
       <div className={cn('relative', fullHeight && 'min-h-0 flex-1 overflow-auto')}>
         {state.empty && placeholder && (
           <p aria-hidden="true" className="pointer-events-none absolute left-3 top-2 text-sm text-muted-foreground">
@@ -504,7 +560,7 @@ export function RichTextEditor(props: RichTextEditorProps) {
   }
 
   const { sourceEditor: _sourceEditor, ...rest } = props;
-  return <FormattedEditor {...rest} content={initial.mode === 'rich' ? initial.content : ''} onUnrepresentable={toSource} />;
+  return <FormattedEditor {...rest} format={HTML_FORMAT} content={initial.mode === 'rich' ? initial.content : ''} onUnrepresentable={toSource} />;
 }
 
 export default RichTextEditor;

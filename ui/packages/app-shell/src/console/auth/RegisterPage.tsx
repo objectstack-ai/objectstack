@@ -218,7 +218,7 @@ export function RegisterPage() {
           className="mx-auto flex w-full flex-col justify-center space-y-7 sm:w-[400px]"
         >
           <AuthFormHeader
-            title={t('auth.register.title')}
+            title={t('auth.register.byInvitationTitle')}
             description={t('auth.register.errors.selfRegistrationClosed')}
           />
           <p className="px-8 text-center text-sm text-muted-foreground">

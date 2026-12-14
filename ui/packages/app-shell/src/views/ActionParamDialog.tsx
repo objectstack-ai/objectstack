@@ -110,6 +110,7 @@ import {
 import { ChevronDown, Loader2, Lock } from 'lucide-react';
 import { useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import { RefusalMessage } from '../components/RefusalMessage.js';
+import { halfPlacementParam, useDelegablePlacement } from './actionParamPlacement.js';
 import type { ActionDialogNotices, ActionParamDef, ActionResult, ParamCollectionHandler } from '@object-ui/core';
 import {
   evalRowPredicate,
@@ -136,6 +137,7 @@ import {
   type ApiFetch,
 } from '@object-ui/react';
 import { getLazyFieldWidget, fileIdOf, buildValidationRules, resolveParamWidgetType } from '@object-ui/fields';
+import { normalizeUrlFieldValue } from '@objectstack/spec/data';
 import { useInitialFieldFocus } from '@object-ui/plugin-form/core';
 import { paramToField, paramDegradesWithoutTarget } from '../utils/paramToField.js';
 import { useActionDialogReturnFocus } from './actionDialogReturnFocus.js';
@@ -401,20 +403,28 @@ export function filterVisibleParams(
  * A `carryOver` param is exempt from all of it (objectui#6246): the spec's
  * contract is that its row value is submitted VERBATIM, so even a carried value
  * bound to an upload field goes out exactly as it was seeded.
+ *
+ * A `url` param's typed string goes out as `normalizeUrlFieldValue` stores it
+ * (`example.com` → `https://example.com`): the dialog accepts a bare domain by
+ * the form's shared url rule, so the action receives what a record write of
+ * the same value would store.
  */
 export function serializeParamValues(
   params: ActionParamDef[],
   values: Record<string, any>,
 ): Record<string, any> {
   const uploadNames = new Set<string>();
+  const urlNames = new Set<string>();
   for (const p of params) {
     if (p.carryOver) continue;
     const t = paramToField(p).type;
     if (t === 'file' || t === 'image') uploadNames.add(p.name);
+    if (resolveParamWidgetType(p.type) === 'url' && typeof values[p.name] === 'string') urlNames.add(p.name);
   }
-  if (uploadNames.size === 0) return values;
+  if (uploadNames.size === 0 && urlNames.size === 0) return values;
   const toId = (item: any) => fileIdOf(item) ?? item;
   const out: Record<string, any> = { ...values };
+  for (const name of urlNames) out[name] = normalizeUrlFieldValue(out[name]);
   for (const name of uploadNames) {
     const v = out[name];
     if (v == null) continue;
@@ -790,11 +800,14 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   );
   // A seeded param is the answer's to fill: carried as a `carryOver` value is,
   // so it is submitted verbatim and never format-checked as typed input.
+  // Placement params (unit + positions) narrowed to the caller's delegable
+  // scope, or left out when there is none (`actionParamPlacement.ts`).
+  const placedParams = useDelegablePlacement(state.open, visibleParams);
   const dialogParams = useMemo(
     () => (seedNames.size === 0
-      ? visibleParams
-      : visibleParams.map((p) => (seedNames.has(p.name) ? { ...p, carryOver: true } : p))),
-    [visibleParams, seedNames],
+      ? placedParams
+      : placedParams.map((p) => (seedNames.has(p.name) ? { ...p, carryOver: true } : p))),
+    [placedParams, seedNames],
   );
   const template = declaredPreflight?.read.url;
   const holeParams = useMemo(() => preflightHoleParams(template), [template]);
@@ -904,6 +917,9 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       const formatKey = paramFormatErrorKey(param, formValues[param.name]);
       if (formatKey) newErrors[param.name] = formatKey;
     }
+    // A placement is a unit AND positions, or neither (`actionParamPlacement.ts`).
+    const halfPlacement = halfPlacementParam(visibleParams, formValues);
+    if (halfPlacement && !newErrors[halfPlacement]) newErrors[halfPlacement] = 'actionDialog.placementIncomplete';
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       return;

@@ -33,6 +33,8 @@ import {
 import { decodeOrganizationMetadataOnRead } from './organization-metadata-decode.js';
 import { endResetTokensOnCredentialWrite, type ResetTokenCache } from './credential-change-ends-reset-tokens.js';
 import { insertOrVetoResetLink } from './reset-request-duplicate-refusal.js';
+import { createSessionUserPrefetch } from './session-user-prefetch.js';
+import { sessionUserJoinOf, type SessionUserJoin } from './session-user-join.js';
 
 /**
  * Mapping from better-auth model names to ObjectStack protocol object names.
@@ -911,6 +913,134 @@ export function createObjectQLAdapterFactory(
     ): Promise<T>;
   };
 
+  // [#40648] The body of the adapter's `findOne`, hoisted so the session read
+  // below can issue the user read through the SAME code path the factory's
+  // fallback join would take (every read-side seam applied, the same row
+  // shape back).
+  const findOneRow = async <T>(model: string, asked: CleanedWhere[], select?: string[]): Promise<T | null> => {
+      const objectName = resolveProtocolName(model);
+      const bridged = objectName !== model;
+      // At a SAML ACS only: the account lookup asks for the provider's
+      // stable account key, not the NameID (`sso-saml-account-key.ts`).
+      const where = samlAccountKeyWhere(objectName, asked);
+      const filter = convertWhere(model, bridged ? remapWhere(where) : where);
+      let fields = bridged && select ? select.map(camelToSnake) : select;
+      // [#7732] A projection that omits `revoked_at` would make every row look
+      // live to the tombstone rule. Ask for it, then drop it again below if
+      // the caller did not.
+      const revokedAtIsBorrowed =
+        objectName === SystemObjectName.SESSION &&
+        Array.isArray(fields) &&
+        fields.length > 0 &&
+        !fields.includes('revoked_at');
+      if (revokedAtIsBorrowed) fields = [...(fields as string[]), 'revoked_at'];
+
+      const result = await dataEngine.findOne(objectName, { where: filter, fields });
+      if (!result) return null;
+      // [#7732] A revoked session is not a session — see `session-tombstone.ts`.
+      if (await hideRevokedSessionRow(objectName, result)) return null;
+      if (revokedAtIsBorrowed) delete (result as Record<string, unknown>).revoked_at;
+      // [#7823, #7987] Session and account rows come back missing their
+      // credential columns off the engine's generic read path
+      // (`internal: true`); better-auth reads `session.token` back off this
+      // result to re-sign cookies, refresh, sign out and revoke, and reads
+      // `account.{accessToken,refreshToken,idToken}` back off it to answer
+      // and refresh OAuth tokens. Re-attach them through the privileged
+      // accessor. The projection guard uses the CALLER's select, not the
+      // tombstone-borrowed one above.
+      //
+      // [#21197] FIRST, before the client-secret injection below: that
+      // injection parses `sys_sso_provider.oidc_config` off this row, and
+      // the blob is itself `internal` now — injecting into a row the strip
+      // emptied would find nothing to inject into.
+      //
+      // [#24061] The read's own `where` rides along: a column the read was
+      // keyed on (the session lookup by `token`) is answered from it, so
+      // only columns the caller cannot already know cost a privileged read.
+      await reattachInternalFieldsOnRead(
+        internalFieldEngine,
+        objectName,
+        result,
+        bridged && select ? select.map(camelToSnake) : select,
+        bridged ? remapWhere(where) : where,
+      );
+      // [#8009] Read half — MANDATORY. `/sso/callback` reads the provider back
+      // and authenticates to the IdP with the plaintext; encrypt-on-write
+      // without this breaks every federated login.
+      await injectClientSecretOnRead(secretEngine, objectName, result);
+      // The vendor reads `oidcConfig.allowIdpInitiated`; the column answers it.
+      applyIdpInitiatedToOidcConfigOnRead(objectName, result);
+      applyUserInfoOptOutOnRead(objectName, result);
+      // At a SAML ACS only: an unmapped member reads the standard claim its
+      // assertion carries (`sso-saml-standard-claims.ts`). Not on the write
+      // echoes below, which no sign-in reads a mapping from.
+      applyStandardSamlClaimsOnRead(objectName, result);
+      // [#18728] Ruling C's producer half: `sys_organization.metadata` is a
+      // text column holding JSON, and better-auth decodes it on its two
+      // write echoes only. Decode it here so all four READ routes
+      // (`set-active`, `get-full-organization`, `delete`, `list` — every one
+      // of them reaches the row through this verb, `list` via the factory's
+      // fallback join) serve the object `OrganizationSchema` declares.
+      // ⛔ Deliberately NOT in `create` / `update`: see
+      // `organization-metadata-decode.ts`.
+      decodeOrganizationMetadataOnRead(objectName, result as Record<string, unknown>);
+      const norm = normaliseLegacyDates(model, result);
+      return (bridged ? remapKeys(norm, snakeToCamel) : norm) as T;
+  };
+
+  // [#40648] Which user a session token named last time (`session-user-prefetch.ts`),
+  // one store per adapter instance.
+  const sessionUserPrefetch = createSessionUserPrefetch();
+
+  /**
+   * [#40648] The session-by-token read with its user, in one round when the
+   * token resolved before. See `session-user-prefetch.ts` for what the hint
+   * is, why it is not a session cache (ADR-0127 D7), and what the user read
+   * can reveal.
+   *
+   * ⚠️ The session row is read exactly as without a hint, through
+   * {@link findOneRow}, and decides everything: no row (unknown, revoked,
+   * tombstoned) answers `null` whatever was prefetched; a row naming another
+   * user than the hint discards the prefetched row and reads the named user,
+   * which is the serial path. The prefetched row is used only when the fresh
+   * session names the hinted id and the row read back carries that id.
+   */
+  const findSessionWithUser = async (
+    model: string,
+    where: CleanedWhere[],
+    join: SessionUserJoin,
+  ): Promise<Record<string, unknown> | null> => {
+    const token = where[0]!.value as string;
+    const userWhere = (id: string): CleanedWhere[] => [{ field: 'id', value: id, operator: 'eq', connector: 'AND' } as CleanedWhere];
+    const hint = sessionUserPrefetch.hintFor(token);
+    // Settled into a value on both arms, so a session read that throws or
+    // answers nothing never leaves a rejected promise behind.
+    const prefetched = hint === undefined
+      ? undefined
+      : findOneRow<Record<string, unknown>>(join.userModel, userWhere(hint)).then(
+        (row) => ({ row }),
+        () => ({ row: undefined }),
+      );
+    const session = await findOneRow<Record<string, unknown>>(model, where);
+    if (!session) {
+      sessionUserPrefetch.forget(token);
+      return null;
+    }
+    const named = session[join.from] ?? session.userId ?? session.user_id;
+    if (named === undefined || named === null || named === '') {
+      // The fallback join answers `null` for a session naming no user; so does this.
+      return { ...session, [join.userModel]: null };
+    }
+    const userId = String(named);
+    let user: Record<string, unknown> | null | undefined;
+    if (prefetched && hint === userId) {
+      const { row } = await prefetched;
+      if (row && String(row.id) === userId) user = row;
+    }
+    if (user === undefined) user = await findOneRow<Record<string, unknown>>(join.userModel, userWhere(userId));
+    sessionUserPrefetch.remember(token, userId);
+    return { ...session, [join.userModel]: user ?? null };
+  };
   const factory = createAdapterFactory({
     config: {
       adapterId: 'objectql',
@@ -987,77 +1117,16 @@ export function createObjectQLAdapterFactory(
         return (bridged ? remapKeys(norm, snakeToCamel) : norm) as T;
       },
 
+      // [#40648] `join` is honoured for exactly one shape, the session-by-token
+      // read with its user (`findSessionWithUser`); for every other join this
+      // returns the row without the joined key, and the factory runs its own
+      // fallback query, as it did before `advanced.database.joins` was on.
       findOne: async <T>(
-        { model, where: asked, select, join: _join }: { model: string; where: CleanedWhere[]; select?: string[]; join?: any },
+        { model, where, select, join }: { model: string; where: CleanedWhere[]; select?: string[]; join?: any },
       ): Promise<T | null> => {
-        const objectName = resolveProtocolName(model);
-        const bridged = objectName !== model;
-        // At a SAML ACS only: the account lookup asks for the provider's
-        // stable account key, not the NameID (`sso-saml-account-key.ts`).
-        const where = samlAccountKeyWhere(objectName, asked);
-        const filter = convertWhere(model, bridged ? remapWhere(where) : where);
-        let fields = bridged && select ? select.map(camelToSnake) : select;
-        // [#7732] A projection that omits `revoked_at` would make every row look
-        // live to the tombstone rule. Ask for it, then drop it again below if
-        // the caller did not.
-        const revokedAtIsBorrowed =
-          objectName === SystemObjectName.SESSION &&
-          Array.isArray(fields) &&
-          fields.length > 0 &&
-          !fields.includes('revoked_at');
-        if (revokedAtIsBorrowed) fields = [...(fields as string[]), 'revoked_at'];
-
-        const result = await dataEngine.findOne(objectName, { where: filter, fields });
-        if (!result) return null;
-        // [#7732] A revoked session is not a session — see `session-tombstone.ts`.
-        if (await hideRevokedSessionRow(objectName, result)) return null;
-        if (revokedAtIsBorrowed) delete (result as Record<string, unknown>).revoked_at;
-        // [#7823, #7987] Session and account rows come back missing their
-        // credential columns off the engine's generic read path
-        // (`internal: true`); better-auth reads `session.token` back off this
-        // result to re-sign cookies, refresh, sign out and revoke, and reads
-        // `account.{accessToken,refreshToken,idToken}` back off it to answer
-        // and refresh OAuth tokens. Re-attach them through the privileged
-        // accessor. The projection guard uses the CALLER's select, not the
-        // tombstone-borrowed one above.
-        //
-        // [#21197] FIRST, before the client-secret injection below: that
-        // injection parses `sys_sso_provider.oidc_config` off this row, and
-        // the blob is itself `internal` now — injecting into a row the strip
-        // emptied would find nothing to inject into.
-        //
-        // [#24061] The read's own `where` rides along: a column the read was
-        // keyed on (the session lookup by `token`) is answered from it, so
-        // only columns the caller cannot already know cost a privileged read.
-        await reattachInternalFieldsOnRead(
-          internalFieldEngine,
-          objectName,
-          result,
-          bridged && select ? select.map(camelToSnake) : select,
-          bridged ? remapWhere(where) : where,
-        );
-        // [#8009] Read half — MANDATORY. `/sso/callback` reads the provider back
-        // and authenticates to the IdP with the plaintext; encrypt-on-write
-        // without this breaks every federated login.
-        await injectClientSecretOnRead(secretEngine, objectName, result);
-        // The vendor reads `oidcConfig.allowIdpInitiated`; the column answers it.
-        applyIdpInitiatedToOidcConfigOnRead(objectName, result);
-        applyUserInfoOptOutOnRead(objectName, result);
-        // At a SAML ACS only: an unmapped member reads the standard claim its
-        // assertion carries (`sso-saml-standard-claims.ts`). Not on the write
-        // echoes below, which no sign-in reads a mapping from.
-        applyStandardSamlClaimsOnRead(objectName, result);
-        // [#18728] Ruling C's producer half: `sys_organization.metadata` is a
-        // text column holding JSON, and better-auth decodes it on its two
-        // write echoes only. Decode it here so all four READ routes
-        // (`set-active`, `get-full-organization`, `delete`, `list` — every one
-        // of them reaches the row through this verb, `list` via the factory's
-        // fallback join) serve the object `OrganizationSchema` declares.
-        // ⛔ Deliberately NOT in `create` / `update`: see
-        // `organization-metadata-decode.ts`.
-        decodeOrganizationMetadataOnRead(objectName, result as Record<string, unknown>);
-        const norm = normaliseLegacyDates(model, result);
-        return (bridged ? remapKeys(norm, snakeToCamel) : norm) as T;
+        const sessionUser = sessionUserJoinOf(resolveProtocolName(model), where, select, join);
+        if (sessionUser) return (await findSessionWithUser(model, where, sessionUser)) as T | null;
+        return findOneRow<T>(model, where, select);
       },
 
       findMany: async <T>(

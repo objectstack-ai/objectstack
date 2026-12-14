@@ -6,7 +6,7 @@
  * objects) left the section above the visible area and the page read blank.
  * On two columns the list now stays in view and scrolls on its own; a pick the
  * administrator makes brings the section into view when it is not. Driven
- * through Position holders, the smallest page on the shared layout.
+ * through Position Members, the smallest page on the shared layout.
  */
 
 import '@testing-library/jest-dom/vitest';

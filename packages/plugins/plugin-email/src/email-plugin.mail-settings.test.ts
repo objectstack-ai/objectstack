@@ -226,7 +226,7 @@ describe('applyMailSettings — provider=smtp that cannot be built', () => {
     const line = ctx.logger.error.mock.calls[0][0] as string;
     // An error owes the consequence and the fix.
     expect(line).toMatch(/NO mail is delivered over SMTP/);
-    expect(line).toMatch(/Settings → Mail → Host|OS_MAIL_SMTP_HOST/);
+    expect(line).toContain('Setup → Notifications → Email Channel → Host');
   });
 
   it('keeps a boot-configured SMTP transport when the settings page carries no host', async () => {
@@ -500,7 +500,7 @@ describe('registered email service — isConfigured follows the mail settings', 
 // ── sender display name ────────────────────────────────────────────────────
 
 // The Setup walkthrough's finding: an administrator who filled in only
-// Settings → Mail → From email got mail from "ObjectStack <…>" while the
+// Setup → Notifications → Email Channel → From email got mail from "ObjectStack <…>" while the
 // subject and body named the product (`branding.workspace_name`, which the
 // auth mails read). A sender with no display name of its own now carries the
 // product name the auth mails read: the Branding product name when one is

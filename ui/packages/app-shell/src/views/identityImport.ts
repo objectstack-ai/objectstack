@@ -36,9 +36,16 @@ export const IDENTITY_IMPORT_BATCH_SIZE = 500;
 
 export type IdentityPasswordPolicy = 'auto' | 'none' | 'invite' | 'temporary';
 
+/** How a created row's person gets in, as the identity endpoint reports it
+ *  per row (`rows[].delivery` in plugin-auth's `admin-import-users.ts`). */
+export type IdentityRowDelivery = 'email' | 'sms' | 'temporary';
+
 /** Row results from the identity endpoint may carry a one-time password. */
 export type IdentityImportRowResult = ImportRowResult & {
   temporaryPassword?: string;
+  /** How the created row's person gets in. Absent where nothing was
+   *  delivered: an identity-only row, a failed invitation, an update. */
+  delivery?: IdentityRowDelivery;
   /** The row's sign-in identity (email or phone), enriched from the source
    *  rows by the adapter so the one-time-password reveal is usable. */
   identity?: string;
@@ -61,9 +68,9 @@ interface IdentityImportResponse {
      * than re-listed here (objectstack#4115): the hand copy this replaces had
      * drifted on `action`, declaring it optional where the import route's own
      * schema requires it — so every consumer carried a branch for a value the
-     * route always sends. The identity endpoint adds one field of its own.
+     * route always sends. The identity endpoint adds two fields of its own.
      */
-    rows: Array<ImportRowResult & { temporaryPassword?: string }>;
+    rows: Array<ImportRowResult & { temporaryPassword?: string; delivery?: IdentityRowDelivery }>;
   };
 }
 
@@ -234,6 +241,7 @@ export function mergeIdentityBatchResults(
         ...(r.code ? { code: r.code } : {}),
         ...(r.error ? { error: r.error } : {}),
         ...(r.temporaryPassword ? { temporaryPassword: r.temporaryPassword } : {}),
+        ...(r.delivery ? { delivery: r.delivery } : {}),
         ...(identity ? { identity: identity.trim() } : {}),
       });
     }

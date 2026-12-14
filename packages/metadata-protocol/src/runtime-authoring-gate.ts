@@ -93,6 +93,7 @@ import {
     // function the engine's registration calls.
     findUndeclaredFlowCycle,
 } from '@objectstack/metadata-core';
+import { objectBodyAsJudged } from './object-write-own-extensions.js';
 
 /**
  * The structured issue shape a 422 carries — D3's "reuse the Zod envelope".
@@ -748,6 +749,22 @@ export type RuntimePendingDeclarations = RuntimeStackContext & {
      * judged against the app it publishes.
      */
     apps?: readonly unknown[];
+    /**
+     * [ADR-0109 M2 publish half, ruled A′ on objectstack#40552] The batch's
+     * `action` drafts, collected only for a batch carrying a `tool` draft. Not
+     * a context collection: they join the written package's targets a TOOL
+     * write is judged against (`toolRecordReach`), so a package publishing an
+     * action beside the tool record that binds it resolves its own sibling.
+     */
+    actions?: readonly unknown[];
+    /**
+     * [ADR-0164 D1, point 1] The batch's `skill` drafts, collected only for a
+     * batch carrying an `agent` draft. Not a context collection: they join
+     * the skills an AGENT write is judged against (`agentSkills`), so a
+     * package publishing a skill beside the agent that names it resolves its
+     * own sibling.
+     */
+    skills?: readonly unknown[];
 };
 
 /**
@@ -793,6 +810,14 @@ export const CLOSURE_CONTEXT_KEY_BY_TYPE = {
     // write of the same batch is judged against, never a context collection
     // (see {@link RuntimePendingDeclarations}).
     app: 'apps',
+    // [ADR-0109 M2 publish half] A batch's action drafts, joined into the
+    // written package's targets a tool write of the same batch is judged
+    // against, never a context collection (see {@link RuntimePendingDeclarations}).
+    action: 'actions',
+    // [ADR-0164 D1] A batch's skill drafts, joined into the skills an agent
+    // write of the same batch is judged against, never a context collection
+    // (see {@link RuntimePendingDeclarations}).
+    skill: 'skills',
 } as const satisfies Readonly<Record<string, keyof RuntimePendingDeclarations>>;
 
 /**
@@ -1522,6 +1547,38 @@ export function evaluateRuntimeAuthoringGate(args: {
      * registry cannot list), the `apps` family is not judged.
      */
     servedApps?: readonly unknown[];
+    /**
+     * [ADR-0109 M2 publish half, ruled A′ on objectstack#40552] On a `tool`
+     * write: the packages' targets as the impure caller read them, the batch's
+     * own action, flow and object drafts already folded in
+     * (`toolRecordReachOf`). Handed to the shared rules as `toolRecordReach`,
+     * where `validateAiToolRecords` judges the record's binding against them.
+     * Ignored on every other write type. Absent (a write bound to no package,
+     * or a host whose registry cannot list), the binding is not judged.
+     */
+    toolRecordReach?: NonNullable<Parameters<typeof runRuntimeAuthoringRules>[0]['toolRecordReach']>;
+    /**
+     * [ADR-0164 D1, point 1] On an `agent` write: every skill the deployment
+     * holds as the impure caller read them (registry and stored rows folded),
+     * `complete` when its registry could list. The batch's own skill drafts
+     * (`pending.skills`) are folded in by name before the rules run, and the
+     * result is handed to the shared rules as `agentSkills`, where
+     * `validateAgentDeclarations` refuses a skill the agent names that does not
+     * exist or is not an `ask`-surface skill. Ignored on every other write
+     * type. Absent, an unknown skill name is not judged.
+     */
+    agentSkills?: { readonly skills: readonly unknown[]; readonly complete: boolean };
+    /**
+     * [#33378] On an `object` write: the fields the WRITTEN package's
+     * published extension of the written object adds, as the registry holds
+     * them. A fact only the host holds, of the #6285 kind, read by the impure
+     * caller (`ownPackageExtensionFieldsOf`). The shared rules judge the body
+     * with them folded on, as `os build` judges the package
+     * ({@link objectBodyAsJudged}); the persisted body is unchanged. Ignored on
+     * every other write type. Absent, the body is judged as written, bar the
+     * batch's own extension draft of it (`pending.objectExtensions`).
+     */
+    ownObjectExtensionFields?: Readonly<Record<string, unknown>>;
 }): RuntimeAuthoringVerdict {
     const toIssue = issueOf(args.userTextLocales ?? []);
     // [#26188] The one finding a draft hears: a hierarchy scope this runtime
@@ -1571,7 +1628,16 @@ export function evaluateRuntimeAuthoringGate(args: {
 
     const result = runRuntimeAuthoringRules({
         type: args.type,
-        item: args.body,
+        // [#33378] An object write is judged with its own package's extension
+        // of it folded on (published, or this batch's draft), as the build
+        // judges it; the stored body is the body as written.
+        item: objectBodyAsJudged(
+            args.type,
+            args.name,
+            args.body,
+            args.ownObjectExtensionFields,
+            args.pending?.objectExtensions,
+        ),
         ...(args.packageScope !== undefined ? { packageScope: args.packageScope } : {}),
         // [#10377] Live universe + this batch's own pending drafts, folded per
         // collection. Uniform across all five on purpose: the closure ruling
@@ -1611,6 +1677,20 @@ export function evaluateRuntimeAuthoringGate(args: {
         // against, with the batch's app drafts replacing their live selves.
         ...(args.type === 'translation' && args.servedApps !== undefined
             ? { servedApps: mergePendingDeclarations(args.servedApps, args.pending?.apps) }
+            : {}),
+        // [ADR-0109 M2 publish half] The packages' targets a tool record binds.
+        ...(args.type === 'tool' && args.toolRecordReach !== undefined
+            ? { toolRecordReach: args.toolRecordReach }
+            : {}),
+        // [ADR-0164 D1] The skills an agent names, with the batch's skill
+        // drafts replacing their live selves.
+        ...(args.type === 'agent' && args.agentSkills !== undefined
+            ? {
+                agentSkills: {
+                    skills: mergePendingDeclarations(args.agentSkills.skills, args.pending?.skills),
+                    complete: args.agentSkills.complete,
+                },
+            }
             : {}),
     });
 

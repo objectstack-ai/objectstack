@@ -3,7 +3,7 @@
 /**
  * [ADR-0131] An out-of-office delegation applies only in its own organization.
  *
- * `ApprovalService.lookupActiveDelegation` reads a `sys_approval_delegation`
+ * `ApproverResolver.lookupActiveDelegation` reads a `sys_approval_delegation`
  * row the way `grantAppliesInTenant` (`@objectstack/core`) reads a stored
  * position or permission-set grant: the row reroutes an approver only when its
  * organization is the request's organization. The reading it replaces kept a

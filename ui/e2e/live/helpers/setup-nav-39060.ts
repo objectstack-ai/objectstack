@@ -166,10 +166,10 @@ const PLATFORM_SETTINGS_ENTRIES = [
   // group_routing_approvals: the group's own gate.
   'Requests',
   'Assignment Rules',
-  'Queues',
+  'Work Queues',
   // group_access_sharing: plugin-sharing's entries.
   'Sharing Rules',
-  'Record Shares',
+  'Sharing Details',
   // group_audit_data
   'Data Retention',
   'File Storage',
@@ -200,13 +200,13 @@ export const ROLES = {
       // Ruling 7363954462 (permission sets: option A): five entries.
       'Access & Sharing': [
         'Positions and Permissions',
-        'Position Holders',
-        'Permission Set Assignment',
+        'Position Members',
+        'Permission Set Grants',
         'Sharing Rules',
-        'Record Shares',
+        'Sharing Details',
       ],
       'Apps & AI': ['Installed Apps', 'AI Model Service', 'Connect an AI Assistant'],
-      'Routing & Approvals': ['Requests', 'Action History', 'Delegations (OOO)', 'Assignment Rules', 'Queues', 'Queue Members'],
+      'Routing & Approvals': ['Requests', 'Action History', 'Delegations (OOO)', 'Assignment Rules', 'Work Queues', 'Queue Members'],
       'Audit & Data': ['Audit Log', 'Recycle Bin', 'Data Retention', 'File Storage'],
       'Company Settings': ['Branding', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps'],
       'Currency & Units': ['Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
@@ -242,7 +242,7 @@ export const ROLES = {
     ],
     sees: {
       'Users & Organization': ['Company Information', 'Users'],
-      'Access & Sharing': ['Position Holders', 'Permission Set Assignment'],
+      'Access & Sharing': ['Position Members', 'Permission Set Grants'],
       'Audit & Data': ['Audit Log', 'Recycle Bin'],
       'Company Settings': ['Language & Region'],
       'Login & Security': ['Access policy'],
@@ -275,7 +275,7 @@ export const ROLES = {
     ],
     sees: {
       'Users & Organization': ['Company Information', 'Users', 'Invitations', 'Teams', 'Business Units'],
-      'Access & Sharing': ['Position Holders', 'Permission Set Assignment'],
+      'Access & Sharing': ['Position Members', 'Permission Set Grants'],
       'Audit & Data': ['Recycle Bin'],
       'Company Settings': ['Language & Region', 'Working Calendars', 'Holidays & Workday Swaps'],
       'Currency & Units': ['Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
@@ -313,7 +313,12 @@ export async function openGroups(menu: Locator, labels: string[]): Promise<void>
   }
 }
 
-/** Wait until the menu has drawn its groups. */
+/**
+ * Wait until the menu has drawn its first group. Only the first: on a phone a
+ * menu longer than the window draws the sections that fit in its first frame
+ * and the rest in a transition right after it (`PhoneFirstFrame` in
+ * `@object-ui/layout`), so a read of the whole menu must retry until it holds.
+ */
 export async function menuDrawn(menu: Locator, firstGroup: string): Promise<void> {
   await expect(groupButton(menu, firstGroup)).toBeVisible({ timeout: 30_000 });
 }
@@ -324,7 +329,9 @@ export async function menuDrawn(menu: Locator, firstGroup: string): Promise<void
  */
 export async function expectRoleMenu(menu: Locator, role: RoleExpectation): Promise<void> {
   await menuDrawn(menu, role.groups[0]);
-  expect(await groupLabels(menu)).toEqual(role.groups);
+  // Retried, not read once: the admin's phone menu is drawn in two stages (see
+  // `menuDrawn`), and its first frame holds only the first four groups.
+  await expect.poll(() => groupLabels(menu)).toEqual(role.groups);
   if (role.overview) await expect(entryLink(menu, 'System Overview')).toBeVisible();
   else await expect(entryLink(menu, 'System Overview')).toHaveCount(0);
 

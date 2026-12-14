@@ -529,6 +529,8 @@ describe('authoring-rule registry wiring (#4409)', () => {
         'validateFormLayout',
         // #25650 — a form open to anonymous intake declaring a file field.
         'validatePublicFormFileFields',
+        // #39852 — an object-required field in a section gated on the acting user.
+        'validateRequiredInGatedSections',
         // #28005 — a thank-you panel naming a field the engine does not generate.
         'validateThankYouRecordFields',
         ...FAMILY,

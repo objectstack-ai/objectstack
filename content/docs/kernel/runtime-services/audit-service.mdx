@@ -127,9 +127,10 @@ caller's side:
   told nothing.
 - The most common cause of a failing insert is a datasource split rather than a broken
   write: `sys_audit_log` carries an ADR-0057 `audit` lifecycle class, which routes it to a
-  dedicated `telemetry` datasource whenever one is registered — `os dev` provisions one by
-  default as a sibling SQLite file. A "no such table" here usually means the write ran
-  against a different datasource than the one the table was created in.
+  dedicated `telemetry` datasource whenever one is registered — no boot registers one by
+  default, and setting `OS_TELEMETRY_DB` to a path provisions it as a separate SQLite file.
+  A "no such table" here usually means the write ran against a different datasource than
+  the one the table was created in.
 
 ## Not this: the settings audit sink
 

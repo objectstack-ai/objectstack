@@ -169,17 +169,19 @@ describe('[#28508] a plain member\'s /auth/me/permissions answers hasAnyQueue (a
 // ─── [#34602] objectsUsingQueues: which objects use queues ───────────────────
 //
 // Through the same door, the per-object answer beside `hasAnyQueue`: the
-// objects on which the list's "In a queue" filter can find something — a
-// record sits in a queue now (no owner, a queue set), OR an active assignment
-// rule routes the object into a queue. Narrowed to what the caller may read.
+// objects on which the list offers the "In a queue" filter. #40241 (ruling E)
+// made it rules-only: an object is named when an active assignment rule routes
+// its new records into a queue. Records sitting in a queue are no longer read,
+// so an object whose records are only parked in a queue by hand is NOT named;
+// that is the accepted cost. Narrowed to what the caller may read.
 //
 // One boot. A declared queue and four objects:
 //   qobj_case     — a declared rule parks its new records in the queue  ⇒ named
-//   qobj_memo     — no rule, nothing queued at first; then a record is
-//                   parked by hand (no owner, a queue set)               ⇒ named after
+//   qobj_memo     — no rule; a record is parked by hand (no owner, a
+//                   queue set)                                           ⇒ not named (accepted cost)
 //   qobj_note     — no rule, an OWNED record with a queue left on it     ⇒ not named
-//   qobj_secret   — a record sitting in the queue, but the member may
-//                   not read the object                                  ⇒ named for the admin only
+//   qobj_secret   — a declared rule routes it into the queue, but the
+//                   member may not read the object                       ⇒ named for the admin only
 // and one `ownership: 'org'` object, which carries no queue column at all.
 
 const QOBJ_QUEUE = 'qobj_desk';
@@ -226,6 +228,11 @@ const stackWithQueueObjects = () =>
       label: 'Case intake',
       object: 'qobj_case',
       entries: [{ name: 'all', assignTo: { type: 'queue', value: QOBJ_QUEUE } }],
+    }, {
+      name: 'qobj_secret_intake',
+      label: 'Secret intake',
+      object: 'qobj_secret',
+      entries: [{ name: 'all', assignTo: { type: 'queue', value: QOBJ_QUEUE } }],
     }],
     permissions: [qobjReader],
   } as never);
@@ -271,14 +278,13 @@ describe('[#34602] /auth/me/permissions answers objectsUsingQueues through the r
     expect((await objectsUsingQueuesAs(stack, member)).objects).toEqual(['qobj_case']);
   });
 
-  it('a record parked in a queue by hand names its object from the next read on', async () => {
+  it('a record parked in a queue by hand does not name its object: no rule routes it (#40241, the accepted cost)', async () => {
     await systemInsert('qobj_memo', { name: 'parked', owner_id: null, queue: QOBJ_QUEUE });
-    expect((await objectsUsingQueuesAs(stack, member)).objects).toEqual(['qobj_case', 'qobj_memo']);
+    expect((await objectsUsingQueuesAs(stack, member)).objects).toEqual(['qobj_case']);
   });
 
-  it('an object the member may not read is named for the admin, never for the member', async () => {
-    await systemInsert('qobj_secret', { name: 'hidden', owner_id: null, queue: QOBJ_QUEUE });
-    expect((await objectsUsingQueuesAs(stack, member)).objects).toEqual(['qobj_case', 'qobj_memo']);
-    expect((await objectsUsingQueuesAs(stack, admin)).objects).toEqual(['qobj_case', 'qobj_memo', 'qobj_secret']);
+  it('an object a rule routes into a queue, which the member may not read, is named for the admin, never for the member', async () => {
+    expect((await objectsUsingQueuesAs(stack, member)).objects).toEqual(['qobj_case']);
+    expect((await objectsUsingQueuesAs(stack, admin)).objects).toEqual(['qobj_case', 'qobj_secret']);
   });
 });

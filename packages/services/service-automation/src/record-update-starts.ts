@@ -37,6 +37,7 @@ import type { AutomationContext, RecordUpdateStartsInput } from '@objectstack/sp
 import type { RecordUpdateStart } from '@objectstack/spec/api';
 import { startConditionHolds } from './dag-traversal.js';
 import type { AutomationEngine, FlowTriggerBinding } from './engine.js';
+import type { EnablementModule } from './engine-enablement.js';
 
 /**
  * What the preview reads. `ExtensionsModule` (#38905 item 3) builds it: the
@@ -51,7 +52,7 @@ export interface RecordUpdateStartsHost {
     seedRunVariables(flow: FlowParsed, flowName: string, context: AutomationContext | undefined, runId: string): Map<string, unknown>;
     evaluateCondition: AutomationEngine['evaluateCondition'];
     flowSlotName(key: string): string;
-    subflowTargets: AutomationEngine['subflowTargets'];
+    subflowTargets: EnablementModule['subflowTargets'];
 }
 
 /** The run id a preview's variables carry: no run exists, and none is recorded. */

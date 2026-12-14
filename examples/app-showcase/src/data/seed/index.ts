@@ -367,8 +367,9 @@ const fieldZoo = defineSeed(FieldZoo, {
  * (currency, effective_date): the second row's date is relative to the boot,
  * like every seeded invoice date, so a replay on a later day moves that row's
  * date instead of adding a row. Seeded rows say `source: 'manual'` — the seed
- * plays the administrator typing them in Setup → Exchange Rates; the
- * `showcase_exchange_rate_sync` flow template is what writes `source: 'app'`.
+ * plays the administrator typing them in Setup → Currency & Units → Exchange
+ * Rates; the `showcase_exchange_rate_sync` flow template is what writes
+ * `source: 'app'`.
  */
 const exchangeRates = SeedSchema.parse({
   object: 'sys_exchange_rate',

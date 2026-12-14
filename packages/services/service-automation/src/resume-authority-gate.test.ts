@@ -275,7 +275,7 @@ describe('resume authorization gate (#3801)', () => {
     engine.registerFlow('gated_flow', pauseFlow('gated_flow', 'gated_pause') as never);
     const paused = await engine.execute('gated_flow');
 
-    const run = (engine as any).suspendedRuns.get(paused.runId!);
+    const run = (engine as any).suspension.suspendedRuns.get(paused.runId!);
     expect(run.nodeType).toBe('gated_pause');
   });
 
@@ -304,7 +304,7 @@ describe('resume authorization gate (#3801)', () => {
 
     // Strip the tag from both the hot cache and the durable row, exactly as a
     // pause persisted by an older build would come back.
-    const cached = (e as any).suspendedRuns.get(paused.runId!);
+    const cached = (e as any).suspension.suspendedRuns.get(paused.runId!);
     delete cached.nodeType;
     const stored = await store.load(paused.runId!);
     delete (stored as any).nodeType;
@@ -399,7 +399,7 @@ describe('resume authorization gate (#3801)', () => {
     const launch = (e: AutomationEngine) =>
       e.execute('batch_flow', { params: { items: [{ id: 't1' }, { id: 't2' }] } });
     const mapState = (e: AutomationEngine, runId: string) =>
-      (e as any).suspendedRuns.get(runId)?.variables?.['signoffs.$mapState'];
+      (e as any).suspension.suspendedRuns.get(runId)?.variables?.['signoffs.$mapState'];
 
     it('refuses a resume of the MAP PARENT while an item is parked on a gated node', async () => {
       registerBatch(engine, 'gated_pause');

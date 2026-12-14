@@ -18,8 +18,9 @@
  * > worth having: the hazard is the NEXT predicate added to one of them, which
  * > would ship bare with every authoring-time signal green.
  *
- * The page body is a single `mcp:connect-agent` widget plus a `page:header`,
- * both live SDUI surfaces that can grow a `visibleWhen` at any time.
+ * The page body is a single `mcp:connect-agent` widget, a live SDUI surface
+ * that can grow a `visibleWhen` at any time. (Its `page:header` retired: the
+ * console header draws the page's label and description.)
  *
  * The detector lives in `@objectstack/lint` (`page-envelope-audit.ts` — its
  * header carries the hazard and the three-door design; its own test file
@@ -259,15 +260,15 @@ describe('downgrade control — the shipped page, bare predicate injected', () =
     // i.e. the exact next-predicate the card names as the hazard for this page.
     const source = JSON.parse(JSON.stringify(CONNECT_AGENT_PAGE)) as AnyRec;
     const regions = source.regions as AnyRec[];
-    const widget = (regions[1]!.components as AnyRec[])[0]!;
+    const widget = (regions[0]!.components as AnyRec[])[0]!;
     expect(widget.type).toBe('mcp:connect-agent');
     widget.visibleWhen = BARE;
 
     const audit = auditPageExpressionEnvelopes(source, pageLabel('CONNECT_AGENT_PAGE', source as unknown as Page));
-    expect(audit.findings.map(f => f.path)).toEqual(['regions[1].components[0].visibleWhen']);
+    expect(audit.findings.map(f => f.path)).toEqual(['regions[0].components[0].visibleWhen']);
     const rendered = renderBareExpressionFindings(audit.findings);
     expect(rendered).toContain('connect_agent');
-    expect(rendered).toContain('regions[1].components[0].visibleWhen');
+    expect(rendered).toContain('regions[0].components[0].visibleWhen');
     expect(rendered).toContain('authored BARE');
 
     const pristine = auditPageExpressionEnvelopes(
@@ -275,18 +276,6 @@ describe('downgrade control — the shipped page, bare predicate injected', () =
       pageLabel('CONNECT_AGENT_PAGE', CONNECT_AGENT_PAGE),
     );
     expect(renderBareExpressionFindings(pristine.findings)).toBe('');
-  });
-
-  it('flags the header region too — the other live SDUI surface on this page', () => {
-    const source = JSON.parse(JSON.stringify(CONNECT_AGENT_PAGE)) as AnyRec;
-    const regions = source.regions as AnyRec[];
-    const header = (regions[0]!.components as AnyRec[])[0]!;
-    expect(header.type).toBe('page:header');
-    header.visibleWhen = BARE;
-
-    const audit = auditPageExpressionEnvelopes(source, pageLabel('CONNECT_AGENT_PAGE', source as unknown as Page));
-    expect(audit.findings.map(f => f.path)).toEqual(['regions[0].components[0].visibleWhen']);
-    expect(renderBareExpressionFindings(audit.findings)).toContain('connect_agent');
   });
 });
 

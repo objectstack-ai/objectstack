@@ -11,6 +11,27 @@
  */
 const es = {
   marketplace: {
+    // objectstack#39798 — the install's question about an earlier install's sample rows, and the not-loaded notice.
+    earlierSampleData: {
+      title: "Siguen aquí los datos de ejemplo de una instalación anterior",
+      body: "Siguen aquí {{count}} registros de ejemplo de una instalación anterior de {{name}}. Esta instalación aún no ha cargado sus propios datos de ejemplo. ¿Qué hacemos con ellos?",
+      body_one: "Sigue aquí {{count}} registro de ejemplo de una instalación anterior de {{name}}. Esta instalación aún no ha cargado sus propios datos de ejemplo. ¿Qué hacemos con él?",
+      body_many: "Siguen aquí {{count}} registros de ejemplo de una instalación anterior de {{name}}. Esta instalación aún no ha cargado sus propios datos de ejemplo. ¿Qué hacemos con ellos?",
+      body_other: "Siguen aquí {{count}} registros de ejemplo de una instalación anterior de {{name}}. Esta instalación aún no ha cargado sus propios datos de ejemplo. ¿Qué hacemos con ellos?",
+      bodyInLanguages: "Siguen aquí {{count}} registros de ejemplo de una instalación anterior de {{name}}, en {{languages}}. Esta instalación aún no ha cargado sus propios datos de ejemplo. ¿Qué hacemos con ellos?",
+      bodyInLanguages_one: "Sigue aquí {{count}} registro de ejemplo de una instalación anterior de {{name}}, en {{languages}}. Esta instalación aún no ha cargado sus propios datos de ejemplo. ¿Qué hacemos con él?",
+      bodyInLanguages_many: "Siguen aquí {{count}} registros de ejemplo de una instalación anterior de {{name}}, en {{languages}}. Esta instalación aún no ha cargado sus propios datos de ejemplo. ¿Qué hacemos con ellos?",
+      bodyInLanguages_other: "Siguen aquí {{count}} registros de ejemplo de una instalación anterior de {{name}}, en {{languages}}. Esta instalación aún no ha cargado sus propios datos de ejemplo. ¿Qué hacemos con ellos?",
+      keep: "Conservarlos y cargar también los nuevos datos de ejemplo",
+      clear: "Eliminar esos {{count}} registros y cargar los nuevos datos de ejemplo",
+      clear_one: "Eliminar ese {{count}} registro y cargar los nuevos datos de ejemplo",
+      clear_many: "Eliminar esos {{count}} registros y cargar los nuevos datos de ejemplo",
+      clear_other: "Eliminar esos {{count}} registros y cargar los nuevos datos de ejemplo",
+      none: "Continuar sin datos de ejemplo",
+      notLoadedRestored: "Esta aplicación se restauró tras restablecer la base de datos. Sus datos de ejemplo no se cargaron.",
+      notLoadedHeld: "Esta aplicación se instaló sin sus datos de ejemplo.",
+      load: "Cargar datos de ejemplo",
+    },
     objectExtensions: {
       title: "Modifica objetos existentes",
       intro: "La instalación modifica estos objetos que ya existen en este entorno:",
@@ -239,7 +260,7 @@ const es = {
       preview: {
         title: "¿Instalar {{name}}?",
         reinstallTitle: "¿Reinstalar {{name}}?",
-        keepsCustomizations: "Las personalizaciones de {{name}} en este entorno se conservan: reinstalar solo reemplaza los metadatos propios del paquete, y los cambios guardados en su paquete de personalización se mantienen tal como están.",
+        keepsCustomizations: "Las personalizaciones de {{name}} en este entorno se conservan: instalar encima solo reemplaza los metadatos propios del paquete, y los cambios guardados en su paquete de personalización se mantienen tal como están.",
         intro: "La instalación añade lo siguiente a este runtime:",
         reading: "Leyendo lo que añade este paquete…",
         unreadable: "No se pudo leer antes de instalar lo que añade este paquete. El resultado de la instalación indica lo que se cargó.",
@@ -252,6 +273,8 @@ const es = {
         suggestsEveryone: "Después sugerirá conceder «{{set}}» a todos los usuarios con sesión iniciada (la posición Everyone). No se concede nada hasta que lo aceptes.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'La reinstalación vuelve a registrar este paquete, con lo siguiente:',
+        // objectstack#39472 — the opening line of an install over an OLDER version: the update's, not the reinstall's.
+        updateIntro: 'La actualización instala la v{{version}} sobre la v{{from}} instalada, con lo siguiente:',
         sampleLanguage: 'Idioma de los datos de ejemplo',
         sampleLanguageReading: 'Leyendo…',
         sampleLanguageAll: 'todos los idiomas que incluye la aplicación',

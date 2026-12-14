@@ -158,7 +158,7 @@ export function negotiatedServiceLocale(service: RefusalI18nService, requested: 
  * through that call at all: the child's outcome reaches its parent on one of
  * the two resumed legs instead — the delegated resume
  * ({@link AutomationEngine.resumeInternal}'s `subflow:` block, which drives the
- * child itself) and the up-bubble ({@link AutomationEngine.bubbleToParent},
+ * child itself) and the up-bubble (`SuspensionModule#bubbleToParent`,
  * where the child's own frame drives the parent). Neither leg had an arm for
  * `refused`, so the two failed differently and both fail-open in their own way:
  * the delegated leg read the refusal as an ordinary success and walked the
@@ -184,7 +184,7 @@ export interface ChildRunRefusal {
 /**
  * The definition-level input-schema guard's own throw type (#10025).
  *
- * {@link AutomationEngine.validateNodeInputSchemas} used to throw bare
+ * {@link FlowCatalogModule.validateNodeInputSchemas} used to throw bare
  * `Error`s, which left `execute()`'s catch no way to tell "the definition
  * refused to dispatch" from "a node ran and failed" without a regex over the
  * message — the tolerant-consumer shape PD #12 forbids. This class is the
@@ -199,7 +199,7 @@ export class InputSchemaViolationError extends Error {}
 
 /**
  * Whether `err` is the node input-schema check's refusal
- * ({@link AutomationEngine.validateNodeInputSchemas}), the one a dry run
+ * ({@link FlowCatalogModule.validateNodeInputSchemas}), the one a dry run
  * answers `FLOW_INPUT_SCHEMA_INVALID` for, as `execute` does.
  */
 export function isInputSchemaViolation(err: unknown): boolean {

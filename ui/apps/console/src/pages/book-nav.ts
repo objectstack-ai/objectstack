@@ -180,9 +180,14 @@ export function bookNamedBy(segment: string, books: Book[]): Book | null {
   return books.find((b) => b.name === segment) ?? null;
 }
 
-/** Compile a `*`-glob over doc names to a RegExp anchored on the whole name. */
+/**
+ * Compile a `*`-glob over doc names to a RegExp anchored on the whole name.
+ * `*` is the only wildcard: every other character, each RegExp metacharacter
+ * included, is matched literally, so a pattern matches only what its `*`
+ * wildcards spell and no spelling fails to compile (the framework's reading).
+ */
 function globToRegExp(glob: string): RegExp {
-  const escaped = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+  const escaped = glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
   return new RegExp(`^${escaped}$`);
 }
 
@@ -190,6 +195,62 @@ function matchesInclude(doc: ResolverDoc, include: BookInclude, scopePackage?: s
   if (scopePackage && pkgOf(doc) !== scopePackage) return false;
   if (typeof include === 'string') return globToRegExp(include).test(doc.name);
   return Array.isArray(doc.tags) && doc.tags.includes(include.tag);
+}
+
+/**
+ * Of the docs that share one name, the one a book scoped to `scope` means —
+ * the framework resolver's per-name reading (`docInScope`, ADR-0046 §6.7: a
+ * doc is its owning package and its name). The scope's own doc first; else
+ * the doc with no stamped package; else the last listed. Judged on the stamp,
+ * never on {@link pkgOf}'s name-prefix fallback.
+ */
+function docInScope(candidates: readonly ResolverDoc[], scope?: string): ResolverDoc | undefined {
+  if (candidates.length === 0) return undefined;
+  if (scope) {
+    const own = candidates.find((d) => d.packageId === scope);
+    if (own) return own;
+  }
+  return candidates.find((d) => !d.packageId) ?? candidates[candidates.length - 1];
+}
+
+/** The docs grouped by name, in corpus order within each name. */
+function docsByName(docs: readonly ResolverDoc[]): Map<string, ResolverDoc[]> {
+  const byName = new Map<string, ResolverDoc[]>();
+  for (const d of docs) {
+    const list = byName.get(d.name);
+    if (list) list.push(d);
+    else byName.set(d.name, [d]);
+  }
+  return byName;
+}
+
+/** One doc per name — the one {@link docInScope} picks — in first-seen order. */
+function oneDocPerName(matched: readonly ResolverDoc[], scope?: string): ResolverDoc[] {
+  return [...docsByName(matched).values()].map((candidates) => docInScope(candidates, scope) as ResolverDoc);
+}
+
+/**
+ * The doc names some package in `packages` stamps (`packageId`) — the names a
+ * book of those packages holds its own doc of (ADR-0048 §3.3, prefer-local).
+ * Judged on the stamp, never on {@link pkgOf}'s name-prefix fallback.
+ */
+function namesStampedBy(docs: readonly ResolverDoc[], packages: readonly string[]): Set<string> {
+  const names = new Set<string>();
+  if (packages.length === 0) return names;
+  for (const d of docs) {
+    if (d.packageId && packages.includes(d.packageId)) names.add(d.name);
+  }
+  return names;
+}
+
+/**
+ * Whether a doc is owned as a book is owned (ADR-0046 §6.7, the framework's
+ * `ownedAsBook`): stamped with the book's own package, or, for a book bound to
+ * no package, bound to none either. Judged on the stamp, never on
+ * {@link pkgOf}'s name-prefix fallback.
+ */
+function ownedAsBook(doc: ResolverDoc, bookPackage?: string): boolean {
+  return (doc.packageId || undefined) === (bookPackage || undefined);
 }
 
 function byOrderThenLabel(a: ResolverDoc, b: ResolverDoc): number {
@@ -203,6 +264,20 @@ function entryFromDoc(doc: ResolverDoc): ResolvedEntry {
 /**
  * Resolve a book spine against the current doc set into a rendered tree.
  * Faithful port of ADR-0046 §6.2.1 — see book-nav.ts header.
+ *
+ * A name stands for ONE doc of the book, as the framework resolver reads it
+ * (ADR-0046 §6.7): a pinned page, a rule and a `...` rest each resolve a name
+ * several docs share to the doc of the group's scope, else the doc with no
+ * stamped package, else the last listed ({@link docInScope}).
+ *
+ * A book of a package is a package-addressed surface (ADR-0048 §3.3,
+ * prefer-local; objectstack ruling 7511624561): a doc with no stamped package
+ * — the environment's own entry — of a name one of the book's packages stamps
+ * joins none of the book's groups by rule, by explicit placement or by a `...`
+ * rest, and is none of its orphans. The book's packages are judged as ONE set,
+ * so the entry never stands in for the book's own doc, whatever order the
+ * groups come in. A pinned name keeps the per-scope order. A book with no
+ * package scope has nothing to yield to.
  *
  * `books` is every authored book: a doc one of them claims is placed, not
  * "left unplaced" (§6.4), so it never lands in this book's Uncategorized
@@ -223,7 +298,33 @@ export function resolveBookTree(
     .map((x) => x.g);
 
   const claimed = new Set<string>();
-  const byName = new Map(docs.map((d) => [d.name, d] as const));
+  const byName = docsByName(docs);
+  // A pinned name: the scope's own doc, then the one with no stamped package,
+  // then the last listed, so a cross-package pin still resolves.
+  const pinnedDoc = (name: string, scope: string | undefined): ResolverDoc | undefined =>
+    docInScope(byName.get(name) ?? [], scope);
+
+  // The book's packages: the book's own plus every group's `package`.
+  const ownPackages = [scopeDefault, ...groupsSorted.map((g) => g.package)].filter(
+    (p): p is string => typeof p === 'string' && p.length > 0,
+  );
+  // A doc with no stamped package yields, everywhere in this book, to the
+  // book's own doc of its name: the book's packages are judged as one set,
+  // never one group's scope at a time.
+  const stampedByBook = namesStampedBy(docs, ownPackages);
+  const yieldsToBookDoc = (d: ResolverDoc): boolean => !d.packageId && stampedByBook.has(d.name);
+  // A public book reaches only the docs it owns, or names (ADR-0046 §6.7, as
+  // the framework resolver reads it): its rules, its `...` rest and a doc's
+  // own `group` placement reach only the docs owned as the book is owned
+  // ({@link ownedAsBook}); a pinned name is not asked this.
+  const reachesOwnedOnly = book.audience === 'public';
+  const reaches = (d: ResolverDoc): boolean => !reachesOwnedOnly || ownedAsBook(d, scopeDefault);
+  // A group's members by rule or explicit placement, before one doc per name.
+  const memberOf = (d: ResolverDoc, group: BookGroup, scope: string | undefined): boolean =>
+    !yieldsToBookDoc(d) &&
+    reaches(d) &&
+    ((group.include != null && matchesInclude(d, group.include, scope)) ||
+      (d.group != null && d.group === group.key));
 
   // First pass: rule/explicit membership for groups WITHOUT an explicit
   // `pages` override, so a `...` in an override group can later draw from rest.
@@ -231,13 +332,10 @@ export function resolveBookTree(
   for (const group of groupsSorted) {
     if (group.pages) continue;
     const scope = group.package ?? scopeDefault;
-    const members = docs.filter((d) => {
-      if (claimed.has(d.name)) return false;
-      return (
-        (group.include != null && matchesInclude(d, group.include, scope)) ||
-        (d.group != null && d.group === group.key)
-      );
-    });
+    const members = oneDocPerName(
+      docs.filter((d) => !claimed.has(d.name) && memberOf(d, group, scope)),
+      scope,
+    );
     members.sort(byOrderThenLabel);
     members.forEach((d) => claimed.add(d.name));
     derivedMembers.set(group.key, members);
@@ -256,12 +354,9 @@ export function resolveBookTree(
         if (node === '---') {
           entries.push({ separator: true });
         } else if (node === '...') {
-          const rest = docs.filter(
-            (d) =>
-              !claimed.has(d.name) &&
-              !pinned.has(d.name) &&
-              ((group.include != null && matchesInclude(d, group.include, scope)) ||
-                (d.group != null && d.group === group.key)),
+          const rest = oneDocPerName(
+            docs.filter((d) => !claimed.has(d.name) && !pinned.has(d.name) && memberOf(d, group, scope)),
+            scope,
           );
           rest.sort(byOrderThenLabel);
           rest.forEach((d) => {
@@ -269,11 +364,11 @@ export function resolveBookTree(
             entries.push(entryFromDoc(d));
           });
         } else if (typeof node === 'string') {
-          const d = byName.get(node);
+          const d = pinnedDoc(node, scope);
           claimed.add(node);
           entries.push(d ? entryFromDoc(d) : { doc: node }); // missing doc → renderer shows "not found"
         } else if (node.doc) {
-          const d = byName.get(node.doc);
+          const d = pinnedDoc(node.doc, scope);
           claimed.add(node.doc);
           entries.push({
             ...(d ? entryFromDoc(d) : { doc: node.doc }),
@@ -298,13 +393,12 @@ export function resolveBookTree(
   // resolver answers the same since objectstack#20980). Another package's
   // unplaced doc is that package's own book's orphan, not this one's. A book
   // that declares no package keeps every unclaimed doc. A doc another book in
-  // `books` claims is not an orphan either.
-  const ownPackages = [scopeDefault, ...groupsSorted.map((g) => g.package)].filter(
-    (p): p is string => typeof p === 'string' && p.length > 0,
-  );
+  // `books` claims is not an orphan either. A doc with no stamped package
+  // whose name one of the book's packages stamps is none of its orphans
+  // (`yieldsToBookDoc`): the name is listed once, as the book's own doc.
   const claimedByAnyBook = books ? claimedByBooks(books, docs) : undefined;
   const orphans = docs
-    .filter((d) => !claimed.has(d.name) && !claimedByAnyBook?.has(d.name))
+    .filter((d) => !claimed.has(d.name) && !claimedByAnyBook?.has(d.name) && !yieldsToBookDoc(d))
     .filter((d) => ownPackages.length === 0 || ownPackages.some((p) => matchesInclude(d, '*', p)))
     .sort(byOrderThenLabel);
   if (orphans.length) {

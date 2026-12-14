@@ -172,14 +172,21 @@ describe('[#39652] a sealed row the delete door refuses: the census prescribes n
 describe('[#39652] the census asks the verdict deleteMetaItem applies on the kernel it runs on', () => {
     const HOST_CONFIG = { environmentId: undefined };
 
-    it.each(['job', 'queue', 'sharing_rule', 'assignment_rule', 'agent', 'api'])(
+    it.each(['job', 'queue', 'sharing_rule', 'assignment_rule', 'api'])(
         'host-config %s: the delete takes the raw-engine path and removes the row, so the old remedy stands',
         (type) => {
             expect(sealedOverlayRowOf(hostOf(['com.acme.crm'], HOST_CONFIG), type, 'guide')).toEqual({ type, name: 'guide' });
         },
     );
 
-    it.each(['hook', 'flow', 'action', 'doc', 'mapping'])(
+    // [ADR-0164 D1] `agent` left the raw-engine list above when it became
+    // runtime-creatable: its delete now takes the repository path, so the
+    // host-config kernel refuses the sealed row as the environment one does.
+    it('host-config agent beside one holder: refused, as on an environment kernel', () => {
+        expect(sealedOverlayRowOf(hostOf(['com.acme.crm'], HOST_CONFIG), 'agent', 'guide')).toEqual({ type: 'agent', name: 'guide', removalRefused: true });
+    });
+
+    it.each(['hook', 'flow', 'action', 'doc', 'mapping', 'agent'])(
         'host-config %s with no single pair: refused on both kernels',
         (type) => {
             const shippers = ['com.acme.crm', 'com.acme.ops'];

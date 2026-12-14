@@ -76,6 +76,8 @@
  * allowed object.
  */
 
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -183,7 +185,7 @@ function stubObjectReads(protocol: ObjectStackProtocolImplementation, definition
 
 // ── The two doors ─────────────────────────────────────────────────────────────
 
-interface Answer { status: number; code?: string; fields?: string[]; records?: number }
+interface Answer { status: number; code?: string; fields?: string[]; entries?: string[]; records?: number }
 interface Door {
     patch(body: unknown, object?: string): Promise<Answer>;
     create(body: unknown, object?: string): Promise<Answer>;
@@ -201,6 +203,11 @@ const codeOf = (body: any): string | undefined =>
 const fieldsOf = (body: any): string[] | undefined => {
     const fields = Array.isArray(body?.fields) ? body.fields : body?.error?.details?.fields;
     return Array.isArray(fields) ? fields.map((f: any) => f?.field).sort() : undefined;
+};
+/** Each refusal entry as `field code`, in the order the door answered them. */
+const entriesOf = (body: any): string[] | undefined => {
+    const fields = Array.isArray(body?.fields) ? body.fields : body?.error?.details?.fields;
+    return Array.isArray(fields) ? fields.map((f: any) => `${f?.field} ${f?.code}`) : undefined;
 };
 /** How many records a query answered: `RestServer`'s `records`, the dispatcher's `data.records`. */
 const recordsOf = (body: any): number | undefined => {
@@ -239,7 +246,7 @@ async function bootRestServer(): Promise<Door> {
         const res = makeRes();
         // `plugin-hono-server` hands a JSON body over as `c.req.json()` parsed it: `null` stays `null`.
         await route.handler({ method: route.method, path, params, headers: { 'content-type': 'application/json' }, query: {}, body: clone(body) }, res);
-        return { status: res.statusCode, code: codeOf(res.body), fields: fieldsOf(res.body), records: recordsOf(res.body) };
+        return { status: res.statusCode, code: codeOf(res.body), fields: fieldsOf(res.body), entries: entriesOf(res.body), records: recordsOf(res.body) };
     };
     return {
         state,
@@ -273,7 +280,7 @@ async function catchAll(dispatcher: HttpDispatcher, method: string, path: string
     try {
         const res: any = await dispatcher.dispatch(method, path, parsed, {}, { request: raw } as any, PREFIX);
         const out = res.response?.body;
-        return { status: res.response?.status ?? 0, code: codeOf(out), fields: fieldsOf(out), records: recordsOf(out) };
+        return { status: res.response?.status ?? 0, code: codeOf(out), fields: fieldsOf(out), entries: entriesOf(out), records: recordsOf(out) };
     } catch (e) {
         // A throw out of `dispatch()` is rendered by the host's exit; read it
         // through the one rule the dispatcher's exits answer a throw with.
@@ -481,6 +488,42 @@ describe('[#23574] the two query doors answer each request alike', () => {
         }
     }, 60_000);
 });
+
+/**
+ * A wrong-kind clause under a transport spelling of a query slot is refused
+ * like the same clause under the canonical key: `invalid_type`, the value being
+ * present, at the path of the key the caller sent. The fold moves `$filter`
+ * onto `where` before the AST is parsed, and the AST's issue used to come back
+ * at `query.where.$and`, a slot the body never had, so the field mapper walked
+ * the body to `undefined` there and answered `required`.
+ */
+const ALIASED_FILTER_REFUSED: ReadonlyArray<readonly [string, string]> = [
+    ['where', 'query.where.$and invalid_type'],
+    ['$filter', 'query.$filter.$and invalid_type'],
+    ['filter', 'query.filter.$and invalid_type'],
+];
+
+for (const [doorName, boot] of DOORS) {
+    describe(`${doorName}: POST /data/:object/query answers a wrong-kind \`$and\` at the slot the caller sent`, () => {
+        for (const [spelling, entry] of ALIASED_FILTER_REFUSED) {
+            it(`\`${spelling}: { $and: 42 }\`: 400 VALIDATION_FAILED, ${entry}, findData never asked`, async () => {
+                const door = await boot();
+                const answer = await door.query({ [spelling]: { $and: 42 } });
+                expect({ status: answer.status, code: answer.code, entries: answer.entries }, JSON.stringify(answer))
+                    .toEqual({ status: 400, code: 'VALIDATION_FAILED', entries: [entry] });
+                expect(door.findCalls()).toBe(0);
+            }, 60_000);
+        }
+
+        it('control: a well-formed `$and` under `$filter` is served (200, the filtered set)', async () => {
+            const door = await boot();
+            await door.create({ name: AFTER });
+            const answer = await door.query({ $filter: { $and: [{ name: AFTER }] } });
+            expect({ status: answer.status, records: answer.records }, JSON.stringify(answer)).toEqual({ status: 200, records: 1 });
+            expect(door.findCalls()).toBe(1);
+        }, 60_000);
+    });
+}
 
 // ── Exposure before the request gate ──────────────────────────────────────────
 

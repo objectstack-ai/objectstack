@@ -52,8 +52,8 @@
  *     ACTION_CONFIRMATION_REQUIRED`, naming the action, whatever the request
  *     carries — no confirmation member is read for an account — and a
  *     declaration read that fails refuses it `503`. The rule is asked at the
- *     two trigger routes; the declared-endpoint door is not judged by it yet,
- *     and the action door keeps its own confirmation gate. It reads the flow's
+ *     two trigger routes and at a declared flow endpoint, which read the same
+ *     declarations, and the action door keeps its own confirmation gate. It reads the flow's
  *     name and the declarations only, never the definition, so a service
  *     that cannot serve the definition is judged by it too. A person, an
  *     OAuth-delegated agent and the system principal are not judged by it,
@@ -326,9 +326,9 @@ export interface FlowStartDoor {
      * `503`, and nothing runs; it never admits it.
      *
      * Rule 2b is asked at the two trigger routes, which state the
-     * declarations (`servedActionDeclarations`, `domains/automation.ts`). The
-     * declared-endpoint door states none, so it is not judged by rule 2b yet.
-     * The action door states none: the action it runs is asked its own
+     * declarations (`servedActionDeclarations`, `domains/automation.ts`), and
+     * at a declared flow endpoint, which states the same rows
+     * (`HttpDispatcher.flowStartActionDeclarations`). The action door states none: the action it runs is asked its own
      * confirmation gate first (`actionConfirmationRefusal`), which this rule
      * leaves exactly as it is.
      */

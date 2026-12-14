@@ -228,6 +228,52 @@ describe('a forced password change requires a password different from the curren
   }, 60_000);
 });
 
+/**
+ * objectstack#40898 (ruling 7637000100) — the console's sign-in page continues
+ * into the forced change and sends the password just typed as the current one;
+ * the server's rule is untouched. A session the forced change holds, opened by
+ * signing in with the issued password, still cannot change the password
+ * without proving the current one.
+ */
+describe('a held session still proves the current password to change it', () => {
+  async function heldSession(d: Deployment): Promise<string> {
+    const signedIn = await signIn(d, TEMPORARY);
+    expect(signedIn.status, await signedIn.clone().text()).toBe(200);
+    const cookie = cookieFrom(signedIn);
+    const read = await d.manager.handleRequest(
+      new Request(`${AUTH}/get-session`, { headers: { cookie, origin: BASE } }),
+    );
+    const body = (await read.json()) as { user?: { authGate?: { code?: string } } } | null;
+    expect(body?.user?.authGate?.code, 'the session is held by the forced change').toBe('PASSWORD_RESET_REQUIRED');
+    return cookie;
+  }
+
+  it('refuses a change with no current password, or an empty one, and changes nothing', async () => {
+    const d = await deployment(true);
+    const cookie = await heldSession(d);
+
+    // Omitted: the body is refused before any password check.
+    const omitted = await post(d.manager, '/change-password', { newPassword: CHOSEN }, { cookie });
+    expect(await refusal(omitted)).toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+    // Empty: checked, and wrong, like any other current password that is not the account's.
+    const empty = await post(d.manager, '/change-password', { currentPassword: '', newPassword: CHOSEN }, { cookie });
+    expect(await refusal(empty)).toMatchObject({ status: 400, code: 'INVALID_PASSWORD' });
+
+    expect(await mustChange(d), 'the forced change is still outstanding').toBe(true);
+    expect((await signIn(d, CHOSEN)).status, 'the new password was never set').toBe(401);
+    expect((await signIn(d, TEMPORARY)).status, 'the issued password still signs in').toBe(200);
+  }, 60_000);
+
+  it('CONTROL: the same held session completes the change with the password it signed in with', async () => {
+    const d = await deployment(true);
+    const cookie = await heldSession(d);
+
+    const changed = await post(d.manager, '/change-password', { currentPassword: TEMPORARY, newPassword: CHOSEN }, { cookie });
+    expect(changed.status, await changed.clone().text()).toBe(200);
+    expect(await mustChange(d)).toBe(false);
+  }, 60_000);
+});
+
 describe('with history on, a reuse refusal is given only after the current password is confirmed', () => {
   const HISTORY = { passwordHistoryCount: 3 };
   /** A user who has changed TEMPORARY to CHOSEN, so TEMPORARY is in the history ring. */

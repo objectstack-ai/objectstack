@@ -35,11 +35,14 @@
  * That is the per-key liveness bar #4910 set: no key arrives without its reader.
  */
 
-import type { Middleware, IHttpRequest, IHttpResponse } from '@objectstack/core';
+import type { Middleware, IHttpRequest, IHttpResponse, PluginContext } from '@objectstack/core';
+import type { IAuthService } from '@objectstack/spec/contracts';
 import { createLazyCounterStore, type CounterStore } from '@objectstack/plugin-auth/rate-limit-storage';
 import { readTrustProxy, resolveClientAddress, type ClientAddressTrust } from '@objectstack/plugin-auth/client-address';
 
 import { buildApiError } from '../error-envelope.js';
+import { resolveKernelCache } from './kernel-cache.js';
+import { resolveSessionPrincipalId } from './resolve-session-principal.js';
 import { serializePerKey } from './per-key-serial.js';
 import {
     applyTokenBucket,
@@ -259,6 +262,20 @@ export interface InboundRateLimitOptions {
     /** Resolve the kernel `cache` service. Called per consume — see ADR-0069 D2. */
     resolveCache: () => Promise<CounterStore | undefined>;
     logger?: RateLimitLogger;
+    /**
+     * The prefix every line this limiter logs starts with, naming the door it
+     * meters. Default `[dispatcher]`.
+     */
+    logPrefix?: string;
+    /**
+     * The door's own remedy for a request with no peer address and no trusted
+     * forwarded header, said once in the warning that all such callers share
+     * one bucket. The string completes that warning's last sentence,
+     * "…, or REMEDY.", so it starts lower-case with a preposition and carries
+     * no closing period. Default: `by serving through an adapter that reports
+     * the socket address`.
+     */
+    unidentifiedCallerRemedy?: string;
     /** Injectable clock — tests only. */
     now?: () => number;
 }
@@ -287,6 +304,10 @@ export function createInboundRateLimitMiddleware(opts: InboundRateLimitOptions):
     if (!config) return null;
 
     const trustProxy = readTrustProxy(opts.trustProxy);
+    const logPrefix = opts.logPrefix ?? '[dispatcher]';
+    const unidentifiedCallerRemedy =
+        opts.unidentifiedCallerRemedy ?? 'by serving through an adapter that reports the socket address';
+    const warn = opts.logger?.warn ? (message: string) => opts.logger?.warn?.(message) : undefined;
     const resolveStore = createLazyCounterStore({
         resolveCache: opts.resolveCache,
         ...(opts.logger ? { logger: opts.logger as { info?(m: string): void; warn?(m: string): void } } : {}),
@@ -294,7 +315,7 @@ export function createInboundRateLimitMiddleware(opts: InboundRateLimitOptions):
         degradedImpact:
             'Until a shared cache is registered the effective limit is the declared budget MULTIPLIED BY the number '
             + 'of nodes, and nothing about the deployment will look wrong.',
-        logPrefix: '[dispatcher]',
+        logPrefix,
     });
     const limiter = new SharedTokenBucketLimiter(config, resolveStore, opts.now ?? Date.now);
 
@@ -330,11 +351,11 @@ export function createInboundRateLimitMiddleware(opts: InboundRateLimitOptions):
             // Functional degradation, not durability — the limit is still
             // enforced, just coarsely — so `warn` per the repo's log-level rule.
             opts.logger?.warn?.(
-                '[dispatcher] inbound rate limit cannot identify anonymous callers: this transport exposes no peer '
+                `${logPrefix} inbound rate limit cannot identify anonymous callers: this transport exposes no peer `
                 + 'address and no trusted forwarded header, so ALL anonymous traffic shares ONE bucket and will '
                 + 'throttle each other. Fix by terminating on a proxy you control and declaring it in '
-                + '`server.trustProxy` (`{ networks: [...] }` naming the proxy), or by serving through an adapter '
-                + 'that reports the socket address.',
+                + '`server.trustProxy` (`{ networks: [...] }` naming the proxy), or '
+                + `${unidentifiedCallerRemedy}.`,
             );
         }
 
@@ -367,4 +388,71 @@ export function createInboundRateLimitMiddleware(opts: InboundRateLimitOptions):
             }),
         });
     };
+}
+
+/**
+ * The kernel services the inbound limiter reads: the same two accessors a
+ * `PluginContext` carries, so the dispatcher plugin hands its context and a
+ * host that holds only the kernel hands `{ getKernel: () => kernel,
+ * getService: (name) => kernel.getService(name) }`.
+ */
+export type InboundRateLimitHost = Pick<PluginContext, 'getKernel' | 'getService'>;
+
+export interface KernelInboundRateLimitOptions {
+    /** The authored `server.security.rateLimit` budget. */
+    budget?: InboundRateLimitBudget;
+    /** The authored `server.trustProxy`, either form — as {@link InboundRateLimitOptions.trustProxy}. */
+    trustProxy?: unknown;
+    logger?: RateLimitLogger;
+    /** As {@link InboundRateLimitOptions.logPrefix}. */
+    logPrefix?: string;
+    /** As {@link InboundRateLimitOptions.unidentifiedCallerRemedy}. */
+    unidentifiedCallerRemedy?: string;
+}
+
+/** `host.getService(name)` without the throw: an unregistered service is absent, never a boot failure. */
+function optionalService<T>(host: InboundRateLimitHost, name: string): T | undefined {
+    try {
+        return (host.getService<T>(name) ?? undefined) as T | undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * The inbound limiter over a kernel's own services, or `null` when the budget
+ * is not armed — the one composition every door that meters a kernel's
+ * requests installs, so the doors agree on who a caller is and where the
+ * count lives.
+ *
+ *  - **Who:** the principal through the request's session-read carrier
+ *    (`resolveSessionPrincipalId`), with the kernel's `auth` and the engine it
+ *    reads through (`objectql`). These are the HOST's services on purpose: the
+ *    limiter runs before any environment is resolved, and the principal only
+ *    keys a bucket. It admits nobody and authorizes nothing.
+ *  - **Where the count lives:** the kernel `cache` (ADR-0069 D2,
+ *    `resolveKernelCache`), resolved per count, with the announced per-process
+ *    fallback while none is registered.
+ *
+ * Throws, when it is built, for an armed budget it cannot honour and for a
+ * malformed `trustProxy`, exactly as {@link createInboundRateLimitMiddleware}.
+ */
+export function createKernelInboundRateLimitMiddleware(
+    host: InboundRateLimitHost,
+    opts: KernelInboundRateLimitOptions,
+): Middleware | null {
+    return createInboundRateLimitMiddleware({
+        ...(opts.budget ? { budget: opts.budget } : {}),
+        trustProxy: opts.trustProxy,
+        resolvePrincipalId: (headers) =>
+            resolveSessionPrincipalId(
+                optionalService<IAuthService>(host, 'auth'),
+                headers as Record<string, unknown>,
+                optionalService<unknown>(host, 'objectql'),
+            ),
+        resolveCache: () => resolveKernelCache(host),
+        ...(opts.logger ? { logger: opts.logger } : {}),
+        ...(opts.logPrefix ? { logPrefix: opts.logPrefix } : {}),
+        ...(opts.unidentifiedCallerRemedy ? { unidentifiedCallerRemedy: opts.unidentifiedCallerRemedy } : {}),
+    });
 }

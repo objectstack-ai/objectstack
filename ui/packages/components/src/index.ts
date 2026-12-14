@@ -69,6 +69,12 @@ export type { InlineMarkdownOptions } from './lib/inline-markdown';
 // already depends on this package, so the direction costs nothing new.
 export { hasDeclaredVisibilityGate } from './renderers/action/visibility-gate';
 
+// The page address that opens one of a page's own buttons (objectstack#40228):
+// the console's page route provides the context from its URL; `element:button`
+// answers it inside this package.
+export { PageActionAddressContext } from './renderers/basic/page-action-address';
+export type { PageActionAddress, PageActionRequest } from './renderers/basic/page-action-address';
+
 // The row menu's member of that family — "does this custom row action render
 // for THIS row?" — asking `hasDeclaredVisibilityGate` and then evaluating the
 // row predicate fail-closed. Exported for the same reason: plugin-grid's
@@ -122,6 +128,9 @@ export { PageHeaderActions } from './renderers/layout/containers';
 // The host slot at the end of that row (objectstack#27241): the console's
 // record view puts the reader's panel switches there.
 export { PageHeaderTrailingContext } from './renderers/layout/page-header-trailing-context';
+// The host page's own entries at the end of an `action:bar`'s one overflow
+// menu (objectstack#40749): a list page's ⋮ entries join the toolbar's ⋯.
+export { ActionBarHostMenuContext } from './renderers/action/action-bar';
 // The host owns the page's title (objectstack#36111): the console's page route
 // draws the page's name and description in its page header, so the page
 // renderer draws neither, and an authored titled `page:header` draws an `h2`.

@@ -50,6 +50,8 @@ import { TextAreaField } from '../widgets/TextAreaField';
 import { CurrencyField } from '../widgets/CurrencyField';
 import { PercentField } from '../widgets/PercentField';
 import { RichTextField } from '../widgets/RichTextField';
+// Module scope: `markdown`'s visual editor sits behind `import()` (objectstack#40474).
+import '../widgets/rich-text-editor/MarkdownEditor.js';
 import { TextField } from '../widgets/TextField';
 import { SelectField } from '../widgets/SelectField';
 import { NumberField } from '../widgets/NumberField';
@@ -115,7 +117,7 @@ function renderForm(field: any, defaultValue: unknown) {
  */
 function controlOf(name: string): Element {
   const control = document.querySelector(
-    `[data-field="${name}"] input, [data-field="${name}"] textarea`,
+    `[data-field="${name}"] input, [data-field="${name}"] textarea, [data-field="${name}"] [contenteditable]`,
   );
   if (!control) throw new Error(`no control rendered for field "${name}"`);
   return control;
@@ -143,7 +145,8 @@ describe('field widgets announce an invalid field to AT (objectui#3222)', () => 
 
       // Before the submit there is no error, and the widget must say so —
       // this is the half that a Slot-provided `aria-invalid` cannot fake.
-      expect(controlOf(name)).toHaveAttribute('aria-invalid', 'false');
+      // Awaited: `markdown`'s visual editor loads behind `import()`.
+      await waitFor(() => expect(controlOf(name)).toHaveAttribute('aria-invalid', 'false'));
 
       submit();
 

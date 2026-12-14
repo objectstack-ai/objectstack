@@ -247,16 +247,16 @@ describe('a composed bundle: every seed door reads each package body, in package
         expect(entry?.withSampleData).toBe(true);
     });
 
-    it('a restart shares them for new organizations and heals an empty database from them', async () => {
+    it('a restart shares them for new organizations, and restores an empty database without seeding them (#39798 D2)', async () => {
         const first = await boot(dir);
         expect((await first.install(composed('6.3.0'))).status).toBe(200);
         loadCalls = [];
 
         const restarted = await boot(dir);
         expect(shape(restarted.sharedSeedDatasets())).toEqual([CORE, O2C]);
-        // Single-tenant, every seeded object empty: the heal seeds the package bodies.
-        expect(loadCalls).toHaveLength(1);
-        expect(shape(loadCalls[0].seeds)).toEqual([CORE, O2C]);
+        // Single-tenant, every seeded object empty: the package is restored and
+        // its sample data is left for Setup's load (ruling 7591829901 D2).
+        expect(loadCalls).toHaveLength(0);
     });
 });
 

@@ -527,7 +527,8 @@ function packagedLedger(
     // Phase 1 refuses a second package's same-named flow at `registerFlow`, so a
     // two-holder name is driven through the holder answer, and the package of
     // the body this node armed is answered beside it.
-    if (armed) vi.spyOn(engine, 'armedFlowPackage').mockReturnValue(armed);
+    // [#38905 item 9] The holder readers are the slot module's, so the double sits on it.
+    if (armed) vi.spyOn((engine as unknown as { slots: { armedFlowPackage(name: string): string | undefined } }).slots, 'armedFlowPackage').mockReturnValue(armed);
     engine.setFlowNameResolver((name) => {
         if (name !== FLOW) return { status: 'not-found' } as never;
         if (holder === 'refused') {

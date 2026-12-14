@@ -1551,7 +1551,7 @@ export class ProtocolSaveFacet {
                 } else {
                     permissionLandsIn = landsIn;
                     const nameCollision = await host.permissionSetNameCollisionRefusal(
-                        singularType, request.name, landsIn, 'save',
+                        singularType, request.name, landsIn, 'save', request.item,
                     );
                     if (nameCollision) throw nameCollision;
                 }

@@ -51,7 +51,8 @@
  * carries (`buildDefaultTabs`, objectui#2257): `details` is the 概览 tab
  * (its path and highlights are the strip, the rest the details column),
  * `timeline` (the one stream, objectstack#27055) is the 动态 tab, each
- * `fields:<key>` is a field tab (objectstack#37802), and each
+ * `fields:<key>` is a field tab (objectstack#37802), each `field:FIELD` a
+ * long-text field's tab (objectstack#40473), and each
  * `related:object.field`, `approvals` and `attachments` is a tab of its own
  * (objectstack#35595; 动态 last, objectstack#34590). The synthesized page has one region (`main`); a page with
  * any other region is not the synthesized page (objectstack#27055 removed the
@@ -67,6 +68,7 @@ import {
   deriveFieldGroupDetailEntries,
   type ObjectDefLike,
 } from './buildDefaultPageSchema';
+import { longTextTabFieldOf } from './longTextFieldTabs';
 
 /**
  * The console sidebar's width when it is expanded: `SIDEBAR_WIDTH` (16rem) of
@@ -196,14 +198,18 @@ export const RECORD_PAGE_PIN_MIN_WIDTH =
  */
 export function recordPagePinsDetails(
   contentWidth: number,
-  columns: (Pick<DefaultPageColumns, 'details' | 'timeline' | 'related'> & Pick<Partial<DefaultPageColumns>, 'fieldTabs'>) | null | undefined,
+  columns: (Pick<DefaultPageColumns, 'details' | 'timeline' | 'related'> & Pick<Partial<DefaultPageColumns>, 'fieldTabs' | 'longTextTabs'>) | null | undefined,
   fullPage: boolean,
   pinOverview?: boolean,
 ): boolean {
   if (pinOverview === false) return false;
   if (!fullPage || !columns || !(contentWidth >= RECORD_PAGE_PIN_MIN_WIDTH)) return false;
   // A field tab (objectstack#37802) is another tab to put beside the details.
-  if (columns.timeline.length === 0 && columns.related.length === 0 && !(columns.fieldTabs?.length)) return false;
+  // So is a long-text field's tab (objectstack#40473).
+  if (
+    columns.timeline.length === 0 && columns.related.length === 0
+    && !(columns.fieldTabs?.length) && !(columns.longTextTabs?.length)
+  ) return false;
   return relatedListIdsIn(columns.details).length === 0;
 }
 
@@ -236,9 +242,9 @@ export const RECORD_PAGE_TIMELINE_PANEL = 'timeline';
  * Where a synthesized tab's blocks land: the details column, the 动态 panel
  * (`timeline`, the last panel of the right column, objectstack#34590), the
  * related panels before it, or a field tab of its own (`fields`,
- * objectstack#37802).
+ * objectstack#37802), or a long-text field's tab (`longText`, objectstack#40473).
  */
-export type RecordPageColumn = 'details' | 'timeline' | 'related' | 'fields';
+export type RecordPageColumn = 'details' | 'timeline' | 'related' | 'fields' | 'longText';
 
 /**
  * The column a synthesized tab lands in, by the tab's stable `value`; `null`
@@ -259,6 +265,8 @@ export function recordPageColumnOfTab(value: unknown): RecordPageColumn | null {
   if (value === 'approvals' || value === 'attachments') return 'related';
   // objectstack#37802 — `fields:<key>`, a tab of the object's `fieldTabs`.
   if (value.startsWith(RECORD_PAGE_FIELD_TAB_PREFIX) && value.length > RECORD_PAGE_FIELD_TAB_PREFIX.length) return 'fields';
+  // objectstack#40473 — `field:FIELD`, a long-text field's tab.
+  if (longTextTabFieldOf(value) !== undefined) return 'longText';
   return null;
 }
 
@@ -273,6 +281,20 @@ export interface RecordPageFieldTab {
   label: unknown;
   icon?: string;
   groups: string[];
+  children: any[];
+}
+
+/**
+ * One long-text field's tab of the synthesized page (objectstack#40473): its
+ * `field:FIELD` id, the field, its title (the field's label as the page item
+ * carries it, untranslated) and its body (one `record:details` node). The
+ * tab row draws these tabs first, ahead of every other tab, in the strip's
+ * order (ruling 7535965032).
+ */
+export interface RecordPageLongTextTab {
+  id: string;
+  field: string;
+  label: unknown;
   children: any[];
 }
 
@@ -306,6 +328,11 @@ export interface DefaultPageColumns {
    * as none.
    */
   fieldTabs?: RecordPageFieldTab[];
+  /**
+   * The long-text field tabs (objectstack#40473), in the strip's order.
+   * Absent on a hand-built partition, read as none.
+   */
+  longTextTabs?: RecordPageLongTextTab[];
 }
 
 type PageNode = Record<string, any>;
@@ -354,6 +381,7 @@ export function buildDefaultPageColumns(page: unknown): DefaultPageColumns | nul
   // undeclared, the tabs already run lists, then attachments, then approvals).
   const related: any[] = [];
   const fieldTabs: RecordPageFieldTab[] = [];
+  const longTextTabs: RecordPageLongTextTab[] = [];
   for (const rawItem of items) {
     const item = asNode(rawItem);
     if (!item) return null;
@@ -361,6 +389,10 @@ export function buildDefaultPageColumns(page: unknown): DefaultPageColumns | nul
     const column = recordPageColumnOfTab(item.value);
     if (!column) return null;
     const children = nodeList(item.children);
+    if (column === 'longText') {
+      longTextTabs.push({ id: item.value, field: longTextTabFieldOf(item.value)!, label: item.label, children });
+      continue;
+    }
     if (column === 'details') details.push(...children);
     else if (column === 'timeline') timelineTabs.push(...children);
     else if (column === 'fields') {
@@ -382,6 +414,7 @@ export function buildDefaultPageColumns(page: unknown): DefaultPageColumns | nul
     timeline: [...components.slice(tabIndex + 1), ...timelineTabs],
     related,
     fieldTabs,
+    longTextTabs,
   };
 }
 
@@ -409,13 +442,17 @@ export function fieldGroupsIn(nodes: any[]): string[] {
  * field `fieldName`, or `null` when the field is drawn in the overview or not
  * at all. Read against the object's `fieldGroups` the way `record:details`
  * resolves a group's members (`deriveFieldGroupDetailEntries`), so a cited
- * section (`?section=`) inside a field tab opens that tab first.
+ * section (`?section=`) inside a field tab opens that tab first. A long-text
+ * field drawn as its own tab (`field:<name>`, objectstack#40473) answers that
+ * tab: neither the overview nor a field tab draws it then.
  */
 export function fieldTabIdOfField(
-  columns: Pick<Partial<DefaultPageColumns>, 'fieldTabs'> | null | undefined,
+  columns: Pick<Partial<DefaultPageColumns>, 'fieldTabs' | 'longTextTabs'> | null | undefined,
   def: ObjectDefLike | undefined,
   fieldName: string,
 ): string | null {
+  const longTextTab = columns?.longTextTabs?.find((tab) => tab.field === fieldName);
+  if (longTextTab) return longTextTab.id;
   const tabs = columns?.fieldTabs ?? [];
   if (tabs.length === 0) return null;
   const groupOfField = new Map<string, string>();

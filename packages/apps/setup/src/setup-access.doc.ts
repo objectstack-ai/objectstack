@@ -32,9 +32,9 @@ export const SETUP_ACCESS_DOC: Doc = {
 A person's access is the union of three sources:
 
 - the permission sets handed out by each **position** they hold
-  (**Setup → Access & Sharing → Position Holders**);
+  (**Setup → Access & Sharing → Position Members**);
 - the permission sets granted to them directly
-  (**Setup → Access & Sharing → Permission Set Assignment**);
+  (**Setup → Access & Sharing → Permission Set Grants**);
 - the baseline permission sets every signed-in member gets.
 
 No permission set takes access away. To restrict someone, do not grant.
@@ -52,8 +52,8 @@ on an object come from a permission set.
 default), *Everyone can see*, *Everyone can see and edit*, or *Follows its
 parent record*. From there access is only widened:
 
-- **Sharing rules** and **record shares** (**Setup → Access & Sharing →
-  Sharing Rules** and **Record Shares**) give more people *read*, or *read and
+- **Sharing rules** and **sharing details** (**Setup → Access & Sharing →
+  Sharing Rules** and **Sharing Details**) give more people *read*, or *read and
   edit*. They never give delete or change of owner.
 - **View All** and **Modify All** on a permission set skip the ownership and
   sharing checks for that object.

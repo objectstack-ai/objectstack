@@ -75,6 +75,10 @@ import {
     type NodeExecutor,
     type StepLogEntry,
 } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
+import type { RunModule } from './engine-run.js';
+import type { FlowEvaluation } from './engine-evaluation.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 import { renderTextSlot } from './builtin/template.js';
 import { isSkippedScopeKey } from './scope-key-segments.js';
 import { renderSaveNoticeMessage } from './builtin/save-notice-node.js';
@@ -109,25 +113,29 @@ const STOP_REASONS: Readonly<Record<string, FlowDryRunStopStep['reason']>> = {
 };
 
 /**
- * The `AutomationEngine` members a dry run reads, each typed as the member
- * itself (the `DagTraversalHost` idiom), handed by {@link AutomationEngine.dryRun}.
+ * The `AutomationEngine` members a dry run reads, each typed off the class
+ * that owns it (the `DagTraversalHost` idiom): an engine member off
+ * `AutomationEngine`, the timed executor call off `RunModule` (#38905
+ * item 4), the run context and variables off `FlowEvaluation` and the
+ * user-grants resolver off the engine's collaborators holder (#38905 item 6).
+ * Handed by {@link AutomationEngine.dryRun}.
  */
 export interface DryRunHost {
-    readonly logger: AutomationEngine['logger'];
+    readonly logger: EngineCollaborators['logger'];
     readonly nodeExecutors: ReadonlyMap<string, NodeExecutor>;
-    readonly userGrantsResolver: () => AutomationEngine['userGrantsResolver'];
-    readonly judgeFlowRegistration: AutomationEngine['judgeFlowRegistration'];
-    readonly resolveRunContext: AutomationEngine['resolveRunContext'];
-    readonly seedRunVariables: AutomationEngine['seedRunVariables'];
+    readonly userGrantsResolver: () => EngineCollaborators['userGrantsResolver'];
+    readonly judgeFlowRegistration: FlowCatalogModule['judgeFlowRegistration'];
+    readonly resolveRunContext: FlowEvaluation['resolveRunContext'];
+    readonly seedRunVariables: FlowEvaluation['seedRunVariables'];
     readonly evaluateCondition: AutomationEngine['evaluateCondition'];
     readonly evaluateValueEnvelope: AutomationEngine['evaluateValueEnvelope'];
-    readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
+    readonly validateNodeInputSchemas: FlowCatalogModule['validateNodeInputSchemas'];
     readonly isInputSchemaViolation: (err: unknown) => boolean;
     readonly getActionDescriptor: AutomationEngine['getActionDescriptor'];
-    readonly renderRefusalMessage: AutomationEngine['renderRefusalMessage'];
+    readonly renderRefusalMessage: FlowCatalogModule['renderRefusalMessage'];
     readonly renderFlowTextSlot: AutomationEngine['renderFlowTextSlot'];
-    readonly executeWithTimeout: AutomationEngine['executeWithTimeout'];
-    readonly setNodeError: AutomationEngine['setNodeError'];
+    readonly executeWithTimeout: RunModule['executeWithTimeout'];
+    readonly setNodeError: FlowCatalogModule['setNodeError'];
 }
 
 type MutableStep = { -readonly [K in keyof FlowDryRunStep]?: unknown } & {

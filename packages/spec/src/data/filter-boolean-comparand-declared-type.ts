@@ -56,8 +56,9 @@
  *   be written with is a value a filter may compare it with.
  * - **Any other string** is refused, `INVALID_FILTER` / 400, naming the field
  *   and its declared type ({@link NonBooleanStringForm}): `"yes"`, `"TRUE"`,
- *   `" true "`, `""`, a `{placeholder}` (every filter token resolves to an id
- *   or a date, never a boolean — the number door argues the same), and so on.
+ *   `" true "`, `""`, a `{placeholder}` (every filter token resolves to an id,
+ *   a date or an ISO week key, never a boolean — the number door argues the
+ *   same), and so on.
  *   ⛔ No case folding and no trimming: one spelling per value, the write
  *   side's.
  * - **A number other than `1` / `0`, a `Date`, an array** — refused the same
@@ -385,7 +386,7 @@ const FORM_SENTENCE: Readonly<Record<NonBooleanComparandForm, string>> = {
   'empty': 'a blank string names no boolean (to match a missing value, write {"$eq": null}).',
   'padded': 'it carries surrounding whitespace.',
   'letter-case': 'only the lower-case spellings "true" and "false" are read as a boolean.',
-  'placeholder': 'a {placeholder} resolves to an id or a date, never to a boolean.',
+  'placeholder': 'a {placeholder} resolves to an id, a date or an ISO week key, never to a boolean.',
   'not-a-boolean': 'it has no boolean reading.',
   'number': 'only the numbers 1 and 0 are read as a boolean; no other number names one.',
   'date': 'a Date is an instant, not a boolean; compare a Date with a date or datetime field.',

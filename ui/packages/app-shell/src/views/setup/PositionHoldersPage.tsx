@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Setup → People & organization → Position holders (ADR-0146 D7): pick a
+ * Setup → People & organization → Position Members (ADR-0146 D7): pick a
  * position, then list, add and remove its holders. The list is the registry's
  * `position` catalog; the holders are `PositionHoldersSection`, the section
  * the position's own item page renders, so the reads, the writes, the grant
@@ -23,7 +23,7 @@ export function PositionHoldersPage() {
       testId="setup-position-holders"
       icon={<UserCheck className="h-4 w-4" />}
       copy={{
-        title: t('setupAssignments.positionsTitle', { defaultValue: 'Position holders' }),
+        title: t('setupAssignments.positionsTitle', { defaultValue: 'Position Members' }),
         subtitle: t('setupAssignments.positionsSubtitle', {
           defaultValue:
             'Pick a position to see who holds it, and add or remove holders. What a position grants is defined on the position itself.',

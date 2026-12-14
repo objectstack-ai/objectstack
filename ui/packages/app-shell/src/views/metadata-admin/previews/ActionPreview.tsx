@@ -56,6 +56,8 @@ import type { ActionParam } from '@object-ui/types';
 import { actionRendersAt } from '@object-ui/types';
 import { actionCopySource, isActionCopyEnvelope } from '@object-ui/core';
 import type { ResultDialogSpec } from '@object-ui/core';
+import { createAuthenticatedFetch } from '@object-ui/auth';
+import { CONFIGURED_SERVER_ORIGIN } from '../../../console/configuredServerOrigin.js';
 import { paramDegradesWithoutTarget, paramToField } from '../../../utils/paramToField.js';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { t as tr, tFormat } from '../i18n.js';
@@ -969,12 +971,16 @@ function ApiTestPanel({ target, method, bodyExtra, params, locale }: {
     setLoading(true);
     setResp(null);
     try {
-      const token = (typeof localStorage !== 'undefined') ? localStorage.getItem('auth-session-token') : null;
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers.Authorization = `Bearer ${token}`;
-      const init: RequestInit = { method: m, headers, credentials: 'include' };
+      const init: RequestInit = { method: m, headers: { 'Content-Type': 'application/json' }, credentials: 'include' };
       if (m !== 'GET' && m !== 'HEAD') init.body = JSON.stringify(reqBody);
-      const r = await fetch(target, init);
+      // The test request goes out the way the click does
+      // (`useConsoleActionRuntime`'s `authFetch`): the target is
+      // author-written metadata and may name another host, so the session
+      // credentials ride only to this server — the page's own origin, or the
+      // configured server's (`trustedOrigin`). Any other origin gets the bare
+      // global fetch with no Authorization, X-Tenant-ID or Accept-Language.
+      // Pinned in `__tests__/ActionPreview.testRequestCredentials.test.tsx`.
+      const r = await createAuthenticatedFetch({ sameOriginOnly: true, trustedOrigin: CONFIGURED_SERVER_ORIGIN })(target, init);
       const text = await r.text();
       let parsed: unknown = text;
       try { parsed = JSON.parse(text); } catch { /* keep text */ }

@@ -165,7 +165,7 @@ describe('a suspended run resumes on the flow body it started on (#28405)', () =
             delete row.flowChecksum;
             await store.save(row);
             // A fresh read reaches the store, as after a restart.
-            (engine as unknown as { suspendedRuns: Map<string, unknown> }).suspendedRuns.delete(runId);
+            (engine as unknown as { suspension: { suspendedRuns: Map<string, unknown> } }).suspension.suspendedRuns.delete(runId);
         }
 
         engine.registerFlow('expense', taggedFlow('expense', { tag: 'v2', version: 2 }) as never);
@@ -306,7 +306,7 @@ describe('a finished run says which body it ran, by content, after a restart', (
         const row = (await store.load(runId))!;
         delete (row.context as Record<string, unknown>).$flowChecksum;
         await store.save(row);
-        (engine as unknown as { suspendedRuns: Map<string, unknown> }).suspendedRuns.delete(runId);
+        (engine as unknown as { suspension: { suspendedRuns: Map<string, unknown> } }).suspension.suspendedRuns.delete(runId);
 
         expect((await engine.resume(runId)).success).toBe(true);
         expect((await store.loadTerminal(runId))?.flowChecksum).toBe(hashSpec(v1, 'flow'));

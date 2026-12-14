@@ -5865,25 +5865,31 @@ export function translateObject<T extends ObjectLike>(
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Picklist resolvers (label / options) — `picklists.<name>`
+// Picklist resolvers (label / description / options) — `picklists.<name>`
 // ────────────────────────────────────────────────────────────────────────────
 
 /** Minimal picklist metadata shape consumed by `translatePicklist`. */
 export interface PicklistLike {
   name: string;
   label?: string;
+  description?: string;
   options?: Array<{ label?: string; value: string | number | boolean; [key: string]: unknown }>;
   [key: string]: unknown;
 }
 
-function lookupPicklistLabel(
+/**
+ * The first non-empty `picklists.<name>.<attr>` along the locale chain —
+ * `label` (the list's display name) or `description` (what it enumerates).
+ */
+function lookupPicklistAttr(
   bundle: TranslationBundle | undefined,
   picklistName: string,
+  attr: 'label' | 'description',
   opts?: ResolveOptions,
 ): string | undefined {
   if (!bundle) return undefined;
   for (const code of localeChain(opts)) {
-    const candidate = pickData(bundle, code)?.picklists?.[picklistName]?.label;
+    const candidate = pickData(bundle, code)?.picklists?.[picklistName]?.[attr];
     if (typeof candidate === 'string' && candidate.length > 0) return candidate;
   }
   return undefined;
@@ -5906,7 +5912,8 @@ function lookupPicklistOption(
 
 /**
  * Apply the active locale to a picklist metadata document — its `label`
- * against `picklists.<name>.label`, and each option's `label` against
+ * against `picklists.<name>.label`, its `description` against
+ * `picklists.<name>.description`, and each option's `label` against
  * `picklists.<name>.options.<value>`. The same option labels are what every
  * referencing field inherits in {@link translateObject}, so the list is
  * translated once. The input document is not mutated; a key the bundle does
@@ -5919,7 +5926,8 @@ export function translatePicklist<T extends PicklistLike>(
 ): T {
   if (!doc || typeof doc !== 'object' || typeof doc.name !== 'string' || !bundle) return doc;
   const picklistName = doc.name;
-  const label = lookupPicklistLabel(bundle, picklistName, opts);
+  const label = lookupPicklistAttr(bundle, picklistName, 'label', opts);
+  const description = lookupPicklistAttr(bundle, picklistName, 'description', opts);
   let options = doc.options;
   if (Array.isArray(doc.options)) {
     let changed = false;
@@ -5932,10 +5940,11 @@ export function translatePicklist<T extends PicklistLike>(
     });
     if (changed) options = next;
   }
-  if (label === undefined && options === doc.options) return doc;
+  if (label === undefined && description === undefined && options === doc.options) return doc;
   return {
     ...doc,
     ...(label !== undefined ? { label } : {}),
+    ...(description !== undefined ? { description } : {}),
     ...(options !== doc.options ? { options } : {}),
   };
 }

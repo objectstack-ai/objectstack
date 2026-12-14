@@ -20,6 +20,7 @@ import {
 } from '../dashboard-filters';
 import { mergeFilters } from '../merge-filters';
 import { setDisplayTimeZone } from '../date-display';
+import { resolveFilterPlaceholders } from '../filter-tokens';
 import { DashboardSchema as SpecDashboardSchema } from '@objectstack/spec/ui';
 
 const regionDef: DashboardFilterDef = {
@@ -832,14 +833,14 @@ describe('a `{current_iso_week}` default seeds the filter with the resolved week
     expect(def.defaultValue).toBe('2026-W47');
   });
 
-  it('a static key, another placeholder and a non-string default are left exactly as declared', () => {
+  it('a static key, an embedded or misspelt placeholder and a non-string default are left exactly as declared', () => {
     const defs = defsOf([
       { name: 'a', field: 'cost_week', type: 'text', defaultValue: '2026-W47' },
       { name: 'b', field: 'cost_week', type: 'text', defaultValue: 'plan {current_iso_week}' },
-      { name: 'c', field: 'note', type: 'text', defaultValue: '{today}' },
+      { name: 'c', field: 'cost_week', type: 'text', defaultValue: '{current_iso_wek}' },
       { name: 'd', field: 'qty', type: 'number', defaultValue: 7 },
     ]);
-    expect(defs.map((d) => d.defaultValue)).toEqual(['2026-W47', 'plan {current_iso_week}', '{today}', 7]);
+    expect(defs.map((d) => d.defaultValue)).toEqual(['2026-W47', 'plan {current_iso_week}', '{current_iso_wek}', 7]);
   });
 
   it('a date filter never takes it for a date: left as written, then skipped with a warning', () => {
@@ -854,6 +855,137 @@ describe('a `{current_iso_week}` default seeds the filter with the resolved week
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+// objectstack#40809 (N1) — a date macro as a non-date filter's default. The
+// widgets' query resolves every placeholder vocabulary
+// (`resolveFilterPlaceholders`), so the def must carry the value that query
+// uses: the filter bar displays the def's default, never the placeholder.
+describe('a date-macro default seeds the filter with the day the query uses (objectstack#40809)', () => {
+  // Thu 2026-11-19 12:00 UTC.
+  const NOW = new Date('2026-11-19T12:00:00Z');
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    setDisplayTimeZone(undefined);
+    vi.useRealTimers();
+  });
+
+  const defsOf = (globalFilters: unknown[]) => resolveDashboardFilterDefs({ globalFilters } as any);
+  /** The condition a widget sends, resolved the way every widget renderer resolves it. */
+  const querySent = (def: DashboardFilterDef, value: unknown) =>
+    resolveFilterPlaceholders(buildWidgetScopedFilter({ id: 'w' }, [def], { [def.name]: value }), {
+      onUnresolved: null,
+    });
+
+  it('a text filter: the def carries the same day the widget query filters on', () => {
+    const [def] = defsOf([{ name: 'day', field: 'note', type: 'text', defaultValue: '{today}' }]);
+    expect(def.defaultValue).toBe('2026-11-19');
+    expect(dashboardFilterVariableDefs([def])).toEqual([{ name: 'day', type: 'string', defaultValue: '2026-11-19' }]);
+    expect(querySent(def, def.defaultValue)).toEqual({ note: { $contains: '2026-11-19' } });
+  });
+
+  it('the `${…}` spelling, a period bound and a parameterised macro resolve too', () => {
+    const defs = defsOf([
+      { name: 'a', field: 'note', type: 'text', defaultValue: '${today}' },
+      { name: 'b', field: 'note', type: 'text', defaultValue: '{current_month_start}' },
+      { name: 'c', field: 'note', defaultValue: '{7_days_ago}' },
+      { name: 'd', field: 'stage', type: 'select', defaultValue: '{yesterday}' },
+    ]);
+    expect(defs.map((d) => d.defaultValue)).toEqual(['2026-11-19', '2026-11-01', '2026-11-12', '2026-11-18']);
+    for (const def of defs) {
+      // Displayed value and queried value are one value.
+      const sent = querySent(def, def.defaultValue) as Record<string, unknown>;
+      expect(JSON.stringify(sent)).toContain(String(def.defaultValue));
+    }
+  });
+
+  it('the day is the workspace zone\'s, as the query resolver reads it', () => {
+    vi.setSystemTime(new Date('2026-11-22T20:00:00Z'));
+    setDisplayTimeZone('Asia/Tokyo');
+    expect(defsOf([{ field: 'note', type: 'text', defaultValue: '{today}' }])[0].defaultValue).toBe('2026-11-23');
+  });
+
+  it('a date filter keeps its own vocabulary: a macro there is left for the date condition', () => {
+    const [def] = defsOf([{ name: 'day', field: 'created_at', type: 'date', defaultValue: '{today}' }]);
+    expect(def.defaultValue).toBe('{today}');
+  });
+
+  it('an embedded placeholder and an unknown token are left as declared', () => {
+    const defs = defsOf([
+      { name: 'a', field: 'note', type: 'text', defaultValue: 'since {today}' },
+      { name: 'b', field: 'note', type: 'text', defaultValue: '{tday}' },
+    ]);
+    expect(defs.map((d) => d.defaultValue)).toEqual(['since {today}', '{tday}']);
+  });
+});
+
+describe('a context-token default seeds the filter with the session value the query uses (objectstack#40873)', () => {
+  const SESSION = { currentUserId: 'u_42', currentOrgId: 'org_7' };
+  const declared = [
+    { name: 'owner', field: 'owner', type: 'text', defaultValue: '{current_user_id}' },
+    { name: 'org', field: 'org', type: 'select', defaultValue: '${current_org_id}' },
+  ];
+  const defsOf = (globalFilters: unknown[], scope?: Parameters<typeof resolveDashboardFilterDefs>[1]) =>
+    resolveDashboardFilterDefs({ globalFilters } as any, scope);
+  /** The condition a widget sends, resolved the way every widget renderer resolves it. */
+  const querySent = (def: DashboardFilterDef, value: unknown, scope: object) =>
+    resolveFilterPlaceholders(buildWidgetScopedFilter({ id: 'w' }, [def], { [def.name]: value }), {
+      ...scope,
+      onUnresolved: null,
+    });
+
+  it('with a scope: the def carries the id the widget query filters on', () => {
+    const defs = defsOf(declared, SESSION);
+    expect(defs.map((d) => d.defaultValue)).toEqual(['u_42', 'org_7']);
+    expect(defs.some((d) => 'awaitingSession' in d)).toBe(false);
+    for (const def of defs) {
+      // The query resolved from the declared token and the one built from the
+      // seeded value are one query.
+      const fromToken = querySent({ ...def, defaultValue: undefined }, declared.find((d) => d.name === def.name)!.defaultValue, SESSION);
+      expect(querySent(def, def.defaultValue, SESSION)).toEqual(fromToken);
+    }
+  });
+
+  it('without a scope: the token is left as declared, as before', () => {
+    expect(defsOf(declared).map((d) => d.defaultValue)).toEqual(['{current_user_id}', '${current_org_id}']);
+  });
+
+  it('a value the settled session does not have stays as declared and is not held', () => {
+    const [owner] = defsOf([declared[0]], { currentUserId: null, currentOrgId: 'org_7' });
+    expect(owner.defaultValue).toBe('{current_user_id}');
+    expect('awaitingSession' in owner).toBe(false);
+  });
+
+  it('while the session resolves, an unknown session value is flagged awaitingSession and a known one resolves', () => {
+    const defs = defsOf(declared, { currentUserId: 'u_42', currentOrgId: null, sessionResolving: true });
+    expect(defs.map((d) => [d.defaultValue, d.awaitingSession])).toEqual([
+      ['u_42', undefined],
+      ['${current_org_id}', true],
+    ]);
+  });
+
+  it('a date filter, a literal, a date macro and an embedded token are not touched by the scope', () => {
+    const defs = defsOf(
+      [
+        { name: 'a', field: 'created_at', type: 'date', defaultValue: '{current_user_id}' },
+        { name: 'b', field: 'region', type: 'text', defaultValue: 'EMEA' },
+        { name: 'c', field: 'note', type: 'text', defaultValue: 'by {current_user_id}' },
+      ],
+      { ...SESSION, sessionResolving: true },
+    );
+    expect(defs.map((d) => [d.defaultValue, d.awaitingSession])).toEqual([
+      ['{current_user_id}', undefined],
+      ['EMEA', undefined],
+      ['by {current_user_id}', undefined],
+    ]);
+    const [macro] = defsOf([{ name: 'd', field: 'note', type: 'text', defaultValue: '{today}' }], SESSION);
+    expect(macro.defaultValue).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });
 

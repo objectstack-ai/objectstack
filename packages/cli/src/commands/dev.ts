@@ -298,6 +298,17 @@ export function devWatchActive(opts: { watch: boolean; artifact?: string; config
 }
 
 /**
+ * The `--ui` spelling `os dev` hands its `serve` child for the `ui` flag it
+ * parsed. Always one of the two: `serve` declares `ui` default-on, so leaving
+ * the flag out serves the Console, and an off that was not forwarded would
+ * never take effect. Exported so `dev-ui-default.test.ts` drives it with what
+ * oclif actually parsed.
+ */
+export function devServeUiArg(ui: boolean): '--ui' | '--no-ui' {
+  return ui ? '--ui' : '--no-ui';
+}
+
+/**
  * What `os dev` prints when the organization-ownership boot guard refused its
  * `serve` child, and the upgrade it then runs (ADR-0131 D10, development
  * exception; `utils/dev-organization-ownership-upgrade.ts`). The coordinator's
@@ -354,7 +365,15 @@ export default class Dev extends Command {
       default: true,
       allowNo: true,
     }),
-    ui: Flags.boolean({ description: 'Enable the bundled Console portal at /_console/' }),
+    // The `serve` declaration (default on, `allowNo`): `serve` mounts the
+    // Console unless told not to, so `dev` without the flag already served it
+    // and the old opt-in wording ("Enable …") described a switch that did
+    // nothing, while `--no-ui` was refused as a nonexistent flag.
+    ui: Flags.boolean({
+      description: 'Serve the bundled Console portal at /_console/ (default: true). Disable with --no-ui.',
+      default: true,
+      allowNo: true,
+    }),
     verbose: Flags.boolean({ char: 'v', description: 'Verbose output (shortcut for --log-level debug)' }),
     'log-level': Flags.string({
       description: 'Kernel logger level forwarded to `serve` (overrides $OS_LOG_LEVEL / $LOG_LEVEL; default `warn`). One of: debug | info | warn | error | fatal | silent.',
@@ -914,7 +933,7 @@ export default class Dev extends Command {
             // the process that must fail when the certificate is unusable
             // (#16804). One reader of the file, one owner of that refusal.
             ...devTlsChildArgs(tlsIntent),
-            ...(flags.ui ? ['--ui'] : []),
+            devServeUiArg(flags.ui),
             ...(flags.verbose ? ['--verbose'] : []),
             ...(flags['log-level'] ? ['--log-level', flags['log-level']] : []),
             ...(flags.preset ? ['--preset', flags.preset] : []),

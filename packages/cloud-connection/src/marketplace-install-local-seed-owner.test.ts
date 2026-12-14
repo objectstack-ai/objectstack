@@ -9,8 +9,9 @@
  *  1. {@link stampSeedOwner} over an engine that applies its predicate writes to
  *     rows in memory, so each pin reads the rows, not the call: which rows get
  *     an owner and a creator, and which keep what they had.
- *  2. The four seeding doors of the real plugin (install, reseed, the boot
- *     heal, the per-organization replayer), each over a loader stand-in that
+ *  2. The seeding doors of the real plugin (install, reseed, the
+ *     per-organization replayer; the boot restore seeds nothing since
+ *     #39798), each over a loader stand-in that
  *     reports `insertedIds` beside `landedIds`: which person each door names,
  *     and that a door with no person writes nothing.
  *
@@ -292,7 +293,7 @@ async function bootDoors(opts: { posture: 'single' | 'isolated'; activeOrg?: str
             : installerAuthService(),
         objectql: withInstallerGrants({
             syncSchemas: async () => undefined,
-            // Every seeded object reads empty, so the boot heal runs when the ledger holds the package.
+            // Every seeded object reads empty, so a boot restores the package without its samples.
             // (`sys_user` is answered by the installer fixture: the installer, `admin`.)
             find: vi.fn(async () => []),
             getSchema: (name: string) => SCHEMAS[name],
@@ -383,9 +384,9 @@ describe('#30324 — each seeding door names the person who owns the rows its lo
     });
 
     it('reseed: the reseeding user owns the rows, not the installer the ledger records', async () => {
-        // The ledger names another installer, who is not a user any more: the
-        // boot heal (every table empty) names nobody, so nothing is stamped
-        // until the reseed.
+        // The ledger names another installer, who is not a user any more; the
+        // boot restore (every table empty) loads nothing (#39798 D2), so
+        // nothing is stamped until the reseed.
         const doors = await bootDoors({ posture: 'single', ledger: ledgerEntry('usr_original') });
         expect(doors.updates).toEqual([]);
 
@@ -395,24 +396,11 @@ describe('#30324 — each seeding door names the person who owns the rows its lo
         expect(stamped(doors.updates)).toEqual({ owners: ['admin'], ids: ['d_new'] });
     });
 
-    it('boot heal: the installer the ledger records owns the healed rows, once a user lookup finds them', async () => {
+    it('boot restore: no sample row is loaded, so none is stamped — the load is Setup\'s reseed, owned by whoever runs it (#39798 D2)', async () => {
         const doors = await bootDoors({ posture: 'single', ledger: ledgerEntry('admin') });
 
-        expect(loadCalls).toHaveLength(1);
-        expect(stamped(doors.updates)).toEqual({ owners: ['admin'], ids: ['d_new'] });
-    });
-
-    it('NEGATIVE boot heal: a ledger with no installer, or one no longer a user, names nobody — the rows keep no owner, and the log says why', async () => {
-        for (const [installedBy, why] of [[null, 'records no installer'], ['usr_gone', 'is no longer a user']] as const) {
-            loadCalls = [];
-            rmSync(dir, { recursive: true, force: true });
-            dir = mkdtempSync(join(tmpdir(), 'mil-seed-owner-'));
-            const doors = await bootDoors({ posture: 'single', ledger: ledgerEntry(installedBy) });
-
-            expect(loadCalls).toHaveLength(1);
-            expect(doors.updates).toEqual([]);
-            expect(infoLines(doors.logger).some((l) => l.includes('keep no owner') && l.includes(why))).toBe(true);
-        }
+        expect(loadCalls).toHaveLength(0);
+        expect(doors.updates).toEqual([]);
     });
 
     it('per-organization replay: the founder owns the rows, in that organization', async () => {

@@ -6,6 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import type { PasswordLengthRule } from '@object-ui/auth';
 import type { TranslateFn } from '@object-ui/i18n';
 
 /**
@@ -158,32 +159,59 @@ export function signInRefusalMessages(
  *
  * `PASSWORD_TOO_SHORT` / `PASSWORD_TOO_LONG` are the server's length bounds
  * (`auth.password_min_length` / `password_max_length`), which the profile
- * page's password change meets too (objectstack#40296). The bounds are not
- * served to the client, so the sentences name no number: a number written here
- * would contradict a configured minimum. Any other code keeps the server's text.
+ * page's password change meets too (objectstack#40296); see
+ * `passwordLengthRefusalMessages` for when they name a number. Any other code
+ * keeps the server's text.
  */
-export function passwordDoorRefusalMessages(t: TranslateFn): Record<string, string> {
+export function passwordDoorRefusalMessages(
+  t: TranslateFn,
+  rule?: PasswordLengthRule,
+): Record<string, string> {
   return {
     RESOURCE_CONFLICT: t('auth.login.errors.managedPasswordReset', {
       defaultValue:
         "This deployment signs you in through its identity provider, so no password is set or reset here. Sign in with the identity provider's button on the sign-in page.",
     }),
-    ...passwordLengthRefusalMessages(t),
+    ...passwordLengthRefusalMessages(t, rule),
   };
 }
 
 /**
  * The two password-length refusals, shared by the password doors and the
  * sign-up form (`signUpRefusalMessages`), so one code reads one sentence.
+ *
+ * `rule` is the password length rule the server serves on its public auth
+ * config (`usePasswordLengthRule` from `@object-ui/auth`, objectstack#40443).
+ * A bound it serves is named, for the form's own check before submit. A bound
+ * it does not serve keeps the sentence that names no number, since a fallback
+ * number could contradict a configured one. Read the server's own refusal with
+ * no rule: a form that checks the served rule refuses anything outside it, so
+ * the server refuses only when its rule moved since the config was read (the
+ * client caches it for the signed-in stretch), and the cached number is then
+ * the wrong one.
  */
-export function passwordLengthRefusalMessages(t: TranslateFn): Record<string, string> {
+export function passwordLengthRefusalMessages(
+  t: TranslateFn,
+  rule?: PasswordLengthRule,
+): Record<string, string> {
   return {
-    PASSWORD_TOO_SHORT: t('auth.login.errors.passwordTooShort', {
-      defaultValue:
-        "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
-    }),
-    PASSWORD_TOO_LONG: t('auth.login.errors.passwordTooLong', {
-      defaultValue: 'This password is longer than this system allows. Choose a shorter password.',
-    }),
+    PASSWORD_TOO_SHORT: rule?.served
+      ? t('auth.passwordRule.tooShort', {
+          defaultValue: 'This password is too short. Use at least {{min}} characters.',
+          min: rule.min,
+        })
+      : t('auth.login.errors.passwordTooShort', {
+          defaultValue:
+            "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
+        }),
+    PASSWORD_TOO_LONG: rule?.max !== undefined
+      ? t('auth.passwordRule.tooLong', {
+          defaultValue: 'This password is too long. Use at most {{max}} characters.',
+          max: rule.max,
+        })
+      : t('auth.login.errors.passwordTooLong', {
+          defaultValue: 'This password is longer than this system allows. Choose a shorter password.',
+        }),
   };
 }
+

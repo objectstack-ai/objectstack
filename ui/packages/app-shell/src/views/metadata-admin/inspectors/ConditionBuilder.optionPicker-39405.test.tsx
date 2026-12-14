@@ -241,3 +241,72 @@ describe('a literal that is not one of the field’s option values is warned und
     expect(warning(container)).toBeNull();
   });
 });
+
+/**
+ * objectstack#39456 — an option value is the string the field stores, whatever
+ * it is spelled like. The spec's option-value pattern accepts `true`, `null`,
+ * `123` and a dotted `user.x`; written bare, the first three compiled to a
+ * bool, null and a number and the last to a field reference, so the condition
+ * never matched the record holding that option.
+ */
+const LOOKALIKE: CatalogRow = {
+  name: 'answer',
+  label: 'Answer',
+  type: 'select',
+  options: [
+    { value: 'true', label: 'Yes' },
+    { value: 'null', label: 'None' },
+    { value: '123', label: 'Code' },
+    { value: 'user.x', label: 'Dotted' },
+    { value: 'plain', label: 'Plain' },
+  ],
+};
+
+function LookalikeHarness({ initial }: { initial: string }) {
+  const [v, setV] = React.useState(initial);
+  return (
+    <div>
+      <ConditionBuilder label="Condition" value={v} onCommit={setV} fields={[LOOKALIKE]} />
+      <pre data-testid="committed">{v}</pre>
+    </div>
+  );
+}
+
+describe('an option value spelled like a bool, null, a number or a path is written as a string (objectstack#39456)', () => {
+  it.each(LOOKALIKE.options!.map((o) => [o.value, o.label] as const))(
+    'picking `%s` writes a quoted literal, and the condition matches the row that holds it',
+    async (value, label) => {
+      const { container } = render(<LookalikeHarness initial="" />);
+      await addRowOn(container, LOOKALIKE);
+      await pickValue(container, `${label} ${value}`);
+      const cel = committed();
+      expect(cel).toBe(`record.answer == '${value}'`);
+      expect(evaluate(cel, { answer: value })).toBe(true);
+      expect(evaluate(cel, { answer: 'other' })).toBe(false);
+    },
+  );
+
+  it('INSTRUMENT CONTROL — the bare spellings the builder used to write match no row holding the option', () => {
+    expect(evaluate('record.answer == true', { answer: 'true' })).toBe(false);
+    expect(evaluate('record.answer == null', { answer: 'null' })).toBe(false);
+    expect(evaluate('record.answer == 123', { answer: '123' })).toBe(false);
+  });
+
+  it.each(["record.answer == 'true'", "record.answer != 'null'", "record.answer == 'user.x'"])(
+    'a stored `%s` opens as a row and loading it writes nothing',
+    (stored) => {
+      const { container } = render(<LookalikeHarness initial={stored} />);
+      expect(rawEditor(container), 'it opened in the raw editor').toBeNull();
+      expect(committed()).toBe(stored);
+    },
+  );
+
+  it.each([
+    ['a comparison with null', 'record.answer == null'],
+    ['a reference to a field', 'record.answer == user.id'],
+  ])('CONTROL — %s, which is no option value, still reads bare', (_name, stored) => {
+    const { container } = render(<LookalikeHarness initial={stored} />);
+    expect(rawEditor(container), 'it opened in the raw editor').toBeNull();
+    expect(committed()).toBe(stored);
+  });
+});

@@ -343,6 +343,7 @@ describe('the connector redactor — top-level keys the entry does not declare',
       _draft: true,
       _withheldFields: { crm_project: { packageId: 'com.vendor.projects' } },
       _relatedListsArrangement: { packageId: 'com.vendor.custom', hidden: [], unlisted: 'hidden' },
+      _validationRuleProvenance: [{ name: 'credit_cap', packageId: 'com.vendor', state: 'active' }],
     };
     for (const key of METADATA_READ_DECORATIONS) expect(item).toHaveProperty(key);
     expect(redactConnectorItem(item)).toEqual({ item, redactedKeys: [] });

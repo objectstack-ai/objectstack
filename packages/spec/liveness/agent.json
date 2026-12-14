@@ -30,6 +30,31 @@
       "evidence": "cloud @cb8ee7ff: packages/service-ai/src/agent-runtime.ts#listAgents — projected into AgentSummary for the picker, and that is the ONLY production read. NOT the system prompt: buildSystemMessages pushes instructions, the date block, UI context and the skills block, never role.",
       "note": "persona → the AgentSummary the agent picker renders. ⚠ 2026-09-15 (#13272): the previous wording of this note — \"persona → system prompt.\" — is FALSIFIED. Read at cloud @cb8ee7ff: `listAgents` projects `role` onto AgentSummary and that is its ONLY production read, while `buildSystemMessages` pushes `instructions`, the date block, the UI context and the skills block, and never `role`. The verdict is unmoved — the key is live on that projection — but nothing about it reaches the model."
     },
+    "description": {
+      "status": "planned",
+      "verifiedAt": "2026-12-11",
+      "note": "PLANNED RECORD (cloud#5023 slice 1): display text for the administrators who choose, review or switch an agent off — offered by the Studio agent form (packages/spec/src/ai/agent.metadata-form.ts#agentForm) and never part of the prompt. No runtime reads it yet; the AI employee list and the test panel of the slice's runtime cards are its readers. Re-grade to live with a consumer pointer when one lands."
+    },
+    "writeBack": {
+      "status": "planned",
+      "verifiedAt": "2026-12-11",
+      "evidence": "packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack (the publish-time half, gating on os validate / build / lint and the runtime agent door: the object exists, the field is declared, its type is text / textarea / markdown)",
+      "note": "PLANNED RECORD (cloud#5023 slice 1): where a run writes its final answer on the record it ran against. The target is JUDGED at publish today; no runtime writes an answer into it yet — the synchronous run of the slice's runtime card is the reader. Re-grade to live with a consumer pointer when it lands.",
+      "children": {
+        "object": {
+          "status": "planned",
+          "verifiedAt": "2026-12-11",
+          "evidence": "packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack",
+          "note": "Planned with its container `writeBack` (see that row): the object whose record a run writes its answer to. Judged at publish (it must be an object the stack or host has); no runtime writes to it yet."
+        },
+        "field": {
+          "status": "planned",
+          "verifiedAt": "2026-12-11",
+          "evidence": "packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack",
+          "note": "Planned with its container `writeBack` (see that row): the field the answer is written into. Judged at publish (declared on the object, type text / textarea / markdown); no runtime writes to it yet."
+        }
+      }
+    },
     "instructions": {
       "status": "live",
       "verifiedAt": "2026-09-15",
@@ -66,18 +91,14 @@
       "note": "Only planning.maxIterations remains; the dead strategy/allowReplan knobs were removed in 16.0 (#2377)."
     },
     "access": {
-      "status": "live",
-      "verifiedAt": "2026-09-15",
-      "evidenceScope": "cross-repo",
-      "evidence": "cloud @cb8ee7ff: packages/service-ai/src/routes/agent-access.ts#evaluateAgentAccess — the allow-list; a caller matches by userId or by a held position, otherwise chat is refused and the listing drops the agent.",
-      "note": "evaluateAgentAccess() — allow-list by userId or by a held POSITION; two enforcement points, not one: the chat route routes/agent-routes.ts#buildAgentRoutes answers 403, and the catalog agent-runtime.ts#listAgents drops an inaccessible agent SILENTLY. #1884, landed after the 2026-06 audit which still listed it dead. ⚠ 2026-09-15 (#13272): the previous wording of this note — \"allow-list by userId/role; enforced at the chat route (agent-routes.ts:151)\" — is FALSIFIED in BOTH halves, measured at cloud @cb8ee7ff. (a) `roles` is the alias protocol 17 removed from the producer's envelope (framework #6011), after which `user.roles ?? []` degraded to the empty set — the cloud#1442 outage. `user.roles` now occurs ONCE in agent-access.ts, inside the docblock recording its removal, while `user.positions` is the live read, twice, both executable. (b) agent-routes.ts:151 now holds an unrelated ADR-0013 conversation-history guardrail; the chat-route call sits at :494. ⚠ And the single-enforcement-point framing was the more costly half: it teaches that an agent missing from the picker is a DIFFERENT bug from a 403, when agent-access-lint.ts:14 names exactly this asymmetry — \"two consumers with two denial shapes\"."
+      "status": "dead",
+      "verifiedAt": "2026-12-13",
+      "note": "REMOVED 2026-12-13 (#40906; ADR-0049 enforce-or-remove, ruled void on objectstack-ai/cloud#5023) — tombstoned at the schema (retiredKey carries the prescription; authoring it is a tsc error and a parse error) and stripped from stored rows and existing sources by the protocol-19 conversion agent-access-permissions-removed. The entry stays because retiredKey keeps the key in the walked shape (the rls.priority precedent). It was live until cloud's chat door stopped reading it (cloud#5690, cloud PR #5720, measured at cloud @bacd3e2: evaluateAgentAccess declares no `access` and reads none). Two cloud reads remain at that ref and neither is a gate: ai-workforce-read.ts lists the value as a display column, and agent-access-lint.ts judges the entries of an authored list — both see nothing once no agent can carry the key. No reader in this repository (measured in this checkout). What to do instead: an agent acts as the person who runs it, under that person's permission sets; whether a person may use AI at all is the deployment's setting."
     },
     "permissions": {
-      "status": "live",
-      "verifiedAt": "2026-09-15",
-      "evidenceScope": "cross-repo",
-      "evidence": "cloud @cb8ee7ff: packages/service-ai/src/routes/agent-access.ts#evaluateAgentAccess — every named permission must be held; the check is fail-closed on a caller with no userId.",
-      "note": "evaluateAgentAccess() — the caller must hold ALL required entries, matched against the union of user.permissions and user.positions; same two enforcement points as access. ⚠ 2026-09-15 (#13272): the previous wording — \"caller must hold ALL required permissions/roles; enforced at the chat route.\" — is FALSIFIED, measured at cloud @cb8ee7ff. `roles` is the alias protocol 17 removed from the producer's envelope (framework #6011), and what can satisfy a required entry is a permission or a POSITION name, never a role. The chat route is one of the two enforcement points, not the only one."
+      "status": "dead",
+      "verifiedAt": "2026-12-13",
+      "note": "REMOVED 2026-12-13 (#40906; ADR-0049 enforce-or-remove, ruled void on objectstack-ai/cloud#5023) — tombstoned at the schema (retiredKey carries the prescription; authoring it is a tsc error and a parse error) and stripped from stored rows and existing sources by the protocol-19 conversion agent-access-permissions-removed. The entry stays because retiredKey keeps the key in the walked shape (the rls.priority precedent). ⚠ Measured at cloud @bacd3e2, cloud's evaluateAgentAccess STILL reads `agent.permissions` (its own entries, after the AI seat, which cloud#5682 moved out of this list and onto the service): that read is unreachable now, since no authored or converted agent carries the key, and no agent the platform ships declared one; its removal is cloud's follow-up, not a live consumer. ai-workforce-read.ts also lists the value as a display column. AgentPreview (ui/) renders the list when a draft carries it — display only, never a consumer (liveness README). What to do instead: an agent acts as the person who runs it, under that person's permission sets; whether a person may use AI at all is the deployment's setting."
     },
     "lifecycle": {
       "status": "dead",

@@ -324,15 +324,14 @@ export interface ExpressionRefusalParams {
    * its object). Every param is that comparison's own, wherever else the
    * source faults the Timestamp typing first (`'Due: ' + record.due_date ==
    * 'x' && record.due_date < record.title` names `<`): `operator` is its
-   * operator — an ordering, or the `==` / `!=` the #32595 walk keeps where a
-   * date field is equated with such a counterpart beside a fault the Timestamp
-   * typing meets (`'Due: ' + record.due_date == 'x' && record.due_date ==
-   * record.title`); `operands` are its operand types as the
-   * Timestamp typing spells them (`google.protobuf.Timestamp > string`); and
-   * `reference` is its text counterpart as written, present only where that
-   * counterpart is a text field read (`record.title`, an index read by its
-   * member spelling, a bare `title` in a flow condition) — absent for computed
-   * text (`isoDate(today())`), whatever other text field the source reads.
+   * operator, always an ordering (`<` `<=` `>` `>=`) — an equality of a date
+   * field with text is never served this code (#38959 remainder (b));
+   * `operands` are its operand types as the Timestamp typing spells them
+   * (`google.protobuf.Timestamp > string`); and `reference` is its text
+   * counterpart as written, present only where that counterpart is a text
+   * field read (`record.title`, an index read by its member spelling, a bare
+   * `title` in a flow condition) — absent for computed text
+   * (`isoDate(today())`), whatever other text field the source reads.
    * Served under the `type-mismatch*` codes until this code gave the sentence
    * its own name.
    */
@@ -360,6 +359,66 @@ export interface ExpressionRefusalParams {
     readonly operands: string;
     readonly operator: string;
     readonly reference?: string;
+  };
+  /**
+   * [#40542] ERROR: `date-number-ordering` at a record-scoped site whose fault
+   * reads null (a formula field): `record.due_date > 5` and
+   * `record.due_date > record.amount` fault on every row, so the expression
+   * never answers.
+   */
+  'date-number-ordering': { readonly operands: string; readonly operator: string; readonly reference?: string };
+  /**
+   * [#40542] ERROR: `date-number-ordering` at a site that FAILS CLOSED (an
+   * `error` validation rule, a field write rule, an option `visibleWhen`, a
+   * hook `condition`) — the fault refuses the write on every row.
+   */
+  'date-number-ordering-fail-closed': {
+    readonly operands: string;
+    readonly operator: string;
+    readonly reference?: string;
+  };
+  /**
+   * [#40542] ERROR: `date-number-ordering` in an advisory (`warning` / `info`)
+   * validation rule, a site that FAILS OPEN — the fault skips the rule on every
+   * row and the write proceeds.
+   */
+  'date-number-ordering-fail-open': {
+    readonly operands: string;
+    readonly operator: string;
+    readonly reference?: string;
+  };
+  /**
+   * [#40826] ERROR: `daysFromNow` / `daysAgo` handed a number-valued field
+   * (`daysFromNow(record.amount)`): both are declared `(int)`, and the run
+   * hands the field over as a double, so the call faults on every row it is
+   * evaluated for. `call` is the call as written, `function` its name,
+   * `reference` the field read, `fieldType` its declared type, `rewrite` the
+   * call with the read wrapped in `int(…)`, and `alternative` the same date
+   * through `addDays(today(), …)` (the read negated for `daysAgo`). One code at
+   * every site: its sentence names no site's outcome.
+   */
+  'day-offset-number-field': {
+    readonly call: string;
+    readonly function: string;
+    readonly reference: string;
+    readonly fieldType: string;
+    readonly rewrite: string;
+    readonly alternative: string;
+  };
+  /**
+   * [#40826] ERROR: `daysFromNow` / `daysAgo` handed a declared field whose
+   * type is outside the number-valued class (`daysFromNow(record.title)`, a
+   * date, a boolean, a lookup — or a `formula`, whose return type the hint
+   * does not carry): the run hands no field over as an int, so the call
+   * faults on every row it is evaluated for. The params are
+   * `day-offset-number-field`'s less the two rewrites, which are offered only
+   * where the declared type proves a number.
+   */
+  'day-offset-field': {
+    readonly call: string;
+    readonly function: string;
+    readonly reference: string;
+    readonly fieldType: string;
   };
   /**
    * WARNING, never an error: a bare identifier in a flattened condition that
@@ -467,6 +526,11 @@ const CODE_TABLE = {
   'date-text-ordering': true,
   'date-number-ordering-run-fails': true,
   'date-number-ordering-run-may-fail': true,
+  'date-number-ordering': true,
+  'date-number-ordering-fail-closed': true,
+  'date-number-ordering-fail-open': true,
+  'day-offset-number-field': true,
+  'day-offset-field': true,
   'field-near-miss': true,
   'traversal-bare-and-traversed': true,
   'traversal-multi-hop': true,

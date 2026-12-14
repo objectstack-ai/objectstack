@@ -349,6 +349,8 @@ export function composeDatabaseHooks(
           let draft = session;
           if (hostSessionBefore) {
             const hostResult = await hostSessionBefore(session, ctx);
+            // A host's `false` refuses the session, under either setting.
+            if (hostResult === false) return false;
             if (hostResult && typeof hostResult === 'object' && 'data' in hostResult) {
               draft = (hostResult as any).data;
             }

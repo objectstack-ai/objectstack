@@ -44,6 +44,7 @@
  * | `record_locked` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change a record an approval in progress holds | wait until that approval is complete |
  * | `record_closed` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change or delete a record, or a line of a record, that is in one of its object's closed states | nothing: the document is final; a closed state is where it ends up |
  * | `record_closed_delete_blocked` (and its `_untitled` and `_opaque` forms) | they tried to delete a record whose deletion would also remove a closed record, or a line of one | nothing: deleting it would change a final document |
+ * | `record_closed_unjudged` | they made a write the closed-state lock could not judge (a line naming its master by something other than one id, a failed read of the state, or a many-row write past the per-row ceiling), so it was refused rather than taken for open | ask an administrator if it keeps happening |
  *
  * `record_write_denied` (commit aa5994e17) is NOT `record_access_denied` restated: the
  * sharing middleware's by-id write gate fires on a row the READ path already
@@ -339,9 +340,22 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * None of the seven carries a record id, an API name or the state's value: a
  * reader who may see the state reads it off the record.
  *
- * Three keys are the `userMessage` of refusals whose `message` stays the
- * developer sentence (code, status and `message` unchanged). None takes a
- * placeholder, re-derived per site:
+ * `record_closed_unjudged` is the same lock's sentence for a write it could
+ * not judge (ADR-0162 D4: a line that names its master by something other
+ * than one id, a read of the state that fails, a many-row write past the
+ * engine's per-row ceiling on a store with no line probe). It is set as that
+ * refusal's `userMessage`, its `message` stays the developer sentence, and it
+ * takes no placeholder. It does not say the record is closed, because the
+ * lock does not know that, and like the seven it names no record id, API name
+ * or state value. It names no verb either ("this action", not "changed" or
+ * "saved"): the refused write may be an edit, a create, a delete or a
+ * restore. And it does not tell the reader to try again: two of the three
+ * cases (a master named by something other than one id, the per-row ceiling)
+ * answer the same on every retry.
+ *
+ * Besides `record_closed_unjudged` above, three keys are the `userMessage` of
+ * refusals whose `message` stays the developer sentence (code, status and
+ * `message` unchanged). None takes a placeholder, re-derived per site:
  *
  *   - `record_not_found` — `404 RECORD_NOT_FOUND` from `recordNotFoundError`
  *     (`@objectstack/core`). The by-id doors answer an id the caller cannot
@@ -414,17 +428,17 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * no service is registered for the door's slot, or the registered one lacks
  * the door's member. `{{door}}` is the door's noun, itself a key of this
  * catalog (`own_door_print`, `own_door_personal_view_delete`,
- * `own_door_attachment_mutate`), capitalized; `{{slot}}`, `{{producer}}` and
- * `{{member}}` are the slot, package and member names, never translated. The
- * bridge reads the request's top `Accept-Language` tag, as the print door
- * does, and holds no `i18n` service either, so no `errors.own_door_*`
- * override is consulted. Every bridge names its noun key. A bridge whose noun
+ * `own_door_attachment_mutate`, `own_door_task_note_delete`), capitalized;
+ * `{{slot}}`, `{{producer}}` and `{{member}}` are the slot, package and
+ * member names, never translated. The bridge reads the request's top
+ * `Accept-Language` tag, as the print door does, and holds no `i18n` service
+ * either, so no `errors.own_door_*` override is consulted. Every bridge names its noun key. A bridge whose noun
  * is plural (`own_door_attachment_mutate`) reads the `_plural` pair, so the
  * English verb agrees.
  *
- * The `comment_doors_*`, `webhook_redeliver_*`, `approvals_act_*` and
+ * The `comment_doors_*`, `webhook_redeliver_*`, `webhook_test_*`, `approvals_act_*` and
  * `automation_hooks_*` keys are the same `501` on the comment doors
- * (`comments.ts`), the webhook redelivery door (`webhooks.ts`), the approval
+ * (`comments.ts`), the webhook redelivery and test-send doors (`webhooks.ts`), the approval
  * action-page door (`approvals.ts`) and the inbound automation hooks
  * (`automation-hooks.ts`), which are not own-door bridges: each sentence is
  * whole, with its slot, member and package names written in, never
@@ -432,10 +446,11 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * `Accept-Language` tag (`requestLocaleOf`, `own-door-bridge.ts`), matched to
  * a catalog locale by language as the print door's is (a language the catalog
  * holds no locale of answering English), and with no `i18n` service, so no
- * `errors.comment_doors_*`, `errors.webhook_redeliver_*`,
+ * `errors.comment_doors_*`, `errors.webhook_redeliver_*`, `errors.webhook_test_*`,
  * `errors.approvals_act_*` or `errors.automation_hooks_*` override is
  * consulted. Their English is byte-identical to the fixed sentences the doors
- * answered before they were localized.
+ * answered before they were localized; the `webhook_test_*` pair was localized
+ * from the start and never had an unlocalized sentence.
  *
  * The keys from `auth_service_unavailable` to `share_links_unconfigured` are
  * the remaining `501`s of the dispatcher's domain modules (`auth.ts`,
@@ -533,6 +548,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'This {{object}} cannot be deleted: deleting it would also remove a closed {{blockingObject}} or one of its lines',
     record_closed_delete_blocked_opaque:
       'This record cannot be deleted: deleting it would also remove a closed record or one of its lines',
+    record_closed_unjudged:
+      'It could not be confirmed that this action is still allowed on this record, so nothing was done. If this keeps happening, contact your administrator.',
     record_not_found: 'This record does not exist, or you do not have access to it.',
     query_field_not_readable:
       'This request filters, sorts or groups by a field you do not have access to. Remove that condition and try again, or contact your administrator if you need access.',
@@ -554,6 +571,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_print: 'the print door',
     own_door_personal_view_delete: 'the personal view delete door',
     own_door_attachment_mutate: 'the attachment removal and rename doors',
+    own_door_task_note_delete: 'the task and note delete doors',
     own_door_service_unregistered_plural:
       '{{door}} are not available: no {{slot}} service is registered on this kernel. {{producer}} registers it.',
     own_door_member_missing_plural: '{{door}} are not available: the registered {{slot}} service does not implement {{member}}.',
@@ -565,6 +583,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Webhook redelivery is not available: no webhooks service is registered. @objectstack/plugin-webhooks registers it once its redelivery veto is installed, which needs the data engine and @objectstack/service-messaging; the boot log names the one that is missing.',
     webhook_redeliver_member_missing:
       'Webhook redelivery is not available: the registered webhooks service does not implement handleRedeliver.',
+    webhook_test_service_unregistered:
+      'Webhook test sends are not available: no webhooks service is registered. @objectstack/plugin-webhooks registers it once its redelivery veto is installed, which needs the data engine and @objectstack/service-messaging; the boot log names the one that is missing.',
+    webhook_test_member_missing:
+      'Webhook test sends are not available: the registered webhooks service does not implement handleTest.',
     approvals_act_service_unregistered:
       'Approval action pages are not available: no approvals service is registered. Register @objectstack/plugin-approvals to serve them.',
     approvals_act_member_missing:
@@ -616,6 +638,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     catalog_activation_noun_webhook: 'declared webhook',
     catalog_activation_noun_queue: 'declared queue',
     catalog_activation_noun_assignment_rule: 'declared assignment rule',
+    catalog_activation_noun_agent: 'agent',
     permission_set_clone_pair_unsupported:
       "Permission set '{{name}}' is shipped by read-only package '{{packageId}}', so its copy belongs in that package's paired customization package, and this deployment's metadata protocol cannot ensure one.",
     permission_set_clone_no_protocol:
@@ -673,6 +696,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_closed_delete_blocked: '无法删除{{object}}「{{title}}」：删除它会一并删除一条已关闭的{{blockingObject}}或其明细行',
     record_closed_delete_blocked_untitled: '无法删除该{{object}}：删除它会一并删除一条已关闭的{{blockingObject}}或其明细行',
     record_closed_delete_blocked_opaque: '无法删除该记录：删除它会一并删除一条已关闭的记录或其明细行',
+    record_closed_unjudged: '无法确认该记录当前是否仍允许此操作，本次操作未执行。如反复出现，请联系管理员。',
     record_not_found: '该记录不存在，或您无权访问它。',
     query_field_not_readable: '当前请求按您无权查看的字段筛选、排序或分组，请去掉该条件后重试，或联系管理员。',
     delegation_scope_violation: '此更改超出了您被委派管理的范围，如需更改请联系管理员。',
@@ -690,6 +714,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_print: '打印接口',
     own_door_personal_view_delete: '个人视图删除接口',
     own_door_attachment_mutate: '附件删除和重命名接口',
+    own_door_task_note_delete: '任务和备忘删除接口',
     own_door_service_unregistered_plural: '{{door}}不可用：此内核上未注册 {{slot}} 服务。该服务由 {{producer}} 注册。',
     own_door_member_missing_plural: '{{door}}不可用：已注册的 {{slot}} 服务未实现 {{member}}。',
     comment_doors_service_unregistered:
@@ -698,6 +723,9 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     webhook_redeliver_service_unregistered:
       'Webhook 重新投递不可用：未注册 webhooks 服务。@objectstack/plugin-webhooks 在安装其重新投递否决器后注册该服务，这需要数据引擎和 @objectstack/service-messaging；启动日志会指出缺少的是哪一个。',
     webhook_redeliver_member_missing: 'Webhook 重新投递不可用：已注册的 webhooks 服务未实现 handleRedeliver。',
+    webhook_test_service_unregistered:
+      'Webhook 测试发送不可用：未注册 webhooks 服务。@objectstack/plugin-webhooks 在安装其重新投递否决器后注册该服务，这需要数据引擎和 @objectstack/service-messaging；启动日志会指出缺少的是哪一个。',
+    webhook_test_member_missing: 'Webhook 测试发送不可用：已注册的 webhooks 服务未实现 handleTest。',
     approvals_act_service_unregistered:
       '审批操作页不可用：未注册 approvals 服务。请注册 @objectstack/plugin-approvals 来提供这些页面。',
     approvals_act_member_missing: '审批操作页不可用：已注册的 approvals 服务未实现 handleActionPage。',
@@ -741,6 +769,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     catalog_activation_noun_webhook: '声明的 webhook',
     catalog_activation_noun_queue: '声明的队列',
     catalog_activation_noun_assignment_rule: '声明的分配规则',
+    catalog_activation_noun_agent: '智能体',
     permission_set_clone_pair_unsupported:
       "权限集 '{{name}}' 由只读软件包 '{{packageId}}' 提供，因此它的副本应存入该软件包配对的定制包，而此部署的元数据协议无法确保该定制包存在。",
     permission_set_clone_no_protocol: '此部署没有可用于保存副本的元数据协议，因此无法在这里复制权限集。',
@@ -809,6 +838,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_closed_delete_blocked: '{{object}}「{{title}}」は削除できません。削除すると、クローズ済みの{{blockingObject}}またはその明細も削除されます',
     record_closed_delete_blocked_untitled: 'この{{object}}は削除できません。削除すると、クローズ済みの{{blockingObject}}またはその明細も削除されます',
     record_closed_delete_blocked_opaque: 'このレコードは削除できません。削除すると、クローズ済みのレコードまたはその明細も削除されます',
+    record_closed_unjudged:
+      'このレコードに対してこの操作がまだ許可されているか確認できなかったため、何も実行されませんでした。繰り返し発生する場合は管理者にお問い合わせください。',
     record_not_found: 'このレコードは存在しないか、アクセスする権限がありません。',
     query_field_not_readable:
       'この要求は、閲覧権限のない項目で絞り込み、並べ替え、またはグループ化しています。その条件を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
@@ -830,6 +861,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_print: '印刷エンドポイント',
     own_door_personal_view_delete: '個人ビュー削除エンドポイント',
     own_door_attachment_mutate: '添付ファイルの削除・名前変更エンドポイント',
+    own_door_task_note_delete: 'タスクとメモの削除エンドポイント',
     own_door_service_unregistered_plural:
       '{{door}}は利用できません。このカーネルには {{slot}} サービスが登録されていません。このサービスは {{producer}} が登録します。',
     own_door_member_missing_plural: '{{door}}は利用できません。登録されている {{slot}} サービスは {{member}} を実装していません。',
@@ -841,6 +873,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Webhook の再配信は利用できません。webhooks サービスが登録されていません。@objectstack/plugin-webhooks は再配信の拒否フックがインストールされると登録します。それにはデータエンジンと @objectstack/service-messaging が必要です。不足しているものは起動ログに示されます。',
     webhook_redeliver_member_missing:
       'Webhook の再配信は利用できません。登録されている webhooks サービスは handleRedeliver を実装していません。',
+    webhook_test_service_unregistered:
+      'Webhook のテスト送信は利用できません。webhooks サービスが登録されていません。@objectstack/plugin-webhooks は再配信の拒否フックをインストールした後にこのサービスを登録します。これにはデータエンジンと @objectstack/service-messaging が必要です。不足しているものは起動ログに示されます。',
+    webhook_test_member_missing:
+      'Webhook のテスト送信は利用できません。登録されている webhooks サービスは handleTest を実装していません。',
     approvals_act_service_unregistered:
       '承認アクションページは利用できません。approvals サービスが登録されていません。これらのページを提供するには @objectstack/plugin-approvals を登録してください。',
     approvals_act_member_missing:
@@ -892,6 +928,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     catalog_activation_noun_webhook: '宣言された Webhook',
     catalog_activation_noun_queue: '宣言されたキュー',
     catalog_activation_noun_assignment_rule: '宣言された割り当てルール',
+    catalog_activation_noun_agent: 'エージェント',
     permission_set_clone_pair_unsupported:
       "権限セット '{{name}}' は読み取り専用パッケージ '{{packageId}}' が提供しているため、そのコピーはこのパッケージと対になるカスタマイズパッケージに属しますが、このデプロイメントのメタデータプロトコルはそれを確保できません。",
     permission_set_clone_no_protocol: 'このデプロイメントにはコピーを保存するためのメタデータプロトコルがないため、ここでは権限セットを複製できません。',
@@ -975,6 +1012,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'No se puede eliminar este registro de {{object}}: al eliminarlo también se eliminaría un registro cerrado de {{blockingObject}} o una de sus líneas',
     record_closed_delete_blocked_opaque:
       'No se puede eliminar este registro: al eliminarlo también se eliminaría un registro cerrado o una de sus líneas',
+    record_closed_unjudged:
+      'No se pudo confirmar que esta acción siga estando permitida en este registro, así que no se realizó nada. Si sigue ocurriendo, contacte con su administrador.',
     record_not_found: 'Este registro no existe o no tiene acceso a él.',
     query_field_not_readable:
       'Esta solicitud filtra, ordena o agrupa por un campo al que no tiene acceso. Quite esa condición e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
@@ -996,6 +1035,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_print: 'el punto de acceso de impresión',
     own_door_personal_view_delete: 'el punto de acceso para eliminar vistas personales',
     own_door_attachment_mutate: 'los puntos de acceso para eliminar y renombrar adjuntos',
+    own_door_task_note_delete: 'los puntos de acceso para eliminar tareas y notas',
     own_door_service_unregistered_plural:
       '{{door}} no están disponibles: no hay ningún servicio {{slot}} registrado en este kernel. Lo registra {{producer}}.',
     own_door_member_missing_plural: '{{door}} no están disponibles: el servicio {{slot}} registrado no implementa {{member}}.',
@@ -1007,6 +1047,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'El reenvío de webhooks no está disponible: no hay ningún servicio webhooks registrado. @objectstack/plugin-webhooks lo registra una vez instalado su veto de reenvío, que necesita el motor de datos y @objectstack/service-messaging; el registro de arranque indica cuál falta.',
     webhook_redeliver_member_missing:
       'El reenvío de webhooks no está disponible: el servicio webhooks registrado no implementa handleRedeliver.',
+    webhook_test_service_unregistered:
+      'El envío de prueba de webhooks no está disponible: no hay ningún servicio webhooks registrado. @objectstack/plugin-webhooks lo registra una vez instalado su veto de reenvío, que necesita el motor de datos y @objectstack/service-messaging; el registro de arranque indica cuál falta.',
+    webhook_test_member_missing:
+      'El envío de prueba de webhooks no está disponible: el servicio webhooks registrado no implementa handleTest.',
     approvals_act_service_unregistered:
       'Las páginas de acción de aprobación no están disponibles: no hay ningún servicio approvals registrado. Registre @objectstack/plugin-approvals para servirlas.',
     approvals_act_member_missing:
@@ -1060,6 +1104,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     catalog_activation_noun_webhook: 'el webhook declarado',
     catalog_activation_noun_queue: 'la cola declarada',
     catalog_activation_noun_assignment_rule: 'la regla de asignación declarada',
+    catalog_activation_noun_agent: 'el agente',
     permission_set_clone_pair_unsupported:
       "El conjunto de permisos '{{name}}' lo proporciona el paquete de solo lectura '{{packageId}}', así que su copia pertenece al paquete de personalización emparejado con ese paquete, y el protocolo de metadatos de esta implementación no puede asegurarlo.",
     permission_set_clone_no_protocol:

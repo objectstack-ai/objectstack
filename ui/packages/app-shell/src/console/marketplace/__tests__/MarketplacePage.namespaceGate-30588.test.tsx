@@ -38,7 +38,8 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 
 const arChunk = vi.hoisted(() => ({ fails: false, requests: 0 }));
 
-vi.mock('react-router-dom', () => ({
+vi.mock('react-router-dom', async () => ({
+  Link: (await import('./routerLinkStub.js')).Link,
   useNavigate: () => vi.fn(),
   useParams: () => ({ packageId: 'com.acme.helpdesk' }),
 }));

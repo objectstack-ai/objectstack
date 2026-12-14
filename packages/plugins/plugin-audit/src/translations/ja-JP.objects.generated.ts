@@ -94,7 +94,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "最近",
+        label: "ユーザーの操作",
         emptyState: {
           title: "監査イベントはありません",
           message: "ユーザーがプラットフォームを操作すると、ここにアクティビティが表示されます。"
@@ -117,7 +117,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "構成変更"
       },
       all_events: {
-        label: "すべて"
+        label: "すべて（システムイベントを含む）"
       }
     }
   },

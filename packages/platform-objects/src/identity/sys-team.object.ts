@@ -164,16 +164,11 @@ export const SysTeam = ObjectSchema.create({
     // The name leads every grid: the first column is the link that opens the
     // record, so a view leading with the organization left a team with no way
     // to be opened from the list. The grouping still shows the organization.
-    by_org: {
-      type: 'grid',
-      name: 'by_org',
-      label: 'By Organization',
-      data: { provider: 'object', object: 'sys_team' },
-      columns: ['name', 'organization_id', 'created_at', 'updated_at'],
-      sort: [{ field: 'organization_id', order: 'asc' }, { field: 'name', order: 'asc' }],
-      grouping: { fields: [{ field: 'organization_id', order: 'asc', collapsed: false }] },
-      pagination: { pageSize: 100 },
-    },
+    // [#39047] Declared FIRST on purpose: a route that names no view opens the
+    // first declared list view. A team always lives in one organization, so
+    // on a single-organization instance the by-organization view only showed a
+    // sort chip on the organization id; it stays one click away for operators
+    // who run several.
     all_teams: {
       type: 'grid',
       name: 'all_teams',
@@ -182,6 +177,19 @@ export const SysTeam = ObjectSchema.create({
       columns: ['name', 'organization_id', 'created_at', 'updated_at'],
       sort: [{ field: 'name', order: 'asc' }],
       pagination: { pageSize: 50 },
+    },
+    by_org: {
+      type: 'grid',
+      name: 'by_org',
+      label: 'By Organization',
+      data: { provider: 'object', object: 'sys_team' },
+      columns: ['name', 'organization_id', 'created_at', 'updated_at'],
+      // The grouping already orders the rows by organization; the sort only
+      // orders teams inside a group, so the sort chip names the team name and
+      // not a raw organization id.
+      sort: [{ field: 'name', order: 'asc' }],
+      grouping: { fields: [{ field: 'organization_id', order: 'asc', collapsed: false }] },
+      pagination: { pageSize: 100 },
     },
   },
 

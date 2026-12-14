@@ -377,15 +377,22 @@
  * Judged where the head resolves; a head that resolves to nothing is
  * {@link LIST_VIEW_FIELD_UNKNOWN}. The fix line reads the head as the engine's
  * message does: a single-valued relation head can be grouped by itself, one
- * group per related record. Every other kind keeps its grouping unjudged for
- * a dotted name, because no door fails its view: a kanban board with a
- * swimlane does send `grouping.fields[0]` in its one grouped count read
- * (`queryGroupHeaders`, when its counts are windowed), but the refusal is
- * absorbed and the board keeps its page counts; the board and the gallery
- * then read the name as a FLAT key of the fetched row (`card[swimlaneField]`,
- * `item[field]`), walking no path, so a dotted name groups nothing rather than
- * failing; calendar, timeline, gantt and map do not read grouping. That is
- * the silent class the renderer-binding note above leaves to a follow-up.
+ * group per related record.
+ *
+ * [#38794] A `kanban` board's level 0 (its swimlane) and every level of a
+ * `gallery` are judged by the same condition, with the same rule. No door
+ * fails those views — the board's one grouped count read (`queryGroupHeaders`,
+ * when its counts are windowed) is refused and absorbed — but both renderers
+ * read the name as a FLAT key of the fetched row (`card[swimlaneField]`,
+ * `item[field]`), walking no path, so every card lands in one empty group
+ * (measured on the showcase: one "Uncategorized" swimlane, one "(empty)"
+ * gallery group, no warning). Refusing there, rather than teaching the two
+ * renderers to walk a path, keeps the three kinds agreeing with the engine:
+ * the grid of the same grouping cannot walk it. The message names each kind's
+ * own effect ({@link dottedGroupingEffect}). Calendar, timeline, gantt and map
+ * do not read grouping, and a board reads no level past 0: those stay
+ * unjudged. An empty head (`.name`) names no field and is refused on every
+ * judged kind.
  *
  * ## [#32449] `columns[].summary` — a function the aggregate door refuses
  *
@@ -653,6 +660,30 @@ export const LIST_VIEW_GROUP_FIELD_UNGROUPABLE = 'list-view-group-field-ungroupa
  */
 function groupingReachesAggregate(listView: AnyRec): boolean {
   return listView.type === undefined || listView.type === 'grid';
+}
+
+/**
+ * [#38794] What a dotted `grouping.fields[].field` does to this list view, in
+ * an author's words, or `null` where no renderer reads that level. A grid
+ * sends it to `engine.aggregate`, which refuses it (#38654). A gallery buckets
+ * its fetched cards by every level, and a kanban board takes level 0 as its
+ * swimlane: both read the name as a FLAT key of the row (`item[field]`,
+ * `card[swimlaneField]`), walking no path, so every card falls into one
+ * empty group. The two doors agree with the engine's refusal rather than
+ * walk a path the grid of the same view cannot. Calendar, timeline, gantt
+ * and map do not read grouping; a board's levels past 0 are not read.
+ */
+function dottedGroupingEffect(listView: AnyRec, path: string): string | null {
+  if (groupingReachesAggregate(listView)) {
+    return "the engine groups by the object's own fields by name, so the grid's group header query answers 400 INVALID_FIELD and no group renders";
+  }
+  if (listView.type === 'gallery') {
+    return 'the gallery reads it as a flat key of each card, walking no path, so every card lands in one "(empty)" group';
+  }
+  if (listView.type === 'kanban' && /\.fields\[0\]\.field$/.test(path)) {
+    return 'the board reads its swimlane as a flat key of each card, walking no path, so every card lands in one "Uncategorized" swimlane';
+  }
+  return null;
 }
 
 /**
@@ -1725,10 +1756,24 @@ export function validateListViewFieldRefs(
     where: string,
     path: string,
     subject: string,
+    effect: string,
   ): void => {
     if (graph.get(object)?.names.has(written)) return;
     const head = written.split('.')[0];
-    if (!head) return;
+    if (!head) {
+      // [#38794] An empty head (`.name`) names no field to walk from, and the
+      // engine refuses it as it refuses every undeclared dotted name.
+      findings.push({
+        severity: 'error',
+        rule: LIST_VIEW_FIELD_DOTTED,
+        where,
+        path,
+        message:
+          `${subject} "${written}" starts with a dot, so it names no field of "${object}"; ${effect}`,
+        hint: `Group by a stored single-valued field of "${object}", named without a leading dot`,
+      });
+      return;
+    }
     const verdict = resolveFieldPath(graph, object, head);
     if (!verdict || verdict.kind !== 'ok') return;
     // The engine's own reading of the head, for the remedy only: a
@@ -1743,8 +1788,7 @@ export function validateListViewFieldRefs(
       where,
       path,
       message:
-        `${subject} "${written}" is a dotted path; the engine groups by the object's own fields by name, ` +
-        "so the grid's group header query answers 400 INVALID_FIELD and no group renders",
+        `${subject} "${written}" is a dotted path; ${effect}`,
       hint: single
         ? `Group by "${head}" itself (one group per related record), or denormalise the value onto "${object}" and name that`
         : `Group by a stored single-valued field of "${object}", or denormalise the value onto "${object}" and name that`,
@@ -1763,13 +1807,14 @@ export function validateListViewFieldRefs(
     path: string,
     subject: string,
   ): void => {
-    if (!groupingReachesAggregate(listView)) return;
     const written = strName(entry.field);
     if (!written) return;
     if (written.includes('.')) {
-      checkGroupFieldDotted(written, object, where, path, subject);
+      const effect = dottedGroupingEffect(listView, path);
+      if (effect !== null) checkGroupFieldDotted(written, object, where, path, subject, effect);
       return;
     }
+    if (!groupingReachesAggregate(listView)) return;
     const verdict = resolveFieldPath(graph, object, written);
     if (!verdict || verdict.kind !== 'ok') return;
     const refused = groupByRefusedClass(verdict.meta);
