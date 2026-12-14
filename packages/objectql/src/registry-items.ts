@@ -140,7 +140,16 @@ export class ItemsFacet {
     return rows.length === 1 ? rows[0].key : name;
   }
 
-  /** The body of `SchemaRegistry#packagelessActionsAsideOf`; the method's docblock there is its contract. */
+  /**
+   * [ADR-0150 D4, #34402] `SchemaRegistry#packagelessActionsAsideOf`: the
+   * package-less actions of `name` kept on owner-key slots beside the bare
+   * slot's (`keepPackagelessActionOwnerKeys`), one per other owner key, in the
+   * store's order; the bare slot's own item is not among them (`getItem`
+   * answers it). Read off the action map's keys for the name: no item of
+   * another name is copied or folded, as a full `listItems` would. A heal that
+   * asks whether a package-less copy of a stored row stands on another owner
+   * key asks this.
+   */
   static packagelessActionsAsideOf(this: Pick<ItemsHost, 'metadata'>, name: string): unknown[] {
     const collection = this.metadata.get('action');
     return collection === undefined ? [] : packagelessActionSlotEntriesOf(collection, name).map(({ item }) => item);

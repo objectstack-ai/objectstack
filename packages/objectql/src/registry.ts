@@ -4377,17 +4377,8 @@ export class SchemaRegistry {
     return ItemsFacet.packagelessActionEntryToRetire(collection, name);
   }
 
-  /**
-   * [ADR-0150 D4, #34402] The package-less actions of `name` kept on owner-key
-   * slots beside the bare slot's (`keepPackagelessActionOwnerKeys`), one per
-   * other owner key, in the store's order; the bare slot's own item is not
-   * among them ({@link getItem} answers it). Read off the action map's keys
-   * for the name: no item of another name is copied or folded, as a full
-   * {@link listItems} would. A heal that asks whether a package-less copy of
-   * a stored row stands on another owner key asks this.
-   */
+  /** Docblock and body: `ItemsFacet.packagelessActionsAsideOf` in `registry-items.ts` (see `ItemsHost`). */
   packagelessActionsAsideOf(name: string): unknown[] {
-    // The body lives in `registry-items.ts` (see `ItemsHost`).
     return ItemsFacet.packagelessActionsAsideOf.call(itemsHost.of(this), name);
   }
 
