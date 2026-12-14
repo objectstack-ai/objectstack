@@ -4724,8 +4724,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "Исключение календаря",
-    pluralLabel: "Исключения календаря",
+    label: "Праздник или перенос рабочего дня",
+    pluralLabel: "Праздники и переносы рабочих дней",
     description: "Датированные исключения из рабочего календаря: праздники, рабочие дни переноса и простои. Рабочий день содержит полный набор рабочих интервалов.",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "Все",
         emptyState: {
-          title: "Исключений календаря пока нет",
+          title: "Праздников и переносов рабочих дней пока нет",
           message: "Добавьте по строке на каждый праздник или рабочий день переноса либо импортируйте их за год из файла."
         }
       }

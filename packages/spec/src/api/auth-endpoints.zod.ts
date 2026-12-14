@@ -446,10 +446,10 @@ export const AuthFeaturesConfigSchema = lazySchema(() => z.object({
     + 'Banning, unbanning, unlocking and setting a password answer without it, and whether the console offers those actions does not depend on it. Absent means not wired',
   ),
   termsUrl: z.string().optional().describe(
-    'Terms-of-service link shown beneath the login and register cards: the trimmed OS_TERMS_URL value when set, otherwise the public ObjectStack terms page; absent when the operator set OS_TERMS_URL to an empty or blank (whitespace-only) value to suppress the link',
+    'Terms-of-service link shown beneath the login and register cards: the trimmed OS_TERMS_URL value; absent when OS_TERMS_URL is unset, empty or blank (whitespace-only), so no link is shown unless the operator configures one',
   ),
   privacyUrl: z.string().optional().describe(
-    'Privacy-policy link shown beneath the login and register cards: the trimmed OS_PRIVACY_URL value when set, otherwise the public ObjectStack privacy page; absent when the operator set OS_PRIVACY_URL to an empty or blank (whitespace-only) value to suppress the link',
+    'Privacy-policy link shown beneath the login and register cards: the trimmed OS_PRIVACY_URL value; absent when OS_PRIVACY_URL is unset, empty or blank (whitespace-only), so no link is shown unless the operator configures one',
   ),
   publicBaseUrl: z.string().optional().describe(
     'This deployment\'s public base URL, the one the auth layer builds every link it hands out on: the configured baseUrl '

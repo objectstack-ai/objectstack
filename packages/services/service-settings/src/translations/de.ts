@@ -151,7 +151,7 @@ export const de: PlatformTranslationData = {
           help: 'Land der eingetragenen Anschrift. Geben Sie einen Ländernamen ein und wählen Sie ihn aus der Liste.',
           options: countryOptionLabels('de'),
         },
-        phone: { label: 'Telefon', help: 'E.164 empfohlen, z. B. +49 30 5555 0100.' },
+        phone: { label: 'Telefon', help: 'Die Haupttelefonnummer des Unternehmens. Jedes Format wird angenommen; empfohlen ist die Angabe mit Ländervorwahl, z. B. +49 30 5555 0100 (E.164).' },
         website: { label: 'Website', help: 'Beispiel: https://example.com' },
         primary_contact_name: { label: 'Name des Hauptansprechpartners' },
         primary_contact_email: { label: 'E-Mail des Hauptansprechpartners', help: 'Beispiel: ops@example.com' },

@@ -247,8 +247,8 @@ describe('AuthFeaturesConfig declares every classified served key', () => {
     hostOrganizationMenu: true,
     organizationEditions: [{ edition: 'developer', label: 'Host label', hint: 'Host hint', memberLimit: 5 }],
     signUpOffer: { title: 'Host title', lines: ['Host line one', 'Host line two'] },
-    termsUrl: 'https://objectstack.ai/terms',
-    privacyUrl: 'https://objectstack.ai/privacy',
+    termsUrl: 'https://os.acme.example/terms',
+    privacyUrl: 'https://os.acme.example/privacy',
     turnstileSiteKey: '0x4AAAAAAA',
     publicBaseUrl: 'https://os.acme.example/platform',
   } as const;

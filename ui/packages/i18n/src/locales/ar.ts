@@ -582,6 +582,12 @@ const ar = {
       postalCode: "الرمز البريدي",
       country: "الدولة",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'ملء أسبوع العمل القياسي',
+      standard: 'من الاثنين إلى الجمعة، 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'اختر عملة',
@@ -2935,6 +2941,8 @@ const ar = {
       cryptoRefusalTitle: "لا يمكن لهذا النشر تشفير الأسرار",
       platformManagedTitle: "تتم إدارته بواسطة المنصة",
       platformManagedBody: "توفر منصة الاستضافة هذا الإعداد وتهيئه لهذه البيئة، لذا لا يُضبط هنا.",
+      notFoundTitle: "صفحة الإعدادات هذه غير موجودة",
+      notFoundBody: "لا توجد صفحة إعدادات باسم «{{namespace}}». تحقّق من العنوان أو افتح الصفحة من قائمة إعدادات النظام.",
       aiProviderManaged: "تتم إدارة مزوّد الذكاء الاصطناعي ونموذجه وبيانات اعتماده بواسطة المنصة.",
       cryptoRefusalSubjectSuffix: "معلن كمشفَّر، لذلك لم تتم كتابة أي شيء.",
       cryptoRefusalNoSubject: "تم رفض القيمة المعلنة كمشفَّرة، لذلك لم تتم كتابة أي شيء.",

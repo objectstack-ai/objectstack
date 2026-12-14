@@ -3326,8 +3326,8 @@ describe('AuthManager', () => {
         // [objectstack#40089] No `hostOrganizationMenu` host option here, so
         // the built-in organization entries keep their own gates.
         hostOrganizationMenu: false,
-        privacyUrl: 'https://objectstack.ai/privacy',
-        termsUrl: 'https://objectstack.ai/terms',
+        // [objectstack#40303] No `OS_TERMS_URL` / `OS_PRIVACY_URL` here, so no
+        // legal link is served (no `termsUrl` / `privacyUrl` key at all).
         // The configured base URL as an address, for the console's mobile-app
         // connect code (which refuses this loopback one).
         publicBaseUrl: 'http://localhost:3000',
@@ -3369,6 +3369,56 @@ describe('AuthManager', () => {
         resetCloudManagedForTesting();
       }
       expect((manager.getPublicConfig() as any).features.cloudManaged).toBe(false);
+    });
+
+    // [objectstack#40303, ruling record 7625098430] The legal links are the
+    // operator's own: served trimmed when set, absent when unset, empty or
+    // blank. There is no ObjectStack fallback page.
+    describe('features.termsUrl / features.privacyUrl from OS_TERMS_URL / OS_PRIVACY_URL', () => {
+      const served = (env: { terms?: string; privacy?: string }) => {
+        const prev = { terms: process.env.OS_TERMS_URL, privacy: process.env.OS_PRIVACY_URL };
+        const put = (name: 'OS_TERMS_URL' | 'OS_PRIVACY_URL', value: string | undefined) => {
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        };
+        try {
+          put('OS_TERMS_URL', env.terms);
+          put('OS_PRIVACY_URL', env.privacy);
+          const features = (new AuthManager({
+            secret: 'test-secret-at-least-32-chars-long',
+            baseUrl: 'http://localhost:3000',
+          }).getPublicConfig() as any).features;
+          return { termsUrl: features.termsUrl, privacyUrl: features.privacyUrl, keys: Object.keys(features) };
+        } finally {
+          put('OS_TERMS_URL', prev.terms);
+          put('OS_PRIVACY_URL', prev.privacy);
+        }
+      };
+
+      it('serves no link when neither variable is set', () => {
+        const { keys } = served({});
+        expect(keys).not.toContain('termsUrl');
+        expect(keys).not.toContain('privacyUrl');
+      });
+
+      it('serves no link for an empty or blank value', () => {
+        const { keys } = served({ terms: '', privacy: '   ' });
+        expect(keys).not.toContain('termsUrl');
+        expect(keys).not.toContain('privacyUrl');
+      });
+
+      it("serves the operator's URL, trimmed", () => {
+        expect(served({ terms: ' https://acme.example/terms ', privacy: 'https://acme.example/privacy' })).toMatchObject({
+          termsUrl: 'https://acme.example/terms',
+          privacyUrl: 'https://acme.example/privacy',
+        });
+      });
+
+      it('serves each link on its own: one set, the other unset', () => {
+        const { termsUrl, keys } = served({ terms: 'https://acme.example/terms' });
+        expect(termsUrl).toBe('https://acme.example/terms');
+        expect(keys).not.toContain('privacyUrl');
+      });
     });
 
     // `features.organizationEditions` is the host's organization-create choices,
@@ -5584,7 +5634,7 @@ describe('AuthManager', () => {
     it('resolveClientAddress believes forwarded headers only under trustProxy', () => {
       const headers = { 'x-forwarded-for': '203.0.113.9, 10.0.0.2' };
       expect(mgr({}).resolveClientAddress({ headers, remoteAddress: '10.0.0.2' })).toBe('10.0.0.2');
-      expect(mgr({ trustProxy: true }).resolveClientAddress({ headers, remoteAddress: '10.0.0.2' }))
+      expect(mgr({ trustProxy: { networks: ['10.0.0.0/8'] } }).resolveClientAddress({ headers, remoteAddress: '10.0.0.2' }))
         .toBe('203.0.113.9');
       expect(mgr({}).resolveClientAddress({ headers })).toBeUndefined();
     });

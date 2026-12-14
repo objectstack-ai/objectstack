@@ -27,6 +27,12 @@
  * and is not hidden by this object's list, so it is shown fixed, with its
  * source, as the design mode's menu shows another package's entry.
  *
+ * A record pointer's list (objectstack#40888: `sys_task.record_id`,
+ * `sys_note.record_id`, any child whose `text` field declares `referenceVia`)
+ * is a tab only where an entry names it, never by default. The editor offers
+ * every one (objectstack#41201): shown where an entry names it, at its place,
+ * else hidden, so restoring it names it and hiding it leaves it out.
+ *
  * ## What is written (ADR-0146 D10 note: an object's own list hides by leaving out)
  *
  * The object's own `relatedLists` is its tab list: the lists it names are the
@@ -46,7 +52,9 @@
  */
 
 import {
+  isPointerRelatedListChild,
   isRecordPageBuiltinTab,
+  isRecordPointerRelationship,
   relatedListEntryName,
   type RelatedListEntryInput,
 } from '@objectstack/spec/data';
@@ -69,7 +77,7 @@ export interface RecordTabCandidate {
 
 /** What the editor offers for one object. */
 export interface RecordTabsCatalog {
-  /** Every related tab the editor offers, in the derived order (no declared list read). */
+  /** Every related tab the editor offers, in the derived order (no declared list read), record pointers' last. */
   readonly candidates: readonly RecordTabCandidate[];
   /** Every inbound relationship, for an entry's spelling (`relationshipEntry`). */
   readonly relationships: readonly DerivedRelatedList[];
@@ -102,10 +110,33 @@ function canBeTab(list: DerivedRelatedList): boolean {
 }
 
 /**
+ * The entry naming each record pointer list (`child.field`) any of `objects`
+ * gives a record page, as the derivation reads one (`isPointerRelatedListChild`,
+ * `isRecordPointerRelationship`, a `referenceVia` naming another field the
+ * child declares).
+ */
+function pointerListEntries(objects: readonly RecordTabsObjectDef[]): string[] {
+  const entries: string[] = [];
+  for (const child of objects) {
+    if (typeof child?.name !== 'string' || !isPointerRelatedListChild(child.name)) continue;
+    const fields = (child.fields ?? {}) as Record<string, { referenceVia?: unknown } | null | undefined>;
+    for (const [field, def] of Object.entries(fields)) {
+      if (!isRecordPointerRelationship(def as never)) continue;
+      const via = (def as { referenceVia: string }).referenceVia;
+      if (via !== field && Object.prototype.hasOwnProperty.call(fields, via)) entries.push(`${child.name}.${field}`);
+    }
+  }
+  return entries;
+}
+
+/**
  * The catalog for `objectDef` (as served) among `objects`. The derivation is
  * the record page's own, asked with `includeHidden` over the object with no
  * declared list, so every list that could be a tab is in it, in the derived
  * order; `canRead` drops what the reader may not read, as the page does.
+ * A record pointer's list, which the page derives only where an entry names
+ * it (objectstack#40888), is asked of the object with an entry naming each
+ * one, and follows the others (objectstack#41201).
  */
 export function recordTabsCatalog(
   objectDef: RecordTabsObjectDef,
@@ -115,10 +146,18 @@ export function recordTabsCatalog(
   // The object with no declared list: every list that could be a tab is
   // derived (its field groups still decide which tables keep a tab).
   const { relatedLists: _declared, _relatedListsArrangement: _arrangement, ...undeclared } = objectDef;
-  const relationships = deriveRelatedLists(undeclared as never, objects as never[], {
-    includeHidden: true,
-    ...(options.canRead ? { canRead: options.canRead } : {}),
-  });
+  const derive = (def: RecordTabsObjectDef) =>
+    deriveRelatedLists(def as never, objects as never[], {
+      includeHidden: true,
+      ...(options.canRead ? { canRead: options.canRead } : {}),
+    });
+  const pointerEntries = pointerListEntries(objects);
+  const relationships = [
+    ...derive(undeclared),
+    ...(pointerEntries.length > 0
+      ? derive({ ...undeclared, relatedLists: pointerEntries }).filter((list) => list.pointerVia !== undefined)
+      : []),
+  ];
   const candidates: RecordTabCandidate[] = [];
   for (const list of relationships) {
     if (!canBeTab(list)) continue;
@@ -349,7 +388,10 @@ export function recordTabsEntries(
   }
   const entries = out.map((item) => item.entry);
   if (entries.length > 0) return entries;
-  if (draft.hidden.length > 0 || (catalog.files && draft.attachmentsHidden)) return ['sys_approval_request', 'sys_activity'];
+  // A hidden record pointer's tab is no reason to declare a list: no entry
+  // naming it hides it already (objectstack#41201).
+  const hidesTab = draft.hidden.some((id) => arrangedById.get(id)?.list.pointerVia === undefined);
+  if (hidesTab || (catalog.files && draft.attachmentsHidden)) return ['sys_approval_request', 'sys_activity'];
   return undefined;
 }
 

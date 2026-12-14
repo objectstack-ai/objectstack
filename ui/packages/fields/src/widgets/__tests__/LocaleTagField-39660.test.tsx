@@ -238,3 +238,51 @@ describe('localeSuggestionsOf — reading the page', () => {
     expect(() => localeSuggestionsOf(undefined)).toThrow(/manifest/);
   });
 });
+
+// objectstack#40303 — `sys_user.locale` is optional and unset means "the
+// deployment default", so the picker must be able to take a set tag back to
+// unset; the plain text box it replaced could be emptied.
+describe('locale-tag — Clear takes an optional field back to unset (objectstack#40303)', () => {
+  function mountField(field: Record<string, unknown>, value: string) {
+    const onChange = vi.fn();
+    render(
+      <SchemaRendererProvider dataSource={null} apiFetch={door(ok(page()))}>
+        <LocaleTagField value={value} onChange={onChange} field={field as any} id="f-locale" />
+      </SchemaRendererProvider>,
+    );
+    return { onChange };
+  }
+  const OPTIONAL = { name: 'locale', type: 'text', label: 'Locale', maxLength: 35 };
+
+  it('an optional field holding a tag offers Clear, which commits null', async () => {
+    const { onChange } = mountField(OPTIONAL, 'ja-JP');
+
+    fireEvent.click(await screen.findByTestId('locale-tag'));
+    const clear = screen.getByTestId('locale-tag-clear');
+    expect(clear).toHaveTextContent('Clear');
+    fireEvent.click(clear);
+    expect(onChange).toHaveBeenCalledWith(null);
+  });
+
+  it('Clear is not a row of the list: the typed row stays last', async () => {
+    mountField(OPTIONAL, 'ja-JP');
+
+    fireEvent.click(await screen.findByTestId('locale-tag'));
+    fireEvent.change(screen.getByTestId('locale-tag-search'), { target: { value: 'zh' } });
+    expect(optionTexts()).toEqual(['简体中文 (zh-CN)', 'Use "zh"']);
+  });
+
+  it('an empty optional field offers no Clear', async () => {
+    mountField(OPTIONAL, '');
+
+    fireEvent.click(await screen.findByTestId('locale-tag'));
+    expect(screen.queryByTestId('locale-tag-clear')).toBeNull();
+  });
+
+  it('a required field never offers Clear', async () => {
+    mountField({ ...OPTIONAL, required: true }, 'ja-JP');
+
+    fireEvent.click(await screen.findByTestId('locale-tag'));
+    expect(screen.queryByTestId('locale-tag-clear')).toBeNull();
+  });
+});

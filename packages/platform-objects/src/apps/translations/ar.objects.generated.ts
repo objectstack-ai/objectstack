@@ -4724,8 +4724,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "استثناء تقويم",
-    pluralLabel: "استثناءات التقويم",
+    label: "عطلة أو يوم عمل بديل",
+    pluralLabel: "العطلات وأيام العمل البديلة",
     description: "استثناءات مؤرّخة لتقويم العمل: العطلات الرسمية وأيام العمل التعويضية وأيام الإغلاق. يحمل يوم العمل فترات عمله كاملة.",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "الكل",
         emptyState: {
-          title: "لا توجد استثناءات تقويم بعد",
+          title: "لا توجد عطلات أو أيام عمل بديلة بعد",
           message: "أضف صفًا لكل عطلة أو يوم عمل تعويضي، أو استورد سنة كاملة منها من ملف."
         }
       }

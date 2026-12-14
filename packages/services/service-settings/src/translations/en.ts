@@ -127,7 +127,7 @@ export const en: PlatformTranslationData = {
           help: 'Country of the registered address. Type a country name and pick it from the list.',
           options: countryOptionLabels('en'),
         },
-        phone: { label: 'Phone', help: 'E.164 recommended, e.g. +1 415 555 0100.' },
+        phone: { label: 'Phone', help: 'The main business phone number. Any format is accepted; include the country code, e.g. +1 415 555 0100 (E.164).' },
         website: { label: 'Website', help: 'Example: https://example.com' },
         primary_contact_name: { label: 'Primary contact name' },
         primary_contact_email: { label: 'Primary contact email', help: 'Example: ops@example.com' },

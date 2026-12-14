@@ -1647,6 +1647,14 @@ export const SysUser = ObjectSchema.create({
       required: false,
       maxLength: 35,
       group: 'Profile',
+      // [#40303] The console's pick-or-type language input (the one the
+      // notification template's locale already uses): it suggests the
+      // deployment's languages and still takes any tag up to the bound
+      // above, so an admin editing a user picks a language instead of typing
+      // a tag. The field stays `text`; the `locale_bcp47_shape` rule below
+      // still judges what is saved, and an unregistered widget degrades to
+      // the text box.
+      widget: 'locale-tag',
       description:
         'The language this user sees the interface in and receives notifications in, as a language tag ' +
         'such as zh-CN or ja-JP. When unset, the deployment\'s default language applies.',

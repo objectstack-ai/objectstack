@@ -4724,8 +4724,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "Excepción de calendario",
-    pluralLabel: "Excepciones de calendario",
+    label: "Festivo o día laborable trasladado",
+    pluralLabel: "Festivos y días laborables trasladados",
     description: "Excepciones fechadas a un calendario laboral: festivos, días laborables de recuperación y cierres. Un día laborable lleva sus franjas de trabajo completas.",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "Todos",
         emptyState: {
-          title: "Aún no hay excepciones de calendario",
+          title: "Aún no hay festivos ni días laborables trasladados",
           message: "Añade una fila por cada festivo o día laborable de recuperación, o importa un año de ellos desde un archivo."
         }
       }

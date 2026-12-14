@@ -1413,10 +1413,10 @@ export interface AuthManagerOptions extends Partial<AuthConfig> {
   allowedIpRanges?: string[];
 
   /**
-   * The deployment's `server.trustProxy`: believe a forwarded header —
-   * `true` from any peer, the trusted-network form `{ networks, header }` only
-   * from a peer inside `networks` (`./client-address.ts`, {@link readTrustProxy},
-   * which refuses a malformed form at construction) — when establishing a
+   * The deployment's `server.trustProxy`: believe a forwarded header — in
+   * the trusted-network form `{ networks, header }`, only from a peer inside
+   * `networks` (`./client-address.ts`, {@link readTrustProxy}, which refuses
+   * `true` and a malformed form at construction) — when establishing a
    * request's client address for the ADR-0069
    * D5 allow-list ({@link allowedIpRanges}) and the D7 login audit
    * (`last_login_ip`) — and for what the vendored auth library records and
@@ -2059,9 +2059,9 @@ export class AuthManager {
     // matches no address at the gate instead (`ipMatchesRange`), and the
     // binding names it.
     assertAllowedIpRanges(config.allowedIpRanges);
-    // ADR-0069 D5 — the deployment's `server.trustProxy`, same rationale: a
-    // malformed trusted-network form is refused here, never read as "trust
-    // nobody" (`readTrustProxy`).
+    // ADR-0069 D5 — the deployment's `server.trustProxy`, same rationale: the
+    // bare `true` and a malformed trusted-network form are refused here, never
+    // read as "trust nobody" (`readTrustProxy`).
     readTrustProxy(config.trustProxy);
     // [ADR-0069 D3] The retired boolean MFA option is refused, never dropped:
     // dropped, a host that still passes it would run with no requirement and
@@ -6193,25 +6193,19 @@ export class AuthManager {
     const multiOrgEnabled = postureEnforcesWall(tenancyPosture);
     const degradedTenancy = tenancy?.degraded ?? false;
 
-    // Legal links shown beneath the login / register cards. Defaults to
-    // the public ObjectStack pages so vanilla deployments don't link to
-    // dead `#` anchors; operators who deploy ObjectStack on their own
-    // domain typically override these with their own legal docs via the
-    // `OS_TERMS_URL` / `OS_PRIVACY_URL` env vars. Set the env var to the
-    // empty string to suppress the link entirely.
-    const DEFAULT_TERMS_URL = 'https://objectstack.ai/terms';
-    const DEFAULT_PRIVACY_URL = 'https://objectstack.ai/privacy';
-    const rawTermsUrl = (globalThis as any)?.process?.env?.OS_TERMS_URL;
-    const rawPrivacyUrl = (globalThis as any)?.process?.env?.OS_PRIVACY_URL;
-    const resolveLegalUrl = (raw: unknown, fallback: string): string | undefined => {
-      if (typeof raw !== 'string') return fallback;
+    // Legal links shown beneath the login / register cards: the operator's
+    // own `OS_TERMS_URL` / `OS_PRIVACY_URL`, trimmed. Unset, empty or blank
+    // serves no link (objectstack#40303, ruling record 7625098430: no link
+    // unless the operator sets one), so a self-hosted, branded deployment
+    // never points its users at ObjectStack's own legal pages; the console
+    // draws nothing for an absent URL.
+    const resolveLegalUrl = (raw: unknown): string | undefined => {
+      if (typeof raw !== 'string') return undefined;
       const trimmed = raw.trim();
-      // Explicit empty string (`OS_TERMS_URL=`) opts out of the link.
-      if (trimmed === '') return undefined;
-      return trimmed;
+      return trimmed === '' ? undefined : trimmed;
     };
-    const termsUrl = resolveLegalUrl(rawTermsUrl, DEFAULT_TERMS_URL);
-    const privacyUrl = resolveLegalUrl(rawPrivacyUrl, DEFAULT_PRIVACY_URL);
+    const termsUrl = resolveLegalUrl((globalThis as any)?.process?.env?.OS_TERMS_URL);
+    const privacyUrl = resolveLegalUrl((globalThis as any)?.process?.env?.OS_PRIVACY_URL);
     const publicBaseUrl = publicBaseUrlOf(this.getCanonicalOrigin());
 
     const turnstileKeys = resolveTurnstileKeys();
@@ -8101,15 +8095,12 @@ export class AuthManager {
       ...(transport.headers ? { headers: transport.headers } : {}),
       ...(transport.remoteAddress ? { remoteAddress: transport.remoteAddress } : {}),
       trustProxy: readTrustProxy(this.config.trustProxy),
-      // Only a manager with a logger takes the warning: without one it would
-      // spend the once-per-process latch and say nothing.
-      ...(this.config.logger?.warn ? { warn: (message: string) => this.config.logger?.warn(message) } : {}),
     });
   }
 
   /**
-   * Whether this deployment declared `server.trustProxy`, in either form
-   * ({@link AuthManagerOptions.trustProxy}), so a forwarded header can count.
+   * Whether this deployment declared `server.trustProxy`'s trusted-network
+   * form ({@link AuthManagerOptions.trustProxy}), so a forwarded header can count.
    */
   public trustsForwardedHeaders(): boolean {
     return readTrustProxy(this.config.trustProxy) !== false;
