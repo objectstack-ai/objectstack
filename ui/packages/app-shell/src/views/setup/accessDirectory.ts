@@ -33,6 +33,13 @@ export {
   holdsSetupAccess,
 } from './accessDirectoryRef.js';
 
+/**
+ * objectstack#41277 — the directory type Setup serves with its own pages: the
+ * positions list at the type's list address, and each position's page (and
+ * its tabs) below it. Nothing at or below this segment opens in Studio.
+ */
+export const SETUP_POSITIONS_TYPE = 'position';
+
 function withQuery(path: string, params: URLSearchParams): string {
   const query = params.toString();
   return query ? `${path}?${query}` : path;
@@ -121,13 +128,16 @@ export function studioAddressAfterSetupMove(address: string): string {
  *    `?package=`, which the environment scope never binds);
  *  - a list of another type is the cross-package list, which stays in Studio;
  *  - an item, a create or a history opens in Studio, on the same path below
- *    the cross-package leg, the query kept (ADR-0146 D1).
+ *    the cross-package leg, the query kept (ADR-0146 D1);
+ *  - except positions: the list, each position and its tabs are served here
+ *    ({@link SETUP_POSITIONS_TYPE}), whatever the query.
  */
 export function accessDirectoryLocation(rest: string, search: string): string | null {
   const params = new URLSearchParams(search);
   const segments = decodedSegments(rest);
   if (!segments) return ACCESS_DIRECTORY_PATH;
   if (segments.length === 0) return null;
+  if (segments[0] === SETUP_POSITIONS_TYPE) return null;
   const studio = () =>
     studioMetadataAreaAddress(STUDIO_ALL_PACKAGES_SEGMENT, rest.replace(/^\/+|\/+$/g, ''), { query: params });
   if (segments.length > 1 || !isAccessDirectoryType(segments[0])) return studio();
