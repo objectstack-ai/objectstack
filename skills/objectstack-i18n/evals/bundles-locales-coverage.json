@@ -220,7 +220,7 @@
       "assertions": {
         "must_contain": ["picklists", "crm_lead_source", "线索来源"],
         "must_contain_any": [
-          ["options: {}", "\"options\": {}", "options`: {}", "options: { }"]
+          ["options: {}", "\"options\": {}", "\"options\":{}", "options`: {}", "options: { }"]
         ],
         "must_not_contain": ["trade_show: '", "trade_show: \"", "\"trade_show\":"]
       }
