@@ -15,6 +15,8 @@ import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // during collection, never inside a case's clocked window.
 import '@objectstack/formula';
 import '@objectstack/lint';
+// …and the tool-binding field's lazy `import('@objectstack/metadata-core')`.
+import '@objectstack/metadata-core';
 await loadStudioCatalogue('zh');
 
 // Which console language the dialog renders in. Only `useMetadataLocale` is

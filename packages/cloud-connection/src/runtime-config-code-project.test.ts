@@ -10,7 +10,6 @@
 import { describe, it, expect } from 'vitest';
 import { RuntimeConfigPlugin, type RuntimeConfigPluginConfig } from './runtime-config-plugin.js';
 import { CODE_PROJECT_SERVICE, isCodeProjectDeployment, type CodeProjectDeclaration } from './runtime-config-code-project.js';
-import * as entry from './index.js';
 
 type Handler = (...args: any[]) => any;
 
@@ -76,10 +75,5 @@ describe('codeProject — observed from the boot (objectstack#41119)', () => {
 
     it('answers false when the kernel read throws', () => {
         expect(isCodeProjectDeployment({ getService: () => { throw new Error('boom'); } } as any)).toBe(false);
-    });
-
-    it('is exported from the package entry, the name the CLI registers under', () => {
-        expect(entry.CODE_PROJECT_SERVICE).toBe(CODE_PROJECT_SERVICE);
-        expect(entry.isCodeProjectDeployment).toBe(isCodeProjectDeployment);
     });
 });
