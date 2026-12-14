@@ -52,11 +52,7 @@ export const SCIM_DEACTIVATION_BAN_REASON = 'Deactivated via SCIM';
 
 export interface UserBanFields {
   banReason: string;
-  /**
-   * When the ban lifts; `null` is a ban in force until it is lifted. Required,
-   * and always written: a ban with no expiry clears whatever expiry an earlier
-   * timed ban left on the row, so no door reads the new ban as already lapsed.
-   */
+  /** When the ban lifts; `null` is a ban in force until it is lifted. Required, and always written. */
   banExpires: Date | null;
 }
 

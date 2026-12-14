@@ -1,15 +1,12 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A ban with no expiry is in force until it is lifted, and keeps no expiry
- * from before.
+ * A ban with no expiry is in force until it is lifted.
  *
  * Every door is driven for real: a real `AuthManager` (admin plugin on) over a
  * real `ObjectQL` engine (better-sqlite3, this plugin's own manifest), behind
  * `AuthPlugin.registerAuthRoutes` mounted on a Hono app, so the ban is written
- * by the `/admin/ban-user` mount a platform administrator calls. Each case
- * starts from an earlier timed ban that has passed (its CONTROL: the person's
- * API key admits), bans the person with no expiry, and reads one door:
+ * by the `/admin/ban-user` mount a platform administrator calls. The doors read:
  *
  *  - the API key, judged by the key-admission seam (`resolveApiKeyAdmission`);
  *  - password sign-in (`/sign-in/email`), the vendor's `BANNED_USER`;
@@ -214,7 +211,7 @@ async function lapsedTimedBan() {
   return { manager, userId, ban, keyDoor, row, signIn };
 }
 
-describe('a ban with no expiry is in force until it is lifted, and keeps no expiry from before', () => {
+describe('a ban with no expiry is in force until it is lifted', () => {
   it('the ban is written with no expiry', async () => {
     const s = await lapsedTimedBan();
     await s.ban();
