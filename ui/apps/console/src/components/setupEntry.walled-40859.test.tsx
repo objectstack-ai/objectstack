@@ -19,7 +19,8 @@ const getAuthConfig = vi.fn(async () => {
   return { features: posture === undefined ? {} : { tenancyPosture: posture } };
 });
 
-vi.mock('@object-ui/auth', () => ({
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   useAuth: () => ({
     isAuthenticated: false,
     isLoading: false,
@@ -27,14 +28,10 @@ vi.mock('@object-ui/auth', () => ({
   }),
 }));
 
-// The barrel is heavy (SetupRoute.test.tsx measures it); the two names this
-// module reads come from their own small modules.
-vi.mock('@object-ui/app-shell', async () => ({
-  postureHasOrgWall: (
-    await vi.importActual<typeof import('../../../../packages/app-shell/src/hooks/useTenancyPosture')>(
-      '../../../../packages/app-shell/src/hooks/useTenancyPosture',
-    )
-  ).postureHasOrgWall,
+// The real surface is inherited (check:vi-mock-inherit); only the owner probe
+// is stubbed, and `postureHasOrgWall` stays the real rule under test.
+vi.mock('@object-ui/app-shell', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   useBootstrapStatus: () => status,
 }));
 
