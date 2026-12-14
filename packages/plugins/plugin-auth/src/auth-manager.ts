@@ -6190,25 +6190,19 @@ export class AuthManager {
     const multiOrgEnabled = postureEnforcesWall(tenancyPosture);
     const degradedTenancy = tenancy?.degraded ?? false;
 
-    // Legal links shown beneath the login / register cards. Defaults to
-    // the public ObjectStack pages so vanilla deployments don't link to
-    // dead `#` anchors; operators who deploy ObjectStack on their own
-    // domain typically override these with their own legal docs via the
-    // `OS_TERMS_URL` / `OS_PRIVACY_URL` env vars. Set the env var to the
-    // empty string to suppress the link entirely.
-    const DEFAULT_TERMS_URL = 'https://objectstack.ai/terms';
-    const DEFAULT_PRIVACY_URL = 'https://objectstack.ai/privacy';
-    const rawTermsUrl = (globalThis as any)?.process?.env?.OS_TERMS_URL;
-    const rawPrivacyUrl = (globalThis as any)?.process?.env?.OS_PRIVACY_URL;
-    const resolveLegalUrl = (raw: unknown, fallback: string): string | undefined => {
-      if (typeof raw !== 'string') return fallback;
+    // Legal links shown beneath the login / register cards: the operator's
+    // own `OS_TERMS_URL` / `OS_PRIVACY_URL`, trimmed. Unset, empty or blank
+    // serves no link (objectstack#40303, ruling record 7625098430: no link
+    // unless the operator sets one), so a self-hosted, branded deployment
+    // never points its users at ObjectStack's own legal pages; the console
+    // draws nothing for an absent URL.
+    const resolveLegalUrl = (raw: unknown): string | undefined => {
+      if (typeof raw !== 'string') return undefined;
       const trimmed = raw.trim();
-      // Explicit empty string (`OS_TERMS_URL=`) opts out of the link.
-      if (trimmed === '') return undefined;
-      return trimmed;
+      return trimmed === '' ? undefined : trimmed;
     };
-    const termsUrl = resolveLegalUrl(rawTermsUrl, DEFAULT_TERMS_URL);
-    const privacyUrl = resolveLegalUrl(rawPrivacyUrl, DEFAULT_PRIVACY_URL);
+    const termsUrl = resolveLegalUrl((globalThis as any)?.process?.env?.OS_TERMS_URL);
+    const privacyUrl = resolveLegalUrl((globalThis as any)?.process?.env?.OS_PRIVACY_URL);
     const publicBaseUrl = publicBaseUrlOf(this.getCanonicalOrigin());
 
     const turnstileKeys = resolveTurnstileKeys();
