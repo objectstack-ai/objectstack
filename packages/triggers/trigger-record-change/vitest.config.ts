@@ -42,6 +42,9 @@ export default defineConfig({
       // `@objectstack/spec/automation` carries `recordChangeTriggerHookEvents`, the
       // token grammar `triggerTypeToHookEvents` delegates to (#35928).
       { find: /^@objectstack\/spec\/automation$/, replacement: path.resolve(__dirname, '../../spec/src/automation/index.ts') },
+      // `@objectstack/spec/ai` carries `AGENT_TRIGGER_EVENTS`, the `on` words the
+      // agent record trigger binds (ADR-0165 D1).
+      { find: /^@objectstack\/spec\/ai$/, replacement: path.resolve(__dirname, '../../spec/src/ai/index.ts') },
       // `@objectstack/spec/contracts` carries `RESUME_AUTHORITY_SERVICE`, the
       // mark a human decision's resume signal carries in the guest-origin pins.
       { find: /^@objectstack\/spec\/contracts$/, replacement: path.resolve(__dirname, '../../spec/src/contracts/index.ts') },

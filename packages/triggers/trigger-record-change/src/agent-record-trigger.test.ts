@@ -59,7 +59,11 @@ function makeDriver(): any {
       const cur = storeFor(o).get(id) ?? {}; const u = { ...cur, ...data, id };
       storeFor(o).set(id, u); return { ...u };
     },
-    async find(o: string, ast: any) { return sel(o, ast).map((r) => ({ ...r })); },
+    async find(o: string, ast: any) {
+      const rows = sel(o, ast);
+      const page = typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
+      return page.map((r) => ({ ...r }));
+    },
     async findOne(o: string, ast: any) { const [r] = sel(o, ast); return r ? { ...r } : null; },
     async delete(o: string, id: string) { return storeFor(o).delete(id); },
     async count(o: string, ast: any) { return sel(o, ast).length; },
