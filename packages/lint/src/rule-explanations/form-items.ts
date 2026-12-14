@@ -94,8 +94,10 @@ export const FORM_REQUIRED_IN_GATED_SECTION_EXPLANATION: RuleExplanation = {
     'The record save judges the object\'s own field definitions and never reads a form. A form section ' +
       'can carry a `visibleWhen` predicate, and on a signed-in form route that predicate can read who the ' +
       'user is. When such a section holds a field the object requires with no default, every user ' +
-      'the predicate hides it from gets a form they cannot submit: the hidden section is skipped, the save ' +
-      'goes out without the field, and the server refuses it naming a field that is not on their screen. ' +
+      'the predicate hides it from gets a form they cannot create a record with: the hidden section is ' +
+      'skipped, the insert goes out without the field, and the server refuses it naming a field that is not ' +
+      'on their screen. An edit of a record that already holds the value is not refused: an update may leave ' +
+      'a required field alone. ' +
       'A section member written as `{ field, visibleWhen }` carries its own predicate, evaluated with the same ' +
       'scope, so the same field behind an entry gated on the user is refused the same way, and such an entry ' +
       'does not count as placing the field where every user can fill it.',
