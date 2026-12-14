@@ -2079,8 +2079,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   },
   // Ruling C on #39852 — an object-required field (no default) inside a form
   // section whose `visibleWhen` reads the acting user is refused: a signed-in
-  // user the predicate hides the section from cannot submit the form, and the
-  // record save, which reads no form (#13252), names a field off their screen.
+  // user the predicate hides the section from cannot create a record through
+  // the form, and the record save, which reads no form (#13252), names a field
+  // off their screen.
   // The author-time fence ADR-0113 names, moved off the retired `view`
   // inspector into the one registry every door runs. Gating, so all three
   // commands run it. Runtime publish gate: a `form` write's snapshot carries

@@ -135,8 +135,8 @@ appearance: { allowedVisualizations: ['grid', 'kanban', 'gallery'] },  // one en
   names the fix). Each named preset is a `listViews`
   entry, rendered as a tab in the object's saved-view switcher.
 - **On an object list view (`*.view.ts` `list` / `listViews`), only
-  `element: 'dropdown'` (value chips) is allowed — `tabs` is page-only**
-  (ADR-0047 amendment), a parse error here: the saved-view switcher owns the tab bar.
+  `element: 'dropdown'` (value chips) is allowed — `tabs` is page-only**, a
+  parse error: the saved-view switcher owns the tab bar.
 - **Omit `userFilters` when unsure — omission means a clean toolbar.**
 - `userFilters: { element: 'dropdown' }` (no `fields`) is valid shorthand:
   the renderer fills the field list from the object's select/boolean fields.
@@ -335,7 +335,7 @@ following each field's rules (`visibleWhen`, `readonlyWhen`,
   [Record Presentation](./navigation.md#record-presentation--surface-width--columns-are-auto-derived).
 
 **A form is a `form` item in the stack's `forms:`** (`defineForm`,
-`*.form.ts`); `views:` holds lists only. Something opens it: a
+`*.form.ts`). Something opens it: a
 `sharing.publicLink` (a public form), or an action of `type: 'form'` whose
 `target` is its name. With neither, `os validate` warns `form-consumer-less`.
 
@@ -361,10 +361,11 @@ export const WebToLead = defineForm({
   both (`form-public-address-taken`; a save answers `409 FORM_ADDRESS_TAKEN`).
   A form holds its address while `publicLink` names it, switched on or off:
   clear the retired form's link.
-- A field the object requires with no default must not sit in a section whose
-  `visibleWhen` reads the user (`current_user`, `user`, `ctx`, `os`): a user it
-  hides from could not create the record, so it is refused
-  (`form-required-in-gated-section`). Move it to an ungated section, drop the
+- A field the object requires with no default must not sit under a
+  `visibleWhen` that reads the user (`current_user`, `user`, `ctx`, `os`), on
+  its section or its own `{ field, visibleWhen }` entry: a user it hides from
+  cannot create the record, so it is refused
+  (`form-required-in-gated-section`). Move it where neither gates it, drop the
   predicate (field-level security withholds data), fill it (`defaultValue`,
   the form's `defaults`) or drop `required`; `requiredWhen` cannot read the user.
 - Translate under `forms.NAME`: `.label`, `.title`, `.description`,
