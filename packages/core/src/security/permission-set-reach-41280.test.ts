@@ -1,0 +1,105 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+// objectstack#41280 — `describePermissionSetReach`: the positions that grant a
+// set in force and the distinct people it reaches, read with the resolver's own
+// rules (positions held by `heldPositionNames` and the `everyone` anchor, direct
+// grants by organization, validity window and the ledger), each person once.
+
+import { describe, it, expect } from 'vitest';
+import { describePermissionSetReach } from './resolve-authz-context.js';
+import { bindStaticSecurityCatalog } from './__tests__/security-catalog.testkit.js';
+
+const ALPHA = 'org_alpha';
+const BETA = 'org_beta';
+const NOW = Date.parse('2026-12-14T12:00:00Z');
+
+function makeQl(tables: Record<string, any[]>) {
+  return {
+    async find(object: string, opts: any) {
+      const rows = tables[object] ?? [];
+      const where = opts?.where ?? {};
+      const matched = rows.filter((r) =>
+        Object.entries(where).every(([k, v]) => {
+          if (k.startsWith('$')) throw new Error(`test double: combinator ${k} is not implemented`);
+          if (v && typeof v === 'object' && '$in' in (v as any)) return (v as any).$in.includes(r[k]);
+          if (v === null) return (r[k] ?? null) === null;
+          return r[k] === v;
+        }),
+      );
+      return typeof opts?.limit === 'number' ? matched.slice(0, opts.limit) : matched;
+    },
+  };
+}
+
+const definitions = {
+  positions: [
+    { name: 'everyone', permissionSets: ['member_default'] },
+    { name: 'sales_rep', permissionSets: ['crm_sales_user'] },
+    { name: 'sales_manager', permissionSets: ['crm_sales_user', 'crm_sales_mgr'] },
+  ],
+  permissions: [{ name: 'member_default' }, { name: 'crm_sales_user' }, { name: 'crm_sales_mgr' }, { name: 'region_export' }],
+};
+
+function rig(extra: Partial<Record<string, any[]>> = {}) {
+  return bindStaticSecurityCatalog(
+    makeQl({
+      sys_member: [
+        { user_id: 'u1', organization_id: ALPHA, role: 'member' },
+        { user_id: 'u2', organization_id: ALPHA, role: 'member' },
+        { user_id: 'u3', organization_id: ALPHA, role: 'member' },
+        { user_id: 'u9', organization_id: BETA, role: 'member' },
+      ],
+      sys_user_position: [
+        { user_id: 'u1', position: 'sales_rep', organization_id: ALPHA },
+        { user_id: 'u2', position: 'sales_manager', organization_id: ALPHA },
+        // u1 holds both positions that grant crm_sales_user: counted once.
+        { user_id: 'u1', position: 'sales_manager', organization_id: ALPHA },
+        // Expired: grants nothing.
+        { user_id: 'u3', position: 'sales_rep', organization_id: ALPHA, valid_until: '2026-12-01T00:00:00Z' },
+        // Another organization: not this one's.
+        { user_id: 'u9', position: 'sales_rep', organization_id: BETA },
+      ],
+      sys_user_permission_set: [
+        // A direct grant to a person who already holds the set through a position: counted once.
+        { user_id: 'u2', permission_set: 'crm_sales_mgr', organization_id: ALPHA },
+        { user_id: 'u3', permission_set: 'region_export', organization_id: ALPHA, valid_until: '2026-12-31T00:00:00Z' },
+        // Expired direct grant.
+        { user_id: 'u1', permission_set: 'region_export', organization_id: ALPHA, valid_until: '2026-12-01T00:00:00Z' },
+        { user_id: 'u9', permission_set: 'region_export', organization_id: BETA },
+        ...(extra.sys_user_permission_set ?? []),
+      ],
+      ...(extra.sys_activation_ledger ? { sys_activation_ledger: extra.sys_activation_ledger } : {}),
+    }),
+    definitions,
+  );
+}
+
+describe('describePermissionSetReach (objectstack#41280)', () => {
+  it('inverts the positions that grant each set in force', async () => {
+    const reach = await describePermissionSetReach(rig(), ALPHA, { nowMs: NOW });
+    expect(reach.positionsBySet.get('crm_sales_user')).toEqual(['sales_rep', 'sales_manager']);
+    expect(reach.positionsBySet.get('crm_sales_mgr')).toEqual(['sales_manager']);
+    expect(reach.positionsBySet.get('member_default')).toEqual(['everyone']);
+    expect(reach.positionsBySet.get('region_export')).toBeUndefined();
+  });
+
+  it('counts each person once, by the resolver’s holding and grant rules', async () => {
+    const reach = await describePermissionSetReach(rig(), ALPHA, { nowMs: NOW });
+    expect(reach.holders?.get('crm_sales_user')).toBe(2); // u1 (twice), u2
+    expect(reach.holders?.get('crm_sales_mgr')).toBe(2); // u1 via position, u2 via position and directly
+    expect(reach.holders?.get('member_default')).toBe(3); // every active member of ALPHA
+    expect(reach.holders?.get('region_export')).toBe(1); // u3 directly; u1's grant expired; u9 is BETA's
+    expect(reach.directHolders?.get('crm_sales_mgr')).toBe(1);
+    expect(reach.directHolders?.get('region_export')).toBe(1);
+    expect(reach.directHolders?.get('crm_sales_user')).toBeUndefined();
+  });
+
+  it('serves no count without an active organization, or past a truncated read', async () => {
+    const none = await describePermissionSetReach(rig(), undefined, { nowMs: NOW });
+    expect(none.holders).toBeNull();
+    expect(none.directHolders).toBeNull();
+    expect(none.positionsBySet.get('crm_sales_user')).toEqual(['sales_rep', 'sales_manager']);
+    const truncated = await describePermissionSetReach(rig(), ALPHA, { nowMs: NOW, limit: 2 });
+    expect(truncated.holders).toBeNull();
+  });
+});
