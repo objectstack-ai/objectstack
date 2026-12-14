@@ -247,7 +247,10 @@ the detail.
    `type: 'app'` package in its `manifest.dependencies`
    ([Disabling a module](#disabling-a-module) below). The package's detail
    sheet offers **Disable** where the runtime allows it and **Enable** on any
-   disabled package.
+   disabled package, to an admin who holds `manage_metadata`; to anyone else
+   it offers neither and says which permission is missing. App Studio's
+   **⋯** menu on the package that is open there offers the same two, by the
+   same rule and with the same confirmation before a disable.
    For every other package provided by code or by an installed app (the app
    itself, a plugin, a platform package), the runtime answers
    `PATCH /api/v1/packages/:id/disable` with `422 WRITABLE_PACKAGE_REQUIRED`.
@@ -309,11 +312,14 @@ A customer who does not use one of your modules can switch it off, per
 environment, with `PATCH /api/v1/packages/:id/disable`, and back on with
 `PATCH /api/v1/packages/:id/enable`. In the Console, the admin opens the
 module's row under its app's line in **Setup → Installed Apps** (a suite booted from code is listed there
-too) and presses **Disable**, then confirms. The row's
+too) and presses **Disable**, then confirms; App Studio's **⋯** menu offers
+the same **Disable** when the module is the package open there. The row's
 `disableable` key on `GET /api/v1/packages` is the runtime's own answer to
-whether the disable door accepts the package, and the Console offers
-**Disable** from it alone; `writable` stays `false` for a module, so its edit,
-publish and delete actions stay hidden. The module qualifies when its manifest
+whether the disable door accepts the package. The Console offers
+**Disable** from that key, never from `writable`, and only to a caller who
+holds `manage_metadata`, which the disable door requires; `writable` stays
+`false` for a module, so its edit, publish and delete actions stay hidden.
+The module qualifies when its manifest
 says `type: 'module'` and declares your app in `dependencies`, the way every
 module of a suite already does:
 
