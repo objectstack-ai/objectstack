@@ -84,10 +84,12 @@
  *   `internal` (the reading the never-indexed verdict above takes), is a
  *   `lookup` or `master_detail`, has a target `referenceTargetOf` can read, and
  *   is not `multiple: true`. The save door judges a source written through the
- *   metadata API; this verdict is what judges one a package ships or code
- *   registers. A `documentBy` that `metadataFields` does not list is left to
- *   the parse, which names that fix; a member the object does not have at all
- *   is reported once, by `knowledge-source-field-unknown`.
+ *   metadata API; this verdict judges one a package ships (an item of a
+ *   stack's `knowledgeSources`), in `os validate` and the publish gate. A
+ *   source registered in code is in no stack collection and meets neither, so
+ *   no rule judges it. A `documentBy` that `metadataFields` does not list is
+ *   left to the parse, which names that fix; a member the object does not have
+ *   at all is reported once, by `knowledge-source-field-unknown`.
  * - `knowledge-source-affinity-field-not-caller-target` (`error`): a
  *   `source.affinity` entry (ADR-0161, the dated note of 2026-11-29 under K1)
  *   whose `field` does not point at the object its `caller` names: `sys_user`
