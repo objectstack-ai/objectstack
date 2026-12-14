@@ -324,3 +324,79 @@ describe('the enlarged state is the active tab (objectstack#27524, Target 9)', (
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('a built-in tab sits where the served relatedLists places it (objectstack#41320)', () => {
+  const APPROVALS = { count: 1, node: { approvals: { available: true, requests: [{ id: 'r1' }] } } };
+  const declaredColumns = (relatedLists?: unknown[]) =>
+    buildDefaultPageColumns(
+      buildDefaultPageSchema({ name: 'lead', fields: {}, enable: { files: true }, ...(relatedLists ? { relatedLists } : {}) } as any, {
+        related: RELATED,
+        hideDiscussion: false,
+        approvals: APPROVALS,
+      }),
+    )!;
+  const row = (columns: ReturnType<typeof declaredColumns>, arranged?: ReturnType<typeof editRelatedArrangement>) => {
+    render(
+      <RecordPageColumns
+        tier="wide"
+        columns={columns}
+        relatedArrangement={arranged}
+        onRelatedArrangementChange={vi.fn()}
+        onEnlargeRelated={vi.fn()}
+      />,
+    );
+    return tabIds();
+  };
+
+  it('附件 and 审批 listed among the lists are drawn there, each where the list puts it', () => {
+    expect(row(declaredColumns(['sys_approval_request', 'task', 'sys_attachment', 'note', 'call']))).toEqual([
+      'overview', 'approvals', 'task.lead_id', 'attachments', 'note.parent_id', 'call.lead_id', RECORD_PAGE_TIMELINE_PANEL,
+    ]);
+  });
+
+  it('the row draws the strip the synthesizer wrote: same order, tab for tab', () => {
+    const relatedLists = ['task', 'sys_attachment', 'call', 'sys_approval_request', 'note'];
+    const strip = buildDefaultPageSchema({ name: 'lead', fields: {}, enable: { files: true }, relatedLists } as any, {
+      related: RELATED,
+      hideDiscussion: false,
+      approvals: APPROVALS,
+    });
+    const tabs = (strip.regions[0].components.find((n: any) => n.type === 'page:tabs').properties.items as any[])
+      .map((item) => (item.value.startsWith('related:') ? item.value.slice('related:'.length) : item.value));
+    expect(row(declaredColumns(relatedLists))).toEqual(tabs);
+  });
+
+  it('CONTROL: undeclared, the row is as before — every list, then 附件, 审批 and 动态 last', () => {
+    expect(row(declaredColumns())).toEqual([
+      'overview', 'task.lead_id', 'note.parent_id', 'call.lead_id', 'attachments', 'approvals', RECORD_PAGE_TIMELINE_PANEL,
+    ]);
+  });
+
+  it('CONTROL: declared with the built-ins unlisted or closing the list, they close the row as before', () => {
+    expect(row(declaredColumns(['call', 'task', 'note', 'sys_attachment']))).toEqual([
+      'overview', 'call.lead_id', 'task.lead_id', 'note.parent_id', 'attachments', 'approvals', RECORD_PAGE_TIMELINE_PANEL,
+    ]);
+  });
+
+  it("the reader's arrangement moves and hides the lists around a built-in that keeps its place", () => {
+    const declared = declaredColumns(['task', 'sys_attachment', 'note', 'call']);
+    const lists = ['task.lead_id', 'note.parent_id', 'call.lead_id'];
+    const moved = editRelatedArrangement(lists, undefined, { kind: 'move', id: 'call.lead_id', to: 0 }, Date.now());
+    expect(row(declared, moved)).toEqual([
+      'overview', 'call.lead_id', 'attachments', 'task.lead_id', 'note.parent_id', 'approvals', RECORD_PAGE_TIMELINE_PANEL,
+    ]);
+    cleanup();
+    // A hidden list ahead of it no longer counts: 附件 moves up with the lists after it.
+    const hidden = editRelatedArrangement(lists, undefined, { kind: 'hide', id: 'task.lead_id' }, Date.now());
+    expect(row(declared, hidden)).toEqual([
+      'overview', 'attachments', 'note.parent_id', 'call.lead_id', 'approvals', RECORD_PAGE_TIMELINE_PANEL,
+    ]);
+  });
+
+  it('pinned, the page opens on the first tab of the row, a built-in included', () => {
+    render(
+      <RecordPageColumns tier="wide" fullPage columns={declaredColumns(['sys_attachment', 'task', 'note', 'call'])} onEnlargeRelated={vi.fn()} />,
+    );
+    expect(tabIds()[0]).toBe('attachments');
+  });
+});
