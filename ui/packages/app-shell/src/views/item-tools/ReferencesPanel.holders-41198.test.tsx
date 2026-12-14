@@ -26,7 +26,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup } from '@testing-library/react';
 import { AdapterCtx } from '@object-ui/react';
 import { ReferencesPanel, useReferencesScan } from './ReferencesPanel';
 import { t } from '../metadata-admin/i18n';
