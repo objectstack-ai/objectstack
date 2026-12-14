@@ -5,7 +5,7 @@
 
 fix(plugin-chatbot): a result table in a chat answer lays out by the room it has, and its phone card keeps every column
 
-Clause-②: yes (widening)
+Clause-②: yes
 Metadata-protocol: none
 
 A result table inside a chat answer now picks its layout from the width of its own box, not the window. In the chat panel docked beside a wide window it used to draw the wide table, showing two of five columns with the rest behind a sideways scroll and a pager whose labels wrapped; below 768 px of its own width it now draws the card rows, with the compact card pager. A wide chat (the full-page conversation) keeps the table.
