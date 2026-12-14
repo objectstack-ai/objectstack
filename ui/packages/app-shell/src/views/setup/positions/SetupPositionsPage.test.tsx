@@ -180,12 +180,12 @@ describe('the positions list', () => {
     expect(where()).toBe(`${BASE}/sales_rep/sets`);
   });
 
-  it.each([
+  it.each<[string, Partial<SetupPositionsData>, string]>([
     ['loading', { loading: true, positions: [] }, 'setup-positions-loading'],
     ['a failed read', { error: 'boom', positions: [] }, 'setup-positions-load-failed'],
     ['no positions', { positions: [] }, 'setup-positions-empty'],
-  ] as const)('%s has its own state', (_label, over, testId) => {
-    data = served(over as Partial<SetupPositionsData>);
+  ])('%s has its own state', (_label, over, testId) => {
+    data = served(over);
     mount();
     expect(screen.getByTestId(testId)).toBeInTheDocument();
   });
