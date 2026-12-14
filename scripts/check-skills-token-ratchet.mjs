@@ -1818,10 +1818,10 @@ export const CEILINGS = new Map([
   // holds (`refuseUnadmittedSummaryCurrency`, `collectRecordCurrencyPathErrors`): a `dynamic`
   // roll-up reads a child `currency` field in `dynamic` mode or a child summary declared the
   // same way, the chain ends at a `currency` field, and a cycle is refused; it had said
-  // `dynamic` is refused on every roll-up but one over a `homeAmount.field`. +138 bytes. PAID
+  // `dynamic` is refused on every roll-up but one over a `homeAmount.field`. +139 bytes. PAID
   // DOWN FIRST by one same-file restatement cut, 19 bytes: "the expense amount's" in the
   // example's comment (home: the `expense.` prefix of the name it glosses). `wc -c` = 18423
-  // bytes (+119; the file stood at 18303) -> ceil(18423 / 4) = 4606 tokens, zero headroom,
+  // bytes (+120; the file stood at 18303) -> ceil(18423 / 4) = 4606 tokens, zero headroom,
   // ceiling +30, the measured remainder, pinned AT the measurement. Raise path: ruling record
   // 6513306068, letter B; the standing ruling (2026-10-27, verbatim and untranslated):
   // 「A:先削重复,余额按实测提高」.
