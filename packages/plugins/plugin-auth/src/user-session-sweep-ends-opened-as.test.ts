@@ -188,7 +188,7 @@ describe('a door that ends a user\'s sessions also ends the sessions they opened
     const error = vi.fn();
     const refusing = { ...engine, update: async () => { throw new Error('store down'); } };
     await engine.insert('sys_session', { id: 's_second', user_id: 'usr_other', impersonated_by: 'usr_gone2', token: 't2', expires_at: new Date(Date.now() + 3_600_000) });
-    await endOpenedAsAtDirectoryDeactivation(refusing, 'usr_gone2', { error });
+    await endOpenedAsAtDirectoryDeactivation(refusing, 'usr_gone2', { error, warn: vi.fn() });
     expect(error).toHaveBeenCalledTimes(1);
     expect(String(error.mock.calls[0][0])).toContain('usr_gone2');
   });

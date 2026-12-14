@@ -174,7 +174,7 @@ export async function endOpenedAsOnUserSessionSweep(
 export async function endOpenedAsAtDirectoryDeactivation(
   engine: OpenedAsEngine,
   userId: string,
-  logger?: { error?: (msg: string, meta?: unknown) => void },
+  logger?: { error?: (msg: string, meta?: Record<string, any>) => void; warn: (msg: string, meta?: Record<string, any>) => void },
 ): Promise<void> {
   try {
     await endSessionsOpenedAsBy(engine, userId, 'admin');
@@ -182,6 +182,7 @@ export async function endOpenedAsAtDirectoryDeactivation(
     const message = `${(e as Error).message} The directory deactivation itself landed; the next inactive write from the directory runs it again.`;
     const meta = { object: SystemObjectName.SESSION, userId };
     if (typeof logger?.error === 'function') logger.error(message, meta);
+    else if (logger) logger.warn(message, meta);
     else console.error(message, meta);
   }
 }
