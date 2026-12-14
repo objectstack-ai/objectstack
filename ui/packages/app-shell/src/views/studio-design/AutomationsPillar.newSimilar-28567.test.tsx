@@ -30,6 +30,9 @@ import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-route
 import { I18nProvider, createI18n } from '@object-ui/i18n';
 // The surface reaches `@objectstack/lint` through dynamic imports: its first load is paid at collection.
 import '@objectstack/lint';
+// The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's
+// fields); it is paid at collection as well (`check:test-source-alias`).
+import '@objectstack/metadata-core';
 // objectstack#29727 — the zh pins read the studio zh catalogue, which loads lazily.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 await loadStudioCatalogue('zh');
@@ -57,7 +60,8 @@ const FLOW = {
 const server = vi.hoisted(() => ({
   flows: {} as Record<string, Array<{ name: string; label: string }>>,
   clone: null as null | { status: number; body: unknown },
-  canAuthor: true,
+  /** `'entry'`: the real hook, under the console's Studio gate (objectstack#41209). */
+  canAuthor: true as boolean | 'entry',
   /** The engine's `_status` rows; `null` answers 404 (the pillar's documented fallback). */
   status: null as null | Array<{ name: string; enabled: boolean; bound: boolean }>,
 }));
@@ -96,14 +100,21 @@ vi.mock('@object-ui/react', async (importOriginal) => {
   return { ...mod, useAdapter: () => dataSource };
 });
 
-vi.mock('../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useCanAuthorMetadata: () => server.canAuthor,
-}));
+vi.mock('../../hooks/useCanAuthorMetadata', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../hooks/useCanAuthorMetadata')>();
+  return {
+    ...mod,
+    useCanAuthorMetadata: () => {
+      const real = mod.useCanAuthorMetadata();
+      return server.canAuthor === 'entry' ? real : server.canAuthor;
+    },
+  };
+});
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { AutomationsPillar } from './StudioDesignSurface';
+import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
 import { t } from '../metadata-admin/i18n';
 import { createEmptyDataSource } from './__tests__/emptyDataSource';
 import { registerMetadataPreview } from '../metadata-admin/preview-registry';
@@ -321,6 +332,32 @@ describe('Automations — New similar on a flow (#28567)', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByTestId('auto-new-similar-dialog')).toBeNull();
     expect(cloneCalls()).toHaveLength(0);
+  });
+
+  // objectstack-ai/objectstack#41209 — the console mounts Studio with no
+  // session permission provider; the entry gate's loaded set answers.
+  it.each([
+    [['studio.access'], true],
+    [['studio.access', 'manage_metadata'], false],
+  ] as const)('under the Studio gate holding %j, New similar is disabled: %s', async (entrySet, disabled) => {
+    server.canAuthor = 'entry';
+    render(
+      <StudioEntryPermissionsProvider value={entrySet}>
+        <MemoryRouter initialEntries={[`/studio/${BASE}/metadata/flow/approval`]}>
+          <Routes>
+            <Route path="/studio/:pkg/metadata/flow/:name" element={<PackageRoute readOnlyIds={[BASE]} />} />
+          </Routes>
+        </MemoryRouter>
+      </StudioEntryPermissionsProvider>,
+    );
+    await openMenu();
+    const item = await screen.findByTestId('auto-item-new-similar');
+    if (disabled) {
+      expect(item).toHaveAttribute('data-disabled');
+      expect(item).toHaveAttribute('title', expect.stringContaining('manage_metadata'));
+    } else {
+      expect(item).not.toHaveAttribute('data-disabled');
+    }
   });
 
   // objectstack#38150 — "the package-less scope draws no menu" is removed: the flow designer is a

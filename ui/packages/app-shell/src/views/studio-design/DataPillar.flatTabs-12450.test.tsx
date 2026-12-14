@@ -21,6 +21,9 @@
 
 // Paid at collection, not inside a case's clock (check:test-source-alias).
 import '@objectstack/lint';
+// The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's
+// fields); it is paid at collection as well (`check:test-source-alias`).
+import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -40,6 +43,12 @@ const mockClient = {
   layered: vi.fn(async () => ({ effective: servedObject, code: servedObject })),
   getDraft: vi.fn(async () => null),
   save: vi.fn(async () => ({ ok: true })),
+  history: vi.fn(async () => ({
+    events: [
+      { seq: 2, op: 'update', version: 2, actor: 'ada' },
+      { seq: 1, op: 'create', version: 1, actor: 'ada' },
+    ],
+  })),
 };
 
 vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
@@ -78,6 +87,7 @@ import {
   DATA_TABS_FOLD_WIDTH,
 } from './dataTabsFold';
 import { t } from '../metadata-admin/i18n';
+import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
 
 const FLAT_KEYS = ['rules', 'actions', 'settings'] as const;
 const FOLD_FIRST_KEYS = ['hooks', 'api'] as const;
@@ -231,5 +241,41 @@ describe('the object designer opens on the tab its address names (objectstack#36
     await renderPillar({ query: '?tab=nonsense' });
     await waitFor(() => expect(screen.getByTestId('records-panel')).toBeInTheDocument(), { timeout: 8000 });
     expect(screen.queryByTestId('hooks-panel')).toBeNull();
+  });
+});
+
+/*
+ * objectstack-ai/objectstack#41209 — the console mounts Studio with no session
+ * permission provider; the entry gate's loaded set decides the History tab's
+ * rollback, so a `studio.access`-only reader reads the versions and is offered
+ * no rollback the server refuses.
+ */
+describe('under the console’s Studio gate, History’s rollback asks the entry gate’s set (objectstack#41209)', () => {
+  const ROLLBACK = t('engine.edit.rollback', 'en');
+
+  function renderInStudio(entrySet: readonly string[]) {
+    render(
+      <StudioEntryPermissionsProvider value={entrySet}>
+        <MemoryRouter initialEntries={['/studio/com.example.showcase/metadata/object/showcase_account?tab=history']}>
+          <SurfaceDeepLinkProvider>
+            <DataPillar packageId="com.example.showcase" objectName="showcase_account" />
+          </SurfaceDeepLinkProvider>
+        </MemoryRouter>
+      </StudioEntryPermissionsProvider>,
+    );
+  }
+
+  it('a studio.access-only reader sees the versions and no rollback', async () => {
+    renderInStudio(['studio.access']);
+    const panel = await screen.findByTestId('item-tab-panel-history', undefined, { timeout: 8000 });
+    await waitFor(() => expect(mockClient.history).toHaveBeenCalled());
+    await waitFor(() => expect(within(panel).getAllByText('ada').length).toBeGreaterThan(0));
+    expect(within(panel).queryAllByTitle(ROLLBACK)).toHaveLength(0);
+  });
+
+  it('CONTROL: a manage_metadata holder is offered the rollback on each version', async () => {
+    renderInStudio(['studio.access', 'manage_metadata']);
+    const panel = await screen.findByTestId('item-tab-panel-history', undefined, { timeout: 8000 });
+    expect(await within(panel).findAllByTitle(ROLLBACK, undefined, { timeout: 8000 })).toHaveLength(2);
   });
 });
