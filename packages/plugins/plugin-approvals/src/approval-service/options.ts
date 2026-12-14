@@ -530,9 +530,10 @@ export interface ApprovalServiceOptions {
    * serve time. Usually attached after construction via
    * {@link ApprovalService.attachFieldVisibility}, because the security plugin
    * may register after this one. Absent ⇒ snapshots are served unredacted,
-   * exactly as before this seam landed.
+   * exactly as before this seam landed. A resolver is asked on every read;
+   * its `undefined` means no source is installed.
    */
-  fieldVisibility?: FieldVisibilitySource;
+  fieldVisibility?: FieldVisibilitySource | (() => FieldVisibilitySource | undefined);
   /**
    * [#8652] Objects on which a user holding READ access to the target business
    * record may also see that record's approval requests and action history —

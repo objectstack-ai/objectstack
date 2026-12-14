@@ -133,8 +133,8 @@ function makeEngine() {
  * Field-visibility double standing in for `plugin-security`'s
  * `getReadableFields`. It reproduces the three answers that method actually
  * gives, because this seam branches on all three: a field list, `undefined`
- * (schema unresolvable — NOT a denial, #3807) and `[]` (the plugin's own
- * fail-closed tier).
+ * (no answer for the object: the values are withheld) and `[]` (the plugin's
+ * own fail-closed tier).
  */
 function makeVisibility(answers: Record<string, string[] | undefined>, opts?: { throwFor?: string }) {
   const calls: Array<{ object: string; context: any }> = [];
@@ -280,10 +280,13 @@ describe('#10749 payload snapshot redaction — the service door', () => {
     expect(row!.payload).toEqual(FULL_ROW);
   });
 
-  it('`undefined` readable set is NOT a denial (#3807) — the snapshot passes through whole', async () => {
+  it('an installed source with no answer for the object (`undefined`) serves no snapshot, and the sign', async () => {
     service.attachFieldVisibility(makeVisibility({ [OBJECT]: undefined }));
     const row = await service.getRequest(REQUEST, asUser(APPROVER));
-    expect(row!.payload).toEqual(FULL_ROW);
+    expect(row).not.toHaveProperty('payload');
+    expect(row!.payload_withheld).toBe(true);
+    // and still nothing was trimmed at rest.
+    expect(storedSnapshot(engine)).toEqual(FULL_ROW);
   });
 
   it('`[]` IS a denial — the security plugin\'s own fail-closed tier is honoured', async () => {
@@ -294,10 +297,11 @@ describe('#10749 payload snapshot redaction — the service door', () => {
     expect(storedSnapshot(engine)).toEqual(FULL_ROW);
   });
 
-  it('a THROW from the visibility authority serves unredacted rather than blanking every drawer', async () => {
+  it('a THROW from the visibility authority serves no snapshot, and the sign', async () => {
     service.attachFieldVisibility(makeVisibility({ [OBJECT]: APPROVER_READABLE }, { throwFor: OBJECT }));
     const row = await service.getRequest(REQUEST, asUser(APPROVER));
-    expect(row!.payload).toEqual(FULL_ROW);
+    expect(row).not.toHaveProperty('payload');
+    expect(row!.payload_withheld).toBe(true);
   });
 });
 

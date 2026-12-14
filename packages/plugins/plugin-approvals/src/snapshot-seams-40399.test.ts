@@ -130,17 +130,18 @@ describe('#40399 the generic door\'s query guard covers the prior values column 
 });
 
 describe('#40399 queries over the prior values follow the same withholding rule when no field answer can be had', () => {
-  const noAnswer: Array<[string, () => unknown]> = [
-    ['no field-visibility source is wired', () => undefined],
-    ['the field-visibility source has no read answer', () => ({})],
+  /** `installed`: a field-visibility source is installed (it can be asked), and has no answer. */
+  const noAnswer: Array<[string, () => unknown, boolean]> = [
+    ['no field-visibility source is wired', () => undefined, false],
+    ['the field-visibility source has no read answer', () => ({}), false],
     ['the field answer is undefined', () => ({
       async getReadableFields() { return undefined; },
       async getQueryableFields() { return undefined; },
-    })],
+    }), true],
     ['the field answer throws', () => ({
       async getReadableFields() { throw new Error('field visibility unavailable'); },
       async getQueryableFields() { throw new Error('field visibility unavailable'); },
-    })],
+    }), true],
   ];
   const probes: Array<[string, string, (column: string) => Record<string, unknown>]> = [
     ['where', 'find', (column) => ({ where: { object_name: SUBJECT, [column]: { $contains: 'L7' } } })],
@@ -155,7 +156,7 @@ describe('#40399 queries over the prior values follow the same withholding rule 
     })],
   ];
 
-  for (const [tier, source] of noAnswer) {
+  for (const [tier, source, installed] of noAnswer) {
     for (const [role, operation, ast] of probes) {
       it(`${tier}: a non-system ${role} on the prior values column is refused`, async () => {
         const guard = mountGuard(source);
@@ -167,12 +168,24 @@ describe('#40399 queries over the prior values follow the same withholding rule 
         expect(out.thrown.fields).toEqual([HELD_READINGS_COLUMN]);
       });
 
-      it(`${tier}: the same ${role} on the snapshot column alone is judged as before`, async () => {
-        const guard = mountGuard(source);
-        const out = await guard(operation, ast('payload_json'), RESTRICTED);
-        expect(out.thrown).toBeNull();
-        expect(out.passed).toBe(true);
-      });
+      if (installed) {
+        it(`${tier}: the same ${role} on the snapshot column alone is refused, as its serving withholds it`, async () => {
+          const guard = mountGuard(source);
+          const out = await guard(operation, ast('payload_json'), RESTRICTED);
+          expect(out.passed, 'the query over the snapshot column was answered').toBe(false);
+          expect(out.thrown).not.toBeNull();
+          expect(out.thrown.code).toBe('PERMISSION_DENIED');
+          expect(out.thrown.status).toBe(403);
+          expect(out.thrown.fields).toEqual(['payload_json']);
+        });
+      } else {
+        it(`${tier}: the same ${role} on the snapshot column alone is admitted, as its serving is whole`, async () => {
+          const guard = mountGuard(source);
+          const out = await guard(operation, ast('payload_json'), RESTRICTED);
+          expect(out.thrown).toBeNull();
+          expect(out.passed).toBe(true);
+        });
+      }
 
       it(`${tier}: a system reader's ${role} on the prior values column is admitted`, async () => {
         const guard = mountGuard(source);
@@ -294,4 +307,66 @@ describe('#40399 the service door narrows the readings with the snapshot, by one
       expect(row.send_back_reading).toEqual(SEND_BACK);
     });
   }
+});
+
+describe('the service door withholds the snapshot where a field-visibility source is installed and has no answer for the reader', () => {
+  const HELD = { prior_values: PRIOR, opening_reading: OPENING, send_back_reading: SEND_BACK };
+  const READINGS = ['prior_values', 'opening_reading', 'send_back_reading'] as const;
+  /** A source is installed, and has no answer for the reader. */
+  const installedNoAnswer: Array<[string, () => unknown]> = [
+    ['the field answer is undefined', () => ({
+      async getReadableFields() { return undefined; },
+      async getQueryableFields() { return undefined; },
+    })],
+    ['the field answer throws', () => ({
+      async getReadableFields() { throw new Error('field visibility unavailable'); },
+      async getQueryableFields() { throw new Error('field visibility unavailable'); },
+    })],
+  ];
+  /** No source is installed: nothing narrows a direct read of the record either. */
+  const noSource: Array<[string, () => unknown]> = [
+    ['no field-visibility source is wired', () => undefined],
+    ['the field-visibility source has no read answer', () => ({})],
+  ];
+
+  for (const [how, source] of installedNoAnswer) {
+    it(`${how}: a non-system reader is served no snapshot and no reading, and is told the values are unavailable`, async () => {
+      const [row] = await served([rowFromRequest(stored(HELD))], RESTRICTED, source);
+      expect(row).not.toHaveProperty('payload');
+      for (const key of READINGS) expect(row).not.toHaveProperty(key);
+      expect(row.payload_withheld).toBe(true);
+      // The request itself is still served.
+      expect(row.id).toBe('req_40399');
+      expect(row.object_name).toBe(SUBJECT);
+    });
+
+    it(`${how}: a system reader is served the snapshot and the readings whole, with no sign`, async () => {
+      const [row] = await served([rowFromRequest(stored(HELD))], { isSystem: true }, source);
+      expect(row.payload).toEqual(SNAPSHOT);
+      expect(row.prior_values).toEqual(PRIOR);
+      expect(row).not.toHaveProperty('payload_withheld');
+    });
+  }
+
+  it('a request naming no subject object is served no snapshot where a source is installed, with the sign', async () => {
+    const [row] = await served([rowFromRequest({ ...stored(HELD), object_name: '' })], RESTRICTED);
+    expect(row).not.toHaveProperty('payload');
+    for (const key of READINGS) expect(row).not.toHaveProperty(key);
+    expect(row.payload_withheld).toBe(true);
+  });
+
+  for (const [how, source] of noSource) {
+    it(`${how}: the snapshot is served whole, with no sign, and the readings are withheld as before`, async () => {
+      const [row] = await served([rowFromRequest(stored(HELD))], RESTRICTED, source);
+      expect(row.payload).toEqual(SNAPSHOT);
+      expect(row).not.toHaveProperty('payload_withheld');
+      for (const key of READINGS) expect(row).not.toHaveProperty(key);
+    });
+  }
+
+  it('control: a reader with an answer is served the snapshot narrowed, with no sign', async () => {
+    const [row] = await served([rowFromRequest(stored(HELD))], RESTRICTED);
+    expect(row.payload).toEqual({ id: 'co_1', name: 'Acme', discount: 25 });
+    expect(row).not.toHaveProperty('payload_withheld');
+  });
 });

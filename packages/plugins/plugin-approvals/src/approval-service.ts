@@ -117,7 +117,7 @@ import {
 } from './reader-locale-labels.js';
 import type { SlotLabelSource } from './display-label-backfill.js';
 import { recordsHeldByLockingApproval } from './lifecycle-hooks.js';
-import type { FieldVisibilitySource } from './payload-redaction.js';
+import { WITHHELD, type FieldVisibilitySource, type SnapshotFieldAnswer } from './payload-redaction.js';
 import { APPROVAL_REQUEST_CHILD_OBJECTS, type RequestVisibilitySource } from './request-read-gate.js';
 import {
   detailRowHeldByLockingApproval, detailRowsHeldByLockingApproval,
@@ -478,7 +478,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /** [ADR-0162 Execution item 8] Where the reconciler's walk over the marked requests stopped ({@link reconcileMarkedApprovals}). */
   private reconcileScanCursor: string | null = null;
   private tenancyPosture?: () => string | undefined;
-  private fieldVisibility?: FieldVisibilitySource;
+  /**
+   * The field-visibility slot ({@link attachFieldVisibility}), asked on every
+   * read; `undefined` while nothing is attached.
+   */
+  private fieldVisibility?: () => FieldVisibilitySource | undefined;
   /** [#23637] Lazily-resolved object-level read admission ({@link attachObjectReadAdmission}). */
   private objectReadAdmission?: ObjectReadAdmissionSource;
   /** [#11993] Lazily-resolved deployment i18n lookup for refusal copy. */
@@ -603,7 +607,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       engine: opts.engine,
       logger: opts.logger,
       systemContext: SYSTEM_CTX,
-      fieldVisibility: () => this.fieldVisibility,
+      fieldVisibility: () => this.fieldVisibility?.(),
+      fieldVisibilityAttached: () => this.fieldVisibility !== undefined,
       tenancyPosture: () => this.tenancyPosture?.(),
       objectReadAdmission: () => this.objectReadAdmission,
       i18nServiceSource: opts.i18nServiceSource,
@@ -634,7 +639,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       display: this.display,
     });
     this.tenancyPosture = opts.tenancyPosture;
-    this.fieldVisibility = opts.fieldVisibility;
+    this.attachFieldVisibility(opts.fieldVisibility);
     this.messageTranslator = opts.messageTranslator;
     this.i18nServiceSource = opts.i18nServiceSource;
     this.ownershipQueues = opts.ownershipQueues;
@@ -729,9 +734,27 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * [#10749] Attach (or replace) the field-visibility authority the payload
    * redaction seam reads. Late-bound: plugin load order does not guarantee the
    * security service exists when this one is constructed.
+   *
+   * A source, or a resolver asked on every read. A resolver that answers
+   * `undefined` says no source is installed, which the seam tells apart from
+   * an installed source with no answer for the reader
+   * (`resolveReadableSnapshotFields`): the snapshot is served whole on the
+   * first and withheld on the second. So a host that means "do not narrow"
+   * attaches a resolver answering `undefined`, never a source whose
+   * `getReadableFields` answers `undefined`.
+   *
+   * Attaching anything, a resolver answering `undefined` included, keeps the
+   * seam's two per-reader askings that need no source to be asked: a
+   * notification resolves each recipient's envelope before titling the record
+   * for them, and a free-text search spanning every object does not match
+   * inside the snapshot. `undefined` detaches the seam.
    */
-  attachFieldVisibility(source: FieldVisibilitySource | undefined): void {
-    this.fieldVisibility = source;
+  attachFieldVisibility(
+    source: FieldVisibilitySource | (() => FieldVisibilitySource | undefined) | undefined,
+  ): void {
+    this.fieldVisibility = source === undefined
+      ? undefined
+      : typeof source === 'function' ? source : () => source;
   }
 
   /**
@@ -4400,7 +4423,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     fields: RestoreFieldOutcomes,
     object: unknown,
     context: ExecutionContext,
-    served?: ReadonlyMap<string, string[] | undefined>,
+    served?: ReadonlyMap<string, SnapshotFieldAnswer>,
   ): Promise<RestoreFieldOutcomes> {
     const name = String(object ?? '');
     const answer = served ?? await this.display.servedFields([name], context);
@@ -4429,7 +4452,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     context: ExecutionContext,
   ): Promise<void> {
     const name = String(object ?? '');
-    let served: ReadonlyMap<string, string[] | undefined> | undefined;
+    let served: ReadonlyMap<string, SnapshotFieldAnswer> | undefined;
     // The column is `internal: true`, so no `find` serves it: read by id.
     const ids = raws.filter((_, i) => actions[i]?.action === 'restore').map((r) => String(r?.id));
     const stored = ids.length && this.engine.resolveInternalField
@@ -8011,10 +8034,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
 
     // Record title: as served to this caller, per subject object.
-    const served = new Map<string, string[] | undefined>();
+    const served = new Map<string, SnapshotFieldAnswer>();
     for (const [object, ids] of records) {
-      const readable = (await this.display.servedFields([object], context, served)).get(object);
-      const titled = await this.recordsTitledWith(object, ids, readable, q);
+      const answer = (await this.display.servedFields([object], context, served)).get(object) ?? WITHHELD;
+      const titled = await this.recordsTitledWith(object, ids, answer, q);
       if (titled.length) arms.push({ object_name: object, record_id: oneOf(titled) });
     }
     return arms;
@@ -8022,8 +8045,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /**
    * The `ids` of `object` whose title AS SERVED to the reader holds `q`:
-   * `ApprovalDisplay.titleAsServed` over the reader's served fields (`readable`,
-   * `undefined` the seam's pass-through), the function the served
+   * `ApprovalDisplay.titleAsServed` over the reader's field answer (`answer`;
+   * `unnarrowed` passes the title through, `withheld` serves none, so finds
+   * nothing), the function the served
    * `record_title` is picked by (`ApprovalDisplay.titlesAsServed`). So a title field the
    * reader may not read, or reads masked, finds nothing, exactly as it names
    * nothing on serve.
@@ -8038,13 +8062,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   private async recordsTitledWith(
     object: string,
     ids: ReadonlySet<string>,
-    readable: string[] | undefined,
+    answer: SnapshotFieldAnswer,
     q: string,
   ): Promise<string[]> {
     const list = Array.from(ids);
-    if (!list.length) return [];
+    if (!list.length || answer.kind === 'withheld') return [];
     const displayField = this.display.resolveDisplayField(object);
-    const served = readable === undefined ? undefined : new Set(readable.map(String));
+    const served = answer.kind === 'unnarrowed' ? undefined : new Set(answer.fields.map(String));
     const candidates = ApprovalDisplay.titleCandidates(displayField)
       .filter((f) => f !== 'id' && (served === undefined || served.has(f)));
     if (!candidates.length) return [];
@@ -8072,7 +8096,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const out: string[] = [];
     for (const rec of recs) {
       if (rec?.id == null) continue;
-      if (ApprovalDisplay.titleAsServed(rec, displayField, readable)?.includes(q)) out.push(String(rec.id));
+      if (ApprovalDisplay.titleAsServed(rec, displayField, answer)?.includes(q)) out.push(String(rec.id));
     }
     return out;
   }

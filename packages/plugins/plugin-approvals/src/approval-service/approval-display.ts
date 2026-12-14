@@ -43,10 +43,14 @@ import { requestDisplayLabels, slateLabelOf } from '../display-labels.js';
 import { noApproverNoteOf, noApproverNoteText, noApproverPositions } from '../no-approver-note.js';
 import {
   HELD_READING_KEYS,
+  UNNARROWED,
+  WITHHELD,
   redactHeldReadings,
   redactSnapshot,
   resolveReadableSnapshotFields,
+  servedUnder,
   type FieldVisibilitySource,
+  type SnapshotFieldAnswer,
 } from '../payload-redaction.js';
 import { flowNameOfProcess, readerLabelsFor, type ReaderLabelI18n, type ReaderLabels } from '../reader-locale-labels.js';
 import { RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from '../record-deleted-cancel-note.js';
@@ -71,6 +75,13 @@ export interface ApprovalDisplayDeps {
    * none, so the module never keeps the source it saw when it was built.
    */
   readonly fieldVisibility: () => FieldVisibilitySource | undefined;
+  /**
+   * Whether the host attached anything to that slot, a resolver that answers
+   * `undefined` included. A host that attached nothing composes no seam, and
+   * the two askings that do not depend on a source ({@link ApprovalDisplay.subjectNamesFor},
+   * {@link ApprovalDisplay.freeTextMayMatchSnapshot}) are not made for it.
+   */
+  readonly fieldVisibilityAttached?: () => boolean;
   /** The host's tenancy-posture slot, asked on every call (`attachTenancyPosture`). */
   readonly tenancyPosture: () => string | undefined;
   /**
@@ -90,6 +101,7 @@ export class ApprovalDisplay {
   private readonly logger?: ApprovalServiceOptions['logger'];
   private readonly systemContext: ExecutionContext;
   private readonly fieldVisibilitySlot: () => FieldVisibilitySource | undefined;
+  private readonly fieldVisibilityAttachedSlot: () => boolean;
   private readonly tenancyPosture: () => string | undefined;
   private readonly objectReadAdmissionSlot: () => ObjectReadAdmissionSource | undefined;
   private readonly i18nServiceSource?: () => ReaderLabelI18n | undefined;
@@ -100,6 +112,7 @@ export class ApprovalDisplay {
     this.logger = deps.logger;
     this.systemContext = deps.systemContext;
     this.fieldVisibilitySlot = deps.fieldVisibility;
+    this.fieldVisibilityAttachedSlot = deps.fieldVisibilityAttached ?? (() => deps.fieldVisibility() !== undefined);
     this.tenancyPosture = deps.tenancyPosture;
     this.objectReadAdmissionSlot = deps.objectReadAdmission;
     this.i18nServiceSource = deps.i18nServiceSource;
@@ -125,14 +138,14 @@ export class ApprovalDisplay {
    * snapshot ({@link redactPayloads}) and the subject's title
    * ({@link resolveSubjectDisplays}). One ask per object covers
    * a whole page of same-object requests, and the two can never disagree about
-   * what a reader may see. `undefined` for an object is that seam's deliberate
-   * pass-through, and it passes the title through exactly as it passes the
-   * snapshot.
+   * what a reader may see. An `unnarrowed` answer (no field-visibility source
+   * installed) passes the title through exactly as it passes the snapshot; a
+   * `withheld` one serves neither.
    */
   servedSubjectFields(
     rows: readonly ApprovalRequestRow[],
     context: ExecutionContext,
-  ): Promise<Map<string, string[] | undefined>> {
+  ): Promise<Map<string, SnapshotFieldAnswer>> {
     return this.servedFields(rows.map((r) => String((r as any).object_name ?? '')), context);
   }
 
@@ -147,14 +160,22 @@ export class ApprovalDisplay {
    * request's subject or the target of a lookup in a snapshot
    * ({@link enrichRows}), and a target that is also a subject
    * object is narrowed by the same answer as the subject.
+   *
+   * A system reader is answered `unnarrowed` without asking the source: a
+   * system read is served whole, as the generic door serves it, whether or
+   * not the source could answer for it.
    */
   async servedFields(
     objects: Iterable<string>,
     context: ExecutionContext,
-    served: Map<string, string[] | undefined> = new Map(),
-  ): Promise<Map<string, string[] | undefined>> {
+    served: Map<string, SnapshotFieldAnswer> = new Map(),
+  ): Promise<Map<string, SnapshotFieldAnswer>> {
     for (const object of objects) {
       if (served.has(object)) continue;
+      if (context?.isSystem) {
+        served.set(object, UNNARROWED);
+        continue;
+      }
       served.set(object, await resolveReadableSnapshotFields(
         this.fieldVisibility, object, context, this.logger,
       ));
@@ -183,23 +204,42 @@ export class ApprovalDisplay {
    * snapshot is": narrowed here by the SAME `readable` answer, through the one
    * narrowing the generic door applies to their column
    * ({@link redactHeldReadings}). A row without a snapshot still has them
-   * narrowed. Prior values are withheld whenever the reader's field answer is
-   * unavailable (`undefined` in `served`): the three members are not served,
-   * unless the reader (`context`) is the system, which is served them whole,
-   * as the generic door serves a system read.
+   * narrowed. Prior values are withheld whenever the reader has no field list
+   * (an answer other than `narrowed` in `served`): the three members are not
+   * served, unless the reader (`context`) is the system, which is served them
+   * whole, as the generic door serves a system read.
+   *
+   * The snapshot itself follows the record's own door. With no
+   * field-visibility source installed (`unnarrowed`) it is served whole, as
+   * the record is. Where an installed source has no answer for the reader
+   * (`withheld`, and an object `served` holds no answer for), it is not
+   * served to a non-system reader, and the row says so: `payload_withheld`.
+   * Every member derived from the snapshot is then absent too, because
+   * {@link enrichRows} walks the served snapshot.
    */
   redactPayloads(
     rows: ApprovalRequestRow[],
-    served: ReadonlyMap<string, string[] | undefined>,
+    served: ReadonlyMap<string, SnapshotFieldAnswer>,
     context?: { isSystem?: boolean } | null,
   ): void {
     for (const r of rows as any[]) {
       if (!r || typeof r !== 'object') continue;
-      const readable = served.get(String(r.object_name ?? ''));
-      if (readable === undefined) {
-        if (!context?.isSystem) for (const key of HELD_READING_KEYS) delete r[key];
+      const answer = served.get(String(r.object_name ?? '')) ?? WITHHELD;
+      if (answer.kind !== 'narrowed') {
+        if (context?.isSystem) continue;
+        let removed = false;
+        for (const key of HELD_READING_KEYS) {
+          if (r[key] !== undefined) removed = true;
+          delete r[key];
+        }
+        if (answer.kind === 'withheld') {
+          if (r.payload !== undefined) removed = true;
+          delete r.payload;
+          if (removed) r.payload_withheld = true;
+        }
         continue;
       }
+      const readable = answer.fields;
       if (r.payload != null) r.payload = redactSnapshot(r.payload, readable).payload;
       const held = redactHeldReadings(r as Record<string, unknown>, readable);
       if (held.redactedKeys.length === 0) continue;
@@ -402,15 +442,16 @@ export class ApprovalDisplay {
   }
 
   /**
-   * The title of `rec` as served to a reader whose served fields are
-   * `readable` (`undefined`: the seam's pass-through): picked from the record
-   * after `redactSnapshot` keeps only those fields. Shared by
+   * The title of `rec` as served to a reader whose field answer is `answer`:
+   * picked from the record as {@link servedUnder} serves it (narrowed to the
+   * answer's fields; whole when no field-visibility source is installed; no
+   * title at all when the answer is `withheld`). Shared by
    * {@link titlesAsServed} and a notification's per-recipient name
    * ({@link subjectNamesFor}).
    */
-  static titleAsServed(rec: any, displayField: string | undefined, readable: string[] | undefined): string | undefined {
-    const asServed = readable === undefined ? rec : redactSnapshot(rec, readable).payload;
-    return ApprovalDisplay.pickTitle(asServed, displayField);
+  static titleAsServed(rec: any, displayField: string | undefined, answer: SnapshotFieldAnswer): string | undefined {
+    const asServed = servedUnder(rec, answer);
+    return asServed === undefined ? undefined : ApprovalDisplay.pickTitle(asServed, displayField);
   }
 
   /**
@@ -660,7 +701,7 @@ export class ApprovalDisplay {
    */
   async resolveSubjectDisplays(
     byObject: ReadonlyMap<string, ReadonlySet<string>>,
-    served: ReadonlyMap<string, string[] | undefined>,
+    served: ReadonlyMap<string, SnapshotFieldAnswer>,
   ): Promise<{ titles: Map<string, string>; objectLabels: Map<string, string> }> {
     const titles = new Map<string, string>();
     const objectLabels = new Map<string, string>();
@@ -668,7 +709,7 @@ export class ApprovalDisplay {
       const label = this.objectLabelOf(object);
       if (label) objectLabels.set(object, label);
       try {
-        await this.titlesAsServed(object, idSet, served.get(object), titles);
+        await this.titlesAsServed(object, idSet, served.get(object) ?? WITHHELD, titles);
       } catch { /* object may be unregistered — the caller's fallback applies */ }
     }
     return { titles, objectLabels };
@@ -681,7 +722,9 @@ export class ApprovalDisplay {
    * (`ApprovalDisplay.servedFields`), and `redactSnapshot` keeps exactly
    * the fields the payload snapshot keeps, so a display field the reader may
    * not read, or is served masked, gives no title, while a field the reader may
-   * be served still names the record. `undefined` is the seam's pass-through.
+   * be served still names the record. With no field-visibility source
+   * installed (`unnarrowed`) the title passes through; a `withheld` answer
+   * titles nothing, and nothing is read.
    *
    * The ONE spelling of how an approval read titles a record, shared by the
    * subject's `record_title` ({@link resolveSubjectDisplays})
@@ -696,16 +739,17 @@ export class ApprovalDisplay {
   async titlesAsServed(
     object: string,
     ids: Iterable<string>,
-    readable: string[] | undefined,
+    answer: SnapshotFieldAnswer,
     into: Map<string, string>,
   ): Promise<void> {
+    if (answer.kind === 'withheld') return;
     const list = Array.from(ids);
     const displayField = this.resolveDisplayField(object);
     const recs = await this.engine.find(object, {
       where: { id: { $in: list } }, limit: list.length, context: this.systemContext,
     });
     for (const rec of (recs ?? []) as any[]) {
-      const title = ApprovalDisplay.titleAsServed(rec, displayField, readable);
+      const title = ApprovalDisplay.titleAsServed(rec, displayField, answer);
       if (rec?.id && title) into.set(`${object} ${rec.id}`, title);
     }
   }
@@ -730,8 +774,9 @@ export class ApprovalDisplay {
    *
    * Cost: one record read per notice, and one envelope resolution
    * (`ApprovalDisplay.recipientContext`) plus one field-visibility ask per recipient —
-   * only when a field-visibility source is composed and the record has a title
-   * at all. A notice reaches one recipient at most call sites, and a slate at
+   * only when a field-visibility seam is attached (the plugin always attaches
+   * one, a security service installed or not) and the record has a title at
+   * all. A notice reaches one recipient at most call sites, and a slate at
    * the others; the envelope is the one the administrators' slate already
    * resolves per member (`ApproverHolders.organizationAdministrators`).
    */
@@ -754,18 +799,23 @@ export class ApprovalDisplay {
       });
       return names;
     }
-    if (!record || !ApprovalDisplay.titleAsServed(record, displayField, undefined)) return names;
-    // No field-visibility source: the seam's pass-through (`servedFields`
-    // answers `undefined` for every caller), so every recipient reads the title
-    // the inbox serves them, and no envelope needs resolving to say so.
-    const authority = this.fieldVisibility;
-    const narrows = !!authority && typeof authority.getReadableFields === 'function';
+    if (!record || !ApprovalDisplay.titleAsServed(record, displayField, UNNARROWED)) return names;
+    // No seam attached at all (a host that composes none): every recipient
+    // reads the title the inbox serves them, and no envelope needs resolving
+    // to say so. With one attached, every recipient's envelope is resolved,
+    // whether or not a source is installed behind it, and the title follows
+    // their answer: whole when none is installed (`unnarrowed`), narrowed to
+    // their fields, or none when the source has no answer for them.
+    const seam = this.fieldVisibilityAttachedSlot();
     for (const recipient of recipients) {
       try {
-        const context = narrows ? await this.recipientContext(recipient, organizationId) : undefined;
-        if (narrows && !context) continue;
-        const readable = context ? (await this.servedFields([about.object], context)).get(about.object) : undefined;
-        const title = ApprovalDisplay.titleAsServed(record, displayField, readable);
+        let answer: SnapshotFieldAnswer = UNNARROWED;
+        if (seam) {
+          const context = await this.recipientContext(recipient, organizationId);
+          if (!context) continue;
+          answer = (await this.servedFields([about.object], context)).get(about.object) ?? WITHHELD;
+        }
+        const title = ApprovalDisplay.titleAsServed(record, displayField, answer);
         if (title) names.set(recipient, title);
       } catch (err: any) {
         this.logger?.warn?.('[approvals] what a notification recipient may read could not be resolved — the record is named by its id', {
@@ -799,27 +849,28 @@ export class ApprovalDisplay {
    * schema, say — would be a fresh source of drift, and drift between the
    * serve rule and the filter rule IS the defect this closes, reconstituted one
    * layer down. So the only "not masked" answer accepted here is the one serve
-   * itself acts on: `undefined`, the seam's documented do-not-narrow branch.
-   * When the seam holds a concrete list the mask is IN FORCE, whether or not it
+   * itself acts on: `unnarrowed`, no field-visibility source installed. When
+   * the seam holds a concrete list the mask is IN FORCE, whether or not it
    * happens to remove a key from any particular row — a row-dependent question
-   * no predicate can answer before rows exist.
+   * no predicate can answer before rows exist. When it answers `withheld`,
+   * serve hands the reader no snapshot at all, so the arm is dropped too.
    *
    * ## The two predicate-time cases
    *
    * Redaction is decided per ROW (each row names its own subject object, hence
    * its own readable set), but a filter is built before any row exists:
    *
-   *  - **authority absent** — `resolveReadableSnapshotFields` answers
-   *    `undefined` for EVERY object, so serve hands over every snapshot whole.
-   *    Keeping the arm leaks nothing serve does not already hand over, and this
-   *    is the shape every deployment that has not wired the security plugin
-   *    gets: search is byte-for-byte unchanged. Checked first, and that order
-   *    is load-bearing — see the object-scope note below.
-   *  - **authority wired** — the readable set is per object, so the arm is
-   *    admissible only for a scope of exactly one KNOWN object. With
-   *    `filter.object` present that object is known at predicate time and the
-   *    seam is asked about it directly. Absent, the query spans every object
-   *    and there is nothing sound to ask, so the arm is dropped.
+   *  - **no seam attached** — a host that composes none: serve hands over
+   *    every snapshot whole, so keeping the arm leaks nothing serve does not
+   *    already hand over, and search is byte-for-byte unchanged. Checked
+   *    first, and that order is load-bearing — see the next case.
+   *  - **a seam attached** — the plugin always attaches one, a security
+   *    service installed or not. The arm is admissible only for a scope of
+   *    exactly one KNOWN object, and only where serve's own answer for it,
+   *    asked as the caller, is `unnarrowed` (no source installed); a
+   *    `narrowed` or `withheld` answer drops it. A scope spanning every object
+   *    has nothing sound to ask about, so the arm is dropped there whatever
+   *    is installed.
    *
    * Dropping an arm is strictly NARROWING: it never refuses a query and never
    * widens what comes back, so the fail-closed direction is cheap here and is
@@ -831,22 +882,18 @@ export class ApprovalDisplay {
     objectInScope: string | undefined,
     context: ExecutionContext,
   ): Promise<boolean> {
-    // Authority absent ⇒ serve narrows NOTHING, for every object. Must be
-    // tested before the object-scope test below: `resolveReadableSnapshotFields`
-    // also answers `undefined` for a BLANK object name, and reading that as
-    // "not masked" would hand the unfiltered query an arm on exactly the
-    // grounds that make it unanswerable.
-    const authority = this.fieldVisibility;
-    if (!authority || typeof authority.getReadableFields !== 'function') return true;
-    // Authority wired: the scope must be one known object, or nothing is sound.
+    // No seam attached ⇒ serve narrows NOTHING, for every object.
+    if (!this.fieldVisibilityAttachedSlot()) return true;
+    // A seam attached: the scope must be one known object, or nothing is sound.
     const object = String(objectInScope ?? '').trim();
     if (!object) return false;
     // ⛔ Asked as the CALLER — the same question, of the same seam, that
-    // `redactPayloads` asks for this object on the way out.
-    const readable = await resolveReadableSnapshotFields(
-      authority, object, context, this.logger,
+    // `redactPayloads` asks for this object on the way out. Only an
+    // `unnarrowed` answer serves the snapshot whole.
+    const answer = await resolveReadableSnapshotFields(
+      this.fieldVisibility, object, context, this.logger,
     );
-    return readable === undefined;
+    return answer.kind === 'unnarrowed';
   }
 
   /**
@@ -916,7 +963,7 @@ export class ApprovalDisplay {
    */
   async enrichRows(
     rows: ApprovalRequestRow[],
-    served: Map<string, string[] | undefined>,
+    served: Map<string, SnapshotFieldAnswer>,
     context: ExecutionContext,
   ): Promise<void> {
     if (!rows.length) return;
@@ -972,7 +1019,7 @@ export class ApprovalDisplay {
     await this.servedFields(targets, context, served);
     for (const object of targets) {
       try {
-        await this.titlesAsServed(object, readableIds.get(object)!, served.get(object), refTitles);
+        await this.titlesAsServed(object, readableIds.get(object)!, served.get(object) ?? WITHHELD, refTitles);
       } catch { /* referenced object unreadable — leave unresolved */ }
     }
 

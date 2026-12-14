@@ -113,15 +113,64 @@ export interface RedactionOutcome {
 }
 
 /**
+ * The reader's field answer for one subject object, as this seam serves the
+ * values a request holds of its record by: a CLOSED three-way result, so no
+ * consumer can read "nothing narrows here" and "no answer could be had" as one
+ * value again.
+ *
+ *  - `narrowed`: serve only `fields` (readable, and not masked for this
+ *    reader). `[]` is a real answer: no field.
+ *  - `unnarrowed`: no field-visibility source is installed. Nothing narrows a
+ *    direct read of the record either, so the snapshot is served whole.
+ *  - `withheld`: a source is installed, but it has no answer for this reader
+ *    (no object to ask about, no answer for the object, or it threw). The
+ *    values are not served to a non-system reader at all, and the approvals
+ *    door says they are unavailable (`payload_withheld`).
+ */
+export type SnapshotFieldAnswer =
+  | { readonly kind: 'narrowed'; readonly fields: readonly string[] }
+  | { readonly kind: 'unnarrowed' }
+  | { readonly kind: 'withheld' };
+
+/** The answer when no field-visibility source is installed. */
+export const UNNARROWED: SnapshotFieldAnswer = Object.freeze({ kind: 'unnarrowed' });
+
+/** The answer when an installed source has none for this reader. */
+export const WITHHELD: SnapshotFieldAnswer = Object.freeze({ kind: 'withheld' });
+
+/** A `narrowed` answer serving `fields`. */
+export function narrowedTo(fields: readonly string[]): SnapshotFieldAnswer {
+  return { kind: 'narrowed', fields };
+}
+
+/**
+ * The fields a consumer that withholds on anything but a field list may serve:
+ * the list of a `narrowed` answer, `undefined` otherwise. For the values that
+ * are withheld whenever there is no list, installed source or not (the prior
+ * values, the restored names).
+ */
+export function fieldListOf(answer: SnapshotFieldAnswer): readonly string[] | undefined {
+  return answer.kind === 'narrowed' ? answer.fields : undefined;
+}
+
+/**
+ * `record` as served to a reader with `answer`: narrowed to its fields,
+ * whole when nothing is installed to narrow it, `undefined` when withheld.
+ */
+export function servedUnder<T>(record: T, answer: SnapshotFieldAnswer): T | Record<string, unknown> | undefined {
+  if (answer.kind === 'unnarrowed') return record;
+  if (answer.kind === 'withheld') return undefined;
+  return redactSnapshot(record, answer.fields).payload as T | Record<string, unknown>;
+}
+
+/**
  * Drop every key of `payload` that is not in `readable`.
  *
- * ⛔ `readable === undefined` is NOT a denial (#3807). It is the security
- * plugin's "schema not resolvable" answer, and its documented contract is that
- * the caller falls back to its own projection — so the snapshot passes through
- * unchanged. Redacting on it would empty the drawer whenever object metadata
- * is briefly unavailable, which is an availability regression rather than a
- * security gain: the same caller can read the subject record directly through
- * a door that is likewise not narrowing during that window.
+ * `readable === undefined` narrows nothing: the snapshot passes through
+ * unchanged. Only an `unnarrowed` answer (no field-visibility source
+ * installed) reaches here that way; an installed source with no answer for the
+ * reader is `withheld`, and its consumers serve no snapshot at all
+ * ({@link resolveReadableSnapshotFields}).
  *
  * `readable === []` IS a denial — it is what `getReadableFields` returns for an
  * unresolvable security posture or a dangling delegator, both of which the
@@ -131,7 +180,7 @@ export interface RedactionOutcome {
  * A non-object snapshot (a JSON scalar, an array, `null`) has no keys to
  * govern and passes through: the field-visibility contract is about columns.
  */
-export function redactSnapshot(payload: unknown, readable: string[] | undefined): RedactionOutcome {
+export function redactSnapshot(payload: unknown, readable: readonly string[] | undefined): RedactionOutcome {
   if (readable === undefined) return { payload, redactedKeys: [] };
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
     return { payload, redactedKeys: [] };
@@ -150,24 +199,23 @@ export function redactSnapshot(payload: unknown, readable: string[] | undefined)
 
 /**
  * Resolve the snapshot fields this caller may be SERVED for `object` — readable
- * and not masked for this caller — or `undefined` when this seam must not
- * narrow.
+ * and not masked for this caller — as a {@link SnapshotFieldAnswer}.
  *
- * `undefined` is returned — and the snapshot therefore served whole — in three
- * cases, each a deliberate fail-OPEN that preserves today's behaviour rather
- * than introducing a new way for an approval to render empty:
+ * The values a request holds of its record follow the record's own door. Where
+ * no field-visibility source is installed, nothing narrows a direct read of the
+ * record, so nothing narrows its copy: `unnarrowed`. Where one is installed but
+ * gives no answer for this reader, a direct read of the record is refused (the
+ * security plugin fails closed on an unresolvable object or caller), so its
+ * copy is not served either: `withheld`, in each of these cases:
  *
- *  1. no security service is wired (a bare engine boot, most unit fixtures);
- *  2. no object name is known for the request;
- *  3. `getReadableFields` THREW, or answered `undefined` (schema unresolvable).
+ *  1. no object name is known for the request;
+ *  2. `getReadableFields` answered `undefined` (no field universe for the
+ *     object: it is not registered, or its declaration could not be read);
+ *  3. `getReadableFields` THREW.
  *
- * Case 3 is the one worth naming out loud: the platform's stated posture for
- * consumers that turn this into an access decision is to fail closed, and this
- * seam does honour the fail-closed tier the security plugin itself computes
- * (`[]`). What it declines to do is treat a transient THROW as a denial, since
- * that would blank the snapshot on every approval drawer in the deployment for
- * the duration of a metadata hiccup. The trade is logged loudly so a persistent
- * outage is observable instead of silently non-narrowing.
+ * Each is logged at `warn`, so a persistent outage is observable. A system
+ * reader is still served the values whole by every consumer, whatever this
+ * answers.
  *
  * [#20964] Once the read projection is a list, the masked-for-this-caller
  * fields come off it: the answer is the read projection intersected with
@@ -176,46 +224,39 @@ export function redactSnapshot(payload: unknown, readable: string[] | undefined)
  * or it answered `undefined` — not to read its absence as "nothing is masked",
  * because the read projection alone reports every masked field as readable.
  * This seam has no field declarations to fall back on and must not decide for
- * whom a rule is lifted, so it fails closed for the object: `[]`, no snapshot
- * field served. A THROW from it is treated the same way — unlike a throw from
- * the read projection, falling open here would serve exactly the values the
- * mask hides. With the security plugin wired, the member is always present and
- * answers a list whenever the read projection does, so this branch is reached
- * only by a source that predates the member; it is logged for that reason.
- *
- * `options.failClosedOnThrow` turns case 3's THROW into `[]` (no field served)
- * for a caller whose served value is not a snapshot the same reader can open
- * elsewhere but a one-off disclosure — the record lock's refusal title. There
- * the availability trade above buys nothing: the refusal still answers, only
- * without a title nobody vetted. `undefined` from the source (schema
- * unresolvable) is unaffected.
+ * whom a rule is lifted, so it fails closed for the object: `narrowed` to `[]`,
+ * no snapshot field served. A THROW from it is treated the same way. With the
+ * security plugin wired, the member is always present and answers a list
+ * whenever the read projection does, so this branch is reached only by a
+ * source that predates the member; it is logged for that reason.
  */
 export async function resolveReadableSnapshotFields(
   security: FieldVisibilitySource | undefined,
   objectName: string | undefined,
   context: unknown,
   logger?: { warn?: (msg: string, meta?: Record<string, any>) => void },
-  options?: { failClosedOnThrow?: boolean },
-): Promise<string[] | undefined> {
-  if (!security || typeof security.getReadableFields !== 'function') return undefined;
+): Promise<SnapshotFieldAnswer> {
+  if (!security || typeof security.getReadableFields !== 'function') return UNNARROWED;
   const object = String(objectName ?? '').trim();
-  if (!object) return undefined;
+  if (!object) {
+    logger?.warn?.('[approvals] a request names no subject object — its values are withheld (fail closed)');
+    return WITHHELD;
+  }
   let readable: string[] | undefined;
   try {
     readable = await security.getReadableFields(object, context);
   } catch (err: any) {
-    if (options?.failClosedOnThrow) {
-      logger?.warn?.('[approvals] could not resolve readable fields — serving no field (fail closed)', {
-        object, error: err?.message ?? String(err),
-      });
-      return [];
-    }
-    logger?.warn?.('[approvals] payload redaction could not resolve readable fields — serving the snapshot unredacted', {
+    logger?.warn?.('[approvals] could not resolve the readable fields — the values are withheld (fail closed)', {
       object, error: err?.message ?? String(err),
     });
-    return undefined;
+    return WITHHELD;
   }
-  if (readable === undefined) return undefined;
+  if (readable === undefined) {
+    logger?.warn?.('[approvals] the field-visibility source has no answer for this object — the values are withheld (fail closed)', {
+      object,
+    });
+    return WITHHELD;
+  }
 
   let unmasked: string[] | undefined;
   let reason = 'the field-visibility source has no masked-for-this-caller answer (getQueryableFields)';
@@ -231,10 +272,10 @@ export async function resolveReadableSnapshotFields(
     logger?.warn?.('[approvals] payload redaction cannot tell which readable fields are masked for this caller — serving no snapshot field (fail closed)', {
       object, reason,
     });
-    return [];
+    return narrowedTo([]);
   }
   const keep = new Set(unmasked.map((f) => String(f)));
-  return readable.filter((f) => keep.has(String(f)));
+  return narrowedTo(readable.filter((f) => keep.has(String(f))));
 }
 
 /**
@@ -258,11 +299,12 @@ export type HeldReadingKey = typeof HELD_READING_KEYS[number];
  *
  * `null` (the request holds no prior values, a recorded fact) and an absent
  * member pass through unchanged, and so does every other key. `readable ===
- * undefined` is the snapshot's "narrow nothing" here too. Returns a new object
+ * undefined` narrows nothing here too; its consumers pass a list, and withhold
+ * the members outright when there is none ({@link fieldListOf}). Returns a new object
  * when anything was removed, `value` itself otherwise; `redactedKeys` is the
  * union of the fields removed, sorted.
  */
-export function redactHeldReadings<T>(value: T, readable: string[] | undefined): { value: T; redactedKeys: string[] } {
+export function redactHeldReadings<T>(value: T, readable: readonly string[] | undefined): { value: T; redactedKeys: string[] } {
   if (readable === undefined || value === null || typeof value !== 'object' || Array.isArray(value)) {
     return { value, redactedKeys: [] };
   }

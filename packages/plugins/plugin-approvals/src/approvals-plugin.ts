@@ -449,7 +449,9 @@ export class ApprovalsServicePlugin implements Plugin {
     // at start would pin `undefined` for the life of the process — which here
     // means "never redact", i.e. the leak this seam closes, silently reopened
     // by load order. `getService` THROWS on an empty slot, so an absent
-    // security plugin degrades to serving snapshots exactly as before.
+    // security plugin degrades to serving snapshots exactly as before. A
+    // `security` service without `getReadableFields` counts as not installed:
+    // the resolver answers `undefined` for it, as for an empty slot.
     const fieldVisibility = (): FieldVisibilitySource | undefined => {
       try {
         const sec = ctx.getService<FieldVisibilitySource>('security');
@@ -458,26 +460,18 @@ export class ApprovalsServicePlugin implements Plugin {
         return undefined;
       }
     };
-    this.service.attachFieldVisibility({
-      getReadableFields: (object: string, context?: unknown) => {
-        const sec = fieldVisibility();
-        return sec
-          ? sec.getReadableFields(object, context)
-          : Promise.resolve(undefined);
-      },
-      // [#20964] The masked-for-this-caller answer, from the same service: the
-      // read projection counts a masked field readable, so the service door
-      // narrows by both. A service without the member answers `undefined`
-      // here, which the redaction reads as "cannot tell" and fails closed on
-      // (`resolveReadableSnapshotFields`). The generic data door below is
-      // handed the service itself and reads the same member directly.
-      getQueryableFields: (object: string, context?: unknown) => {
-        const sec = fieldVisibility();
-        return sec && typeof sec.getQueryableFields === 'function'
-          ? sec.getQueryableFields(object, context)
-          : Promise.resolve(undefined);
-      },
-    });
+    // Attached as the resolver itself, so the seam can tell "no security
+    // service installed" (the snapshot is served whole, as the record is)
+    // from "installed, with no answer for this reader" (the snapshot is
+    // withheld) — an adapter that answers `undefined` for both would conflate
+    // them. Attached whether or not a service is installed, so the seam's
+    // per-reader askings that need no source (a notification recipient's
+    // envelope, a search scope of one known object) are made as they were
+    // when an adapter was attached here. [#20964] The masked-for-this-caller answer comes from the same
+    // service: a service without `getQueryableFields` is read as "cannot
+    // tell" and fails closed on (`resolveReadableSnapshotFields`). The generic
+    // data door below is handed the same resolver.
+    this.service.attachFieldVisibility(fieldVisibility);
     // [#23637] The same service's object-level read admission (`canReadObject`),
     // asked before a lookup target is read as the reader, so a target object
     // the reader may not read at all is skipped without a logged denial
