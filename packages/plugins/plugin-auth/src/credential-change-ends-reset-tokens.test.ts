@@ -435,11 +435,15 @@ function fakeTokenStore(userId: string, phone: string) {
     },
     find: async (_object: string, query: any) => {
       const matched = [...rows.values()].filter((r: Record<string, unknown>) =>
-        Object.entries(query.where).every(([key, want]: [string, any]) =>
-          want !== null && typeof want === 'object' && '$startsWith' in want
-            ? typeof r[key] === 'string' && (r[key] as string).startsWith(want.$startsWith)
-            : r[key] === want,
-        ),
+        Object.entries(query.where).every(([key, want]: [string, any]) => {
+          if (key.startsWith('$')) throw new Error(`fakeTokenStore.find: combinator ${key} is not implemented`);
+          if (want === null || typeof want !== 'object') return r[key] === want;
+          const ops = Object.keys(want);
+          if (ops.length !== 1 || ops[0] !== '$startsWith') {
+            throw new Error(`fakeTokenStore.find: operator ${ops.join(', ')} is not implemented`);
+          }
+          return typeof r[key] === 'string' && (r[key] as string).startsWith(want.$startsWith);
+        }),
       );
       const page = typeof query.limit === 'number' ? matched.slice(0, query.limit) : matched;
       return page.map(({ identifier: _internal, ...visible }) => visible);
