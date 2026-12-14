@@ -1,9 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#41320 — a built-in tab an administrator moves among the related
- * tabs in 「Configure tabs」 on an installed object is drawn there by the
- * record page: the editor's saved order, served back, is the order of the
+ * objectstack#41320 — a built-in tab (附件, 审批, 动态) an administrator moves
+ * among the related tabs in 「Configure tabs」 on an installed object is drawn
+ * there by the record page: the editor's saved order, served back, is the order of the
  * laid-out tab row (`RecordPageColumns`), read off the rendered row, and the
  * reopened editor lists the same order.
  */
@@ -82,6 +82,17 @@ describe('the editor saves a built-in among the related tabs; the record page dr
     draft = editRecordTabsDraft(draft, { kind: 'move', id: 'sys_attachment', to: 1 });
     draft = editRecordTabsDraft(draft, { kind: 'move', id: 'sys_approval_request', to: 0 });
     const expected = ['sys_approval_request', 'contact.lead', 'sys_attachment', 'task.lead', 'meeting.lead', 'sys_activity'];
+    expect(draft.order).toEqual(expected);
+
+    const def = served(installedTabsEntries(draft, catalog, { extension: undefined, owner: OWNER_STORED }, initial));
+    expect(drawnRow(def)).toEqual(expected);
+    expect(reopen(def).order).toEqual(expected);
+  });
+
+  it('动态 moved between related tabs: the saved order is the drawn row and the reopened editor', () => {
+    const initial = initialInstalledTabsDraft(lead, OBJECTS, catalog);
+    const draft = editRecordTabsDraft(initial, { kind: 'move', id: 'sys_activity', to: 1 });
+    const expected = ['contact.lead', 'sys_activity', 'task.lead', 'meeting.lead', 'sys_approval_request'];
     expect(draft.order).toEqual(expected);
 
     const def = served(installedTabsEntries(draft, catalog, { extension: undefined, owner: OWNER_STORED }, initial));
