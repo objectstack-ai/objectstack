@@ -52,6 +52,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import Generate, { GENERATOR_SCAFFOLD_TARGETS, scaffoldBinding } from '../src/commands/generate.js';
 import { metadataFileName } from '../src/utils/metadata-file-name.js';
+import { childEnv } from './helpers/serve-process.js';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
 // One `resolve(HERE, …)` call per line: `check:cross-package-test-inputs`
@@ -142,7 +143,7 @@ beforeAll(async () => {
   root = mkdtempSync(join(HERE, '..', 'node_modules', '.generate-starter-barrel-shape-'));
   project = join(root, PROJECT);
   scaffoldExit = await new Promise<number>((done) => {
-    execFile(process.execPath, [ON_RAMP_BIN, PROJECT, '--skip-install', '--skip-skills'], { cwd: root, env: { ...process.env, NO_COLOR: '1' } }, (err) => {
+    execFile(process.execPath, [ON_RAMP_BIN, PROJECT, '--skip-install', '--skip-skills'], { cwd: root, env: childEnv({ NO_COLOR: '1' }) }, (err) => {
       done(err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as unknown as { code: number }).code : 1) : 0);
     });
   });
