@@ -76,11 +76,18 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
     }),
   };
 });
-let canAuthor = true;
-vi.mock('../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useCanAuthorMetadata: () => canAuthor,
-}));
+/** `'entry'`: the real hook, under the console's Studio gate (objectstack#41209). */
+let canAuthor: boolean | 'entry' = true;
+vi.mock('../../hooks/useCanAuthorMetadata', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../hooks/useCanAuthorMetadata')>();
+  return {
+    ...mod,
+    useCanAuthorMetadata: () => {
+      const real = mod.useCanAuthorMetadata();
+      return canAuthor === 'entry' ? real : canAuthor;
+    },
+  };
+});
 let walled = false;
 vi.mock('../metadata-admin/catalog-scope', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -92,6 +99,7 @@ vi.mock('../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () 
 
 import { t, tFormat, translateMetadataType } from '../metadata-admin/i18n';
 import { StudioPermissionSetPage } from './StudioPermissionSetPage';
+import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
 
 window.matchMedia = ((query: string) => ({
   matches: false,
@@ -338,6 +346,27 @@ describe('objectstack#28573 — New similar on a read-only base permission set',
     const button = await newSimilar();
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toHaveAccessibleDescription(en('engine.edit.capabilityReadOnly'));
+  });
+
+  // objectstack-ai/objectstack#41209 — the console mounts Studio with no
+  // session permission provider; the entry gate's loaded set answers.
+  it.each([
+    [['studio.access'], 'true'],
+    [['studio.access', 'manage_metadata'], null],
+  ] as const)('under the Studio gate holding %j, New similar is aria-disabled: %s', async (entrySet, ariaDisabled) => {
+    canAuthor = 'entry';
+    render(
+      <StudioEntryPermissionsProvider value={entrySet}>
+        <MemoryRouter initialEntries={[`/studio/${BASE_PKG}/metadata/permission/${BASE_SET}?package=${BASE_PKG}`]}>
+          <Routes>
+            <Route path="/studio/:packageId/metadata/permission/:name" element={<StudioAccessRoute />} />
+          </Routes>
+        </MemoryRouter>
+      </StudioEntryPermissionsProvider>,
+    );
+    const button = await newSimilar();
+    expect(button.getAttribute('aria-disabled')).toBe(ariaDisabled);
+    if (ariaDisabled) expect(button).toHaveAccessibleDescription(en('engine.edit.capabilityReadOnly'));
   });
 
   it('a writable package\'s set offers no New similar', async () => {

@@ -118,6 +118,12 @@ const mockClient = vi.hoisted(() => ({
     return { success: true, version: `v${srv.version}`, state: 'draft' };
   }),
   references: vi.fn(async (_type: string, _name: string): Promise<unknown[]> => []),
+  history: vi.fn(async () => ({
+    events: [
+      { seq: 2, op: 'update', version: 2, actor: 'ada' },
+      { seq: 1, op: 'create', version: 1, actor: 'ada' },
+    ],
+  })),
   reset: vi.fn(async (type: string, name: string, opts: Record<string, unknown> = {}) => {
     srv.resets.push({ type, name, opts: clone(opts) });
     const map = opts.state === 'draft' ? srv.drafts : srv.rows;
@@ -156,6 +162,7 @@ import {
 } from '../metadata-admin/default-inspector-registry';
 import type { StudioRefusal } from './metadataError';
 import { t } from '../metadata-admin/i18n';
+import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
 
 /**
  * The dataset's designer slot: the draft it is handed, its read-only gate, one
@@ -399,6 +406,28 @@ describe('a writable package (objectstack#28569)', () => {
     expect(Object.keys(save.body).filter((key) => key.startsWith('_'))).toEqual([]);
     expect(srv.ensure).toEqual([]);
     expect(await screen.findByTestId('studio-bundle-editor-status')).toHaveTextContent('Unpublished draft');
+  });
+
+  // objectstack-ai/objectstack#41209 — the console mounts Studio with no
+  // session permission provider; the entry gate's loaded set decides History's
+  // rollback on a writable package's member.
+  it.each([
+    [['studio.access'], 0],
+    [['studio.access', 'manage_metadata'], 2],
+  ] as const)('under the Studio gate holding %j, History offers %i rollbacks', async (entrySet, rollbacks) => {
+    render(
+      <StudioEntryPermissionsProvider value={entrySet}>
+        <MemoryRouter initialEntries={[`/studio/${WRITABLE}/metadata/email_template/welcome`]}>
+          <Host type="email_template" name="welcome" member="zh-CN" packageId={WRITABLE} />
+        </MemoryRouter>
+      </StudioEntryPermissionsProvider>,
+    );
+    await field('Subject');
+    fireEvent.click(screen.getByTestId('item-tab-history'));
+    const panel = await screen.findByTestId('item-tab-panel-history');
+    await waitFor(() => expect(mockClient.history).toHaveBeenCalled());
+    await waitFor(() => expect(within(panel).getAllByText('ada').length).toBeGreaterThan(0), { timeout: 8000 });
+    expect(within(panel).queryAllByTitle(t('engine.edit.rollback', 'en'))).toHaveLength(rollbacks);
   });
 
   it('objectstack#36901 — under the detail header the tabs share the one buffer, and × returns to the list', async () => {

@@ -105,6 +105,7 @@ import { formatChangedAt } from '../metadata-admin/listChangedAt';
 import { STUDIO_PACKAGE_MENU_ITEMS } from './StudioPackageMenu';
 import { StudioPackageOverviewPage, type StudioPackageOverviewPageProps } from './StudioPackageOverviewPage';
 import { retiredOrgScopeTarget } from './studioOrgScopeRetired';
+import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
 
 const OWN = 'com.example.sales';
 const INSTALLED = 'com.vendor.crm';
@@ -1023,5 +1024,51 @@ describe('a read-only package Studio customizes says its edits are saved as a cu
     renderPage(`/studio/${INSTALLED}/overview`, { packageId: INSTALLED, packageName: 'Vendor CRM', writable: false, publishReadOnly: true });
     await waitFor(() => expect(screen.getByTestId('studio-overview-field-version')).toHaveTextContent('2.0.0'), { timeout: 8000 });
     expect(chip()).toHaveAttribute('title', t('engine.studio.pkg.readonlyHint', 'en-US'));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// objectstack-ai/objectstack#41209 — Studio as the console mounts it
+// ---------------------------------------------------------------------------
+
+/**
+ * The console draws `/studio/*` with no session permission provider; the
+ * entry gate hands its pages the set it loaded. The ⋯ menu (Edit package
+ * info, Duplicate) and Export ask that set, so a `studio.access`-only reader
+ * is offered neither and the server's 403 is never reached.
+ */
+function renderInStudio(entry: string, entrySet: readonly string[]) {
+  return render(
+    <StudioEntryPermissionsProvider value={entrySet}>
+      <MemoryRouter initialEntries={[entry]}>
+        <Routes>
+          <Route
+            path="/studio/:packageId/:tab"
+            element={
+              <StudioPillarRedirect>
+                <StudioDesignSurface />
+              </StudioPillarRedirect>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    </StudioEntryPermissionsProvider>,
+  );
+}
+
+describe('under the console’s Studio gate the overview asks the entry gate’s loaded set (objectstack#41209)', () => {
+  it('a studio.access-only reader gets neither the ⋯ menu nor Export; the header is still drawn', async () => {
+    renderInStudio(`/studio/${OWN}/overview`, ['studio.access']);
+    await overviewRead('Sales');
+    expect(within(overviewHeader()).getByTestId('studio-overview-title')).toHaveTextContent('Sales');
+    expect(screen.queryByTestId('studio-package-menu')).toBeNull();
+    expect(screen.queryByTestId('studio-overview-export')).toBeNull();
+  });
+
+  it('CONTROL: a manage_metadata holder gets both', async () => {
+    renderInStudio(`/studio/${OWN}/overview`, ['studio.access', 'manage_metadata']);
+    await overviewRead('Sales');
+    expect(await within(overviewHeader()).findByTestId('studio-package-menu', undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(exportButton()).toBeInTheDocument();
   });
 });
