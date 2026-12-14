@@ -180,6 +180,8 @@ export function LocaleTagField({
   // The typed tag is offered as written whenever it is not already a value.
   const offerTyped = typed !== '' && !options.some((option) => option.value === typed);
   const commit = (next: string | null) => {
+    // `null` (Clear) is a real write here: the shared widget contract types
+    // `onChange` as `(val: T)`, and other widgets send `null` the same way.
     onChange(next as string);
     setOpen(false);
     setSearch('');
