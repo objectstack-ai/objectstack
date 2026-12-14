@@ -1525,6 +1525,15 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.edit.refsScanning': '正在扫描引用…',
   'engine.edit.refsEmptyTitle': '未找到引用',
   'engine.edit.refsEmptyDesc': '元数据图中没有任何项指向它,可以安全删除。',
+  // objectstack#41198 — 权限集与职位的持有者不在元数据图里,空扫描只说实际量到的:
+  // 谁持有、无人持有,或未检查持有者。这几句都不说「可以安全删除」。
+  'engine.edit.refsEmptyDescHeld': '元数据图中没有任何项指向它，但它有持有者。删除它会收回以下人员通过它获得的权限：',
+  'engine.edit.refsEmptyDescUnheld': '元数据图中没有任何项指向它，也没有人持有它：没有直接分配的人员，没有职位，也没有默认受众。',
+  'engine.edit.refsEmptyDescUnchecked': '元数据图中没有任何项指向它。这里没有检查谁持有它。',
+  'engine.edit.refsHeldEveryone': '每位登录成员（通过「全体成员」）',
+  'engine.edit.refsHeldGuest': '每位未登录的访客（通过「访客」）',
+  'engine.edit.refsHeldPositions': '以下职位的持有者：{positions}',
+  'engine.edit.refsHeldPeople': '{count} 人（直接分配或通过职位）',
   'engine.edit.refsColFromType': '来源类型',
   'engine.edit.refsColFromName': '来源名称',
   'engine.edit.refsColPath': '路径',
