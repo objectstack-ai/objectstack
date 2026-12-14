@@ -45,8 +45,14 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
  *    direct read of the record either, so its copies are served whole.
  *  - `withheld`: a service is installed, but it has no answer for this reader
  *    (no object to ask about, an answer of `undefined`, or a throw). A direct
- *    non-system read of the record is refused then, so its copies, and
- *    everything derived from them, are not served to a non-system reader.
+ *    non-system read of the record is refused then, so a non-system reader
+ *    is served, of the copies about it: no value-bearing column on a row
+ *    served; none of the activity rows the withheld-row rule withholds from a
+ *    reader served no field of the object, withheld as rows; no title of a
+ *    record of the object through a reference on a row served; no query
+ *    that filters, sorts, groups or aggregates by a value-bearing column, or
+ *    names one in `searchFields` (refused); and no value-bearing column in a
+ *    server-chosen search set.
  *
  * The approval request's values of its record follow the same rule
  * (`plugin-approvals/src/payload-redaction.ts`, `SnapshotFieldAnswer`).

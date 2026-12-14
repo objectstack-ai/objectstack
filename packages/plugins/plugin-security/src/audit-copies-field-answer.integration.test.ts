@@ -259,7 +259,7 @@ describe('the audit copies of a record follow its door at the data door, with th
   });
 
   describe('the record\'s own door, nothing staged', () => {
-    it('an object with no field universe: the plugin has no field answer, and a direct read is refused', async () => {
+    it('control: where the plugin has no field answer, a direct read is refused (case 1)', async () => {
       staged = 'none';
       const gone = 'acf_not_registered';
       expect(await security.getReadableFields(gone, alice)).toBeUndefined();
@@ -267,7 +267,7 @@ describe('the audit copies of a record follow its door at the data door, with th
       expect(answer).toEqual({ status: 404, code: 'OBJECT_NOT_FOUND' });
     });
 
-    it('a permission resolution that fails: the field answer throws, and a direct read of the record is refused', async () => {
+    it('control: where the plugin has no field answer, a direct read is refused (case 2)', async () => {
       staged = 'none';
       const evaluator = (plugin as any).permissionEvaluator;
       const fresh = await contextOf(ALICE);

@@ -193,10 +193,15 @@
  *    record, so nothing narrows its rows here either;
  *  - a service installed that has no answer for this reader about the parent
  *    (its read projection answers `undefined`, or throws): a direct non-system
- *    read of the record is refused then, so every value-bearing column of the
- *    rows about it is withheld from this reader, the withheld-row rule judges
- *    them as rows of a parent of which this reader is served no field, and a
- *    text naming a record of such an object by its title is not served;
+ *    read of the record is refused then, so, for the rows about it, this
+ *    reader is served no value-bearing column on a row served; the
+ *    withheld-row rule judges them as rows of a parent of which this reader is
+ *    served no field, and withholds as rows the ones it withholds from such a
+ *    reader; no text naming a record of such an object by its title is served
+ *    on a row served; a query that filters, sorts, groups or aggregates by a
+ *    value-bearing column, or names one in `searchFields`, is refused
+ *    (`parent-field-query-guard.ts`); and a server-chosen search set leaves
+ *    the value-bearing columns out;
  *  - a reader the service cannot answer MASKING for is served no field (the
  *    contract's obligation, see {@link resolveServedFields}).
  *
