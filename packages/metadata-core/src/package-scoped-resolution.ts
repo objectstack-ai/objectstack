@@ -69,7 +69,9 @@
  *
  *  - **Names the platform requests by spelling**
  *    ({@link PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE}): environment-wide whatever
- *    the caller, one holder.
+ *    the caller, one holder. The platform agents' names
+ *    ({@link PLATFORM_REQUESTED_READ_NAMES_BY_TYPE}) are not this exception:
+ *    a read from a caller package resolves them like any other name.
  *  - **Positions** are one environment-wide slot (D7), and objects keep their
  *    literal name (ADR-0129): neither is a {@link PackageScopedResolvableType},
  *    and asking for one throws.
@@ -356,15 +358,16 @@ export function isPlatformRequestedBareName(type: PackageScopedType, name: strin
 }
 
 /**
- * Names the platform requests by their bare spelling, with no package, that
- * the READS keep to one holder but the registry's install gate does not
- * judge: unlike {@link PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE}, no reader of
+ * Names the platform requests by their bare spelling, with no package, that a
+ * package's stored row of never makes a second holder: read by ONE reader,
+ * the metadata protocol's own-item verdict (`packageHoldersMeet`,
+ * `protocol-own-package-item.ts`), so a stored row of one is never an item of
+ * its own. Unlike {@link PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE}, no reader of
  * {@link bareNameHoldersMeet} (objectql's package door, item seam and
  * cold-boot census) sees them, so two namespaces' packages that ship one
- * register as before. Read by the resolver ({@link resolvePackageScoped}:
- * resolved environment-wide whatever the caller package) and by the
- * metadata protocol's own-item verdict (a stored row of one is never an
- * item of its own).
+ * register as before; and the resolver ({@link resolvePackageScoped}) does
+ * not read them either, so a read from a caller package takes steps 1 to 3
+ * as for any name, and only a read naming no package is environment-wide.
  *
  *  - `agent` — the platform's own agents (ADR-0063 §1: `ask`, `build`) and
  *    the retired spellings that resolve to them (§2: `data_chat`,
@@ -382,8 +385,9 @@ export const PLATFORM_REQUESTED_READ_NAMES_BY_TYPE: Readonly<Partial<Record<Pack
 });
 
 /**
- * Is `(type, name)` one the platform requests by spelling, for a reader of
- * holders: either table ({@link PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE},
+ * Is `(type, name)` one the platform requests by spelling, for the own-item
+ * verdict's holders check: either table
+ * ({@link PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE},
  * {@link PLATFORM_REQUESTED_READ_NAMES_BY_TYPE}).
  */
 export function isPlatformRequestedReadName(type: PackageScopedType, name: string): boolean {
@@ -840,7 +844,7 @@ export function resolvePackageScopedHolders<T = unknown>(
     : null;
   const holders = source.packageHolders;
 
-  if (callerPackageId === null || (query.type !== ENGINE_FUNCTION_TYPE && isPlatformRequestedReadName(query.type, query.name))) {
+  if (callerPackageId === null || (query.type !== ENGINE_FUNCTION_TYPE && isPlatformRequestedBareName(query.type, query.name))) {
     return resolveEnvironmentWide<T>(query, callerPackageId, source);
   }
 

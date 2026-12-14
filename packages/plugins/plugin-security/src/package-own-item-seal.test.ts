@@ -644,9 +644,9 @@ describe('[#34402] reverting the commit that created a package\'s own X beside a
 /**
  * [ADR-0063 §1/§2, ADR-0164 D1, ADR-0150 D3 Exceptions] The platform's own
  * agents are requested by name with no package, so their names keep one
- * holder on the reads (`PLATFORM_REQUESTED_READ_NAMES_BY_TYPE.agent`, the
- * table `packageHoldersMeet` and the resolver read; objectql's install gate
- * does not, `registry-platform-agent-names.test.ts`). FROM (that entry ablated, measured): once a
+ * holder (`PLATFORM_REQUESTED_READ_NAMES_BY_TYPE.agent`, the table only
+ * `packageHoldersMeet` reads; objectql's install gate and the resolver do
+ * not, `registry-platform-agent-names.test.ts`). FROM (that entry ablated, measured): once a
  * package's stored row of `ask` existed it was that package's own item, a
  * second holder, and the read naming no package refused `409` naming both.
  * TO: the row meets the platform's holder, is declined as an overlay of the

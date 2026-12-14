@@ -2,12 +2,13 @@
 
 /**
  * [#34402] The platform agents' names (`ask`, `build`, `data_chat`,
- * `metadata_assistant`) keep one holder on the READS
- * (`PLATFORM_REQUESTED_READ_NAMES_BY_TYPE`, `@objectstack/metadata-core`), and
- * nowhere else: the registry's bare-name gate (`bareNameHoldersMeet`, behind
+ * `metadata_assistant`) keep one holder in the metadata protocol's own-item
+ * verdict (`PLATFORM_REQUESTED_READ_NAMES_BY_TYPE`, `@objectstack/metadata-core`:
+ * a package's stored row of one is never a second holder), and nowhere else: the registry's bare-name gate (`bareNameHoldersMeet`, behind
  * the package door, the item seam and the cold-boot census) judges them as it
  * judges every agent name, so two namespaces' packages that ship one register
- * as they did before the reads learned the names. Refusing the reserved names
+ * as they did before the reads learned the names, and a read from a caller
+ * package resolves them like any name. Refusing the reserved names
  * at install (ADR-0164 D1) is a card of its own.
  */
 
@@ -103,6 +104,17 @@ describe('[#34402] the platform agents\' names are a READ table, not the install
       expect(await register(pkg('com.acme.beta', [name]))).toBeUndefined();
       expect(await register(pkg('com.acme.gamma'))).toBeUndefined();
       expect(await caught(() => registry.registerItem('agent', agent(name, 'gamma'), 'name', 'com.acme.gamma'))).toBeUndefined();
+    });
+
+    // CONTROL (seat delta L2 M1): the resolver does not read the table, so a
+    // read FROM a caller package takes steps 1 to 3 as on `main`: each
+    // shipper's read answers its own item, never refused as ambiguous.
+    it(`CONTROL — with two namespaces shipping agent "${name}", a read from either caller package answers that caller's own item`, async () => {
+      const { registry, register } = await boot();
+      expect(await register(pkg('com.acme.alpha', [name]))).toBeUndefined();
+      expect(await register(pkg('com.acme.beta', [name]))).toBeUndefined();
+      expect((registry.resolveItem('agent', name, 'com.acme.alpha') as { label?: string } | undefined)?.label).toBe('alpha agent');
+      expect((registry.resolveItem('agent', name, 'com.acme.beta') as { label?: string } | undefined)?.label).toBe('beta agent');
     });
 
     it(`the cold boot of two namespaces' packages shipping agent "${name}" raises no bare-name conflict`, async () => {
