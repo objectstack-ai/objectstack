@@ -916,14 +916,14 @@ function typeSoundnessIssue(
     // The date-text family is asked first: where the date side is computed
     // from the field's text (`due_date - borrow_date > 3`), the run faults on
     // that arithmetic before any ordering, and that verdict keeps its code.
-    // [#40706] Only where the fault comes first in the spelling the source
-    // writes: the record-root pass first asks with every bare name `dyn`, and
-    // that typing erases a bare-name half of the ordering (`due_date > 5 &&
-    // record.due_date + 1 > 0`, `record.due_date > amount && …`), so its
-    // date-text fault behind the ordering answered where the all-root and
-    // all-bare spellings answer the ordering. Kept only where the record roots,
-    // asked with the bare names typed beside them, fault on the text too; the
-    // verdict kept is the first ask's, with its arm.
+    // [#40706] Not where an ordering with a bare-name half stands ahead of a
+    // record-root text fault: the record-root pass first asks with every bare
+    // name `dyn`, and that typing erases the bare-name half of the ordering
+    // (`due_date > 5 && record.due_date + 1 > 0`, `record.due_date > amount &&
+    // …`), so its date-text fault behind the ordering answered where the
+    // all-root and all-bare spellings answer the ordering. Kept only where the
+    // record roots, asked with the bare names typed beside them, fault on the
+    // text too; the verdict kept is the first ask's, with its arm.
     const dateText = dateTextVerdict(orderingTypes);
     if (dateText && dateText.severity === 'error' && (scope !== 'flattened' || dateTextVerdict(orderingTypes, true))) {
       return dateText;
