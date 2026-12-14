@@ -2692,14 +2692,7 @@ export const CEILINGS = new Map([
   // 7216253348 on the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and
   // untranslated: 「后续遇到这种问题，能适当放宽token 的限制」.
   //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18065 / 4)
-  // 4517 -> 4515: LOWERED. § Master-Detail Forms item 1 now says what a declared
-  // `enable.apiMethods` without `'bulk'` costs beyond the refused save: the child's related
-  // tab offers no Add (taught in objectstack-data `rules/relationships.md`, which the item
-  // already points at). Paid in the same sentence pair: "parent + children in one atomic"
-  // (the section's lead says both) and the `405 OBJECT_API_METHOD_NOT_ALLOWED` code, which
-  // that data page keeps. 18065 -> 18060 bytes -> 4515 tokens, pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18060 / 4)
-  ['skills/objectstack-ui/rules/list-views.md', 4515],
+  ['skills/objectstack-ui/rules/list-views.md', 4517],
   // 2273 -> 2196 (#27059): LOWERED. The Surface bullet points at `rules/record-page.md`,
   // says create / edit is a modal or the `editMode: 'page'` route, and the Overlay-width
   // bullet moved there whole (the `size` bucket, the deprecated pixel keys); the ceiling

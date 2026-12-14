@@ -365,7 +365,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["apiMethods", "bulk"],
-        "must_contain_any": [["batch", "/api/v1/batch"]],
+        "must_contain_any": [["batch"]],
         "must_not_contain": []
       }
     }
