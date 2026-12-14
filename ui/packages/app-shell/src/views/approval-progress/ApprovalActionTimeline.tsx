@@ -180,12 +180,14 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
     }
   }, [authFetch, tr]);
 
+  const labelText = ([key, defaultValue]: readonly [string, string]): string => tr(key, defaultValue);
+
   const actionText = (a: ApprovalActionLite): string =>
     isSystemNote(a) ? tr('actSystemNote', 'System note')
       : isRefusedRestore(a) ? tr('actRestoreRefused', 'The values before submission were not put back')
       : isUnchangedRestore(a) ? tr('actRestoreUnchanged', 'No value was put back to before submission')
       : Object.prototype.hasOwnProperty.call(ACTION_LABEL, a.action)
-        ? tr(...ACTION_LABEL[a.action as ApprovalActionKind])
+        ? labelText(ACTION_LABEL[a.action as ApprovalActionKind])
         : a.action;
 
   /**
@@ -195,7 +197,7 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
   const refusedCauseText = (a: ApprovalActionLite): string | null => {
     const cause = isRefusedRestore(a) ? a.restore_refused_cause : undefined;
     return cause && Object.prototype.hasOwnProperty.call(RESTORE_REFUSED_CAUSE_LABEL, cause)
-      ? tr(...RESTORE_REFUSED_CAUSE_LABEL[cause])
+      ? labelText(RESTORE_REFUSED_CAUSE_LABEL[cause])
       : null;
   };
 
