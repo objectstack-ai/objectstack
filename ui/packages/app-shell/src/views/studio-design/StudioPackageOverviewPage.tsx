@@ -618,7 +618,9 @@ export function StudioPackageOverviewPage({
               {/* objectstack#41119 — a package created in Studio, on a
                   code-project deployment, lives in this database only. */}
               {createdInStudio ? (
-                <PackageEnvironmentNote testId="studio-overview-environment-note" className="block" />
+                // `whitespace-normal`: the header's note line truncates to one
+                // line, and this sentence must be read whole on a phone too.
+                <PackageEnvironmentNote testId="studio-overview-environment-note" className="block whitespace-normal" />
               ) : null}
             </>
           ) : undefined
