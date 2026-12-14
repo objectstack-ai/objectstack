@@ -234,6 +234,20 @@ const TIMINGS_PATH = path.join(REPO_ROOT, 'scripts', 'test-shard-timings.json');
 // WHOLE_LEG_WALL_DIVISOR + slice) puts the slowest tests step at ~966s, down
 // from ~1192s at twelve with the CLI at 3. It is blind to runtime's own serial
 // task, which it does not split off from runtime's whole leg.
+//
+// STILL FOURTEEN (#36646, A1+ PR 2): the CLI back at 3 and runtime cut in 2,
+// on the 2026-12-14 dataset (PR #41225's; whole packages besides the two
+// sliced ones 15249s), through planShards() at the CI split:
+//
+//   13, CLI x3 + runtime x2 -> whole legs 1863-1868s on eight shards: pin 3f refuses all eight
+//   14, CLI x3 + runtime x2 -> 58/0/0/0/0 on the slice shards, 1685-1691s on nine: 83s under 1774.6s
+//   14, CLI x4 + runtime x2 -> 1863-1868s on eight: refused, and pin 3c refuses the CLI's 4 anyway
+//   15, CLI x4 + runtime x2 -> 1685-1691s on nine
+//
+// So the ruling's width holds with the CLI at the count pin 3c names, and the
+// fifteenth shard the CLI's 4 would need is not added. Bins read max/mean
+// 1.18x (max 1700s, the reader slice's shard). Each of runtime's two slices
+// lands on a shard of its own, beside no whole package, like the CLI's.
 export const SHARD_COUNT = liveShardTotal('test');
 
 // The acceptance bound #10472 set: the slowest shard within ~1.3x the mean.
@@ -524,6 +538,33 @@ export function timingModeNote(event) {
 // the fourteen-shard matrix (SHARD_COUNT); at twelve it would put eight whole
 // legs inside pin 3f.
 //
+// LOWERED TO 3, WITH RUNTIME CUT IN 2 (#36646, A1+ PR 2: ruling records
+// 7511834794 and 7528888514), on the refresh of 2026-12-14 (PR #41225's
+// dataset, carried here byte for byte, the first with `taskSeconds`). Two
+// things change at once, and they are one unit. serialFloorOf() reads a whole
+// package's heaviest task from its row, and pin 3c judges each sliced package
+// against the others AFTER their configured slicing (sliceCountProblems()).
+// The rows that decide: the CLI 2578.26s (one task); runtime 1551.14s as
+// `test` 1459.62s + `test:repo` 91.52s; spec `test:repo` 938.61s (+ `test`
+// 750.69s); plugin-auth 862.33s. With the CLI at 3 and runtime at 2, the
+// heaviest serial task besides either is spec's `test:repo`, so both are
+// judged against 1.3 x 938.61 = 1220.19s (LOWER edge 1159.18s):
+//
+//   CLI      n = 2   1289.13s   past the 1281.20s RAISE edge
+//            n = 3    859.42s   meets; its n - 1 slice is above the LOWER edge
+//            n = 4    644.57s   "Lower it to 3": 859.42s is under 1159.18s
+//   runtime  whole   1459.62s   its `test` task, above the LOWER edge
+//            n = 2    775.57s   meets
+//
+// The old pin refused the CLI's 4 on this dataset as well ("Lower it to 3",
+// against plugin-auth's 862.33s), so 4 -> 3 comes with the refresh, sliced
+// runtime or not. NEEDED admits both, in name order: the CLI at 2578.26s
+// against 1.3 x runtime's 1459.62s task (1897.51s); then runtime at 1459.62s
+// against 1.3 x spec's `test:repo` (1220.19s), a 19.6% lead -- split evenly it
+// read 775.57s and stayed whole. Runtime's `test:repo` runs on one slice
+// (SLICE_REPO_TASK_INDEX). Fourteen shards still hold (the SHARD_COUNT
+// docblock): whole legs at most 1691.13s.
+//
 // ⛔ THE COUNT IS CONFIGURED; WHETHER A RUN SLICES IS DECIDED BY THAT RUN. A
 // pull_request or merge_group run splits its own affected set, so planShards()
 // asks, of the run's own list, whether a configured package is that run's
@@ -575,7 +616,8 @@ export const FILE_SHARDED_PACKAGES = Object.freeze({
 // The outgoing map of #22075's third round was empty -- the runs before it
 // carried no slice. #25870 raised the CLI from 3 slices to 4; #29777 lowered
 // it from 4 to 2; #25870 raised it again from 2 to 3; #36646 raised it from 3
-// to 4, so this holds 3.
+// to 4, then lowered it from 4 to 3 and added runtime at 2, so this holds the
+// CLI at 4. Runtime has no entry here: no run before that change sliced it.
 export const PREVIOUS_FILE_SHARDED_PACKAGES = Object.freeze({
   '@objectstack/cli': 4,
 });
