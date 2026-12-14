@@ -18,8 +18,9 @@
  * over; an update of the write-back field alone on an object with a non-null
  * formula hands nothing over; a condition written as a `{ dialect: 'cel',
  * source }` envelope binds and fires; and the plugin binds nothing, saying so
- * once, where no dispatcher is registered, and re-reads the agents on
- * `metadata:reloaded`.
+ * once, where no dispatcher is registered, re-reads the agents on
+ * `metadata:reloaded`, and binds nothing from a re-read that lands after it
+ * was destroyed.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -532,6 +533,25 @@ describe('[ADR-0165 D3] the plugin binds only where a dispatcher is registered',
     await plugin.destroy();
     agents = AGENTS;
     await reload();
+    expect(agentHooks(engine)).toEqual([]);
+  });
+
+  it('a re-read still in flight when the plugin is destroyed binds nothing once it lands', async () => {
+    let release: (() => void) | undefined;
+    const protocol = {
+      getMetaItemsForExecution: vi.fn(async () => ({ items: [] as unknown[] })),
+    };
+    const { dispatcher } = makeDispatcher();
+    const { engine, plugin, hooks } = await start({ protocol, [AGENT_RUN_DISPATCHER_SERVICE]: dispatcher });
+    protocol.getMetaItemsForExecution.mockImplementationOnce(
+      () => new Promise((resolve) => { release = () => resolve({ items: AGENTS }); }),
+    );
+    const reloading = Promise.all((hooks.get('metadata:reloaded') ?? []).map((fn) => fn()));
+    await settle();
+    expect(release, 'precondition: the re-read is in flight').toBeTypeOf('function');
+    await plugin.destroy();
+    release!();
+    await reloading;
     expect(agentHooks(engine)).toEqual([]);
   });
 });
