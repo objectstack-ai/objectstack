@@ -140,6 +140,8 @@ const MOUNTS = {
   // The `X-Robots-Tag` lanes: each awaits `next()` and only adds a header to
   // the answer the route already produced, so neither owns its namespace.
   'packages/plugins/plugin-hono-server/src/api-noindex.ts:use *': { yields: true },
+  // createHonoApp's inbound rate limit: answers 429 over budget, else hands on.
+  'packages/adapters/hono/src/inbound-rate-limit.ts:use *': { yields: true },
   "packages/cli/src/utils/console.ts:use `${CONSOLE_PATH}/*`": { yields: true },
 
   // ── Exempt: SUPPOSED to own the namespace ───────────────────────────────
