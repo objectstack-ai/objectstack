@@ -33,6 +33,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
+import type { EngineQueryOptions } from '@objectstack/spec/data';
 
 import { AuditPlugin } from './audit-plugin.js';
 import { ACTIVITY_QUERY_GUARD, AUDIT_LOG_QUERY_GUARD, withheldSearchColumns } from './parent-field-query-guard.js';
@@ -44,8 +45,8 @@ const LEDGER = 'sys_audit_log';
 const ITEM = 'acf_item';
 const HARNESS_PACKAGE = 'com.objectstack.audit.test.audit-copies-field-answer';
 
-const SYS = { isSystem: true } as const;
-const MEMBER = { userId: 'u_member', tenantId: 'org_1', positions: ['org_member'] };
+const SYS: EngineQueryOptions['context'] = { isSystem: true } as EngineQueryOptions['context'];
+const MEMBER = { userId: 'u_member', tenantId: 'org_1', positions: ['org_member'] } as unknown as EngineQueryOptions['context'];
 
 /** Synthetic values, one per field per version. */
 const V = { secret1: 'ACFSECRETONE41', secret2: 'ACFSECRETTWO42', open1: 'ACFOPENONE43', open2: 'ACFOPENTWO44' };
@@ -151,10 +152,10 @@ describe('the audit copies of a record are served only where the reader\'s field
   let itemId = '';
 
   const scoped = () => ({ object_name: ITEM, record_id: itemId });
-  const activity = (context: any) =>
-    engine.find(ACTIVITY, { where: scoped(), orderBy: [{ field: 'timestamp', order: 'asc' }], context } as any) as Promise<Row[]>;
-  const ledger = (context: any) =>
-    engine.find(LEDGER, { where: scoped(), orderBy: [{ field: 'created_at', order: 'asc' }], context } as any) as Promise<Row[]>;
+  const activity = (context: EngineQueryOptions['context']) =>
+    engine.find(ACTIVITY, { where: scoped(), orderBy: [{ field: 'timestamp', order: 'asc' }], context }) as Promise<Row[]>;
+  const ledger = (context: EngineQueryOptions['context']) =>
+    engine.find(LEDGER, { where: scoped(), orderBy: [{ field: 'created_at', order: 'asc' }], context }) as Promise<Row[]>;
 
   beforeAll(async () => {
     ({ kernel, engine, security, id: itemId } = await boot(true));
@@ -180,7 +181,7 @@ describe('the audit copies of a record are served only where the reader\'s field
     expect(rows.map((r) => r.type)).toEqual(['created', 'updated']);
     expect(JSON.stringify(rows)).toContain(V.secret2);
     expect(JSON.stringify(await ledger(MEMBER))).toContain(V.secret2);
-    expect(await refusalOf(() => engine.find(ACTIVITY, { where: { ...scoped(), summary: { $contains: 'x' } }, context: MEMBER } as any)))
+    expect(await refusalOf(() => engine.find(ACTIVITY, { where: { ...scoped(), summary: { $contains: 'x' } }, context: MEMBER })))
       .toBeUndefined();
   });
 
@@ -198,13 +199,13 @@ describe('the audit copies of a record are served only where the reader\'s field
       mode = noAnswer;
       const rows = await activity(MEMBER);
       expect(rows.map((r) => r.type)).toEqual(['created']);
-      expect(await engine.count(ACTIVITY, { where: scoped() } as any, { context: MEMBER } as any)).toBe(rows.length);
+      expect(await engine.count(ACTIVITY, { where: scoped() }, { context: MEMBER })).toBe(rows.length);
     });
 
     it('the by-id activity read serves no value-bearing column either', async () => {
       mode = noAnswer;
       const [created] = (await activity(SYS)).filter((r) => r.type === 'created');
-      const row = (await engine.findOne(ACTIVITY, { where: { id: created.id }, context: MEMBER } as any)) as Row;
+      const row = (await engine.findOne(ACTIVITY, { where: { id: created.id }, context: MEMBER })) as Row;
       expect(row?.id).toBe(created.id);
       for (const col of ACTIVITY_VALUE_COLUMNS) expect(row).not.toHaveProperty(col);
     });
@@ -221,14 +222,14 @@ describe('the audit copies of a record are served only where the reader\'s field
     it('a query over an activity value-bearing column is refused', async () => {
       mode = noAnswer;
       const refusal = await refusalOf(() =>
-        engine.find(ACTIVITY, { where: { ...scoped(), summary: { $contains: 'x' } }, context: MEMBER } as any));
+        engine.find(ACTIVITY, { where: { ...scoped(), summary: { $contains: 'x' } }, context: MEMBER }));
       expect(refusal).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
     });
 
     it('a query over a ledger before/after column is refused', async () => {
       mode = noAnswer;
       const refusal = await refusalOf(() =>
-        engine.find(LEDGER, { where: { ...scoped(), new_value: { $contains: 'x' } }, context: MEMBER } as any));
+        engine.find(LEDGER, { where: { ...scoped(), new_value: { $contains: 'x' } }, context: MEMBER }));
       expect(refusal).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
     });
 
@@ -272,27 +273,27 @@ describe('with no field-visibility service installed, the copies are served whol
   }, 30_000);
 
   it('a direct read of the record by the member is served whole', async () => {
-    const [record] = (await engine.find(ITEM, { where: { id: itemId }, context: MEMBER } as any)) as Row[];
+    const [record] = (await engine.find(ITEM, { where: { id: itemId }, context: MEMBER })) as Row[];
     expect(record).toMatchObject({ f_secret: V.secret2, f_open: V.open2 });
   });
 
   it('the activity stream serves the member every row with its values', async () => {
-    const rows = (await engine.find(ACTIVITY, { where: scoped(), context: MEMBER } as any)) as Row[];
+    const rows = (await engine.find(ACTIVITY, { where: scoped(), context: MEMBER })) as Row[];
     expect(rows.map((r) => r.type).sort()).toEqual(['created', 'updated']);
     expect(JSON.stringify(rows)).toContain(V.secret2);
     expect(rows.every((r) => typeof r.summary === 'string' && r.summary.length > 0)).toBe(true);
   });
 
   it('the compliance ledger serves the member its before/after copies', async () => {
-    const rows = (await engine.find(LEDGER, { where: scoped(), context: MEMBER } as any)) as Row[];
+    const rows = (await engine.find(LEDGER, { where: scoped(), context: MEMBER })) as Row[];
     expect(rows).toHaveLength(2);
     expect(JSON.stringify(rows)).toContain(V.secret1);
   });
 
   it('a query over a value-bearing column is not refused', async () => {
     expect(await refusalOf(() =>
-      engine.find(ACTIVITY, { where: { ...scoped(), summary: { $contains: 'x' } }, context: MEMBER } as any))).toBeUndefined();
+      engine.find(ACTIVITY, { where: { ...scoped(), summary: { $contains: 'x' } }, context: MEMBER }))).toBeUndefined();
     expect(await refusalOf(() =>
-      engine.find(LEDGER, { where: { ...scoped(), new_value: { $contains: 'x' } }, context: MEMBER } as any))).toBeUndefined();
+      engine.find(LEDGER, { where: { ...scoped(), new_value: { $contains: 'x' } }, context: MEMBER }))).toBeUndefined();
   });
 });
