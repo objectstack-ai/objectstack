@@ -1,6 +1,6 @@
 ---
 '@object-ui/plugin-chatbot': patch
-'@object-ui/plugin-grid': minor
+'@object-ui/plugin-grid': patch
 ---
 
 fix(plugin-chatbot): a result table in a chat answer lays out by the room it has, and its phone card keeps every column
