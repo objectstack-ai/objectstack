@@ -557,6 +557,61 @@ describe('#40399 the restore at every transition that ends a request without its
     });
   });
 
+  describe('the actions route names a refused restore\'s cause (restore_refused_cause)', () => {
+    const servedRestore = async (requestId: string, context: any = asUser('u1')) =>
+      (await service.listActions(requestId, context)).find((a) => a.action === 'restore')!;
+
+    it('a restore refused by a rule of the app serves app', async () => {
+      await start();
+      const req = await pending();
+      fake.refuse = 'Amount may not go down';
+      await service.decide(req.id, { decision: 'reject', actorId: 'u1', comment: 'no' } as any, asUser('u1'));
+      fake.refuse = undefined;
+      const row = await servedRestore(req.id);
+      expect(row.restore_refused_cause).toBe('app');
+    });
+
+    it('a restore the platform held back serves its own cause (the record could not be read)', async () => {
+      await start();
+      const req = await pending();
+      fake.tables.set(OBJECT, []);
+      await service.decide(req.id, { decision: 'reject', actorId: 'u1', comment: 'no' } as any, asUser('u1'));
+      const row = await servedRestore(req.id);
+      expect(row.comment).toBe('The values before submission were not put back: the record could not be read.');
+      expect(row.restore_refused_cause).toBe('unreadable');
+    });
+
+    it('is read off the row, not narrowed: a reader who may read no field still reads it', async () => {
+      await start();
+      const req = await pending();
+      service.attachFieldVisibility({
+        async getReadableFields(object: string, context?: any) {
+          if (object !== OBJECT) return undefined;
+          return context?.isSystem ? Object.keys(SCHEMA.fields) : ['id', 'name'];
+        },
+        async getQueryableFields(object: string, context?: any) {
+          if (object !== OBJECT) return undefined;
+          return context?.isSystem ? Object.keys(SCHEMA.fields) : ['id', 'name'];
+        },
+      } as any);
+      fake.refuse = 'Amount may not go down';
+      await service.decide(req.id, { decision: 'reject', actorId: 'u1', comment: 'no' } as any, asUser('u1'));
+      fake.refuse = undefined;
+      const row = await servedRestore(req.id);
+      expect(row.restore).toEqual({});
+      expect(row.restore_refused_cause).toBe('app');
+    });
+
+    it('a restore that was not refused, and a row of any other kind, do not carry the member', async () => {
+      await start();
+      const req = await pending();
+      await service.decide(req.id, { decision: 'reject', actorId: 'u1', comment: 'no' } as any, asUser('u1'));
+      const rows = await service.listActions(req.id, asUser('u1'));
+      expect(rows.some((a) => a.action === 'restore')).toBe(true);
+      for (const a of rows) expect(a).not.toHaveProperty('restore_refused_cause');
+    });
+  });
+
   it('no-source precondition: a request with no recorded set serves the approver no prior value from any other source', async () => {
     await start();
     const req = await pending();
