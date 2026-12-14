@@ -164,8 +164,8 @@ export interface DraftReadForSave<T> {
   refused?: unknown;
   /**
    * The error, present only when the read FAILED for any other reason (a
-   * network fault, a 5xx). A clean "no pending draft" is no failure: the
-   * client answers a 404 `null`, served as `answer: null` with the first-write
+   * network fault, a 5xx). A 404, "no pending draft", is no failure: the
+   * client answers it `null`, served as `answer: null` with the first-write
    * pin. A failure says nothing about the row, so `answer` and `pin` are both
    * `null`; {@link isDraftReadUnresolved} says whether the layers can stand in.
    */
@@ -199,8 +199,18 @@ export async function readDraftForSave<T = unknown>(
     });
     return { answer, pin: draftPinOf(answer) };
   } catch (err) {
-    return isDraftReadRefused(err) ? { answer: null, pin: null, refused: err } : { answer: null, pin: null, failed: err };
+    if (isDraftReadRefused(err)) return { answer: null, pin: null, refused: err };
+    // A 404 is the server's "no pending draft" (`NO_DRAFT`), never a failure.
+    // The client answers it `null` itself, which pins the first write; a
+    // client that throws it instead pins nothing, as it always did.
+    if (isNoDraft(err)) return { answer: null, pin: null };
+    return { answer: null, pin: null, failed: err };
   }
+}
+
+/** Whether a draft read answered 404, "no pending draft": told apart by status, never by prose. */
+function isNoDraft(err: unknown): boolean {
+  return (err as { status?: unknown } | null | undefined)?.status === 404;
 }
 
 /**

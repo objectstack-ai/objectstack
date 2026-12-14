@@ -241,6 +241,15 @@ describe('DraftVersionGuard — the first save after a load is pinned to the rea
     const clean = await readDraftForSave(measuredDoor().client, 'object', 'acme_task', PKG);
     expect(clean).toEqual({ answer: null, pin: { ifNoneMatch: '*' } });
     expect(isDraftReadUnresolved(clean, {})).toBe(false);
+    // A client that throws the 404 instead is no failure either.
+    const thrown404 = await readDraftForSave(
+      { getDraft: vi.fn(async () => Promise.reject(Object.assign(new Error('No pending draft'), { status: 404, code: 'NO_DRAFT' }))) },
+      'object',
+      'acme_task',
+      PKG,
+    );
+    expect('failed' in thrown404).toBe(false);
+    expect(isDraftReadUnresolved(thrown404, {})).toBe(false);
     const failed = await readDraftForSave(
       { getDraft: vi.fn(async () => Promise.reject(Object.assign(new Error('upstream'), { status: 502 }))) },
       'object',
