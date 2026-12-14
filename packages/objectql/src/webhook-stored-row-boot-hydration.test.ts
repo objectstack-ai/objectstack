@@ -141,9 +141,15 @@ describe('a stored webhook row at boot: loadMetaFromDb registers it in its own h
         expect(lines.filter((line) => line.includes('metadata_sealed_overlay_unserved'))).toEqual([]);
     });
 
-    it('[#32692] CONTROL — one holder: a row naming a package that declares nothing keeps its reading (it is the one holder\'s), as before', async () => {
+    it('[#32692, #34402 R2] one holder: a row of an unrelated package (a namespace of its own) is that package\'s own item, in its own slot, never the one holder\'s', async () => {
+        // [#34402 ruling A 7666203447, #41151] FROM: the row took the one
+        // holder's slot (alpha's events went to the row's URL) and alpha was
+        // the name's only holder. TO: `stray` declares a namespace of its own
+        // and has no claim on alpha, so its row is its own item: its own
+        // package's slot serves it, alpha's slot keeps alpha's declaration,
+        // and both hold the name.
         const got = await hydrate([A], [{ packageId: S, url: 'https://stored.example/stray' }]);
-        expect([got.holders, got.environment, got.slots]).toEqual([[A], undefined, { [A]: 'https://stored.example/stray' }]);
+        expect([got.holders, got.environment, got.slots, got.stray]).toEqual([[A, S], undefined, { [A]: shipped(A) }, 'https://stored.example/stray']);
     });
 
     for (const order of [[A, B], [B, A]]) {
@@ -152,7 +158,9 @@ describe('a stored webhook row at boot: loadMetaFromDb registers it in its own h
             // or beta's in the other order), so that holder's events went to
             // the row's URL. TO: no holder's slot takes it.
             const got = await hydrate(order, [{ packageId: S, url: 'https://stored.example/stray' }]);
-            expect([got.holders, got.environment, got.stray]).toEqual([[A, B], undefined, undefined]);
+            // [#34402 R2, #41151] FROM: in no slot, and no holder of the name.
+            // TO: its own package's slot serves it, a third holder beside the two.
+            expect([got.holders, got.environment, got.stray]).toEqual([[A, B, S], undefined, 'https://stored.example/stray']);
             expect(got.slots).toEqual({ [A]: shipped(A), [B]: shipped(B) });
             // [#34402 ruling A 7666203447] FROM: a webhook is sealed (ADR-0131
             // D6), so the census named the row "served by no read". TO: the row
@@ -240,8 +248,10 @@ describe('a stored row of a two-holder name at boot, beyond the webhook (#32692)
             const body = (label: string) => ({ name: N, label, description: label });
             const { registry } = await boot('tool', order, (id) => body(`shipped:${id}`), [{ packageId: S, body: body('row:stray') }]);
             const label = (id: string) => (registry.getPackageScopedItem('tool', N, id) as { label?: string } | undefined)?.label;
-            expect([label(A), label(B), label(S)]).toEqual([`shipped:${A}`, `shipped:${B}`, undefined]);
-            expect([...registry.packageScopedHoldersOf('tool', N)].sort()).toEqual([A, B]);
+            // [#34402 R2, #41151] FROM: in no slot (`undefined` at stray), holders alpha and beta.
+            // TO: stray's own item, in its own slot, a third holder.
+            expect([label(A), label(B), label(S)]).toEqual([`shipped:${A}`, `shipped:${B}`, 'row:stray']);
+            expect([...registry.packageScopedHoldersOf('tool', N)].sort()).toEqual([A, B, S]);
         });
 
         it(`tool (${first} first): a row of the second holder's customization pair is that holder's item, never the first-registered holder's`, async () => {
