@@ -196,11 +196,14 @@ describe('sys_audit_log record page — the banner over a row whose values are n
     expect(shows(row({ action: 'delete', old_value: '{"name":"A"}', new_value: null }))).toBe(false);
   });
 
-  it('does not show on a narrowed row, nor on a write row that recorded nothing', () => {
+  it('does not show on a narrowed row, a row with one column served, nor a write row that recorded nothing', () => {
     // Narrowed to no served field: both columns kept, as empty objects.
     expect(shows(row({ action: 'update', old_value: '{}', new_value: '{}' }))).toBe(false);
     // Both columns stored empty: present as `null`, so `has()` answers true.
     expect(shows(row({ action: 'delete', old_value: null, new_value: null }))).toBe(false);
+    // One column dropped (a malformed snapshot is deleted on its own), the other served.
+    expect(shows(row({ action: 'update', old_value: '{"name":"A"}' }))).toBe(false);
+    expect(shows(row({ action: 'update', new_value: '{"name":"B"}' }))).toBe(false);
   });
 
   it('does not show on a row that is not a record write, nor before the row has loaded, and never faults', () => {
