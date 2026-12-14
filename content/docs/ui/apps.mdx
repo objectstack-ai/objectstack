@@ -139,11 +139,36 @@ Links to a custom page:
 
 ### URL Navigation
 
-Links to an external URL:
+Links to an address the console opens exactly as written. `url` takes one of
+three forms:
+
+- an `http://` or `https://` URL, the scheme compared case-insensitively;
+- a `mailto:` address;
+- an in-app path that starts with a single `/`, such as `/apps/crm/lead` or
+  `/organizations?manage=1`.
 
 ```typescript
 { id: 'nav_help', type: 'url', label: 'Help Center', url: 'https://help.example.com', icon: 'help-circle', target: '_blank' }
+{ id: 'nav_company', type: 'url', label: 'Company Settings', url: '/apps/setup/system/settings/company', icon: 'building' }
 ```
+
+Every other value is refused when the app is saved or published (and by
+`os validate`), at the entry's own `url` path, with the rule and the fix:
+
+- any other scheme — `javascript:`, `data:`, `tel:` and the rest;
+- `https:` or `http:` without the `//` that introduces the host
+  (`https:example.com`);
+- a protocol-relative `//host`, and `/` followed by a backslash, which the
+  browser reads as `//host` — both leave the app despite the leading slash;
+- a `./` path: an entry shows on every page, so a path relative to the current
+  page would open a different address from each one;
+- a template such as `${ctx.origin}/x` — nothing interpolates a navigation
+  url;
+- a bare relative target (`thanks`, `../thanks`, `?tab=2`, `#top`), an empty
+  value, a value that starts with a space or a control character, and one that
+  holds a tab, line feed or carriage return.
+
+`target` is `_self` (the default) or `_blank`.
 
 ### Group Navigation
 

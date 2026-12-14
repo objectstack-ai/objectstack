@@ -13,6 +13,7 @@
  */
 
 import { useObjectTranslation } from '@object-ui/i18n';
+import { isCodeProjectRuntime } from '../runtime-config.js';
 
 type Translate = ReturnType<typeof useObjectTranslation>['t'];
 
@@ -72,5 +73,39 @@ export function SavedToCustomizationNote({
         </span>
       ) : null}
     </>
+  );
+}
+
+/**
+ * objectstack#41119 — the sentence a package created in Studio carries on a
+ * deployment started from a code project: the package lives in this
+ * environment's database, not in the project's source or its build, and only
+ * {@link PACKAGE_EXPORT_COMMAND} takes it to another environment. The same
+ * shape and command as {@link customizationEnvironmentText}, for a package of
+ * its own rather than a base's customizations.
+ */
+export function packageEnvironmentText(t: Translate): string {
+  return t('preview.changes.packageEnvironment', {
+    command: PACKAGE_EXPORT_COMMAND,
+    defaultValue:
+      'This package is kept in this environment’s database, not in your project’s source or build. It reaches another environment only through {{command}}.',
+  });
+}
+
+/**
+ * {@link packageEnvironmentText} as one persistent line, drawn by the
+ * new-package dialog and by the Studio package header of a package created in
+ * Studio. Said only where the runtime config reports a code-project
+ * deployment (`codeProject`, {@link isCodeProjectRuntime}); on a hosted
+ * environment the package is the deliverable, and nothing is drawn. Each
+ * caller decides only whether its package is one Studio created.
+ */
+export function PackageEnvironmentNote({ testId, className }: { testId?: string; className?: string }) {
+  const { t } = useObjectTranslation();
+  if (!isCodeProjectRuntime()) return null;
+  return (
+    <span data-testid={testId} className={className}>
+      {packageEnvironmentText(t)}
+    </span>
   );
 }

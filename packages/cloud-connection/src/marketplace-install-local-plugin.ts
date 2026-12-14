@@ -3488,7 +3488,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     would refuse it later.
         //     ADR-0087 D2 — converted forward ONCE here
         //     ({@link convertPackageBodyForward}): the converted body is also
-        //     what the access check compares (2c), what registers (3), what
+        //     what [#41203] the unrunnable-code judgements (1d), the datasource
+        //     holder (2a) and the D5e gate (2b) read through the artifact
+        //     resolver, so a composed artifact's older entry is judged as it
+        //     registers, never refused raw; what the access check compares
+        //     (2c), what registers (3), what
         //     the binder binds (4c) and what the side effects replay (5). The
         //     ledger entry (4) keeps the body as installed, and rehydrate
         //     converts it again at every boot.
@@ -3613,7 +3617,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     undeclared throw stays a throw.
         let unrunnable: UnrunnableCode;
         try {
-            unrunnable = await this.unrunnableCode(ctx, manifest, manifestId);
+            unrunnable = await this.unrunnableCode(ctx, converted, manifestId);
         } catch (err: unknown) {
             const refused = declaredRefusalAnswer(manifestId, err);
             if (!refused) throw err;
@@ -3779,7 +3783,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     undeclared throw stays a throw.
         let heldDatasource: Awaited<ReturnType<MarketplaceInstallLocalPlugin['findHeldDatasourceName']>>;
         try {
-            heldDatasource = await this.findHeldDatasourceName(ctx, manifest, manifestId);
+            heldDatasource = await this.findHeldDatasourceName(ctx, converted, manifestId);
         } catch (err: unknown) {
             const refused = declaredRefusalAnswer(manifestId, err);
             if (!refused) throw err;
@@ -3850,7 +3854,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     undeclared throw stays a throw.
         let gate: ReturnType<MarketplaceInstallLocalPlugin['evaluateGlobalUniqueGate']>;
         try {
-            gate = this.evaluateGlobalUniqueGate(manifest, previousEntry, body, userId);
+            gate = this.evaluateGlobalUniqueGate(converted, previousEntry, body, userId);
         } catch (err: unknown) {
             const refused = declaredRefusalAnswer(manifestId, err);
             if (!refused) throw err;
@@ -4565,7 +4569,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const seeded = entries
             .map((entry) => {
                 try {
-                    return { entry, datasets: seedDatasetsOf(entry.manifest) };
+                    // [#41203] Converted as the reseed converts it: the ledger
+                    // keeps the body as installed (ADR-0087 D2).
+                    return { entry, datasets: seedDatasetsOf(this.convertPackageBodyForward(ctx, entry.manifest)) };
                 } catch (err: any) {
                     unreadBodies.push({ manifestId: entry.manifestId, why: `its seed datasets could not be read: ${err?.message ?? err}` });
                     return { entry, datasets: [] as PurgeSeedDataset[] };
@@ -7165,7 +7171,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         attempted: string,
     ): { datasets: PurgeSeedDataset[] } | { response: Response } => {
         try {
-            return { datasets: seedDatasetsOf(entry.manifest) };
+            // [#41203] Converted as the reseed converts it: the ledger keeps
+            // the body as installed (ADR-0087 D2).
+            return { datasets: seedDatasetsOf(this.convertPackageBodyForward(ctx, entry.manifest)) };
         } catch (cause) {
             return {
                 response: this.unreadableLedgerEntry(c, ctx, manifestId, { file: this.ledger.fileNameOf(manifestId), cause }, attempted),

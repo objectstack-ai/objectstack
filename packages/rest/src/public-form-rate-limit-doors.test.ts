@@ -74,16 +74,23 @@ const ticketObject = {
 
 /**
  * A stand-in for the auth service's client-address trust rule
- * (`IAuthService.resolveClientAddress`): with `trustProxy`, the leftmost
- * `X-Forwarded-For` entry; otherwise the transport's peer address.
+ * (`IAuthService.resolveClientAddress`) under the trusted-network form,
+ * `{ networks: [PROXY] }`: a peer that is the declared proxy has its
+ * `X-Forwarded-For` read from the right, and the first entry that is not a
+ * declared proxy is the client; any other peer, or no declared proxy, is
+ * judged by the transport's peer address.
  */
+const PROXY = '10.0.0.1';
 function authServiceWith(trustProxy: boolean) {
+  const proxies = trustProxy ? new Set([PROXY]) : new Set<string>();
   return {
     resolveClientAddress: ({ headers, remoteAddress }: { headers: Record<string, string | string[]>; remoteAddress?: string }) => {
-      if (trustProxy) {
+      if (remoteAddress && proxies.has(remoteAddress)) {
         const xff = headers['x-forwarded-for'];
-        const first = String(Array.isArray(xff) ? xff[0] : xff ?? '').split(',')[0]?.trim();
-        if (first) return first;
+        const hops = String(Array.isArray(xff) ? xff.join(',') : xff ?? '')
+          .split(',').map((hop) => hop.trim()).filter(Boolean);
+        const client = hops.reverse().find((hop) => !proxies.has(hop));
+        if (client) return client;
       }
       return remoteAddress;
     },
@@ -200,7 +207,7 @@ describe('anonymous form doors — per-form, per-address limit', () => {
 
   it('behind a trusted proxy, each forwarded client counts on its own', async () => {
     const s = buildServer({ trustProxy: true });
-    const proxy = '10.0.0.1';
+    const proxy = PROXY;
     for (let i = 0; i < MAX; i++) {
       await s.submit('alpha', proxy, { subject: `s${i}` }, { 'x-forwarded-for': '198.51.100.7' });
     }
@@ -356,7 +363,7 @@ describe('anonymous form doors — a forwarded header the trust rule did not bel
 
   it('is not said where the rule believed the header, nor where no forwarded header was sent', async () => {
     const trusted = buildServer({ trustProxy: true });
-    await trusted.resolve('alpha', '10.0.0.1', { 'x-forwarded-for': '198.51.100.7' });
+    await trusted.resolve('alpha', PROXY, { 'x-forwarded-for': '198.51.100.7' });
     const direct = buildServer({ trustProxy: false });
     await direct.resolve('alpha', '203.0.113.1');
     expect(said()).toHaveLength(0);
@@ -416,7 +423,7 @@ describe('anonymous form doors — under a kernel manager', () => {
 
   it('the environment kernel answers the address and holds the counters, each environment on its own', async () => {
     const { doors, kernels } = kernelServer();
-    const proxy = '10.0.0.1';
+    const proxy = PROXY;
     const forwarded = (client: string) => ({ 'x-forwarded-for': client });
     for (let i = 0; i < MAX; i++) {
       const res = await callDoor(doors.scopedResolve, { slug: 'alpha', environmentId: 'env_a', peer: proxy, headers: forwarded('198.51.100.7') });

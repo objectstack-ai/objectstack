@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { Plugin, PluginContext, PublicOriginService } from '@objectstack/core';
-import { publicOriginService } from '@objectstack/core';
+import { publicOriginService, resolveEnvPublicOrigin } from '@objectstack/core';
 import type {
   IHttpServer,
   II18nService,
@@ -56,6 +56,14 @@ import { APPROVAL_EMAIL_TEMPLATES } from './approval-email-templates.js';
 import { registerApprovalNotificationTopics } from './approval-notification-topics.js';
 import { consolePageLink, registerPublicBaseUrlOption } from './public-base-url.js';
 
+/**
+ * [#40628] The resolver's answer when no address is configured at all — taken
+ * from the resolver itself with an empty environment, never restated — as
+ * against an address that is set but unusable, which it answers naming the
+ * variable.
+ */
+const NOTHING_CONFIGURED = resolveEnvPublicOrigin({}).problem;
+
 export interface ApprovalsPluginOptions {
   /** Disable runtime registration (schemas still register). */
   disableService?: boolean;
@@ -78,9 +86,11 @@ export interface ApprovalsPluginOptions {
    * one fails the boot, and says which two settings disagree.
    *
    * Unset, the links resolve from the deployment's configured address —
-   * `OS_AUTH_URL` (legacy `BETTER_AUTH_URL`), then `OS_BASE_URL`; with none
-   * of them set they are relative and the plugin warns once at start
-   * (`public-base-url.ts`).
+   * `OS_AUTH_URL` (legacy `BETTER_AUTH_URL`), then `OS_BASE_URL`. A value
+   * that is set but unusable is warned once at start, naming the variable;
+   * with none of them set the links are relative and the plugin warns once,
+   * at the first approval e-mail that carries a relative link
+   * (`public-base-url.ts`, `ApprovalNotifier`).
    */
   publicBaseUrl?: string;
   /**
@@ -343,7 +353,12 @@ export class ApprovalsServicePlugin implements Plugin {
         `ApprovalsServicePlugin: ${this.publicBaseUrlOptionProblem}. Approval links are built under ${publicBase.origin ? `${publicBase.origin} (from ${publicBase.source})` : 'no origin'} instead.`,
       );
     }
-    if (!publicBase.origin) {
+    // [#40628] An address that is set but unusable is a misconfiguration, said
+    // at boot. With nothing configured at all, the warning waits for the first
+    // approval e-mail (`ApprovalNotifier`): a stack that opens no approval
+    // request (every new project's dev boot and test run) sends none, and a
+    // boot warning there names a problem the deployment does not have.
+    if (!publicBase.origin && publicBase.problem !== NOTHING_CONFIGURED) {
       ctx.logger.warn(
         `ApprovalsServicePlugin: no public base URL (${publicBase.problem}) — approval e-mails link to the request with a relative URL, which a mail client cannot open. Set OS_BASE_URL (or OS_AUTH_URL) to this deployment's address, or pass the publicBaseUrl option.`,
       );

@@ -4,8 +4,9 @@
  * land-dogfood-lane — what `label-write.mjs --land` reads to judge a breaking or narrowing pull: the conclusion of the
  * opt-in dogfood lane on the pull's head, and whether the pull edits that lane. Nothing else lives here; the markers
  * that put a pull under the gate, the gate's place in the fold and its refusal line stay in `label-write.mjs`
- * (`landDogfoodGate`), which calls this file. It has no CLI: `node scripts/pm/label-write.mjs --self-test` drives every
- * function below against its fake board.
+ * (`landDogfoodGate`), which calls this file. `node scripts/pm/label-write.mjs --self-test` drives every landing
+ * function below against its fake board; this file's own `--self-test` is the literal pin ("The literals stand in the
+ * workflow" below) and nothing else.
  *
  * ## The contract it reads (maintainer ruling 7269391948, letter D, 「云端流水线代跑」)
  *
@@ -33,7 +34,24 @@
  *
  * A read the platform did not answer (`doCall`'s verdict other than `ok`) comes back `unread: true`: the fold exits 3
  * on it (PREREQUISITE, NOT MEASURED), never 2. Every other miss is a judged refusal.
+ *
+ * ## The literals stand in the workflow (`--self-test`)
+ *
+ * The three literals are copies of what the workflow spells, and a rename on one side only refuses every marked pull
+ * at `--land` (fail-closed, but every breaking landing stops). `dogfoodLaneLiteralDrift` reads the workflow and names
+ * each place a literal no longer stands where the lane uses it: the label in BOTH limbs of every job's `if:` guard
+ * (`contains(...labels.*.name, …)` and `github.event.label.name == …`; a job without the guard would also run on every
+ * pull, which the opt-in ruling forbids) and in the workflow's `concurrency.group`; the check as the `name:` of exactly
+ * one job; the workflow at its path. The self-test runs it on the live file (no drift) and on mutated copies of it
+ * (each drift named). ⛔ It does not compare the shard steps with `ci.yml`'s `dogfood` job: those copies already differ
+ * (shard count, the test command), and holding them equal needs a workflow edit.
  */
+
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { isEntrypoint } from '../invoked-as.mjs';
 
 /** The label that starts the lane on a pull (the workflow's two-limb guard reads this literal). */
 export const DOGFOOD_LANE_LABEL = 'needs:dogfood-battery';
@@ -154,4 +172,126 @@ export async function readDogfoodLane({ repo, issue, pull, doCall }) {
     why: `${found}${truncated ? `, and the listing is still full after ${DOGFOOD_LANE_CHECK_PAGE_CAP} pages of 100 (TRUNCATED)` : ''} — the battery is not proven on this head; a success on an older head, a skipped run and a run still in progress are not a proof`,
     clear: dogfoodLaneClear(head),
   };
+}
+
+// ---------------------------------------------------------------------------
+// The literals stand in the workflow — see the header section of that name.
+// ---------------------------------------------------------------------------
+
+/** The repository root, two levels above this file. */
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+
+/**
+ * Where the three literals stand in the lane's workflow text. `text === null` is an absent file. Parses with the root
+ * `yaml` dependency, imported here only, so the landing door never loads it.
+ *
+ * @returns {Promise<{ jobs: number, drift: string[] }>} `drift` empty = every literal stands where the lane uses it.
+ */
+export async function dogfoodLaneLiteralDrift(text) {
+  if (text === null) return { jobs: 0, drift: [`\`${DOGFOOD_LANE_WORKFLOW}\` is absent — the lane's workflow is not at the path the door names`] };
+  let doc;
+  try {
+    doc = (await import('yaml')).parse(text);
+  } catch (err) {
+    return { jobs: 0, drift: [`\`${DOGFOOD_LANE_WORKFLOW}\` does not parse as YAML (${String(err?.message ?? err).split('\n')[0]})`] };
+  }
+  const jobs = doc?.jobs && typeof doc.jobs === 'object' ? Object.entries(doc.jobs) : [];
+  if (jobs.length === 0) return { jobs: 0, drift: [`\`${DOGFOOD_LANE_WORKFLOW}\` declares no \`jobs:\` — nothing in it could publish \`${DOGFOOD_LANE_CHECK}\``] };
+  const quoted = `'${DOGFOOD_LANE_LABEL}'`;
+  const drift = [];
+  for (const [id, job] of jobs) {
+    const limbs = String(job?.if ?? '').split(quoted).length - 1;
+    if (limbs < 2) drift.push(`job \`${id}\`'s \`if:\` names ${quoted} ${limbs} time(s), not in both limbs of the label guard — a label renamed on one side starts no run the door can read, and a job without the guard runs on every pull`);
+  }
+  const named = jobs.filter(([, job]) => job?.name === DOGFOOD_LANE_CHECK).map(([id]) => `\`${id}\``);
+  if (named.length !== 1) drift.push(`${named.length} job(s) carry \`name: ${DOGFOOD_LANE_CHECK}\`${named.length ? ` (${named.join(', ')})` : ''}, not exactly one — the door reads that check run by name`);
+  if (!String(doc?.concurrency?.group ?? '').includes(quoted)) drift.push(`the workflow's \`concurrency.group\` does not name ${quoted} — an unrelated label's run would share, and cancel, the labelled run's group`);
+  return { jobs: jobs.length, drift };
+}
+
+/** The lane's workflow text at `root`, or null when the file is absent. */
+export function readDogfoodLaneWorkflow(root = ROOT) {
+  const path = join(root, DOGFOOD_LANE_WORKFLOW);
+  return existsSync(path) ? readFileSync(path, 'utf8') : null;
+}
+
+// ---------------------------------------------------------------------------
+// Self-test: `node scripts/pm/land-dogfood-lane.mjs --self-test`. Shape copied from
+// `scripts/check-agent-model-declared.mjs` (AGENTS.md, "Writing a `--self-test`"): a battery roster with floors, and
+// a handshake flag the dispatch refuses without.
+// ---------------------------------------------------------------------------
+
+let selfTestReachedVerdict = false;
+
+const SELF_TEST_BATTERIES = Object.freeze({
+  'the live workflow': 1,
+  'label pin': 3,
+  'check pin': 2,
+  'workflow pin': 3,
+});
+const SELF_TEST_BATTERY_FLOOR = 4;
+
+async function selfTest() {
+  let failed = 0;
+  const seen = new Map();
+  const t = (battery, label, ok, detail = '') => {
+    seen.set(battery, (seen.get(battery) ?? 0) + 1);
+    if (ok) console.log(`  ✓ ${label}`);
+    else {
+      failed += 1;
+      console.error(`  ✗ ${label}${detail ? ` — ${detail}` : ''}`);
+    }
+  };
+  const live = readDogfoodLaneWorkflow();
+  const liveRead = await dogfoodLaneLiteralDrift(live);
+  t('the live workflow', `⭐ the live \`${DOGFOOD_LANE_WORKFLOW}\` reads with no drift, over at least two jobs (shard and verdict)`, live !== null && liveRead.jobs >= 2 && liveRead.drift.length === 0, JSON.stringify(liveRead));
+  const text = live ?? '';
+  // Each mutation is checked to have changed the text: a replace that matched nothing would test the live file again.
+  const mutated = async (battery, label, from, to, want, { all = false } = {}) => {
+    const copy = all ? text.split(from).join(to) : text.replace(from, to);
+    if (copy === text) return t(battery, label, false, `the mutation matched nothing: ${JSON.stringify(from)}`);
+    const { drift } = await dogfoodLaneLiteralDrift(copy);
+    t(battery, label, drift.some((d) => d.includes(want)), JSON.stringify(drift));
+  };
+  const battery = `name: ${DOGFOOD_LANE_CHECK}\n`;
+  const guardLimb = `github.event.label.name == '${DOGFOOD_LANE_LABEL}')`;
+  await mutated('label pin', '⭐ the verdict job\'s second guard limb spelling another label is drift naming that job', `${battery}    needs: [shard]\n    if: >-\n      !cancelled()\n      && contains(github.event.pull_request.labels.*.name, '${DOGFOOD_LANE_LABEL}')\n      && (github.event.action != 'labeled' || ${guardLimb}`, `${battery}    needs: [shard]\n    if: >-\n      !cancelled()\n      && contains(github.event.pull_request.labels.*.name, '${DOGFOOD_LANE_LABEL}')\n      && (github.event.action != 'labeled' || github.event.label.name == 'needs:dogfood')`, "job `battery`'s `if:` names");
+  await mutated('label pin', 'a label renamed in every guard is drift naming the shard job too', `labels.*.name, '${DOGFOOD_LANE_LABEL}')`, "labels.*.name, 'needs:dogfood')", "job `shard`'s `if:` names", { all: true });
+  await mutated('label pin', 'the concurrency group no longer naming the label is drift', `github.event.label.name != '${DOGFOOD_LANE_LABEL}' && github.run_id`, "github.event.label.name != 'needs:dogfood' && github.run_id", '`concurrency.group` does not name');
+  await mutated('check pin', `⭐ the verdict job renamed is drift: 0 jobs carry \`${DOGFOOD_LANE_CHECK}\``, battery, 'name: Dogfood battery verdict (opt-in)\n', `0 job(s) carry \`name: ${DOGFOOD_LANE_CHECK}\``);
+  await mutated('check pin', 'a second job taking the check\'s name is drift naming both', /name: Dogfood battery shard \(\$\{\{ matrix\.shard \}\}\/\d+, opt-in\)\n/, battery, '2 job(s) carry');
+  t('workflow pin', '⭐ an absent workflow file is drift naming the path', (await dogfoodLaneLiteralDrift(null)).drift.some((d) => d.includes(`\`${DOGFOOD_LANE_WORKFLOW}\` is absent`)));
+  t('workflow pin', 'a root with no workflow at the path reads as absent, never as an empty file', readDogfoodLaneWorkflow(join(ROOT, 'scripts')) === null);
+  t('workflow pin', 'unparseable YAML and a file with no jobs are drift, never a pass', [(await dogfoodLaneLiteralDrift('jobs: [\n')).drift[0]?.includes('does not parse'), (await dogfoodLaneLiteralDrift('name: x\n')).drift[0]?.includes('declares no `jobs:`')].every(Boolean));
+
+  // The floor: every declared battery ran at least its pinned cases, and no case ran outside the roster.
+  const declared = Object.keys(SELF_TEST_BATTERIES);
+  const floor = [];
+  if (declared.length < SELF_TEST_BATTERY_FLOOR) floor.push(`SELF_TEST_BATTERIES declares ${declared.length} batteries, below the pinned ${SELF_TEST_BATTERY_FLOOR}`);
+  for (const name of seen.keys()) if (!declared.includes(name)) floor.push(`battery "${name}" registered cases but is not declared in SELF_TEST_BATTERIES`);
+  for (const name of declared) {
+    const count = seen.get(name) ?? 0;
+    if (count < SELF_TEST_BATTERIES[name]) floor.push(`battery "${name}" registered ${count} case(s), below its pinned ${SELF_TEST_BATTERIES[name]} — cases that used to run no longer do`);
+  }
+  for (const line of floor) console.error(`✗ self-test floor: ${line}`);
+  failed += floor.length;
+  if (failed > 0) {
+    console.error(`\n✗ land-dogfood-lane self-test: ${failed} failure(s) (cases and floor).`);
+    process.exit(1);
+  }
+  const total = [...seen.values()].reduce((a, b) => a + b, 0);
+  console.log(`\n✓ land-dogfood-lane self-test: ${total} cases pass across ${declared.length} batteries.`);
+  selfTestReachedVerdict = true;
+}
+
+if (isEntrypoint(import.meta.url)) {
+  if (process.argv.slice(2).join(' ') !== '--self-test') {
+    console.error('usage: node scripts/pm/land-dogfood-lane.mjs --self-test   (the module is otherwise read by label-write.mjs --land)');
+    process.exit(2);
+  }
+  await selfTest();
+  if (!selfTestReachedVerdict) {
+    console.error('\n✗ land-dogfood-lane self-test: selfTest() returned without reaching its verdict, so no success line was printed — not a pass.');
+    process.exit(1);
+  }
 }

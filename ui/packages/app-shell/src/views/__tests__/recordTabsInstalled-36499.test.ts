@@ -150,8 +150,7 @@ describe('where each tab comes from (card item 7)', () => {
  * objectstack#41112 — the installed-tabs ranking reads an entry as the
  * derivation does: a record pointer's list of a child that also holds a lookup
  * here (`byFieldOnly`) sits at its `child.field` entry, not at the bare
- * child's. The catalog derives over the undeclared object, so it holds no
- * pointer list; the row adds the derived pointer list to it by hand.
+ * child's. The catalog offers the pointer list (objectstack#41201).
  */
 describe('a record pointer tab ranks at its child.field entry (objectstack#41112)', () => {
   const toProject = { type: 'lookup', reference: 'project' };
@@ -163,10 +162,10 @@ describe('a record pointer tab ranks at its child.field entry (objectstack#41112
       { name: 'call', _packageId: BASE, fields: childFields },
       { name: 'x', _packageId: BASE, fields: { project: toProject } },
     ];
-    const base = recordTabsCatalog(project, objects);
-    const list = deriveRelatedLists(project as never, objects as never[]).find((l) => l.referenceField === 'record_id')!;
-    const withPointer = { ...base, candidates: [...base.candidates, { id: 'call.record_id', list }] };
-    return { list, order: initialInstalledTabsDraft(project, objects, withPointer).order };
+    // objectstack#41201 — the catalog offers the pointer list itself.
+    const catalog = recordTabsCatalog(project, objects);
+    const list = catalog.candidates.find((c) => c.id === 'call.record_id')!.list;
+    return { list, order: initialInstalledTabsDraft(project, objects, catalog).order };
   };
 
   it("['call', 'x', 'call.record_id'] for a child with a lookup here: call.project, x, then the pointer", () => {

@@ -1,6 +1,6 @@
 # @objectstack/hono
 
-> Hono adapter for ObjectStack — edge-compatible REST API server for Cloudflare Workers, Deno, Bun, Vercel Edge, and Node.
+> Hono adapter for ObjectStack — a ready-to-serve REST API app for a host you compose yourself, supported on Node. See [Runtime support](#runtime-support).
 
 [![npm](https://img.shields.io/npm/v/@objectstack/hono.svg)](https://www.npmjs.com/package/@objectstack/hono)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
@@ -30,7 +30,7 @@ const app = createHonoApp({
   },
 });
 
-export default app; // Cloudflare Workers / Bun / Deno / Vercel Edge
+export default app; // serve it with @hono/node-server on Node; see Runtime support
 ```
 
 ### CORS
@@ -85,10 +85,21 @@ kernel on the request context, for your own handlers to read with
 | `transportPeerAddress` | `(c) => string \| undefined` | the Node socket | How the runtime reports the connecting peer's address. See [Transport peer](#transport-peer). |
 | `rateLimit` | `{ budget, trustProxy? }` | none installed | The inbound rate limit on this app, as `server.security.rateLimit` declares it. See [Inbound rate limit](#inbound-rate-limit). |
 
-## Edge runtime notes
+## Runtime support
 
-- Hono adapter is the **preferred** adapter for Cloudflare Workers, Deno Deploy, Bun, and Vercel Edge.
-- Drivers differ by runtime: use [`@objectstack/driver-sql`](../../drivers/driver-sql) on Node. (Edge/multi-tenant turso driver ships in ObjectOS Cloud.)
+What this package supports is what it is tested on:
+
+| Runtime | Status |
+|:---|:---|
+| Node (`@hono/node-server`), Node 22 or later | **Supported.** The tested runtime. |
+| Bun, Deno | **Untested.** Not run by this repository. |
+| Cloudflare Workers, Vercel Edge | **Not supported** by this package. |
+
+Any runtime not named here is untested. The adapter loads `@objectstack/plugin-hono-server`,
+which loads the Node server, so a runtime without Node's built-ins is not one this package
+serves on.
+
+- Drivers differ by runtime: use [`@objectstack/driver-sql`](../../drivers/driver-sql) on Node.
 - Persist no long-lived state in module scope beyond the `kernel` instance.
 
 ## Transport peer
@@ -107,7 +118,9 @@ const app = createHonoApp({
 });
 ```
 
-Pick the reader for the runtime the app is served on:
+Pick the reader for the runtime the app is served on. The table is guidance for a host
+that serves on one of these runtimes; it is not a support statement (see
+[Runtime support](#runtime-support)):
 
 | Runtime | Import `getConnInfo` from | What it reports |
 |:---|:---|:---|
@@ -165,13 +178,14 @@ const app = createHonoApp({
 - **Who a caller is.** A signed-in caller by principal; an anonymous one by the peer
   [`transportPeerAddress`](#transport-peer) reports (forwarded headers only under
   `trustProxy`). With no peer, every anonymous caller shares one bucket and the app warns
-  once naming `transportPeerAddress`. On an edge runtime pass `transportPeerAddress`
-  rather than `trustProxy: true`.
+  once naming `transportPeerAddress`. On a runtime without a Node socket, pass
+  `transportPeerAddress`.
 - **Where the count lives.** The kernel `cache` service when one is registered, else per
   process — per isolate on a serverless runtime.
 - **Refused at creation.** An armed budget with `maxRequests` or `windowMs` not greater
-  than 0, a missing `budget`, or a malformed trusted-network form of `trustProxy` (armed
-  budget or not, as `createDispatcherPlugin` refuses it) makes `createHonoApp` throw.
+  than 0, a missing `budget`, or a `trustProxy` that is `true` or a malformed
+  trusted-network form (armed budget or not, as `createDispatcherPlugin` refuses it) makes
+  `createHonoApp` throw. `trustProxy` names the trusted proxy networks.
 - **One limiter per request.** Mounted as a sub-app on a kernel whose own `http.server`
   is metered too, each request passes both limiters, and with a shared `cache` it is
   charged twice. Give the budget to one of them.
@@ -180,8 +194,7 @@ const app = createHonoApp({
 
 `createHonoApp` does not compress responses. It sends no `Content-Encoding` and adds no
 `Vary: Accept-Encoding`. On this door, compression is the job of the platform or CDN in
-front of the app, and the application does not compress there. The edge runtimes this
-adapter targets do not all offer `node:zlib`, and the edge already does this work.
+front of the app, and the application does not compress there.
 
 - Check that your host compresses JSON, JavaScript and CSS responses. If it does not,
   turn it on there, not in the app. A runtime you serve yourself may not compress at
@@ -196,7 +209,7 @@ which ones.
 
 ## When to use
 
-- ✅ Edge, serverless, and multi-runtime deployments.
+- ✅ A Node host that composes its own server around a kernel.
 - ✅ Projects wanting built-in CORS with wildcard patterns.
 
 ## Related Packages

@@ -79,7 +79,11 @@
  *
  * ⛔ Not impersonation (`admin-impersonate-endpoint.ts`): that mints a session
  * for a DIFFERENT principal and records `impersonatedBy`. This mints the
- * caller's own, with `impersonatedBy` unset.
+ * caller's own, with `impersonatedBy` unset. What the two share is the rule
+ * in 3 and 3b: a session opened as another user also keeps the expiry it was
+ * minted with, on every lane, so the hold and the no-refresh switch below
+ * recognise it too (by its row's `impersonatedBy`, and by
+ * {@link IMPERSONATION_SESSION_TOKEN_PREFIX} on its token).
  */
 
 import { PRINCIPAL_SESSION_MAX_TTL_SECONDS } from '@objectstack/spec/contracts';
@@ -106,6 +110,45 @@ export function isPrincipalSessionToken(token: unknown): boolean {
 }
 
 /**
+ * The brand every session opened as another user starts with
+ * (`admin-impersonate-endpoint.ts`). Same constraints as
+ * {@link PRINCIPAL_SESSION_TOKEN_PREFIX}: never `osk_`, free of `.`.
+ */
+export const IMPERSONATION_SESSION_TOKEN_PREFIX = 'imp_';
+
+/**
+ * Impersonation session lifetime, seconds — the vendor's default for a plugin
+ * constructed WITHOUT `impersonationSessionDuration`, which is how
+ * `auth-manager.ts` constructs it (`admin({ schema })`). Pinned rather than
+ * inherited because the vendor never exposes the resolved option. It is also
+ * the hard ceiling {@link holdPrincipalSessionExpiry} holds a session opened
+ * as another user to, counted from the row's `createdAt`.
+ */
+export const IMPERSONATION_SESSION_SECONDS = 3600;
+
+/**
+ * True when `token` is the token of a session whose expiry is fixed at mint:
+ * a minted principal session, or a session opened as another user.
+ */
+export function isFixedExpirySessionToken(token: unknown): boolean {
+  return (
+    isPrincipalSessionToken(token) ||
+    (typeof token === 'string' && token.startsWith(IMPERSONATION_SESSION_TOKEN_PREFIX))
+  );
+}
+
+/**
+ * True when a session row was opened as another user — it names the
+ * administrator who opened it (`impersonatedBy`, stored as
+ * `sys_session.impersonated_by`). Read off the row, so it holds for every
+ * such session, whatever its token looks like.
+ */
+export function isOpenedAsAnotherUser(session: { impersonatedBy?: unknown } | undefined): boolean {
+  const by = session?.impersonatedBy;
+  return typeof by === 'string' && by.trim() !== '';
+}
+
+/**
  * [#23813] True when a better-auth endpoint context carries a minted principal
  * session — as the session cookie (its signed value starts with the raw
  * token) or as `Authorization: Bearer` (signed, URL-encoded or raw; the brand
@@ -126,13 +169,13 @@ export function carriesPrincipalSession(ctx: unknown): boolean {
   const header = (name: string): string => c?.headers?.get?.(name) ?? c?.request?.headers?.get?.(name) ?? '';
 
   const bearer = /^Bearer\s+(\S+)/i.exec(header('authorization'));
-  if (bearer && isPrincipalSessionToken(bearer[1])) return true;
+  if (bearer && isFixedExpirySessionToken(bearer[1])) return true;
 
   const cookieName = c?.context?.authCookies?.sessionToken?.name;
   if (!cookieName) return false;
   for (const pair of header('cookie').split(';')) {
     const eq = pair.indexOf('=');
-    if (eq > 0 && pair.slice(0, eq).trim() === cookieName && isPrincipalSessionToken(pair.slice(eq + 1).trim())) {
+    if (eq > 0 && pair.slice(0, eq).trim() === cookieName && isFixedExpirySessionToken(pair.slice(eq + 1).trim())) {
       return true;
     }
   }
@@ -304,8 +347,11 @@ export async function mintPrincipalSession(
 const toMs = (v: unknown): number => (v instanceof Date ? v.getTime() : new Date(v as string).getTime());
 
 /**
- * The `session.update.before` guard: when better-auth renews a minted
- * session, pin `expiresAt` back to the value the session holds. `endpointCtx`
+ * The `session.update.before` guard: when better-auth renews a session whose
+ * expiry is fixed at mint, pin `expiresAt` back to the value the session
+ * holds. Two kinds of session are held: a minted principal session
+ * (recognised by its token) and a session opened as another user (recognised
+ * by its row, {@link isOpenedAsAnotherUser}, and by its token). `endpointCtx`
  * is the hook's second argument, the endpoint context whose
  * `context.session` is the session `get-session` read and is renewing.
  * Returns the update to write instead, or `undefined` to leave it alone (any
@@ -317,10 +363,22 @@ export function holdPrincipalSessionExpiry(
   endpointCtx: unknown,
 ): Record<string, unknown> | undefined {
   if (!update || update.expiresAt == null) return undefined;
-  const target = (endpointCtx as { context?: { session?: { session?: { token?: unknown; expiresAt?: unknown } } } })
-    ?.context?.session?.session;
-  if (!isPrincipalSessionToken(target?.token)) return undefined;
-  const ceiling = toMs(target!.expiresAt);
+  const target = (
+    endpointCtx as {
+      context?: {
+        session?: { session?: { token?: unknown; expiresAt?: unknown; createdAt?: unknown; impersonatedBy?: unknown } };
+      };
+    }
+  )?.context?.session?.session;
+  const openedAs = isOpenedAsAnotherUser(target);
+  if (!isFixedExpirySessionToken(target?.token) && !openedAs) return undefined;
+  let ceiling = toMs(target!.expiresAt);
+  // A session opened as another user never outlives its lifetime from the
+  // moment it was opened, whatever its stored expiry says.
+  if (openedAs && target!.createdAt != null) {
+    const cap = toMs(target!.createdAt) + IMPERSONATION_SESSION_SECONDS * 1000;
+    if (Number.isFinite(cap)) ceiling = Math.min(ceiling, cap);
+  }
   if (!Number.isFinite(ceiling) || toMs(update.expiresAt) <= ceiling) return undefined;
   return { ...update, expiresAt: new Date(ceiling) };
 }

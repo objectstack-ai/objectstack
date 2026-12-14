@@ -16,6 +16,7 @@
  *     cloudHomeUrl?: string,       // absolute URL of the control plane's console home page — absent unless declared (#34622)
  *     mapStyleUrl?: string,        // the deployment's default map style (OS_CONSOLE_MAP_STYLE_URL) — absent unless set (#26001)
  *     singleEnvironment: boolean,
+ *     codeProject: boolean,        // started from a project's objectstack.config.ts — observed (#41119)
  *     defaultOrgId?, defaultEnvironmentId?,   // multi-tenant, per-hostname
  *     features: { installLocal, marketplace, deploymentNotice, aiStudio, autoPublishAiBuilds, ... },
  *     branding: { productName, productShortName, stage?, logoUrl, faviconUrl, brandColor, pwaDescription, pwaThemeColor },
@@ -295,6 +296,7 @@ import {
 } from './telemetry-posture.js';
 import type { IHttpServer } from '@objectstack/spec/contracts';
 import { readConsoleMapStyleUrl } from './console-map-style.js';
+import { isCodeProjectDeployment } from './runtime-config-code-project.js';
 
 /**
  * [#27627] Answer `body` under the weak validator of exactly what is served
@@ -1269,6 +1271,9 @@ export class RuntimeConfigPlugin implements Plugin {
                     // the same key-presence reason.
                     ...(this.mapStyleUrl !== undefined ? { mapStyleUrl: this.mapStyleUrl } : {}),
                     singleEnvironment: resolvedSingleEnv,
+                    // Observed from the composition (#41119), never a host
+                    // option: see `runtime-config-code-project.ts`.
+                    codeProject: isCodeProjectDeployment(ctx),
                     defaultOrgId,
                     defaultEnvironmentId,
                     features: {

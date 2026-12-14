@@ -40,9 +40,12 @@
  *     how the `fields` entries are written — `Field.*` builders or raw
  *     `{ type }` literals. Neither is part of the ruled shape, so neither is a
  *     finding on its own; both are in the signature the doors must share;
- *   - what the file default-exports. Both barrels (`os init`'s
+ *   - what the file default-exports: nothing. Both barrels (`os init`'s
  *     `src/objects/index.ts` and the line `os generate` appends) re-export
- *     `default`, so the default export must stay the declared binding.
+ *     the declared binding BY NAME, the way every starter file is exported
+ *     (maintainer ruling 7690621767: PascalCase named exports, no default),
+ *     so the binding must be exported by name and the file must carry no
+ *     default export.
  *
  * ## The controls
  *
@@ -146,8 +149,11 @@ function shapeFindings(shape: DeclarationShape): string[] {
     }
     if (d.annotated) findings.push(`\`${d.binding}\` carries a type annotation`);
   }
-  if (shape.defaultExport !== 'binding') {
-    findings.push(`the default export is ${shape.defaultExport ?? 'absent'}, not the declared binding`);
+  for (const d of shape.declarations) {
+    if (!d.exported) findings.push(`\`${d.binding}\` is not exported by name`);
+  }
+  if (shape.defaultExport !== null) {
+    findings.push(`the file default-exports ${shape.defaultExport}; the declared binding is exported by name only`);
   }
   return findings;
 }
@@ -231,9 +237,7 @@ describe('controls — the reader can refuse each half', () => {
     const typeOnly = [
       "import type { ObjectSchema } from '@objectstack/spec/data';",
       '',
-      "const myAppItem = ObjectSchema.create({ name: 'my_app_item', fields: {} });",
-      '',
-      'export default myAppItem;',
+      "export const MyAppItem = ObjectSchema.create({ name: 'my_app_item', fields: {} });",
       '',
     ].join('\n');
     expect(shapeFindings(readShape(typeOnly))).toEqual([
@@ -243,23 +247,30 @@ describe('controls — the reader can refuse each half', () => {
 
   it('[#32393] the signature tells a raw `{ type }` field and a default-only export apart, each alone', () => {
     const generated = signature(readShape(GENERATE_DOORS[0].source));
+    // `named`: the binding exported by name and nothing else, the ruled shape;
+    // otherwise the camelCase declaration with a default export these doors
+    // wrote before ruling 7690621767.
     const objectFile = (opts: { named: boolean; builder: boolean }) => [
       `import { ObjectSchema${opts.builder ? ', Field' : ''} } from '@objectstack/spec/data';`,
       '',
-      `${opts.named ? 'export ' : ''}const myAppItem = ObjectSchema.create({`,
+      `${opts.named ? 'export const MyAppItem' : 'const myAppItem'} = ObjectSchema.create({`,
       "  name: 'my_app_item',",
       `  fields: { name: ${opts.builder ? "Field.text({ label: 'Name' })" : "{ type: 'text', label: 'Name' }"} },`,
       "  sharingModel: 'private',",
       '});',
       '',
-      'export default myAppItem;',
-      '',
+      ...(opts.named ? [] : ['export default myAppItem;', '']),
     ].join('\n');
-    // Every variant is the ruled shape; only the parity signature tells them apart.
-    for (const named of [false, true]) {
-      for (const builder of [false, true]) {
-        expect(shapeFindings(readShape(objectFile({ named, builder })))).toEqual([]);
-      }
+    // A raw `{ type }` field is still the ruled declaration; only the parity
+    // signature tells it apart.
+    expect(shapeFindings(readShape(objectFile({ named: true, builder: false })))).toEqual([]);
+    expect(shapeFindings(readShape(objectFile({ named: true, builder: true })))).toEqual([]);
+    // A default-only export is a finding of its own.
+    for (const builder of [false, true]) {
+      expect(shapeFindings(readShape(objectFile({ named: false, builder })))).toEqual([
+        '`myAppItem` is not exported by name',
+        'the file default-exports binding; the declared binding is exported by name only',
+      ]);
     }
     expect(signature(readShape(objectFile({ named: false, builder: false })))).not.toBe(generated);
     expect(signature(readShape(objectFile({ named: true, builder: false })))).not.toBe(generated);

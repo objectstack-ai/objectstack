@@ -310,6 +310,16 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    */
   cardTitleField?: string;
   /**
+   * [objectstack#41200] The card's subtitle draws EVERY field of its body
+   * (`cardFields`, else `highlightFields`, else the shown columns) but the
+   * title, the amount and the status chip, instead of the first three (two
+   * for shown columns). For a host whose fields are exactly what the reader
+   * asked to see, so none may go missing on a narrow box: a chat answer's
+   * table, whose columns are the answer's. The parts wrap. A HOST prop, never
+   * authored metadata.
+   */
+  cardShowsEveryField?: boolean;
+  /**
    * [objectstack#35702] The host's own wording of the record count that leads
    * the footer row (the list's 「42 records」, plural forms included). Absent ⇒
    * the grid's 「Count 42」.
@@ -1037,6 +1047,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   cardFace: hostCardFace,
   cardFields: hostCardFields,
   cardTitleField: hostCardTitleField,
+  cardShowsEveryField,
   rowActionsPlacement: hostRowActionsPlacement,
   summaryRowLead,
   onColumnSummaryPick,
@@ -4690,9 +4701,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     const amountCol = cardBodyColumns.find(
       (c) => c.accessorKey !== statusKey && drawsAsMoney(c) && !isMaskedCardColumn(c.accessorKey),
     );
-    const subtitleColumns = cardBodyColumns
-      .filter((c) => c.accessorKey !== statusKey && c !== amountCol && !titleReads.has(c.accessorKey))
-      .slice(0, followsHighlights ? 3 : 2);
+    // objectstack#41200 — a host that asks for every field (`cardShowsEveryField`)
+    // gets the whole body, uncut.
+    const subtitleCandidates = cardBodyColumns
+      .filter((c) => c.accessorKey !== statusKey && c !== amountCol && !titleReads.has(c.accessorKey));
+    const subtitleColumns = cardShowsEveryField
+      ? subtitleCandidates
+      : subtitleCandidates.slice(0, followsHighlights ? 3 : 2);
     const labelsSubtitlePart = (c: ObjectGridColumnDraft): boolean => {
       if (!followsHighlights) return false;
       if (c.type === 'number' || c.type === 'currency' || c.type === 'percent') return true;

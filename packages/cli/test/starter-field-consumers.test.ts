@@ -248,14 +248,15 @@ async function projectWith(starter: Starter, objects: readonly AnyRec[], waker: 
     if (key !== 'object') throw new Error(`\`os g ${waker}\` binds a '${key}': give it a prerequisite here`);
     const object = target('object');
     const mod = await loadSource('object', object.generate(TARGET_STEM, starter.namespace));
-    items.push({ type: 'object', artifact: (mod.default ?? mod) as AnyRec });
+    items.push({ type: 'object', artifact: mod[object.binding(TARGET_STEM)] as AnyRec });
     const wanted = object.itemName(TARGET_STEM, starter.namespace);
     bindings.object = stackBindingCandidates(stackOf(starter.namespace, items)).objects.find((o) => o.name === wanted);
     if (!bindings.object) throw new Error(`the object \`os g ${waker}\` binds did not resolve: ${wanted}`);
   }
   const itemName = t.binds.object === 'name' ? TARGET_STEM : WAKER_ITEM;
   const mod = await loadSource(waker, t.generate(itemName, starter.namespace, bindings));
-  items.push({ type: waker, artifact: (mod.default ?? mod) as AnyRec });
+  // A scaffold exports its binding by name only (`scaffoldBinding`).
+  items.push({ type: waker, artifact: mod[t.binding(itemName)] as AnyRec });
   return stackOf(starter.namespace, items);
 }
 

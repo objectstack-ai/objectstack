@@ -569,6 +569,12 @@ const es = {
       postalCode: "Código postal",
       country: "País",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'Rellenar semana estándar',
+      standard: 'De lunes a viernes, 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'Seleccionar moneda',
@@ -2721,6 +2727,8 @@ const es = {
       cryptoRefusalTitle: "Esta instalación no puede cifrar secretos",
       platformManagedTitle: "Gestionado por la plataforma",
       platformManagedBody: "La plataforma de alojamiento proporciona y configura esto para este entorno, por lo que no se ajusta aquí.",
+      notFoundTitle: "Esta página de configuración no existe",
+      notFoundBody: "No hay ninguna página de configuración llamada «{{namespace}}». Revisa la dirección o abre la página desde el menú Configuración del sistema.",
       aiProviderManaged: "El proveedor de IA, su modelo y sus credenciales los gestiona la plataforma.",
       cryptoRefusalSubjectSuffix: "está declarado como cifrado, por lo que no se escribió nada.",
       cryptoRefusalNoSubject: "El valor declarado como cifrado fue rechazado, por lo que no se escribió nada.",
@@ -5534,6 +5542,7 @@ const es = {
     snapshotCurrentUnreadable: 'No se puede leer el registro actual, así que los cambios posteriores al envío no se marcan.',
     snapshotChildCurrent: 'Filas actuales: el envío no guarda las filas secundarias.',
     snapshotNoFieldAccess: "No tiene acceso a los campos de este objeto; pida acceso a su administrador.",
+    snapshotWithheld: 'Los valores enviados no están disponibles temporalmente; inténtelo de nuevo más tarde.',
     progressTitle: 'Progreso de la aprobación',
     attachmentsTitle: 'Adjuntos',
     attachmentChip: 'Adjunto',
@@ -5748,6 +5757,7 @@ const es = {
       description: 'Lo que cambiará al publicar. Los elementos nuevos se añaden; las actualizaciones sobrescriben la versión publicada.',
       savedToCustomization: 'Guardado en las personalizaciones de {{package}}',
       customizationEnvironment: 'Estos cambios se guardan en la base de datos de este entorno, como elementos de {{pair}}, no en el código fuente de su proyecto. Solo llegan a otro entorno mediante {{command}}.',
+      packageEnvironment: 'Este paquete se guarda en la base de datos de este entorno, no en el código fuente ni en la compilación de su proyecto. Solo llega a otro entorno mediante {{command}}.',
       loading: 'Cargando cambios pendientes…',
       loadFailed: 'No se pudieron cargar los cambios pendientes:',
       empty: 'Nada pendiente — todos los borradores se han publicado.',

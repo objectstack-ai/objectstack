@@ -16,7 +16,6 @@ import { AdapterCtx } from '@object-ui/react';
 import { MePermissionsProvider, ServerReadScope, releaseMePermissionsRequest, startMePermissionsRequest, usePermissions } from '@object-ui/permissions';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import type { DataSource } from '@object-ui/types';
-import { LocalizationFetchProvider } from './LocalizationFetchProvider';
 import { FirstRunChecklistLookBack, FirstRunChecklistMenuItem, FirstRunChecklistPill } from './pages/settings/FirstRunChecklistPill';
 import { FirstRunChecklistProvider } from './pages/settings/firstRunChecklistState';
 import { InAppFormRoute } from './components/InternalFormRoute';
@@ -562,8 +561,6 @@ export const appRoutes = (
  * (mounted by `App.tsx` above this route), never without it.
  */
 export function AppContent() {
-  const serverUrl = import.meta.env.VITE_SERVER_URL || '';
-  const localizationEndpoint = `${serverUrl}/api/v1/auth/me/localization`;
   // The ObjectStack upload destination for ImageField / FileField /
   // CommentAttachment used to be mounted HERE, and that was the defect
   // objectui#10131 measured: this component is the element of a single route
@@ -576,16 +573,20 @@ export function AppContent() {
   // sent. It now lives in `App`, above `ConsoleShell`, so every console
   // surface shares one upload destination — see the rationale on
   // `uploadAdapter` there.
+  //
+  // The caller's regional defaults (`LocalizationFetchProvider`) were mounted
+  // here too, and missed those dialogs the same way (objectstack#41268): a
+  // lookup's "Create new" opened a required time-zone field blank. They are
+  // mounted by the layout route's `ProtectedRoute` (`readsLocalization`),
+  // above `ConnectedShell`.
   return (
     <>
-      <LocalizationFetchProvider endpoint={localizationEndpoint}>
-        <ApprovalRecordReads>
-          <DefaultAppContent
-            extraRoutes={appRoutes}
-            extraRoutesNoApp={systemRoutes}
-          />
-        </ApprovalRecordReads>
-      </LocalizationFetchProvider>
+      <ApprovalRecordReads>
+        <DefaultAppContent
+          extraRoutes={appRoutes}
+          extraRoutesNoApp={systemRoutes}
+        />
+      </ApprovalRecordReads>
     </>
   );
 }

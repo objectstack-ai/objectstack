@@ -17,6 +17,7 @@ import type {
   ApprovalStatus,
 } from '@objectstack/spec/contracts';
 import { isFileIdToken } from '@objectstack/spec/data';
+import { waitsOnAdministratorsOnly } from '../admin-rescue-note.js';
 import { pendingSlateAsDoorsRead, readStoredSlate } from '../approver-address.js';
 import { pendingApproverOriginLabelsOf, pendingApproverOriginsOf } from '../approver-origins.js';
 import { requestDisplayLabels } from '../display-labels.js';
@@ -145,6 +146,9 @@ export function rowFromRequest(row: any): ApprovalRequestRow {
     // locked — which mislabels every `lockRecord: false` node as locked and
     // hides an edit the server would have accepted.
     lock_record: nodeConfigLocksRecord(cfg),
+    // [#39801] Waiting only on the administrators an empty slate opened on, so
+    // a client tells the submitter and the administrators at the time.
+    ...(waitsOnAdministratorsOnly(cfg, row.status ?? 'pending', pending) ? { admin_rescue: true as const } : {}),
     // The queue or position each still-pending slot was expanded from at node
     // entry (`approver-origins.ts`), off the same open-time snapshot.
     ...(origins ? { pending_approver_origins: origins } : {}),

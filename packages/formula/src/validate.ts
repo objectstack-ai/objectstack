@@ -819,8 +819,11 @@ function typeSoundnessIssue(
       orderingTypes = found.types;
     }
   }
-  /** The date-text family's verdict with the fields typed by `types`: the bare names, then the record roots. */
-  const dateTextVerdict = (types: Readonly<Record<string, FieldCelType>>) => {
+  /**
+   * The date-text family's verdict with the fields typed by `types`: the bare names, then the record roots.
+   * `withBareNames` asks the record roots only with the bare names typed beside them ({@link recordRootDateTextIssue}).
+   */
+  const dateTextVerdict = (types: Readonly<Record<string, FieldCelType>>, withBareNames = false) => {
     const bareCelTypes = shadowed
       ? Object.fromEntries(Object.entries(types).filter(([name]) => !shadowed.has(name)))
       : types;
@@ -831,7 +834,7 @@ function typeSoundnessIssue(
       filterCompiled,
     );
     return bare ?? (scope === 'flattened'
-      ? recordRootDateTextIssue(source, fieldTypes, types, bareCelTypes, role, faultOutcome, bareNamesUnproven)
+      ? recordRootDateTextIssue(source, fieldTypes, types, bareCelTypes, role, faultOutcome, bareNamesUnproven, withBareNames)
       : null);
   };
   if (!mismatch) return dateTextVerdict(celFieldTypes);
@@ -913,8 +916,18 @@ function typeSoundnessIssue(
     // The date-text family is asked first: where the date side is computed
     // from the field's text (`due_date - borrow_date > 3`), the run faults on
     // that arithmetic before any ordering, and that verdict keeps its code.
+    // [#40706] Not where an ordering with a bare-name half stands ahead of a
+    // record-root text fault: the record-root pass first asks with every bare
+    // name `dyn`, and that typing erases the bare-name half of the ordering
+    // (`due_date > 5 && record.due_date + 1 > 0`, `record.due_date > amount &&
+    // …`), so its date-text fault behind the ordering answered where the
+    // all-root and all-bare spellings answer the ordering. Kept only where the
+    // record roots, asked with the bare names typed beside them, fault on the
+    // text too; the verdict kept is the first ask's, with its arm.
     const dateText = dateTextVerdict(orderingTypes);
-    if (dateText && dateText.severity === 'error') return dateText;
+    if (dateText && dateText.severity === 'error' && (scope !== 'flattened' || dateTextVerdict(orderingTypes, true))) {
+      return dateText;
+    }
     // [#40542] A record-scoped site takes the outcome its date arithmetic
     // takes: `-fail-closed`, `-fail-open`, or the bare code where the fault
     // reads null (a formula field).
@@ -1339,6 +1352,10 @@ const DATE_TEXT_FAMILY_RE = /^date-text-(?:call|arithmetic)(?:-|$)/;
  * ({@link dateArm}). The pass reads a root spelled by index too
  * (`record['borrow_date']`, its own gate `RECORD_ROOT_DATE_TEXT_READ_RE`): the
  * date-text verdicts are the only ones that reach the index spelling.
+ *
+ * [#40706] `withBareNames` skips the roots-alone ask: a caller that holds a
+ * date-number ordering asks whether the text fault stands with the bare names
+ * typed, since a `dyn` bare name hides a bare-name ordering ahead of it.
  */
 function recordRootDateTextIssue(
   source: string,
@@ -1348,6 +1365,7 @@ function recordRootDateTextIssue(
   role: 'predicate' | 'value',
   faultOutcome: ExprSchemaHint['faultOutcome'],
   bareNamesUnproven: boolean | undefined,
+  withBareNames = false,
 ): { issue: ExprValidationError; severity: 'error' | 'warning' } | null {
   if (!RECORD_ROOT_DATE_TEXT_READ_RE.test(source) || !Object.values(celFieldTypes).includes('timestamp')) return null;
   const dateOnly = new Set(Object.keys(celFieldTypes).filter((name) => fieldTypes[name] === 'date'));
@@ -1355,7 +1373,7 @@ function recordRootDateTextIssue(
     const found = dateTextIssue(source, bare, 'flattened', role, arm, dateOnly, celFieldTypes);
     return found && DATE_TEXT_FAMILY_RE.test(found.issue.code) ? found : null;
   };
-  return judged({}, dateArm('flattened', faultOutcome, false))
+  return (withBareNames ? null : judged({}, dateArm('flattened', faultOutcome, false)))
     ?? judged(bareCelTypes, dateArm('flattened', faultOutcome, bareNamesUnproven));
 }
 

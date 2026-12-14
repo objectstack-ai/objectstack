@@ -407,6 +407,21 @@ describe('ai-tool-binding-input-unsourced', () => {
     expect(rulesOf(withOverride(true, false))).toEqual([`error:${AI_TOOL_BINDING_INPUT_UNSOURCED}:tools[0].binding.input`]);
   });
 
+  it('a parameter a `{ param }` entry consumes sources no input of its own name, as the door forwards it', () => {
+    // The door (`mapToolRecordInput`) passes a mapped parameter only under the entry's key, never a
+    // second time under its own name, so `subject` reaches the action as no value.
+    const withNote = (input: AnyRec, properties: AnyRec) => stackWith([bind(input, { type: 'object', properties })], {
+      objects: [{ name: 'support_case', fields: {}, actions: [{ ...openCase, params: [{ name: 'subject', type: 'text', required: true }, { name: 'note', type: 'text' }] }] }],
+    });
+    const [finding, ...rest] = validateAiToolRecords(withNote({ note: { param: 'subject' } }, { subject: {} }));
+    expect(rest).toEqual([]);
+    expect(`${finding.severity}:${finding.rule}:${finding.path}`).toBe(`error:${AI_TOOL_BINDING_INPUT_UNSOURCED}:tools[0].binding.input`);
+    expect(finding.message).toContain('subject');
+    // Controls: an explicit entry for the input, or a same-name parameter no entry consumes, is a source.
+    expect(rulesOf(withNote({ note: { param: 'subject' }, subject: { param: 'subject' } }, { subject: {} }))).toEqual([]);
+    expect(rulesOf(withNote({ note: { param: 'remark' } }, { subject: {}, remark: {} }))).toEqual([]);
+  });
+
   it('a param\'s defaultValue is a dialog prefill, not a source', () => {
     const stack = stackWith([bind()], {
       objects: [{ name: 'support_case', fields: {}, actions: [{ ...openCase, params: [{ name: 'subject', type: 'text', required: true, defaultValue: 'x' }] }] }],

@@ -1097,18 +1097,28 @@ const FIELD_COUNT_NAMED_LOOKUP = 'field/count-named-lookup';
 
 /**
  * Types whose stray `reference` the record page's inline editor never reads:
- * the computed types it hands no editor (`formula`, `autonumber`), and the
+ * the computed types it hands no editor (`formula`, `autonumber`); the
+ * credential and container types it opens no inline editor for at all
+ * (`password`, `secret`, `vector`, `composite`, `record`, `repeater`: the
+ * detail hosts' inline exclusion, `isInlineExcludedDetailFieldType`); and the
  * types it routes to their own widget before it looks at `reference`
  * (`InlineFieldInput`: a `select` / `multiselect` with options — a `select`
  * parses only with options or a picklist, whose options are served onto the
- * field — `boolean`, the file-backed types, `markdown` and `textarea`). On
- * these the key is merely inert. Every other non-reference type (`text`,
- * `number`, `currency`, `percent`, the date types, …) falls through to the
- * reference branch (`!!field.reference` routes the field to the record picker).
+ * field — `boolean`, the file-backed types, `markdown`, and the multi-line
+ * text editor of `textarea`, `html` and `richtext`). On these the key is
+ * merely inert. Every other non-reference type (`text`, `number`, `currency`,
+ * `percent`, the date types, `json`, …) falls through to the reference branch
+ * (`!!field.reference` routes the field to the record picker).
  */
 const TYPES_EDITED_WITHOUT_REFERENCE: ReadonlySet<string> = new Set([
   'formula',
   'autonumber',
+  'password',
+  'secret',
+  'vector',
+  'composite',
+  'record',
+  'repeater',
   'select',
   'multiselect',
   'boolean',
@@ -1120,6 +1130,8 @@ const TYPES_EDITED_WITHOUT_REFERENCE: ReadonlySet<string> = new Set([
   'audio',
   'markdown',
   'textarea',
+  'html',
+  'richtext',
 ]);
 
 /**
@@ -1175,8 +1187,9 @@ export interface FieldShapeExtension {
  *   links nothing, and on a text, number or date field the record page's
  *   inline editor still reads it: such a field is edited with the record
  *   picker, which writes a record id into the column (the types the editor
- *   routes elsewhere first, see {@link TYPES_EDITED_WITHOUT_REFERENCE}, are
- *   told only that the key links nothing). One parse-free rule, so the CLI and the save door refuse it alike.
+ *   routes elsewhere first or opens no inline editor for, see
+ *   {@link TYPES_EDITED_WITHOUT_REFERENCE}, are told only that the key links
+ *   nothing). One parse-free rule, so the CLI and the save door refuse it alike.
  * - {@link FIELD_COUNT_NAMED_LOOKUP} (`warning`): a `lookup` / `master_detail`
  *   whose name says it holds a count or a total (`contact_count`,
  *   `total_amount`). A relationship stores the id of ONE record; the author

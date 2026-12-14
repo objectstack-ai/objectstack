@@ -30,7 +30,7 @@ export const entry: SemanticMigration = {
     + 'app declares, or one the same publish batch declares beside it: { type: \'action\', objectName: '
     + '\'OBJECT\', name: \'ACTION\' } for an object-bound action, { type: \'action\', name: \'ACTION\' } for a '
     + 'top-level one, { type: \'flow\', name: \'FLOW\' }. Give each required input of the action a source in '
-    + 'binding.input or a parameter of the same name. Each refusal names the fix; os explain RULE prints the rule.',
+    + 'binding.input or a parameter of the same name that no { param } entry maps. Each refusal names the fix; os explain RULE prints the rule.',
   reason:
     'A record saved in an environment was published valid with a binding the tool-record door refuses on every '
     + 'call, and the MCP contract (save, read the verdict, repair) told the agent a hallucinated target was done. '

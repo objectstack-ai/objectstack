@@ -560,6 +560,12 @@ const ko = {
       postalCode: "우편번호",
       country: "국가",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: '표준 근무 주 채우기',
+      standard: '월요일~금요일 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: '통화 선택',
@@ -2647,6 +2653,8 @@ const ko = {
       cryptoRefusalTitle: "이 배포는 시크릿을 암호화할 수 없습니다",
       platformManagedTitle: "플랫폼에서 관리합니다",
       platformManagedBody: "호스팅 플랫폼이 이 환경을 위해 제공하고 구성하므로 여기에서 설정하지 않습니다.",
+      notFoundTitle: "이 설정 페이지가 없습니다",
+      notFoundBody: "‘{{namespace}}’라는 설정 페이지가 없습니다. 주소를 확인하거나 시스템 설정 메뉴에서 페이지를 여세요.",
       aiProviderManaged: "AI 공급자, 모델 및 자격 증명은 플랫폼에서 관리합니다.",
       cryptoRefusalSubjectSuffix: "은(는) 암호화 대상으로 선언되어 아무것도 기록되지 않았습니다.",
       cryptoRefusalNoSubject: "암호화 대상으로 선언된 값이 거부되어 아무것도 기록되지 않았습니다.",
@@ -5424,6 +5432,7 @@ const ko = {
     snapshotCurrentUnreadable: '현재 레코드를 읽을 수 없어 제출 후 변경 사항을 표시하지 않습니다.',
     snapshotChildCurrent: '현재 값: 제출 당시 하위 행은 저장되지 않습니다.',
     snapshotNoFieldAccess: '이 개체의 필드에 접근할 권한이 없습니다. 관리자에게 접근 권한을 요청하세요.',
+    snapshotWithheld: '제출된 값을 일시적으로 볼 수 없습니다. 잠시 후 다시 시도하세요.',
     progressTitle: '승인 진행 상황',
     attachmentsTitle: '첨부 파일',
     attachmentChip: '첨부 파일',
@@ -5627,6 +5636,7 @@ const ko = {
       description: '게시 시 변경되는 내용입니다. 새 항목은 추가되고 업데이트는 게시된 버전을 덮어씁니다.',
       savedToCustomization: '{{package}}의 사용자 지정에 저장됨',
       customizationEnvironment: '이 변경 사항은 이 환경의 데이터베이스에 {{pair}}의 항목으로 저장되며 프로젝트 소스에는 없습니다. 다른 환경으로는 {{command}}로만 옮길 수 있습니다.',
+      packageEnvironment: '이 패키지는 이 환경의 데이터베이스에 저장되며 프로젝트 소스나 빌드에는 없습니다. 다른 환경으로는 {{command}}로만 옮길 수 있습니다.',
       loading: '대기 중인 변경 사항 불러오는 중…',
       loadFailed: '대기 중인 변경 사항을 불러오지 못했습니다:',
       empty: '대기 중인 항목 없음 — 모든 드래프트가 게시되었습니다.',

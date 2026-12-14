@@ -324,8 +324,9 @@ export const PUBLIC_AUTH_FEATURES = {
       'sys_invitation.actions.copy_invitation_link',
       'sys_invitation.actions.admit_invitation',
       'sys_user.actions.create_user',
-      // Hidden in the console only: the server keeps answering it on an
-      // `env_native` row, so the break-glass admin stays editable.
+      // The server refuses it too, for every target (plugin-auth
+      // `admin-user-endpoints.ts`): a hosted environment sets no local
+      // password for anyone and keeps no local break-glass administrator.
       'sys_user.actions.set_user_password',
       // Membership and its tiers are managed by the hosting organisation:
       // every door that writes or deletes a membership row refuses (Make

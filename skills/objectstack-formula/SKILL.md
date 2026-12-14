@@ -100,9 +100,9 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
      `in` do not lower (the build fails): `(record.tags != null && record.tags.contains('vip'))`
 5. **A `date` / `datetime` field is its ISO text.** The build refuses it in a timestamp-only
    call or method (`date-text-call`); wrap it in `date()` first, as above and in
-   `date(record.start_date).getFullYear()`. `daysBetween`, `addDays` and `addMonths` take the
-   field as is. `timestamp(s)` parses a full instant only, never a `date` field. The build
-   refuses date arithmetic (`end - start`, `date + n`) and a date ordered against a number: days
+   `date(record.start_date).getFullYear()`. `daysBetween`, `addDays` and `addMonths` take it
+   as is. `timestamp(s)` parses a full instant, never a `date` field. The build refuses date
+   arithmetic (`end - start`, `date + n`) and a date ordered against a number (`date > 5`): days
    remaining is `daysBetween(today(), record.due)`, `n` days ahead `daysFromNow(n)`, hours
    `double((datetime(record.end_at) - datetime(record.start_at)).getMinutes()) / 60.0`, a
    sub-day offset `now() + duration("3h")`.

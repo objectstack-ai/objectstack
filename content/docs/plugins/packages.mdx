@@ -460,13 +460,13 @@ metadata it names.
 
 ## Framework Adapters
 
-The open edition ships the **Hono** adapter. Hono runs on Node.js, Bun, Deno, and edge runtimes (Cloudflare Workers, Vercel Edge), covering most deployments. For another framework, build a thin adapter on the public `HttpDispatcher` API (the previous Express/Fastify/Next/Nest/Nuxt/SvelteKit adapters were ~50-line wrappers and can be vendored out-of-tree).
+The open edition ships the **Hono** adapter, supported on Node.js. For another framework, build a thin adapter on the public `HttpDispatcher` API (the previous Express/Fastify/Next/Nest/Nuxt/SvelteKit adapters were ~50-line wrappers and can be vendored out-of-tree).
 
 ### @objectstack/hono
 
-**Hono Adapter** — the supported HTTP adapter; edge-native and multi-runtime.
+**Hono Adapter** — the supported HTTP adapter.
 
-- **Use case**: Node.js, Bun, Deno, Cloudflare Workers, Vercel Edge
+- **Use case**: a Node.js host that composes its own server. Bun and Deno are untested; Cloudflare Workers and Vercel Edge are not supported (see the README's Runtime support).
 - **README**: [View README](https://github.com/objectstack-ai/objectstack/blob/main/packages/adapters/hono/README.md)
 
 ---

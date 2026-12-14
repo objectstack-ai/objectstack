@@ -564,6 +564,12 @@ const pt = {
       postalCode: "Código postal",
       country: "País",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'Preencher semana padrão',
+      standard: 'De segunda a sexta, 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'Selecionar moeda',
@@ -2716,6 +2722,8 @@ const pt = {
       cryptoRefusalTitle: "Esta implantação não consegue criptografar segredos",
       platformManagedTitle: "Gerenciado pela plataforma",
       platformManagedBody: "A plataforma de hospedagem fornece e configura isso para este ambiente, por isso não é definido aqui.",
+      notFoundTitle: "Esta página de configurações não existe",
+      notFoundBody: "Não há nenhuma página de configurações chamada “{{namespace}}”. Confira o endereço ou abra a página pelo menu Configurações do sistema.",
       aiProviderManaged: "O provedor de IA, seu modelo e suas credenciais são gerenciados pela plataforma.",
       cryptoRefusalSubjectSuffix: "está declarado como criptografado, portanto nada foi gravado.",
       cryptoRefusalNoSubject: "O valor declarado como criptografado foi recusado, portanto nada foi gravado.",
@@ -5529,6 +5537,7 @@ const pt = {
     snapshotCurrentUnreadable: 'Não é possível ler o registro atual, então as alterações após o envio não são marcadas.',
     snapshotChildCurrent: 'Linhas atuais: o envio não guarda as linhas filhas.',
     snapshotNoFieldAccess: "Você não tem acesso aos campos deste objeto; peça acesso ao seu administrador.",
+    snapshotWithheld: 'Os valores enviados estão temporariamente indisponíveis; tente novamente mais tarde.',
     progressTitle: 'Progresso da aprovação',
     attachmentsTitle: 'Anexos',
     attachmentChip: 'Anexo',
@@ -5743,6 +5752,7 @@ const pt = {
       description: 'O que a publicação vai mudar. Itens novos são adicionados; atualizações sobrescrevem a versão publicada.',
       savedToCustomization: 'Salvo nas personalizações de {{package}}',
       customizationEnvironment: 'Estas alterações ficam no banco de dados deste ambiente, como itens de {{pair}}, e não no código-fonte do seu projeto. Só chegam a outro ambiente por meio de {{command}}.',
+      packageEnvironment: 'Este pacote fica no banco de dados deste ambiente, e não no código-fonte nem no build do seu projeto. Só chega a outro ambiente por meio de {{command}}.',
       loading: 'Carregando alterações pendentes…',
       loadFailed: 'Não foi possível carregar as alterações pendentes:',
       empty: 'Nada pendente — todos os rascunhos foram publicados.',
