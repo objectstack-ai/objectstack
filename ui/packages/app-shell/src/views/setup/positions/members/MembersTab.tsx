@@ -462,7 +462,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                           <span>
                             <Badge variant="secondary" className="mr-1 px-1.5 py-0 text-[11px] font-normal">
                               {c('delegation.tag')}
-                            </Badge>
+                            </Badge>{' '}
                             {c('delegation.for', { name: v.delegator })}
                             {v.row.reason ? `${c('delegation.joiner')}${v.row.reason}` : ''}
                           </span>
