@@ -818,6 +818,17 @@ describe('[#41204] install-local managed refuses an agent the save door refuses,
         expect(h.registerCalls()).toBe(0);
     });
 
+    // The registration took an agent written with `id` and no `name` under
+    // its `id`; the schema requires `name` and does not declare `id`.
+    it('managed, an agent written with `id` and no `name`: refused 422 INVALID_METADATA, nothing registered', async () => {
+        const h = await boot();
+        const { name: _name, ...rest } = agent();
+        const res = await h.install(agentPackage('^19.1.0', { ...rest, id: 'ticket_triage' }));
+        expectSpecRefusal(res, 'id');
+        expect(res.payload.error.message).toContain('name:');
+        expect(h.registerCalls()).toBe(0);
+    });
+
     it("managed, the agent under a body's `plugins[]` entry: refused 422 INVALID_METADATA at that agent, nothing registered", async () => {
         const h = await boot();
         const { agents: _agents, ...rest } = agentPackage('^19.1.0', agent()).manifest;
