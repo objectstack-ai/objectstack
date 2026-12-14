@@ -86,9 +86,11 @@ export interface ApprovalsPluginOptions {
    * one fails the boot, and says which two settings disagree.
    *
    * Unset, the links resolve from the deployment's configured address —
-   * `OS_AUTH_URL` (legacy `BETTER_AUTH_URL`), then `OS_BASE_URL`; with none
-   * of them set they are relative and the plugin warns once at start
-   * (`public-base-url.ts`).
+   * `OS_AUTH_URL` (legacy `BETTER_AUTH_URL`), then `OS_BASE_URL`. A value
+   * that is set but unusable is warned once at start, naming the variable;
+   * with none of them set the links are relative and the plugin warns once,
+   * at the first approval e-mail that carries a relative link
+   * (`public-base-url.ts`, `ApprovalNotifier`).
    */
   publicBaseUrl?: string;
   /**
