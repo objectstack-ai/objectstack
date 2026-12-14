@@ -370,9 +370,24 @@ function readTable(d: unknown): ChatTable | TableRefusal {
   };
 }
 
-const isDev = (): boolean =>
-  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.NODE_ENV !==
-  'production';
+/**
+ * objectstack#41200 — the bundler-replaced `process.env.NODE_ENV` idiom,
+ * declared for THIS module only (the stance of plugin-grid's
+ * `undeclaredActionNames.ts`): the package's source program carries no node
+ * typings, and a module-scoped declaration shadows no real global elsewhere.
+ *
+ * Spell the gate as the literal, never as an optional chain off
+ * `globalThis.process`: only the literal is a token the Console's production
+ * build replaces with `"production"`, while the chain survives the build and
+ * reads the Console's `window.process` shim (`ui/apps/console/index.html`),
+ * which says `development` unconditionally, so the warning fired in
+ * production too. Pinned by `__tests__/tableRefusalDevGate-41200.test.ts`.
+ */
+declare const process: { env: { NODE_ENV?: string } };
+
+function isDev(): boolean {
+  return process.env.NODE_ENV !== 'production';
+}
 
 /**
  * Narrow one `data-table` part's `data` to a {@link ChatTable}, or refuse it.

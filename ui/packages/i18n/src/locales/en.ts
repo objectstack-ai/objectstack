@@ -442,6 +442,12 @@ const en = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'Complete required fields',
     requiredPromptDescription: 'This change makes the fields below required. Fill them in to save it.',
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'Fill standard week',
+      standard: 'Monday to Friday, 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'Select currency',
@@ -2960,6 +2966,8 @@ const en = {
       cryptoRefusalTitle: 'This deployment cannot encrypt secrets',
       platformManagedTitle: 'Managed by the platform',
       platformManagedBody: 'The hosting platform provides and configures this for this environment, so it is not set here.',
+      notFoundTitle: 'This settings page does not exist',
+      notFoundBody: 'No settings page is named “{{namespace}}”. Check the address, or open the page from the System Settings menu.',
       aiProviderManaged: 'The AI provider, its model and credentials are managed by the platform.',
       // `{{subject}}` is rendered as a `< code >` element by the view, so the
       // sentence is split around it rather than interpolated.

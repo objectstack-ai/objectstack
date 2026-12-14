@@ -475,13 +475,10 @@ export async function runAdminBanUser(
   if (host && !host.notified && host.reason === 'host_failed') return HOST_UNANSWERED_DEACTIVATION;
 
   const writer = await banWriterFor(deps, ctx);
-  // An AI service account's ban never keeps an expiry, not even one whose
-  // time has passed: its stop lasts until it is resumed.
-  const ban = () =>
-    applyUserBan(writer, userId, {
-      banReason,
-      ...(kind.agent ? { banExpires: null } : banExpires ? { banExpires } : {}),
-    });
+  // A ban with no expiry is in force until it is lifted: its expiry is always
+  // written, `null` when none was named — for a person as for an AI service
+  // account (whose timed ban is refused above: its stop lasts until it is resumed).
+  const ban = () => applyUserBan(writer, userId, { banReason, banExpires: banExpires ?? null });
   await (takeOverFamilyStop ? runAsPlatformAdministratorBan(userId, banReason, isServiceAccountSuspensionReason, ban) : ban());
   // Sign the banned user out everywhere, exactly as the vendor handler does.
   await ctx.internalAdapter.deleteUserSessions(userId);

@@ -569,6 +569,12 @@ const es = {
       postalCode: "Código postal",
       country: "País",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'Rellenar semana estándar',
+      standard: 'De lunes a viernes, 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'Seleccionar moneda',
@@ -2721,6 +2727,8 @@ const es = {
       cryptoRefusalTitle: "Esta instalación no puede cifrar secretos",
       platformManagedTitle: "Gestionado por la plataforma",
       platformManagedBody: "La plataforma de alojamiento proporciona y configura esto para este entorno, por lo que no se ajusta aquí.",
+      notFoundTitle: "Esta página de configuración no existe",
+      notFoundBody: "No hay ninguna página de configuración llamada «{{namespace}}». Revisa la dirección o abre la página desde el menú Configuración del sistema.",
       aiProviderManaged: "El proveedor de IA, su modelo y sus credenciales los gestiona la plataforma.",
       cryptoRefusalSubjectSuffix: "está declarado como cifrado, por lo que no se escribió nada.",
       cryptoRefusalNoSubject: "El valor declarado como cifrado fue rechazado, por lo que no se escribió nada.",

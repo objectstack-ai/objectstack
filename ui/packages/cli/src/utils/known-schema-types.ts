@@ -184,6 +184,8 @@ export const KNOWN_SCHEMA_TYPES: readonly string[] = [
   'field:user',
   'field:vector',
   'field:video',
+  'field:work-calendar-code',
+  'field:work-calendar-week',
   'figcaption',
   'figure',
   'file-upload',

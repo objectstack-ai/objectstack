@@ -573,6 +573,12 @@ const zh = {
       postalCode: '邮政编码',
       country: '国家 / 地区',
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: '填充标准工作周',
+      standard: '周一至周五 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: '选择币种',
@@ -2542,6 +2548,8 @@ const zh = {
       cryptoRefusalTitle: '此部署无法加密机密信息',
       platformManagedTitle: '此项由平台托管',
       platformManagedBody: '托管平台为此环境提供并配置此项，因此无需在此设置。',
+      notFoundTitle: '没有这个设置页面',
+      notFoundBody: '找不到名为「{{namespace}}」的设置页面。请检查地址，或从系统设置的菜单进入。',
       aiProviderManaged: 'AI 提供商、模型与凭据由平台托管。',
       cryptoRefusalSubjectSuffix: '被声明为加密字段，因此未写入任何内容。',
       cryptoRefusalNoSubject: '声明为加密的值被拒绝，因此未写入任何内容。',
