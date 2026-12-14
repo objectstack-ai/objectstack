@@ -638,15 +638,16 @@ straight from REST.
 > package that ships it and the environment's own books (bound to no package);
 > a doc bound to no package is governed by the environment's books alone. Any
 > other book that lists the doc is a **pointer**: it may place the doc in its
-> tree, and it does not decide who reads it. The union in the bullet above,
-> and in the amendment above, is taken over the claims of a doc's governing
-> books:
+> tree, and it never opens the doc wider than its governing books do. The
+> union that makes "a doc reachable from one `public` book is public", and
+> the one in the amendment above, is taken over the claims of a doc's
+> governing books:
 >
 > - Wherever a governing book claims the doc, a pointer does not count toward
 >   its audience.
 > - Where no governing book claims it, a pointer may still restrict the doc
->   but never opens it: the pointer's claim reads as `org`, the default the doc
->   already has.
+>   but never opens it: a `'public'` pointer claim reads as `org`, the default
+>   the doc already has, and a gated pointer claim keeps its gate.
 > - **A pin that names a doc from another package does not open that doc.** A
 >   `'public'` book's exact-name pin of a doc it does not govern lists the doc
 >   in the book's tree; anonymous readers are refused it, and signed-in members
@@ -659,14 +660,17 @@ straight from REST.
 >
 > Placement and audience are therefore separate decisions: a book may list any
 > doc, and only a doc's governing books open it. A page is published from a
-> book of its own package; a page bound to no package is first moved into a
-> package; a page of a package being customized is published by declaring an
-> override of that package's book.
+> book of its own package; a page bound to no package is published by an
+> environment book's own pin of it, or is first moved into a package; a page
+> of a package being customized is published by declaring an override of that
+> package's book.
 >
 > This records the maintainer's ruling on the security seat's decision
-> (2026-12-13). PR #40981 implements it: `governsDoc` and `audiencesOf` in
-> `packages/spec/src/system/book.zod.ts`, applied by every docs read door, with
-> the semantic upgrade entry `doc-audience-decided-by-governing-books`.
+> (2026-12-13). PR #40981 implements it:
+> `packages/spec/src/system/book.zod.ts#governsDoc` and
+> `packages/spec/src/system/book.zod.ts#audiencesOf`, applied by every docs
+> read door, with the semantic upgrade entry
+> `doc-audience-decided-by-governing-books`.
 
 **Two frontend surfaces, addressed differently.** The URL must distinguish the
 authenticated app from the docs portal — and not only for the auth gate:
