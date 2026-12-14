@@ -76,7 +76,7 @@ export const entry: SemanticMigration = {
     + 'does not list (or beside a shipper that declares none), a dependent of an overridable type, or of a bare name '
     + 'the platform requests, keeps its reading at its own address and on the read naming no package. For the ten '
     + 'types the registry no longer holds such a row where the reads decline it, as it held no declined '
-    + 'package-less row (#32568): the census already said no read serves it, and the shipper\'s address and the '
+    + 'package-less row: the census already said no read serves it, and the shipper\'s address and the '
     + 'runtime now agree. '
     + 'There is no mechanical rewrite: which package\'s item a caller meant is a judgement about that caller.',
   acceptanceCriteria:
