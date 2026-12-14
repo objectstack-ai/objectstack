@@ -137,10 +137,45 @@ jobs:
       # That guard runs this same v7 with `node-version-file` and no pnpm at
       # all, green. This job DOES acquire pnpm, but strictly after this step,
       # so nothing here may start depending on pnpm existing yet.
+      #
+      # The queue leg pins the version instead: the judge's runtime is not chosen
+      # by the change it judges, so that leg reads no version file from the
+      # queued checkout. `check-node-version` holds the literal to `.nvmrc`.
       - name: Setup Node.js
+        if: github.event_name == 'pull_request'
         uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+
+      - name: Setup Node.js (queue leg, pinned)
+        if: github.event_name != 'pull_request'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      # ⭐ THE QUEUE LEG JUDGES A CHANGE WITH THE BASE'S INSTRUMENTS (maintainer
+      # ruling 2026-11-21, option A). The guard script, the register and its
+      # recognisers, the approver set and every helper they import are written
+      # from the merge group's BASE sha into a worktree of their own, and the
+      # self-test and the judgment below run that copy against the queued
+      # checkout (`--judged-tree`). An instrument edit therefore governs the
+      # changes queued after it lands, never its own landing. `scripts` and
+      # `.github` are the whole set: the self-test reads its own workflow, the
+      # CODEOWNERS mirror and the PR template there. The two steps that run the
+      # copy name it by `working-directory`, so their command is the same
+      # repository path the pull_request leg runs. Commits and trees only —
+      # the worktree shares this checkout's object store, so nothing is fetched.
+      # ⛔ No `continue-on-error`: a queue build that cannot materialise the base's
+      # instruments judges nothing and goes red. The script checks the other
+      # half itself on this leg — it refuses unless it runs at the base sha,
+      # unedited, apart from the tree it judges.
+      - name: Materialise the guard's instruments from the merge group's base
+        if: github.event_name != 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          git worktree add --detach --no-checkout "$RUNNER_TEMP/governed-guard-base" "$BASE_SHA"
+          git -C "$RUNNER_TEMP/governed-guard-base" checkout "$BASE_SHA" -- scripts .github
 
       # The self-test runs FIRST and in its own step, because it is the
       # precondition for trusting the run after it: this guard's predicates
@@ -148,9 +183,33 @@ jobs:
       # rather than quietly wave a governed diff through. `bash -e` aborting the
       # step on the first failure is the correct semantics for a
       # precondition — the collector idiom next door in lint.yml is for
-      # INDEPENDENT self-tests, which these are not.
+      # INDEPENDENT self-tests, which these are not. Each leg self-tests the copy
+      # that leg judges with.
       - name: Guard predicate self-test
+        if: github.event_name == 'pull_request'
         run: node scripts/pm/check-governed-queue-guard.mjs --self-test
+
+      - name: Guard predicate self-test (the base's instruments)
+        if: github.event_name != 'pull_request'
+        working-directory: ${{ runner.temp }}/governed-guard-base
+        run: node scripts/pm/check-governed-queue-guard.mjs --self-test
+
+      # ⭐ THE QUEUE LEG'S FIRST PASS, before ANY step that runs content from the
+      # queued tree — the toolchain block below runs a local action and the
+      # install's lifecycle scripts, so the judgment, and the guard's proof that
+      # it is the base's copy, come first. The generated-surface candidates the
+      # register recomputes are DEFERRED here (they stay governed): the step
+      # passes only when the change clears, or when every refusal rests on those
+      # candidates alone, and then it hands them to the second pass through its
+      # outputs (`second_pass`, `deferred`). The same environment rules as the
+      # judgment below.
+      - name: Governed surfaces may not enter the merge queue unreviewed (first pass, the base's instruments)
+        id: judge
+        if: github.event_name != 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: ${{ runner.temp }}/governed-guard-base
+        run: node scripts/pm/check-governed-queue-guard.mjs --judged-tree="$GITHUB_WORKSPACE" --first-pass
 
       # ── the generator toolchain — the #11705 rows can now actually recompute ─
       #
@@ -203,9 +262,12 @@ jobs:
       # answer, on both legs and at the seat. But a diff that touches no
       # register path never runs a generator at all, so on that leg the script
       # is asked first (`--toolchain-needed`, the same predicate the lift
-      # consults) and the toolchain is acquired only on `true`. The queue leg
-      # never asks, so its output stays empty and it always installs; a
-      # question that fails leaves it empty too, which also installs.
+      # consults) and the toolchain is acquired only on `true`; a question that
+      # fails leaves its output empty, which also installs. The queue leg never
+      # asks that question: it installs only when its first pass WROTE a
+      # handover (`second_pass` is `needed`). An empty output installs nothing
+      # there, so a base copy that writes no handover is judged by its first
+      # pass alone, and a first pass that cannot write one refuses.
       - name: Does this diff need the generator toolchain?
         id: toolchain
         if: github.event_name == 'pull_request'
@@ -220,12 +282,12 @@ jobs:
         run: git sparse-checkout disable
 
       - name: Setup pnpm
-        if: steps.toolchain.outputs.needed != 'false'
+        if: (github.event_name == 'pull_request' && steps.toolchain.outputs.needed != 'false') || steps.judge.outputs.second_pass == 'needed'
         uses: ./.github/actions/setup-pnpm
         continue-on-error: true
 
       - name: Get pnpm store directory
-        if: steps.toolchain.outputs.needed != 'false'
+        if: (github.event_name == 'pull_request' && steps.toolchain.outputs.needed != 'false') || steps.judge.outputs.second_pass == 'needed'
         shell: bash
         continue-on-error: true
         run: |
@@ -239,7 +301,7 @@ jobs:
       # one by one, each gated on the question above and each degrading on
       # its own.
       - name: Restore pnpm cache
-        if: steps.toolchain.outputs.needed != 'false'
+        if: (github.event_name == 'pull_request' && steps.toolchain.outputs.needed != 'false') || steps.judge.outputs.second_pass == 'needed'
         uses: actions/cache/restore@v6
         continue-on-error: true
         with:
@@ -249,7 +311,7 @@ jobs:
             ${{ runner.os }}-pnpm-store-v3-
 
       - name: Install dependencies
-        if: steps.toolchain.outputs.needed != 'false'
+        if: (github.event_name == 'pull_request' && steps.toolchain.outputs.needed != 'false') || steps.judge.outputs.second_pass == 'needed'
         continue-on-error: true
         run: pnpm install --frozen-lockfile
 
@@ -262,7 +324,20 @@ jobs:
       # an unreadable review list is a REFUSAL with its own exit code, never a
       # pass. ⛔ Fail-open is wrong in this file specifically — it exists
       # because every other layer in this chain failed open.
+      #
+      # One step per leg: the pull_request leg's early warning runs the copy it
+      # checked out. The queue leg's second pass runs the base's copy again,
+      # only when the first pass deferred generated-surface candidates, and it
+      # decides those candidates alone — no API read, no other path.
       - name: Governed surfaces may not enter the merge queue unreviewed
+        if: github.event_name == 'pull_request'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/pm/check-governed-queue-guard.mjs
+
+      - name: Governed surfaces may not enter the merge queue unreviewed (second pass, the deferred candidates)
+        if: github.event_name != 'pull_request' && steps.judge.outputs.second_pass == 'needed'
+        env:
+          DEFERRED: ${{ steps.judge.outputs.deferred }}
+        working-directory: ${{ runner.temp }}/governed-guard-base
+        run: node scripts/pm/check-governed-queue-guard.mjs --judged-tree="$GITHUB_WORKSPACE" --second-pass --deferred="$DEFERRED"
