@@ -435,8 +435,10 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // [cloud#5023 slice 1] `agent` 24 → 26: `description` (what the agent
     // does, for the administrators who choose it) and `writeBack` (the text
     // field a run's answer is written into).
+    // [ADR-0165 D1] `agent` 26 → 27: `trigger`, the save that starts a run in
+    // the background.
     const CARD_PROPERTY_COUNTS: Record<string, number> = {
-        agent: 26, app: 24, dashboard: 21, dataset: 17, field: 89, flow: 24,
+        agent: 27, app: 24, dashboard: 21, dataset: 17, field: 89, flow: 24,
         hook: 24, object: 56, page: 28, position: 14, report: 24, skill: 19, tool: 17,
     };
 

@@ -1,0 +1,58 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import { describe, expect, it } from 'vitest';
+import { AGENT_TRIGGER_EVENTS, AgentSchema } from './agent.zod';
+import { agentForm } from './agent.metadata-form';
+
+/**
+ * [ADR-0165 D1] An agent's record trigger: `{ on, condition? }`, a closed
+ * shape. The rule that it needs a `writeBack` is the shared lint predicate's
+ * (`customerAgentBoundViolations`), held at build, publish and install; the
+ * parse itself judges only the shape.
+ */
+const minimal = {
+  name: 'ticket_summary',
+  label: 'Ticket summary',
+  instructions: 'Summarise the ticket.',
+  writeBack: { object: 'support_ticket', field: 'ai_summary' },
+};
+
+describe('AgentSchema.trigger (ADR-0165 D1)', () => {
+  it('accepts each of the three events, with and without a condition', () => {
+    expect(AGENT_TRIGGER_EVENTS).toEqual(['create', 'update', 'write']);
+    for (const on of AGENT_TRIGGER_EVENTS) {
+      const parsed = AgentSchema.safeParse({ ...minimal, trigger: { on } });
+      expect(parsed.success, on).toBe(true);
+      expect(parsed.success && parsed.data.trigger).toEqual({ on });
+    }
+    const withCondition = AgentSchema.parse({
+      ...minimal,
+      trigger: { on: 'update', condition: "record.status == 'open' && previous.status != 'open'" },
+    });
+    expect(withCondition.trigger?.condition).toBe("record.status == 'open' && previous.status != 'open'");
+  });
+
+  it('refuses `delete`, a missing `on`, an empty condition and an undeclared key', () => {
+    const refusedAt = (trigger: unknown) => {
+      const r = AgentSchema.safeParse({ ...minimal, trigger });
+      expect(r.success).toBe(false);
+      return r.error!.issues.map((i) => [i.code, i.path.join('.')]);
+    };
+    expect(refusedAt({ on: 'delete' })[0]).toEqual(['invalid_value', 'trigger.on']);
+    expect(refusedAt({})[0]?.[1]).toBe('trigger.on');
+    expect(refusedAt({ on: 'create', condition: '' })[0]?.[1]).toBe('trigger.condition');
+    expect(refusedAt({ on: 'create', object: 'other_object' }).some(([code]) => code === 'unrecognized_keys')).toBe(true);
+  });
+
+  it('is optional: an agent without it parses with no trigger', () => {
+    const parsed = AgentSchema.parse(minimal);
+    expect(parsed.trigger).toBeUndefined();
+  });
+
+  it('the Studio agent form offers it, after the write-back section', () => {
+    const names = agentForm.sections.map((s) => s.name);
+    expect(names.indexOf('trigger')).toBe(names.indexOf('write_back') + 1);
+    const section = agentForm.sections.find((s) => s.name === 'trigger')!;
+    expect(section.fields.map((f) => (typeof f === 'string' ? f : f.field))).toEqual(['trigger']);
+  });
+});
