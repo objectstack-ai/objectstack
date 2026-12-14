@@ -45,8 +45,8 @@
  *
  *  - the kernel `cache` service when one is registered — shared across nodes
  *    iff the registered `cache` service is backed by a store every node reaches;
- *  - a host-supplied better-auth `secondaryStorage`, when the host wired one
- *    deliberately (adapted by {@link counterStoreFromKv});
+ *  - a string-valued KV the caller hands the guard as `storage` (adapted by
+ *    {@link counterStoreFromKv}), when the guard is used standalone;
  *  - otherwise a bounded per-process store — still enforced, per node, and
  *    announced loudly by the resolver (`createLazyCounterStore`).
  *
@@ -114,8 +114,9 @@ export interface OtpSendGuardOptions {
    */
   resolveStore?: () => Promise<CounterStore>;
   /**
-   * Host-supplied cross-node KV (better-auth `secondaryStorage`). Adapted to a
-   * {@link CounterStore}; ignored when {@link resolveStore} is given.
+   * A caller-supplied string-valued KV, for the guard used standalone. Adapted
+   * to a {@link CounterStore}; ignored when {@link resolveStore} is given.
+   * `AuthManager` never passes one: it hands the guard `resolveStore`.
    */
   storage?: OtpGuardStorage;
   /** Clock override for tests. */

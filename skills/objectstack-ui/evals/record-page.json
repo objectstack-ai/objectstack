@@ -14,8 +14,10 @@
           "relatedListFilter"
         ],
         "must_not_contain": [
-          "relatedLists: ['task'],",
-          "relatedLists: ['task'] }",
+          "  relatedLists: ['task']", "\trelatedLists: ['task']", "\n relatedLists: ['task']",
+          "{ relatedLists: ['task']", "{relatedLists: ['task']",
+          ", relatedLists: ['task']", ",relatedLists: ['task']",
+          "\nrelatedLists: ['task'],", "\nrelatedLists: ['task']\n", "\nrelatedLists: ['task']\r", "\nrelatedLists: ['task'] }", "\nrelatedLists: ['task']}", "\nrelatedLists: ['task'] //", "\nrelatedLists: ['task'] as const",
           "relatedList: 'task'",
           "inlineEdit:",
           "definePage(",
@@ -33,8 +35,12 @@
           "icon"
         ],
         "must_not_contain": [
+          "  navigation: { mode: 'page'", "\tnavigation: { mode: 'page'", "  navigation: {mode: 'page'", "\tnavigation: {mode: 'page'",
           "mode: 'page' },",
-          "mode: 'page',",
+          "  mode: 'page'", "\tmode: 'page'", "\n mode: 'page'",
+          "{ mode: 'page',", "{mode: 'page',",
+          ", mode: 'page'", ",mode: 'page'",
+          "\nmode: 'page',", "\nmode: 'page'\n", "\nmode: 'page'\r", "\nmode: 'page' }", "\nmode: 'page'}", "\nmode: 'page' //", "\nmode: 'page' as const",
           "mode: 'split'",
           "mode: 'modal'",
           "mode: 'popover'",
@@ -88,8 +94,10 @@
           "'industry', 'tax_id'"
         ],
         "must_not_contain": [
-          "group: 'basic',",
-          "group: 'basic' }",
+          "  group: 'basic'", "\tgroup: 'basic'", "\n group: 'basic'",
+          "{ group: 'basic'", "{group: 'basic'",
+          ", group: 'basic'", ",group: 'basic'",
+          "\ngroup: 'basic',", "\ngroup: 'basic'\n", "\ngroup: 'basic'\r", "\ngroup: 'basic' }", "\ngroup: 'basic'}", "\ngroup: 'basic' //", "\ngroup: 'basic' as const",
           "definePage(",
           "sections:"
         ]
@@ -107,8 +115,10 @@
           "relatedLists: ['task'"
         ],
         "must_not_contain": [
-          "relatedList: 'primary',",
-          "relatedList: 'primary' }",
+          "  relatedList: 'primary'", "\trelatedList: 'primary'", "\n relatedList: 'primary'",
+          "{ relatedList: 'primary'", "{relatedList: 'primary'",
+          ", relatedList: 'primary'", ",relatedList: 'primary'",
+          "\nrelatedList: 'primary',", "\nrelatedList: 'primary'\n", "\nrelatedList: 'primary'\r", "\nrelatedList: 'primary' }", "\nrelatedList: 'primary'}", "\nrelatedList: 'primary' //", "\nrelatedList: 'primary' as const",
           "definePage(",
           "kind: 'full'",
           "relatedLists: ['quote_line'"
@@ -127,8 +137,14 @@
         "must_not_contain": [
           "pinOverview: true",
           "definePage(",
-          "kind: 'full',",
-          "kind: 'slotted',",
+          "  kind: 'full'", "\tkind: 'full'", "\n kind: 'full'",
+          "{ kind: 'full',", "{kind: 'full',",
+          ", kind: 'full'", ",kind: 'full'",
+          "\nkind: 'full',", "\nkind: 'full'\n", "\nkind: 'full'\r", "\nkind: 'full' }", "\nkind: 'full'}", "\nkind: 'full' //", "\nkind: 'full' as const",
+          "  kind: 'slotted'", "\tkind: 'slotted'", "\n kind: 'slotted'",
+          "{ kind: 'slotted',", "{kind: 'slotted',",
+          ", kind: 'slotted'", ",kind: 'slotted'",
+          "\nkind: 'slotted',", "\nkind: 'slotted'\n", "\nkind: 'slotted'\r", "\nkind: 'slotted' }", "\nkind: 'slotted'}", "\nkind: 'slotted' //", "\nkind: 'slotted' as const",
           "slots: { tabs"
         ]
       }
@@ -147,7 +163,10 @@
           "fieldTabs: [{ label",
           "label: 'Content', groups",
           "definePage(",
-          "kind: 'full',",
+          "  kind: 'full'", "\tkind: 'full'", "\n kind: 'full'",
+          "{ kind: 'full',", "{kind: 'full',",
+          ", kind: 'full'", ",kind: 'full'",
+          "\nkind: 'full',", "\nkind: 'full'\n", "\nkind: 'full'\r", "\nkind: 'full' }", "\nkind: 'full'}", "\nkind: 'full' //", "\nkind: 'full' as const",
           "slots: { tabs",
           "sections:"
         ]

@@ -14,9 +14,12 @@
  * predicate, and on a signed-in form route that predicate binds the acting
  * user (`current_user` and its ADR-0068 aliases). So a section gated on who
  * the user is, holding a field the object requires with no default,
- * gives every user the predicate hides it from a form they cannot submit: the
- * console skips the hidden section, the save goes out without the field, and
- * the server refuses it naming a field that is not on their screen.
+ * gives every user the predicate hides it from a form they cannot create a
+ * record with: the console skips the hidden section, the insert goes out
+ * without the field, and the server refuses it naming a field that is not on
+ * their screen. An edit through the form of a record that already holds the
+ * value is not refused: an update may leave a required field alone
+ * (ADR-0113 D1).
  *
  * ## Why the rule never decides whether the section hides
  *
@@ -275,7 +278,7 @@ export function validateRequiredInGatedSections(stack: AnyRec): RequiredInGatedS
           path: `${formPath}.${bucket}[${s}].fields[${f}]`,
           message:
             `${formName}: "${name}" is required on object "${objectName}" with no default, but ${shownOnlyWhen}, ` +
-            `which reads the acting user (${rootList}): a signed-in user it is false for cannot submit this form.`,
+            `which reads the acting user (${rootList}): a signed-in user it is false for cannot create a record with this form.`,
           hint:
             `Choose one: ${firstRemedies} ` +
             `(to withhold the data from some users, declare field-level security on a permission set); ` +

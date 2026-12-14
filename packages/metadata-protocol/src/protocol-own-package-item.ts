@@ -21,9 +21,10 @@
  * ships. So a door that judges "does this write, or this stored row,
  * override a shipped item?" asks {@link isOwnPackageItem}, never the name
  * alone, so that every door that asks answers one verdict per row. The reads,
- * the lists and the boot report ask it now; the registry slot and the save,
- * publish and delete doors are to ask it when they are judged the same way
- * (#34402's later parts):
+ * the lists, the boot report and the registry slot (the hydrator lays an own
+ * item's row into its own package's slot) ask it now; the save, publish and
+ * delete doors are to ask it when they are judged the same way (#34402's
+ * write part):
  *
  *  - a write is its package's own item when it is addressed to a package
  *    that is no shipper of the name, no shipper's customization pair, does
@@ -87,6 +88,11 @@ function ownPackageItemType(type: string): PackageScopedType | undefined {
     return (OWN_PACKAGE_ITEM_TYPES as readonly string[]).includes(singular) ? singular as PackageScopedType : undefined;
 }
 
+/** Is `type` (singular or plural) one whose items {@link isOwnPackageItem} judges? A door gates on it before any row read. */
+export function isOwnPackageItemType(type: string): boolean {
+    return ownPackageItemType(type) !== undefined;
+}
+
 /** Does a stored row's body (a parsed object or its JSON text) declare `overrides`? */
 export function declaresOverride(body: unknown): boolean {
     let value = body;
@@ -120,12 +126,13 @@ export function isOwnPackageItem(
     name: string,
     packageId: string | null | undefined,
     body?: unknown,
+    shippers?: ReadonlySet<string>,
 ): boolean {
     const singular = ownPackageItemType(type);
     if (singular === undefined) return false;
     if (typeof packageId !== 'string' || packageId === '') return false;
     if (body !== undefined && declaresOverride(body)) return false;
-    return !overridesShippedItem(engine, singular, packageId, name);
+    return !overridesShippedItem(engine, singular, packageId, name, shippers ?? ownItemShippersOf(engine, singular, name));
 }
 
 /** {@link isOwnPackageItem} for a stored `sys_metadata` row: its `package_id` column and its body. */
@@ -134,10 +141,31 @@ export function isOwnPackageItemRow(
     type: string,
     name: unknown,
     row: { package_id?: unknown; metadata?: unknown } | null | undefined,
+    shippers?: ReadonlySet<string>,
 ): boolean {
     if (row === null || row === undefined || typeof name !== 'string' || name === '') return false;
     const packageId = typeof row.package_id === 'string' ? row.package_id : undefined;
-    return isOwnPackageItem(engine, type, name, packageId, row.metadata ?? {});
+    return isOwnPackageItem(engine, type, name, packageId, row.metadata ?? {}, shippers);
+}
+
+/**
+ * The packages that ship `(type, name)`, every one, a disabled package's
+ * included: the set {@link isOwnPackageItem} judges a writer against. A door
+ * that judges several rows of one name reads it once and passes it to each
+ * verdict, rather than have every verdict read it again.
+ */
+export function ownItemShippersOf(engine: unknown, type: string, name: string): ReadonlySet<string> {
+    const lookup: Pick<ArtifactLookupHost, 'engine' | 'lookupArtifactItem' | 'shippingPackagesOf'> = {
+        engine: engine as ArtifactLookupHost['engine'],
+        lookupArtifactItem: (...a) => lookupArtifactItem.call(lookup, ...a),
+        shippingPackagesOf: (...a) => shippingPackagesOf.call(lookup, ...a),
+    };
+    const shippers = new Set<string>();
+    for (const artifact of shippedArtifactsOf.call(lookup, ownPackageItemType(type) ?? type, name)) {
+        const packageId = (artifact as { _packageId?: unknown } | null)?._packageId;
+        if (typeof packageId === 'string' && packageId !== '') shippers.add(packageId);
+    }
+    return shippers;
 }
 
 /**
@@ -179,17 +207,9 @@ export function packageHoldersMeet(
  * them is sealed. `true` when no shipping package can be read: the seal then
  * judges the name as it always did.
  */
-function overridesShippedItem(engine: unknown, type: PackageScopedType, writer: string, name: string): boolean {
-    const lookup: Pick<ArtifactLookupHost, 'engine' | 'lookupArtifactItem' | 'shippingPackagesOf'> = {
-        engine: engine as ArtifactLookupHost['engine'],
-        lookupArtifactItem: (...a) => lookupArtifactItem.call(lookup, ...a),
-        shippingPackagesOf: (...a) => shippingPackagesOf.call(lookup, ...a),
-    };
-    const shippers = new Set<string>();
-    for (const artifact of shippedArtifactsOf.call(lookup, type, name)) {
-        const packageId = (artifact as { _packageId?: unknown } | null)?._packageId;
-        if (typeof packageId === 'string' && packageId !== '') shippers.add(packageId);
-    }
+function overridesShippedItem(
+    engine: unknown, type: PackageScopedType, writer: string, name: string, shippers: ReadonlySet<string>,
+): boolean {
     if (shippers.size === 0) return true;
     const registry = (engine as { registry?: PackageClosureRegistry } | null)?.registry;
     const namespaceOf = (packageId: string): string | undefined => {

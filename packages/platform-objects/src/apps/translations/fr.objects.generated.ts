@@ -520,6 +520,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Fournisseur SSO",
         help: "Le fournisseur SSO par lequel cette session a été ouverte, le cas échéant. Supprimer ce fournisseur met fin à la session. Géré par le système."
       },
+      sso_provider_recorded: {
+        label: "Connexion enregistrée",
+        help: "Indique si cette session enregistre comment la connexion a été faite (son fournisseur SSO, ou aucun). Géré par le système ; jamais servi."
+      },
       active_organization_id: {
         label: "Organisation active"
       },

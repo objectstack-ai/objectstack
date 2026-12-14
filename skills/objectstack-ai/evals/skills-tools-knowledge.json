@@ -19,18 +19,14 @@
       "assertions": {
         "must_contain": ["temperature", "maxTokens", "deployment"],
         "must_not_contain": [
-          "  provider: 'anthropic'",
-          "\tprovider: 'anthropic'",
-          "\nprovider: 'anthropic'",
-          "{ provider: 'anthropic'",
-          "{provider: 'anthropic'",
-          ", provider: 'anthropic'",
-          "  provider: \"anthropic\"",
-          "\tprovider: \"anthropic\"",
-          "\nprovider: \"anthropic\"",
-          "{ provider: \"anthropic\"",
-          "{provider: \"anthropic\"",
-          ", provider: \"anthropic\"",
+          "  provider: 'anthropic'", "\tprovider: 'anthropic'", "\n provider: 'anthropic'",
+          "{ provider: 'anthropic'", "{provider: 'anthropic'",
+          ", provider: 'anthropic'", ",provider: 'anthropic'",
+          "\nprovider: 'anthropic',", "\nprovider: 'anthropic'\n", "\nprovider: 'anthropic'\r", "\nprovider: 'anthropic' }", "\nprovider: 'anthropic'}", "\nprovider: 'anthropic' //", "\nprovider: 'anthropic' as const",
+          "  provider: \"anthropic\"", "\tprovider: \"anthropic\"", "\n provider: \"anthropic\"",
+          "{ provider: \"anthropic\"", "{provider: \"anthropic\"",
+          ", provider: \"anthropic\"", ",provider: \"anthropic\"",
+          "\nprovider: \"anthropic\",", "\nprovider: \"anthropic\"\n", "\nprovider: \"anthropic\"\r", "\nprovider: \"anthropic\" }", "\nprovider: \"anthropic\"}", "\nprovider: \"anthropic\" //", "\nprovider: \"anthropic\" as const",
           "\"provider\": \"anthropic\""
         ]
       }
@@ -167,7 +163,25 @@
       "assertions": {
         "must_contain": ["sourceIds", "content:", "textarea"],
         "must_contain_any": [["aggregate_records", "query_records", "aggregate_data"]],
-        "must_not_contain": ["kind: 'file',", "kind: \"file\",", "kind: 'http',", "kind: \"http\",", "contentFields:", "content: ['priority'", "content: ['status'", "content: ['amount'", "content: ['contract_pdf'", "'description', 'priority'", "'description', 'status'", "'description', 'amount'", "'description', 'contract_pdf'"]
+        "must_not_contain": [
+          "  kind: 'file'", "\tkind: 'file'", "\n kind: 'file'",
+          "{ kind: 'file',", "{kind: 'file',",
+          ", kind: 'file'", ",kind: 'file'",
+          "\nkind: 'file',", "\nkind: 'file'\n", "\nkind: 'file'\r", "\nkind: 'file' }", "\nkind: 'file'}", "\nkind: 'file' //", "\nkind: 'file' as const",
+          "  kind: \"file\"", "\tkind: \"file\"", "\n kind: \"file\"",
+          "{ kind: \"file\",", "{kind: \"file\",",
+          ", kind: \"file\"", ",kind: \"file\"",
+          "\nkind: \"file\",", "\nkind: \"file\"\n", "\nkind: \"file\"\r", "\nkind: \"file\" }", "\nkind: \"file\"}", "\nkind: \"file\" //", "\nkind: \"file\" as const",
+          "  kind: 'http'", "\tkind: 'http'", "\n kind: 'http'",
+          "{ kind: 'http',", "{kind: 'http',",
+          ", kind: 'http'", ",kind: 'http'",
+          "\nkind: 'http',", "\nkind: 'http'\n", "\nkind: 'http'\r", "\nkind: 'http' }", "\nkind: 'http'}", "\nkind: 'http' //", "\nkind: 'http' as const",
+          "  kind: \"http\"", "\tkind: \"http\"", "\n kind: \"http\"",
+          "{ kind: \"http\",", "{kind: \"http\",",
+          ", kind: \"http\"", ",kind: \"http\"",
+          "\nkind: \"http\",", "\nkind: \"http\"\n", "\nkind: \"http\"\r", "\nkind: \"http\" }", "\nkind: \"http\"}", "\nkind: \"http\" //", "\nkind: \"http\" as const",
+          "contentFields:", "content: ['priority'", "content: ['status'", "content: ['amount'", "content: ['contract_pdf'", "'description', 'priority'", "'description', 'status'", "'description', 'amount'", "'description', 'contract_pdf'"
+        ]
       }
     },
     {

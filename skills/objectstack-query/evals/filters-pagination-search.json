@@ -28,7 +28,13 @@
       "files": [],
       "assertions": {
         "must_contain": ["engine.aggregate(", "groupBy", "aggregations", "count_distinct", "alias"],
-        "must_not_contain": ["distinct: true,", "distinct: true }", "orderBy:"]
+        "must_not_contain": [
+          "  distinct: true", "\tdistinct: true", "\n distinct: true",
+          "{ distinct: true", "{distinct: true",
+          ", distinct: true", ",distinct: true",
+          "\ndistinct: true,", "\ndistinct: true\n", "\ndistinct: true\r", "\ndistinct: true }", "\ndistinct: true}", "\ndistinct: true //", "\ndistinct: true as const",
+          "orderBy:"
+        ]
       }
     },
     {

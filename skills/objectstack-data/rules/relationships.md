@@ -235,7 +235,7 @@ tabs.
 
 The rendering side: objectstack-ui → Master-Detail Forms.
 
-#### Inline-edit form factor (`grid` vs `form`)
+#### Inline-edit form factor
 
 `inlineEdit` only picks how a placed child's rows are entered:
 
@@ -305,9 +305,10 @@ audit_ref: { type: 'master_detail', reference: 'invoice', relatedList: false },
 - `'primary'` — a full-width table in the record's details, with no tab. A parent field
   group naming a `master_detail` child (`relatedList: 'quote_line'`, written only when asked)
   places its table there too; its tab stays unless `relatedLists` omits it.
-- A tab's **Add** (pick existing records, where offered) is one `/api/v1/batch`
-  write, as the inline save above: a child declaring `enable.apiMethods`
-  without `'bulk'` gets no Add on a parent's tab.
+- A tab's **Add** (pick existing records, where offered) and bulk delete are
+  `/api/v1/batch` writes, as the inline save above: a child declaring
+  `enable.apiMethods` without `'bulk'` gets neither on the tab (row delete
+  stays); with no `apiMethods` it keeps both.
 - The parent's `relatedLists` is the tab list (objectstack-ui Record Page): declared,
   only the named lists show, in order, built-ins by name
   (`sys_attachment`, `sys_approval_request`, `sys_activity`). An entry is the child,
@@ -336,8 +337,6 @@ references the parent through several FKs yields **one related list per FK**; a 
 surfaces a "children" list.
 
 ## Incorrect vs Correct
-
-### ❌ Incorrect — Native Many-to-Many
 
 No `many_to_many` field type exists: use a junction object.
 

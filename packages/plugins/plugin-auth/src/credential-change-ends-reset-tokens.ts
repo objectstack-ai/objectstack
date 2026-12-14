@@ -68,12 +68,14 @@
  *
  * ## Secondary storage
  *
- * With a host `secondaryStorage` (handed to the factory adapter in the
- * `AuthManager` composition; the raw adapter is handed none), better-auth also
- * caches every verification value under `verification:IDENTIFIER`, and the
- * auth instance sets `verification.storeInDatabase`, so the row stays the
- * record. The cache entry of every ended token is deleted too, so a read the
- * cache answers first finds nothing either.
+ * The `AuthManager` composition hands better-auth no `secondaryStorage` (the
+ * host session store option is retired and refused at boot,
+ * `host-session-cache-retired.ts`), so a verification value is a row and
+ * nothing else. The cache arm below stays for a better-auth instance the host
+ * built itself (`authInstance`) with a `secondaryStorage`: better-auth then
+ * also caches every verification value under `verification:IDENTIFIER`, and
+ * the cache entry of every ended token is deleted too, so a read the cache
+ * answers first finds nothing either.
  *
  * A link's cache entry is keyed by its token, which only a read of its row can
  * name, and `sys_verification.identifier` is `internal`, so the link rows are
@@ -116,7 +118,7 @@ export interface ResetTokenCache {
 }
 
 export interface EndResetTokensOptions {
-  /** The host's `secondaryStorage`, when one is configured. */
+  /** better-auth's `secondaryStorage`, when the instance was built with one (`authInstance` only). */
   readonly cache?: ResetTokenCache;
   /** The RAW engine, holder of the privileged `resolveInternalField`. */
   readonly internalFieldEngine?: InternalFieldResolvingEngine;
