@@ -385,8 +385,13 @@ export function registerDefaultMetadataSchemas(): void {
   // `answersFrom` and `triggerConditions` optional, so the required-fields
   // default would keep the AI Instructions and Triggers sections off the
   // create form. The served form's collapsed Triggers section stays collapsed.
+  // `tools` is a create row but `SkillSchema` requires the array, so the create
+  // body starts from the spec seed's empty list (`metadata-create-seeds.ts`):
+  // without it a save made before `/meta/types` serves the seed omits `tools`
+  // and is refused (objectstack#41157).
   registerMetadataResource({
     type: 'skill',
+    createDefaults: { tools: [] },
     createFields: [
       'label',
       'name',

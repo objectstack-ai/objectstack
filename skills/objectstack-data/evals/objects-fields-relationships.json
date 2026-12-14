@@ -635,6 +635,36 @@
           "reference: 'account'"
         ]
       }
+    },
+    {
+      "id": 36,
+      "prompt": "We installed HotCRM (`hotcrm`, namespace `crm`). What we add to its objects we save at runtime as `object_extension` items into its paired package `hotcrm.custom`, like the field we put on `crm_account`. HR now wants a `badge_number` for every user of the platform, and a colleague plans to save one more such item, this time on the platform's `sys_user` object. Is that the right route, and what do we build instead if it is not? Write the declaration in your answer.",
+      "expected_output": "It is not. `sys_user` is a kernel object (its package's scope is `system`), and a kernel object takes no `object_extension` item from another package, a paired `.custom` package included: save, publish, restore and a pair's install answer `400 VALIDATION_ERROR` at `extend`, which `os validate` / `os build` do not foresee. The data is kept in an object of your own that looks the user up, for example `staff_badge` with `user: Field.lookup('sys_user', { required: true })` (a `type: 'user'` field is the same lookup) and `badge_number: Field.text({ label: 'Badge number' })`, one record per user. An ordinary platform object such as `sys_task` is not a kernel object and can still be extended from a pair.",
+      "files": [],
+      "assertions": {
+        "must_contain_any": [
+          [
+            "Field.lookup",
+            "type: 'lookup'",
+            "\"type\": \"lookup\"",
+            "type: 'user'",
+            "\"type\": \"user\"",
+            "Field.user("
+          ],
+          [
+            "kernel",
+            "Kernel",
+            "VALIDATION_ERROR",
+            "400"
+          ]
+        ],
+        "must_not_contain": [
+          "extend: 'sys_user',",
+          "extend: \"sys_user\",",
+          "\"extend\": \"sys_user\",",
+          "name: 'sys_user'"
+        ]
+      }
     }
   ]
 }
