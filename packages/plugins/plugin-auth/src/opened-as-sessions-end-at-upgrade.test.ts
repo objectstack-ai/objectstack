@@ -163,7 +163,8 @@ describe('sessions opened as another user before this release end at upgrade', (
       registerService: vi.fn(),
       getService: vi.fn((name: string) => {
         if (name === 'objectql') return engine;
-        throw new Error(`Service not found: ${name}`);
+        if (name === 'manifest') return { register: vi.fn() };
+        return undefined;
       }),
       getServices: vi.fn(() => new Map()),
       hook: vi.fn((name: string, h: () => Promise<void>) => { if (name === 'kernel:ready') handlers.push(h); }),
