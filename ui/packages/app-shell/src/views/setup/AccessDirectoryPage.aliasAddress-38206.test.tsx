@@ -8,8 +8,8 @@
  * so Positions → New rendered a blank page instead of opening the editor.
  *
  * At both addresses:
- *  1. A create (`position/new`) opens in Studio, on the environment scope's
- *     editor.
+ *  1. A create (`permission/new`) opens in Studio, on the environment scope's
+ *     editor. (A position's create is Setup's own page, objectstack#41277.)
  *  2. A type's list outside the environment scope gets it, and the list renders.
  *     The scoped address is spelled at the `setup` alias, as
  *     `accessDirectoryLocation` spells it (kept as is); the shell serves the
@@ -34,6 +34,10 @@ function PageStub({ page }: { page: string }) {
 vi.mock('../metadata-admin/index.js', () => ({
   MetadataDirectoryPage: () => <PageStub page="directory" />,
   MetadataResourceListPage: () => <PageStub page="list" />,
+}));
+
+vi.mock('./positions/SetupPositionsPage.js', () => ({
+  SetupPositionsPage: () => <div data-testid="positions-page" />,
 }));
 
 vi.mock('@object-ui/permissions', async (importOriginal) => ({
@@ -76,16 +80,25 @@ const ADDRESSES = [
 
 describe.each(ADDRESSES)('at %s (objectstack#38206)', (_label, base) => {
   it('a create opens in Studio, on the environment scope\'s editor', async () => {
-    mount(`${base}/position/new?scope=environment`);
+    mount(`${base}/permission/new?scope=environment`);
     expect(await screen.findByTestId('studio')).toBeInTheDocument();
-    expect(where()).toBe('/studio/~all/metadata/position/new?scope=environment');
+    expect(where()).toBe('/studio/~all/metadata/permission/new?scope=environment');
   });
 
   it('a list outside the environment scope gets it, and the list renders', async () => {
-    mount(`${base}/position`);
+    mount(`${base}/permission`);
     const el = await screen.findByTestId('area-page');
     expect(el.getAttribute('data-page')).toBe('list');
-    expect(el.getAttribute('data-type')).toBe('position');
-    expect(where()).toBe(`${SETUP}/position?scope=environment`);
+    expect(el.getAttribute('data-type')).toBe('permission');
+    expect(where()).toBe(`${SETUP}/permission?scope=environment`);
+  });
+});
+
+describe.each(ADDRESSES)('positions at %s (objectstack#41277)', (_label, base) => {
+  it('a position\'s create is Setup\'s own page, never Studio', async () => {
+    mount(`${base}/position/new?scope=environment`);
+    expect(await screen.findByTestId('positions-page')).toBeInTheDocument();
+    expect(where()).toBe(`${base}/position/new?scope=environment`);
+    expect(screen.queryByTestId('studio')).toBeNull();
   });
 });

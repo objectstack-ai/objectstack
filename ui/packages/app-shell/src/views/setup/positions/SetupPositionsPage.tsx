@@ -23,7 +23,7 @@ import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
 import { usePositionsCopy } from './positionsCopy.js';
 import { PositionsContext, type PositionsContextValue } from './positionsUi.js';
 import { useSetupPositions } from './useSetupPositions.js';
-import { PositionsListPage } from './PositionsListPage.js';
+import { NEW_POSITION_SEGMENT, PositionsListPage } from './PositionsListPage.js';
 import { PositionPage } from './PositionPage.js';
 
 export function SetupPositionsPage(): React.ReactElement {
@@ -43,6 +43,7 @@ export function SetupPositionsPage(): React.ReactElement {
         <div className="min-h-0 flex-1">
           <Routes>
             <Route index element={<PositionsListPage />} />
+            <Route path={NEW_POSITION_SEGMENT} element={<PositionsListPage creatingAtStart />} />
             <Route path=":name/*" element={<PositionPage />} />
           </Routes>
         </div>

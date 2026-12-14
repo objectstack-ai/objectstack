@@ -129,15 +129,15 @@ export function studioAddressAfterSetupMove(address: string): string {
  *  - a list of another type is the cross-package list, which stays in Studio;
  *  - an item, a create or a history opens in Studio, on the same path below
  *    the cross-package leg, the query kept (ADR-0146 D1);
- *  - except positions: the list, each position and its tabs are served here
- *    ({@link SETUP_POSITIONS_TYPE}), whatever the query.
+ *  - except positions: each position, its tabs and the create address are
+ *    served here ({@link SETUP_POSITIONS_TYPE}); its list is any list.
  */
 export function accessDirectoryLocation(rest: string, search: string): string | null {
   const params = new URLSearchParams(search);
   const segments = decodedSegments(rest);
   if (!segments) return ACCESS_DIRECTORY_PATH;
   if (segments.length === 0) return null;
-  if (segments[0] === SETUP_POSITIONS_TYPE) return null;
+  if (segments[0] === SETUP_POSITIONS_TYPE && segments.length > 1) return null;
   const studio = () =>
     studioMetadataAreaAddress(STUDIO_ALL_PACKAGES_SEGMENT, rest.replace(/^\/+|\/+$/g, ''), { query: params });
   if (segments.length > 1 || !isAccessDirectoryType(segments[0])) return studio();

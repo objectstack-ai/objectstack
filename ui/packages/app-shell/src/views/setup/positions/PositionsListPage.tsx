@@ -54,14 +54,17 @@ import {
 } from './positionsUi.js';
 import { PositionFormDialog } from './PositionFormDialog.js';
 
-export function PositionsListPage(): React.ReactElement {
+/** The create address below the list (`position/new`): the list with the new-position form open. */
+export const NEW_POSITION_SEGMENT = 'new';
+
+export function PositionsListPage({ creatingAtStart = false }: { creatingAtStart?: boolean }): React.ReactElement {
   const { data, canWrite } = usePositionsContext();
   const { c } = usePositionsCopy();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const sourceOfItem = usePositionSourceOf();
   const [query, setQuery] = React.useState('');
-  const [creating, setCreating] = React.useState(false);
+  const [creating, setCreating] = React.useState(creatingAtStart && canWrite);
 
   const ordered = React.useMemo(
     () => orderPositions(data.positions, sourceOfItem.position),
@@ -74,7 +77,10 @@ export function PositionsListPage(): React.ReactElement {
     data.suggestions.state === 'read' ? everyoneSuggestions(data.suggestions.rows).pending.length : 0;
 
   // Absolute: a relative link resolves against the enclosing splat route's whole match.
-  const open = (name: string) => navigate(`${pathname.replace(/\/+$/, '')}/${encodeURIComponent(name)}`);
+  const listPath = creatingAtStart
+    ? pathname.replace(/\/+$/, '').replace(new RegExp(`/${NEW_POSITION_SEGMENT}$`), '')
+    : pathname.replace(/\/+$/, '');
+  const open = (name: string) => navigate(`${listPath}/${encodeURIComponent(name)}`);
 
   return (
     <div className="flex h-full flex-col overflow-auto" data-testid="setup-positions-list">
@@ -213,7 +219,10 @@ export function PositionsListPage(): React.ReactElement {
       {creating && (
         <PositionFormDialog
           mode="create"
-          onClose={() => setCreating(false)}
+          onClose={() => {
+            setCreating(false);
+            if (creatingAtStart) navigate(listPath, { replace: true });
+          }}
           onCreated={(name) => {
             setCreating(false);
             open(name);

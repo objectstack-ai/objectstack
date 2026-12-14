@@ -10,6 +10,8 @@
  *     cross-package leg's host shape (no package, writable), rooted at the page.
  *  3. A list outside the environment scope gets it; an item, a create and a
  *     history open in Studio, on the environment scope's editor.
+ *  4. objectstack#41277 — except positions: the list and everything below it
+ *     are Setup's own positions pages, never Studio.
  *
  * The metadata-admin pages are stubs printing the host they read; the gate is
  * `usePermissions`' answer, stubbed.
@@ -33,6 +35,13 @@ function PageStub({ page }: { page: string }) {
 vi.mock('../metadata-admin/index.js', () => ({
   MetadataDirectoryPage: () => <PageStub page="directory" />,
   MetadataResourceListPage: () => <PageStub page="list" />,
+}));
+
+vi.mock('./positions/SetupPositionsPage.js', () => ({
+  SetupPositionsPage: () => {
+    const rest = useParams()['*'] ?? '';
+    return <div data-testid="positions-page" data-rest={rest} />;
+  },
 }));
 
 const held = vi.hoisted(() => ({ capabilities: ['studio.access'] as string[] | undefined }));
@@ -116,7 +125,7 @@ describe('the pages it mounts (objectstack#37565)', () => {
     expect(where()).toBe(SETUP);
   });
 
-  it.each(['permission', 'position', 'capability', 'sharing_rule'])('a type\'s list in the environment scope: %s', async (type) => {
+  it.each(['permission', 'capability', 'sharing_rule'])('a type\'s list in the environment scope: %s', async (type) => {
     mount(`${SETUP}/${type}?scope=environment`);
     expect(await page()).toEqual({ page: 'list', type, host: HOST });
     expect(where()).toBe(`${SETUP}/${type}?scope=environment`);
@@ -131,12 +140,34 @@ describe('the pages it mounts (objectstack#37565)', () => {
   it.each([
     [`${SETUP}/permission/admin?scope=environment`, '/studio/~all/metadata/permission/admin?scope=environment'],
     [`${SETUP}/permission/new?scope=environment`, '/studio/~all/metadata/permission/new?scope=environment'],
-    [`${SETUP}/position/manager/history?scope=environment`, '/studio/~all/metadata/position/manager/history?scope=environment'],
     [`${SETUP}/flow`, '/studio/~all/metadata/flow'],
   ])('%s opens in Studio, in one hop: %s', async (from, to) => {
     mount(from);
     expect(await screen.findByTestId('studio')).toBeInTheDocument();
     expect(where()).toBe(to);
     expect(screen.queryByTestId('area-page')).toBeNull();
+  });
+});
+
+describe('positions are Setup\'s own pages (objectstack#41277)', () => {
+  it.each([
+    [`${SETUP}/position?scope=environment`, ''],
+    [`${SETUP}/position/manager`, 'manager'],
+    [`${SETUP}/position/manager/members`, 'manager/members'],
+    [`${SETUP}/position/manager/history?scope=environment`, 'manager/history'],
+    [`${SETUP}/position/new?scope=environment`, 'new'],
+  ])('%s is served by the positions page, in Setup', async (from, rest) => {
+    mount(from);
+    const el = await screen.findByTestId('positions-page');
+    expect(el.getAttribute('data-rest')).toBe(rest);
+    expect(where()).toBe(from);
+    expect(screen.queryByTestId('studio')).toBeNull();
+    expect(screen.queryByTestId('area-page')).toBeNull();
+  });
+
+  it('the bare list gets the environment scope, as every directory list does', async () => {
+    mount(`${SETUP}/position`);
+    expect(await screen.findByTestId('positions-page')).toBeInTheDocument();
+    expect(where()).toBe(`${SETUP}/position?scope=environment`);
   });
 });

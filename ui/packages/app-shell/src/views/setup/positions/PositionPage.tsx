@@ -149,12 +149,11 @@ export function PositionPage(): React.ReactElement {
         <p className="mt-1 text-sm text-muted-foreground" data-testid="position-page-intro">
           {introOf(position, source, c)}
         </p>
-        <nav className="mt-3 flex gap-5 overflow-x-auto text-sm" role="tablist" data-testid="position-tabs">
+        <nav className="mt-3 flex gap-5 overflow-x-auto text-sm" data-testid="position-tabs">
           {tabs.map((tab) => (
             <NavLink
               key={tab.id}
               to={`${paths.position}/${tab.id}`}
-              role="tab"
               data-testid={`position-tab-link-${tab.id}`}
               className={({ isActive }) =>
                 cn(
