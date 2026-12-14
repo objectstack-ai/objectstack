@@ -10234,12 +10234,18 @@ export function selfTest({ tier = 'full' } = {}) {
   // LIVE: the classification against the real derivation, in BOTH directions.
   // The positive alone would pass on a rule that classified everything; the
   // negative alone would pass on a rule that classified nothing.
-  // Two invocations of the one queue guard read the payload: the judgment, and
-  // the `pull_request` leg's `--toolchain-needed` install gate.
+  // Three invocations of the one queue guard read the payload: the pull_request leg's judgment, the queue leg's
+  // judgment (the base's copy, naming the queued checkout with `--judged-tree`), and the pull_request leg's
+  // `--toolchain-needed` install gate.
   const liveCiOnly = [...liveDiscovery.byCheck].filter(([, e]) => e.ciOnly);
-  const QUEUE_GUARD_CI_FAMILIES = ['scripts/pm/check-governed-queue-guard.mjs', 'scripts/pm/check-governed-queue-guard.mjs --toolchain-needed'];
+  const QUEUE_GUARD_CI_FAMILIES = [
+    'scripts/pm/check-governed-queue-guard.mjs',
+    'scripts/pm/check-governed-queue-guard.mjs --judged-tree="$GITHUB_WORKSPACE" --first-pass',
+    'scripts/pm/check-governed-queue-guard.mjs --judged-tree="$GITHUB_WORKSPACE" --second-pass --deferred="$DEFERRED"',
+    'scripts/pm/check-governed-queue-guard.mjs --toolchain-needed',
+  ];
   t(
-    `LIVE: exactly the queue guard's two payload-reading invocations classify CI-measured (got: ${liveCiOnly.map(([c]) => c).join(', ') || 'none'})`,
+    `LIVE: exactly the queue guard's four payload-reading invocations classify CI-measured (got: ${liveCiOnly.map(([c]) => c).join(', ') || 'none'})`,
     liveCiOnly.map(([c]) => c).sort().join('|') === QUEUE_GUARD_CI_FAMILIES.join('|'),
   );
   t(

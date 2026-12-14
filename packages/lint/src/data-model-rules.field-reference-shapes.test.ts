@@ -58,6 +58,19 @@ describe('field/reference-on-non-reference-type', () => {
     expect(hit[0].message).not.toContain('record picker');
   });
 
+  it('names no record picker on the types the record page opens no inline picker for', () => {
+    // html / richtext edit in the multi-line text editor before the reference
+    // branch; the credential and container types get no inline editor at all.
+    for (const type of ['html', 'richtext', 'password', 'secret', 'vector', 'composite', 'record', 'repeater']) {
+      const hit = lintFieldReferenceShapes([object({ account: { type, label: 'Account', reference: 'account' } })]).filter(
+        (f) => f.rule === REFERENCE_ON_NON_REFERENCE_TYPE,
+      );
+      expect(hit, type).toHaveLength(1);
+      expect(hit[0], type).toMatchObject({ severity: 'error', path: 'objects[0].fields.account.reference' });
+      expect(hit[0].message, type).not.toContain('record picker');
+    }
+  });
+
   it('is silent on the four reference types, on a summary, and on a blank reference', () => {
     const findings = lintFieldReferenceShapes([
       object({

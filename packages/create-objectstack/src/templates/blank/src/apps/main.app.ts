@@ -13,7 +13,7 @@ import * as UI from '@objectstack/spec/ui';
 // declares no copy of them, so a task or a note can be about any record
 // without changing who may see that record. No entry carries a label: each
 // shows the current, localized label of what it opens.
-const mainApp: UI.App = {
+export const MainApp: UI.App = {
   name: 'blank_app',
   label: 'Workspace',
   navigation: [
@@ -24,5 +24,3 @@ const mainApp: UI.App = {
     { id: 'nav_notes', type: 'object', objectName: 'sys_note', requiresObject: 'sys_note', icon: 'notebook-pen' },
   ],
 };
-
-export default mainApp;

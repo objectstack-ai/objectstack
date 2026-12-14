@@ -478,7 +478,7 @@
  *     `Rule-change-verified:` line equal to the declared value
  *     (`ruleChangeRecordVerdict`), and a record carried across a head move must
  *     not have crossed a `.claude/**` hunk (`ruleChangeCarryRefusal`);
- *   - the four guard instruments and this guard's own workflow file are plain
+ *   - the guard instruments and this guard's own workflow file are plain
  *     Tier H rows of the register, so nothing here names them;
  *   - the `pull_request` early-warning leg reads the body its event payload
  *     carries (the body as of the event: an edit after it is read by the next
@@ -724,6 +724,7 @@ import {
   assertGovernedRepo,
   forkVerdict,
   generatedExceptionFor,
+  generatorCoEditProvenance,
   governedPathsIn,
   governedSurfacesFor,
   governedTierFor,
@@ -749,6 +750,28 @@ import {
 import { CLAUSE2_ARMS, CLAUSE2_VALUES, METADATA_PROTOCOL_KINDS, readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
 import { gitFreeEnv } from '../git-env.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
+import {
+  DEFERRED_FLAG,
+  FIRST_PASS_FLAG,
+  JUDGED_TREE_FLAG,
+  PASS_FIRST,
+  PASS_SECOND,
+  PASS_SINGLE,
+  QUEUE_INSTRUMENTS_DIR,
+  SECOND_PASS_FLAG,
+  decideDeferredCandidates,
+  deferredFrom,
+  firstPassDecision,
+  firstPassExit,
+  GUARD_CORE_ROOTS,
+  staticImportClosure,
+  staticImportsIn,
+  judgedTreeFrom,
+  judgmentPassFrom,
+  queueInstrumentReasons,
+  renderQueueInstrumentRefusal,
+  writeStepOutputs,
+} from './governed-instruments.mjs';
 
 // ── The self-test's own battery roster and floor (#13489) ──────────────────
 //
@@ -819,6 +842,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⚖️ #35321 at the queue: guard instruments are Tier H, `.claude/**` splits by declaration': 26,
   // The narrowed leg (same ruling): a declared narrowing needs BOTH halves; `added`, `semantic`, `none` are untouched.
   '⚖️ #35321: a declared narrowing lands like Tier H — an authorized approval AND a PASS record': 24,
+  // The queue leg's instruments come from the base (maintainer ruling 2026-11-21, option A): the readers, the YAML,
+  // and the regression fixture with its control.
+  '⚖️ the queue leg judges a change with the base\'s instruments': 43,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -834,7 +860,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // Raised 30 → 31 with the low-risk skills arm battery (#33501): one battery, one row.
 // Raised 31 → 32 with its ADR leg battery (#33539): one battery, one row.
 // Raised 32 → 34 with the two #35321 batteries (the declaration split at the queue, the narrowed leg): two rows.
-const SELF_TEST_BATTERY_FLOOR = 34;
+// Raised 34 → 35 with the base-instruments battery (maintainer ruling 2026-11-21): one battery, one row.
+const SELF_TEST_BATTERY_FLOOR = 35;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -3859,12 +3886,18 @@ export function installStepAudit(source) {
     .slice(1)
     .map((b) => `- ${b}`);
   const nameOf = (b) => (/^- name: (.*)$/m.exec(b)?.[1] ?? /^- uses: (.*)$/m.exec(b)?.[1] ?? '(unnamed)').trim();
-  const selfTestIndex = blocks.findIndex((b) => /check-governed-queue-guard\.mjs --self-test/.test(b));
+  // The LAST self-test step: each leg self-tests the copy it judges with, so there is one per leg, and the toolchain
+  // block starts after both.
+  const selfTestIndex = blocks.findLastIndex((b) => /check-governed-queue-guard\.mjs --self-test/.test(b));
   const judgmentIndex = blocks.findIndex((b) => /run: node scripts\/pm\/check-governed-queue-guard\.mjs\s*$/m.test(b));
   const installIndex = blocks.findIndex((b) => /(?:^|[\s;&|])pnpm install\b/.test(b));
   const installCommand = installIndex === -1 ? '' : (/pnpm install[^\n]*/.exec(blocks[installIndex])?.[0] ?? '').trim();
+  // The toolchain block starts after the queue leg's first pass where there is one: that pass runs before any step
+  // that runs content from the queued tree.
+  const firstPassIndex = blocks.findIndex((b) => /check-governed-queue-guard\.mjs[^\n]* --first-pass\b/.test(b));
+  const startIndex = Math.max(selfTestIndex, firstPassIndex);
   const toolchain =
-    selfTestIndex === -1 || judgmentIndex === -1 ? [] : blocks.filter((_b, i) => i > selfTestIndex && i < judgmentIndex);
+    selfTestIndex === -1 || judgmentIndex === -1 ? [] : blocks.filter((_b, i) => i > startIndex && i < judgmentIndex);
   return {
     steps: blocks.map(nameOf),
     // Each step's own YAML with comment lines dropped: a comment above a step
@@ -4081,7 +4114,7 @@ export function makeLabelReader({ apiUrl, slug, token, fetchImpl = fetch, perPag
  * `{ ok: true, context, where, mergeBase, rows }`, or `{ ok: false, message }`
  * carrying the full ⛔ text the caller prints.
  */
-function readEventDiff(env) {
+function readEventDiff(env, judgedRoot = repoRoot) {
   const eventName = env.GITHUB_EVENT_NAME;
   let payload;
   try {
@@ -4100,7 +4133,7 @@ function readEventDiff(env) {
   if (!context.ok) return { ok: false, message: `⛔ ${CHECK_CONTEXT_NAME}: ${context.reason}.` };
 
   for (const rev of [context.baseSha, context.headSha]) {
-    if (!hasRev(repoRoot, rev)) {
+    if (!hasRev(judgedRoot, rev)) {
       return {
         ok: false,
         message:
@@ -4118,8 +4151,8 @@ function readEventDiff(env) {
   if (where.error) return { ok: false, message: `⛔ ${CHECK_CONTEXT_NAME}: ${where.error}` };
 
   try {
-    const mergeBase = git(repoRoot, ['merge-base', context.baseSha, context.headSha]).trim();
-    const rows = enumerateRows(repoRoot, mergeBase, context.headSha, context.namedPull, { event: context.event });
+    const mergeBase = git(judgedRoot, ['merge-base', context.baseSha, context.headSha]).trim();
+    const rows = enumerateRows(judgedRoot, mergeBase, context.headSha, context.namedPull, { event: context.event });
     return { ok: true, context, where, mergeBase, rows };
   } catch (error) {
     return { ok: false, message: `⛔ ${CHECK_CONTEXT_NAME}: could not read the diff (${String(error?.message ?? error).split('\n')[0]}).` };
@@ -4153,52 +4186,15 @@ export function toolchainNeededAnswer({ eventName, read }) {
   return { needed: false, why: `${commitsInRange(read.rows)} commit(s) in range touch no register path the lift recomputes` };
 }
 
-async function main() {
-  const env = process.env;
-  if (process.argv.includes(TOOLCHAIN_NEEDED_FLAG)) {
-    const { needed, why } = toolchainNeededAnswer({ eventName: env.GITHUB_EVENT_NAME, read: readEventDiff(env) });
-    // stdout carries ONLY the output line the workflow appends to $GITHUB_OUTPUT.
-    console.error(`${CHECK_CONTEXT_NAME} — generator toolchain ${needed ? 'NEEDED' : 'not needed'}: ${why}`);
-    console.log(`needed=${needed}`);
-    return EXIT_CLEAR;
-  }
-
-  const read = readEventDiff(env);
-  if (!read.ok) {
-    console.error(read.message);
-    return EXIT_CANNOT_RUN;
-  }
-  const { context, where, mergeBase } = read;
-  const repo = where.repo;
-
-  const notes = [];
-  let rows = read.rows;
-  let lifted = [];
-  try {
-    const beforeLift = rows;
-    rows = await liftGeneratedExceptions(repoRoot, mergeBase, rows, notes, recomputeProvenanceFor, repo);
-    lifted = liftedPathsBetween(beforeLift, rows);
-    rows = attachWorkflowReadings(rows, { event: context.event, mergeBase, runGit: (args) => git(repoRoot, args) });
-  } catch (error) {
-    console.error(`⛔ ${CHECK_CONTEXT_NAME}: could not read the diff (${String(error?.message ?? error).split('\n')[0]}).`);
-    return EXIT_CANNOT_RUN;
-  }
-
-  const reader = {
-    apiUrl: (env.GITHUB_API_URL ?? 'https://api.github.com').replace(/\/+$/, ''),
-    slug: where.slug,
-    token: env.GITHUB_TOKEN || env.GH_TOKEN || null,
-  };
-  const fetchReviews = makeReviewReader(reader);
-  // ONE network read per pull request for the three legs that each read it; a failed read is not kept, so a
-  // leg that asks again reads again.
-  const fetchPull = oncePerPull(makePullReader(reader));
-  const fetchComments = makeCommentReader(reader);
-  const fetchTimeline = makeTimelineReader(reader);
-  const fetchLabels = makeLabelReader(reader);
-
-  const runGit = (args, input) => git(repoRoot, args, input);
-  const verdict = await runGuard({ event: context.event, repo, rows, fetchReviews, fetchPull, fetchComments, fetchTimeline, fetchLabels, lifted, runGit, baseRef: context.baseSha ?? null, pullBody: context.body ?? null });
+/**
+ * One judgment of a diff's rows: the governed leg, the SIZE leg and the NARROWED leg, through readers built once per
+ * run. Returns the report and the exit code; the caller prints. `rowsRead` is the diff as read (for the commit count),
+ * `rows` and `lifted` the rows after a lift. The FIRST pass judges twice through one set of readers, so every pull
+ * request is read once (`oncePerPull`).
+ */
+async function judgeRows({ context, repo, rowsRead, rows, lifted, notes, readers, runGit, loadRecognisers }) {
+  const { fetchReviews, fetchPull, fetchComments, fetchTimeline, fetchLabels } = readers;
+  const verdict = await runGuard({ event: context.event, repo, rows, fetchReviews, fetchPull, fetchComments, fetchTimeline, fetchLabels, loadRecognisers, lifted, runGit, baseRef: context.baseSha ?? null, pullBody: context.body ?? null });
   // The SIZE leg (#19036): every queued pull request, through the same pull
   // reader the governed leg reads heads with. `merge_group` only, '' on the
   // other leg, so the `pull_request` output is byte-identical to what it was.
@@ -4230,27 +4226,18 @@ async function main() {
     fetchTimeline,
     fetchComments,
     approvals: new Map(verdict.entries.map((e) => [e.pr, e.enqueue === undefined ? e.approval : { ...e.approval, enqueue: e.enqueue }])),
+    loadRecognisers,
     runGit,
     baseRef: context.baseSha ?? null,
   });
   const narrowedBlock = renderNarrowedVerdict(narrowed);
   const report = [
-    `${context.label} — ${commitsInRange(read.rows)} commit(s) in range`,
+    `${context.label} — ${commitsInRange(rowsRead)} commit(s) in range`,
     ...notes,
     renderGuardVerdict(verdict),
     ...(sizeBlock === '' ? [] : ['', sizeBlock]),
     ...(narrowedBlock === '' ? [] : ['', narrowedBlock]),
   ].join('\n');
-  console.log(report);
-
-  // The step summary is where a reader actually looks at a red queue build.
-  if (env.GITHUB_STEP_SUMMARY) {
-    try {
-      appendFileSync(env.GITHUB_STEP_SUMMARY, `## ${CHECK_CONTEXT_NAME}\n\n\`\`\`text\n${report}\n\`\`\`\n`);
-    } catch {
-      /* a summary that cannot be written changes no verdict */
-    }
-  }
   // BOTH legs are always evaluated and BOTH blocks are always printed, so no
   // reading is lost whichever refuses. The precedence is `groupExitCode`'s and
   // is pinned there: governed, then size — the governed refusal's remedy is the
@@ -4258,7 +4245,166 @@ async function main() {
   // or the maintainer's own direct merge, Prime Directive #14), the size
   // refusal's is the same human terminal. ⛔ No leg's code is swallowed
   // silently — every block states its refusal in full either way.
-  return groupExitCode({ governed: verdict, size, narrowed });
+  return { report, code: groupExitCode({ governed: verdict, size, narrowed }) };
+}
+
+/** The run's GitHub readers, built once: every judgment of the run shares them. */
+function makeRunReaders(env, where) {
+  const reader = {
+    apiUrl: (env.GITHUB_API_URL ?? 'https://api.github.com').replace(/\/+$/, ''),
+    slug: where.slug,
+    token: env.GITHUB_TOKEN || env.GH_TOKEN || null,
+  };
+  const fetchReviews = makeReviewReader(reader);
+  // ONE network read per pull request for the three legs that each read it; a failed read is not kept, so a
+  // leg that asks again reads again.
+  const fetchPull = oncePerPull(makePullReader(reader));
+  const fetchComments = makeCommentReader(reader);
+  const fetchTimeline = makeTimelineReader(reader);
+  const fetchLabels = makeLabelReader(reader);
+
+  return { fetchReviews, fetchPull, fetchComments, fetchTimeline, fetchLabels };
+}
+
+async function main() {
+  const env = process.env;
+  if (process.argv.includes(TOOLCHAIN_NEEDED_FLAG)) {
+    const { needed, why } = toolchainNeededAnswer({ eventName: env.GITHUB_EVENT_NAME, read: readEventDiff(env) });
+    // stdout carries ONLY the output line the workflow appends to $GITHUB_OUTPUT.
+    console.error(`${CHECK_CONTEXT_NAME} — generator toolchain ${needed ? 'NEEDED' : 'not needed'}: ${why}`);
+    console.log(`needed=${needed}`);
+    return EXIT_CLEAR;
+  }
+
+  // The checkout being judged: the one named by `--judged-tree` (the queue leg, which runs the base's copy of this
+  // file from elsewhere), otherwise the one this file runs from (the pull_request leg, a seat's local run).
+  const argv = process.argv.slice(2);
+  let judgedRoot;
+  let pass;
+  try {
+    judgedRoot = resolve(judgedTreeFrom(argv) ?? repoRoot);
+    pass = judgmentPassFrom(argv);
+  } catch (error) {
+    console.error(`⛔ ${CHECK_CONTEXT_NAME}: ${String(error?.message ?? error)}.`);
+    return EXIT_CANNOT_RUN;
+  }
+  const read = readEventDiff(env, judgedRoot);
+  if (!read.ok) {
+    console.error(read.message);
+    return EXIT_CANNOT_RUN;
+  }
+  const { context, where, mergeBase } = read;
+  // The queue leg judges a change with the base's instruments (maintainer ruling 2026-11-21, option A): this copy
+  // judges nothing on `merge_group` unless it is the one the workflow materialised from the group's base, and it
+  // judges there in two passes — the first before any step that runs content from the queued tree.
+  if (context.event === EVENT_MERGE_GROUP) {
+    const reasons = queueInstrumentReasons({ instrumentRoot: repoRoot, judgedRoot, baseSha: context.baseSha, readGit: (root, args) => git(root, args) });
+    if (pass === PASS_SINGLE) reasons.push(`the queue leg judges in two passes (${FIRST_PASS_FLAG}, then ${SECOND_PASS_FLAG}); this run named neither`);
+    if (reasons.length > 0) {
+      console.error(renderQueueInstrumentRefusal(CHECK_CONTEXT_NAME, reasons));
+      return EXIT_CANNOT_RUN;
+    }
+  } else if (pass !== PASS_SINGLE) {
+    console.error(`⛔ ${CHECK_CONTEXT_NAME}: ${FIRST_PASS_FLAG} and ${SECOND_PASS_FLAG} are the merge_group leg's; this is ${context.event}.`);
+    return EXIT_CANNOT_RUN;
+  }
+  const repo = where.repo;
+
+  // The SECOND pass decides the deferred generated-surface candidates alone: no API read, no other verdict.
+  if (pass === PASS_SECOND) {
+    const outcome = await decideDeferredCandidates({
+      deferredArg: deferredFrom(argv),
+      rows: read.rows,
+      mergeBase,
+      recompute: (hits, options) => recomputeProvenanceFor(judgedRoot, hits, options),
+      groupHits: groupHitsByException,
+      isCandidate: (path) => generatedExceptionFor(path) !== null,
+      refusalCodes: [EXIT_REFUSED_UNAPPROVED, EXIT_REFUSED_UNREADABLE, EXIT_REFUSED_UNATTRIBUTED, EXIT_REFUSED_OVERSIZED, EXIT_REFUSED_SIZE_UNREADABLE, EXIT_REFUSED_NARROWED, EXIT_REFUSED_NARROWED_UNREADABLE],
+      cannotRun: EXIT_CANNOT_RUN,
+    });
+    console.log(`${context.label} — SECOND PASS\n${outcome.lines.join('\n')}`);
+    return outcome.code;
+  }
+
+  // The judge's instruments load BEFORE the lift: the lift runs the judged tree's generator, and nothing that runs
+  // may precede the load of what judges it.
+  let preloaded;
+  try {
+    preloaded = await loadRecordRecognisers();
+  } catch (error) {
+    preloaded = { available: false, reason: `the recogniser load threw: ${String(error?.message ?? error).split('\n')[0]}` };
+  }
+  const loadRecognisers = async () => preloaded;
+  const runGit = (args, input) => git(judgedRoot, args, input);
+  const readers = makeRunReaders(env, where);
+
+  const judgeWith = async (recompute) => {
+    const notes = [];
+    const beforeLift = read.rows;
+    const lifted0 = await liftGeneratedExceptions(judgedRoot, mergeBase, beforeLift, notes, recompute, repo);
+    const lifted = liftedPathsBetween(beforeLift, lifted0);
+    const rows = attachWorkflowReadings(lifted0, { event: context.event, mergeBase, runGit: (args) => git(judgedRoot, args) });
+    return judgeRows({ context, repo, rowsRead: read.rows, rows, lifted, notes, readers, runGit, loadRecognisers });
+  };
+
+  let outcome;
+  try {
+    if (pass === PASS_FIRST) {
+      const deferred = new Set();
+      const held = await judgeWith(deferredRecompute(deferred));
+      let presumed = null;
+      if (held.code !== EXIT_CLEAR && deferred.size > 0) presumed = await judgeWith(presumedRecompute());
+      const decision = firstPassDecision({ held, presumed, deferred: [...deferred] });
+      const exit = firstPassExit(decision, writeStepOutputs(env, decision.outputs), EXIT_CANNOT_RUN);
+      outcome = { report: [held.report, '', ...exit.lines].join('\n'), code: exit.code };
+    } else {
+      outcome = await judgeWith(recomputeProvenanceFor);
+    }
+  } catch (error) {
+    console.error(`⛔ ${CHECK_CONTEXT_NAME}: could not read the diff (${String(error?.message ?? error).split('\n')[0]}).`);
+    return EXIT_CANNOT_RUN;
+  }
+  console.log(outcome.report);
+
+  // The step summary is where a reader actually looks at a red queue build.
+  if (env.GITHUB_STEP_SUMMARY) {
+    try {
+      appendFileSync(env.GITHUB_STEP_SUMMARY, `## ${CHECK_CONTEXT_NAME}\n\n\`\`\`text\n${outcome.report}\n\`\`\`\n`);
+    } catch {
+      /* a summary that cannot be written changes no verdict */
+    }
+  }
+  return outcome.code;
+}
+
+/** The recompute the FIRST pass lifts with: the co-edit fence decides; every other candidate is DEFERRED, governed. */
+function deferredRecompute(deferred) {
+  return async (_root, hitsByEntry, { allPaths = [] } = {}) => {
+    const provenance = new Map();
+    for (const [entry, paths] of hitsByEntry) {
+      const fenced = generatorCoEditProvenance(allPaths, entry);
+      for (const path of paths) {
+        if (fenced) provenance.set(path, fenced);
+        else {
+          deferred.add(path);
+          provenance.set(path, { pureRegeneration: false, reason: 'deferred to the second pass, which runs the generator after the toolchain install' });
+        }
+      }
+    }
+    return provenance;
+  };
+}
+
+/** The recompute the FIRST pass asks "would the rest clear?" with: the fence decides; every other candidate lifts. */
+function presumedRecompute() {
+  return async (_root, hitsByEntry, { allPaths = [] } = {}) => {
+    const provenance = new Map();
+    for (const [entry, paths] of hitsByEntry) {
+      const fenced = generatorCoEditProvenance(allPaths, entry);
+      for (const path of paths) provenance.set(path, fenced ?? { pureRegeneration: true, reason: 'presumed by the first pass; the second pass decides it' });
+    }
+    return provenance;
+  };
 }
 
 // ⛔ NOT `process.exitCode = await main()`, and this is not a style choice.
@@ -4416,7 +4562,7 @@ export async function selfTest() {
   assert('an-unapproved-workflow-PR-is-REFUSED-at-the-queue-on-the-Tier-H-terminal', wfRefused.exitCode === EXIT_REFUSED_UNAPPROVED && renderGuardVerdict(wfRefused).includes(WF) && /landing tier: H/.test(renderGuardVerdict(wfRefused)), renderGuardVerdict(wfRefused));
   assert('and-an-authorized-approval-on-the-head-clears-it', run('merge_group', [row(23043, [WF])], new Map([[23043, authorizedPass()]])).exitCode === EXIT_CLEAR);
   const wfClearText = renderGuardVerdict(run('merge_group', [row(3, ['.github/ISSUE_TEMPLATE/bug.md'])]));
-  assert('the-clear-words-count-the-rows-that-govern-THIS-repository-and-name-it', /17 surfaces govern objectstack/.test(wfClearText), wfClearText);
+  assert('the-clear-words-count-the-rows-that-govern-THIS-repository-and-name-it', /24 surfaces govern objectstack/.test(wfClearText), wfClearText);
   const threw = (fn) => { try { fn(); return null; } catch (error) { return error; } };
   assert('⛔ decomposeGovernedWork-without-a-repository-is-an-ERROR-never-a-clear', threw(() => decomposeGovernedWork([row(1, [WF])])) instanceof TypeError && /decomposeGovernedWork wants the repository/.test(threw(() => decomposeGovernedWork([row(1, [WF])])).message));
   const liftRejects = await liftGeneratedExceptions('/w', 'base', [], []).then(() => null, (error) => error);
@@ -6045,10 +6191,11 @@ export async function selfTest() {
       question?.body ?? '(no toolchain question step)',
     );
     const gate = "steps.toolchain.outputs.needed != 'false'";
+    const HANDOVER = "steps.judge.outputs.second_pass == 'needed'";
     const installChain = stepBodies.filter((s) => /setup-pnpm|pnpm store path|actions\/cache(?:\/restore)?@|pnpm install\b/.test(s.body));
     assert(
-      '⭐ every-install-step-is-gated-on-NOT-FALSE-so-a-skipped-or-failed-question-installs',
-      installChain.length === 4 && installChain.every((s) => s.body.includes(`if: ${gate}`)) && !/outputs\.needed == 'true'/.test(wf),
+      '⭐ every-install-step-is-gated-on-NOT-FALSE-on-the-pull_request-leg-and-on-a-WRITTEN-handover-on-the-queue-leg',
+      installChain.length === 4 && installChain.every((s) => s.body.includes(`if: (github.event_name == 'pull_request' && ${gate}) || ${HANDOVER}`)) && !/outputs\.needed == 'true'/.test(wf),
       JSON.stringify(installChain.map((s) => s.name)),
     );
     const restore = stepBodies.find((s) => /^\s*run:\s*git sparse-checkout disable\s*$/m.test(s.body));
@@ -6060,7 +6207,280 @@ export async function selfTest() {
       restore?.body ?? '(no restore step)',
     );
     const judgment = stepBodies.find((s) => /run: node scripts\/pm\/check-governed-queue-guard\.mjs\s*$/m.test(s.body));
-    assert('the-live-judgment-runs-on-both-legs-unconditionally', judgment !== undefined && !/^\s*if:/m.test(judgment.body), judgment?.body ?? '(no judgment step)');
+    assert(
+      'the-pull_request-leg-judgment-runs-the-copy-it-checked-out-on-that-leg-only',
+      judgment !== undefined && /^\s*if:\s*github\.event_name == 'pull_request'\s*$/m.test(judgment.body),
+      judgment?.body ?? '(no judgment step)',
+    );
+  }
+
+  // ── ⚖️ the queue leg judges a change with the base's instruments (maintainer ruling 2026-11-21, option A) ──
+  //
+  // Three layers, each able to fail alone: the readers (`--judged-tree`, the provenance precondition), the YAML that
+  // materialises the base's copy and runs it on both queue-leg steps, and the REGRESSION FIXTURE — the queue leg run
+  // as the workflow spells it, on a repository whose queued commit drops register rows and edits the surface one of
+  // them governs. Its control is the same leg on an ungoverned edit, which must clear: a fixture that refused
+  // everything would prove nothing.
+  battery('⚖️ the queue leg judges a change with the base\'s instruments');
+  {
+    assert('no flag: the guard judges the checkout it runs from', judgedTreeFrom(['--x']) === null && judgedTreeFrom([]) === null && judgedTreeFrom(undefined) === null);
+    assert('both spellings of the flag are read', judgedTreeFrom([`${JUDGED_TREE_FLAG}=/w`]) === '/w' && judgedTreeFrom([JUDGED_TREE_FLAG, '/w']) === '/w');
+    const throwsOn = (argv) => {
+      try {
+        judgedTreeFrom(argv);
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    assert('⛔ a flag that names no directory throws rather than judging the running checkout', throwsOn([`${JUDGED_TREE_FLAG}=`]) && throwsOn([JUDGED_TREE_FLAG]) && throwsOn([JUDGED_TREE_FLAG, '--self-test']));
+
+    const BASE = 'b'.repeat(40);
+    const fakeGit = ({ head = BASE, status = '', headThrows = false, statusThrows = false } = {}) => (_root, args) => {
+      if (args[0] === 'rev-parse') {
+        if (headThrows) throw Object.assign(new Error('x'), { stderr: 'fatal: not a git repository' });
+        return `${head}\n`;
+      }
+      if (args[0] === 'status') {
+        if (statusThrows) throw new Error('status failed');
+        return status;
+      }
+      throw new Error(`unexpected git ${args.join(' ')}`);
+    };
+    const at = (over = {}, git = fakeGit()) => queueInstrumentReasons({ instrumentRoot: '/runner/base', judgedRoot: '/work/repo', baseSha: BASE, readGit: git, ...over });
+    assert('the base\'s copy, unedited and apart from the judged tree, has no reason against it', at().length === 0, JSON.stringify(at()));
+    assert('⛔ a copy loaded from the judged tree itself is refused', at({ instrumentRoot: '/work/repo' }).some((r) => /running from the queued checkout/.test(r)));
+    assert('⛔ a copy at another commit is refused, naming both shas', at({}, fakeGit({ head: 'c'.repeat(40) })).some((r) => r.includes('c'.repeat(12)) && r.includes(BASE.slice(0, 12))));
+    assert('⛔ a copy with an edit on disk is refused', at({}, fakeGit({ status: ' M scripts/pm/check-governed-merges.mjs\n' })).some((r) => /differs from its HEAD in 1 path/.test(r)));
+    assert('⛔ an unreadable HEAD or status is a reason, never a pass', at({}, fakeGit({ headThrows: true })).some((r) => /no readable HEAD/.test(r)) && at({}, fakeGit({ statusThrows: true })).some((r) => /could not be compared/.test(r)));
+    assert('⛔ an unreadable base sha is a reason', at({ baseSha: undefined }).length === 1 && at({ baseSha: 'main' }).length === 1);
+    assert('the refusal says nothing was judged', /Nothing was judged; this is not a clear\./.test(renderQueueInstrumentRefusal(CHECK_CONTEXT_NAME, ['x'])));
+
+    const own = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+    assert(
+      '⭐ WIRING (source): on merge_group the judgment refuses unless queueInstrumentReasons answers none, and the diff, the lift and every git read take the judged tree',
+      /if \(context\.event === EVENT_MERGE_GROUP\) \{\n\s+const reasons = queueInstrumentReasons\(\{ instrumentRoot: repoRoot, judgedRoot,/.test(own) &&
+        /return EXIT_CANNOT_RUN;\n\s+\}\n\s+\}/.test(own) &&
+        /readEventDiff\(env, judgedRoot\)/.test(own) &&
+        /liftGeneratedExceptions\(judgedRoot, mergeBase/.test(own) &&
+        /const runGit = \(args, input\) => git\(judgedRoot, args, input\);/.test(own),
+    );
+
+    let wf = '';
+    try {
+      wf = readFileSync(join(repoRoot, '.github', 'workflows', CHECK_WORKFLOW), 'utf8');
+    } catch (error) {
+      assert('the-workflow-file-is-readable-for-the-base-instrument-pins', false, String(error?.message ?? error).split('\n')[0]);
+    }
+    const { stepBodies } = installStepAudit(wf);
+    const QUEUE_IF = /^\s*if:\s*github\.event_name != 'pull_request'\s*$/m;
+    const HANDOVER = "steps.judge.outputs.second_pass == 'needed'";
+    const PR_IF = /^\s*if:\s*github\.event_name == 'pull_request'\s*$/m;
+    const BASE_DIR = new RegExp(`^\\s*working-directory: \\$\\{\\{ runner\\.temp \\}\\}/${QUEUE_INSTRUMENTS_DIR}\\s*$`, 'm');
+    const materialise = stepBodies.findIndex((s) => /git worktree add\b/.test(s.body));
+    const m = stepBodies[materialise]?.body ?? '';
+    assert(
+      '⭐ the queue leg materialises scripts and .github from the merge group\'s BASE sha, and that step cannot degrade',
+      materialise !== -1 &&
+        QUEUE_IF.test(m) &&
+        /^\s*BASE_SHA: \$\{\{ github\.event\.merge_group\.base_sha \}\}\s*$/m.test(m) &&
+        m.includes(`git worktree add --detach --no-checkout "$RUNNER_TEMP/${QUEUE_INSTRUMENTS_DIR}" "$BASE_SHA"`) &&
+        m.includes(`git -C "$RUNNER_TEMP/${QUEUE_INSTRUMENTS_DIR}" checkout "$BASE_SHA" -- scripts .github`) &&
+        !/continue-on-error/.test(m),
+      m || '(no materialise step)',
+    );
+    const indexed = stepBodies.map((s, i) => ({ ...s, i }));
+    const selfTests = indexed.filter((s) => /check-governed-queue-guard\.mjs --self-test/.test(s.body));
+    const judgments = indexed.filter((s) => /check-governed-queue-guard\.mjs/.test(s.body) && !/--self-test|--toolchain-needed/.test(s.body));
+    const queueSelfTest = selfTests.find((s) => QUEUE_IF.test(s.body));
+    const prJudgment = judgments.find((s) => PR_IF.test(s.body));
+    const firstPass = judgments.find((s) => s.body.includes(FIRST_PASS_FLAG));
+    const secondPass = judgments.find((s) => s.body.includes(SECOND_PASS_FLAG));
+    assert(
+      'one self-test per leg and three judgments — the pull_request leg\'s, and the queue leg\'s two passes — and only the queue leg\'s run from the base\'s copy',
+      selfTests.length === 2 && judgments.length === 3 && [...selfTests, ...judgments].every((s) => PR_IF.test(s.body) === !BASE_DIR.test(s.body)) &&
+        queueSelfTest !== undefined && prJudgment !== undefined && firstPass !== undefined && secondPass !== undefined,
+      JSON.stringify([...selfTests, ...judgments].map((s) => s.name)),
+    );
+    assert(
+      '⭐ the queue leg self-tests the BASE\'s copy, after it is materialised',
+      queueSelfTest !== undefined && BASE_DIR.test(queueSelfTest.body) && queueSelfTest.body.includes('run: node scripts/pm/check-governed-queue-guard.mjs --self-test') && queueSelfTest.i > materialise,
+      queueSelfTest?.body ?? '(no queue-leg self-test)',
+    );
+    assert(
+      '⭐ the FIRST pass judges with the BASE\'s copy on the queued checkout, on the queue leg alone, and publishes its handover as step `judge`',
+      firstPass !== undefined && QUEUE_IF.test(firstPass.body) && BASE_DIR.test(firstPass.body) && /^\s*id:\s*judge\s*$/m.test(firstPass.body) &&
+        firstPass.body.includes(`run: node scripts/pm/check-governed-queue-guard.mjs ${JUDGED_TREE_FLAG}="$GITHUB_WORKSPACE" ${FIRST_PASS_FLAG}`) &&
+        /GITHUB_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/.test(firstPass.body),
+      firstPass?.body ?? '(no first pass)',
+    );
+    assert(
+      '⭐ the SECOND pass runs the base\'s copy only on a handover, reads the deferred list from the first pass, and holds no token (it reads no API)',
+      secondPass !== undefined && BASE_DIR.test(secondPass.body) &&
+        /^\s*if:\s*github\.event_name != 'pull_request' && steps\.judge\.outputs\.second_pass == 'needed'\s*$/m.test(secondPass.body) &&
+        /^\s*DEFERRED: \$\{\{ steps\.judge\.outputs\.deferred \}\}\s*$/m.test(secondPass.body) &&
+        secondPass.body.includes(`run: node scripts/pm/check-governed-queue-guard.mjs ${JUDGED_TREE_FLAG}="$GITHUB_WORKSPACE" ${SECOND_PASS_FLAG} ${DEFERRED_FLAG}="$DEFERRED"`) &&
+        !/GITHUB_TOKEN|secrets\./.test(secondPass.body),
+      secondPass?.body ?? '(no second pass)',
+    );
+    // Nothing from the queued tree runs on the queue leg before the first pass: every earlier step that leg runs is a
+    // published action, the materialise step, or a run from the base's copy. And every step that runs queued content
+    // — a local action, a pnpm command — comes after it.
+    const queueRuns = (s) => !PR_IF.test(s.body) && !/^\s*if:\s*github\.event_name == 'pull_request' &&/m.test(s.body);
+    const beforeFirst = indexed.filter((s) => firstPass !== undefined && s.i < firstPass.i && queueRuns(s));
+    const trustedBefore = (s) => /^\s*-?\s*uses:\s*actions\/[\w-]+@v\d+\s*$/m.test(s.body) || s.i === materialise || BASE_DIR.test(s.body);
+    assert(
+      '⭐ ORDER: nothing from the queued tree runs on the queue leg before the first pass',
+      firstPass !== undefined && beforeFirst.length >= 4 && beforeFirst.every(trustedBefore),
+      JSON.stringify(beforeFirst.filter((s) => !trustedBefore(s)).map((s) => s.name)),
+    );
+    const queuedContent = indexed.filter((s) => /uses:\s*\.\//.test(s.body) || /\bpnpm\b/.test(s.body));
+    assert(
+      '⭐ ORDER: every step that runs queued-tree content comes after the first pass and before the second, gated on a handover',
+      firstPass !== undefined && secondPass !== undefined && queuedContent.length >= 3 &&
+        queuedContent.every((s) => s.i > firstPass.i && s.i < secondPass.i && (PR_IF.test(s.body) || s.body.includes(`|| ${HANDOVER}`) || /^\s*if:\s*github\.event_name == 'pull_request' &&/m.test(s.body))),
+      JSON.stringify(queuedContent.map((s) => s.name)),
+    );
+    assert(
+      '⭐ N1: none of the queue leg\'s own steps — materialise, self-test, first pass, second pass — can degrade',
+      [m, queueSelfTest?.body, firstPass?.body, secondPass?.body].every((b) => typeof b === 'string' && b !== '' && !/continue-on-error/.test(b)),
+    );
+    // S2: the handover is POSITIVE. A base copy that writes no step outputs (one from before the two passes) is judged
+    // by its first pass alone: with no handover nothing queued runs and no second pass runs; with `needed`, all do.
+    const { conditionHolds } = await import('./queue-leg-fixture.mjs');
+    const afterFirst = indexed.filter((s) => firstPass !== undefined && s.i > firstPass.i && (/uses:\s*\.\//.test(s.body) || /\bpnpm\b/.test(s.body) || s === secondPass));
+    const holdsWith = (outputs) => afterFirst.filter((s) => conditionHolds(/^\s*if:\s*(.*)$/m.exec(s.body.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n'))?.[1]?.trim() ?? null, outputs)).map((s) => s.name);
+    assert(
+      '⭐ S2: on the queue leg, a first pass that wrote no handover runs nothing after it — no queued content, no second pass',
+      afterFirst.length >= 5 && holdsWith({}).length === 0 && holdsWith({ judge: { second_pass: 'none' } }).length === 0 && holdsWith({ judge: { second_pass: '' } }).length === 0,
+      JSON.stringify({ none: holdsWith({}), named: afterFirst.map((s) => s.name) }),
+    );
+    assert(
+      'S2 control: a WRITTEN handover runs every one of them, the second pass included',
+      afterFirst.length >= 5 && holdsWith({ judge: { second_pass: 'needed' } }).length === afterFirst.length,
+      JSON.stringify(holdsWith({ judge: { second_pass: 'needed' } })),
+    );
+    assert('⛔ S2: no step anywhere reads the handover negatively', !/second_pass\s*!=/.test(wf));
+    // N4: the judge's runtime is not chosen by the judged change — the queue leg reads no version file from the
+    // queued checkout; it pins the version (check-node-version holds the literal to .nvmrc).
+    const setupNode = indexed.filter((s) => /uses:\s*actions\/setup-node@/.test(s.body));
+    const queueNode = setupNode.find((s) => QUEUE_IF.test(s.body));
+    const prNode = setupNode.find((s) => PR_IF.test(s.body));
+    assert(
+      '⭐ N4: one setup-node per leg; the queue leg\'s pins the version and reads no version file, before the first pass',
+      setupNode.length === 2 && queueNode !== undefined && prNode !== undefined &&
+        /^\s*node-version:\s*'\d+'\s*$/m.test(queueNode.body) && !/node-version-file/.test(queueNode.body) &&
+        /^\s*node-version-file:\s*\.nvmrc\s*$/m.test(prNode.body) && firstPass !== undefined && queueNode.i < firstPass.i,
+      JSON.stringify(setupNode.map((s) => s.body)),
+    );
+    // S1 (option D, 2026-12-14): every module the guard, the register and the instruments import statically — the
+    // whole closure, read off the sources — is a Tier H register row of this repository, so the core set cannot drift.
+    const readRel = (rel) => readFileSync(join(repoRoot, rel), 'utf8');
+    const isCoreRow = (register) => (p) => register.some((r) => r.exact === p && r.tier === GOVERNED_TIER_H && Array.isArray(r.repos) && r.repos.includes('objectstack'));
+    const unrowed = (closure, register) => closure.filter((p) => !isCoreRow(register)(p));
+    const core = staticImportClosure(GUARD_CORE_ROOTS, readRel);
+    assert(
+      '⭐ S1: every static import of the guard, the register and the instruments — transitively — is a Tier H register row',
+      core.length >= GUARD_CORE_ROOTS.length + 6 && unrowed(core, GOVERNED_SURFACES).length === 0,
+      JSON.stringify({ unrowed: unrowed(core, GOVERNED_SURFACES), core }),
+    );
+    assert(
+      'S1 control: the closure follows a transitive edge, and a register one row short names that file',
+      core.includes('scripts/cli-build-prerequisite.mjs') && !staticImportsIn(readRel(GUARD_CORE_ROOTS[1])).some((s) => s.endsWith('cli-build-prerequisite.mjs')) &&
+        JSON.stringify(unrowed(core, GOVERNED_SURFACES.filter((r) => r.exact !== 'scripts/git-env.mjs'))) === JSON.stringify(['scripts/git-env.mjs']),
+      JSON.stringify(core),
+    );
+    const throwsOnMissing = (() => {
+      try {
+        staticImportClosure(['a.mjs'], (rel) => (rel === 'a.mjs' ? "import { x } from './missing.mjs';\n" : readFileSync(join(repoRoot, '.no-such-dir', rel), 'utf8')));
+        return false;
+      } catch {
+        return true;
+      }
+    })();
+    assert(
+      'S1 control: a static import is read in every spelling; a dynamic import, a comment and a string are not; an import that reads nowhere throws',
+      JSON.stringify(staticImportsIn("import a from './a.mjs';\nimport {\n  b,\n} from '../b.mjs';\nexport { c } from './c.mjs';\nimport './d.mjs';\nconst e = await import('./e.mjs');\n// import f from './f.mjs';\n  import g from './g.mjs';\nimport h from 'node:fs';\n")) ===
+        JSON.stringify(['./a.mjs', '../b.mjs', './c.mjs', './d.mjs']) && throwsOnMissing,
+    );
+
+    // The pass readers and the first pass's decision.
+    const passThrows = (() => {
+      try {
+        judgmentPassFrom([FIRST_PASS_FLAG, SECOND_PASS_FLAG]);
+        return false;
+      } catch {
+        return true;
+      }
+    })();
+    assert('the pass is read off the argv; none names the single judgment; both at once throws',
+      judgmentPassFrom([FIRST_PASS_FLAG]) === PASS_FIRST && judgmentPassFrom([SECOND_PASS_FLAG]) === PASS_SECOND && judgmentPassFrom([]) === PASS_SINGLE && passThrows);
+    assert('the handover is read in both spellings', deferredFrom([`${DEFERRED_FLAG}={"a":1}`]) === '{"a":1}' && deferredFrom([DEFERRED_FLAG, 'x']) === 'x' && deferredFrom([]) === null);
+    const R = 'skills/objectstack-ui/references/_index.md';
+    const clearHeld = firstPassDecision({ held: { code: 0 }, presumed: null, deferred: [] });
+    const plainRefusal = firstPassDecision({ held: { code: EXIT_REFUSED_UNAPPROVED }, presumed: null, deferred: [] });
+    const handover = firstPassDecision({ held: { code: EXIT_REFUSED_UNAPPROVED }, presumed: { code: 0 }, deferred: [R] });
+    const wider = firstPassDecision({ held: { code: EXIT_REFUSED_UNAPPROVED }, presumed: { code: EXIT_REFUSED_UNAPPROVED }, deferred: [R] });
+    assert('first pass: a clear change passes with no second pass', clearHeld.code === 0 && clearHeld.outputs.second_pass === 'none');
+    assert('⛔ first pass: a refusal with nothing deferred is final', plainRefusal.code === EXIT_REFUSED_UNAPPROVED && plainRefusal.outputs.second_pass === 'none');
+    assert('⛔ first pass: a refusal that rests on more than the candidates is final', wider.code === EXIT_REFUSED_UNAPPROVED && wider.outputs.second_pass === 'none');
+    assert('first pass: a refusal that rests on the candidates alone passes and hands the second pass their paths and its own code',
+      handover.code === 0 && handover.outputs.second_pass === 'needed' && handover.outputs.deferred === JSON.stringify({ code: EXIT_REFUSED_UNAPPROVED, paths: [R] }));
+    assert('⛔ S2: a first pass that cannot write its outputs REFUSES (exit 1) where it would have passed — a clear and a handover alike',
+      firstPassExit(clearHeld, false, EXIT_CANNOT_RUN).code === EXIT_CANNOT_RUN && firstPassExit(handover, false, EXIT_CANNOT_RUN).code === EXIT_CANNOT_RUN);
+    assert('S2: a refusal keeps its own code when the outputs cannot be written; a written decision keeps the decision\'s code',
+      firstPassExit(plainRefusal, false, EXIT_CANNOT_RUN).code === EXIT_REFUSED_UNAPPROVED && firstPassExit(handover, true, EXIT_CANNOT_RUN).code === 0 &&
+        firstPassExit(clearHeld, true, EXIT_CANNOT_RUN).code === 0);
+    assert('S2: writing the outputs fails on no $GITHUB_OUTPUT, an empty one, and one that cannot be written',
+      writeStepOutputs({}, { second_pass: 'none' }) === false && writeStepOutputs({ GITHUB_OUTPUT: '' }, { second_pass: 'none' }) === false &&
+        writeStepOutputs({ GITHUB_OUTPUT: repoRoot }, { second_pass: 'none' }) === false);
+    const second = (arg, certify, rows = [row(1, ['AGENTS.md', R])]) => decideDeferredCandidates({
+      deferredArg: arg,
+      rows,
+      mergeBase: 'base',
+      recompute: async (hits) => new Map([...hits.values()].flat().map((p) => [p, { pureRegeneration: certify(p), reason: 'spy' }])),
+      groupHits: groupHitsByException,
+      isCandidate: (p) => generatedExceptionFor(p) !== null,
+      refusalCodes: [EXIT_REFUSED_UNAPPROVED],
+      cannotRun: EXIT_CANNOT_RUN,
+    });
+    const handed = JSON.stringify({ code: EXIT_REFUSED_UNAPPROVED, paths: [R] });
+    assert('second pass: every deferred candidate certified → clear', (await second(handed, () => true)).code === EXIT_CLEAR);
+    assert('⛔ second pass: one candidate not certified → the first pass\'s refusal code', (await second(handed, () => false)).code === EXIT_REFUSED_UNAPPROVED);
+    assert('⛔ second pass: a handover that does not read decides nothing (exit 1)',
+      (await second(null, () => true)).code === EXIT_CANNOT_RUN && (await second('{', () => true)).code === EXIT_CANNOT_RUN &&
+        (await second(JSON.stringify({ code: 0, paths: [R] }), () => true)).code === EXIT_CANNOT_RUN &&
+        (await second(JSON.stringify({ code: EXIT_REFUSED_UNAPPROVED, paths: [] }), () => true)).code === EXIT_CANNOT_RUN);
+    assert('⛔ second pass: it decides generated-surface candidates in this diff, nothing else',
+      (await second(JSON.stringify({ code: EXIT_REFUSED_UNAPPROVED, paths: ['AGENTS.md'] }), () => true)).code === EXIT_CANNOT_RUN &&
+        (await second(handed, () => true, [row(1, ['AGENTS.md'])])).code === EXIT_CANNOT_RUN);
+    assert(
+      '⭐ WIRING (source): the judge\'s recognisers load before the lift, the queue leg refuses a single pass, the second pass reads no API, and the first pass exits through its output write',
+      /preloaded = await loadRecordRecognisers\(\);[\s\S]*const judgeWith = async/.test(own) &&
+        own.indexOf('preloaded = await loadRecordRecognisers();') < own.indexOf('const lifted0 = await liftGeneratedExceptions(') &&
+        /if \(pass === PASS_SINGLE\) reasons\.push\(/.test(own) &&
+        own.indexOf('if (pass === PASS_SECOND) {') < own.indexOf('const readers = makeRunReaders(env, where);') &&
+        own.includes('const exit = firstPassExit(decision, writeStepOutputs(env, decision.outputs), EXIT_CANNOT_RUN);'),
+    );
+
+    // The regression fixture: the queue leg, run as THIS workflow spells it. Lazily imported, so production never
+    // loads it.
+    const { runQueueLegFixture, FIXTURE_ADR } = await import('./queue-leg-fixture.mjs');
+    const governed = await runQueueLegFixture({ instrumentRoot: repoRoot, workflowText: wf, head: 'governed' });
+    assert(
+      '⭐ REGRESSION: a queued change that drops register rows and edits the surface one of them governs is REFUSED (exit 3) by the leg as spelled',
+      governed.code === EXIT_REFUSED_UNAPPROVED && governed.out.includes(FIXTURE_ADR),
+      `${governed.error ?? `exit ${governed.code}`} :: ${String(governed.out).slice(-600)}`,
+    );
+    assert('and it was refused by the FIRST pass, after the materialise step and before any toolchain step',
+      Array.isArray(governed.steps) && governed.steps.length === 2 && /base/i.test(governed.steps[0]) && /first pass/.test(governed.steps[1]) && governed.outputs?.judge?.second_pass === 'none',
+      JSON.stringify({ steps: governed.steps, outputs: governed.outputs }));
+    const clear = await runQueueLegFixture({ instrumentRoot: repoRoot, workflowText: wf, head: 'clear' });
+    assert(
+      'control: the same leg CLEARS an ungoverned queued change (exit 0), so the refusal above is the register\'s, not the fixture\'s',
+      clear.code === EXIT_CLEAR && clear.outputs?.judge?.second_pass === 'none',
+      `${clear.error ?? `exit ${clear.code}`} :: ${String(clear.out).slice(-600)}`,
+    );
   }
 
 
@@ -6926,7 +7346,7 @@ export async function selfTest() {
     const live = codeownersMirrorVerdict({ text: onDisk });
     assert('⭐ the-file-on-disk-mirrors-the-register-and-the-approver-list', live.ok, live.problems.join(' | '));
     assert('every-Tier-H-row-that-governs-this-repository-is-a-pattern-the-file-carries-or-an-arm-row-it-leaves-out', live.tierHPatterns.length + live.armPatterns.length === governedSurfacesFor(REPO).filter((s) => s.tier === GOVERNED_TIER_H).length && live.tierHPatterns.every((p) => live.rows.some((r) => r.pattern === p)) && live.armPatterns.every((p) => !live.rows.some((r) => r.pattern === p)), JSON.stringify([live.tierHPatterns, live.armPatterns]));
-    assert('the-patterns-are-the-register-rows-root-anchored-prefix-or-exact', live.tierHPatterns.join() === '/AGENTS.md,/CLAUDE.md,/docs/NORTH-STAR.md,/.github/workflows/,/scripts/pm/check-governed-merges.mjs,/scripts/pm/check-governed-queue-guard.mjs,/scripts/pm/record-recognisers.mjs,/scripts/pm/dispatch-gates.mjs,/ui/docs/adr/,/ui/.claude/,/ui/AGENTS.md,/ui/CLAUDE.md,/ui/.github/workflows/', live.tierHPatterns.join());
+    assert('the-patterns-are-the-register-rows-root-anchored-prefix-or-exact', live.tierHPatterns.join() === '/AGENTS.md,/CLAUDE.md,/docs/NORTH-STAR.md,/.github/workflows/,/scripts/pm/check-governed-merges.mjs,/scripts/pm/check-governed-queue-guard.mjs,/scripts/pm/record-recognisers.mjs,/scripts/pm/dispatch-gates.mjs,/scripts/pm/governed-instruments.mjs,/scripts/pm/clause2-line.mjs,/scripts/pm/git-history.mjs,/scripts/git-env.mjs,/scripts/invoked-as.mjs,/scripts/import-prerequisite.mjs,/scripts/cli-build-prerequisite.mjs,/ui/docs/adr/,/ui/.claude/,/ui/AGENTS.md,/ui/CLAUDE.md,/ui/.github/workflows/', live.tierHPatterns.join());
     // Ruling record 6891850019: the rows carrying the low-risk arm leave the file — read off the register's `lowRisk`, never a list here.
     assert('⭐ the-arm-patterns-are-the-register-rows-carrying-the-low-risk-arm-here', live.armPatterns.join() === '/docs/adr/,/skills/,/ui/skills/' && live.armPatterns.join() === governedSurfacesFor(REPO).filter((s) => s.tier === GOVERNED_TIER_H && s.lowRisk?.repos?.includes(REPO)).map((s) => `/${s.prefix ?? s.exact}`).join(), live.armPatterns.join());
     assert('every-line-on-disk-names-every-approver-spelled-as-a-login', live.rows.every((r) => GOVERNED_APPROVERS.every((a) => r.owners.includes(`@${a}`))) && live.rows.length >= live.tierHPatterns.length, JSON.stringify(live.rows));
@@ -7846,7 +8266,7 @@ export async function selfTest() {
         groupExitCode({ governed: exitOf(0), size: exitOf(0), narrowed: exitOf(0) }) === EXIT_CLEAR && groupExitCode({ governed: exitOf(0), size: exitOf(0) }) === EXIT_CLEAR);
     const ownSource = readFileSync(fileURLToPath(import.meta.url), 'utf8');
     assert('main-runs-the-narrowed-leg-prints-its-block-and-hands-it-to-the-exit-code',
-      /const narrowed = await runNarrowedGuard\(\{/.test(ownSource) && /return groupExitCode\(\{ governed: verdict, size, narrowed \}\);/.test(ownSource) && /narrowedBlock === '' \? \[\] : \['', narrowedBlock\]/.test(ownSource) && /const fetchPull = oncePerPull\(makePullReader\(reader\)\);/.test(ownSource));
+      /const narrowed = await runNarrowedGuard\(\{/.test(ownSource) && /return \{ report, code: groupExitCode\(\{ governed: verdict, size, narrowed \}\) \};/.test(ownSource) && /narrowedBlock === '' \? \[\] : \['', narrowedBlock\]/.test(ownSource) && /const fetchPull = oncePerPull\(makePullReader\(reader\)\);/.test(ownSource));
     assert('oncePerPull-keeps-a-successful-read-and-never-a-failed-one',
       await (async () => {
         let calls = 0;

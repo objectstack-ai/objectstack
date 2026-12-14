@@ -187,10 +187,18 @@ const SCAFFOLD_ADVISORIES: Record<string, { rule: string; collection: string; ke
       'and measures only the author can choose, so the generator cannot fill it',
   },
 };
-/** `rule@path` of a generator's advisory, on the item it wrote after the bare starter's. */
+/**
+ * `rule@path` of a generator's advisory, on the item it wrote, found by its
+ * name in the leg's own built stack. Not "after the bare starter's": the
+ * config hands each barrel's exports to the stack in the order of their NAMES
+ * (`Object.values` of a module namespace is sorted), and a scaffold's
+ * PascalCase binding sorts among the starter's, not after them.
+ */
 const advisoryFinding = (kind: string): string => {
   const { rule, collection, key } = SCAFFOLD_ADVISORIES[kind];
-  return `${rule}@${collection}[${itemsOf(builtStack(legs[BARE].dir)[collection]).length}].${key}`;
+  const at = itemsOf(builtStack(legs[kind].dir)[collection]).findIndex((item) => item.name === target(kind).itemName(ITEM, NS));
+  if (at < 0) throw new Error(`\`os g ${kind}\` wrote no ${collection} item named ${target(kind).itemName(ITEM, NS)}`);
+  return `${rule}@${collection}[${at}].${key}`;
 };
 const scaffoldAdvisory = (kind: string, finding: string) => kind in SCAFFOLD_ADVISORIES && advisoryFinding(kind) === finding;
 
@@ -766,11 +774,12 @@ describe('[#32153] a fresh `os init` project: the new generator variants pass ev
 
   it('the object is written in the starter style, and its barrel line re-exports it by name', () => {
     const object = read('src', 'objects', 'ticket.object.ts');
-    expect(object).toContain('export const ticket = ObjectSchema.create({');
+    expect(object).toContain('export const Ticket = ObjectSchema.create({');
+    expect(object).not.toMatch(/^export default /m);
     expect(object).toMatch(/name: Field\.text\(\{/);
     expect(object).toContain("fieldGroups: [\n    { key: 'details', label: 'Details', fields: ['name'] },");
     expect(object).not.toMatch(/^ +group: '/m);
-    expect(read('src', 'objects', 'index.ts')).toContain("export { ticket } from './ticket.object.js';");
+    expect(read('src', 'objects', 'index.ts')).toContain("export { Ticket } from './ticket.object.js';");
   });
 
   it('the view is a named list view of the object, and the action a declarative update', () => {

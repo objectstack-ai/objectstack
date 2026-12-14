@@ -90,7 +90,10 @@ async function materialize(source: string): Promise<Record<string, unknown>> {
   const file = path.join(TMP_ROOT, `scaffold-${seq++}.ts`);
   fs.writeFileSync(file, source, 'utf8');
   const { mod } = await bundleRequire({ filepath: file, external: BUNDLE_REQUIRE_EXTERNALS });
-  return ((mod as { default?: unknown }).default ?? mod) as Record<string, unknown>;
+  // A scaffold exports exactly one binding, by name (`scaffoldBinding`): that one.
+  const exported = Object.keys(mod as object);
+  if (exported.length !== 1) throw new Error(`a scaffold exports one binding; this one exports: ${exported.join(', ') || 'none'}`);
+  return (mod as Record<string, unknown>)[exported[0]] as Record<string, unknown>;
 }
 
 /** An `os init -t <key>` project, written through the command's own emitters. */
@@ -354,7 +357,7 @@ describe('[#20215] an empty barrel never overwrites a file that is already there
 
     const written = writeTemplateSrcFiles(TEMPLATES.app.srcFiles, root, PROJECT, NS);
 
-    const templateLine = `export { default as myAppItem } from './${NS}_item.view.js';`;
+    const templateLine = `export { MyAppItemViews } from './${NS}_item.view.js';`;
     expect(fs.readFileSync(barrel, 'utf-8')).toBe(`${kept}\n${templateLine}\n`);
     expect(written).toContain('src/views/index.ts');
     expect(written).toContain(`src/views/${NS}_item.view.ts`);

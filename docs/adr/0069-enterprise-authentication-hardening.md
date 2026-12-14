@@ -1,6 +1,6 @@
 # ADR-0069: Enterprise authentication hardening — password policy, enforced MFA, SSO, session controls, network gating, and anti-brute-force, all enforcement-wired
 
-**Status**: Accepted — **P1 + P2 implemented** (2026-07-04); P3 partially landed (see Addendum). Original proposal 2026-06-24. Session-of-record question settled 2026-08-04 (#4785): sessions live in `sys_session`; the kernel `cache` service backs D2's rate-limit counters only. · **Amended** (2026-10-14, ruling C′ on [#23287](https://github.com/objectstack-ai/objectstack/issues/23287), [`6159450584`](https://github.com/objectstack-ai/objectstack/issues/23287#issuecomment-6159450584), maintainer 「同意」) — D3 states what the gate holds for an API key, for password expiry and for a forced reset; see the note under D3. · **Amended** (2026-10-20, PR [#24795](https://github.com/objectstack-ai/objectstack/pull/24795), no decision changes) — D5's client-address mechanism follows the shared `server.trustProxy` rule; see the note under D5. · **Amended in place** (2026-11-06, ruling record [`6692407743`](https://github.com/objectstack-ai/objectstack/issues/30922#issuecomment-6692407743) on [#30922](https://github.com/objectstack-ai/objectstack/issues/30922), maintainer, verbatim: 「修订 ADR 写明存放位置（推荐）」; implemented by PR [#31013](https://github.com/objectstack-ai/objectstack/pull/31013)) — per-organization overrides live in the settings tenant rung (the tenant-scoped `access_policy` namespace, one `sys_setting` row per organization), not in `sys_organization.*` columns, and D3's `mfa_required` is three levels, `off` / `administrators` / `everyone`, at the deployment (the default and the floor) and per organization (ruling G2 on [objectstack-ai/cloud#3668](https://github.com/objectstack-ai/cloud/issues/3668#issuecomment-6684194038), record `6684194038`, maintainer, verbatim: 「可以，按三档做（推荐）」); the tighten-only rule is unchanged and no other decision changes (TL;DR 6, D3, D5, D7); see the note under D7.
+**Status**: Accepted — **P1 + P2 implemented** (2026-07-04); P3 partially landed (see Addendum). Original proposal 2026-06-24. Session-of-record question settled 2026-08-04 (#4785): sessions live in `sys_session`; the kernel `cache` service backs D2's rate-limit counters only. · **Amended** (2026-10-14, ruling C′ on [#23287](https://github.com/objectstack-ai/objectstack/issues/23287), [`6159450584`](https://github.com/objectstack-ai/objectstack/issues/23287#issuecomment-6159450584), maintainer 「同意」) — D3 states what the gate holds for an API key, for password expiry and for a forced reset; see the note under D3. · **Amended** (2026-10-20, PR [#24795](https://github.com/objectstack-ai/objectstack/pull/24795), no decision changes) — D5's client-address mechanism follows the shared `server.trustProxy` rule; see the note under D5. · **Amended in place** (2026-11-06, ruling record [`6692407743`](https://github.com/objectstack-ai/objectstack/issues/30922#issuecomment-6692407743) on [#30922](https://github.com/objectstack-ai/objectstack/issues/30922), maintainer, verbatim: 「修订 ADR 写明存放位置（推荐）」; implemented by PR [#31013](https://github.com/objectstack-ai/objectstack/pull/31013)) — per-organization overrides live in the settings tenant rung (the tenant-scoped `access_policy` namespace, one `sys_setting` row per organization), not in `sys_organization.*` columns, and D3's `mfa_required` is three levels, `off` / `administrators` / `everyone`, at the deployment (the default and the floor) and per organization (ruling G2 on [objectstack-ai/cloud#3668](https://github.com/objectstack-ai/cloud/issues/3668#issuecomment-6684194038), record `6684194038`, maintainer, verbatim: 「可以，按三档做（推荐）」); the tighten-only rule is unchanged and no other decision changes (TL;DR 6, D3, D5, D7); see the note under D7. · **Amended** (2026-12-14, maintainer decisions of 2026-12-13 and 2026-12-14 in the security seat's project thread, the first verbatim: 「全按推荐,19.x 拒收」; implemented by PR [#40507](https://github.com/objectstack-ai/objectstack/pull/40507), `63e4a8cccf`) — D5's client-address mechanism: `server.trustProxy` names the trusted proxy networks, the bare `true` is refused within the 19 line rather than at the next major, and a trusted range is no wider than `/8` (IPv4) or `/7` (IPv6); D5's decision is unchanged; see the second note under D5.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0049](./0049-no-unenforced-security-properties.md) (**the governing constraint** — a security property that isn't enforced at runtime is forbidden; no toggle may be a "false surface"), [ADR-0007](./0007-settings-manifest-and-kv-store.md) (settings manifest + cascade KV store), [ADR-0057](./0057-erp-authorization-core-business-units-and-scope-depth.md) (`sys_role` is platform-native, decoupled from better-auth; org scoping), [ADR-0066](./0066-unified-authorization-model.md) (capability/assignment split), [ADR-0068](./0068-unified-user-context-and-built-in-identity-roles.md) (`current_user` contract, built-in roles)
 **Consumers**: `@objectstack/plugin-auth` (better-auth wiring, `bindAuthSettings`/`applyConfigPatch`, auth route middleware), `@objectstack/service-settings` (`auth.manifest.ts`), `@objectstack/platform-objects` (identity objects `sys_user`/`sys_session`/`sys_account`), `@objectstack/rest` (auth request middleware seam), `../objectui` (settings UI rendering)
@@ -150,6 +150,42 @@ Legend: **[native]** = a better-auth config/plugin does the enforcing; **[custom
 > judged). The D7 login audit stamps that same established address as `last_login_ip`, and stamps none when it is
 > undetermined. The decision itself — a gate ahead of the better-auth handler, refusing with `IP_NOT_ALLOWED` — is
 > unchanged.
+>
+> **Which proxies are trusted (amended 2026-12-14: maintainer decisions of 2026-12-13 04:36Z and 2026-12-14 06:27Z,
+> recorded in the security seat's project thread; the trusted-network form landed in 19.0.0 by PR
+> [#36145](https://github.com/objectstack-ai/objectstack/pull/36145), `595e9cb794`, and the two decisions by PR
+> [#40507](https://github.com/objectstack-ai/objectstack/pull/40507), `63e4a8cccf`).** The note above says the forwarded
+> headers are believed whenever `server.trustProxy` is declared, the leftmost `X-Forwarded-For` entry first. That no
+> longer describes the code. `resolveClientAddress` now reads:
+>
+> - `server.trustProxy` is `false` (the default) or the trusted-network form `{ networks, header }`. `networks` lists the
+>   addresses or CIDR ranges of the reverse proxies the deployment runs, each read as an `allowed_ip_ranges` entry is read
+>   (`ip-range.ts`); `header` is `x-forwarded-for` (the default) or `x-real-ip`, and the header it does not name is never
+>   read.
+> - A forwarded header is believed only on a connection whose transport peer is inside `networks`; from any other peer
+>   the client is the peer itself. `X-Forwarded-For` is read from the right: every entry inside `networks` is a hop of
+>   the deployment's own, and the first entry outside them is the client (the leftmost when every entry is inside them).
+>   An entry a trusted hop reports that is not an address establishes no address.
+> - **The bare `true` is refused** — at the key by `os validate` and `defineStack`, and at boot by `readTrustProxy`, the one
+>   reading of the declaration, so no consumer of the rule starts with it. 19.0.0 added the trusted-network form, kept
+>   `true`, and published that `true` would be refused at boot "from the next major". Decision of 2026-12-13 04:36Z
+>   (maintainer, verbatim: 「全按推荐,19.x 拒收」): `true` is refused in a 19 minor instead, which reverses that
+>   published timing. It is the ADR-0087 semantic entry `trust-proxy-true-refused` (a refusal with guidance, no
+>   conversion: only the operator knows the proxies' addresses). The maintainer re-confirmed on 2026-12-14 12:09:55Z
+>   (decision card, option 1) that the refusal stays in the 19 line.
+> - **A trusted range is no wider than the floor.** Decision of 2026-12-14 06:27Z (maintainer; paraphrased from the
+>   record): a trusted range is no wider than `/8` for IPv4, under an IPv6 floor that keeps `fc00::/7`, `fe80::/10` and
+>   `::1/128` accepted, refused in the schema and at boot. The IPv6 floor is `/7`, the widest prefix that keeps those
+>   three. An IPv4-mapped IPv6 range takes the IPv4 rule, and a mapped range with a prefix length past 32 names no range.
+>   This narrows 19.0.0's form, which refused only a prefix length of 0; it is the ADR-0087 semantic entry
+>   `trust-proxy-range-floor`.
+> - A range wider than the floor counts for nothing: the schema refuses it, boot refuses it, and `resolveClientAddress`
+>   ignores it in a value that reached it without `readTrustProxy`, so a peer is trusted only through the narrower
+>   ranges listed beside it. A bare `true` handed over that way believes no forwarded header.
+>
+> Unchanged: an address that cannot be established is refused while any range is set, the D7 login audit stamps the
+> same established address, and the decision itself — a gate ahead of the better-auth handler, refusing with
+> `IP_NOT_ALLOWED`.
 
 ### D6 — Enterprise SSO (P2/P3)
 

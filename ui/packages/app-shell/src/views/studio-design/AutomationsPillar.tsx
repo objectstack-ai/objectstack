@@ -299,8 +299,14 @@ export function AutomationsPillar({
     flowCustomizable &&
     !customizeWalled &&
     (flowInPair || (customizeBlock === null && !!current && customizeAsked.has(current.name)));
-  // The open flow's editors: locked on a read-only package's flow unless it is customized.
-  const editLocked = readOnly && !flowUnlocked;
+  // A caller who may not author metadata is offered no write of the flow on
+  // any package (objectstack-ai/objectstack#41230): the server refuses every
+  // one, and inside Studio the answer is the entry gate's loaded set.
+  const authorLocked = !canAuthorFlows;
+  const capabilityReason = t('engine.edit.capabilityReadOnly', locale);
+  // The open flow's editors: locked on a read-only package's flow unless it is
+  // customized, and for a caller who may not author.
+  const editLocked = (readOnly && !flowUnlocked) || authorLocked;
   // objectstack#39472 — the reason a locked flow gives. On a read-only package
   // Studio customizes (listed, not a kernel package, the ensure door open to
   // this caller) an edit is saved as this environment's customization, so it
@@ -309,10 +315,11 @@ export function AutomationsPillar({
   // until the list answers, and outside an area, the read-only reason stands.
   const areaHost = useMetadataAreaHost();
   const packageCustomizable = packageReadOnly && areaHost?.pairCreate === true;
-  const editLockedReason = t(
-    packageCustomizable ? 'engine.studio.pkg.customizableHint' : 'engine.studio.pkg.readonlyHint',
-    locale,
-  );
+  // The capability reason comes first: a caller who may not author can do
+  // nothing on a writable package or a customizable one either.
+  const editLockedReason = authorLocked
+    ? capabilityReason
+    : t(packageCustomizable ? 'engine.studio.pkg.customizableHint' : 'engine.studio.pkg.readonlyHint', locale);
   const flowInPairRef = React.useRef(flowInPair);
   React.useLayoutEffect(() => {
     flowInPairRef.current = flowInPair;
@@ -862,7 +869,7 @@ export function AutomationsPillar({
   const toggleEnabled = React.useCallback(async () => {
     // Guarded in addition to being disabled (objectui#11124): a read-only
     // package refuses the save, so the flip would only be rolled back.
-    if (!current || readOnly) return;
+    if (!current || readOnly || authorLocked) return;
     // objectui#11272 — refused on a buffer that is not this flow's document
     // (its load is not in yet): the switch is not offered then either.
     if (draftFor !== `flow:${current.name}`) return;
@@ -926,7 +933,7 @@ export function AutomationsPillar({
     } finally {
       setSaving(false);
     }
-  }, [saveFlowDraft, publishFlow, heldFlowDraftVersion, client, current, draft, draftFor, hasDraft, draftPackageId, locale, readOnly, recordFlowRead, rereadFlowVerdict]);
+  }, [saveFlowDraft, publishFlow, heldFlowDraftVersion, client, current, draft, draftFor, hasDraft, draftPackageId, locale, readOnly, authorLocked, recordFlowRead, rereadFlowVerdict]);
 
   // #27356 row 19 — Delete flow (`FlowItemMoreMenu`): the autosave disarmed,
   // the draft (so none is left to publish the flow back) and then the flow
@@ -1172,8 +1179,12 @@ export function AutomationsPillar({
           // objectstack#27356 — a read-only package's switch cannot be flipped,
           // so it is not drawn like a live control: no green track and no
           // hover, and a lock beside the word. The thumb and the word still
-          // say on or off, as the flow's status does.
-          const track = readOnly
+          // say on or off, as the flow's status does. objectstack#41230 — nor
+          // can a caller who may not author flip it, on any package; the
+          // tooltip names that reason first.
+          const switchLocked = readOnly || authorLocked;
+          const switchLockedReason = authorLocked ? capabilityReason : t('engine.studio.pkg.readonlyHint', locale);
+          const track = switchLocked
             ? flowEnabled
               ? 'bg-muted-foreground/60'
               : 'bg-muted-foreground/25'
@@ -1187,7 +1198,7 @@ export function AutomationsPillar({
           // after every flip. The press is refused in the handler instead, so a
           // second Space sends no second save. A switch that cannot be flipped
           // at all (no canvas, or a read-only package) stays `disabled`.
-          const inert = !isEditable || readOnly;
+          const inert = !isEditable || switchLocked;
           const busy = !inert && !!saving;
           const toggle = (
             <button
@@ -1199,11 +1210,11 @@ export function AutomationsPillar({
               }}
               disabled={inert}
               aria-disabled={busy || undefined}
-              aria-describedby={readOnly ? toggleReadOnlyReasonId : undefined}
+              aria-describedby={switchLocked ? toggleReadOnlyReasonId : undefined}
               // A read-only package's reason is the wrapper's (objectui#12303),
               // not a `title` the disabled button can never show.
               title={
-                readOnly
+                switchLocked
                   ? undefined
                   : flowEnabled
                     ? t('engine.studio.auto.disableTitle', locale)
@@ -1211,7 +1222,7 @@ export function AutomationsPillar({
               }
               className={
                 'inline-flex h-7 items-center gap-2 rounded-md px-1 text-[12px] ' +
-                (readOnly
+                (switchLocked
                   ? 'text-muted-foreground disabled:pointer-events-none'
                   : 'text-foreground hover:bg-muted disabled:opacity-50 aria-disabled:opacity-50')
               }
@@ -1219,7 +1230,7 @@ export function AutomationsPillar({
               <span className={'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ' + track}>
                 <span className={'inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ' + (flowEnabled ? 'translate-x-[18px]' : 'translate-x-0.5')} />
               </span>
-              {readOnly && <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
+              {switchLocked && <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
               {/* objectstack#29693 — on a narrow header the switch keeps its track; the word stays its name. */}
               <span data-studio-fold-label="" className={STUDIO_FOLD_LABEL}>
                 {flowEnabled ? t('engine.studio.auto.enabled', locale) : t('engine.studio.auto.disabled', locale)}
@@ -1227,7 +1238,7 @@ export function AutomationsPillar({
             </button>
           );
           const defaultOffLine = defaultOff ? <span className="sr-only">{defaultOff}</span> : null;
-          if (!readOnly)
+          if (!switchLocked)
             return (
               <>
                 {toggle}
@@ -1247,11 +1258,11 @@ export function AutomationsPillar({
                     >
                       {toggle}
                       <span id={toggleReadOnlyReasonId} className="sr-only">
-                        {t('engine.studio.pkg.readonlyHint', locale)}
+                        {switchLockedReason}
                       </span>
                     </span>
                   </TooltipTrigger>
-                  <TooltipContent>{t('engine.studio.pkg.readonlyHint', locale)}</TooltipContent>
+                  <TooltipContent className="max-w-xs">{switchLockedReason}</TooltipContent>
                 </Tooltip>
               </TooltipProvider>
               {defaultOffLine}
@@ -1352,13 +1363,14 @@ export function AutomationsPillar({
   // writable one's (the door picks the pair for a read-only base; a writable
   // package is the target); Delete on a writable package's flow only.
   // objectstack#36903 — in the header's ⋯, which also takes what a narrow
-  // header folds.
+  // header folds. objectstack#41230 — no Delete for a caller who may not
+  // author: the door refuses it on every package.
   const flowMenu = useFlowItemMenu({
     name: current?.name ?? flowName,
     label: current?.label ?? flowName,
     locale,
     disabled: !!saving,
-    onDelete: readOnly ? undefined : () => void deleteOpenFlow(),
+    onDelete: readOnly || authorLocked ? undefined : () => void deleteOpenFlow(),
     newSimilar: {
       target: readOnly ? undefined : packageId,
       blocked: canAuthorFlows ? null : t('engine.edit.capabilityReadOnly', locale),
@@ -1460,8 +1472,9 @@ export function AutomationsPillar({
                     restoreDisabled={restoring || !!saving}
                   />
                 ) : null}
-                {/* objectstack#28570 — Customize unlocks the flow's editors; nothing is saved until an edit. */}
-                {current && flowLoaded && flowCustomizable && !flowUnlocked && !flowInPair && (
+                {/* objectstack#28570 — Customize unlocks the flow's editors; nothing is saved until an edit.
+                    objectstack#41230 — not offered to a caller who may not author: it would unlock nothing. */}
+                {current && flowLoaded && flowCustomizable && !flowUnlocked && !flowInPair && !authorLocked && (
                   <StudioCustomizeButton
                     block={customizeBlock}
                     baseLabel={customizeBaseLabel}
@@ -1636,6 +1649,7 @@ export function AutomationsPillar({
                         // the preview contract the canvas is then read-only (no add,
                         // insert, drag or delete — each a doomed write), while node and
                         // edge selection still open the inspector read-only below.
+                        // objectstack#41230 — so does a caller who may not author.
                         onPatch: editLocked ? undefined : onPatch,
                         locale,
                         // objectstack#27799 — the Problems list reads the verdict the inspectors read.

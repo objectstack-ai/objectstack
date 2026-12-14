@@ -1137,7 +1137,16 @@ const SELF_TEST_BATTERIES = Object.freeze({
 });
 const SELF_TEST_BATTERY_FLOOR = 13;
 
-async function selfTest() {
+/**
+ * The self-test runs under an EMPTY retired-number table, never the checked-in one: a row added to
+ * `seat-numbers.mjs` for a real seat must not move a fixture's reading. A case that proves a row's
+ * effect injects its own table through `withSeatNumbers`, nested inside this one.
+ */
+function selfTest() {
+  return withSeatNumbers([], selfTestBody);
+}
+
+async function selfTestBody() {
   let failed = 0;
   let current = null;
   const seen = new Map();

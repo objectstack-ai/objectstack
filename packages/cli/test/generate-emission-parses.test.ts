@@ -45,24 +45,28 @@
  * instrument can be made to fail:
  *
  *   - CONTROL — `order-line` must produce ZERO failures for every generator,
- *     and must still emit `orderLine`. This half is what a fix that narrowed
+ *     and must emit its binding, `OrderLine` plus the type's suffix
+ *     (`scaffoldBinding`). This half is what a fix that narrowed
  *     acceptance too far would break, and a parse-only assertion would not
  *     notice.
  *   - CANARY — `foo.bar`, the card's measured name, must produce a failure for
  *     every generator AND for the barrel line. This is the reading that proves
  *     the harness is wired to real bytes.
- *   - DISCRIMINATOR — `class`. A rule written about identifier CHARACTERS
- *     passes it (every character is a letter) and a rule written about
- *     reserved words refuses it everywhere. Neither is right: what the emitted
- *     bytes do with it differs per generator and per emission position, and
- *     this row records the compiler's answer rather than an opinion.
+ *   - DISCRIMINATOR — `field`. A rule written about identifier CHARACTERS
+ *     passes it everywhere (every character is a letter), and so does a rule
+ *     written about reserved words. Neither is right: the object scaffold
+ *     binds it as `Field`, the builder it also imports, and a module that
+ *     declares one name twice does not parse, while the view scaffold binds
+ *     `FieldViews` and parses. `class`, refused here while the bindings were
+ *     camelCase, now binds `Class` and parses everywhere: no reserved word
+ *     starts upper-case.
  */
 
 import { describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { GENERATOR_SCAFFOLD_TARGETS, barrelExportLine, barrelModuleSpecifier } from '../src/commands/generate.js';
+import { GENERATOR_SCAFFOLD_TARGETS, barrelExportLine, barrelModuleSpecifier, scaffoldBinding } from '../src/commands/generate.js';
 import { metadataFileName } from '../src/utils/metadata-file-name.js';
 import { findEmissionParseFailures } from '../src/utils/emitted-source-parses.js';
 import { probeBindings } from './helpers/scaffold-bindings.js';
@@ -88,8 +92,8 @@ function emissionsFor(type: string, generate: (name: string) => string, name: st
   return {
     fileName,
     scaffold: { label: fileName, source: generate(name) },
-    // The line the command appends, from the command's own builder (#32153:
-    // a generator that `exportsByName` re-exports its binding by name).
+    // The line the command appends, from the command's own builder: the
+    // scaffold's binding, re-exported by name.
     barrel: {
       label: 'index.ts',
       source: barrelExportLine(type, name, moduleSpecifier).line,
@@ -126,10 +130,13 @@ describe('[#16541] CONTROL — an ordinary name still emits, and still parses', 
     expect(await findEmissionParseFailures([scaffold, barrel])).toEqual([]);
   });
 
-  it.each(ROSTER)('$type still derives `orderLine` — acceptance and output are unmoved', ({ type, generate }) => {
+  it.each(ROSTER)('$type derives the PascalCase `OrderLine…`, exported by name and re-exported by it', ({ type, generate }) => {
     const { scaffold, barrel } = emissionsFor(type, generate, 'order-line');
-    expect(scaffold.source).toContain('orderLine');
-    expect(barrel.source).toMatch(/^export \{ (?:default as )?orderLine \} from /);
+    const binding = scaffoldBinding(type, 'order-line');
+    expect(binding).toMatch(/^OrderLine[A-Za-z]*$/);
+    expect(scaffold.source).toContain(`export const ${binding}`);
+    expect(scaffold.source).not.toMatch(/^export default /m);
+    expect(barrel.source).toMatch(new RegExp(`^export \\{ ${binding} \\} from `));
   });
 
   it.each(ROSTER)('$type leaves the written filename as the registry derives it', ({ type, generate }) => {
@@ -154,35 +161,44 @@ describe('[#16541] CANARY — the card`s measured name is refused, at both emiss
     const object = ROSTER.find((t) => t.type === 'object');
     if (!object) throw new Error('the `object` generator is gone');
     const { scaffold } = emissionsFor('object', object.generate, 'foo.bar');
-    expect(scaffold.source).toContain('const foo.bar = ObjectSchema.create({');
+    expect(scaffold.source).toContain('export const Foo.bar = ObjectSchema.create({');
     const failures = await findEmissionParseFailures([scaffold]);
     expect(failures).toHaveLength(1);
     expect(failures[0].diagnostics.length).toBeGreaterThan(0);
   });
 });
 
-describe('[#16541] DISCRIMINATOR — the verdict comes from the compiler, not from a charset', () => {
+describe('[#16541] DISCRIMINATOR — the verdict comes from the emitted module, not from a charset', () => {
   /**
-   * `class` is every-character-legal and reserved. What the emitted bytes do
-   * with it is measured here rather than asserted from the grammar: the
-   * verdicts below are the ones `ts` returned for these exact emissions, and a
-   * refusal rule written as a character class or as a reserved-word list would
-   * disagree with at least one of them.
+   * `field` is every-character-legal and no reserved word. What the emitted
+   * bytes do with it is measured here rather than asserted from a word list:
+   * the object scaffold binds `Field`, the name of the builder it imports, and
+   * a module declaring one name twice does not parse; the view scaffold binds
+   * `FieldViews` and parses.
    */
-  it('`class` is refused where it lands in a `const` binding', async () => {
+  it('`field` is refused where its binding redeclares an import', async () => {
     const object = ROSTER.find((t) => t.type === 'object');
     if (!object) throw new Error('the `object` generator is gone');
-    const { scaffold } = emissionsFor('object', object.generate, 'class');
-    expect(scaffold.source).toContain('const class =');
-    expect(await findEmissionParseFailures([scaffold])).not.toEqual([]);
+    const { scaffold } = emissionsFor('object', object.generate, 'field');
+    expect(scaffold.source).toContain("import { ObjectSchema, Field } from '@objectstack/spec/data';");
+    expect(scaffold.source).toContain('export const Field =');
+    const failures = await findEmissionParseFailures([scaffold]);
+    expect(failures.map((f) => f.label)).toEqual([scaffold.label]);
+    expect(failures[0].diagnostics.some((d) => d.includes("'Field'"))).toBe(true);
   });
 
-  it('`class` is accepted where the generator appends a suffix to it', async () => {
+  it('`field` is accepted where the generator appends a suffix to it', async () => {
     const view = ROSTER.find((t) => t.type === 'view');
     if (!view) throw new Error('the `view` generator is gone');
-    const { scaffold } = emissionsFor('view', view.generate, 'class');
-    expect(scaffold.source).toContain('const classViews:');
+    const { scaffold } = emissionsFor('view', view.generate, 'field');
+    expect(scaffold.source).toContain('export const FieldViews:');
     expect(await findEmissionParseFailures([scaffold])).toEqual([]);
+  });
+
+  it.each(ROSTER)('$type: `class`, a reserved word, binds a PascalCase name that parses', async ({ type, generate }) => {
+    const { scaffold, barrel } = emissionsFor(type, generate, 'class');
+    expect(scaffold.source).toContain(`export const ${scaffoldBinding(type, 'class')}`);
+    expect(await findEmissionParseFailures([scaffold, barrel])).toEqual([]);
   });
 });
 
@@ -216,7 +232,7 @@ describe('the barrel line resolves under Node ESM (`moduleResolution: "NodeNext"
    *
    * Measured with the compiler over a real two-file program on disk: the
    * appended line, and a stand-in module at the written filename exporting the
-   * binding both ways (by name and as default), so the only question the
+   * binding by name, as the scaffold does, so the only question the
    * program can answer wrongly is whether the specifier resolves. The scaffold
    * itself is not compiled here — it imports `@objectstack/spec`, which a
    * temporary directory cannot resolve, and its parse is pinned above.
@@ -226,7 +242,7 @@ describe('the barrel line resolves under Node ESM (`moduleResolution: "NodeNext"
     const dir = mkdtempSync(join(tmpdir(), 'os-g-barrel-nodenext-'));
     try {
       writeFileSync(join(dir, 'package.json'), `${JSON.stringify({ type: 'module' })}\n`);
-      writeFileSync(join(dir, fileName), `export const ${binding} = {};\nexport default ${binding};\n`);
+      writeFileSync(join(dir, fileName), `export const ${binding} = {};\n`);
       writeFileSync(join(dir, 'index.ts'), `${barrelLine}\n`);
       const program = ts.createProgram([join(dir, 'index.ts')], {
         module: ts.ModuleKind.NodeNext,
@@ -250,7 +266,7 @@ describe('the barrel line resolves under Node ESM (`moduleResolution: "NodeNext"
 
   it.each(ROSTER)('$type: the line typechecks under NodeNext', async ({ type, generate }) => {
     const { fileName, barrel } = emissionsFor(type, generate, 'order_line');
-    expect(await nodeNextDiagnostics(fileName, 'orderLine', barrel.source)).toEqual([]);
+    expect(await nodeNextDiagnostics(fileName, scaffoldBinding(type, 'order_line'), barrel.source)).toEqual([]);
   });
 
   it('CONTROL: the extensionless spelling this command used to write does not resolve', async () => {
@@ -263,7 +279,7 @@ describe('the barrel line resolves under Node ESM (`moduleResolution: "NodeNext"
     const { fileName } = emissionsFor('object', object.generate, 'order_line');
     const bareSpecifier = `./${fileName.replace(/\.ts$/, '')}`;
     const bare = barrelExportLine('object', 'order_line', bareSpecifier).line;
-    const diagnostics = await nodeNextDiagnostics(fileName, 'orderLine', bare);
+    const diagnostics = await nodeNextDiagnostics(fileName, scaffoldBinding('object', 'order_line'), bare);
     expect(diagnostics.some((d) => d.includes(`'${bareSpecifier}'`)), diagnostics.join('\n')).toBe(true);
   });
 });
