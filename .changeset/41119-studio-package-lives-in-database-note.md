@@ -7,7 +7,7 @@
 
 feat(studio): on a deployment started from a code project, Studio says a package it creates lives in this database and leaves through `os package export`
 
-Clause-②: yes (widening)
+Clause-②: yes
 Metadata-protocol: none
 
 A developer running `os dev` (or `os start` / `os serve`) in a project could create a package in Studio and build objects and apps in it with nothing saying where that work lives. It is stored in this deployment's database only: it is not in the project's `src/`, not in the `os build` artifact, and it reaches another deployment only through `os package export`. The developer found out when the deploy came up without it.
