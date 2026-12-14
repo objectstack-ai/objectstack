@@ -1207,6 +1207,7 @@ import { gitFreeEnv, withoutGitEnv } from '../git-env.mjs';
 import { quoteLine, readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
 import { EXIT_PREREQUISITE_NOT_MET, INSTALL_FIX, reportPrerequisiteNotMet } from '../import-prerequisite.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
+import { entryUnderBothRegisters, makeParentRegisterReader, parentRegisterCell, plainGitReader } from './governed-instruments.mjs';
 
 // ── The self-test's own battery roster and floor (#13489) ──────────────────
 //
@@ -1361,6 +1362,15 @@ function batteryFloorFailures(ledger, declared = SELF_TEST_BATTERIES, rosterFloo
 
 const scriptPath = fileURLToPath(import.meta.url);
 const scriptDir = dirname(scriptPath);
+
+/** The blob id of the register file this process is running, as `root`'s git would hash it; null when unhashable. */
+function ownRegisterBlob(root) {
+  try {
+    return plainGitReader(root, ['hash-object', '--', scriptPath]).trim();
+  } catch {
+    return null;
+  }
+}
 
 /** The exit contract, named so the table above is machine-checkable. */
 export const EXIT_SWEPT = 0;
@@ -3513,8 +3523,8 @@ export function parseSince(arg, now = new Date()) {
  * ones that govern that repository. A call without one is refused by the
  * predicate, never classified against every row.
  */
-export function classifyCommit({ sha, date, subject }, changedPaths, repo, size = null) {
-  const verdict = testVerdict(changedPaths, { repo: assertGovernedRepo(repo?.id, 'classifyCommit'), size });
+export function classifyCommit({ sha, date, subject }, changedPaths, repo, size = null, register = GOVERNED_SURFACES) {
+  const verdict = testVerdict(changedPaths, { repo: assertGovernedRepo(repo?.id, 'classifyCommit'), size, register });
   if (!landsByHumanMerge(verdict)) return null;
   return {
     repoId: repo?.id ?? null,
@@ -3539,13 +3549,14 @@ export function classifyCommit({ sha, date, subject }, changedPaths, repo, size 
  * it names which one, and the verdict carries it (`repo`, and
  * `surfacesChecked` counts the rows that govern it, not the whole table).
  */
-export function testVerdict(paths, { repo, size = null, fork = null, checks = null, approval = null, workflowDiff = null, lowRisk = null } = {}) {
+export function testVerdict(paths, { repo, size = null, fork = null, checks = null, approval = null, workflowDiff = null, lowRisk = null, register = GOVERNED_SURFACES } = {}) {
   assertGovernedRepo(repo, 'testVerdict');
   const list = (Array.isArray(paths) ? paths : []).filter((p) => typeof p === 'string' && p !== '');
   // The `workflows` row's tier is read off the diff where a reading was handed in (the split): H otherwise.
   // The low-risk skills rows' tier is read off the pull request's body, labels and whole path list: H otherwise.
   // The `.claude/**` row's tier is read off the body's `Rule-change:` line and the record that verifies it: H otherwise.
-  const matched = applyRuleChangeSplit(applyLowRiskArm(applyWorkflowSplit(governedPathsIn(list, repo), repo, workflowDiff), repo, lowRisk), repo, lowRisk);
+  // `register` is the table judged with: the running one, or the one a merge's parent carried (the audit's sweep).
+  const matched = applyRuleChangeSplit(applyLowRiskArm(applyWorkflowSplit(governedPathsIn(list, repo, register), repo, workflowDiff), repo, lowRisk), repo, lowRisk);
   const hit = new Set(matched.flatMap((s) => s.files));
   const sized = sizeVerdict(size, approval);
   const forked = fork && typeof fork === 'object' ? fork : forkVerdict(null); // the FORK limb, or NOT MEASURED
@@ -3556,7 +3567,7 @@ export function testVerdict(paths, { repo, size = null, fork = null, checks = nu
     // is — a `--json` reader never sees a tier for a diff that has none.
     tier: matched.length > 0 ? landingTierOf(matched) : null,
     checked: list.length,
-    surfacesChecked: governedSurfacesFor(repo).length,
+    surfacesChecked: governedSurfacesFor(repo, register).length,
     matched,
     hitPaths: [...hit],
     clearPaths: list.filter((p) => !hit.has(p)),
@@ -6320,7 +6331,7 @@ export function renderReport({ window, repos, scanned, entries, lookups, sweepCo
       e.surfaces.length === 0
         ? '      surfaces: (none — listed on SIZE alone)'
         : `      surfaces: ${surfaces}\n${files.map((f) => `        - ${f}`).join('\n')}`;
-    return `  • ${e.repoSlug ? `${e.repoSlug} ` : ''}${prName} — ${e.subject}\n      commit ${e.sha.slice(0, 9)} @ ${e.date}; ${who}${sizeCell(e)}${armCell(e)}${ruleChangeCell(e)}\n${surfaceBlock}${registerCell(e)}`;
+    return `  • ${e.repoSlug ? `${e.repoSlug} ` : ''}${prName} — ${e.subject}\n      commit ${e.sha.slice(0, 9)} @ ${e.date}; ${who}${sizeCell(e)}${armCell(e)}${ruleChangeCell(e)}\n${surfaceBlock}${registerCell(e)}${parentRegisterCell(e)}`;
   };
   const lines = entries.filter((e) => !armLandings.includes(e) && !splitLandings.includes(e)).map(row);
   if (armLandings.length > 0) {
@@ -7524,15 +7535,33 @@ async function main() {
     repo.scanned = commits.length;
     repo.quiet = commits.length === 0;
     scanned += commits.length;
+    // This repository's merges are judged with the register each one landed under — its first parent's — as well
+    // as the running one (maintainer ruling 2026-11-21; `governed-instruments.mjs`). A parent register that cannot be
+    // read leaves the repository UNAUDITED: a list judged with the wrong register is not a complete one.
+    const parentRegister = repo.id === SELF_REPO_ID ? makeParentRegisterReader({ root: repo.path, currentRegister: GOVERNED_SURFACES, currentBlob: ownRegisterBlob(repo.path) }) : null;
+    const found = [];
+    let unreadRegister = null;
     for (const commit of commits) {
       // Paths AND size off one local read (#19036): the size limb has to be
       // answered before a row is an entry, and only an entry is ever attributed.
       const { paths, size } = commitChanges(repo.path, commit.sha);
-      const entry = classifyCommit(commit, paths, repo, size);
-      if (entry) {
-        entries.push(entry);
-        pathsBySha.set(commit.sha, paths);
+      const reading = parentRegister ? await parentRegister(commit.sha) : null;
+      if (reading && !reading.ok) {
+        unreadRegister = reading.reason;
+        break;
       }
+      const entry = entryUnderBothRegisters((register) => classifyCommit(commit, paths, repo, size, register), reading);
+      if (entry) found.push({ entry, paths });
+    }
+    if (unreadRegister !== null) {
+      repo.status = 'unaudited';
+      repo.precondition = 'parent-register';
+      repo.reason = `${unreadRegister} — each merge is judged with the register it landed under, so this window was not judged`;
+      continue;
+    }
+    for (const { entry, paths } of found) {
+      entries.push(entry);
+      pathsBySha.set(entry.sha, paths);
     }
   }
 
