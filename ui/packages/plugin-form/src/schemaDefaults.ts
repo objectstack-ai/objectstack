@@ -90,7 +90,11 @@
  */
 
 import { isMissingForRequired, isRuntimeDefault } from '@object-ui/core';
-import { isCurrentUserDefaultToken, isMultiValueField } from '@objectstack/spec/data';
+import {
+  WORK_CALENDAR_MAINTENANCE_LEAD_DAYS,
+  isCurrentUserDefaultToken,
+  isMultiValueField,
+} from '@objectstack/spec/data';
 import { PERMISSION_SET_GRANT_COLUMNS } from '@object-ui/fields';
 import { withoutSeededHolderPackage } from './sanitize';
 
@@ -382,7 +386,41 @@ export function schemaDefaultValues(
       else if (ctx?.homeTimeZone && isOrganizationZoneSeedField(f)) defaults[name] = ctx.homeTimeZone;
     }
   }
+  if (objectSchema?.name === WORK_CALENDAR_OBJECT) {
+    for (const [name, value] of Object.entries(workCalendarOpeningSpan())) {
+      if (fields[name] && fields[name]?.defaultValue == null && !(name in defaults)) defaults[name] = value;
+    }
+  }
   return defaults;
+}
+
+/** The object whose create form opens with a maintained span (objectstack#40331). */
+const WORK_CALENDAR_OBJECT = 'sys_work_calendar';
+
+/**
+ * The maintained span a new working calendar's create form opens with
+ * (objectstack#40331, ruling 7622078170): the current year, from 1 January
+ * through 31 December, in the browser's local dates.
+ *
+ * Inside the maintenance lead window — when 31 December is no more than
+ * `WORK_CALENDAR_MAINTENANCE_LEAD_DAYS` days away, the bound the calendar's
+ * "Needs Maintenance" list reads (ADR-0157 D8) — the span runs through the end
+ * of NEXT year, so a calendar created in November is not born on that list.
+ *
+ * Both fields are required and the server refuses a blank, so the seed only
+ * turns that refusal into a visible, editable value — the precedent of the
+ * organization time-zone seed above. Nothing changes for a writer that is not
+ * this form.
+ */
+export function workCalendarOpeningSpan(today: Date = new Date()): {
+  maintained_from: string;
+  maintained_through: string;
+} {
+  const year = today.getFullYear();
+  const yearEnd = new Date(year, 11, 31);
+  const leadEnd = new Date(year, today.getMonth(), today.getDate() + WORK_CALENDAR_MAINTENANCE_LEAD_DAYS);
+  const throughYear = yearEnd.getTime() <= leadEnd.getTime() ? year + 1 : year;
+  return { maintained_from: `${year}-01-01`, maintained_through: `${throughYear}-12-31` };
 }
 
 /**

@@ -560,6 +560,12 @@ const ja = {
       postalCode: "郵便番号",
       country: "国",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: '標準の週を入力',
+      standard: '月曜〜金曜 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: '通貨を選択',

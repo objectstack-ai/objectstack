@@ -32,8 +32,9 @@ import { WORK_CALENDAR_PERIODS_HELP } from './sys-work-calendar.object.js';
  */
 export const SysWorkCalendarException = ObjectSchema.create({
   name: 'sys_work_calendar_exception',
-  label: 'Calendar Exception',
-  pluralLabel: 'Calendar Exceptions',
+  // Named as Setup's menu names it: the business words, not the table's.
+  label: 'Holiday or Workday Swap',
+  pluralLabel: 'Holidays & Workday Swaps',
   icon: 'calendar-x',
   color: 'green',
   isSystem: true,
@@ -55,6 +56,10 @@ export const SysWorkCalendarException = ObjectSchema.create({
       required: true,
       // A calendar's exceptions mean nothing without it.
       deleteBehavior: 'cascade',
+      // A `sys_` reference offers no quick-create by default; an
+      // organization's first holiday is entered before any calendar exists,
+      // so the picker creates the calendar in place (objectstack#40331).
+      allowCreate: true,
       trackHistory: true,
       group: 'Exception',
     }),
@@ -112,7 +117,7 @@ export const SysWorkCalendarException = ObjectSchema.create({
       sort: [{ field: 'date', order: 'desc' }],
       pagination: { pageSize: 50 },
       emptyState: {
-        title: 'No calendar exceptions yet',
+        title: 'No holidays or workday swaps yet',
         message: 'Add one row per holiday or make-up workday, or import a year of them from a file.',
       },
     },

@@ -571,6 +571,12 @@ const ru = {
       postalCode: "Почтовый индекс",
       country: "Страна",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'Заполнить стандартную неделю',
+      standard: 'С понедельника по пятницу, 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'Выберите валюту',

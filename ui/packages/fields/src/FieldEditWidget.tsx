@@ -217,6 +217,9 @@ export const INLINE_EXCLUDED_FIELD_TYPES = new Set<string>([
   'object-ref', 'shareable-object-ref', 'filter-condition', 'recipient-picker',
   'queue-ref', 'position-ref', 'permission-ref',
   'notification-topic', 'notification-channel', 'quiet-hours', 'locale-tag',
+  // A working calendar's create-form helpers (objectstack#40331): a cell edits
+  // the field by its `text` type, never through these keys.
+  'work-calendar-code', 'work-calendar-week',
 ]);
 
 /**
