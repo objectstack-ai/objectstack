@@ -766,11 +766,12 @@ describe('[#32153] a fresh `os init` project: the new generator variants pass ev
 
   it('the object is written in the starter style, and its barrel line re-exports it by name', () => {
     const object = read('src', 'objects', 'ticket.object.ts');
-    expect(object).toContain('export const ticket = ObjectSchema.create({');
+    expect(object).toContain('export const Ticket = ObjectSchema.create({');
+    expect(object).not.toMatch(/^export default /m);
     expect(object).toMatch(/name: Field\.text\(\{/);
     expect(object).toContain("fieldGroups: [\n    { key: 'details', label: 'Details', fields: ['name'] },");
     expect(object).not.toMatch(/^ +group: '/m);
-    expect(read('src', 'objects', 'index.ts')).toContain("export { ticket } from './ticket.object.js';");
+    expect(read('src', 'objects', 'index.ts')).toContain("export { Ticket } from './ticket.object.js';");
   });
 
   it('the view is a named list view of the object, and the action a declarative update', () => {

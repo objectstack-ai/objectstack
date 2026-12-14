@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 70 — spawns the real producer once per single-cause fixture: four spawns of the source CLI (`os g object order-line`, `os g flow lead-qual --dry-run`, `os g object class` and the `order_line` control), each in its own empty project; each spawn's floor is the source entry loading all 72 commands (about 8.5 s, `os --version` included); slowest CI reading 54.70 s (run 40204927516) in the window of shard-timings refresh run 40275747937 (PR #25960), over 10 s in 4 of 4 runs that executed it, x 1.25, rounded up
+// test-budget: 70 — spawns the real producer once per single-cause fixture: four spawns of the source CLI (`os g object order-line`, `os g flow lead-qual --dry-run`, `os g object field` and the `order_line` control), each in its own empty project; each spawn's floor is the source entry loading all 72 commands (about 8.5 s, `os --version` included); slowest CI reading 54.70 s (run 40204927516) in the window of shard-timings refresh run 40275747937 (PR #25960), over 10 s in 4 of 4 runs that executed it, x 1.25, rounded up
 
 /**
  * PIN (#16726) — `os generate <type> <name>` refuses a name outside the
@@ -37,9 +37,11 @@
  *   - `order-line` — REFUSED by the gate, and the parse check would have
  *     ACCEPTED it (its emission parses clean, asserted here against the very
  *     instrument the command runs). Delete the gate and this name generates.
- *   - `class` — ADMITTED by the gate (every character is in the charset), and
- *     REFUSED by the parse check for `object`, because `const class =` is not a
- *     declaration. Delete the parse check and this name generates.
+ *   - `field` — ADMITTED by the gate (every character is in the charset), and
+ *     REFUSED by the parse check for `object`, because its binding `Field` is
+ *     the builder the object scaffold also imports, and a module declaring one
+ *     name twice does not parse. Delete the parse check and this name
+ *     generates.
  *
  * ## Why a child process
  *
@@ -65,7 +67,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ObjectSchema } from '@objectstack/spec/data';
-import { GENERATOR_SCAFFOLD_TARGETS } from '../src/commands/generate.js';
+import { GENERATOR_SCAFFOLD_TARGETS, barrelExportLine, barrelModuleSpecifier } from '../src/commands/generate.js';
 import { probeBindings } from './helpers/scaffold-bindings.js';
 import { metadataFileName } from '../src/utils/metadata-file-name.js';
 import { findEmissionParseFailures } from '../src/utils/emitted-source-parses.js';
@@ -118,12 +120,9 @@ function specVerdict(name: string): { accepted: boolean; message: string } {
     : { accepted: false, message: verdict.error.issues[0]?.message ?? '' };
 }
 
-/** `toSnakeCase` / `toCamelCase` as `generate.ts` spells them (same reason as the sibling pin: not exported for a test's convenience). */
+/** `toSnakeCase` as `generate.ts` spells it (same reason as the sibling pin: not exported for a test's convenience). */
 function toSnakeCase(str: string): string {
   return str.replace(/[-]/g, '_').replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`).replace(/^_/, '');
-}
-function toCamelCase(str: string): string {
-  return str.replace(/[-_]([a-z])/g, (_, c: string) => c.toUpperCase());
 }
 
 /** The two emissions one `os generate <type> <name>` produces, built the way the command builds them. */
@@ -138,7 +137,7 @@ function emissionsFor(type: string, name: string) {
     { label: fileName, source: target.generate(name, undefined, probeBindings(target)) },
     {
       label: 'index.ts',
-      source: `export { default as ${toCamelCase(name)} } from './${fileName.replace(/\.ts$/, '.js')}';`,
+      source: barrelExportLine(type, name, barrelModuleSpecifier(fileName)).line,
     },
   ];
 }
@@ -163,7 +162,7 @@ beforeAll(async () => {
   // in a container several agents share.
   gated = await runCli([CLI, 'generate', 'object', 'order-line'], gatedDir);
   dryRun = await runCli([CLI, 'generate', 'flow', 'lead-qual', '--dry-run'], dryRunDir);
-  backstop = await runCli([CLI, 'generate', 'object', 'class'], backstopDir);
+  backstop = await runCli([CLI, 'generate', 'object', 'field'], backstopDir);
   control = await runCli([CLI, 'generate', 'object', 'order_line'], controlDir);
 }, RUN_TIMEOUT_MS);
 
@@ -196,7 +195,7 @@ describe('[#16726] a name outside the declared charset is refused at the door', 
     // different one lands in the file. Neither the folded metadata name nor
     // the derived binding may appear anywhere in a refusal.
     expect(gated.stdout).not.toContain('order_line');
-    expect(gated.stdout).not.toContain('orderLine');
+    expect(gated.stdout).not.toContain('OrderLine');
     expect(gated.stdout).not.toContain('Created');
   });
 
@@ -219,7 +218,7 @@ describe('[#16726] the gate is one chokepoint, and it fires before the preview',
     expect(dryRun.code).toBe(1);
     expect(dryRun.stdout).toContain('lead-qual');
     expect(dryRun.stdout).not.toContain('Automation.Flow');
-    expect(dryRun.stdout).not.toContain('leadQual');
+    expect(dryRun.stdout).not.toContain('LeadQual');
     expect(existsSync(join(dryRunDir, 'src'))).toBe(false);
   });
 });
@@ -236,48 +235,32 @@ describe('[#16726] the gate and #16541`s parse check are DISTINCT layers', () =>
   });
 
   it('the parse check refuses a name the gate admits', async () => {
-    // `class` is inside the charset — every character is a lowercase letter —
-    // so the gate lets it through and the backstop is what refuses it.
-    expect(specVerdict('class').accepted).toBe(true);
-    const failures = await findEmissionParseFailures(emissionsFor('object', 'class'));
+    // `field` is inside the charset — every character is a lowercase letter —
+    // so the gate lets it through and the backstop is what refuses it: the
+    // object scaffold would declare `Field` beside its import of `Field`.
+    expect(specVerdict('field').accepted).toBe(true);
+    const failures = await findEmissionParseFailures(emissionsFor('object', 'field'));
     expect(failures.length).toBeGreaterThan(0);
     expect(backstop.code).toBe(1);
     expect(backstop.stdout).toContain('does not parse');
-    // ⛔ The gate must not have shadowed it: the author gets the COMPILER's
-    // reason, and the compiler's reason for this name is specific to it —
-    // a hand-written "invalid name" line would satisfy every other
-    // assertion in this block.
-    expect(backstop.stdout).toContain("'class' is not allowed as a variable declaration name.");
-    // ⛔ And it is NOT the charset refusal: `class` is inside the charset.
+    // ⛔ The gate must not have shadowed it: the author gets the check's
+    // reason, and its reason for this name is specific to it — a
+    // hand-written "invalid name" line would satisfy every other assertion
+    // in this block.
+    expect(backstop.stdout).toContain("'Field'");
+    // ⛔ And it is NOT the charset refusal: `field` is inside the charset.
     expect(backstop.stdout).not.toContain('must match pattern');
   });
 
-  it('⚠️ records what the pair actually does with `os generate view class`', () => {
-    // The card called this row "the decision in miniature", and the ruling
-    // comment's closing line states it "is therefore refused at the door".
-    // ⚠️ That does not follow from the mechanism the same ruling specifies:
-    // `class` is INSIDE the charset spec declares for an object `name`, so a
-    // charset gate admits it, and the `view` generator emits `const
-    // classViews:` plus an `export { default as class }` alias, both of which
-    // parse. The pair therefore still accepts it.
-    //
-    // Recorded rather than legislated: refusing reserved words is a THIRD
-    // rule, and the ruling's other half is ⛔ no third charset. Reported on
-    // #16726 for the maintainer; this assertion exists so that whichever way
-    // that is answered, the answer is a deliberate edit here.
-    //
-    // ⭐ ANSWERED (#17410) — and this is that deliberate edit. A third layer
-    // now refuses `os g view class`, so the ruling's sentence holds. The two
-    // assertions below are UNCHANGED and still true, because the third layer
-    // added no fourth verdict on these emissions: both still parse, and
-    // `class` is still inside the charset. It asks the one question neither of
-    // these does — whether a CONSUMER can import the barrel alias by name — so
-    // this row keeps measuring exactly what it always measured, which is why
-    // nothing here had to be weakened to make room for it. ⛔ Still no third
-    // charset: no character is judged. The command-level verdict is pinned in
-    // `generate-refuses-unimportable-alias.test.ts`, which also holds the
-    // three layers apart so neither of the two asserted here loses its own
-    // wording.
+  it('records what the pair does with `os generate view class`: it generates', () => {
+    // The charset-gate ruling's closing line said `os g view class` "is
+    // therefore refused at the door", and a third layer (#17410) refused it,
+    // because the view barrel line bound `class`, an alias no consumer can
+    // import. Maintainer ruling 7690621767 (Q1=A+, Q2=delete) made every
+    // binding PascalCase and deleted that layer: `os g view class` binds
+    // `ClassViews`, re-exported by that name, and both emissions parse. This
+    // is the deliberate edit the row asked for. ⛔ Still no third charset: no
+    // character is judged.
     expect(specVerdict('class').accepted).toBe(true);
     return findEmissionParseFailures(emissionsFor('view', 'class')).then((failures) => {
       expect(failures).toEqual([]);
