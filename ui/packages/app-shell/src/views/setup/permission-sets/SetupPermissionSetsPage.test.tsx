@@ -1,0 +1,334 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#41280 — Setup's permission-set list and a set's page, rendered
+ * over a served catalog (the data hook is stubbed with what the server
+ * serves; writes and the clone door are spies):
+ *  1. The list: the platform's sets, then the apps', then the organization's
+ *     own; a source per row; the positions using each set ("未使用" when none);
+ *     the server's people count ('—' when it served none) and its personal
+ *     exceptions; the 高权限 tag; a search over sets, apps and positions.
+ *  2. An app's set is read-only: one line saying who maintains it, 新建相似
+ *     (the server's clone door, with the copy's own description), no 编辑.
+ *  3. An own set edits one draft across tabs; the save bar says how many
+ *     people a save reaches, discards, and saves the edited facets over the
+ *     stored definition with its pin. A definition another writer changed is
+ *     not written over.
+ *  4. The high-privilege guard: a set 全体成员 holds cannot be saved with a
+ *     forbidden bit; a set no anchor holds says it became high privilege.
+ *  5. The read-only admin: the same pages, every write control absent.
+ */
+
+import '@testing-library/jest-dom/vitest';
+// The page's source reach loads these lazily; pay that load during collection (check:test-source-alias).
+import '@objectstack/spec/identity';
+import '@objectstack/spec/security';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import * as React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
+import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
+import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
+import { permissionSetsCopy } from './permissionSetsCopy.js';
+
+const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN' }));
+
+vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => held.canWrite }));
+vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataLocale: () => held.locale,
+}));
+vi.mock('../../../providers/MetadataProvider.js', () => ({
+  useMetadataType: (type: string) => ({
+    items:
+      type === 'object'
+        ? [
+            { name: 'crm_account', label: '客户', fields: { name: { label: '名称' }, region: { label: '区域' } } },
+            { name: 'crm_lead', label: '线索' },
+          ]
+        : type === 'app'
+          ? [{ name: 'crm', label: '客户管理' }]
+          : [],
+  }),
+}));
+vi.mock('../../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () => ({}) }));
+vi.mock('../../metadata-admin/PackageCreateAsk.js', () => ({ usePackageCreateAsk: () => ({ ask: vi.fn(), dialog: null }) }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+
+const door = vi.hoisted(() => ({ clonePermissionSet: vi.fn(async () => ({ name: 'permset_x', package: null, notice: '' })) }));
+vi.mock('../../metadata-admin/permission-set-clone.js', () => door);
+
+const writes = vi.hoisted(() => ({
+  readSetForWrite: vi.fn(),
+  writeSetLive: vi.fn(async () => ({ kind: 'published' })),
+  deleteSet: vi.fn(async () => ({ kind: 'published' })),
+}));
+vi.mock('./permissionSetWrites.js', () => writes);
+
+const CRM = 'com.example.crm';
+const ORG = 'com.objectstack.organization-customization';
+const PACKAGES = new Map<string, PackageFacts>([
+  [CRM, { id: CRM, name: 'CRM', writable: false }],
+  [ORG, { id: ORG, name: '组织定制', writable: true }],
+]);
+const SETS: ServedPermissionSetUsage[] = [
+  {
+    name: 'south_export',
+    label: '华南导出',
+    _packageId: ORG,
+    objects: { crm_account: { allowRead: true, allowExport: true } },
+    _usedByPositions: ['region_mgr'],
+    _holderCount: 3,
+    _directHolderCount: 0,
+  },
+  {
+    name: 'member_baseline',
+    label: '成员基础',
+    _packageId: ORG,
+    objects: { crm_account: { allowRead: true } },
+    _usedByPositions: ['everyone'],
+    _holderCount: 9,
+    _directHolderCount: 0,
+  },
+  {
+    name: 'crm_sales_user',
+    label: 'CRM 销售用户',
+    description: '读写客户',
+    _packageId: CRM,
+    objects: { crm_account: { allowRead: true, allowEdit: true } },
+    _usedByPositions: ['sales_rep', 'region_mgr'],
+    _holderCount: 6,
+    _directHolderCount: 2,
+  },
+  {
+    name: 'draft_only',
+    label: '草稿集',
+    _packageId: ORG,
+    objects: { crm_lead: { allowRead: true } },
+    _usedByPositions: [],
+    _holderCount: null,
+    _directHolderCount: null,
+  },
+  { name: 'platform_admin', label: '平台管理', _packageId: 'com.objectstack.identity', systemPermissions: ['manage_users'], _usedByPositions: [], _holderCount: 1 },
+];
+const POSITIONS: ServedPosition[] = [
+  { name: 'region_mgr', label: '华东区域经理', _packageId: ORG, _holderCount: 3 },
+  { name: 'sales_rep', label: '销售代表', _packageId: CRM, _holderCount: 5 },
+  { name: 'everyone', label: '全体成员', _holderCount: 9 },
+];
+
+let data: SetupPermissionSetsData;
+const refresh = vi.fn(async () => {});
+vi.mock('./useSetupPermissionSets.js', () => ({ useSetupPermissionSets: () => data }));
+
+function served(over: Partial<SetupPermissionSetsData> = {}): SetupPermissionSetsData {
+  return {
+    loading: false,
+    error: null,
+    sets: SETS,
+    positions: POSITIONS,
+    positionsByName: new Map(POSITIONS.map((p) => [p.name, p])),
+    packages: PACKAGES,
+    capabilities: [],
+    declaredCapabilities: [],
+    refresh,
+    ...over,
+  };
+}
+
+import { SetupPermissionSetsPage } from './SetupPermissionSetsPage';
+
+const BASE = '/apps/com.objectstack.setup/component/security/access-directory/permission';
+
+function Where() {
+  const { pathname } = useLocation();
+  return <output data-testid="where">{pathname}</output>;
+}
+
+function mount(path = '') {
+  return render(
+    <MemoryRouter initialEntries={[`${BASE}${path}`]}>
+      <Where />
+      <Routes>
+        <Route path={`${BASE}/*`} element={<SetupPermissionSetsPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+const ZH = permissionSetsCopy('zh-CN');
+const where = () => screen.getByTestId('where').textContent;
+const rowOf = (name: string) =>
+  screen.getAllByTestId('setup-permission-set-row').find((r) => r.getAttribute('data-set') === name)!;
+
+beforeEach(() => {
+  held.canWrite = true;
+  held.locale = 'zh-CN';
+  data = served();
+  writes.readSetForWrite.mockReset();
+  writes.writeSetLive.mockClear();
+  door.clonePermissionSet.mockClear();
+  refresh.mockClear();
+});
+afterEach(cleanup);
+
+describe('[#41280] the permission-set list', () => {
+  it('orders platform, app, own; names the positions, people and personal exceptions; tags high privilege', () => {
+    mount();
+    const names = screen.getAllByTestId('setup-permission-set-row').map((r) => r.getAttribute('data-set'));
+    expect(names).toEqual(['platform_admin', 'crm_sales_user', 'south_export', 'member_baseline', 'draft_only']);
+    const crm = rowOf('crm_sales_user');
+    expect(within(crm).getAllByText('销售代表').length).toBeGreaterThan(0);
+    expect(within(crm).getAllByText(ZH['list.direct'].replace('{n}', '2')).length).toBeGreaterThan(0);
+    expect(within(rowOf('draft_only')).getAllByText(ZH['list.unused']).length).toBeGreaterThan(0);
+    // No count served is '—', never 0.
+    expect(within(rowOf('draft_only')).getAllByTestId('permission-set-people')[0]).toHaveTextContent('—');
+    // Export is high privilege; plain read is not.
+    expect(within(rowOf('south_export')).getByTestId('permission-set-high')).toHaveTextContent(ZH['list.high']);
+    expect(within(rowOf('member_baseline')).queryByTestId('permission-set-high')).toBeNull();
+    expect(within(rowOf('platform_admin')).getByTestId('permission-set-high')).toBeInTheDocument();
+  });
+
+  it('searches sets, apps and the positions that use them', () => {
+    mount();
+    fireEvent.change(screen.getByTestId('setup-permission-sets-search'), { target: { value: '华东' } });
+    expect(screen.getAllByTestId('setup-permission-set-row').map((r) => r.getAttribute('data-set'))).toEqual([
+      'crm_sales_user',
+      'south_export',
+    ]);
+    fireEvent.change(screen.getByTestId('setup-permission-sets-search'), { target: { value: 'nothing-matches' } });
+    expect(screen.getByTestId('setup-permission-sets-no-match')).toHaveTextContent(ZH['list.noMatch']);
+  });
+
+  it('a row opens the set\'s page in Setup, on its first tab', async () => {
+    mount();
+    fireEvent.click(rowOf('south_export'));
+    await waitFor(() => expect(where()).toBe(`${BASE}/south_export/objects`));
+    expect(screen.getByTestId('permission-set-page-title')).toHaveTextContent('华南导出');
+  });
+});
+
+describe('[#41280] an app\'s set is read-only, with New similar', () => {
+  it('says who maintains it, offers 新建相似 and no 编辑, and every control is disabled', () => {
+    mount('/crm_sales_user/objects');
+    expect(screen.getByTestId('permission-set-read-only-line')).toHaveTextContent(
+      ZH['page.readOnlyApp'].replace('{app}', 'CRM'),
+    );
+    expect(screen.getByTestId('permission-set-new-similar')).toBeInTheDocument();
+    expect(screen.queryByTestId('permission-set-edit')).toBeNull();
+    for (const box of screen.getAllByTestId(/permission-set-flag-/)) expect(box).toBeDisabled();
+    expect(screen.getByTestId('permission-set-page-intro')).toHaveTextContent('读写客户 · 用于 2 个岗位、6 人，个人例外 2 人');
+  });
+
+  it('新建相似 copies through the clone door, into 组织定制, with the description written', async () => {
+    mount('/crm_sales_user/objects');
+    fireEvent.click(screen.getByTestId('permission-set-new-similar'));
+    expect(screen.getByTestId('permission-set-new-label')).toHaveValue('CRM 销售用户（新）');
+    fireEvent.change(screen.getByTestId('permission-set-new-description'), { target: { value: '华南用' } });
+    fireEvent.click(screen.getByTestId('permission-set-new-submit'));
+    await waitFor(() => expect(door.clonePermissionSet).toHaveBeenCalledTimes(1));
+    const [source, target, , sourcePackage, landing] = door.clonePermissionSet.mock.calls[0] as unknown as [
+      string,
+      { name: string; label: string; description: string },
+      unknown,
+      string,
+      string,
+    ];
+    expect(source).toBe('crm_sales_user');
+    expect(target.label).toBe('CRM 销售用户（新）');
+    expect(target.description).toBe('华南用');
+    expect(target.name).toMatch(/^permset_[a-z0-9_]+$/);
+    expect(sourcePackage).toBe(CRM);
+    expect(landing).toBe(ORG);
+  });
+
+  it('the usage tab lists the positions with their source and people', () => {
+    mount('/crm_sales_user/usage');
+    const usage = screen.getByTestId('permission-set-usage');
+    expect(within(usage).getByText(ZH['usage.positions'].replace('{n}', '2'))).toBeInTheDocument();
+    expect(within(usage).getByText('销售代表')).toBeInTheDocument();
+    expect(within(usage).getByText('5')).toBeInTheDocument();
+  });
+});
+
+describe('[#41280] an own set is edited in place', () => {
+  it('an edit opens the save bar with the people it reaches; discard drops it', () => {
+    mount('/south_export/objects');
+    expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
+    fireEvent.click(screen.getAllByTestId('permission-set-flag-allowCreate')[0]);
+    expect(screen.getByTestId('permission-set-save-bar')).toHaveTextContent(ZH['save.dirty'].replace('{n}', '3'));
+    fireEvent.click(screen.getByTestId('permission-set-discard'));
+    expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
+  });
+
+  it('the draft survives a move between tabs, and a save writes the facets over the stored definition, pinned', async () => {
+    const pin = { ifMatch: 'v1' };
+    writes.readSetForWrite.mockResolvedValue({
+      body: { name: 'south_export', label: 'South export (stored)', objects: { crm_account: { allowRead: true, allowExport: true } } },
+      pin,
+    });
+    mount('/south_export/objects');
+    fireEvent.click(screen.getAllByTestId('permission-set-flag-allowCreate')[0]);
+    fireEvent.click(screen.getByTestId('permission-set-tab-link-apps'));
+    fireEvent.change(screen.getByTestId('permission-set-app-visibility'), { target: { value: 'visible' } });
+    expect(screen.getByTestId('permission-set-save-bar')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('permission-set-save'));
+    await waitFor(() => expect(writes.writeSetLive).toHaveBeenCalledTimes(1));
+    const [, target] = writes.writeSetLive.mock.calls[0] as unknown as [unknown, { name: string; packageId: string; body: any; pin: unknown }];
+    expect(target.name).toBe('south_export');
+    expect(target.packageId).toBe(ORG);
+    expect(target.pin).toBe(pin);
+    // The stored label is kept: the editor writes only its facets.
+    expect(target.body.label).toBe('South export (stored)');
+    expect(target.body.objects.crm_account).toEqual({ allowRead: true, allowExport: true, allowCreate: true });
+    expect(target.body.tabPermissions).toEqual({ crm: 'visible' });
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it('a definition another writer changed since the read is not written over', async () => {
+    writes.readSetForWrite.mockResolvedValue({
+      body: { name: 'south_export', objects: { crm_account: { allowRead: true } } },
+      pin: null,
+    });
+    mount('/south_export/objects');
+    fireEvent.click(screen.getAllByTestId('permission-set-flag-allowCreate')[0]);
+    fireEvent.click(screen.getByTestId('permission-set-save'));
+    await waitFor(() => expect(screen.getByTestId('permission-set-save-error')).toHaveTextContent(ZH['save.conflict']));
+    expect(writes.writeSetLive).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalled();
+  });
+});
+
+describe('[#41280] the high-privilege guard', () => {
+  it('a set 全体成员 holds cannot be saved with delete on an object', () => {
+    mount('/member_baseline/objects');
+    fireEvent.click(screen.getAllByTestId('permission-set-flag-allowDelete')[0]);
+    const bar = screen.getByTestId('permission-set-save-bar');
+    expect(within(bar).getByTestId('permission-set-save-blocked')).toHaveTextContent('这个权限集在「全体成员」中，不能含「客户」的删除或转移');
+    expect(within(bar).queryByTestId('permission-set-save')).toBeNull();
+  });
+
+  it('CONTROL — a set no anchor holds saves, and says the change made it high privilege', () => {
+    mount('/draft_only/objects');
+    fireEvent.click(screen.getAllByTestId('permission-set-flag-allowExport')[0]);
+    expect(screen.getByTestId('permission-set-became-high')).toHaveTextContent('这次修改让它变成了高权限（含「线索」的导出）。');
+    expect(screen.getByTestId('permission-set-save')).toBeInTheDocument();
+    expect(screen.getByTestId('permission-set-save-bar')).toHaveTextContent(ZH['save.dirtyNoCount']);
+  });
+});
+
+describe('[#41280] the read-only admin', () => {
+  it('sees the same pages with every write control absent, and one line saying so', () => {
+    held.canWrite = false;
+    mount();
+    expect(screen.getByTestId('setup-permission-sets-read-only')).toHaveTextContent(ZH['page.readOnly']);
+    expect(screen.queryByTestId('setup-permission-sets-new')).toBeNull();
+    cleanup();
+    mount('/south_export/objects');
+    expect(screen.queryByTestId('permission-set-edit')).toBeNull();
+    for (const box of screen.getAllByTestId(/permission-set-flag-/)) expect(box).toBeDisabled();
+  });
+});

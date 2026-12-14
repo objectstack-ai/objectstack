@@ -50,6 +50,7 @@ import { useMetadata } from '@object-ui/react';
 import { Boxes, Check, ChevronsUpDown, KeyRound, Lock, Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import type { I18nLabel } from '@objectstack/spec/ui';
+import { customizationBasePackageId } from '@objectstack/spec/kernel';
 import { AppMark, type AppMarkApp } from '../../layout/AppMark.js';
 import { navItemLabelText } from '../metadata-admin/previews/navItemLabel.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
@@ -103,6 +104,20 @@ export function studioSwitcherRows(
       pair: folded.pairOf.get(p.id)?.id ?? null,
     };
   });
+}
+
+/**
+ * objectstack#41215 item 3 — the name of an open `<base>.custom` pair: its
+ * base's row label (the app's name in the reader's language, as the switcher
+ * lists it) with 「（定制）」, so the admin who lands in the pair after "Save as
+ * new" sees the app they were in, never the manifest's English
+ * "Acme Crm (custom)". `null` when the package is not a pair of a listed base.
+ */
+export function studioPairLabel(packageId: string, rows: readonly StudioSwitcherRow[], locale: string): string | null {
+  const base = customizationBasePackageId(packageId);
+  if (!base) return null;
+  const row = rows.find((r) => r.id === base);
+  return row ? tFormat('engine.studio.pkg.pairLabel', locale, { base: row.label }) : null;
 }
 
 /** The first active app the server says `packageId` ships, or `null`. */
@@ -189,6 +204,7 @@ export function StudioPackageSwitcher({
     packageId === null
       ? t('engine.studio.menu.environment', locale)
       : (listed?.label ??
+        studioPairLabel(packageId, rows, locale) ??
         (openApp ? navItemLabelText(openApp.label, locale) || openApp.name : null) ??
         (openEntry?.id === packageId ? packageName(openEntry) : null) ??
         packageId);
