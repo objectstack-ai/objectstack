@@ -5,7 +5,7 @@
 
 fix(service-automation): a package's flow keeps running when an unrelated package stores its own flow of the same name
 
-Clause-②: yes (widening)
+Clause-②: yes (widening) — a package's own stored flow beside another package's shipped flow of the name is armed where nothing was, and @objectstack/metadata-protocol adds the export isOwnPackageItem
 Metadata-protocol: none
 
 Package `crm` ships a flow `X`. Package `hr`, which ships no flow `X` and has no claim on `crm`, stores its own flow `X`. Under ruling A on #34402 that row is `hr`'s own item: the reads serve it at `hr`'s address and the registry holds it in `hr`'s own slot, so two packages hold `X`.
