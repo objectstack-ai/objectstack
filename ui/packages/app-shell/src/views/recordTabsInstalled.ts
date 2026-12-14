@@ -22,7 +22,9 @@
  * Every shown tab in the editor's order (a built-in by its bare name), then
  * every hidden related tab as `{ list, hidden: true }`. Nothing the editor
  * offers is left to the unlisted rule, so the page shows exactly what the
- * editor showed. An entry of the stored extension naming a list the editor
+ * editor showed. A record pointer's tab (objectstack#40888) is a tab only
+ * where an entry names it: hidden, it is written hidden only where a stored
+ * entry (the extension's or the owner's) names it, and left out otherwise. An entry of the stored extension naming a list the editor
  * does not offer (a child this reader may not read) is kept as it was. A
  * tab's `label` is the stored one unless the editor renamed it: the shown
  * name is the served one, which the read translates for the reader's
@@ -234,6 +236,9 @@ export function installedTabsEntries(
   for (const id of draft.hidden) {
     const candidate = byId.get(id);
     if (!candidate) continue;
+    // A record pointer's tab no stored entry names is no tab: leaving it out
+    // keeps it hidden, and leaves the base free to name it (objectstack#41201).
+    if (candidate.list.pointerVia !== undefined && storedEntry(candidate.list) === undefined) continue;
     hidden.push({ list: relationshipEntry(candidate.list, catalog.relationships), hidden: true });
   }
   // A stored entry naming no list the editor offers: kept as it was.
