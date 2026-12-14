@@ -75,9 +75,11 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
    `readonlyWhen`, option `visibleWhen`, hook `condition`, a record-triggered flow) reads a
    record total over the declared fields: an empty one is `null`, `has(record.f)` is always
    true, and the guard is `!= null` or `!isBlank()`.
-   The build refuses a validation, hook or record-triggered flow predicate with an ordering or
-   arithmetic operator on a nullable field (no `required`, no default) and no such test in the
-   same branch. In a flow condition a bare `budget` is `record.budget` unless a flow variable
+   The build refuses a validation, `requiredWhen`, hook or record-triggered flow predicate with
+   an ordering or arithmetic operator (never `==` or `in`) on a nullable field (no `required`,
+   no default; or an injected `organization_id`, `owner_id`, `created_by`, `updated_by`,
+   `owning_business_unit_id` or `queue`, null on some writes) and no such test in the same
+   branch. In a flow condition a bare `budget` is `record.budget` unless a flow variable
    or node id holds it; spell the guard `record.budget != null && record.budget > 200000`, or
    a null fails the run after the write that fired it has landed.
 2. **Action `visible` / `disabled` are the exception.** They read the row the client holds,
