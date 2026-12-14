@@ -3179,6 +3179,7 @@ const ko = {
         changePayload: '변경 내용',
         before: '변경 전',
         after: '변경 후',
+        valuesNotShown: '개체 "{{object}}"을(를) 이 환경에서 사용할 수 없으므로 이 행에 기록된 값은 표시되지 않습니다. 해당 값은 감사 로그에 계속 저장되어 있습니다.',
         metadata: '메타데이터',
         system: '시스템',
       },

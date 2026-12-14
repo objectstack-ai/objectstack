@@ -3181,6 +3181,7 @@ const ja = {
         changePayload: '変更内容',
         before: '変更前',
         after: '変更後',
+        valuesNotShown: 'オブジェクト「{{object}}」はこの環境では利用できないため、この行に記録された値は表示されません。値は監査ログに保存されたままです。',
         metadata: 'メタデータ',
         system: 'システム',
       },
