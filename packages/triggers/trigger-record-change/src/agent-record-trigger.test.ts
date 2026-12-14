@@ -272,7 +272,7 @@ describe('[ADR-0165 D3] a dispatch that fails never fails the save', () => {
     const saved = await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
     await settle();
     expect(saved).toMatchObject({ id: 't1' });
-    expect(await r.engine.findOne('ticket', { where: { id: 't1' }, context: { isSystem: true } } as any)).toMatchObject({ title: 'A' });
+    expect(await r.engine.findOne('ticket', { where: { id: 't1' }, context: { isSystem: true } })).toMatchObject({ title: 'A' });
     expect(r.dispatcher.dispatch).toHaveBeenCalledTimes(1);
     expect(r.logger.error.mock.calls.some((c) => String(c[0]).includes('queue down'))).toBe(true);
   });
