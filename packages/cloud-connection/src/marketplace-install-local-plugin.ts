@@ -3488,7 +3488,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     would refuse it later.
         //     ADR-0087 D2 — converted forward ONCE here
         //     ({@link convertPackageBodyForward}): the converted body is also
-        //     what the access check compares (2c), what registers (3), what
+        //     what [#41203] the unrunnable-code judgements (1d), the datasource
+        //     holder (2a) and the D5e gate (2b) read through the artifact
+        //     resolver, so a composed artifact's older entry is judged as it
+        //     registers, never refused raw; what the access check compares
+        //     (2c), what registers (3), what
         //     the binder binds (4c) and what the side effects replay (5). The
         //     ledger entry (4) keeps the body as installed, and rehydrate
         //     converts it again at every boot.

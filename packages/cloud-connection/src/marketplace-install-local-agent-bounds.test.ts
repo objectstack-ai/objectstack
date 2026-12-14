@@ -631,6 +631,25 @@ describe('[#40906] the retired agent `access` / `permissions` at install-local: 
             for (const key of RETIRED_KEYS) expect(registered).not.toHaveProperty(key);
         });
 
+        // [#41203] Control: the conversion is no amnesty for a malformed entry.
+        // An entry still carrying authoring-time glob patterns where the
+        // assembled stage carries definitions is refused whole after it.
+        it(`floor ${range}, control: a malformed composed entry is still refused 422 INVALID_ARTIFACT_PACKAGE_ENTRY, nothing registered`, async () => {
+            const h = await boot();
+            const entry = { ...retiredKeysPackage(range).manifest, objects: ['src/objects/*.object.ts'] };
+            const res = await h.install({
+                manifest: {
+                    ...meta({ engines: { protocol: range }, installModes: ['managed', 'unmanaged'] }),
+                    packages: [{ manifest: entry }],
+                },
+            });
+            expect(res.status, JSON.stringify(res.payload)).toBe(422);
+            expect(envelopeViolations(res.payload)).toEqual([]);
+            expect(res.payload.error.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
+            expect(res.payload.error.message).toContain('`packages[0]` is not a package entry');
+            expect(h.registerCalls()).toBe(0);
+        });
+
         // [#41203] The same entry under the `isolated` posture: the D5e gate
         // (2b) lists the entry's installation-wide unique off the converted
         // body, and the confirmed install registers the agent with neither key.

@@ -40,12 +40,13 @@
  * this step the artifact CONVERTED forward (ADR-0087 D2), never the body as
  * posted. An older package's agent that carries the retired `access` /
  * `permissions` arrives with both keys deleted and is judged like any other,
- * except in two shapes the door refuses at an older floor too: an agent inside
- * a composed artifact's `packages[i].manifest` (step 1d reads those entries
- * raw and strictly, before any conversion, and answers 422
- * `INVALID_ARTIFACT_PACKAGE_ENTRY`), and an agent under a body's
- * `plugins[].agents` (the conversion does not reach `plugins[]`, so the keys
- * survive to the rows below, 422 `VALIDATION_ERROR`).
+ * an agent inside a composed artifact's `packages[i].manifest` included: the
+ * conversion reaches each entry's body, and [#41203] the steps that read the
+ * entries through the artifact resolver (1d, 2a, 2b) read that converted
+ * body too, so the entry installs. One shape is refused at an older floor
+ * too: an agent under a body's `plugins[].agents` (the conversion does not
+ * reach `plugins[]`, so the keys survive to the rows below, 422
+ * `VALIDATION_ERROR`).
  * An agent that still carries one after the conversion (a body whose declared
  * floor postdates the retirement, or one that declares no range, which the
  * registration does not convert) is refused here with the agent schema's own
