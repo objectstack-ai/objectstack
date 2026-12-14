@@ -1,0 +1,30 @@
+---
+'@objectstack/metadata-protocol': patch
+'@objectstack/metadata-core': patch
+'@objectstack/objectql': patch
+'@objectstack/spec': patch
+---
+
+fix(metadata-protocol)!: a package's own item of a name another, unrelated package ships is read at its own address
+
+Clause-②: yes (narrowing)
+Metadata-protocol: none
+
+<!-- adr-0087: registered stored-row-of-an-unrelated-package-is-its-own-item -->
+
+**BREAKING** accept-set narrowing of the read that names no package, for a name an installed package ships while an unrelated package stores an item of the same name. That read (`GET /api/v1/meta/TYPE/NAME`, `/layers`, `/published` and the in-process item and execution reads with no `packageId`) now answers `409 RESOURCE_CONFLICT` (reason `ambiguous-in-environment`), naming both packages in `details.candidates`, where it answered the shipper's item. No switch restores the old behaviour. The fix is to name the package: `GET /api/v1/meta/TYPE/NAME?package=SHIPPER` for the shipped item.
+
+Ruling 7666203447 on #34402 (ADR-0150 D2, ADR-0146 D2): outside a package's dependency closure, two packages each keep their item of a name under their own package id. For the 16 sealed package-scoped types a package can store (flow, action, hook, webhook, mapping, connector, app, page, dataset, analytics_cube, book, tool, skill, ai_context, knowledge_source, and `agent` since ADR-0164 D1 opened it to runtime authoring), the managed seal judged a stored row by its name alone. So package `hr`'s own item `X` was declined as an overlay of package `crm`'s shipped `X`: `?package=hr` served nothing, `hr`'s list left it out, and the boot census (`metadata_sealed_overlay_unserved`) told the operator to delete it.
+
+FROM → TO, for a row of such a package (it ships none of the name, is no shipper's `.custom` pair, declares a namespace that differs from every shipper's, is not a name the platform requests by its bare spelling, does not depend on a shipper when the type is one a declared override applies to, and its body declares no `overrides`), in both registration orders and after a restart:
+
+- `GET /api/v1/meta/TYPE/NAME?package=hr`, `/layers?package=hr` and the execution read at `hr`: `item: null` → the row.
+- `GET /api/v1/meta/TYPE?package=hr`: not listed → listed. `GET /api/v1/meta/TYPE`: the shipper's item only → both items.
+- The read naming no package: the shipper's item (or, for a type whose registry slot the row shadows, the row) → `409` naming both.
+- The boot census: names the row for deletion → silent.
+
+Kept as before (the controls): a shipper's own row, its pair's row, a row of a package sharing the shipper's namespace, a row of a package that declares no namespace or that the registry does not list (or beside a shipper that declares none), a package-less row, a row declaring `overrides`, and a dependent's row of a type a declared override applies to are judged exactly as before. `permission` was already read per package (#34224).
+
+Not in this change: the registry slot. For action, hook, webhook, connector, analytics_cube, tool, skill, ai_context, knowledge_source and agent, the row still shadows the shipper's registry item, so `?package=crm`, `crm`'s entry in the unscoped list and the runtime serve `hr`'s body (#41151, fixed by the next part of #34402). The save, publish and delete doors still refuse `hr`'s write of `X`, and the item's face still reports it locked, until the write side lands.
+
+The migration entry `stored-row-of-an-unrelated-package-is-its-own-item` supersedes the first arm of `stored-row-of-a-non-holder-under-two-holders` for such a row: keep it, do not delete it.

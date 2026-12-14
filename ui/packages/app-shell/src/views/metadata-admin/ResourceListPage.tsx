@@ -1358,7 +1358,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
               )}
             </span>
             {hasLabel && (
-              <span className="block truncate font-mono text-xs text-muted-foreground" data-testid="metadata-row-api-name">
+              <span className="block truncate font-mono text-xs font-normal text-muted-foreground" data-testid="metadata-row-api-name">
                 {cell}
               </span>
             )}
@@ -1394,7 +1394,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
             <Link to={info.href} className="text-primary hover:underline">
               {labelColumn.render ? labelColumn.render(labelValue, row.item) : defaultCell(labelValue)}
             </Link>
-            <span className="block font-mono text-xs text-muted-foreground" data-testid="metadata-row-api-name">
+            <span className="block font-mono text-xs font-normal text-muted-foreground" data-testid="metadata-row-api-name">
               {cell}
             </span>
           </span>

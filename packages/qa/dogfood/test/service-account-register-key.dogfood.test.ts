@@ -14,10 +14,13 @@
  * organization or platform administrator's act; a key is minted by the
  * account's accountable owner or an administrator. The key the owner receives
  * is admitted at the data door as the account, and the account's ban (the
- * existing platform-admin door, until the lifecycle doors land) refuses it on
- * its next call exactly as an unknown key is refused, and lifting the ban
- * lets it through again. The access matrix and the one-act write are pinned
- * on a real engine in plugin-auth `service-account-doors.test.ts`.
+ * platform administrator's ban door) refuses it on its next call exactly as an
+ * unknown key is refused. An AI service account is resumed only through the
+ * door that checks its accountable owner (`/service-account/resume`): the
+ * administrator's unban door refuses the account's row (409) and changes
+ * nothing, and the resume door, its owner active, lets the key through again.
+ * The access matrix and the one-act write are pinned on a real engine in
+ * plugin-auth `service-account-doors.test.ts`.
  *
  * [ADR-0151 D3 rule 3] The key, at the REST action door: an AI service account
  * does not confirm an action for itself, so an action declaring
@@ -25,7 +28,8 @@
  * while its owner, a person, runs the same action. The other doors, and that a
  * refusal runs nothing, reads no record and writes no invocation row, are
  * pinned in `@objectstack/runtime` (`action-dispatch.test.ts`,
- * `mcp-resume-run.test.ts`).
+ * `mcp-resume-run.test.ts`). That block registers its own account and mints
+ * its own key, so it reads no state the ban pin above leaves behind.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -171,13 +175,27 @@ describe('[ADR-0151 D4] minting the account\'s key', () => {
     expect(await answerOf(res)).toEqual({ status: 404, code: 'RESOURCE_NOT_FOUND' });
   });
 
-  it('banning the account refuses its key on the next call as a made-up key is refused; lifting the ban lets it through', async () => {
+  it('banning the account refuses its key on the next call as a made-up key is refused; the unban door refuses the account (409) and its owner-checking resume door lets it through', async () => {
     const ban = await stack.apiAs(adminToken, 'POST', '/auth/admin/ban-user', { userId: accountId });
     expect(ban.status, await ban.clone().text()).toBe(200);
-    expect(await answerOf(await readAs(accountKey))).toEqual(await answerOf(await readAs(madeUpKey)));
+    const refused = await answerOf(await readAs(madeUpKey));
+    expect(await answerOf(await readAs(accountKey))).toEqual(refused);
 
+    // The administrator's unban door is not the account's way back: it names
+    // the resume door and changes nothing, so the key is still refused.
     const unban = await stack.apiAs(adminToken, 'POST', '/auth/admin/unban-user', { userId: accountId });
-    expect(unban.status, await unban.clone().text()).toBe(200);
+    const unbanText = await unban.text();
+    let unbanError: any;
+    try { unbanError = JSON.parse(unbanText)?.error; } catch { unbanError = undefined; }
+    expect({ status: unban.status, code: unbanError?.code }, unbanText).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
+    expect(String(unbanError?.message)).toContain('/service-account/resume');
+    expect(await answerOf(await readAs(accountKey))).toEqual(refused);
+
+    // Its owner is an active member of the organization, so the resume door admits it again.
+    const resume = await stack.apiAs(adminToken, 'POST', '/auth/service-account/resume', { userId: accountId });
+    const resumed: any = await resume.json();
+    expect(resume.status, JSON.stringify(resumed)).toBe(200);
+    expect(resumed.data).toMatchObject({ userId: accountId, suspended: false });
     expect((await answerOf(await readAs(accountKey))).status).not.toBe(401);
   });
 });
@@ -185,11 +203,28 @@ describe('[ADR-0151 D4] minting the account\'s key', () => {
 describe('[ADR-0151 D3 rule 3] the account does not confirm an action for itself', () => {
   /** A platform identity action its author gated on a person's confirmation. */
   const GATED = '/actions/sys_session/revoke_my_other_sessions';
+  /** This block's own account and key: no other block's ban, resume or key reaches them. */
+  let confirmKey: string;
+
+  beforeAll(async () => {
+    const registered = await stack.apiAs(adminToken, 'POST', '/auth/service-account/register', { name: 'Confirm bot', ownerId });
+    const account: any = await registered.json();
+    expect(registered.status, JSON.stringify(account)).toBe(201);
+    const minted = await stack.apiAs(ownerSession, 'POST', '/auth/service-account/create-key', {
+      userId: String(account.data.userId),
+      name: 'confirm',
+    });
+    const key: any = await minted.json();
+    expect(minted.status, JSON.stringify(key)).toBe(201);
+    confirmKey = String(key.data.key);
+    // The key is admitted: a 428 below is the confirmation rule, not a refused key.
+    expect((await answerOf(await readAs(confirmKey))).status).not.toBe(401);
+  });
 
   it('the account\'s key is refused 428 at REST /actions with the confirmation member and without it', async () => {
-    expect(accountKey).toBeTruthy();
+    expect(confirmKey).toBeTruthy();
     for (const body of [{}, { confirm: true }]) {
-      const res = await postWithKey(GATED, accountKey, body);
+      const res = await postWithKey(GATED, confirmKey, body);
       const text = await res.text();
       let error: any;
       try { error = JSON.parse(text)?.error; } catch { error = undefined; }

@@ -44,7 +44,7 @@ const manifest = {
       label: 'Allowed IP ranges',
       required: false,
       description:
-        "CIDR ranges or exact IPs (one per line, or comma-separated), e.g. 203.0.113.0/24. When set, a member's session is not opened for this organization from outside these ranges, and a session that comes from outside them later is signed out; so is any request whose client address the server cannot establish. Each range must lie inside the deployment's allowed IP ranges, when it sets any, and the list must include the address you save it from. Empty = only the deployment's ranges apply. Platform administrators are held to the deployment's ranges only.",
+        "Only let members use this organization from these addresses. When set, a member's session is not opened for this organization from outside these ranges, and a session that comes from outside them later is signed out; so is any request whose client address the server cannot establish. Each range must lie inside the deployment's allowed IP ranges, when it sets any, and the list must include the address you save it from. Empty = only the deployment's ranges apply. Platform administrators are held to the deployment's ranges only. Format: CIDR ranges or exact IPs (one per line, or comma-separated), e.g. 203.0.113.0/24.",
     },
     {
       type: 'group',

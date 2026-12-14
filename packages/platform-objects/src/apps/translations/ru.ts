@@ -50,6 +50,7 @@ export const ru: TranslationData = {
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'Подключить ИИ-ассистента' },
         nav_authorized_assistants: { label: 'Разрешённые ИИ-ассистенты' },
+        nav_account_approval_delegations: { label: 'Вне офиса' },
       },
     },
     setup: {

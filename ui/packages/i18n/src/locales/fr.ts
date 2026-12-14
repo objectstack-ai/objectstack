@@ -882,6 +882,13 @@ const fr = {
       invalidOption: "« {{value}} » ne fait pas partie des options autorisées",
       requiredValue: "Ce champ est obligatoire",
       matchAmbiguous: "Correspond à plusieurs enregistrements existants — utilisez une valeur unique ou l'identifiant de l'enregistrement",
+      invalidEmail: "Adresse e-mail invalide",
+      invalidPhone: "Numéro de téléphone invalide — utilisez le format international commençant par +",
+      identityMissing: "La ligne doit comporter un e-mail ou un numéro de téléphone",
+      phoneNotEnabled: "La connexion par téléphone n'est pas activée ici, les numéros de téléphone ne peuvent donc pas être importés",
+      inviteNeedsEmail: "Une invitation nécessite un e-mail sur cette ligne — ajoutez-en un ou choisissez un autre mode de connexion",
+      inviteNeedsMailService: "Les invitations nécessitent un service de messagerie qui distribue — configurez-en un ou choisissez un autre mode de connexion",
+      userExists: "Un utilisateur avec cet e-mail ou ce numéro de téléphone existe déjà",
       history: "Historique",
       historyBack: "Retour à l'import",
       historyDescription: "Imports récents pour cet objet.",
@@ -1204,6 +1211,12 @@ const fr = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "Modifiable",
+    },
+    readOnly: {
+      short: "Lecture seule",
+    },
     systemWritable: {
       short: "Intégré · modifiable",
       title: "Défini par la plateforme, modifiable par l'administrateur",
@@ -3367,6 +3380,26 @@ const fr = {
       twoFactorUseBackupCodeText: "Utiliser plutôt un code de secours",
       twoFactorUseAuthenticatorText: "Utiliser plutôt l'application d'authentification",
       twoFactorBackText: "Retour à la connexion",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "Vous devez changer votre mot de passe",
+      forcedPasswordChangeDescription: "Un administrateur vous a attribué un mot de passe temporaire. Choisissez votre propre nouveau mot de passe pour continuer.",
+      forcedPasswordChangeNewPasswordLabel: "Nouveau mot de passe",
+      forcedPasswordChangeConfirmPasswordLabel: "Confirmer le nouveau mot de passe",
+      forcedPasswordChangeRuleText: "Utilisez au moins {min} caractères.",
+      forcedPasswordChangeSubmitButton: "Changer le mot de passe et continuer",
+      forcedPasswordChangeSubmittingButton: "Mise à jour…",
+      forcedPasswordChangeMismatchError: "Les nouveaux mots de passe ne correspondent pas.",
+      forcedPasswordChangeSameAsTemporaryError: "Choisissez un nouveau mot de passe différent de votre mot de passe temporaire.",
+      forcedPasswordChangeTooShortError: "Ce mot de passe est trop court. Utilisez au moins {min} caractères.",
+      forcedPasswordChangeTooLongError: "Ce mot de passe est trop long. Utilisez au plus {max} caractères.",
+      forcedPasswordChangeServerTooShortError: "Ce mot de passe est plus court que la longueur minimale de ce système. Choisissez un mot de passe plus long ou demandez la longueur minimale à votre administrateur.",
+      forcedPasswordChangeServerTooLongError: "Ce mot de passe dépasse la longueur autorisée par ce système. Choisissez un mot de passe plus court.",
+      forcedPasswordChangeWrongPasswordError: "Le mot de passe saisi est incorrect. Vérifiez-le et réessayez.",
+      forcedPasswordChangeFailedError: "Impossible de changer le mot de passe.",
+      forcedPasswordChangeSignOutText: "Se déconnecter à la place",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "Bon retour",
@@ -3405,6 +3438,7 @@ const fr = {
     },
     register: {
       title: "Créer un compte",
+      byInvitationTitle: 'Inscription sur invitation uniquement',
       description: "Entrez vos informations pour commencer",
       invitationTitle: "Créez un compte pour rejoindre",
       invitationDescription: "Inscrivez-vous avec l'adresse e-mail à laquelle l'invitation a été envoyée. Elle ne peut être acceptée qu'avec cette adresse.",
@@ -3682,6 +3716,8 @@ const fr = {
       upload: "Téléverser",
       replace: "Remplacer",
       remove: "Supprimer",
+      updated: 'Photo mise à jour.',
+      removed: 'Photo supprimée.',
     },
     info: {
       title: "Informations personnelles",
@@ -4755,6 +4791,9 @@ const fr = {
       accepted: "Invitation acceptée",
       joinedDescription: "Bienvenue dans {{orgName}}. Vous l'avez rejoint en tant que {{role}}.",
       joinedWelcome: "Bienvenue dans {{orgName}}.",
+      alreadyJoinedTitle: "Invitation déjà acceptée",
+      alreadyJoinedDescription: "Vous avez rejoint {{orgName}}.",
+      openOrganization: "Ouvrir l'organisation",
       verifyEmailTitle: "Vérifiez votre adresse e-mail",
       verifyEmailDescription: "L'adresse e-mail de ce compte doit être celle invitée et être vérifiée. Vérifiez-la, puis rouvrez le lien d'invitation depuis votre boîte de réception.",
       proofInvalid: "Ce lien d'invitation ne peut plus être utilisé. Demandez une nouvelle invitation ou connectez-vous à un compte existant.",
@@ -4783,6 +4822,8 @@ const fr = {
   },
   notifications: {
     regionLabel: "Notifications",
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: "Fermer la notification",
     groupCount: "{{count}} notifications",
     groupUnread: "{{count}} non lues",
     groupUnread_one: "{{count}} non lue",
@@ -5071,6 +5112,8 @@ const fr = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Envoyer le message',
     scrollToBottom: 'Aller au dernier message',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: 'Lignes lues à {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "Sera envoyé à la fin de la réponse en cours",
@@ -5397,8 +5440,8 @@ const fr = {
       details: "Détails",
     },
     uninstall: {
-      confirm: "Désinstaller {{manifestId}} v{{version}} de ce runtime ?\n\nL'application sera retirée immédiatement du noyau en cours d'exécution, avec ses jeux d'autorisations et leurs attributions, et le manifeste en cache sera supprimé. Les enregistrements stockés dans ses objets restent dans la base de données.",
-      confirmNotLoaded: "Désinstaller {{manifestId}} v{{version}} de ce runtime ?\n\nLe manifeste en cache sera supprimé. Ce runtime n'a pas chargé le paquet, donc aucune partie n'est en cours d'exécution.",
+      confirm: "Désinstaller {{name}} v{{version}} de ce runtime ?\n\nL'application sera retirée immédiatement du noyau en cours d'exécution, avec ses jeux d'autorisations et leurs attributions, et le manifeste en cache sera supprimé. Les enregistrements stockés dans ses objets restent dans la base de données.",
+      confirmNotLoaded: "Désinstaller {{name}} v{{version}} de ce runtime ?\n\nLe manifeste en cache sera supprimé. Ce runtime n'a pas chargé le paquet, donc aucune partie n'est en cours d'exécution.",
       successInList: "{{manifestId}} supprimé : l'application a été retirée du noyau en cours d'exécution, avec ses jeux d'autorisations et leurs attributions. Les enregistrements stockés dans ses objets restent dans la base de données.",
       successNotLoaded: "{{manifestId}} supprimé. Il n'était pas chargé, aucun redémarrage n'est nécessaire.",
     },
@@ -5413,8 +5456,8 @@ const fr = {
         unreadableDeclaration: "{{packageId}} déclare ses dépendances sous une forme que l’installation ne peut pas lire. Écrivez-les sous forme de correspondance entre ID de paquet et plage de versions, puis republiez le paquet.",
       },
       protocolCheckSkipped: {
-        noRange: "{{packageId}} n’indique pas quel protocole de plateforme il prend en charge : il a donc été installé sous le protocole {{protocolVersion}} sans vérification de compatibilité et risque de ne pas fonctionner sur cette version de la plateforme. Une version du paquet qui déclare le protocole pris en charge (engines.protocol) est vérifiée à l’installation.",
-        unparsedRange: "{{packageId}} déclare son protocole de plateforme comme {{requiredRange}}, que ce runtime ne sait pas lire : il a donc été installé sous le protocole {{protocolVersion}} sans vérification de compatibilité et risque de ne pas fonctionner sur cette version de la plateforme. Une version du paquet qui déclare une plage lisible (engines.protocol) est vérifiée à l’installation.",
+        noRange: "{{name}} n’indique pas quelle version de la plateforme il prend en charge ; il a donc été installé sans vérification de compatibilité et pourrait ne pas fonctionner entièrement ici. Si quelque chose ne fonctionne pas, demandez une version à jour à son éditeur.",
+        unparsedRange: "{{name}} indique la version de plateforme qu’il prend en charge sous une forme que ce système ne sait pas lire ({{requiredRange}}) ; il a donc été installé sans vérification de compatibilité et pourrait ne pas fonctionner entièrement ici. Si quelque chose ne fonctionne pas, demandez une version à jour à son éditeur.",
       },
     },
   },
@@ -6577,6 +6620,13 @@ const fr = {
     noSwitchPermission: "Activer ou désactiver des formulaires nécessite l'autorisation de modifier la configuration de l'application, que vous n'avez pas.",
     shippedOff: "Désactivé (par son application)",
     statusUnknown: "Inconnu (impossible de lire la version de ce formulaire dans son application)",
+    afterSubmit: "Après envoi : {{owner}} · {{notify}}",
+    afterSubmitNoRule: "aucune règle d'attribution",
+    afterSubmitRules: "attribué par {{names}}",
+    afterSubmitNoFlow: "aucun flux de notification",
+    afterSubmitFlows: "notifié par {{names}}",
+    afterSubmitUnreadable: "Après envoi : lecture impossible",
+    afterSubmitHowTo: "Comment configurer",
   },
   slackSetup: {
     title: "Messages directs Slack",

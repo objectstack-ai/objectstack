@@ -905,6 +905,14 @@ export interface UIActionSchema {
    */
   outcomeMessages?: SpecAction['outcomeMessages'];
 
+  /**
+   * The toast tone per handler outcome (`ActionSchema.outcomeSeverity`,
+   * objectstack#40960): keyed like {@link outcomeMessages}, each value one of
+   * `info` / `success` / `warning` / `error`; an outcome left out is shown as
+   * `success`. DERIVED from the spec; its refusals stay the spec's.
+   */
+  outcomeSeverity?: SpecAction['outcomeSeverity'];
+
   /** Error message to show on failure */
   errorMessage?: string;
   

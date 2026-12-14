@@ -54,6 +54,7 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { childEnv } from './helpers/serve-process.js';
 import { linkSpec } from './helpers/define-stack-fixture.js';
+import { cleanStack, cleanStackSource } from './helpers/clean-stack.js';
 import { consoleSduiManifestPath } from '../src/utils/sdui-manifest.js';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
@@ -125,65 +126,47 @@ function noticesIn(payload: Record<string, unknown>): Array<Record<string, unkno
 }
 
 /**
- * A stack with no advisory of its own on any of the three commands — an app
- * whose navigation opens the object, an engines range, a private object with a
- * list view (the app-shell rules warn on an object no entry opens, and on one
- * opened with no list view) — so under `--strict` the ONLY thing that
- * could move the exit status is the notice. `body` is the page source, or
- * `null` for a stack with no pages at all.
+ * A stack with no advisory of its own on any of the three commands — the shared
+ * clean stack (`helpers/clean-stack.ts`: an engines range, a private object with
+ * a list view, an app whose navigation opens it), which a per-PR test holds to
+ * drawing nothing — so under `--strict` the ONLY thing that could move the exit
+ * status is the notice. `body` is the page source, or `null` for a stack with
+ * no pages at all; a page gets a navigation entry beside the object's.
  */
 function stack(body: string | null): string {
-  const pages = body === null ? '' : `pages: [{ name: 'jxg_landing', label: 'Landing', kind: 'html', source: '${body}' }],`;
-  // The object entry in every member, so the app-shell rules find the object
-  // reachable; the page entry beside it only where there is a page to open.
-  const ticket = `{ id: 'nav_ticket', type: 'object', label: 'Tickets', objectName: 'jxg_ticket' }`;
-  const nav =
-    body === null ? ticket : `${ticket}, { id: 'nav_landing', type: 'page', label: 'Landing', pageName: 'jxg_landing' }`;
-  return `
-import { defineStack } from '@objectstack/spec';
-
-export default defineStack({
-  manifest: { id: 'com.example.jxg', name: 'jxg', version: '1.0.0', type: 'app', namespace: 'jxg', engines: { protocol: '^19' } },
-  ${pages}
-  apps: [{ name: 'jxg_app', label: 'JXG', navigation: [${nav}] }],
-  objects: [
-    { name: 'jxg_ticket', label: 'Ticket', sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } }, listViews: { all: { type: 'grid', columns: ['title'] } } },
-  ],
-}, { strict: false });
-`;
+  const base = cleanStack('jxg');
+  if (body === null) return cleanStackSource(base);
+  const [app] = base.apps;
+  return cleanStackSource({
+    ...base,
+    pages: [{ name: 'jxg_landing', label: 'Landing', kind: 'html', source: body }],
+    apps: [{ ...app!, navigation: [...app!.navigation, { id: 'nav_landing', type: 'page', label: 'Landing', pageName: 'jxg_landing' }] }],
+  });
 }
 
 /**
  * The round-1 layout: `top` is the top-level `pages` value the union fold KEEPS
  * (so it folds nothing in), and the one html page lives only inside the
- * package body the per-package pass judges.
+ * package body the per-package pass judges. The rest is the shared clean stack.
  */
-function packageCarried(top: string): string {
-  return `
-import { defineStack } from '@objectstack/spec';
-
-export default defineStack({
-  manifest: { id: 'com.example.jxg', name: 'jxg', version: '1.0.0', type: 'app', namespace: 'jxg', engines: { protocol: '^19' } },
-  pages: ${top},
-  packages: [
-    {
-      manifest: {
-        id: 'com.example.jxg.site', name: 'jxg_site', version: '1.0.0', type: 'app', namespace: 'jxg',
-        pages: [{ name: 'jxg_site_landing', label: 'Landing', kind: 'html', source: '<div>hi</div>' }],
+function packageCarried(top: unknown[]): string {
+  return cleanStackSource({
+    ...cleanStack('jxg'),
+    pages: top,
+    packages: [
+      {
+        manifest: {
+          id: 'com.example.jxg.site', name: 'jxg_site', version: '1.0.0', type: 'app', namespace: 'jxg',
+          pages: [{ name: 'jxg_site_landing', label: 'Landing', kind: 'html', source: '<div>hi</div>' }],
+        },
       },
-    },
-  ],
-  apps: [{ name: 'jxg_app', label: 'JXG', navigation: [{ id: 'nav_ticket', type: 'object', label: 'Tickets', objectName: 'jxg_ticket' }] }],
-  objects: [
-    { name: 'jxg_ticket', label: 'Ticket', sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } }, listViews: { all: { type: 'grid', columns: ['title'] } } },
-  ],
-}, { strict: false });
-`;
+    ],
+  });
 }
-const TOP_EMPTY = '[]';
+const TOP_EMPTY: unknown[] = [];
 // A home page, so it names its type: with `type` left to its `record` default,
 // a `kind: 'full'` page placing no component is refused at parse.
-const TOP_FULL = "[{ name: 'jxg_home', label: 'Home', type: 'home', kind: 'full', regions: [] }]";
+const TOP_FULL: unknown[] = [{ name: 'jxg_home', label: 'Home', type: 'home', kind: 'full', regions: [] }];
 
 /** Declares exactly the one component the fixture page uses. */
 const MANIFEST = JSON.stringify({ components: { div: { type: 'div', inputs: [{ name: 'children', type: 'slot' }] } } });

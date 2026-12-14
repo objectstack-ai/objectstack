@@ -111,6 +111,17 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       all_webhooks: {
         label: "Todos"
       }
+    },
+    _actions: {
+      send_test: {
+        label: "Enviar prueba",
+        confirmText: "¿Enviar ahora una entrega de prueba a la URL de este webhook? No lleva ningún registro y el sistema receptor la ve como una prueba (evento webhook.test).",
+        outcomeMessages: {
+          delivered: "Prueba entregada: el sistema receptor respondió {{ result.responseCode }}.",
+          not_delivered: "Prueba no entregada. Consulte Entregas HTTP para ver cada intento. Motivo: {{ result.error }}",
+          sending: "Prueba enviada, pero el sistema receptor aún no ha respondido. Consulte Entregas HTTP para ver el resultado."
+        }
+      }
     }
   }
 };

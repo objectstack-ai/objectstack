@@ -366,7 +366,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           "data.record.deleted": "Запись удалена",
           "data.record.restored": "Запись восстановлена",
           "data.records.updated": "Записи обновлены массово",
-          "data.records.deleted": "Записи удалены массово"
+          "data.records.deleted": "Записи удалены массово",
+          "webhook.test": "Тестовая отправка"
         }
       },
       url: {

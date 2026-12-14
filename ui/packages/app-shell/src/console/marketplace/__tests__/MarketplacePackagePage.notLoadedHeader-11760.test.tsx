@@ -220,7 +220,8 @@ describe.each([
         expect(calls).toContainEqual({ path: '/api/v1/marketplace/install-local/com.example.crm', method: 'DELETE' }),
       );
       expect(confirmed).toEqual([
-        fill(pack.marketplace.uninstall.confirmNotLoaded, { manifestId: 'com.example.crm', version: '3.2.0' }),
+        // objectstack#39802 — the confirm names the app: the catalog's name, the id offline.
+        fill(pack.marketplace.uninstall.confirmNotLoaded, { name: marketplace ? 'Example CRM' : 'com.example.crm', version: '3.2.0' }),
       ]);
       expect(
         await screen.findByText(fill(pack.marketplace.uninstall.successNotLoaded, { manifestId: 'com.example.crm' })),
@@ -236,7 +237,8 @@ describe.each([
         expect(calls).toContainEqual({ path: '/api/v1/marketplace/install-local/com.example.crm', method: 'DELETE' }),
       );
       expect(confirmed).toEqual([
-        fill(pack.marketplace.uninstall.confirm, { manifestId: 'com.example.crm', version: '3.2.0' }),
+        // objectstack#39802 — the confirm names the app: the catalog's name, the id offline.
+        fill(pack.marketplace.uninstall.confirm, { name: marketplace ? 'Example CRM' : 'com.example.crm', version: '3.2.0' }),
       ]);
       expect(
         await screen.findByText(fill(pack.marketplace.uninstall.successInDetail, { manifestId: 'com.example.crm' })),

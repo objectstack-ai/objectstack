@@ -230,6 +230,32 @@ export const ASSIGNMENT_RULE_ACTIVATION_SUBJECT: ActivationSubject = {
 };
 
 /**
+ * [ADR-0164 point 4, ADR-0126 §4] The customer-agent door's wording. One switch
+ * serves every customer agent, a sealed packaged one and one the customer
+ * authored alike; under a wall it is the operator's like every ledger row, and
+ * authoring an agent there is environment authoring, so the remedy names the
+ * operator and nothing an organization's caller would be refused.
+ */
+export const AGENT_ACTIVATION_SUBJECT: ActivationSubject = {
+    subject: 'an agent',
+    remedy: 'To switch an agent on or off for this installation, ask your platform operator.',
+};
+
+/**
+ * [#40504] The human sentence for a non-boolean `enabled`: it names the
+ * expected type (boolean) and the received one, whatever the value is (a
+ * number, a string, an array, `null`) — the refusal itself is unchanged.
+ */
+export function toggleEnabledTypeMessage(received: unknown): string {
+    const kind =
+        received === null ? 'null'
+        : Array.isArray(received) ? 'an array'
+        : typeof received === 'object' ? 'an object'
+        : `a ${typeof received}`;
+    return `\`enabled\` must be a boolean (JSON true or false), not ${kind}`;
+}
+
+/**
  * The activation body every `_activation` door reads: `{ enabled: boolean }`
  * (`ActivationRequestSchema`, `@objectstack/spec/api`), closed, `enabled`
  * required — the rule the flow toggle (`ToggleFlowRequestSchema`) follows too.
@@ -296,7 +322,7 @@ export function readActivationBody(
         ]);
     }
     if (typeof enabled !== 'boolean') {
-        return invalidBody('`enabled` must be a boolean (JSON true/false, not a string)', [
+        return invalidBody(toggleEnabledTypeMessage(enabled), [
             { field: 'enabled', code: 'invalid_type', message: 'expected a boolean' },
         ]);
     }

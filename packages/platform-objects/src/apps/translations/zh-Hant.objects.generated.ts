@@ -4865,6 +4865,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "最近錯誤",
         help: "平台對最近一次失敗的說明:記錄、嘗試次數與錯誤類型。絕不包含記錄的欄位值,也絕不包含提供者自身的文字。"
       },
+      sync_backlog: {
+        label: "等待中的同步",
+        help: "已發布但尚未完成的記錄同步:它們排空期間該知識源的搜尋落後多少。沒有等待時為空。該知識源的一次對帳完成後,從零重新計數。"
+      },
+      sync_backlog_since: {
+        label: "等待計數起始時間",
+        help: "等待計數最近一次從零重新開始的時間,即該知識源一次對帳結束時。早於此時發布的同步不計入。對帳重新計數之前為空。"
+      },
       created_at: {
         label: "建立時間"
       },
@@ -5023,11 +5031,26 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "完成時間",
         help: "狀態變為「完成」時由平台寫入，離開「完成」時清除。"
       },
+      object_name: {
+        label: "關聯物件",
+        help: "這項任務所關聯記錄的物件 API 名稱。與「關聯記錄」同時填寫，或都不填。"
+      },
+      record_id: {
+        label: "關聯記錄",
+        help: "這項任務所關聯的記錄，可以是任何物件的記錄。"
+      },
       owner_id: {
         label: "擁有者"
       }
     },
     _views: {
+      by_due_date: {
+        label: "依到期日",
+        emptyState: {
+          title: "尚無任務",
+          message: "你能看到的任務會顯示在這裡，最先到期的排在前面。"
+        }
+      },
       assigned_to_me: {
         label: "指派給我的",
         emptyState: {
@@ -5061,6 +5084,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "顯示標題",
         help: "標題；標題為空時取內文第一行。由平台維護。"
+      },
+      object_name: {
+        label: "關聯物件",
+        help: "這則備忘所關聯記錄的物件 API 名稱。與「關聯記錄」同時填寫，或都不填。"
+      },
+      record_id: {
+        label: "關聯記錄",
+        help: "這則備忘所關聯的記錄，可以是任何物件的記錄。"
       },
       owner_id: {
         label: "擁有者"

@@ -4865,6 +4865,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Last Error",
         help: "The platform's sentence for the newest failure: the record, the attempts and the kind of error. Never a field value of a record, and never the provider's own text."
       },
+      sync_backlog: {
+        label: "Syncs Waiting",
+        help: "Record syncs published and not yet done: how far search is behind for this source while they drain. Empty when none wait. A reconcile of the source that completes restarts it at zero."
+      },
+      sync_backlog_since: {
+        label: "Waiting Counted Since",
+        help: "When the waiting count last restarted at zero, at the end of a reconcile of the source. Syncs published before it are not counted. Empty until a reconcile restarted it."
+      },
       created_at: {
         label: "Created At"
       },
@@ -5023,11 +5031,26 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Completed At",
         help: "Written by the platform when the status becomes Done, and cleared when it leaves Done."
       },
+      object_name: {
+        label: "Related Object",
+        help: "Machine name of the object of the record this task is about. Set together with Related To, or neither."
+      },
+      record_id: {
+        label: "Related To",
+        help: "The record this task is about. It can be a record of any object."
+      },
       owner_id: {
         label: "Owner"
       }
     },
     _views: {
+      by_due_date: {
+        label: "By Due Date",
+        emptyState: {
+          title: "No tasks yet",
+          message: "Tasks you can see appear here, the soonest due first."
+        }
+      },
       assigned_to_me: {
         label: "Assigned to Me",
         emptyState: {
@@ -5061,6 +5084,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "Heading",
         help: "The title, or the first line of the body when the title is empty. Kept by the platform."
+      },
+      object_name: {
+        label: "Related Object",
+        help: "Machine name of the object of the record this note is about. Set together with Related To, or neither."
+      },
+      record_id: {
+        label: "Related To",
+        help: "The record this note is about. It can be a record of any object."
       },
       owner_id: {
         label: "Owner"

@@ -902,6 +902,13 @@ const ru = {
       invalidOption: "«{{value}}» не входит в число допустимых вариантов",
       requiredValue: "Это поле обязательно",
       matchAmbiguous: "Соответствует нескольким существующим записям — используйте уникальное значение или идентификатор записи",
+      invalidEmail: "Недопустимый адрес электронной почты",
+      invalidPhone: "Недопустимый номер телефона — используйте международный формат, начинающийся с +",
+      identityMissing: "В строке нужен адрес электронной почты или номер телефона",
+      phoneNotEnabled: "Вход по телефону здесь не включён, поэтому номера телефонов нельзя импортировать",
+      inviteNeedsEmail: "Для приглашения в этой строке нужен адрес электронной почты — добавьте его или выберите другой способ входа",
+      inviteNeedsMailService: "Для приглашений нужен почтовый сервис, который доставляет письма — настройте его или выберите другой способ входа",
+      userExists: "Пользователь с этим адресом электронной почты или номером телефона уже существует",
       history: "История",
       historyBack: "Назад к импорту",
       historyDescription: "Недавние импорты для этого объекта.",
@@ -1239,6 +1246,12 @@ const ru = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "Можно изменять",
+    },
+    readOnly: {
+      short: "Только чтение",
+    },
     systemWritable: {
       short: "Встроенный · можно изменять",
       title: "Определено платформой, доступно администратору для записи",
@@ -3456,6 +3469,26 @@ const ru = {
       twoFactorUseBackupCodeText: "Использовать резервный код",
       twoFactorUseAuthenticatorText: "Использовать приложение-аутентификатор",
       twoFactorBackText: "Вернуться ко входу",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "Необходимо сменить пароль",
+      forcedPasswordChangeDescription: "Администратор задал для вас временный пароль. Чтобы продолжить, задайте собственный новый пароль.",
+      forcedPasswordChangeNewPasswordLabel: "Новый пароль",
+      forcedPasswordChangeConfirmPasswordLabel: "Подтвердите новый пароль",
+      forcedPasswordChangeRuleText: "Используйте не менее {min} символов.",
+      forcedPasswordChangeSubmitButton: "Изменить пароль и продолжить",
+      forcedPasswordChangeSubmittingButton: "Обновление…",
+      forcedPasswordChangeMismatchError: "Новые пароли не совпадают.",
+      forcedPasswordChangeSameAsTemporaryError: "Выберите новый пароль, отличный от временного.",
+      forcedPasswordChangeTooShortError: "Пароль слишком короткий. Используйте не менее {min} символов.",
+      forcedPasswordChangeTooLongError: "Пароль слишком длинный. Используйте не более {max} символов.",
+      forcedPasswordChangeServerTooShortError: "Этот пароль короче минимальной длины, установленной в этой системе. Выберите пароль длиннее или узнайте минимальную длину у администратора.",
+      forcedPasswordChangeServerTooLongError: "Этот пароль длиннее, чем допускает эта система. Выберите пароль короче.",
+      forcedPasswordChangeWrongPasswordError: "Введён неверный пароль. Проверьте его и попробуйте снова.",
+      forcedPasswordChangeFailedError: "Не удалось изменить пароль.",
+      forcedPasswordChangeSignOutText: "Выйти из аккаунта",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "С возвращением",
@@ -3494,6 +3527,7 @@ const ru = {
     },
     register: {
       title: "Создать аккаунт",
+      byInvitationTitle: 'Регистрация только по приглашению',
       description: "Введите свои данные, чтобы начать",
       invitationTitle: "Создайте учётную запись, чтобы присоединиться",
       invitationDescription: "Зарегистрируйтесь с адресом, на который пришло приглашение. Принять его можно только с этим адресом.",
@@ -3771,6 +3805,8 @@ const ru = {
       upload: "Загрузить",
       replace: "Заменить",
       remove: "Удалить",
+      updated: 'Фото обновлено.',
+      removed: 'Фото удалено.',
     },
     info: {
       title: "Личная информация",
@@ -4864,6 +4900,9 @@ const ru = {
       accepted: "Приглашение принято",
       joinedDescription: "Добро пожаловать в {{orgName}}. Вы присоединились в роли {{role}}.",
       joinedWelcome: "Добро пожаловать в {{orgName}}.",
+      alreadyJoinedTitle: "Приглашение уже принято",
+      alreadyJoinedDescription: "Вы состоите в организации {{orgName}}.",
+      openOrganization: "Открыть организацию",
       verifyEmailTitle: "Подтвердите адрес электронной почты",
       verifyEmailDescription: "Адрес электронной почты этой учётной записи должен совпадать с приглашённым и быть подтверждён. Подтвердите его, затем снова откройте ссылку приглашения из почтового ящика.",
       proofInvalid: "Эту ссылку приглашения больше нельзя использовать. Запросите новое приглашение или войдите в существующую учётную запись.",
@@ -4892,6 +4931,8 @@ const ru = {
   },
   notifications: {
     regionLabel: "Уведомления",
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: "Закрыть уведомление",
     groupCount: "Уведомлений: {{count}}",
     groupUnread: "Непрочитанных: {{count}}",
     groupUnread_one: "Непрочитанных: {{count}}",
@@ -5186,6 +5227,8 @@ const ru = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Отправить сообщение',
     scrollToBottom: 'Перейти к последнему сообщению',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: 'Строки прочитаны в {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "Отправится, когда закончится текущий ответ",
@@ -5516,8 +5559,8 @@ const ru = {
       details: "Подробности",
     },
     uninstall: {
-      confirm: "Удалить {{manifestId}} v{{version}}?\n\nПриложение сразу будет убрано из работающего ядра вместе с его наборами разрешений и их назначениями, а кэшированный манифест будет удалён. Записи, хранящиеся в его объектах, остаются в базе данных.",
-      confirmNotLoaded: "Удалить {{manifestId}} v{{version}}?\n\nКэшированный манифест будет удалён. Рантайм не загружал этот пакет, поэтому ничего из него не запущено.",
+      confirm: "Удалить {{name}} v{{version}}?\n\nПриложение сразу будет убрано из работающего ядра вместе с его наборами разрешений и их назначениями, а кэшированный манифест будет удалён. Записи, хранящиеся в его объектах, остаются в базе данных.",
+      confirmNotLoaded: "Удалить {{name}} v{{version}}?\n\nКэшированный манифест будет удалён. Рантайм не загружал этот пакет, поэтому ничего из него не запущено.",
       successInList: "{{manifestId}} удалён: приложение убрано из работающего ядра вместе с его наборами разрешений и их назначениями. Записи, хранящиеся в его объектах, остаются в базе данных.",
       successNotLoaded: "{{manifestId}} удалён. Пакет не был загружен, перезапуск не требуется.",
     },
@@ -5532,8 +5575,8 @@ const ru = {
         unreadableDeclaration: "{{packageId}} объявляет зависимости в форме, которую установка не может прочитать. Запишите их как сопоставление ID пакета с диапазоном версий и опубликуйте пакет повторно.",
       },
       protocolCheckSkipped: {
-        noRange: "{{packageId}} не указывает, какой протокол платформы он поддерживает, поэтому он установлен под протоколом {{protocolVersion}} без проверки совместимости и может не работать в этой версии платформы. Сборка пакета, в которой указан поддерживаемый протокол (engines.protocol), проверяется при установке.",
-        unparsedRange: "{{packageId}} указывает протокол платформы как {{requiredRange}}, но эта среда выполнения не может его прочитать, поэтому пакет установлен под протоколом {{protocolVersion}} без проверки совместимости и может не работать в этой версии платформы. Сборка пакета с читаемым диапазоном (engines.protocol) проверяется при установке.",
+        noRange: "{{name}} не указывает, какую версию платформы поддерживает, поэтому установлено без проверки совместимости и может работать здесь не полностью. Если что-то не работает, попросите издателя выпустить обновлённую версию.",
+        unparsedRange: "{{name}} указывает поддерживаемую версию платформы в виде, который эта система не может прочитать ({{requiredRange}}), поэтому установлено без проверки совместимости и может работать здесь не полностью. Если что-то не работает, попросите издателя выпустить обновлённую версию.",
       },
     },
   },
@@ -6753,6 +6796,13 @@ const ru = {
     noSwitchPermission: "Чтобы включать и выключать формы, нужны права на изменение конфигурации приложения, а у вас их нет.",
     shippedOff: "Выкл. (выключена приложением)",
     statusUnknown: "Неизвестно (не удалось прочитать версию этой формы в приложении)",
+    afterSubmit: "После отправки: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "нет правила назначения",
+    afterSubmitRules: "назначает {{names}}",
+    afterSubmitNoFlow: "нет процесса уведомления",
+    afterSubmitFlows: "уведомляет {{names}}",
+    afterSubmitUnreadable: "После отправки: не удалось прочитать",
+    afterSubmitHowTo: "Как настроить",
   },
   slackSetup: {
     title: "Личные сообщения в Slack",

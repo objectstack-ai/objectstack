@@ -2434,6 +2434,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "결과별 메시지",
         helpText: "핸들러 결과별 성공 메시지로, JSON 형식입니다. 각 키는 핸들러가 성공 페이로드에서 반환하는 snake_case `outcome` 값이고, 각 값은 그 결과에 표시되는 레이블입니다(예: {\"archived\": \"보관됨\", \"already_archived\": \"이미 보관됨\"}). 레이블에는 {{ result.* }} 자리를 넣을 수 있습니다. 항목이 없는 결과는 성공 메시지를 표시하며, 핸들러가 반환하지 않는 키는 표시되지 않습니다. 결과 대화 상자나 `operation: 'update'`와 함께 쓸 수 없습니다."
       },
+      outcomeSeverity: {
+        label: "결과별 알림 톤",
+        helpText: "핸들러 결과별 알림 톤으로, JSON 형식입니다. 각 키는 위 맵에서 선언한 결과이고, 각 값은 info, success, warning, error 중 하나입니다. 지정하지 않은 결과는 success로 표시됩니다. 스타일만 바뀌며 동작 자체는 성공한 것입니다."
+      },
       onSuccess: {
         label: "성공 시",
         helpText: "작업이 성공한 후의 탐색: 열 경로와 여는 위치."
@@ -3302,9 +3306,13 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "기능",
         description: "에이전트가 사용할 수 있는 스킬과 지식 출처."
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
-        label: "액세스 및 보안",
-        description: "이 에이전트를 사용할 수 있는 사람과 적용되는 보호 장치."
+        label: "안전",
+        description: "에이전트가 실행할 때마다 적용하는 보호 장치와 콘텐츠 정책."
       }
     },
     fields: {
@@ -3320,6 +3328,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "역할",
         helpText: "에이전트 페르소나(예: \"고객 지원 전문가\")"
       },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+      },
       avatar: {
         label: "아바타",
         helpText: "아바타 이미지 URL"
@@ -3327,14 +3339,6 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       active: {
         label: "활성",
         helpText: "이 에이전트 사용/사용 안 함"
-      },
-      surface: {
-        label: "화면",
-        helpText: "이 에이전트가 바인딩되는 제품 화면입니다(ADR-0063 §1). 자체 화면이 일치하거나 'both'인 스킬만 연결되며, 에이전트의 도구 세트는 그 스킬들의 도구를 합친 것입니다. 기본값 'ask'.",
-        options: {
-          ask: "Ask(대화형 화면)",
-          build: "Build(작성 화면)"
-        }
       },
       instructions: {
         label: "지침",
@@ -3360,13 +3364,9 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "스킬",
         helpText: "스킬 이름(에이전트→스킬→도구 아키텍처)"
       },
-      access: {
-        label: "액세스",
-        helpText: "이 에이전트와 채팅할 수 있는 사용자 ID 또는 역할 이름"
-      },
-      permissions: {
-        label: "권한",
-        helpText: "이 에이전트를 사용하는 데 필요한 권한"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "보호 장치",
@@ -3463,7 +3463,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "화면",
-        helpText: "이 스킬이 바인딩되는 에이전트 화면입니다(ADR-0063 §3). 화면이 다른 에이전트에 바인딩하면 확인 시점에 조용히 건너뛰지 않고 명확히 실패합니다. 기본값 'ask'.",
+        helpText: "이 스킬을 사용할 수 있는 에이전트입니다. Ask는 대화에서 질문에 답하고 Build는 앱을 만들고 변경하며, '둘 다'를 선택할 수도 있습니다. 기본값은 Ask입니다.",
         options: {
           ask: "Ask(대화형 화면)",
           build: "Build(작성 화면)",
@@ -3630,6 +3630,18 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           keyword: "키워드만(단어 기준)",
           hybrid: "하이브리드(둘 다)"
         }
+      },
+      "source.expand": {
+        label: "Bring with a hit",
+        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+      },
+      "source.expand.window": {
+        label: "Neighbouring passages",
+        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+      },
+      "source.expand.follow": {
+        label: "Related records",
+        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
       },
       "source.where": {
         label: "Records to index",

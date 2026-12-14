@@ -4865,6 +4865,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Último error",
         help: "La frase de la plataforma sobre el fallo más reciente: el registro, los intentos y el tipo de error. Nunca un valor de campo de un registro, ni el texto propio del proveedor."
       },
+      sync_backlog: {
+        label: "Sincronizaciones en espera",
+        help: "Sincronizaciones de registros publicadas y aún no terminadas: cuánto va retrasada la búsqueda de esta fuente mientras se procesan. Vacío cuando no hay ninguna en espera. Una conciliación de la fuente que se completa lo reinicia a cero."
+      },
+      sync_backlog_since: {
+        label: "En espera contadas desde",
+        help: "Cuándo se reinició a cero por última vez el recuento en espera, al terminar una conciliación de la fuente. Las sincronizaciones publicadas antes no se cuentan. Vacío hasta que una conciliación lo reinicie."
+      },
       created_at: {
         label: "Creado el"
       },
@@ -5023,11 +5031,26 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Completada el",
         help: "La plataforma lo escribe cuando el estado pasa a Completada y lo borra cuando deja de serlo."
       },
+      object_name: {
+        label: "Objeto relacionado",
+        help: "Nombre técnico del objeto del registro al que se refiere esta tarea. Se rellena junto con «Relacionado con», o ninguno de los dos."
+      },
+      record_id: {
+        label: "Relacionado con",
+        help: "El registro al que se refiere esta tarea. Puede ser un registro de cualquier objeto."
+      },
       owner_id: {
         label: "Propietario"
       }
     },
     _views: {
+      by_due_date: {
+        label: "Por fecha de vencimiento",
+        emptyState: {
+          title: "Aún no hay tareas",
+          message: "Aquí aparecen las tareas que puedes ver, primero las que vencen antes."
+        }
+      },
       assigned_to_me: {
         label: "Asignadas a mí",
         emptyState: {
@@ -5061,6 +5084,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "Encabezado",
         help: "El título o, si está vacío, la primera línea del cuerpo. Lo mantiene la plataforma."
+      },
+      object_name: {
+        label: "Objeto relacionado",
+        help: "Nombre técnico del objeto del registro al que se refiere esta nota. Se rellena junto con «Relacionado con», o ninguno de los dos."
+      },
+      record_id: {
+        label: "Relacionado con",
+        help: "El registro al que se refiere esta nota. Puede ser un registro de cualquier objeto."
       },
       owner_id: {
         label: "Propietario"

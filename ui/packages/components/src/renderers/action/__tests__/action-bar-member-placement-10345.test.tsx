@@ -70,10 +70,10 @@ type Placement = 'inline' | 'group' | 'menu' | 'absent';
 const LOCATION = 'list';
 
 /** The unflagged control in every probe row. */
-const CONTROL = { name: 'control', label: 'Control', type: 'api', locations: [LOCATION] };
+const CONTROL = { name: 'control', label: 'Control', type: 'api', confirmText: 'Proceed?', locations: [LOCATION] };
 
 /** The member whose `component` each row varies. */
-const MEMBER = { name: 'member', label: 'Member', type: 'api', icon: 'plus', locations: [LOCATION] };
+const MEMBER = { name: 'member', label: 'Member', type: 'api', confirmText: 'Proceed?', icon: 'plus', locations: [LOCATION] };
 
 /** A declared, evaluable predicate that is false, so the gate really runs. */
 const NEVER = '1 == 2';
@@ -123,7 +123,14 @@ function Bar({ actions, systemActions, max = 10 }: BarProps) {
 
 function tree(props: BarProps, context?: Record<string, unknown>) {
   return (
-    <ActionProvider handlers={{ api }} onToast={vi.fn()} context={context as never}>
+    <ActionProvider
+      handlers={{ api }}
+      onToast={vi.fn()}
+      // Members ask first: a deep link opens, it never runs an action that asks
+      // nothing (see `../auto-trigger`). Confirmed yes, so the run is counted.
+      onConfirm={async () => true}
+      context={context as never}
+    >
       <Bar {...props} />
     </ActionProvider>
   );
@@ -224,7 +231,7 @@ const armDeepLink = (actions: Member[], name: string) =>
   actions.map((a) => (a.name === name ? { ...a, autoTrigger: true } : a));
 
 describe('a ?runAction= deep link to a relocated member runs it, once (objectui#10345)', () => {
-  const OTHER = { name: 'other', label: 'Other', type: 'api', locations: [LOCATION], component: 'action:menu' };
+  const OTHER = { name: 'other', label: 'Other', type: 'api', confirmText: 'Proceed?', locations: [LOCATION], component: 'action:menu' };
 
   it.each(['action:menu', 'action:group'])('component %s: the named member runs, and only it', async (component) => {
     const toolbarActions = [CONTROL, { ...MEMBER, component }, OTHER];
@@ -255,7 +262,7 @@ describe('a ?runAction= deep link to a relocated member runs it, once (objectui#
 // ---------------------------------------------------------------------------
 
 describe("component 'action:menu' places the member in the bar's one overflow menu (objectui#10345)", () => {
-  const b = (n: number, extra: Member = {}) => ({ name: `b${n}`, label: `B${n}`, type: 'api', locations: [LOCATION], ...extra });
+  const b = (n: number, extra: Member = {}) => ({ name: `b${n}`, label: `B${n}`, type: 'api', confirmText: 'Proceed?', locations: [LOCATION], ...extra });
   const m = (n: number, extra: Member = {}) => b(n, { name: `m${n}`, label: `M${n}`, component: 'action:menu', ...extra });
 
   it('takes no inline slot: maxVisible still counts only the inline members', async () => {
@@ -277,7 +284,7 @@ describe("component 'action:menu' places the member in the bar's one overflow me
     // primary inline slot: its placement is the menu.
     renderBar({
       actions: [b(1), m(1, { order: -1 }), b(2), m(2)],
-      systemActions: [{ name: 's1', label: 'S1', type: 'api' }],
+      systemActions: [{ name: 's1', label: 'S1', type: 'api', confirmText: 'Proceed?' }],
       max: 1,
     });
     expect(await placementOf('B1')).toBe('inline');
@@ -297,9 +304,9 @@ describe("component 'action:menu' places the member in the bar's one overflow me
 // ---------------------------------------------------------------------------
 
 describe("component 'action:group' groups the member with its adjacent group members (objectui#10345)", () => {
-  const g = (n: number, extra: Member = {}) => ({ name: `g${n}`, label: `G${n}`, type: 'api', locations: [LOCATION], component: 'action:group', ...extra });
-  const plain = { name: 'plain', label: 'Plain', type: 'api', locations: [LOCATION] };
-  const menuPlaced = { name: 'mp', label: 'Menu placed', type: 'api', locations: [LOCATION], component: 'action:menu' };
+  const g = (n: number, extra: Member = {}) => ({ name: `g${n}`, label: `G${n}`, type: 'api', confirmText: 'Proceed?', locations: [LOCATION], component: 'action:group', ...extra });
+  const plain = { name: 'plain', label: 'Plain', type: 'api', confirmText: 'Proceed?', locations: [LOCATION] };
+  const menuPlaced = { name: 'mp', label: 'Menu placed', type: 'api', confirmText: 'Proceed?', locations: [LOCATION], component: 'action:menu' };
 
   it('adjacent group members share one group; an inline member between them splits the run', () => {
     renderBar({ actions: [g(1), g(2), plain, g(3)] });
@@ -340,7 +347,7 @@ describe('a relocated member is gated exactly as an inline one (objectui#10345)'
     renderBar({
       actions: [
         CONTROL,
-        { name: 'shown', label: 'Shown', type: 'api', locations: [LOCATION], component: 'action:menu' },
+        { name: 'shown', label: 'Shown', type: 'api', confirmText: 'Proceed?', locations: [LOCATION], component: 'action:menu' },
         { ...MEMBER, component: 'action:menu', visible: NEVER, autoTrigger: true },
       ],
     });
@@ -356,8 +363,8 @@ describe('a relocated member is gated exactly as an inline one (objectui#10345)'
   it('a hidden grouped member stays hidden; its group sibling renders', () => {
     renderBar({
       actions: [
-        { name: 'g1', label: 'G1', type: 'api', locations: [LOCATION], component: 'action:group' },
-        { name: 'g2', label: 'G2', type: 'api', locations: [LOCATION], component: 'action:group', visible: NEVER },
+        { name: 'g1', label: 'G1', type: 'api', confirmText: 'Proceed?', locations: [LOCATION], component: 'action:group' },
+        { name: 'g2', label: 'G2', type: 'api', confirmText: 'Proceed?', locations: [LOCATION], component: 'action:group', visible: NEVER },
       ],
     });
     expect(groups()).toEqual([['G1']]);

@@ -223,6 +223,22 @@ export function LoginPage() {
           twoFactorUseBackupCodeText: t('auth.login.twoFactorUseBackupCodeText'),
           twoFactorUseAuthenticatorText: t('auth.login.twoFactorUseAuthenticatorText'),
           twoFactorBackText: t('auth.login.twoFactorBackText'),
+          forcedPasswordChangeTitle: t('auth.login.forcedPasswordChangeTitle'),
+          forcedPasswordChangeDescription: t('auth.login.forcedPasswordChangeDescription'),
+          forcedPasswordChangeNewPasswordLabel: t('auth.login.forcedPasswordChangeNewPasswordLabel'),
+          forcedPasswordChangeConfirmPasswordLabel: t('auth.login.forcedPasswordChangeConfirmPasswordLabel'),
+          forcedPasswordChangeRuleText: t('auth.login.forcedPasswordChangeRuleText'),
+          forcedPasswordChangeSubmitButton: t('auth.login.forcedPasswordChangeSubmitButton'),
+          forcedPasswordChangeSubmittingButton: t('auth.login.forcedPasswordChangeSubmittingButton'),
+          forcedPasswordChangeMismatchError: t('auth.login.forcedPasswordChangeMismatchError'),
+          forcedPasswordChangeSameAsTemporaryError: t('auth.login.forcedPasswordChangeSameAsTemporaryError'),
+          forcedPasswordChangeTooShortError: t('auth.login.forcedPasswordChangeTooShortError'),
+          forcedPasswordChangeTooLongError: t('auth.login.forcedPasswordChangeTooLongError'),
+          forcedPasswordChangeServerTooShortError: t('auth.login.forcedPasswordChangeServerTooShortError'),
+          forcedPasswordChangeServerTooLongError: t('auth.login.forcedPasswordChangeServerTooLongError'),
+          forcedPasswordChangeWrongPasswordError: t('auth.login.forcedPasswordChangeWrongPasswordError'),
+          forcedPasswordChangeFailedError: t('auth.login.forcedPasswordChangeFailedError'),
+          forcedPasswordChangeSignOutText: t('auth.login.forcedPasswordChangeSignOutText'),
         }}
       />
   );

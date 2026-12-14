@@ -94,7 +94,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "Recent",
+        label: "People's actions",
         emptyState: {
           title: "No audit events",
           message: "Activity will appear here as users interact with the platform."
@@ -117,7 +117,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Config"
       },
       all_events: {
-        label: "All"
+        label: "All, including system events"
       }
     }
   },

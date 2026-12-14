@@ -456,7 +456,9 @@ export function ForgotPasswordForm({
       <AuthFormHeader
         icon={hideIcon ? undefined : (icon ?? <DefaultKeyIcon />)}
         title={title}
-        description={mode === 'phone' ? l.phoneDescription : description}
+        // [#40303] On a deployment that sends no mail the page never promises
+        // a link: before submit it already says what the success face says.
+        description={mode === 'phone' ? l.phoneDescription : emailDeliveryOff ? l.noDeliveryDescription : description}
       />
 
       {mode === 'phone' ? (

@@ -20,7 +20,7 @@
 | `os compile` | Compile to portable JSON artifact (for runtime hydration) |
 | `os serve` | Serve a compiled stack in production mode |
 | `os start` | Quick-start a server: auto-compiles `objectstack.config.ts` when no artifact is present, and falls back to an empty kernel with the Console + marketplace when there is no config at all. It does **not** validate env or apply migrations — run `os validate` / `os migrate apply` yourself |
-| `os generate <kind>` | Scaffold `object` `view` `action` `flow` `dashboard` `app` `skill` `picklist` `permission` `dataset` |
+| `os generate <kind>` | Scaffold `object` `view` `action` `flow` `dashboard` `app` `skill` `picklist` `permission` `dataset` `form`; the agent kind is retired, write `defineAgent` by hand (ADR-0164) |
 
 The CLI ships an `os` binary; `objectstack` is an alias for it. Runtime
 metadata comes from source files during local development or from a compiled
@@ -39,7 +39,7 @@ author time by one command:
 ```bash
 os validate     # the gates below — no artifact
 # or
-os build        # the same gates, plus emits dist/objectstack.json
+os build        # same gates, plus the artifact
 ```
 
 1. **Zod protocol schema** — the stack conforms to `@objectstack/spec`.

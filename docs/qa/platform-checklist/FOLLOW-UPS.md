@@ -808,7 +808,7 @@ answer as before).
   sentence the `ACTION_DISABLED` and `FLOW_DISABLED` 409s read, still tells the end user an
   administrator can turn the item on again "under Setup › Packaged automation" (and, for a
   flow, "copy it there under a new name"). That page is retired (ADR-0146 D4/D11): an
-  action's switch is Setup › Packaged actions, and a flow's switch and New similar are on the
+  action's switch is Setup › Packaged actions, and a flow's switch and Save as new are on the
   flow in Studio. The finding is in the slice's report for the seat to card.
 
 ### 13c. Other items still naming a retired Setup door (outside this slice's list)
@@ -1461,7 +1461,7 @@ Not a sweep: the roll-up that re-pointed the checklist at the Studio shell (ADR-
 **Two clauses were measured failing and are kept as written**, with the measurement in their history rows; both are reported on #36910:
 
 - `studio-authoring.access-permission-set-lifecycle` acceptance[1] and negative[0]: Studio's create page writes over a published item of the same name in the same package.
-- `automation.setup-packaged-automation-board` acceptance[6]: a flow's New similar lands on the copy with no landing strip, no notice and no toast.
+- `automation.setup-packaged-automation-board` acceptance[6]: a flow's Save as new lands on the copy with no landing strip, no notice and no toast.
 
 **What the first run after this roll-up owes**, because the text was moved to the new shell without a full re-drive:
 

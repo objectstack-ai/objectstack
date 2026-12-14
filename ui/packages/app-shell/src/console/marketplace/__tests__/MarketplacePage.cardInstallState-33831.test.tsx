@@ -38,10 +38,10 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 import { en, zh } from '@object-ui/i18n/locales';
 
-vi.mock('react-router-dom', () => {
+vi.mock('react-router-dom', async () => {
   const navigate = () => {};
   const params = {};
-  return { useNavigate: () => navigate, useParams: () => params };
+  return { useNavigate: () => navigate, useParams: () => params, Link: (await import('./routerLinkStub.js')).Link };
 });
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({

@@ -335,6 +335,7 @@ export type {
   ChatbotEnhancedToolInvocation,
   ChatSource as ChatbotEnhancedSource,
   ChatbotLabels,
+  ChatTable,
   ToolDecisionState,
 } from './ChatbotEnhanced';
 
@@ -384,6 +385,9 @@ export {
   storedAnswerParts,
   storedAnswerData,
   STORED_ANSWER_DATA_PARTS,
+  extractTables,
+  TABLE_PART_TYPE,
+  CHAT_TABLE_MAX_COLUMNS,
 } from './mapMessages';
 export type {
   ChartAnswerPart,

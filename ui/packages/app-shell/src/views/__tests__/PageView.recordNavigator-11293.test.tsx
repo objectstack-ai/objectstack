@@ -34,6 +34,8 @@ vi.mock('react-router-dom', () => ({
   useParams: () => ({ pageName: PAGE_NAME }),
   useSearchParams: () => [new URLSearchParams(), vi.fn()],
   useNavigate: () => navigate,
+  // PageView reads the navigation type for its page action address (objectstack#40228).
+  useNavigationType: () => 'POP',
   // The router's root href, which the page's navigator joins its hrefs to
   // (objectui#12233). `/` is a root mount; the basename case is below.
   useHref: () => '/',

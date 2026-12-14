@@ -58,14 +58,15 @@
  * `action:group` is driven in its inline mode. Both display modes reach the
  * runner through the group's one `handleExecute`, which is where the branch
  * sits; the dropdown's Radix portal is flaky to open in happy-dom (see
- * `action-group-dropdown-visible.test.tsx`). `action:menu` rows use
- * `autoTrigger`, which runs the identical `handleExecute` a click on the item
- * calls without opening the dropdown — the shape `action-onSuccess-forward`
- * already uses.
+ * `action-group-dropdown-visible.test.tsx`). `action:menu` rows open the
+ * dropdown on `pointerdown` and click the item, as
+ * `action-group-menu-inputs-11168.test.tsx` does: `autoTrigger` is no longer
+ * a click (it opens, never runs an action that asks nothing first, and never
+ * calls `onClick`; see `../auto-trigger`).
  */
 
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import React from 'react';
 import { ComponentRegistry, createServerActionHandler } from '@object-ui/core';
 import type { ActionContext, ActionDef, ActionResult, ServerActionFetch } from '@object-ui/core';
@@ -118,17 +119,28 @@ type Surface = 'action:button' | 'action:icon' | 'action:group' | 'action:menu';
 type ProviderProps = Omit<React.ComponentProps<typeof ActionProvider>, 'children'>;
 
 /** Mount one surface carrying `decl`, and fire it the way that surface is fired. */
-function mountAndFire(kind: Surface, decl: Record<string, unknown>, providerProps: ProviderProps) {
+async function mountAndFire(kind: Surface, decl: Record<string, unknown>, providerProps: ProviderProps) {
   const node =
     kind === 'action:button' || kind === 'action:icon'
       ? surface(kind, asNode(kind, decl))
       : kind === 'action:group'
         ? surface(kind, { type: 'action:group', actions: [decl] })
-        : surface(kind, { type: 'action:menu', actions: [{ ...decl, autoTrigger: true }] });
+        : surface(kind, { type: 'action:menu', actions: [decl] });
 
   render(<ActionProvider {...providerProps}>{node}</ActionProvider>);
 
-  if (kind !== 'action:menu') fireEvent.click(screen.getByRole('button', { name: LABEL }));
+  if (kind !== 'action:menu') {
+    fireEvent.click(screen.getByRole('button', { name: LABEL }));
+    return;
+  }
+  // Radix opens a dropdown on `pointerdown` and mounts its content in a portal.
+  fireEvent.pointerDown(screen.getByRole('button', { name: /more actions/i }), {
+    button: 0,
+    ctrlKey: false,
+    pointerType: 'mouse',
+  });
+  const menu = await screen.findByRole('menu');
+  fireEvent.click(within(menu).getByRole('menuitem', { name: LABEL }));
 }
 
 const SURFACES: Surface[] = ['action:button', 'action:icon', 'action:group', 'action:menu'];
@@ -169,7 +181,7 @@ describe('ActionSchema.objectName decides which object the action acts on, on ev
   });
 
   it.each(SURFACES)('%s — a declared objectName is where the action lands', async (kind) => {
-    mountAndFire(kind, declaration({ objectName: DECLARED_OBJECT }), providerProps());
+    await mountAndFire(kind, declaration({ objectName: DECLARED_OBJECT }), providerProps());
 
     const { def, url } = await landed();
     expect(def.objectName, `${kind} dropped objectName one hop before the runner`).toBe(DECLARED_OBJECT);
@@ -177,7 +189,7 @@ describe('ActionSchema.objectName decides which object the action acts on, on ev
   });
 
   it.each(SURFACES)('%s — control: an action declaring no objectName still lands on the page object', async (kind) => {
-    mountAndFire(kind, declaration(), providerProps());
+    await mountAndFire(kind, declaration(), providerProps());
 
     const { def, url } = await landed();
     expect(def.objectName).toBeUndefined();
@@ -193,7 +205,7 @@ describe('onClick is the UI-local escape hatch on every declared surface: invoke
     const engineHandler = vi.fn(async () => ({ success: true }) as ActionResult);
     const onConfirm = vi.fn(async () => true);
 
-    mountAndFire(kind, declaration({ onClick, confirmText: 'Really send?' }), {
+    await mountAndFire(kind, declaration({ onClick, confirmText: 'Really send?' }), {
       handlers: { script: engineHandler },
       onConfirm,
       onToast: vi.fn(),

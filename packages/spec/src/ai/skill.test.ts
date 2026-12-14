@@ -80,7 +80,7 @@ describe('SkillSchema', () => {
     expect(result.triggerConditions).toHaveLength(2);
   });
 
-  it('REJECTS a `permissions` key and points at the agent-level gate', () => {
+  it('REJECTS a `permissions` key and says where the gate really is — the caller\'s own permissions, never an agent field', () => {
     // This used to be stripped, so an author who wrote it believed they had
     // gated skill invocation and had not — a silent permission hole, which is
     // the worst thing for this key in particular to be quiet about. The
@@ -96,7 +96,9 @@ describe('SkillSchema', () => {
     expect(result.success).toBe(false);
     const message = result.success ? '' : result.error.issues[0].message;
     expect(message).toContain('`permissions` is not a skill key');
-    expect(message).toContain('Gate at the AGENT');
+    expect(message).toContain("that person's permission sets grant");
+    // The agent-level gate it once pointed at is retired too (#40906).
+    expect(message).not.toMatch(/Gate at the AGENT|agent\.(access|permissions)/);
   });
 
   it('should enforce snake_case for skill name', () => {
@@ -327,6 +329,13 @@ describe('SkillSchema.answersFrom — the text a skill\'s answers rest on', () =
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]?.path).toEqual(['tools']);
     expect(result.error?.issues[0]?.message).toContain('search_knowledge');
+  });
+
+  it('the refusal does not offer a wildcard as the fix: an app skill may not write one', () => {
+    const result = SkillSchema.safeParse({ ...base, tools: ['query_records'], answersFrom });
+    const message = result.success ? '' : result.error.issues[0]?.message ?? '';
+    expect(message).toContain('search_knowledge');
+    expect(message).not.toMatch(/wildcard/i);
   });
 
   it('refuses an empty list, an entry with no field, and an unknown key', () => {

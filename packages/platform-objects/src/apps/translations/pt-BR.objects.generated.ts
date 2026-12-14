@@ -4865,6 +4865,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Último erro",
         help: "A frase da plataforma sobre a falha mais recente: o registro, as tentativas e o tipo de erro. Nunca um valor de campo de um registro, nem o texto próprio do provedor."
       },
+      sync_backlog: {
+        label: "Sincronizações em espera",
+        help: "Sincronizações de registros publicadas e ainda não concluídas: quanto a busca desta fonte está atrasada enquanto são processadas. Vazio quando nenhuma aguarda. Uma reconciliação da fonte que se conclui reinicia a contagem em zero."
+      },
+      sync_backlog_since: {
+        label: "Em espera contadas desde",
+        help: "Quando a contagem em espera recomeçou do zero pela última vez, ao fim de uma reconciliação da fonte. Sincronizações publicadas antes disso não são contadas. Vazio até uma reconciliação reiniciá-la."
+      },
       created_at: {
         label: "Criado em"
       },
@@ -5023,11 +5031,26 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Concluída em",
         help: "Preenchido pela plataforma quando o status passa a Concluída e limpo quando deixa de ser."
       },
+      object_name: {
+        label: "Objeto relacionado",
+        help: "Nome técnico do objeto do registro a que esta tarefa se refere. Preencha junto com \"Relacionado a\", ou nenhum dos dois."
+      },
+      record_id: {
+        label: "Relacionado a",
+        help: "O registro a que esta tarefa se refere. Pode ser um registro de qualquer objeto."
+      },
       owner_id: {
         label: "Proprietário"
       }
     },
     _views: {
+      by_due_date: {
+        label: "Por data de vencimento",
+        emptyState: {
+          title: "Nenhuma tarefa ainda",
+          message: "As tarefas que você pode ver aparecem aqui, as que vencem primeiro no topo."
+        }
+      },
       assigned_to_me: {
         label: "Atribuídas a mim",
         emptyState: {
@@ -5061,6 +5084,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "Cabeçalho",
         help: "O título ou, quando ele está vazio, a primeira linha do corpo. Mantido pela plataforma."
+      },
+      object_name: {
+        label: "Objeto relacionado",
+        help: "Nome técnico do objeto do registro a que esta nota se refere. Preencha junto com \"Relacionado a\", ou nenhum dos dois."
+      },
+      record_id: {
+        label: "Relacionado a",
+        help: "O registro a que esta nota se refere. Pode ser um registro de qualquer objeto."
       },
       owner_id: {
         label: "Proprietário"

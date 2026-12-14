@@ -113,6 +113,15 @@ const CALLERS: Record<string, Classification> = {
       + 'that only narrows the read the caller addressed, whose own door already admitted it; no row and no field of the '
       + 'parent is served, and a refused parent answers `$in: []`',
   },
+  // [ADR-0139 D7] `security/explain`'s record pass over a task's or a note's primary-record arm.
+  'packages/plugins/plugin-security/src/security-plugin-explain-access.ts': {
+    kind: 'not-a-door',
+    reason:
+      '`security/explain` resolving a primary-record arm at the record (`resolveReadableParentRecord`): it asks the admission '
+      + 'of the PARENT object as the ReadableIds composition asks it (ADR-0139 D2 step 1), so the verdict it reports for a '
+      + 'task or note is the read\'s; a refused parent answers the empty set, an admitted one is read as the explained '
+      + 'principal, through the engine middleware, for the pointed-at id alone, and no row and no field of the parent is served',
+  },
   'packages/metadata-protocol/src/protocol-batch-data.ts': {
     kind: 'not-a-door',
     reason:
@@ -137,6 +146,14 @@ const CALLERS: Record<string, Classification> = {
       + "caller's own expansion of a read whose door already admitted it through the exposure decision, and only to tell "
       + 'which of the ids that expansion left bare the caller is refused; for those it puts, in that same read\'s value, '
       + 'the id the row already holds and the target\'s display name (or the `Record #` floor), and it serves no row of its own',
+  },
+  'packages/types/src/share-link-field-shape.ts': {
+    kind: 'not-a-door',
+    reason:
+      "the public share-link answer's field shape (`readShareLinkFieldShape`): it asks the admission of the link's OWNER, "
+      + "never of a caller, only to decide which of that owner's fields cap the answer (none, for an owner who may not read "
+      + "the object); it only removes or masks "
+      + 'fields of the row the share-link route already read, and it serves no row of its own',
   },
 };
 

@@ -33,7 +33,7 @@ import {
   TurnEndSchema,
 } from '@objectstack/spec/ai';
 import type { ChatbotEnhancedMessage as ChatMessage, ChatbotEnhancedToolInvocation as ChatToolInvocation, ChatSource } from './ChatbotEnhanced';
-import { chartsFromParts, detectPendingApproval, extractCharts, parseResultEnvelope, type AnyPart } from './toolResultParsers';
+import { chartsFromParts, detectPendingApproval, extractCharts, extractTables, parseResultEnvelope, type AnyPart } from './toolResultParsers';
 import { extractNarration } from './chat/roundNarration';
 import { extractFileAttachments, extractLocalAttachments, extractModelNote, isModelNotePart } from './chat/userTurn';
 
@@ -47,6 +47,9 @@ export {
   storedAnswerParts,
   STORED_ANSWER_DATA_PARTS,
   VISUALIZE_DATA_TOOL,
+  extractTables,
+  TABLE_PART_TYPE,
+  CHAT_TABLE_MAX_COLUMNS,
 } from './toolResultParsers';
 export type { ChartAnswerPart, StoredAnswerData, StoredAnswerPart } from './toolResultParsers';
 
@@ -345,13 +348,18 @@ export function storedAnswerData(parts: readonly AnyPart[]): {
   charts?: ChatMessage['charts'];
   recordCitations?: RecordCitationParsed[];
   turnEnd?: TurnEndParsed;
+  tables?: ChatMessage['tables'];
 } {
   const charts = chartsFromParts(parts);
   const recordCitations = extractRecordCitations(parts);
   const turnEnd = extractTurnEnd(parts);
+  // objectstack#40182 — the tables' queries, read through the same narrowing
+  // as a live part; their rows are read afresh when each table is drawn.
+  const tables = extractTables(parts);
   return {
     ...(charts ? { charts } : {}),
     ...(recordCitations ? { recordCitations } : {}),
+    ...(tables ? { tables } : {}),
     ...(turnEnd ? { turnEnd } : {}),
   };
 }
@@ -644,6 +652,7 @@ export function uiMessageToChatMessage(
   const recordCitations = extractRecordCitations(parts);
   const draftReview = extractDraftReview(parts);
   const turnEnd = extractTurnEnd(parts);
+  const tables = extractTables(parts);
   const attachments = extractFileAttachments(parts);
   const localAttachments = extractLocalAttachments(parts);
   const modelNote = msg.role === 'user' ? extractModelNote(parts) : undefined;
@@ -656,6 +665,8 @@ export function uiMessageToChatMessage(
     toolInvocations: resolvedTools,
     sources: extractSources(parts),
     charts: extractCharts(parts, { anchored: typeof msg.content !== 'string' }),
+    // objectstack#40182 — live result tables: each a query, read as the viewer when drawn.
+    ...(tables ? { tables } : {}),
     // ADR-0160 D9 — the answer's verified record citations, drawn as chips.
     ...(recordCitations ? { recordCitations } : {}),
     // The drafts the turn saved, drawn as a review card under the answer.

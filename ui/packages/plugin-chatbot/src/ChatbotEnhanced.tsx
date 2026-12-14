@@ -95,6 +95,7 @@ import {
 } from './chat/toolSummary';
 import {
   AnswerCharts,
+  AnswerTables,
   MESSAGE_CONTENT_WITH_CHART_CLASS,
   isToolCallPlaceholder,
   layoutAnswer,
@@ -124,6 +125,7 @@ export type {
   ChatbotEnhancedMessage,
   ChatbotEnhancedToolInvocation,
   ChatChart,
+  ChatTable,
   ChatSource,
   ChatbotLabels,
   ChatbotEnhancedProps,
@@ -177,6 +179,8 @@ function isBodylessStepTurn(
   if (text.length > 0 && !isToolCallPlaceholder(message.content)) return false;
   return (
     !message.charts?.length &&
+    // objectstack#40182 — a live result table is an answer body like a chart.
+    !message.tables?.length &&
     !questionsByMessage.has(message.id) &&
     // A step turn that only called `cite_records` folds like any other step:
     // the turn's citations are drawn under its answer, not under the step.
@@ -573,7 +577,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
         m !== undefined &&
         ((m.content.trim().length > 0 && !isToolCallPlaceholder(m.content)) ||
           questionsByMessage.has(m.id) ||
-          (!m.streaming && (Boolean(m.charts?.length) || Boolean(m.draftReview))));
+          (!m.streaming &&
+            (Boolean(m.charts?.length) || Boolean(m.tables?.length) || Boolean(m.draftReview))));
       const hosts = new Set<string>();
       let carried: ChatbotEnhancedMessage | undefined;
       messages.forEach((m, i) => {
@@ -963,6 +968,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                   !isEmptyAssistantStreaming &&
                   !hasVisibleProse &&
                   (message.charts?.length ?? 0) === 0 &&
+                  (message.tables?.length ?? 0) === 0 &&
                   threadQuestion === undefined &&
                   !message.draftReview &&
                   toolsSettled(tools);
@@ -1134,6 +1140,12 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                             </CitedAnswer>
                           ) : answer;
                         })()
+                      ) : null}
+                      {/* objectstack#40182 — the answer's live result tables, each read as the viewer when drawn. */}
+                      {!isUser && message.tables && message.tables.length > 0 ? (
+                        <ListLinkContext.Provider value={onOpenList ?? null}>
+                          <AnswerTables tables={message.tables} />
+                        </ListLinkContext.Provider>
                       ) : null}
                       {/* Ends the answer, so it waits for the end: the answer is written above it. */}
                       {!isUser && !message.streaming ? (

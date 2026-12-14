@@ -53,7 +53,15 @@ export const SysApprovalDelegation = ObjectSchema.create({
   // "assigned to them personally" because only individually-routed approvers
   // (`user` / `field` / `manager`) are rerouted; team, department, position and
   // membership-level approvers are not (`ApproverResolver.expandApprovers`).
-  description: 'While someone is away, approvals assigned to them personally go to their delegate.',
+  // Its second sentence tells the administrator reading Setup where each
+  // person sets their own (ruling 7406107455, letter A): the Account app's
+  // Out of Office entry, which `ApprovalsServicePlugin` contributes into the
+  // Inbox group and which opens the `mine` view below. An administrator
+  // cannot declare one for someone else (ruling 5173240116; the write guard
+  // in `lifecycle-hooks.ts`), so Setup points away from itself.
+  description:
+    'While someone is away, approvals assigned to them personally go to their delegate. '
+    + 'Each person sets up their own under Account → Inbox → Out of Office.',
   // [ADR-0079] The record title is `display_title`, a text formula over the
   // same two columns `titleFormat` named. With no pointer declared, the
   // registry's designate-only pass stamped `nameField: 'id'` (the first
@@ -73,6 +81,35 @@ export const SysApprovalDelegation = ObjectSchema.create({
       label: 'Active',
       data: { provider: 'object', object: 'sys_approval_delegation' },
       columns: ['delegator_id', 'delegate_id', 'valid_from', 'valid_until', 'reason'],
+      sort: [{ field: 'valid_until', order: 'asc' }],
+      pagination: { pageSize: 50 },
+      emptyState: {
+        title: 'No delegations',
+        message: 'Declare an out-of-office delegation so approvals route to a backup while you are away.',
+      },
+    },
+    // The member's own rows: what the Account app's Out of Office entry opens
+    // (`nav_account_approval_delegations`, contributed by
+    // `ApprovalsServicePlugin`; ruling 7406107455, letter A). Presentation
+    // scope only: which rows a member may read is decided by
+    // `member_default`'s `sys_approval_delegation_self` row policy
+    // (plugin-security), so a member sees only their own rows on every view.
+    // Here the filter keeps an organization owner or administrator, whom
+    // `sys_approval_delegation_org_admin` widens to every row, on their own
+    // rows too when they open the personal entry.
+    //
+    // ⛔ Declared AFTER `active`: an entry that names no view opens the
+    // object's first declared list view, and Setup's administrator grid must
+    // not land on the caller's own rows. Setup's entry names `active` anyway
+    // (`approvals-plugin.ts`); both are pinned in
+    // `account-delegation-entry-39417.test.ts`.
+    mine: {
+      type: 'grid',
+      name: 'mine',
+      label: 'My Delegations',
+      data: { provider: 'object', object: 'sys_approval_delegation' },
+      columns: ['delegate_id', 'valid_from', 'valid_until', 'reason'],
+      filter: [{ field: 'delegator_id', operator: 'equals', value: '{current_user_id}' }],
       sort: [{ field: 'valid_until', order: 'asc' }],
       pagination: { pageSize: 50 },
       emptyState: {

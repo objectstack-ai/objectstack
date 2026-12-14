@@ -69,7 +69,7 @@ import {
   AUTH_PRIMARY_BUTTON_CLASS,
   AUTH_LINK_CLASS,
 } from '@object-ui/auth';
-import type { AuthPublicConfig } from '@object-ui/auth';
+import type { AuthPublicConfig, LoginFormSignInStep } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { Card } from '@object-ui/components';
 import {
@@ -148,9 +148,16 @@ export function LoginPage() {
   // after sign-in, and whether the signed-in session is too old for it, in
   // which case the form shows instead (see `./handoffRedirect`).
   const handoff = useHandoffRedirect(redirect, { user, session, isLoading });
-  // Nobody signed in, or a session the hand-off would refuse: either way this
-  // page is talking to someone who has to sign in.
-  const signInNeeded = !user || handoff.holdForSignIn;
+  // objectstack#40898 — a password sign-in the form has not let go of yet: it
+  // is reading whether an administrator's forced password change is pending,
+  // or asking for the new password with the one just typed. The form stays up
+  // and every exit below waits, since leaving would drop that password.
+  const [formSignInStep, setFormSignInStep] = useState<LoginFormSignInStep>(null);
+  const changingPassword = formSignInStep === 'changing-password';
+  // Nobody signed in, or a session the hand-off would refuse, or a sign-in
+  // the form still holds: either way this page is talking to someone who has
+  // to sign in.
+  const signInNeeded = !user || handoff.holdForSignIn || formSignInStep !== null;
 
   // The public auth config and where its read stands (objectui#11806):
   // `loading` until `getAuthConfig()` settles, `failed` once it rejected — the
@@ -316,7 +323,7 @@ export function LoginPage() {
 
   // Post-login orchestration — fires once we observe an authenticated user.
   useEffect(() => {
-    if (!user) return;
+    if (!user || formSignInStep !== null) return;
 
     // 0. A language picked on this page while signed out (#30399): saved as
     //    this person's own when they have none, and AWAITED before every exit
@@ -414,6 +421,7 @@ export function LoginPage() {
     handoff.holdForSignIn,
     signInPickSaved,
     callbackError,
+    formSignInStep,
   ]);
 
   if ((isLoading && !hasBootstrapped) || !signInNeeded || directSignIn === 'start') {
@@ -524,12 +532,16 @@ export function LoginPage() {
             <>
               <div className="mb-5">
                 <h1 className="text-xl font-semibold tracking-tight text-foreground">
-                  {invitationCopy
+                  {changingPassword
+                    ? t('auth.login.forcedPasswordChangeTitle', { defaultValue: 'You must change your password' })
+                    : invitationCopy
                     ? invitationCopy.title
                     : firstOwner
                       ? t('auth.login.firstOwner.title', { defaultValue: 'Set up this deployment' })
                       : t('auth.login.welcomeTitle', { defaultValue: 'Welcome back' })}
                 </h1>
+                {/* The step draws its own line under this title. */}
+                {changingPassword ? null : (
                 <p className="mt-1 text-xs text-muted-foreground">
                   {invitationCopy
                     ? invitationCopy.description
@@ -542,13 +554,14 @@ export function LoginPage() {
                           defaultValue: 'Sign in to continue your work',
                         })}
                 </p>
+                )}
               </div>
-              {invitationRedirect && offerSignUp ? (
+              {invitationRedirect && offerSignUp && !changingPassword ? (
                 <div className="mb-5">
                   <InvitationSignUpPrompt registerUrl={registerUrl} />
                 </div>
               ) : null}
-              {firstOwner ? (
+              {firstOwner && !changingPassword ? (
                 <div className="mb-5">
                   <FirstOwnerPrompt />
                 </div>
@@ -560,13 +573,15 @@ export function LoginPage() {
                 redirect={redirect}
                 emailDelivery={emailDelivery}
                 publicBaseUrl={publicBaseUrl}
+                onSignInStepChange={setFormSignInStep}
               />
-              <InvitationLinkHint offer={signUpOffer} />
+              {changingPassword ? null : <InvitationLinkHint offer={signUpOffer} />}
               {/* The row signs in with email and password: with that sign-in
                   off (the same answer `LoginForm` reads) the server refuses
                   it, and with the local sign-in path `off` the sign-in form
                   draws no local way in, so neither does this row. */}
               {devSeedAdmin
+                && !changingPassword
                 && authConfig?.emailPassword?.enabled !== false
                 && authConfig?.features?.localSignIn !== 'off' ? (
                 <DevAdminRow seed={devSeedAdmin} emailDelivery={emailDelivery} publicBaseUrl={publicBaseUrl} />
@@ -818,11 +833,13 @@ function LoginFormCard({
   redirect,
   emailDelivery,
   publicBaseUrl,
+  onSignInStepChange,
 }: {
   registerUrl?: string;
   redirect: string | null;
   emailDelivery?: boolean;
   publicBaseUrl?: string;
+  onSignInStepChange: (step: LoginFormSignInStep) => void;
 }) {
   const { t } = useObjectTranslation();
   const navigate = useNavigate();
@@ -861,6 +878,7 @@ function LoginFormCard({
       }}
       // The card above draws this page's own header (objectui#12600).
       hideHeader
+      onSignInStepChange={onSignInStepChange}
       registerUrl={registerUrl}
       forgotPasswordUrl="/forgot-password"
       linkComponent={RouterLink}
@@ -932,6 +950,25 @@ function LoginFormCard({
         twoFactorUseBackupCodeText: t('auth.login.twoFactorUseBackupCodeText', { defaultValue: 'Use a backup code instead' }),
         twoFactorUseAuthenticatorText: t('auth.login.twoFactorUseAuthenticatorText', { defaultValue: 'Use your authenticator app instead' }),
         twoFactorBackText: t('auth.login.twoFactorBackText', { defaultValue: 'Back to sign in' }),
+        // The step a password sign-in continues into when an administrator's
+        // forced password change is pending (objectstack#40898). `{min}` and
+        // `{max}` are the step's own single-brace holes, kept out of i18next's.
+        forcedPasswordChangeTitle: t('auth.login.forcedPasswordChangeTitle', { defaultValue: 'You must change your password' }),
+        forcedPasswordChangeDescription: t('auth.login.forcedPasswordChangeDescription', { defaultValue: 'An administrator set a temporary password for you. Choose a new password of your own to continue.' }),
+        forcedPasswordChangeNewPasswordLabel: t('auth.login.forcedPasswordChangeNewPasswordLabel', { defaultValue: 'New password' }),
+        forcedPasswordChangeConfirmPasswordLabel: t('auth.login.forcedPasswordChangeConfirmPasswordLabel', { defaultValue: 'Confirm new password' }),
+        forcedPasswordChangeRuleText: t('auth.login.forcedPasswordChangeRuleText', { defaultValue: 'Use at least {min} characters.' }),
+        forcedPasswordChangeSubmitButton: t('auth.login.forcedPasswordChangeSubmitButton', { defaultValue: 'Change password & continue' }),
+        forcedPasswordChangeSubmittingButton: t('auth.login.forcedPasswordChangeSubmittingButton', { defaultValue: 'Updating…' }),
+        forcedPasswordChangeMismatchError: t('auth.login.forcedPasswordChangeMismatchError', { defaultValue: 'New passwords do not match.' }),
+        forcedPasswordChangeSameAsTemporaryError: t('auth.login.forcedPasswordChangeSameAsTemporaryError', { defaultValue: 'Choose a new password that is different from your temporary password.' }),
+        forcedPasswordChangeTooShortError: t('auth.login.forcedPasswordChangeTooShortError', { defaultValue: 'This password is too short. Use at least {min} characters.' }),
+        forcedPasswordChangeTooLongError: t('auth.login.forcedPasswordChangeTooLongError', { defaultValue: 'This password is too long. Use at most {max} characters.' }),
+        forcedPasswordChangeServerTooShortError: t('auth.login.forcedPasswordChangeServerTooShortError', { defaultValue: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is." }),
+        forcedPasswordChangeServerTooLongError: t('auth.login.forcedPasswordChangeServerTooLongError', { defaultValue: 'This password is longer than this system allows. Choose a shorter password.' }),
+        forcedPasswordChangeWrongPasswordError: t('auth.login.forcedPasswordChangeWrongPasswordError', { defaultValue: 'The password you entered is incorrect. Check it and try again.' }),
+        forcedPasswordChangeFailedError: t('auth.login.forcedPasswordChangeFailedError', { defaultValue: 'Could not change password.' }),
+        forcedPasswordChangeSignOutText: t('auth.login.forcedPasswordChangeSignOutText', { defaultValue: 'Sign out instead' }),
       }}
     />
   );

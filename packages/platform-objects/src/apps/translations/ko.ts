@@ -50,6 +50,7 @@ export const ko: TranslationData = {
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'AI 어시스턴트 연결' },
         nav_authorized_assistants: { label: '승인된 AI 어시스턴트' },
+        nav_account_approval_delegations: { label: '부재 중 위임' },
       },
     },
     setup: {

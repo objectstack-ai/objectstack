@@ -53,13 +53,15 @@ import { createKeysDomains, handleKeysRequest } from './domains/keys.js';
 import { createUiDomain, handleUiRequest } from './domains/ui.js';
 import { createShareLinksDomain, handleShareLinksRequest } from './domains/share-links.js';
 import { createPackagesDomain, handlePackagesRequest } from './domains/packages.js';
-import { createAutomationDomain, handleAutomationRequest } from './domains/automation.js';
+import { createAutomationDomain, handleAutomationRequest, servedActionDeclarations } from './domains/automation.js';
+import type { FlowStartActionDeclaration } from './flow-start-admission.js';
 import { createAuthDomain, handleAuthRequest } from './domains/auth.js';
 import { createApprovalsActDomain, APPROVALS_ACT_ROUTE } from './domains/approvals.js';
-import { createWebhooksRedeliverDomain } from './domains/webhooks.js';
+import { createWebhooksRedeliverDomain, createWebhooksTestDomain } from './domains/webhooks.js';
 import { createCommentsDomain } from './domains/comments.js';
 import { createPersonalViewsDomain } from './domains/personal-views.js';
 import { createAttachmentsDomain } from './domains/attachments.js';
+import { createTaskNotesDomain } from './domains/task-notes.js';
 import { createPrintDomain } from './domains/print.js';
 import { createAiDomain, handleAIRequest } from './domains/ai.js';
 import { createActionsDomain, handleActionsRequest } from './domains/actions.js';
@@ -916,6 +918,19 @@ export class HttpDispatcher {
     }
 
     /**
+     * [ADR-0151 D3 rule 3] The action declarations this request's environment
+     * serves, read as the trigger routes read them for flow start admission's
+     * rule 2b (`servedActionDeclarations`, `domains/automation.ts`). The
+     * declared-endpoint step starts a flow by name outside `dispatch()`, so it
+     * asks for the same rows here: an AI service account's start of a flow
+     * that a confirmation-gated action targets is refused at a flow endpoint
+     * as at the trigger routes.
+     */
+    flowStartActionDeclarations(context: HttpProtocolContext): Promise<readonly FlowStartActionDeclaration[]> {
+        return servedActionDeclarations(this.domainDeps, context);
+    }
+
+    /**
      * ADR-0076 D11 step ③ — seed the domain registry with the domains lifted
      * out of the `dispatch()` if-chain. Bodies of the four service-backed
      * domains live under `./domains/` (PR-2); `/health` + `/ready` stay
@@ -1065,6 +1080,9 @@ export class HttpDispatcher {
         // `POST /webhooks/redeliver`, forwarded to the `webhooks` slot's
         // `handleRedeliver`, resolved per request. See `./domains/webhooks.ts`.
         this.domainRegistry.register(createWebhooksRedeliverDomain(this.domainDeps));
+        // `POST /webhooks/test`, forwarded to the same slot's optional
+        // `handleTest` (#40711): one test delivery through the outbox.
+        this.domainRegistry.register(createWebhooksTestDomain(this.domainDeps));
         // The three comment doors and the comment threads read for a kernel
         // with no `http.server` (#36469, #39134; ruling A on #22438): exactly
         // their four method and path shapes, forwarded to the `comments`
@@ -1078,6 +1096,10 @@ export class HttpDispatcher {
         // per request. See `./domains/own-door-bridge.ts`.
         this.domainRegistry.register(createPersonalViewsDomain(this.domainDeps));
         this.domainRegistry.register(createAttachmentsDomain(this.domainDeps));
+        // The task and note delete doors for a kernel with no `http.server`
+        // (#40893): forwarded to the REQUEST kernel's `task-notes` member.
+        // See `./domains/task-notes.ts`.
+        this.domainRegistry.register(createTaskNotesDomain(this.domainDeps));
         // The print door for a kernel with no `http.server` (#36840): exactly
         // `POST /print/records`, forwarded to the REQUEST kernel's `print`
         // service's `handlePrintDoor`. See `./domains/print.ts`.

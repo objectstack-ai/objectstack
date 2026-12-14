@@ -68,6 +68,7 @@ export const SCHEMA_REGISTRY_METHOD_KINDS: Readonly<Record<SchemaRegistryMethodN
   getNamespaceOwners: 'read',
   defaultRecordPageHoldersOf: 'read',
   securityCatalogNamesHeldBy: 'read',
+  callerlessPermissionSetUses: 'read',
   claimBareNameFunctions: 'write',
   releaseBareNameFunctions: 'write',
   sealBareNameHolders: 'write',

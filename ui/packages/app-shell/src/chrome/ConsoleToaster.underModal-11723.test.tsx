@@ -124,7 +124,7 @@ describe('a toast under the open record drawer keeps its click (objectui#11723)'
   it('the close button dismisses the toast, and the drawer stays open', async () => {
     const { onClose } = await openDrawer();
     await raiseWithUndo('Saved');
-    press(screen.getByRole('button', { name: 'Close toast' }));
+    press(screen.getByRole('button', { name: 'Close notification' }));
     await waitFor(() => expect(screen.queryByText('Saved')).not.toBeInTheDocument());
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toBeInTheDocument();

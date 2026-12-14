@@ -1569,7 +1569,7 @@ export function PackagesPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ manifest }),
       });
-      const protocolNote = protocolCheckSkippedText(res);
+      const protocolNote = protocolCheckSkippedText(res, typeof manifest.name === 'string' ? manifest.name : undefined);
       setImportMsg({
         kind: 'ok',
         text: tFormat('engine.packages.import.success', locale, { id: res?.manifestId ?? manifest.id }),
@@ -1892,6 +1892,7 @@ export function PackagesPage() {
                           {actionEntry && (
                             <MarketplaceRowActions
                               entry={actionEntry}
+                              displayName={p ? packageName({ id: rowId, name: p.manifest.name }) : undefined}
                               listSource={marketplaceList}
                               basePath={appBase}
                               onResult={setMarketplaceMsg}

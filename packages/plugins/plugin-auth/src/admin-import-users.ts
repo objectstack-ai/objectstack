@@ -197,6 +197,7 @@ import {
   type EndpointResult,
 } from './admin-user-endpoints.js';
 import { readNameList } from './name-list-cell.js';
+import { asDuplicateUserRefusal, refuseExistingUsersOnDryRun } from './admin-import-users-existing.js';
 import { temporaryPasswordLength } from './temporary-password-length.js';
 import { SYS_USER_IMPORT_UPDATE_FIELDS } from './sys-user-writable-fields.js';
 import { readJsonRequestBody } from './request-json-body.js';
@@ -819,6 +820,14 @@ export async function runAdminImportUsers(
     validIndex.push(i);
   }
 
+  // A dry insert meets no better-auth duplicate refusal, so it reads the
+  // match keys a user already holds (see admin-import-users-existing.ts).
+  if (prepared.dryRun && mode === 'insert') {
+    await refuseExistingUsersOnDryRun({
+      engine, context: SYSTEM_CTX, field: matchBy === 'phone' ? 'phone_number' : 'email', validRows, validIndex, results,
+    });
+  }
+
   // ── Identity write protocol (the part generic import must NOT do) ────
   const temporaryPasswords = new Map<string, string>(); // record id → temp password
   const inviteTargets = new Map<string, { channel: 'email' | 'sms'; email: string; phone?: string }>();
@@ -988,7 +997,7 @@ export async function runAdminImportUsers(
             ...(role ? { role } : {}),
             ...(phone ? { data: { phoneNumber: phone } } : {}),
           },
-        });
+        }).catch((error: unknown) => { throw asDuplicateUserRefusal(error); });
         const userId = created?.user?.id != null ? String(created.user.id) : undefined;
         if (!userId) throw Object.assign(new Error('better-auth returned no user id'), { code: 'CREATE_FAILED' });
         return userId;

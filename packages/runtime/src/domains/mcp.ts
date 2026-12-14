@@ -1565,8 +1565,9 @@ export function buildMcpBridge(
         }),
 
         // ── Skill metadata → MCP prompts (#3905) ──────────────────
-        // ADR-0063 §2 names skills the only third-party extension primitive,
-        // and the open distribution is MCP-only (BYO-AI): without this read the
+        // Skills are the primary third-party AI extension (ADR-0063 §2; since
+        // ADR-0164 D1 a package may also declare its own agents, within the
+        // authoring bounds), and the open distribution is MCP-only (BYO-AI): without this read the
         // type is authorable, lint-validated and consumed by nothing here. The
         // MCP runtime projects each skill's `instructions` onto the `prompts`
         // primitive. The tool-binding half binds nothing here, but it is read:

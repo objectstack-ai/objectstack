@@ -4865,6 +4865,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "最近错误",
         help: "平台对最近一次失败的说明:记录、尝试次数与错误类型。绝不包含记录的字段值,也绝不包含提供方自身的文本。"
       },
+      sync_backlog: {
+        label: "等待中的同步",
+        help: "已发布但尚未完成的记录同步:它们排空期间该知识源的检索落后多少。没有等待时为空。该知识源的一次对账完成后,从零重新计数。"
+      },
+      sync_backlog_since: {
+        label: "等待计数起始时间",
+        help: "等待计数最近一次从零重新开始的时间,即该知识源一次对账结束时。早于此时发布的同步不计入。对账重新计数之前为空。"
+      },
       created_at: {
         label: "创建时间"
       },
@@ -5023,11 +5031,26 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "完成时间",
         help: "状态变为“完成”时由平台写入，离开“完成”时清空。"
       },
+      object_name: {
+        label: "关联对象",
+        help: "这条任务所关联记录的对象 API 名称。与“关联记录”同时填写，或都不填。"
+      },
+      record_id: {
+        label: "关联记录",
+        help: "这条任务所关联的记录，可以是任意对象的记录。"
+      },
       owner_id: {
         label: "所有者"
       }
     },
     _views: {
+      by_due_date: {
+        label: "按到期日",
+        emptyState: {
+          title: "还没有任务",
+          message: "你能看到的任务会显示在这里，最先到期的排在前面。"
+        }
+      },
       assigned_to_me: {
         label: "分配给我的",
         emptyState: {
@@ -5061,6 +5084,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "显示标题",
         help: "标题；标题为空时取正文第一行。由平台维护。"
+      },
+      object_name: {
+        label: "关联对象",
+        help: "这条备忘所关联记录的对象 API 名称。与“关联记录”同时填写，或都不填。"
+      },
+      record_id: {
+        label: "关联记录",
+        help: "这条备忘所关联的记录，可以是任意对象的记录。"
       },
       owner_id: {
         label: "所有者"

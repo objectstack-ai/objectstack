@@ -75,6 +75,10 @@ export const en: TranslationData = {
         // MCP is on, so a person can withdraw an assistant they authorized after
         // an administrator switches MCP off.
         nav_authorized_assistants: { label: 'Authorized AI Assistants' },
+        // Contributed at RUNTIME by `@objectstack/plugin-approvals` into
+        // `grp_account_inbox` (`approvals-plugin.ts`): the member's own
+        // out-of-office delegations, the `mine` view of `sys_approval_delegation`.
+        nav_account_approval_delegations: { label: 'Out of Office' },
       },
     },
     setup: {

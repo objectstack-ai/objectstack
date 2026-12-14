@@ -46,6 +46,8 @@ vi.mock('react-router-dom', () => ({
   useLocation: () => ({ pathname: '/apps/cloud_control/page/welcome', search: '', hash: '', state: null, key: 't' }),
   useParams: () => ({ pageName: 'welcome' }),
   useNavigate: () => navigateSpy,
+  // PageView reads the navigation type for its page action address (objectstack#40228).
+  useNavigationType: () => 'POP',
   useSearchParams: () => [new URLSearchParams(), vi.fn()] as const,
   // `PageView` reads the router basename through `useHref('/')` once
   // objectui#12239 lands; harmless before it.

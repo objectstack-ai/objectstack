@@ -4865,6 +4865,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "마지막 오류",
         help: "가장 최근 실패에 대한 플랫폼의 설명 문장: 레코드, 시도 횟수, 오류 종류. 레코드의 필드 값이나 제공자 자체의 텍스트는 절대 포함하지 않습니다."
       },
+      sync_backlog: {
+        label: "대기 중인 동기화",
+        help: "게시되었지만 아직 완료되지 않은 레코드 동기화: 처리되는 동안 이 소스의 검색이 얼마나 뒤처져 있는지. 대기 중인 것이 없으면 비어 있습니다. 소스의 조정이 완료되면 0부터 다시 셉니다."
+      },
+      sync_backlog_since: {
+        label: "대기 집계 시작 시각",
+        help: "대기 수가 마지막으로 0부터 다시 시작된 시각(소스의 조정이 끝난 때). 그 이전에 게시된 동기화는 세지 않습니다. 조정이 다시 시작하기 전까지는 비어 있습니다."
+      },
       created_at: {
         label: "생성 시각"
       },
@@ -5023,11 +5031,26 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "완료 시간",
         help: "상태가 '완료'가 되면 플랫폼이 기록하고, '완료'에서 벗어나면 지웁니다."
       },
+      object_name: {
+        label: "관련 개체",
+        help: "이 작업이 관련된 레코드가 속한 개체의 API 이름입니다. '관련 레코드'와 함께 설정하거나 둘 다 비워 둡니다."
+      },
+      record_id: {
+        label: "관련 레코드",
+        help: "이 작업과 관련된 레코드입니다. 어떤 개체의 레코드든 지정할 수 있습니다."
+      },
       owner_id: {
         label: "소유자"
       }
     },
     _views: {
+      by_due_date: {
+        label: "마감일순",
+        emptyState: {
+          title: "아직 작업이 없습니다",
+          message: "볼 수 있는 작업이 마감일이 가까운 순서로 여기에 표시됩니다."
+        }
+      },
       assigned_to_me: {
         label: "나에게 할당됨",
         emptyState: {
@@ -5061,6 +5084,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "표시 제목",
         help: "제목이며, 제목이 비어 있으면 본문의 첫 줄입니다. 플랫폼이 관리합니다."
+      },
+      object_name: {
+        label: "관련 개체",
+        help: "이 메모가 관련된 레코드가 속한 개체의 API 이름입니다. '관련 레코드'와 함께 설정하거나 둘 다 비워 둡니다."
+      },
+      record_id: {
+        label: "관련 레코드",
+        help: "이 메모와 관련된 레코드입니다. 어떤 개체의 레코드든 지정할 수 있습니다."
       },
       owner_id: {
         label: "소유자"

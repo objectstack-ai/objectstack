@@ -53,7 +53,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GENERATOR_SCAFFOLD_TARGETS } from '../src/commands/generate.js';
+import { GENERATOR_SCAFFOLD_TARGETS, type ScaffoldBindings } from '../src/commands/generate.js';
 import { registeredItemName } from '../src/utils/scaffold-wiring.js';
 import { childEnv } from './helpers/serve-process.js';
 
@@ -120,6 +120,16 @@ const ORDER: string[] = (() => {
   return placed;
 })();
 
+/**
+ * The bindings each scaffold was generated against: the object generated
+ * first, which `--object STEM` names. A scaffold whose registered name
+ * carries its object (the form's `OBJECT.KEY`) has no name without it, so
+ * every `itemName` below is read with these, the way `os g` reads it.
+ */
+const BINDINGS: ScaffoldBindings = {
+  object: { name: GENERATOR_SCAFFOLD_TARGETS.find((t) => t.type === 'object')!.itemName(STEM, NS), fields: [] },
+};
+
 /** `os g <type> STEM`, with `--object STEM` for a generator that takes one. */
 const argsFor = (type: string): string[] => {
   const target = GENERATOR_SCAFFOLD_TARGETS.find((t) => t.type === type)!;
@@ -166,7 +176,7 @@ describe('[#20215] `os init -t app` → `os g` every type → `os validate`', ()
     const run = generated[type];
     const target = GENERATOR_SCAFFOLD_TARGETS.find((t) => t.type === type)!;
     expect(run.code, run.stdout + run.stderr).toBe(0);
-    expect(run.stdout).toContain(`'${target.itemName(STEM, NS)}'`);
+    expect(run.stdout).toContain(`'${target.itemName(STEM, NS, BINDINGS)}'`);
     expect(run.stdout).not.toContain(`import * as ${target.stackKey}`);
   });
 
@@ -188,7 +198,7 @@ describe('[#20215] `os init -t app` → `os g` every type → `os validate`', ()
       // The key each item is registered under: its `name`, or a views
       // container's object (it writes no `name`, #21325).
       const names = ((artifact[target.stackKey] ?? []) as unknown[]).map((i) => registeredItemName(target.stackKey, i));
-      expect(names, target.stackKey).toContain(target.itemName(STEM, NS));
+      expect(names, target.stackKey).toContain(target.itemName(STEM, NS, BINDINGS));
     }
   });
 });

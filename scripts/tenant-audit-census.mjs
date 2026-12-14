@@ -1764,6 +1764,12 @@ export const UNTYPED_RECEIVERS = [
     what: 'a knowledge search-index adapter (`this.adapterFor(source)`, read through the facet host) -- `delete([docId], context)` de-indexes documents',
   },
   {
+    file: 'packages/services/service-knowledge/src/knowledge-expand.ts',
+    receiver: 'this.freshnessRepairs',
+    engine: false,
+    what: 'the knowledge service\'s in-memory `Set<string>` of freshness-repair markers (`KnowledgeService.freshnessRepairs`, reached through the search host this file imports) -- `delete(docId)` forgets a landed repair',
+  },
+  {
     file: 'packages/services/service-messaging/src/memory-http-outbox.ts',
     receiver: 'this',
     engine: false,

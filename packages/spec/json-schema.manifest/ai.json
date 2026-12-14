@@ -52,6 +52,7 @@
     "ai/KnowledgeAffinityMode",
     "ai/KnowledgeChunk",
     "ai/KnowledgeDocument",
+    "ai/KnowledgeExpand",
     "ai/KnowledgeHit",
     "ai/KnowledgeRefreshPolicy",
     "ai/KnowledgeRetrieval",

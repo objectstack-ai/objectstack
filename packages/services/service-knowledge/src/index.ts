@@ -31,10 +31,13 @@ export type {
   KnowledgeTools,
   SearchKnowledgeHit,
   SearchKnowledgeInput,
+  SearchKnowledgeNeighbour,
   SearchKnowledgeOutput,
   SearchKnowledgeRefusedSource,
+  SearchKnowledgeRelated,
   SearchKnowledgeSourceSummary,
 } from './knowledge-tools.js';
+export type { KnowledgeHitExpansion, KnowledgeNeighbour, KnowledgeRelated } from './knowledge-expand.js';
 export type { KnowledgeFieldSecurity } from './knowledge-source-admission.js';
 export {
   BUILD_LEASE_MS,
@@ -74,8 +77,11 @@ export { KNOWLEDGE_SYNC_STATE_OBJECT, ObjectStoreKnowledgeSyncState } from './kn
 export type {
   KnowledgeStoredBuild,
   KnowledgeStoredBuildStatus,
+  KnowledgeSyncBacklog,
+  KnowledgeSyncBacklogDelta,
   KnowledgeSyncFailures,
   KnowledgeSyncState,
+  KnowledgeSyncStateReading,
   KnowledgeSyncStateStore,
 } from './knowledge-sync-state.js';
 export type { KnowledgeRecordSyncQueueView } from './knowledge-service.js';

@@ -123,6 +123,22 @@ The child grid of a master-detail form (and of `record:line_items`) is typed int
 
 Esc in a cell puts its line back as it was when you entered the cell (a lookup pick's filled-in fields included) and goes no further: a form open in a dialog stays open, with its other lines. Adding, removing, duplicating or moving a line ends that: after it, Esc in a cell takes back only what was changed since you came back to it.
 
+## A record-pointer pair
+
+A field can point at a record of *any* object with two columns: a `text` field holding the record's id, which declares `referenceVia` naming its sibling column, and that sibling holding the object's machine name. A task's or a note's primary record is one such pair (`record_id` with `referenceVia: 'object_name'`), and the server accepts the two halves together or not at all.
+
+A record form draws the pair as one control, `field:record-pointer`, in every layout (simple, sectioned, tabbed, wizard, modal, drawer). The object half is folded into it and is not drawn as a text box of its own. The rule is generic: every pair an object declares gets the same control, and no object is named in the plugin. An id field whose author chose a `widget` keeps that widget, and nothing is folded.
+
+| The pair the form holds | What the control draws |
+|---|---|
+| object and id both set | the record's card: its object, its name as a link, its key fields — the same card the record page's details draw for the pair — and, for an editor, a clear button |
+| id set, object blank | the stored id as text |
+| both blank | *No value*; for an editor, the cross-object picker |
+
+- **Clear.** One button empties both halves together, so a save never sends half a pair.
+- **Pick.** On an empty pair, one search box looks across the records of every searchable object, with each result grouped under its object. The results come from the platform's global search, so a record the user cannot read is never offered. A pick writes the record's object and id together.
+- **Read-only.** On a read-only form, or when either half is locked to the user, the control shows the record with no clear button and no picker.
+
 ## Field Types
 
 The plugin supports these field types:

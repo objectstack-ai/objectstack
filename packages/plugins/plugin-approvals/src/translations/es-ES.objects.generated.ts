@@ -95,7 +95,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "Instantánea",
-        help: "Instantánea del registro en el momento del envío."
+        help: "Instantánea del registro tomada al iniciarse la ejecución: la copia propia de la ejecución, la misma en cada solicitud de la ejecución"
+      },
+      prior_values_json: {
+        label: "Valores anteriores",
+        help: "Los valores que tenían los campos afectados por la aprobación antes de la actualización que la inició, el registro al abrirse esta solicitud y el registro al devolverse"
       },
       flow_run_id: {
         label: "Flow Run",
@@ -310,7 +314,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           revise: "Devolución",
           resubmit: "Reenvío",
           ooo_substitute: "Sustitución por ausencia",
-          cancel: "Anulación"
+          cancel: "Anulación",
+          restore: "Restablecer"
         }
       },
       actor_id: {
@@ -340,6 +345,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Reasignado a",
         help: "La dirección de aprobación pendiente a la que se traspasó el turno, con su grafía almacenada: un ID de usuario, un correo electrónico o una dirección de puesto (solo acciones de reasignación)."
       },
+      restore_outcome: {
+        label: "Resultado del restablecimiento",
+        help: "En una fila de restablecimiento: cada campo del que la solicitud guardaba un valor anterior al envío, y si se restableció o por qué se omitió (modificado, valor cerrado, no se aplicó)."
+      },
       attachments: {
         label: "Adjuntos",
         help: "Archivos que respaldan esta acción, p. ej. un contrato firmado o pruebas."
@@ -367,7 +376,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_delegation: {
     label: "Approval Delegation",
     pluralLabel: "Approval Delegations",
-    description: "While someone is away, approvals assigned to them personally go to their delegate.",
+    description: "Mientras alguien está ausente, las aprobaciones asignadas personalmente a esa persona van a su delegado. Cada persona configura las suyas en Cuenta → Bandeja de entrada → Fuera de la oficina.",
     fields: {
       id: {
         label: "Delegation ID"
@@ -413,6 +422,13 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         emptyState: {
           title: "No delegations",
           message: "Declare an out-of-office delegation so approvals route to a backup while you are away."
+        }
+      },
+      mine: {
+        label: "Mis delegaciones",
+        emptyState: {
+          title: "No hay delegaciones",
+          message: "Declara una delegación por ausencia para que las aprobaciones vayan a un suplente mientras estás fuera."
         }
       }
     },

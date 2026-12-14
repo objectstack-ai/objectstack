@@ -2434,6 +2434,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Mensagens por resultado",
         helpText: "Mensagem de sucesso por resultado do handler, em JSON: cada chave é um valor `outcome` em snake_case que o handler retorna em sua carga de sucesso, e cada valor é o rótulo exibido para esse resultado, por exemplo {\"archived\": \"Arquivado\", \"already_archived\": \"Já arquivado\"}. Um rótulo pode conter lacunas {{ result.* }}. Um resultado sem entrada mostra a mensagem de sucesso; uma chave que o handler nunca retorna nunca é exibida. Não permitido ao lado de uma caixa de diálogo de resultado ou de `operation: 'update'`."
       },
+      outcomeSeverity: {
+        label: "Tom do aviso por resultado",
+        helpText: "Tom do aviso por resultado do manipulador, em JSON: cada chave é um resultado declarado no mapa acima e cada valor um de info, success, warning, error. Um resultado omitido aparece como success. Só muda o estilo: a ação foi concluída mesmo assim."
+      },
       onSuccess: {
         label: "Em caso de sucesso",
         helpText: "Navegação após o sucesso da ação: a rota a abrir e onde abri-la."
@@ -3302,9 +3306,13 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Recursos",
         description: "Habilidades e fontes de conhecimento que o agente pode usar."
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
-        label: "Acesso e segurança",
-        description: "Quem pode usar este agente e quais salvaguardas se aplicam."
+        label: "Segurança",
+        description: "Salvaguardas e políticas de conteúdo que o agente aplica em cada execução."
       }
     },
     fields: {
@@ -3320,6 +3328,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Função",
         helpText: "Persona do agente (por exemplo, \"Especialista em atendimento ao cliente\")"
       },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+      },
       avatar: {
         label: "Avatar",
         helpText: "URL da imagem do avatar"
@@ -3327,14 +3339,6 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       active: {
         label: "Ativo",
         helpText: "Ativar/desativar este agente"
-      },
-      surface: {
-        label: "Superfície",
-        helpText: "Superfície do produto à qual este agente se vincula (ADR-0063 §1). Somente as habilidades cuja própria superfície corresponde — ou é 'both' — são anexadas, e o conjunto de ferramentas do agente é a união das ferramentas dessas habilidades. Padrão 'ask'.",
-        options: {
-          ask: "Ask (superfícies conversacionais)",
-          build: "Build (superfícies de criação)"
-        }
       },
       instructions: {
         label: "Instruções",
@@ -3360,13 +3364,9 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Habilidades",
         helpText: "Nomes das habilidades (arquitetura Agente→Habilidade→Ferramenta)"
       },
-      access: {
-        label: "Acesso",
-        helpText: "IDs de usuário ou nomes de funções que podem conversar com este agente"
-      },
-      permissions: {
-        label: "Permissões",
-        helpText: "Permissões necessárias para usar este agente"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "Salvaguardas",
@@ -3463,7 +3463,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       surface: {
         label: "Superfície",
-        helpText: "Superfície de agente à qual esta habilidade se vincula (ADR-0063 §3). Vinculá-la a um agente cuja superfície difere é uma falha grave na resolução, não um salto silencioso. Padrão 'ask'.",
+        helpText: "Qual agente pode usar esta habilidade: Ask responde perguntas na conversa, Build cria e altera o aplicativo, ou escolha Ambos. Padrão: Ask.",
         options: {
           ask: "Ask (superfícies conversacionais)",
           build: "Build (superfícies de criação)",
@@ -3630,6 +3630,18 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           keyword: "Somente palavra-chave (pelas palavras)",
           hybrid: "Híbrido (ambos)"
         }
+      },
+      "source.expand": {
+        label: "Bring with a hit",
+        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+      },
+      "source.expand.window": {
+        label: "Neighbouring passages",
+        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+      },
+      "source.expand.follow": {
+        label: "Related records",
+        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
       },
       "source.where": {
         label: "Records to index",

@@ -244,8 +244,23 @@ export class ApprovalsServicePlugin implements Plugin {
       // names no view opens the object's first declared list view, so an
       // administrator's page would otherwise depend on `listViews` order (it
       // opened the caller-scoped `my_pending` until that view moved off first
-      // place). The two other object entries' objects declare no caller-scoped
-      // view.
+      // place). `nav_approval_delegations` names `active` for the same reason:
+      // `sys_approval_delegation` declares the caller-scoped `mine` view the
+      // Account entry below opens. `sys_approval_action` declares no
+      // caller-scoped view.
+      //
+      // The second contribution is the member's personal entry (ruling
+      // 7406107455, letter A): every member reads, creates and edits their own
+      // out-of-office delegations (`member_default`'s
+      // `sys_approval_delegation_self` row policy, no delete bit), so the
+      // Account app's Inbox group carries an Out of Office entry on the `mine`
+      // view. It is a different page from Setup's: Setup opens every row
+      // (`active`) behind `manage_platform_settings`, Account opens the
+      // caller's own rows (`mine`), so no page is reachable from two menus.
+      // Gated on the object like the Setup entries, so a deployment without
+      // this plugin's objects shows no dead entry. Targeted by NAME: the
+      // Account app declares `grp_account_inbox`, and a contribution appends
+      // after the group's own entries.
       navigationContributions: [
         {
           app: 'setup',
@@ -254,7 +269,15 @@ export class ApprovalsServicePlugin implements Plugin {
           items: [
             { id: 'nav_approval_requests', type: 'object', label: 'Requests', objectName: 'sys_approval_request', viewName: 'all_requests', icon: 'inbox', requiresObject: 'sys_approval_request' },
             { id: 'nav_approval_actions', type: 'object', label: 'Action History', objectName: 'sys_approval_action', icon: 'history', requiresObject: 'sys_approval_action' },
-            { id: 'nav_approval_delegations', type: 'object', label: 'Delegations (OOO)', objectName: 'sys_approval_delegation', icon: 'user-clock', requiresObject: 'sys_approval_delegation' },
+            { id: 'nav_approval_delegations', type: 'object', label: 'Delegations (OOO)', objectName: 'sys_approval_delegation', viewName: 'active', icon: 'user-clock', requiresObject: 'sys_approval_delegation' },
+          ],
+        },
+        {
+          app: 'account',
+          group: 'grp_account_inbox',
+          priority: 200,
+          items: [
+            { id: 'nav_account_approval_delegations', type: 'object', label: 'Out of Office', objectName: 'sys_approval_delegation', viewName: 'mine', icon: 'user-clock', requiresObject: 'sys_approval_delegation' },
           ],
         },
       ],
@@ -426,7 +449,9 @@ export class ApprovalsServicePlugin implements Plugin {
     // at start would pin `undefined` for the life of the process — which here
     // means "never redact", i.e. the leak this seam closes, silently reopened
     // by load order. `getService` THROWS on an empty slot, so an absent
-    // security plugin degrades to serving snapshots exactly as before.
+    // security plugin degrades to serving snapshots exactly as before. A
+    // `security` service without `getReadableFields` counts as not installed:
+    // the resolver answers `undefined` for it, as for an empty slot.
     const fieldVisibility = (): FieldVisibilitySource | undefined => {
       try {
         const sec = ctx.getService<FieldVisibilitySource>('security');
@@ -435,26 +460,18 @@ export class ApprovalsServicePlugin implements Plugin {
         return undefined;
       }
     };
-    this.service.attachFieldVisibility({
-      getReadableFields: (object: string, context?: unknown) => {
-        const sec = fieldVisibility();
-        return sec
-          ? sec.getReadableFields(object, context)
-          : Promise.resolve(undefined);
-      },
-      // [#20964] The masked-for-this-caller answer, from the same service: the
-      // read projection counts a masked field readable, so the service door
-      // narrows by both. A service without the member answers `undefined`
-      // here, which the redaction reads as "cannot tell" and fails closed on
-      // (`resolveReadableSnapshotFields`). The generic data door below is
-      // handed the service itself and reads the same member directly.
-      getQueryableFields: (object: string, context?: unknown) => {
-        const sec = fieldVisibility();
-        return sec && typeof sec.getQueryableFields === 'function'
-          ? sec.getQueryableFields(object, context)
-          : Promise.resolve(undefined);
-      },
-    });
+    // Attached as the resolver itself, so the seam can tell "no security
+    // service installed" (the snapshot is served whole, as the record is)
+    // from "installed, with no answer for this reader" (the snapshot is
+    // withheld) — an adapter that answers `undefined` for both would conflate
+    // them. Attached whether or not a service is installed, so the seam's
+    // per-reader askings that need no source (a notification recipient's
+    // envelope, a search scope of one known object) are made as they were
+    // when an adapter was attached here. [#20964] The masked-for-this-caller answer comes from the same
+    // service: a service without `getQueryableFields` is read as "cannot
+    // tell" and fails closed on (`resolveReadableSnapshotFields`). The generic
+    // data door below is handed the same resolver.
+    this.service.attachFieldVisibility(fieldVisibility);
     // [#23637] The same service's object-level read admission (`canReadObject`),
     // asked before a lookup target is read as the reader, so a target object
     // the reader may not read at all is skipped without a logged denial
@@ -540,8 +557,10 @@ export class ApprovalsServicePlugin implements Plugin {
       // its reads could not be narrowed.
       bindApprovalActivityReadGate(engine as any, visibility, ctx.logger);
       bindApprovalActivityFeed(engine as any, ctx.logger);
-      // …each entry's line in the reader's language, by the same lookup.
-      bindApprovalActivityLocale(engine as any, i18nService, ctx.logger);
+      // …each entry's line in the reader's language, by the same lookup, and
+      // [#40399] a restore entry's fields narrowed to the reader by the same
+      // lazily-resolved field-visibility source the snapshot redaction reads.
+      bindApprovalActivityLocale(engine as any, i18nService, ctx.logger, fieldVisibility);
     } else {
       ctx.logger.warn(
         'ApprovalsServicePlugin: the ObjectQL engine has no middleware seam — reads of sys_approval_request, '

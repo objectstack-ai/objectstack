@@ -4,8 +4,7 @@
 dashboard or a page -- is decided in the `objectstack-ui` skill**, under
 "App Navigation" / "Navigation Item Types" and "Three Run Modes: Object Nav vs
 Filters Slice vs Interface Pages", which is where the `*.app.ts` author sits.
-That skill owns the least-power hierarchy, the seven decision rules and the
-one-sentence generation rule; this guide does not restate them.
+That skill owns those rules; this guide does not restate them.
 
 What is renderer-side, and only here: **the URL each nav type resolves to**.
 `resolveHref` in `packages/layout/src/NavigationRenderer.tsx` is the single
@@ -20,8 +19,8 @@ source of truth for that mapping.
 | `{type:'dashboard', dashboardName}` | `/dashboard/:name` | Dashboard renderer |
 | `{type:'report', reportName}` | `/report/:name` | Report renderer |
 | `{type:'report'}` | `/reports` | The app's report index; none unless navigation declares it |
-| `{type:'page', pageName}` | `/page/:name` | Bare SDUI rendering only -- no object shell, so view switching, actions and record routing are hand-assembled in the page schema |
-| `{type:'url', url}` | external | `target` controls the tab |
+| `{type:'page', pageName}` | `/page/:name` | Bare SDUI rendering -- no object shell, so view switching, actions and record routing are hand-assembled in the page schema |
+| `{type:'url', url}` | `url` as written | An `http(s)://` URL, a `mailto:` address or an in-app path from a single `/`; any other value draws no link. `target` controls the tab |
 | `{type:'component', componentRef, params?}` | `/component/:ns/:name?…` | `componentRef` is colon-joined (`metadata:resource`); `params` ride as querystring. `metadata:*` refs are special-cased onto the `/metadata[/:type[/:name]]` routes |
 | `{type:'group', children}` | — | Grouping only; no target |
 | `{type:'separator'}` | — | Skipped by `resolveHref`, never pinnable |
@@ -58,6 +57,5 @@ source of truth for that mapping.
   (`resolveHref`)
 - Console routes: `packages/app-shell/src/console/AppContent.tsx`
 - Bare data surface decision record: `docs/adr/0055-parameterized-bare-data-surface.md`
-  (amends ADR-0053's context table)
 - Human-facing version: [Apps](https://objectstack.ai/docs/ui/apps)
   (derived from this guide — update both together)

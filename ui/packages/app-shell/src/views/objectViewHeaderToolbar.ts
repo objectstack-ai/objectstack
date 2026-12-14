@@ -54,7 +54,9 @@ export function useObjectViewHeaderToolbar({
     // [#5216] The DECLARED nav `runAction` slot, consumed generically.
     // An object nav entry declaring `runAction: '<name>'` resolves (via
     // `resolveHref`) to this list's href carrying `?runAction=`; landing here
-    // runs that action once, through the ordinary execute path.
+    // opens that action once, through the ordinary execute path: its param
+    // dialog or confirmation. An action that asks nothing first is not run
+    // (the renderer judges the payload it would execute, `useAutoTriggerOnce`).
     //
     // Arm only on an action THIS toolbar actually renders — `list` is
     // the slot's surface, so a name that only exists at `record_page` cannot

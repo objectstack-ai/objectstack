@@ -12,7 +12,7 @@ import React, { useEffect } from 'react';
 import type { ObjectGridSchema, DataSource, DependsOnInput, ViewData } from '@object-ui/types';
 import { useDataInvalidation, type OwnWrites } from '@object-ui/react';
 import { recordCurrencyReadField } from '@object-ui/i18n';
-import { resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
+import { resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
 import type { usePermissions } from '@object-ui/permissions';
 import { findParamsSignature } from './objectGridQuery';
 import { normalizeColumns } from './objectGridColumns';
@@ -620,8 +620,14 @@ export function useObjectGridRowLoad({
           // this replaces predates the lowering and was itself a silent drop:
           // it read false for the MongoDB-style object shape, so such a filter
           // went missing and the grid answered with every record.
-          if (schemaFilter !== undefined) {
-            params.$filter = schemaFilter;
+          //
+          // objectstack#34989 — less its comparisons on a field a disabled
+          // package withholds (`withheld`, read above): the data door refuses
+          // the name (`400 INVALID_FIELD`) and with it every row, as it did
+          // the list view's grid before objectstack#34901.
+          const servedFilter = withoutWithheldFilterFields(schemaFilter, withheld);
+          if (servedFilter !== undefined) {
+            params.$filter = servedFilter;
           }
 
           // Sort. A column-header click (objectui#3106) replaces the view's
@@ -775,9 +781,20 @@ export function useObjectGridRowLoad({
             : [];
           // objectstack#34898: a draft-only relation is not expanded either —
           // the door judges `$expand` names against the published object too.
+          // objectstack#41073 — the fields a phone card draws whether or not a
+          // column shows them, its `highlightFields` body lines and its
+          // declared name-field title, are expanded as `$select` asks for them
+          // above: a reference among them otherwise arrived as its bare id and
+          // the card's lookup line read the id where the table read the name.
+          // `ListView`'s `expandFields` carries the same arm.
+          const declaredCardHighlights = (resolvedSchema as { highlightFields?: unknown } | undefined)?.highlightFields;
+          const cardReadRoots = [
+            declaredNameField(resolvedSchema),
+            ...(Array.isArray(declaredCardHighlights) ? declaredCardHighlights : []),
+          ].filter((f): f is string => typeof f === 'string' && f !== '');
           const expand = buildExpandFields(
             resolvedSchema?.fields,
-            expandColumns ? [...(expandColumns as any[]), ...groupingFieldRefs, ...parentCurrencyRoots] : undefined,
+            expandColumns ? [...(expandColumns as any[]), ...groupingFieldRefs, ...parentCurrencyRoots, ...cardReadRoots] : undefined,
           ).filter(expandReadable).filter((f) => !refersToDraftOnly(f, draftOnly));
           if (expand.length > 0) {
             params.$expand = expand;

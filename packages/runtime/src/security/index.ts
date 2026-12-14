@@ -17,15 +17,22 @@ export {
 } from './rate-limit.js';
 export {
   createInboundRateLimitMiddleware,
+  createKernelInboundRateLimitMiddleware,
   deriveBucketConfig,
   resolveRateLimitKey,
   SharedTokenBucketLimiter,
   type InboundRateLimitBudget,
   type InboundRateLimitOptions,
+  type InboundRateLimitHost,
+  type KernelInboundRateLimitOptions,
   type RateLimitKeyInput,
   type RateLimitKeyKind,
   type RateLimitLogger,
 } from './inbound-rate-limit.js';
+// The one reader of `server.trustProxy`, for a door that hands the authored
+// value to the limiter: it refuses a malformed trusted-network form whether or
+// not the budget is armed, as `createDispatcherPlugin` does.
+export { readTrustProxy, type ClientAddressTrust } from '@objectstack/plugin-auth/client-address';
 // The dispatch-side arm of the sandbox seam's `ScriptUser` union (#5521).
 // Exported as a TYPE only: `ScriptUser` is public, so both its arms must be
 // nameable by a consumer that wants to discriminate one — the sibling

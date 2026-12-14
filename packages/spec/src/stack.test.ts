@@ -737,11 +737,11 @@ describe('defineStack - Navigation Cross-Reference Validation', () => {
     expect(() => defineStack(config)).not.toThrow();
   });
 
-  // Deep-link auto-run (#4848): `runAction` is a declared action-name
+  // Deep-link open (#4848): `runAction` is a declared action-name
   // reference — the spec half of the `?runAction=<name>` URL contract that
   // cloud#844 shipped as private strings on both sides. A name resolving to
   // no defined action is rejected at build time instead of shipping an entry
-  // whose auto-run silently never fires.
+  // whose action silently never opens.
   it('should detect a nav runAction referencing an undefined action', () => {
     const config = {
       manifest: baseManifest,

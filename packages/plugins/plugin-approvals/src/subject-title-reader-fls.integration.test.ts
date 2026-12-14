@@ -44,7 +44,7 @@
  *      field-visibility answer per object per read.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ApprovalService } from './approval-service.js';
@@ -305,5 +305,117 @@ describe('[#23594] the subject title is served from what its reader may read', (
     const rows = await svc.listRequests({ object: 'crm_deal', approverId: RESTRICTED }, asUser(RESTRICTED));
     expect(rows.length).toBeGreaterThan(1);
     expect(vis.calls).toEqual([{ object: 'crm_deal', userId: RESTRICTED }]);
+  });
+});
+
+describe('where a field-visibility source is installed and has no answer for the reader, the subject is not titled from its values', () => {
+  type Mode = 'no-answer' | 'throws' | 'none';
+  let mode: Mode = 'no-answer';
+  let engine: ObjectQL;
+  let svc: ApprovalService;
+  let n = 0;
+
+  /** A source whose answer for a non-system reader is switched by `mode`; the system reads every field. */
+  const source: FieldVisibilitySource = {
+    async getReadableFields(object: string, context?: any) {
+      if (context?.isSystem) return ALL[object];
+      if (mode === 'throws') throw new Error('field visibility unavailable');
+      return undefined;
+    },
+    async getQueryableFields(object: string, context?: any) {
+      if (context?.isSystem) return ALL[object];
+      return undefined;
+    },
+  };
+
+  const openDeal = async () => {
+    n += 1;
+    const recordId = `N${n}`;
+    await engine.insert('crm_deal', { id: recordId, name: LIVE_TITLE, amount: 100 * n }, { context: SYSTEM } as any);
+    const row: any = await svc.openNodeRequest({
+      object: 'crm_deal', recordId, runId: `run_n${n}`, nodeId: 'review', flowName: 'deal_review',
+      config: { approvers: [{ type: 'user', value: RESTRICTED }], behavior: 'first_response' } as any,
+      submitterId: SUBMITTER, record: { id: recordId, name: LIVE_TITLE, amount: 100 * n },
+    }, asUser(SUBMITTER));
+    return { requestId: String(row.id), recordId };
+  };
+
+  beforeAll(async () => {
+    engine = new ObjectQL();
+    engine.registerDriver(new SqlDriver({
+      client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true,
+    }), true);
+    await engine.init();
+    for (const def of [sysUser, deal, ticket, ...(await packageObjects())]) {
+      engine.registry.registerObject(def as any, 'approvals-test-no-answer', 'approvals-test-no-answer');
+    }
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine);
+    for (const id of [RESTRICTED, SUBMITTER]) {
+      await engine.insert('sys_user', { id, name: id, email: `${id}@example.com` }, { context: SYSTEM } as any);
+    }
+    svc = new ApprovalService({
+      engine: engine as any,
+      logger: { warn: () => {}, info: () => {}, error: () => {}, debug: () => {} } as any,
+    });
+  });
+
+  afterAll(async () => {
+    try { await engine?.destroy(); } catch { /* noop */ }
+  });
+
+  for (const how of ['no-answer', 'throws'] as const) {
+    it(`${how}: single read and list serve no title, no snapshot and nothing derived from it, and the sign`, async () => {
+      mode = how;
+      svc.attachFieldVisibility(source);
+      const { requestId, recordId } = await openDeal();
+      const one: any = await svc.getRequest(requestId, asUser(RESTRICTED));
+      const [listed]: any[] = await svc.listRequests({ recordId }, asUser(RESTRICTED));
+      for (const [door, row] of [['getRequest', one], ['listRequests', listed]] as const) {
+        expect(row, door).toBeTruthy();
+        for (const member of ['record_title', 'payload', 'payload_display', 'payload_labels']) {
+          expect(row, `${door} ${member}`).not.toHaveProperty(member);
+        }
+        expect(row.payload_withheld, door).toBe(true);
+        expect(JSON.stringify(row), door).not.toContain(LIVE_TITLE);
+        expect(row.object_label, door).toBe('Deal');
+      }
+    });
+
+    it(`${how}: a notification names the record by its id, never its title`, async () => {
+      mode = how;
+      svc.attachFieldVisibility(source);
+      const { recordId } = await openDeal();
+      const display = (svc as any).display;
+      // The recipient's envelope resolves; only the field answer is missing.
+      const envelope = vi.spyOn(display, 'recipientContext').mockResolvedValue(asUser(RESTRICTED));
+      try {
+        const names = await display.subjectNamesFor({ object: 'crm_deal', recordId }, [RESTRICTED], undefined);
+        expect(envelope).toHaveBeenCalled();
+        expect(names.has(RESTRICTED)).toBe(false);
+      } finally { envelope.mockRestore(); }
+    });
+
+    it(`${how}: a system read is served the snapshot and the title whole`, async () => {
+      mode = how;
+      svc.attachFieldVisibility(source);
+      const { requestId } = await openDeal();
+      const row: any = await svc.getRequest(requestId, SYSTEM);
+      expect(row.record_title).toBe(LIVE_TITLE);
+      expect(row.payload).toMatchObject({ name: LIVE_TITLE });
+      expect(row).not.toHaveProperty('payload_withheld');
+    });
+  }
+
+  it('control: with no field-visibility source installed, the snapshot and the title are served whole, with no sign', async () => {
+    mode = 'none';
+    svc.attachFieldVisibility(undefined);
+    const { requestId } = await openDeal();
+    const row: any = await svc.getRequest(requestId, asUser(RESTRICTED));
+    expect(row.record_title).toBe(LIVE_TITLE);
+    expect(row.payload).toMatchObject({ name: LIVE_TITLE });
+    expect(row).not.toHaveProperty('payload_withheld');
+    const names = await (svc as any).display.subjectNamesFor({ object: 'crm_deal', recordId: row.record_id }, [RESTRICTED], undefined);
+    expect(names.get(RESTRICTED)).toBe(LIVE_TITLE);
   });
 });

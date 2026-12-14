@@ -48,7 +48,7 @@ test('inline line-item grid uploads a per-row file and persists it in the batch'
   await expect(dialog.getByTestId('md-form-submit')).toBeVisible();
   // The section's heading, by role: a bare text match also hits the dialog's
   // sr-only description ("…its line items, then save.") and fails strict mode.
-  await expect(dialog.getByRole('heading', { name: 'Line Items' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Line Items', exact: true })).toBeVisible();
 
   const li = dialog.getByTestId('line-items');
   // The child schema loads async — wait for real headers, then assert Receipt.

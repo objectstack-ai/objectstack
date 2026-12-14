@@ -137,13 +137,17 @@ describe('[#20215] every generator names where its items land', () => {
     '`%s`: itemName is the name the scaffold writes, with and without a namespace',
     async (_type, target) => {
       for (const namespace of [NS, undefined]) {
-        const artifact = await materialize(target.generate(STEM, namespace, bindingsFor(target, namespace)));
+        // The bindings the scaffold renders with are the ones its name is
+        // read with, as the command's own call does: a form's name is
+        // `OBJECT.KEY` (ADR-0159 D3), so it names what it binds.
+        const bindings = bindingsFor(target, namespace);
+        const artifact = await materialize(target.generate(STEM, namespace, bindings));
+        const itemName = target.itemName(STEM, namespace, bindings);
         // [#21325] The key the item is REGISTERED under: its `name`, or for a
         // views container the object it binds (it writes no `name`).
-        expect(registeredItemName(target.stackKey, artifact)).toBe(target.itemName(STEM, namespace));
+        expect(registeredItemName(target.stackKey, artifact)).toBe(itemName);
         // …and the reach reader finds it by exactly that name under that key.
-        expect(stackCarries({ [target.stackKey]: [artifact] }, target.stackKey, target.itemName(STEM, namespace)))
-          .toBe(true);
+        expect(stackCarries({ [target.stackKey]: [artifact] }, target.stackKey, itemName)).toBe(true);
       }
     },
   );

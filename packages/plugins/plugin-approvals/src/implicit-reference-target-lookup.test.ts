@@ -76,10 +76,17 @@ function makeService(
   // [#23594 / #23618] No security service wired, so no field-visibility answer
   // for any object, subject or target: the reader's served fields narrow
   // nothing here.
-  const enrich = (rows: InboxRow[]) =>
-    (service as unknown as {
-      display: { enrichRows(r: InboxRow[], served: Map<string, string[] | undefined>, context: unknown): Promise<void> };
-    }).display.enrichRows(rows, new Map(), { userId: 'u_reader', positions: [], permissions: [] });
+  // The read asks the subjects' answers first, as `listRequests` does.
+  const enrich = async (rows: InboxRow[]) => {
+    const display = (service as unknown as {
+      display: {
+        servedSubjectFields(r: InboxRow[], context: unknown): Promise<Map<string, unknown>>;
+        enrichRows(r: InboxRow[], served: Map<string, unknown>, context: unknown): Promise<void>;
+      };
+    }).display;
+    const context = { userId: 'u_reader', positions: [], permissions: [] };
+    await display.enrichRows(rows, await display.servedSubjectFields(rows, context), context);
+  };
   return { resolve, enrich, warn, finds };
 }
 

@@ -56,7 +56,7 @@ import {
 } from '@object-ui/components';
 import { ArrowLeft, ExternalLink, Download, AlertCircle, Package, Trash2, MoreHorizontal, CheckCircle2, Database, Loader2 } from 'lucide-react';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
-import { useObjectTranslation } from '@object-ui/i18n';
+import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
 import { useAdapter, useHasNotificationProvider } from '@object-ui/react';
@@ -104,7 +104,7 @@ import { UnmanagedCopyAction, UnmanagedCopyBadge } from './UnmanagedCopyInstalle
 import { useDependencyMissingText } from './dependencyMissing.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
-import { extensionsBeyondPackage, installPreviewOf, type InstallPreview } from './installPreview.js';
+import { extensionsBeyondPackage, installPreviewOf, sampleRecordsForLocale, type InstallPreview } from './installPreview.js';
 import { languageName, seedLanguageDiffers, useInstallConfirmReadings } from './installConfirmReadings.js';
 import {
   forgetSampleData,
@@ -121,6 +121,8 @@ import { SampleDataLeaveBanner } from './SampleDataLeaveBanner.js';
 import { getCloudBase, getCloudHomeUrl, getRuntimeConfig, isMarketplaceEnabled } from '../../runtime-config.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import { useMetadata } from '../../providers/MetadataProvider.js';
+import { findByName, servedObjectLabel } from '../../hooks/useNavTargetLabel.js';
+import { readObjectsByName } from '../../hooks/useObjectPresence.js';
 import { appRouteSegment, filterActiveApps } from '../../utils/index.js';
 import { waitForServedApp, type ServedApp } from './waitForServedApp.js';
 import { SuggestedBindingsPanel, type SuggestedBindingsStrings } from '../../components/SuggestedBindingsPanel.js';
@@ -182,9 +184,16 @@ function majorOf(version: string): number {
   return Number(version.trim().split('.')[0]);
 }
 
-/** `sys_activity (4), crm_order (1)` — the objects an install note names, each with its count. */
-function objectCountList(items: readonly { object: string; count: number }[]): string {
-  return items.map((o) => `${o.object} (${o.count})`).join(', ');
+/**
+ * `活动 (4), 订单 (1)` — the objects an install note names, each with its
+ * count. Each object is named by its label in the reader's language
+ * (objectstack#39802), its machine name only when no label is known.
+ */
+function objectCountList(
+  items: readonly { object: string; count: number }[],
+  labelOf: (object: string) => string,
+): string {
+  return items.map((o) => `${labelOf(o.object)} (${o.count})`).join(', ');
 }
 
 /** The side panel's entry for a version, the target of the dialog's release-notes link. */
@@ -255,7 +264,9 @@ function MarketplacePackagePageBody() {
   // `toLocale*()` call used the MACHINE's locale (objectui#9909).
   const displayLocale = useDisplayLocale();
   const basePath = appName ? `/apps/${appName}` : '';
-  const { refresh: refreshMetadata, apps: servedApps } = useMetadata();
+  const metadata = useMetadata();
+  const { refresh: refreshMetadata, apps: servedApps } = metadata;
+  const { objectLabel } = useObjectLabel();
   // The adapter `MetadataProvider` reads through: the deploy wait asks the
   // same `GET /meta/app` the cache would, without the cache persisting it.
   const adapter = useAdapter();
@@ -368,6 +379,18 @@ function MarketplacePackagePageBody() {
     // install over an existing one. Cleared once they are purged.
     sampleData?: { count: number | null; reinstall: boolean; outcome: SampleDataOutcome };
   } | null>(null);
+  // objectstack#39802 — an object an install note names, by its label: the
+  // served definition's own label (read in the active language), else the
+  // bundle's, its machine name only when neither is known. Read by name
+  // (objectstack#29121): only the objects the note names, never the registry.
+  const noteObjectNames = localResult?.sampleData
+    ? [...localResult.sampleData.outcome.outside, ...localResult.sampleData.outcome.noRowToUpdate].map((o) => o.object)
+    : [];
+  const noteObjects = readObjectsByName(metadata, noteObjectNames);
+  const objectLabelOf = (name: string): string => {
+    const label = servedObjectLabel({ name, label: findByName(noteObjects, name)?.label }, language, objectLabel);
+    return typeof label === 'string' && label.trim() !== '' ? label : name;
+  };
   // objectstack#30323 — the console's own confirm for a sample-data purge, in
   // place of the browser's: which install it purges. The count it draws for a
   // local purge is read when it is drawn (`localSampleCount` below), so a
@@ -914,7 +937,7 @@ function MarketplacePackagePageBody() {
       const name = data?.package ? localizePackage(data.package as any, language).displayName : result.manifestId;
       // objectstack#30326 — every success answer can say the package was
       // admitted with its protocol range unchecked; each note below carries it.
-      const protocolNote = protocolCheckSkippedText(result) ?? undefined;
+      const protocolNote = protocolCheckSkippedText(result, name) ?? undefined;
       const withProtocolNote = protocolNote ? { protocolNote } : {};
       // objectstack#30323 — the answer's own count of the sample records the
       // install left in place. Remembered for this session: the clear confirm
@@ -1016,9 +1039,11 @@ function MarketplacePackagePageBody() {
    */
   const doUninstallLocal = async () => {
     if (!localInstall) return;
+    // objectstack#39802 — the confirm names the app, the id only without a name.
+    const name = (data?.package ? localizePackage(data.package as any, language).displayName : '') || localInstall.manifestId;
     const question = localInstall.notLoaded
-      ? t('marketplace.uninstall.confirmNotLoaded', { manifestId: localInstall.manifestId, version: localInstall.version })
-      : t('marketplace.uninstall.confirm', { manifestId: localInstall.manifestId, version: localInstall.version });
+      ? t('marketplace.uninstall.confirmNotLoaded', { name, version: localInstall.version })
+      : t('marketplace.uninstall.confirm', { name, version: localInstall.version });
     if (!confirm(question)) {
       return;
     }
@@ -1508,13 +1533,13 @@ function MarketplacePackagePageBody() {
                 {localResult.sampleData.outcome.outside.length > 0
                   ? <span data-testid="install-sample-data-outside">{t('marketplace.detail.sampleDataOutside', {
                     count: localResult.sampleData.outcome.outside.reduce((n, o) => n + o.count, 0),
-                    objects: objectCountList(localResult.sampleData.outcome.outside),
+                    objects: objectCountList(localResult.sampleData.outcome.outside, objectLabelOf),
                   })}{' '}</span>
                   : null}
                 {localResult.sampleData.outcome.noRowToUpdate.length > 0
                   ? <span data-testid="install-sample-data-no-row">{t('marketplace.detail.sampleDataNoRowToUpdate', {
                     count: localResult.sampleData.outcome.noRowToUpdate.reduce((n, o) => n + o.count, 0),
-                    objects: objectCountList(localResult.sampleData.outcome.noRowToUpdate),
+                    objects: objectCountList(localResult.sampleData.outcome.noRowToUpdate, objectLabelOf),
                   })}{' '}</span>
                   : null}
                 {localResult.sampleData.reinstall ? t('marketplace.detail.sampleDataReinstall') : null}
@@ -2198,7 +2223,21 @@ function MarketplacePackagePageBody() {
                 <dt className="text-muted-foreground">{t('marketplace.install.preview.sampleRecords')}</dt>
                 <dd className="font-medium tabular-nums" data-testid="install-preview-sample-records">
                   {localPreviewRead.preview.sampleRecordsByLanguage
-                    ? t('marketplace.install.preview.byLanguage')
+                    // objectstack#39802 — once the runtime has said which
+                    // language the samples load in, the count for that
+                    // language; until then (or when it could not say), that
+                    // the count depends on it.
+                    ? confirmReadings.seedLocale !== 'reading' && confirmReadings.seedLocale !== null
+                      ? (() => {
+                        const forLocale = sampleRecordsForLocale(
+                          localPreviewRead.preview?.sampleDatasets ?? [],
+                          confirmReadings.seedLocale.locale,
+                        );
+                        return forLocale.atMost
+                          ? t('marketplace.install.preview.atMost', { count: forLocale.count })
+                          : forLocale.count;
+                      })()
+                      : t('marketplace.install.preview.byLanguage')
                     : localPreviewRead.preview.sampleRecordsAtMost
                       ? t('marketplace.install.preview.atMost', { count: localPreviewRead.preview.sampleRecords })
                       : localPreviewRead.preview.sampleRecords}
@@ -2245,7 +2284,8 @@ function MarketplacePackagePageBody() {
               {localPreviewRead.preview.suggestedGrants.some((set) => !confirmReadings.acceptedGrants.has(set)) && (
                 <ul className="space-y-1" data-testid="install-preview-suggestions">
                   {localPreviewRead.preview.suggestedGrants.filter((set) => !confirmReadings.acceptedGrants.has(set)).map((set) => (
-                    <li key={set}>{t('marketplace.install.preview.suggestsEveryone', { set })}</li>
+                    // objectstack#39802 — the set's label, its name only without one.
+                    <li key={set}>{t('marketplace.install.preview.suggestsEveryone', { set: localPreviewRead.preview?.suggestedGrantLabels[set] ?? set })}</li>
                   ))}
                 </ul>
               )}

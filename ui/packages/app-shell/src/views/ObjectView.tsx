@@ -105,6 +105,7 @@ import {
     OBJECT_VIEW_PAGE_COLUMN_ATTR,
     ObjectViewBarTrailing,
     ObjectViewMoreMenu,
+    ObjectViewMoreMenuEntries,
     ObjectViewPageHeader,
     type ObjectViewPageBarProps,
 } from './objectViewPageHeader.js';
@@ -1478,6 +1479,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         createButton,
         importShown,
         foldedHeaderActions,
+        phoneToolbar,
         refusedViewFace,
     } = useObjectViewHeaderChrome({
         objectCanCreate,
@@ -1532,6 +1534,21 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // with no or single selection).
     const listSelectable = useListPageSelectable(pageColumnEl);
     const phoneDescription = objectDef.description ? objectDesc(objectDef) : undefined;
+    const phoneMoreEntries = {
+        description: phoneDescription,
+        importShown,
+        setShowImport,
+        importDisabled,
+        listFavorite,
+        leading: listSelectable ? (
+            <DropdownMenuItem onSelect={() => requestListSelection(pageColumnEl)} data-testid="object-view-select">
+                <CheckSquare className="h-4 w-4" />
+                <span>{t('console.objectView.select', { defaultValue: 'Select' })}</span>
+            </DropdownMenuItem>
+        ) : undefined,
+        t,
+    };
+    const phoneMoreShown = listSelectable || !!phoneDescription || importShown || !!listFavorite;
     usePublishPhonePageBar(phone ? {
         // The object's colour tile, as the desktop page bar draws it (objectstack#35985).
         icon: <ObjectIconTile icon={(objectDef as any)?.icon} color={(objectDef as any)?.color} />,
@@ -1541,21 +1558,11 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         end: (
             <>
             {viewComments.phoneButton}
-            <ObjectViewMoreMenu
-                description={phoneDescription}
-                importShown={importShown}
-                setShowImport={setShowImport}
-                importDisabled={importDisabled}
-                listFavorite={listFavorite}
-                triggerClassName="h-11 w-11 px-0 shadow-none"
-                leading={listSelectable ? (
-                    <DropdownMenuItem onSelect={() => requestListSelection(pageColumnEl)} data-testid="object-view-select">
-                        <CheckSquare className="h-4 w-4" />
-                        <span>{t('console.objectView.select', { defaultValue: 'Select' })}</span>
-                    </DropdownMenuItem>
-                ) : undefined}
-                t={t}
-            />
+            {/* objectstack#40728 — a list with a toolbar carries it here, its
+                ⋯ ending in these entries; else the ⋮ More alone. */}
+            {phoneToolbar
+                ? phoneToolbar(phoneMoreShown ? <ObjectViewMoreMenuEntries {...phoneMoreEntries} /> : null)
+                : <ObjectViewMoreMenu {...phoneMoreEntries} triggerClassName="h-11 w-11 px-0 shadow-none" />}
             </>
         ),
     } : null);

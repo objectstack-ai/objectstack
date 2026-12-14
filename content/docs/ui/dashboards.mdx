@@ -562,7 +562,11 @@ the path, or two or more do, the widget sends the dotted key as it is, and the
 dataset query refuses the comparison with `400 INVALID_FIELD`. A key that can be
 a dimension name, such as `close_date`, is always sent as it is.
 
-No author-time rule checks a compare widget's date key yet.
+`os validate`, `os build` and the dashboard save and publish door refuse a compare
+widget whose date key no declared dimension answers, with the rule
+`dashboard-compare-date-key-undeclared` (severity **error**). It judges the
+dashboard date-range field the widget is bound to and every `{ $gte, $lte }` date
+window in the widget's own `filter`, and names the dimension to declare.
 
 ### Filtering on a Related Record's Field
 

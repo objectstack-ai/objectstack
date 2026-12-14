@@ -95,7 +95,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "スナップショット",
-        help: "送信時のレコードスナップショット"
+        help: "実行開始時に取得したレコードのスナップショット：実行自身のコピーで、その実行のすべてのリクエストで同一"
+      },
+      prior_values_json: {
+        label: "変更前の値",
+        help: "承認を開始した更新の前に、承認の対象となる項目が持っていた値、このリクエストが開かれた時点のレコード、および差し戻された時点のレコード"
       },
       flow_run_id: {
         label: "Flow Run",
@@ -310,7 +314,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           revise: "差し戻し",
           resubmit: "再提出",
           ooo_substitute: "不在時代理",
-          cancel: "無効化"
+          cancel: "無効化",
+          restore: "復元"
         }
       },
       actor_id: {
@@ -340,6 +345,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "引き継ぎ先",
         help: "スロットの引き継ぎ先となった承認待ちアドレス。保存された表記（ユーザー ID、メールアドレス、またはポジションアドレス）で記録されます（引き継ぎ操作のみ）。"
       },
+      restore_outcome: {
+        label: "復元結果",
+        help: "復元の行で：申請が提出前の値を保持していた各フィールドと、それが戻されたか、スキップされた理由（変更済み、クローズ値、反映されず）。"
+      },
       attachments: {
         label: "添付ファイル",
         help: "この操作を裏付けるファイル——署名済み契約書や証憑など。"
@@ -367,7 +376,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_delegation: {
     label: "Approval Delegation",
     pluralLabel: "Approval Delegations",
-    description: "While someone is away, approvals assigned to them personally go to their delegate.",
+    description: "不在の間、本人に直接割り当てられた承認は代理人に回ります。各自の委任は「アカウント → 受信箱 → 不在時の委任」で設定します。",
     fields: {
       id: {
         label: "Delegation ID"
@@ -413,6 +422,13 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         emptyState: {
           title: "No delegations",
           message: "Declare an out-of-office delegation so approvals route to a backup while you are away."
+        }
+      },
+      mine: {
+        label: "自分の委任",
+        emptyState: {
+          title: "委任はありません",
+          message: "不在時の委任を登録すると、不在の間の承認が代理人に回ります。"
         }
       }
     },

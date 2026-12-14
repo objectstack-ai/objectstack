@@ -151,7 +151,9 @@ export const StackServerSecuritySchema = lazySchema(() => strictObject(
       + 'empty bucket answers 429 with a `Retry-After` header. The bucket is keyed by the RESOLVED PRINCIPAL, '
       + 'falling back to the caller IP for anonymous traffic — so one abusive session cannot exhaust another '
       + "user's budget, and credential-stuffing traffic (which has no principal yet) is still metered per source. "
-      + 'See `server.trustProxy` for how that IP is determined.',
+      + 'See `server.trustProxy` for how that IP is determined. `objectstack serve` applies it to the server it '
+      + "mounts; a server built with `@objectstack/hono`'s `createHonoApp` takes the same budget as that app's "
+      + '`rateLimit` option.',
     ),
   },
 ));

@@ -4865,6 +4865,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Letzter Fehler",
         help: "Der Satz der Plattform zum neuesten Fehler: der Datensatz, die Versuche und die Art des Fehlers. Nie ein Feldwert eines Datensatzes und nie der eigene Text des Anbieters."
       },
+      sync_backlog: {
+        label: "Wartende Synchronisierungen",
+        help: "Veröffentlichte, noch nicht erledigte Datensatz-Synchronisierungen: wie weit die Suche dieser Quelle zurückliegt, während sie abgearbeitet werden. Leer, wenn keine warten. Ein abgeschlossener Abgleich der Quelle setzt den Wert auf null zurück."
+      },
+      sync_backlog_since: {
+        label: "Wartende gezählt seit",
+        help: "Wann die Zählung der Wartenden zuletzt bei null neu begann, am Ende eines Abgleichs der Quelle. Davor veröffentlichte Synchronisierungen werden nicht gezählt. Leer, bis ein Abgleich sie neu gestartet hat."
+      },
       created_at: {
         label: "Erstellt am"
       },
@@ -5023,11 +5031,26 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Erledigt am",
         help: "Wird von der Plattform gesetzt, wenn der Status zu Erledigt wechselt, und gelöscht, wenn er Erledigt verlässt."
       },
+      object_name: {
+        label: "Zugehöriges Objekt",
+        help: "Technischer Name des Objekts des Datensatzes, um den es in dieser Aufgabe geht. Zusammen mit „Bezieht sich auf“ setzen oder beide leer lassen."
+      },
+      record_id: {
+        label: "Bezieht sich auf",
+        help: "Der Datensatz, um den es in dieser Aufgabe geht. Er kann zu einem beliebigen Objekt gehören."
+      },
       owner_id: {
         label: "Eigentümer"
       }
     },
     _views: {
+      by_due_date: {
+        label: "Nach Fälligkeit",
+        emptyState: {
+          title: "Noch keine Aufgaben",
+          message: "Aufgaben, die Sie sehen können, erscheinen hier, die am frühesten fälligen zuerst."
+        }
+      },
       assigned_to_me: {
         label: "Mir zugewiesen",
         emptyState: {
@@ -5061,6 +5084,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "Überschrift",
         help: "Der Titel oder, wenn er leer ist, die erste Zeile des Textes. Wird von der Plattform gepflegt."
+      },
+      object_name: {
+        label: "Zugehöriges Objekt",
+        help: "Technischer Name des Objekts des Datensatzes, um den es in dieser Notiz geht. Zusammen mit „Bezieht sich auf“ setzen oder beide leer lassen."
+      },
+      record_id: {
+        label: "Bezieht sich auf",
+        help: "Der Datensatz, um den es in dieser Notiz geht. Er kann zu einem beliebigen Objekt gehören."
       },
       owner_id: {
         label: "Eigentümer"

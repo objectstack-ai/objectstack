@@ -137,6 +137,13 @@ const EXPECTED_GRANT: Record<string, Grant> = {
   // which needs no delete grant, so it asks the grant the comment was posted
   // under (as `feedReactionRemove` does for a reaction).
   feedCommentDeleteOwn: 'create',
+  // objectstack#40996: the record page's, a grid row's and a list
+  // selection's Delete through the owner's delete door of a task or note,
+  // which needs no delete grant, so each asks the grant the row was written
+  // under (as `feedCommentDeleteOwn` does for a comment).
+  recordDeleteOwn: 'create',
+  rowDeleteOwn: 'create',
+  listBulkDeleteOwn: 'create',
   // objectui#12982: Setup's Clone of a declared sharing rule, asked of
   // `sys_sharing_rule`: it creates an organization rule.
   declarationClone: 'create',
@@ -472,6 +479,8 @@ const HOME = new Set([
 const RESOLVER_DIR = 'packages/permissions/src/';
 
 const OUT_OF_FAMILY: Record<string, string> = {
+  'packages/app-shell/src/utils/managedByEditable.ts':
+    "chooses the Setup header badge's WORDS (Editable / Read-only, objectstack#39047) from what the object declares, principal-independent like managedByEmptyState below; it shows or hides no affordance — the buttons stay the listNew / edit rows",
   'packages/app-shell/src/utils/managedByEmptyState.ts':
     "chooses an empty list's COPY from the object's bucket ('entries appear automatically'), principal-independent by design; it shows or hides no affordance — the page's New button is the listNew row",
   'packages/app-shell/src/console/notification-settings/NotificationSettingsPage.tsx':

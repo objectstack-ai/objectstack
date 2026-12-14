@@ -293,6 +293,17 @@ const CALLERS: Record<string, Classification> = {
       '`packages/services/service-knowledge/src/__tests__/affinity-38503.test.ts` (a refused save makes no engine call; ' +
       'a `user`-only source reads no row; a `business_unit` source reads its user row and units alone, as the caller)',
   },
+  // [#38505] A knowledge source's `expand.follow` (ADR-0161, the dated note of 2026-11-29 under K1).
+  'packages/services/service-knowledge/src/knowledge-expand.ts': {
+    kind: 'decided',
+    read:
+      "a knowledge search's `expand.follow` (`relatedOfAnswer` reads, as the caller, the record each followed lookup " +
+      "of an answered hit points at, projected to `id` and the target's display field)",
+    operation: 'get',
+    decision: { file: 'packages/services/service-knowledge/src/knowledge-expand.ts', fn: 'relatedReadOf' },
+    wiring: { file: 'packages/services/service-knowledge/src/knowledge-expand.ts', call: 'relatedReadOf(object, ctx, deps)' },
+    pin: 'packages/services/service-knowledge/src/__tests__/expand-follow-38505.test.ts',
+  },
   'packages/qa/scenarios/src/score/scenario-graph.ts': {
     kind: 'not-a-served-read',
     reason:
@@ -634,6 +645,7 @@ describe('[#22661] every read that reaches a second object asks that object its 
       expect(decided.map((d) => d.decision.fn).sort()).toEqual([
         'assertObjectsExposed',
         'refuseUnservedRelationTarget',
+        'relatedReadOf',
         'servesExpansionTarget',
         'servesLabelTarget',
         'servesPayloadDisplayTarget',

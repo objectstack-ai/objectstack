@@ -1122,6 +1122,13 @@ export const CHANGE_KIND_ROWS = [
         name: 'check:i18n',
         why: "the metadataForms half of the bundles is registry-driven, so a form's sections, field labels, helpText or placeholder are extracted into ONE package's committed bundles — platform-objects today — and a form edit drifts them from a package your diff never touches. This is the edge PR #9113 paid a CI round for. Same repair as the entry above: regenerate with `node scripts/check-i18n-bundles.mjs --write` and commit the moved bundles",
       },
+      {
+        name: 'pnpm --filter @objectstack/lint exec vitest run src/validate-predicate-path-refs.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/lint/src/validate-predicate-path-refs.test.ts',
+        why: "its shipped-corpus case walks every predicate the forms in the spec's METADATA_FORM_REGISTRY ship (a field's visibleWhen or requiredWhen, a section's), resolves each `data.` path against its metadata type's schema, and pins the shipped predicate count and the single-quoted comparison count. So a form module that adds, drops or rewrites one predicate moves it, from a package your diff never touches: it is a lint test, no check family runs it, and CI runs it only inside the Test Core shards' package test task. A card that added two hook-form predicates learned of the moved counts a CI round later and had to amend its claim by hand. The test imports the registry through `@objectstack/spec/system`, which the lint test config does not alias to source, so build the spec first or a stale dist answers for your edit: pnpm --filter @objectstack/spec build . One positional file, no bare `--`. Repair by moving the pinned counts with the predicates the form now ships, or by fixing a predicate whose path no longer resolves",
+      },
     ],
   },
   {

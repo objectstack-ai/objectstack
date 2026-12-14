@@ -401,7 +401,8 @@ export function RegisterPage() {
             className="mx-auto flex w-full flex-col justify-center space-y-7 sm:w-[400px]"
           >
             <AuthFormHeader
-              title={t('auth.register.title', { defaultValue: 'Create an account' })}
+              // [#40303 item 9] Nothing can be created here: the title says so.
+              title={t('auth.register.byInvitationTitle', { defaultValue: 'Registration is by invitation' })}
               description={t('auth.register.errors.selfRegistrationClosed', {
                 defaultValue:
                   'Self-registration is not open on this system. Ask an administrator for an invitation.',

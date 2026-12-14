@@ -887,6 +887,13 @@ const es = {
       invalidOption: "«{{value}}» no es una de las opciones permitidas",
       requiredValue: "Este campo es obligatorio",
       matchAmbiguous: "Coincide con más de un registro existente: use un valor único o el id del registro",
+      invalidEmail: "La dirección de correo electrónico no es válida",
+      invalidPhone: "El número de teléfono no es válido: use el formato internacional que empieza por +",
+      identityMissing: "La fila necesita un correo electrónico o un número de teléfono",
+      phoneNotEnabled: "El inicio de sesión por teléfono no está habilitado aquí, así que no se pueden importar números de teléfono",
+      inviteNeedsEmail: "Una invitación necesita un correo electrónico en esta fila: añada uno o elija otra configuración de inicio de sesión",
+      inviteNeedsMailService: "Las invitaciones necesitan un servicio de correo que entregue: configure uno o elija otra configuración de inicio de sesión",
+      userExists: "Ya existe un usuario con este correo electrónico o número de teléfono",
       history: "Historial",
       historyBack: "Volver a la importación",
       historyDescription: "Importaciones recientes de este objeto.",
@@ -1209,6 +1216,12 @@ const es = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "Editable",
+    },
+    readOnly: {
+      short: "Solo lectura",
+    },
     systemWritable: {
       short: "Integrado · editable",
       title: "Definido por la plataforma, editable por el administrador",
@@ -3371,6 +3384,26 @@ const es = {
       twoFactorUseBackupCodeText: "Usar un código de respaldo",
       twoFactorUseAuthenticatorText: "Usar la aplicación de autenticación",
       twoFactorBackText: "Volver a iniciar sesión",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "Debe cambiar su contraseña",
+      forcedPasswordChangeDescription: "Un administrador le asignó una contraseña temporal. Elija una contraseña nueva propia para continuar.",
+      forcedPasswordChangeNewPasswordLabel: "Nueva contraseña",
+      forcedPasswordChangeConfirmPasswordLabel: "Confirmar nueva contraseña",
+      forcedPasswordChangeRuleText: "Usa al menos {min} caracteres.",
+      forcedPasswordChangeSubmitButton: "Cambiar contraseña y continuar",
+      forcedPasswordChangeSubmittingButton: "Actualizando…",
+      forcedPasswordChangeMismatchError: "Las nuevas contraseñas no coinciden.",
+      forcedPasswordChangeSameAsTemporaryError: "Elija una nueva contraseña distinta de su contraseña temporal.",
+      forcedPasswordChangeTooShortError: "Esta contraseña es demasiado corta. Usa al menos {min} caracteres.",
+      forcedPasswordChangeTooLongError: "Esta contraseña es demasiado larga. Usa como máximo {max} caracteres.",
+      forcedPasswordChangeServerTooShortError: "Esta contraseña es más corta que la longitud mínima de este sistema. Elige una contraseña más larga o pregunta a tu administrador cuál es el mínimo.",
+      forcedPasswordChangeServerTooLongError: "Esta contraseña es más larga de lo que permite este sistema. Elige una contraseña más corta.",
+      forcedPasswordChangeWrongPasswordError: "La contraseña que ha introducido es incorrecta. Revísela e inténtelo de nuevo.",
+      forcedPasswordChangeFailedError: "No se pudo cambiar la contraseña.",
+      forcedPasswordChangeSignOutText: "Cerrar sesión en su lugar",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "Bienvenido de nuevo",
@@ -3409,6 +3442,7 @@ const es = {
     },
     register: {
       title: "Crear una cuenta",
+      byInvitationTitle: 'El registro es solo por invitación',
       description: "Ingresa tu información para comenzar",
       invitationTitle: "Crea una cuenta para unirte",
       invitationDescription: "Regístrate con el correo al que se envió la invitación. Solo se puede aceptar con esa dirección.",
@@ -3686,6 +3720,8 @@ const es = {
       upload: "Subir",
       replace: "Reemplazar",
       remove: "Quitar",
+      updated: 'Foto actualizada.',
+      removed: 'Foto eliminada.',
     },
     info: {
       title: "Información personal",
@@ -4759,6 +4795,9 @@ const es = {
       accepted: "Invitación aceptada",
       joinedDescription: "Te damos la bienvenida a {{orgName}}. Te uniste como {{role}}.",
       joinedWelcome: "Te damos la bienvenida a {{orgName}}.",
+      alreadyJoinedTitle: "Invitación ya aceptada",
+      alreadyJoinedDescription: "Te uniste a {{orgName}}.",
+      openOrganization: "Abrir organización",
       verifyEmailTitle: "Verifica tu dirección de correo",
       verifyEmailDescription: "La dirección de correo de esta cuenta debe ser la invitada y estar verificada. Verifícala y vuelve a abrir el enlace de invitación desde tu buzón.",
       proofInvalid: "Este enlace de invitación ya no se puede usar. Pide una nueva invitación o inicia sesión en una cuenta existente.",
@@ -4787,6 +4826,8 @@ const es = {
   },
   notifications: {
     regionLabel: "Notificaciones",
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: "Cerrar notificación",
     groupCount: "{{count}} notificaciones",
     groupUnread: "{{count}} sin leer",
     groupUnread_one: "{{count}} sin leer",
@@ -5075,6 +5116,8 @@ const es = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Enviar mensaje',
     scrollToBottom: 'Ir al último mensaje',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: 'Filas leídas a las {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "Se enviará cuando termine la respuesta actual",
@@ -5401,8 +5444,8 @@ const es = {
       details: "Detalles",
     },
     uninstall: {
-      confirm: "¿Desinstalar {{manifestId}} v{{version}} de este runtime?\n\nLa aplicación se retirará de inmediato del kernel en ejecución, junto con sus conjuntos de permisos y sus asignaciones, y el manifiesto en caché será eliminado. Los registros almacenados en sus objetos permanecen en la base de datos.",
-      confirmNotLoaded: "¿Desinstalar {{manifestId}} v{{version}} de este runtime?\n\nEl manifiesto en caché será eliminado. Este runtime no cargó el paquete, así que ninguna parte de él está en ejecución.",
+      confirm: "¿Desinstalar {{name}} v{{version}} de este runtime?\n\nLa aplicación se retirará de inmediato del kernel en ejecución, junto con sus conjuntos de permisos y sus asignaciones, y el manifiesto en caché será eliminado. Los registros almacenados en sus objetos permanecen en la base de datos.",
+      confirmNotLoaded: "¿Desinstalar {{name}} v{{version}} de este runtime?\n\nEl manifiesto en caché será eliminado. Este runtime no cargó el paquete, así que ninguna parte de él está en ejecución.",
       successInList: "{{manifestId}} eliminado: la aplicación se retiró del kernel en ejecución, junto con sus conjuntos de permisos y sus asignaciones. Los registros almacenados en sus objetos permanecen en la base de datos.",
       successNotLoaded: "{{manifestId}} eliminado. No estaba cargado, así que no es necesario reiniciar.",
     },
@@ -5417,8 +5460,8 @@ const es = {
         unreadableDeclaration: "{{packageId}} declara sus dependencias en una forma que la instalación no puede leer. Escríbalas como un mapa de ID de paquete a rango de versiones y vuelva a publicar el paquete.",
       },
       protocolCheckSkipped: {
-        noRange: "{{packageId}} no indica qué protocolo de plataforma admite, por lo que se instaló con el protocolo {{protocolVersion}} sin comprobar la compatibilidad y es posible que no funcione en esta versión de la plataforma. Una compilación del paquete que declare el protocolo que admite (engines.protocol) se comprueba al instalarla.",
-        unparsedRange: "{{packageId}} declara su protocolo de plataforma como {{requiredRange}}, que este entorno de ejecución no puede leer, por lo que se instaló con el protocolo {{protocolVersion}} sin comprobar la compatibilidad y es posible que no funcione en esta versión de la plataforma. Una compilación del paquete que declare un rango legible (engines.protocol) se comprueba al instalarla.",
+        noRange: "{{name}} no indica qué versión de la plataforma admite, así que se instaló sin comprobar la compatibilidad y puede que no funcione del todo aquí. Si algo no funciona, pide al editor una versión actualizada.",
+        unparsedRange: "{{name}} indica la versión de plataforma que admite de una forma que este sistema no puede leer ({{requiredRange}}), así que se instaló sin comprobar la compatibilidad y puede que no funcione del todo aquí. Si algo no funciona, pide al editor una versión actualizada.",
       },
     },
   },
@@ -6581,6 +6624,13 @@ const es = {
     noSwitchPermission: "Para activar o desactivar formularios se necesita permiso para cambiar la configuración de la aplicación, y usted no lo tiene.",
     shippedOff: "Desactivado (por su aplicación)",
     statusUnknown: "Desconocido (no se pudo leer la versión de la aplicación de este formulario)",
+    afterSubmit: "Tras el envío: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "sin regla de asignación",
+    afterSubmitRules: "asignado por {{names}}",
+    afterSubmitNoFlow: "sin flujo de aviso",
+    afterSubmitFlows: "avisado por {{names}}",
+    afterSubmitUnreadable: "Tras el envío: no se pudo leer",
+    afterSubmitHowTo: "Cómo configurarlo",
   },
   slackSetup: {
     title: "Mensajes directos de Slack",

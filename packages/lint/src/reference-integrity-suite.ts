@@ -120,6 +120,7 @@ import { validateDatasetReferences } from './validate-dataset-references.js';
 import { validateMappingTargetFields } from './validate-mapping-target-fields.js';
 import { validateMappingConnectorSources } from './validate-mapping-connector-source.js';
 import { validateNavAccess } from './validate-nav-access.js';
+import { validateCallerWriteUngranted } from './validate-caller-write-ungranted.js';
 import { validateNavTargetRefs } from './validate-nav-target-refs.js';
 import { validateNavObjectServability } from './validate-nav-object-servability.js';
 import { validateTranslationReferences } from './validate-translation-references.js';
@@ -683,6 +684,14 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // its sibling above gives: no per-write snapshot carries `stack.mappings`.
   { name: 'validateMappingConnectorSources', run: validateMappingConnectorSources },
   { name: 'validateNavAccess', run: validateNavAccess },
+  // The access matrix's second join, after navigation: an action that writes
+  // AS THE CALLER (`operation: 'update'`, or a `type: 'flow'` action whose
+  // flow runs `runAs: 'user'`) on an object no set its invokers can hold
+  // grants the verb on. Advisory, for the reason `validateNavAccess` is. NO
+  // `runtimeTypes`, i.e. the frozen `flow` default: it reads `stack.actions`,
+  // which no per-write snapshot carries, so on a flow snapshot it finds no
+  // action and contributes nothing.
+  { name: 'validateCallerWriteUngranted', run: validateCallerWriteUngranted },
   // Nav targets that are NOT object names — page/report/dashboard. Restores the
   // coverage `defineStack`'s own cross-reference block switches off whenever the
   // stack declares none of that collection (`pageNames.size > 0 && …`), which is

@@ -9,6 +9,7 @@ import * as skills from './src/skills/index.js';
 import * as picklists from './src/picklists/index.js';
 import * as permissions from './src/security/index.js';
 import * as datasets from './src/datasets/index.js';
+import * as forms from './src/forms/index.js';
 // Sample rows, knowledge sources and translations are not directories
 // `objectstack generate` writes into; their barrels are read the same way.
 import * as data from './src/data/index.js';
@@ -88,6 +89,7 @@ export default defineStack({
   picklists: exportsOf(picklists),
   permissions: exportsOf(permissions),
   datasets: exportsOf(datasets),
+  forms: exportsOf(forms),
 
   // Sample rows (src/data/): each boot inserts a row that is missing and
   // leaves one that exists as it is. A list written in place, so a seed kept

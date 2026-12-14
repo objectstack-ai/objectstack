@@ -214,13 +214,13 @@ export const KIND_COVERAGE: Record<MetadataType, KindCoverage> = {
   agent: {
     status: 'waived',
     reason:
-      'Agents are platform-owned — the kernel ships exactly ask/build and third parties never author *.agent.ts (ADR-0063). The in-UI AI runtime is cloud-only; the open framework exposes AI via @objectstack/mcp.',
+      'Not yet demonstrated. Since ADR-0164 D1 a package may declare an agent of its own, within the authoring bounds (no platform name, no build surface, ask-surface skills only), run from the Studio test panel on one record; the chat agents ask/build stay the platform\'s. The run executor is cloud-only (ADR-0164 D4: an edition with no AI service answers 501), so the open framework cannot run a showcase agent; it exposes AI via @objectstack/mcp.',
     issue: ISSUE.aiDeferred,
   },
   tool: {
     status: 'waived',
     reason:
-      'Deferred with the AI examples iteration — tools are the third-party AI extension primitive (ADR-0063) and belong here once the BYO-AI (MCP) verification story is worked out.',
+      'Deferred with the AI examples iteration — tools, bound through skills, are the primary third-party AI extension (ADR-0063; ADR-0164 D1 adds package agents) and belong here once the BYO-AI (MCP) verification story is worked out.',
     issue: ISSUE.aiDeferred,
   },
   ai_context: {
@@ -238,7 +238,7 @@ export const KIND_COVERAGE: Record<MetadataType, KindCoverage> = {
   skill: {
     status: 'waived',
     reason:
-      'Deferred with the AI examples iteration — skills are the third-party AI extension primitive (ADR-0063) and belong here once the BYO-AI (MCP) verification story is worked out.',
+      'Deferred with the AI examples iteration — skills are the primary third-party AI extension (ADR-0063; ADR-0164 D1 adds package agents) and belong here once the BYO-AI (MCP) verification story is worked out.',
     issue: ISSUE.aiDeferred,
   },
 };

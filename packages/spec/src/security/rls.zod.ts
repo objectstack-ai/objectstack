@@ -1047,7 +1047,24 @@ export type RLSEvaluationResult = z.input<typeof RLSEvaluationResultSchema>;
  */
 export const RLS = {
   /**
-   * Create a simple owner-based policy
+   * Create a simple owner-based policy: the caller reads, edits and deletes the
+   * rows whose `ownerField` names them, and every row an insert or an update
+   * writes must still name them.
+   *
+   * It declares `check` equal to `using`. Where the applicable policies' write
+   * check is this one, a caller cannot hand a row they own to another user.
+   * The policies that apply to a caller, across every permission set they
+   * hold, combine with OR, for the row scope and the write check alike (see
+   * `check`): a broader policy that applies to the caller, in any of their
+   * sets, widens what they may read and write, including rows they do not
+   * own, so this rule holds only where no applicable broader policy admits
+   * the write. A
+   * write that only a sibling without a `check`, record access or Modify All
+   * admitted is held to this one. Where this rule should hold for writes,
+   * express organization-wide visibility as a select-only (read) policy.
+   *
+   * To use it as a read-only scope, drop `check` along with changing
+   * `operation`: a `check` on a `select` or `delete` policy is refused.
    */
   ownerPolicy: (object: string, ownerField: string = 'owner_id'): RowLevelSecurityPolicy => ({
     name: `${object}_owner_access`,
@@ -1055,6 +1072,7 @@ export const RLS = {
     object,
     operation: 'all',
     using: `${ownerField} == current_user.id`,
+    check: `${ownerField} == current_user.id`,
     enabled: true,
   }),
 
@@ -1066,6 +1084,13 @@ export const RLS = {
    * `current_user.organization_id` placeholder is resolved by
    * `RLSCompiler` from `ExecutionContext.tenantId` at request time.
    * Pass a custom field name if your schema uses a different column.
+   *
+   * It covers every operation, and the policies that apply to a caller,
+   * across every permission set they hold, combine with OR for `using` and
+   * `check`: held beside {@link RLS.ownerPolicy}, in any of the caller's
+   * sets, it widens what they may read and write, including rows they do not
+   * own. For organization-wide read visibility that leaves the owner rule
+   * standing for writes, use a select-only policy instead.
    */
   tenantPolicy: (object: string, tenantField: string = 'organization_id'): RowLevelSecurityPolicy => ({
     name: `${object}_tenant_isolation`,
@@ -1091,7 +1116,11 @@ export const RLS = {
   }),
 
   /**
-   * Create a permissive policy (allow all for specific positions)
+   * Create a permissive policy (allow all for specific positions). It declares
+   * an always-true `check` beside its always-true `using`, so the positions it
+   * names keep writing every row beside a policy that declares a `check`
+   * ({@link RLS.ownerPolicy}): once any applicable policy declares one, a
+   * USING-only sibling adds nothing to the write check.
    */
   allowAllPolicy: (object: string, positions: string[]): RowLevelSecurityPolicy => ({
     name: `${object}_${positions.join('_')}_full_access`,
@@ -1099,6 +1128,7 @@ export const RLS = {
     object,
     operation: 'all',
     using: '1 == 1', // Always true
+    check: '1 == 1',
     positions,
     enabled: true,
   }),

@@ -366,7 +366,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           "data.record.deleted": "记录删除",
           "data.record.restored": "记录恢复",
           "data.records.updated": "批量更新记录",
-          "data.records.deleted": "批量删除记录"
+          "data.records.deleted": "批量删除记录",
+          "webhook.test": "测试发送"
         }
       },
       url: {

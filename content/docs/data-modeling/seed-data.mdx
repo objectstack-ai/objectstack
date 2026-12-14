@@ -227,6 +227,14 @@ For an installed package, the sample-data reseed
 (`POST /api/v1/marketplace/install-local/:manifestId/reseed-sample-data`) does
 the same in the caller's organization.
 
+The sample-data actions (reseed, purge and count) are for apps installed from
+the marketplace, including an unmanaged copy. An app the server starts from its
+own configuration (`os dev`, `os serve` on a project) has no install to act on:
+its seed loads when the server starts, and those three addresses answer
+`404 RESOURCE_NOT_FOUND` with a sentence that says so. To load such an app's
+seed again, start the server on an empty database (`os dev --fresh` starts on a
+throwaway one), or call the `seed-replayer` service from host code as above.
+
 ---
 
 ## Seeds and State Machines

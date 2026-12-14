@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Card,
   CardContent,
@@ -126,18 +126,36 @@ function PackageCardHeader({
   displayName,
   manifestId,
   badge,
+  href,
 }: {
   iconUrl?: string | null;
   displayName: string;
   manifestId: string;
   badge?: ReactNode;
+  /**
+   * The package page (objectstack#39802): the title is then a real link whose
+   * hit area covers the whole card (`after:inset-0`, the card is `relative`),
+   * so the card opens on a click, in a new tab on a middle or modified click,
+   * and takes keyboard focus as a link.
+   */
+  href?: string;
 }) {
   const { head, suffix } = splitPackageSuffix(manifestId);
   return (
     <CardHeader className="flex flex-row items-start gap-3 pb-2">
       <PackageIcon iconUrl={iconUrl} displayName={displayName} manifestId={manifestId} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <CardTitle className="text-sm leading-snug line-clamp-2 break-words">{displayName}</CardTitle>
+        <CardTitle className="text-sm leading-snug line-clamp-2 break-words">
+          {href ? (
+            <Link
+              to={href}
+              className="after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none"
+              data-testid="marketplace-card-link"
+            >
+              {displayName}
+            </Link>
+          ) : displayName}
+        </CardTitle>
         {badge}
         <CardDescription className="text-xs">
           <code className="flex font-mono" title={manifestId}>
@@ -635,7 +653,7 @@ function MarketplacePageBody() {
       if (local) {
         const result = await installLocal({ packageId: pkg.manifest_id || pkg.id, versionId: 'latest', ...confirmations });
         // objectstack#30326 — installed, its platform protocol range unchecked.
-        const protocolNote = protocolCheckSkippedText(result);
+        const protocolNote = protocolCheckSkippedText(result, pkg.display_name);
         // objectui#12098 — `hotLoaded: false` is the runtime's lenient path
         // (objectstack#22695): installed, loaded at its next restart. Nothing
         // of it is served until then, so the strip says so and nothing is
@@ -1025,19 +1043,11 @@ function MarketplacePageBody() {
             return (
               <Card
                 key={pkg.id}
-                className="cursor-pointer transition-colors hover:bg-accent/50 flex flex-col"
-                onClick={() => navigate(`${basePath}/system/marketplace/${pkg.id}`)}
-                role="link"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    navigate(`${basePath}/system/marketplace/${pkg.id}`);
-                  }
-                }}
+                className="relative transition-colors hover:bg-accent/50 focus-within:ring-2 focus-within:ring-ring flex flex-col"
                 data-testid={`marketplace-card-${pkg.manifest_id}`}
               >
                 <PackageCardHeader
+                  href={`${basePath}/system/marketplace/${pkg.id}`}
                   iconUrl={pkg.icon_url}
                   displayName={loc.displayName}
                   manifestId={pkg.manifest_id}

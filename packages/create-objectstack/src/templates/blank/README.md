@@ -171,6 +171,26 @@ package and `new ConnectorSlackPlugin()`.
 See [Automation → Flows](https://objectstack.ai/docs/automation/flows) for
 the full connector and `connector_action` guide.
 
+## Route form submissions to an owner
+
+A public form (a website's "Contact us", listed in Setup › Public forms) is
+filled in by a visitor who is not signed in, so each submission arrives as a
+record with **no owner, and nobody is told**. Two pieces of automation route
+it, and both are yours to choose:
+
+1. **An assignment rule picks the owner.** Add one in Setup › Assignment Rules,
+   or declare it in the stack: a named person, round robin across a team, or a
+   queue the team claims from.
+2. **A flow on the record's creation tells them.** A `record-after-create` flow
+   with a `notify` step, started on the form's object. Write one with
+   `objectstack generate flow NAME`; this project's `requires` already lists
+   `automation` and `triggers`, which it needs.
+
+Setup › Public forms says, on each form's row, which rule and which flow its
+submissions go through, or that there are none yet. The recipe, with a flow you
+can copy:
+[Queues and assignment rules → Tell the person who received it](https://objectstack.ai/docs/automation/queues-and-assignment-rules#tell-the-person-who-received-it).
+
 ## Verify your changes
 
 After editing any metadata, run:

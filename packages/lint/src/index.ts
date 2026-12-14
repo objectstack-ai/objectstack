@@ -39,6 +39,7 @@ export {
   // [#35143] A dashboard with no widgets: an error on the CLI, a warning at
   // the runtime door, where Studio creates a dashboard empty.
   DASHBOARD_WITHOUT_WIDGETS,
+  DASHBOARD_COMPARE_DATE_KEY_UNDECLARED,
   // [#14275] The `include` clause on a DASHBOARD-level filter's effective
   // field, now that it is resolved on the object graph rather than skipped
   // whenever it was dotted.
@@ -75,6 +76,15 @@ export {
   groupKeyClassOf,
 } from './validate-dataset-measure-aggregates.js';
 export type { DatasetMeasureAggregateFinding, GroupKeyClass } from './validate-dataset-measure-aggregates.js';
+
+// [ADR-0144 "At build", ADR-0158 U7 R1] The authoring-time leg of the
+// record-mode aggregate rule, beside the dataset compile's refusal.
+export {
+  validateDatasetRecordModeMeasures,
+  MEASURE_RECORD_MODE_UNGROUPED_REFUSED,
+  MEASURE_DERIVED_UNIT_MIXED_REFUSED,
+} from './validate-dataset-record-mode-measures.js';
+export type { DatasetRecordModeMeasureFinding } from './validate-dataset-record-mode-measures.js';
 
 // ADR-0149 D1 — a dataset measure or dimension that declares neither
 // `synonyms` nor a `description` is advised: a question asked in a user's own
@@ -387,6 +397,7 @@ export type { CapabilityRefFinding, CapabilityRefSeverity } from './validate-cap
 export {
   validateBookAudienceClaims,
   BOOK_GATED_CATCH_ALL_INCLUDE,
+  BOOK_PUBLIC_CATCH_ALL_INCLUDE,
 } from './validate-book-audience-claims.js';
 export type { BookAudienceClaimFinding } from './validate-book-audience-claims.js';
 
@@ -428,8 +439,16 @@ export {
   KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK,
   KNOWLEDGE_SOURCE_AFFINITY_FIELD_NOT_CALLER_TARGET,
   KNOWLEDGE_SOURCE_WHERE_FIELD_UNKNOWN,
+  KNOWLEDGE_SOURCE_FOLLOW_BRINGS_NOTHING,
 } from './validate-knowledge-source.js';
 export type { KnowledgeSourceFinding, KnowledgeSourceSeverity } from './validate-knowledge-source.js';
+export {
+  validateAgentWriteBack,
+  AGENT_WRITE_BACK_OBJECT_UNKNOWN,
+  AGENT_WRITE_BACK_FIELD_UNKNOWN,
+  AGENT_WRITE_BACK_FIELD_NOT_TEXT,
+} from './validate-agent-write-back.js';
+export type { AgentWriteBackFinding, AgentWriteBackSeverity } from './validate-agent-write-back.js';
 
 export {
   validateAssignmentRules,
@@ -1071,6 +1090,11 @@ export type {
 
 export { validateNavAccess, NAV_OBJECT_UNGRANTED } from './validate-nav-access.js';
 export type { NavAccessFinding, NavAccessSeverity } from './validate-nav-access.js';
+export { validateCallerWriteUngranted, ACTION_CALLER_WRITE_UNGRANTED } from './validate-caller-write-ungranted.js';
+export type {
+  CallerWriteUngrantedFinding,
+  CallerWriteUngrantedSeverity,
+} from './validate-caller-write-ungranted.js';
 // [#15922] A declared field with zero consumers across the registered
 // metadata roots — advisory, object-aware, one rule id with the verdict
 // carried on the finding (see the module note for the taxonomy decision).
@@ -1153,13 +1177,18 @@ export type {
 
 export {
   validateAiAgentAuthoring,
+  validateAgentDeclarations,
+  customerAgentBoundViolations,
   AGENT_AUTHORING_WITHDRAWN,
   DEFAULT_AGENT_OUTSIDE_ROSTER,
   DEFAULT_AGENT_LEGACY_ALIAS,
 } from './validate-ai-agent-authoring.js';
 export type {
+  AgentDeclarationOptions,
+  AgentSkillCatalog,
   AiAgentAuthoringFinding,
   AiAgentAuthoringSeverity,
+  CustomerAgentBoundViolation,
 } from './validate-ai-agent-authoring.js';
 
 export {
@@ -1345,6 +1374,11 @@ export {
   FLOW_HTTP_TIMEOUT_MISSING,
   FLOW_CREATE_UPDATE_PAIR,
 } from './lint-flow-patterns.js';
+// [ADR-0019 amendment R6 ▲7] The two `restorePriorValues` findings `lintFlowPatterns` reports.
+export {
+  FLOW_APPROVAL_RESTORE_CANNOT_ACT,
+  FLOW_APPROVAL_RESTORE_REJECT_REAPPROVES,
+} from './lint-flow-approval-restore.js';
 
 // A credential typed as a literal into a served flow position — the advisory,
 // its rule id, and the ONE predicate it asks (the name lists live in that

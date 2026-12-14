@@ -2,6 +2,7 @@
 
 import { Args, Command, Flags } from '@oclif/core';
 import {
+  describeBacklog,
   describeBuild,
   describeEnablement,
   describeFailures,
@@ -16,7 +17,8 @@ import {
  * `os knowledge status [source]` — what each knowledge source's index holds
  * against what the server expects of it, the source's last build (its
  * progress while it runs, its result once it ended), its record syncs that
- * failed and are not yet repaired, and the record syncs waiting on the queue.
+ * failed and are not yet repaired, while any wait its record syncs published
+ * and not yet synced, and the record syncs waiting on the queue.
  *
  * Calls the `knowledge` settings namespace's `index_status` action, which
  * admits an administrator only. The last build and the failed syncs are the
@@ -79,6 +81,8 @@ export default class KnowledgeStatus extends Command {
       if (source.failures) {
         this.log(`  failed syncs: ${describeFailures(source.failures)}`);
         if ((source.failures.count ?? 0) > 0 && source.failures.lastError) this.log(`    ${source.failures.lastError}`);
+        const waiting = describeBacklog(source.backlog);
+        if (waiting) this.log(`  syncs waiting: ${waiting}`);
       } else {
         this.log(`  sync state: not read${source.syncStateError ? ` — ${source.syncStateError}` : ''}`);
       }

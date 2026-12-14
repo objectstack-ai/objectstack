@@ -20,7 +20,9 @@
 
 import { ITEM_KEY_DISCRIMINATORS, isTenantAuthored, packageDependencyClosure, pairsOf } from '@objectstack/metadata-core';
 import { storedItemPackageId } from '@objectstack/metadata/stored-item-package';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { isOwnPackageItemRow } from './protocol-own-package-item.js';
+import { pluralToSingular } from '@objectstack/spec/shared';
+import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { isAggregatedViewContainer, isServedViewItem } from '@objectstack/spec/ui';
 import {
     type ItemAddress,
@@ -314,7 +316,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         items = [...listRegistry(request.type)];
         // Normalize singular/plural using explicit mapping
         if (items.length === 0) {
-            const alt = PLURAL_TO_SINGULAR[request.type] ?? SINGULAR_TO_PLURAL[request.type];
+            const alt = otherCollectionSpelling(request.type);
             if (alt) items = [...listRegistry(alt)];
         }
     } else {
@@ -327,7 +329,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         // correct navigation URL.
         items = [...listRegistry(request.type)];
         if (items.length === 0) {
-            const alt = PLURAL_TO_SINGULAR[request.type] ?? SINGULAR_TO_PLURAL[request.type];
+            const alt = otherCollectionSpelling(request.type);
             if (alt) items = [...listRegistry(alt)];
         }
     }
@@ -351,7 +353,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
     // name (ADR-0048), which would serve the entry's body in every holder's
     // slot, under that holder's `_packageId`, in place of the holder's doc.
     const environmentOwnDocNames = new Set<string>();
-    if (!packageId && layer === 'effective' && (PLURAL_TO_SINGULAR[request.type] ?? request.type) === 'doc') {
+    if (!packageId && layer === 'effective' && pluralToSingular(request.type) === 'doc') {
         for (const it of items) {
             const name = (it as { name?: unknown } | null | undefined)?.name;
             if (typeof name === 'string' && host.isStoredEntryOfDeclinedName(request.type, it)
@@ -423,7 +425,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             ? lockRows.filter((row) => pairsOfScope.includes(row?.package_id))
             : [];
         if ((records && records.length > 0) || standInRows.length > 0 || overrideRows.length > 0) {
-            const isView = (PLURAL_TO_SINGULAR[request.type] ?? request.type) === 'view';
+            const isView = pluralToSingular(request.type) === 'view';
             const overlays = host.storedOverlayEntries(request, records);
             // [#36894] Each parsed row's change time, carried into the merge
             // with its body ({@link storedEntryChangedAt}): the item a slot
@@ -748,7 +750,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
                 // {@link findEnvironmentRows}.
                 let rs = await host.findEnvironmentRows('sys_metadata', { where: whereClause, context: { isSystem: true } });
                 if (!rs || rs.length === 0) {
-                    const alt = PLURAL_TO_SINGULAR[request.type] ?? SINGULAR_TO_PLURAL[request.type];
+                    const alt = otherCollectionSpelling(request.type);
                     if (alt) {
                         const altWhere: Record<string, unknown> = { type: alt, state: 'draft' };
                         if (pkg) altWhere.package_id = pkg;
@@ -1045,6 +1047,11 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             }
             const shippers = shippersOf.get(itemName)!;
             if (shippers.has(bound)) return true;
+            // [#34402 ruling A, ADR-0150 D2] …and a package's OWN item of the
+            // name ({@link isOwnPackageItemRow}) is a holder of its own beside
+            // the shippers, listed as a second shipper's item is (ADR-0048
+            // §3.3), never dropped as a dependent's copy of the shipper's.
+            if (isOwnPackageItemRow(host.engine, request.type, itemName, { package_id: bound, metadata: it })) return true;
             if (shippers.size > 1) {
                 return ![...shippers].some((shipper) =>
                     isServedOverrideRowOf({ type: request.type, package_id: bound, metadata: it }, shipper, installed)
@@ -1206,7 +1213,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
     // the item the doors gate. [#21803] The artifact layer likewise: every
     // installed package that ships the item's name
     // ({@link artifactLockLayerAt}), the packages read once for the type.
-    const otherType = PLURAL_TO_SINGULAR[request.type] ?? SINGULAR_TO_PLURAL[request.type];
+    const otherType = otherCollectionSpelling(request.type);
     const lockRowsByName = new Map<string, any[]>();
     for (const row of lockRows) {
         const name = String(row?.name);
@@ -1248,6 +1255,17 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         // artifact of the name.
         if (layer === 'per-package') {
             a = perPackageLayerEnvelope(request.type, it, itemPackageId, a, lockRowsByName.get(String(itemName)) ?? [], installed);
+        }
+        // [#34402 ruling A, ADR-0150 D2] …and a package's OWN item of a name
+        // another package ships ({@link isOwnPackageItemRow}) wears no other
+        // package's envelope on any layer: the lookup's fallback is the
+        // shipper's artifact, which would serve the item under the shipper's
+        // package and lock, where the by-name read at its address serves it
+        // under its own.
+        if (a !== undefined && typeof itemName === 'string' && typeof itemPackageId === 'string'
+            && (a as { _packageId?: unknown })._packageId !== itemPackageId
+            && isOwnPackageItemRow(host.engine, request.type, itemName, { package_id: itemPackageId, metadata: it })) {
+            a = undefined;
         }
         let itemLock: ItemLock | undefined;
         if (typeof itemName === 'string' && (it as any)?._draft !== true) {

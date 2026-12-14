@@ -142,8 +142,12 @@ export const SysAuditLog = ObjectSchema.create({
   // text (`sys-audit-log-pointer-pair.test.ts`).
   //
   // `recent` is the FIRST declared view, so it is the list Setup's 审计日志
-  // opens with no view named. It keeps every act and leaves out the rows an act
-  // writes beside it (`AUDIT_LOG_DEFAULT_VIEW_EXCLUDED_OBJECTS`, the settings
+  // opens with no view named. It lists people's acts: a row with a `user_id`
+  // (objectstack#39047 item 8, ruling 7618467217); a service or system
+  // principal's row (`user_id` null, `actor` `svc:…` or none) is in
+  // `all_events`, whose label says so. The view switcher is that toggle:
+  // ADR-0047 §3.4a deprecates the `userFilters` toggle element. It also
+  // leaves out the rows an act writes beside it (`AUDIT_LOG_DEFAULT_VIEW_EXCLUDED_OBJECTS`, the settings
   // stores' rows other than `config_change`, and the sign-in stamp by its
   // `metadata.event`). `metadata` is not a value-bearing column
   // (`parent-field-query-guard.ts` names only `old_value` / `new_value`), so
@@ -161,10 +165,11 @@ export const SysAuditLog = ObjectSchema.create({
     recent: {
       type: 'grid',
       name: 'recent',
-      label: 'Recent',
+      label: "People's actions",
       data: { provider: 'object', object: 'sys_audit_log' },
       columns: ['created_at', 'action', 'record_id', 'user_id'],
       filter: [
+        { field: 'user_id', operator: 'is_not_null' },
         { field: 'object_name', operator: 'not_in', value: [...AUDIT_LOG_DEFAULT_VIEW_EXCLUDED_OBJECTS] },
         {
           or: [
@@ -290,7 +295,7 @@ export const SysAuditLog = ObjectSchema.create({
     all_events: {
       type: 'grid',
       name: 'all_events',
-      label: 'All',
+      label: 'All, including system events',
       data: { provider: 'object', object: 'sys_audit_log' },
       columns: ['created_at', 'action', 'record_id', 'user_id'],
       sort: [{ field: 'created_at', order: 'desc' }],

@@ -2,7 +2,9 @@
 
 /**
  * A form that places an OBJECT-required field inside a section shown only to
- * some signed-in users is refused where it is written (ruling C on #39852).
+ * some signed-in users is refused where it is written (ruling C on #39852),
+ * and so is the same field behind its own form-field entry's `visibleWhen`
+ * over the acting user (#40816 item 1: the same hazard one level down).
  *
  * ## The hazard
  *
@@ -24,7 +26,7 @@
  * field rule cannot restate. A predicate over the record (`record`,
  * `previous`, `parent`, a bare field) can be restated as the field's own
  * `requiredWhen`, which the server enforces, so it draws nothing here. A
- * predicate over the acting user cannot, so it is refused with three remedies:
+ * predicate over the acting user cannot, so it is refused with four remedies:
  * move the field out of the gated section, drop the predicate, give the field
  * a value every submission carries, or stop the object requiring it.
  * `requiredWhen` is not offered: it cannot read the acting user, so a record
@@ -44,6 +46,18 @@
  * predicate reading them faults and section visibility falls back to SHOWN:
  * nobody loses the section and no save is refused. Fencing them would refuse
  * a form every user can submit.
+ *
+ * ## The same gate on the member entry
+ *
+ * A section member written as `{ field, visibleWhen }` carries its own
+ * predicate (`FormFieldSchema.visibleWhen`), which the console evaluates with
+ * the same host scope as a section's, so an entry gated on the acting user
+ * hides an object-required field exactly as a gated section does. It is
+ * judged the same way: refused when its predicate reads a fenced root, and
+ * such an entry does not count as placing the field somewhere nobody loses it.
+ * A member of a section already gated on the user takes the section's
+ * message, once. A record-rooted entry predicate draws nothing, as a
+ * record-rooted section predicate does not.
  *
  * The roots are read by the parser (`collectCelRootIdentifiers`,
  * `@objectstack/formula`), never by a pattern. A predicate that does not parse
@@ -183,13 +197,33 @@ function gatedRoots(source: string): string[] {
   return [...new Set(res.roots.filter((r) => GATED.has(r)))];
 }
 
+interface Gate {
+  source: string;
+  roots: string[];
+}
+
+/** A `visibleWhen` that reads a fenced root, or `null` when it reads none, is absent or does not parse. */
+function gateOf(visibleWhen: unknown): Gate | null {
+  const source = predicateSource(visibleWhen);
+  const roots = source ? gatedRoots(source) : [];
+  return source && roots.length > 0 ? { source, roots } : null;
+}
+
+/** A member entry's own gate: only a `{ field, visibleWhen }` entry carries one. */
+function entryGateOf(entry: unknown): Gate | null {
+  return isRec(entry) ? gateOf(entry.visibleWhen) : null;
+}
+
 /** A section member is a bare field name or `{ field, … }`. */
 function fieldNameOf(entry: unknown): string | undefined {
   if (typeof entry === 'string') return strName(entry);
   return isRec(entry) ? strName(entry.field) : undefined;
 }
 
-/** Refuse every object-required field inside a section gated on the acting user. Empty = clean. */
+/**
+ * Refuse every object-required field inside a section, or behind a member
+ * entry, gated on the acting user. Empty = clean.
+ */
 export function validateRequiredInGatedSections(stack: AnyRec): RequiredInGatedSectionFinding[] {
   const findings: RequiredInGatedSectionFinding[] = [];
   const requiredByObject = indexRequiredFields(stack);
@@ -203,45 +237,48 @@ export function validateRequiredInGatedSections(stack: AnyRec): RequiredInGatedS
     // fold of the legacy `groups` alias (`os lint` hands the unparsed stack).
     const bucket = form.sections !== undefined ? 'sections' : 'groups';
     const sections = Array.isArray(form[bucket]) ? (form[bucket] as unknown[]) : [];
-    const gatedBy = sections.map((section) => {
-      if (!isRec(section)) return null;
-      const source = predicateSource(section.visibleWhen);
-      const roots = source ? gatedRoots(source) : [];
-      return source && roots.length > 0 ? { source, roots } : null;
-    });
-    // A field the form also places in a section nobody loses can be filled there.
+    const gatedBy = sections.map((section) => (isRec(section) ? gateOf(section.visibleWhen) : null));
+    // A field the form also places, ungated, in a section nobody loses can be filled there.
     const shownSomewhere = new Set<string>();
     sections.forEach((section, s) => {
       if (gatedBy[s] || !isRec(section) || !Array.isArray(section.fields)) return;
       for (const entry of section.fields as unknown[]) {
         const name = fieldNameOf(entry);
-        if (name) shownSomewhere.add(name);
+        if (name && !entryGateOf(entry)) shownSomewhere.add(name);
       }
     });
     for (let s = 0; s < sections.length; s++) {
       const section = sections[s];
-      const gate = gatedBy[s];
-      if (!gate || !isRec(section) || !Array.isArray(section.fields)) continue;
+      const sectionGate = gatedBy[s];
+      if (!isRec(section) || !Array.isArray(section.fields)) continue;
       const sectionName = strName(section.label) ?? strName(section.name) ?? `#${s + 1}`;
-      const rootList = gate.roots.map((r) => `\`${r}\``).join(', ');
       const seen = new Set<string>();
       (section.fields as unknown[]).forEach((entry, f) => {
         const name = fieldNameOf(entry);
         if (!name || seen.has(name) || !required.has(name)) return;
+        // The section's gate wins: a member of a gated section is named once, for the section.
+        const gate = sectionGate ?? entryGateOf(entry);
+        if (!gate) return;
         seen.add(name);
         if (shownSomewhere.has(name) || formFills(form, name)) return;
+        const rootList = gate.roots.map((r) => `\`${r}\``).join(', ');
+        const shownOnlyWhen = sectionGate
+          ? `section "${sectionName}" is shown only when \`${gate.source}\` holds`
+          : `its entry in section "${sectionName}" is shown only when \`${gate.source}\` holds`;
+        const firstRemedies = sectionGate
+          ? `move "${name}" to a section with no predicate on the user; drop the section's visibleWhen`
+          : `drop the entry's visibleWhen`;
         findings.push({
           severity: 'error',
           rule: FORM_REQUIRED_IN_GATED_SECTION,
           where: `form "${formName}"`,
           path: `${formPath}.${bucket}[${s}].fields[${f}]`,
           message:
-            `${formName}: "${name}" is required on object "${objectName}" with no default, but section ` +
-            `"${sectionName}" is shown only when \`${gate.source}\` holds, which reads the acting user ` +
-            `(${rootList}): a signed-in user it is false for cannot submit this form.`,
+            `${formName}: "${name}" is required on object "${objectName}" with no default, but ${shownOnlyWhen}, ` +
+            `which reads the acting user (${rootList}): a signed-in user it is false for cannot submit this form.`,
           hint:
-            `Choose one: move "${name}" to a section with no predicate on the user; drop the section's ` +
-            `visibleWhen (to withhold the data from some users, declare field-level security on a permission set); ` +
+            `Choose one: ${firstRemedies} ` +
+            `(to withhold the data from some users, declare field-level security on a permission set); ` +
             `give it a value every submission carries (a \`defaultValue\` on the field, or an entry in the ` +
             `form's \`defaults\`); or remove \`required\` from the field on object "${objectName}".`,
         });

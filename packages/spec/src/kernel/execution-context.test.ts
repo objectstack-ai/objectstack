@@ -409,8 +409,21 @@ describe('ExecutionContextSchema.performedBy — two producers, one performer ea
     expect(res.success).toBe(true);
   });
 
+  it('[#40904] keeps an agent run\'s runId beside agentId through a parse, with no conversation', () => {
+    const performedBy = { agentId: 'ticket_triage', runId: 'run_1' };
+    const ctx = ExecutionContextSchema.parse({ userId: 'u1', performedBy });
+    expect(ctx.performedBy).toEqual(performedBy);
+    expect(ctx.userId).toBe('u1');
+  });
+
+  it('[#40904] REJECTS a non-string runId', () => {
+    const res = ExecutionContextSchema.safeParse({ userId: 'u1', performedBy: { agentId: 'ticket_triage', runId: 7 } });
+    expect(res.success).toBe(false);
+    expect(res.error?.issues[0]?.path).toEqual(['performedBy', 'runId']);
+  });
+
   it('REJECTS a performedBy naming no performer, as it did when clientId was required', () => {
-    for (const performedBy of [{}, { conversationId: 'conv_1' }, { confirmationId: 'pa_1' }]) {
+    for (const performedBy of [{}, { conversationId: 'conv_1' }, { confirmationId: 'pa_1' }, { runId: 'run_1' }]) {
       const res = ExecutionContextSchema.safeParse({ userId: 'u1', performedBy });
       expect(res.success, JSON.stringify(performedBy)).toBe(false);
       expect(res.error?.issues[0]?.path).toEqual(['performedBy']);
@@ -429,5 +442,11 @@ describe('ExecutionContextSchema.performedBy — two producers, one performer ea
     expect(description).toContain('Server-constructed only, never client-supplied');
     expect(description).toContain('never becomes the authorization subject');
     expect(description).not.toMatch(/Set only at the \/mcp OAuth door/);
+  });
+
+  it('[#40904] agentId\'s published text covers a run that is not a conversation', () => {
+    const agentId = ExecutionContextSchema.shape.performedBy.unwrap().shape.agentId.description ?? '';
+    expect(agentId).toContain('agent run');
+    expect(agentId).not.toContain('the agent the chat runs as');
   });
 });

@@ -4865,6 +4865,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "最後のエラー",
         help: "最新の失敗に関するプラットフォームの説明文:レコード、試行回数、エラーの種類。レコードのフィールド値やプロバイダー自身のテキストは含みません。"
       },
+      sync_backlog: {
+        label: "待機中の同期",
+        help: "公開済みでまだ完了していないレコード同期。処理されるまでの間、このソースの検索がどれだけ遅れているかを示します。待機がなければ空です。ソースの照合が完了するとゼロから数え直します。"
+      },
+      sync_backlog_since: {
+        label: "待機数の起点",
+        help: "待機数が最後にゼロから数え直された時刻(ソースの照合の終了時)。それより前に公開された同期は数えません。照合が数え直すまでは空です。"
+      },
       created_at: {
         label: "作成日時"
       },
@@ -5023,11 +5031,26 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "完了日時",
         help: "ステータスが「完了」になるとプラットフォームが記録し、「完了」でなくなると消去します。"
       },
+      object_name: {
+        label: "関連オブジェクト",
+        help: "このタスクが関連するレコードのオブジェクトの API 名。「関連レコード」と一緒に設定するか、どちらも空にします。"
+      },
+      record_id: {
+        label: "関連レコード",
+        help: "このタスクが関連するレコード。どのオブジェクトのレコードでも指定できます。"
+      },
       owner_id: {
         label: "所有者"
       }
     },
     _views: {
+      by_due_date: {
+        label: "期日順",
+        emptyState: {
+          title: "タスクはまだありません",
+          message: "表示できるタスクが、期日の近い順にここに表示されます。"
+        }
+      },
       assigned_to_me: {
         label: "自分の担当",
         emptyState: {
@@ -5061,6 +5084,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "見出し",
         help: "タイトル。タイトルが空のときは本文の最初の行です。プラットフォームが管理します。"
+      },
+      object_name: {
+        label: "関連オブジェクト",
+        help: "このメモが関連するレコードのオブジェクトの API 名。「関連レコード」と一緒に設定するか、どちらも空にします。"
+      },
+      record_id: {
+        label: "関連レコード",
+        help: "このメモが関連するレコード。どのオブジェクトのレコードでも指定できます。"
       },
       owner_id: {
         label: "所有者"

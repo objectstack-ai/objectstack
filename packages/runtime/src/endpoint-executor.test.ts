@@ -499,6 +499,56 @@ describe('flow delegates to IAutomationService.execute with the trigger route’
         await executeEndpointTarget(contextFor(FLOW(), { method: 'POST' }), deps);
         expect(deps.callData).not.toHaveBeenCalled();
     });
+
+    // [ADR-0151 D3 rule 3] A mount that states no action declarations reader
+    // fails closed: an AI service account's start is refused, never admitted.
+    describe('[ADR-0151 D3 rule 3] a mount without an action declarations reader', () => {
+        function accountContext(ec: Record<string, unknown>) {
+            return buildEndpointExecutionContext({
+                request: request({ method: 'POST' }),
+                match: { endpoint: FLOW(), params: {} },
+                executionContext: { userId: 'u_bot', positions: [], permissions: [], ...ec } as ExecutionContext,
+                environmentId: 'env-7',
+                dataDriver: DRIVER,
+            });
+        }
+
+        it('refuses an AI service account 503 SERVICE_UNAVAILABLE, and the flow never runs', async () => {
+            const execute = vi.fn().mockResolvedValue({ success: true });
+            const deps = depsWith({ automationService: { execute } });
+
+            const answer = await executeEndpointTarget(accountContext({ principalKind: 'agent' }), deps);
+
+            expect(answer.status).toBe(503);
+            expect(expectConformantError(answer).code).toBe('SERVICE_UNAVAILABLE');
+            expect(execute).not.toHaveBeenCalled();
+        });
+
+        it('CONTROL: a person and an OAuth-delegated agent start the flow at the same mount', async () => {
+            const execute = vi.fn().mockResolvedValue({ success: true });
+            const deps = depsWith({ automationService: { execute } });
+
+            const person = await executeEndpointTarget(accountContext({}), deps);
+            const delegated = await executeEndpointTarget(
+                accountContext({ principalKind: 'agent', onBehalfOf: { userId: 'user-1' } }),
+                deps,
+            );
+
+            expect(person.status).toBe(200);
+            expect(delegated.status).toBe(200);
+            expect(execute).toHaveBeenCalledTimes(2);
+        });
+
+        it('CONTROL: with a reader stated, the account starts a flow no gated action targets', async () => {
+            const execute = vi.fn().mockResolvedValue({ success: true });
+            const deps = depsWith({ automationService: { execute }, actionDeclarations: async () => [] });
+
+            const answer = await executeEndpointTarget(accountContext({ principalKind: 'agent' }), deps);
+
+            expect(answer.status).toBe(200);
+            expect(execute).toHaveBeenCalledTimes(1);
+        });
+    });
 });
 
 // ---------------------------------------------------------------------------

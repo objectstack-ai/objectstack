@@ -38,6 +38,7 @@ import {
 import type { RunModule } from './engine-run.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
+import { sharedAdvancingRunToLogEntry } from './advancing-run-registry.js';
 
 /**
  * The members the moved bodies read. Each is typed off the class that owns it,
@@ -355,6 +356,9 @@ export function suspendedRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
  *
  * A run this process is advancing answers `running` ahead of every source
  * below, with no store read ({@link EngineCollaborators.advancingRuns}, #38708).
+ * A run another process is advancing answers `running` after this process's
+ * terminal ring entry and before the stored rows, unless a stored terminal row
+ * stands (#40798; only when the marks are shared through the cluster KV).
  * A terminal entry in this process's ring answers alone, with no store read.
  * A NON-terminal one (`paused`) is this process's own last sight of the run,
  * and another process may have finished it since: a replica resumed it, or
@@ -391,6 +395,35 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
     // A terminal ring entry is this process's own record of how the run ended:
     // nothing is later evidence, so the store is not asked.
     if (inMem && isTerminalRunStatus(inMem.status)) return inMem;
+    // [#40798] A run ANOTHER process is advancing, read off the entry it keeps
+    // in the cluster KV while it resumes the run (./advancing-run-registry.ts;
+    // only when the marks are shared). Here the stored rows hold no pause and
+    // no newer row for it, so they alone read it as stopped. A stored terminal
+    // row outranks the entry: between the run's terminal write and the
+    // withdrawal of its entry, both stand, and the run has ended. A KV failure
+    // throws on the strict read, and the default read answers from the stored
+    // rows, saying so.
+    const shared = await this.advancingRuns.readShared(runId, options?.strict);
+    if (shared) {
+        let ended: RunRecord | null = null;
+        if (this.store?.loadTerminal) {
+            try {
+                ended = await this.store.loadTerminal(runId);
+            } catch (err) {
+                this.logger.warn(
+                    options?.strict
+                        ? `[Automation] durable run lookup failed for '${runId}', which another process is advancing — ` +
+                            `this strict read throws the failure to its caller. Fix the store failure in this record's meta.`
+                        : `[Automation] durable run lookup failed for '${runId}', which another process is advancing — ` +
+                            `this read answers 'running' from that process's live mark. Fix the store failure in this ` +
+                            `record's meta.`,
+                    describeThrownForLog(err),
+                );
+                if (options?.strict) throw err;
+            }
+        }
+        if (!ended) return sharedAdvancingRunToLogEntry(runId, shared);
+    }
     // Durable fallback: after a restart (or ring-buffer eviction) the run's
     // terminal history row still answers "what happened, at which node?".
     // Best-effort — a store failure degrades to "not found" and does not

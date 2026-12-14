@@ -939,6 +939,13 @@ const ar = {
       invalidOption: "«{{value}}» ليست ضمن الخيارات المسموح بها",
       requiredValue: "هذا الحقل مطلوب",
       matchAmbiguous: "يطابق أكثر من سجل موجود — استخدم قيمة فريدة أو معرّف السجل",
+      invalidEmail: "عنوان البريد الإلكتروني غير صالح",
+      invalidPhone: "رقم الهاتف غير صالح — استخدم الصيغة الدولية التي تبدأ بـ +",
+      identityMissing: "يحتاج الصف إلى بريد إلكتروني أو رقم هاتف",
+      phoneNotEnabled: "تسجيل الدخول بالهاتف غير مفعّل هنا، لذا لا يمكن استيراد أرقام الهواتف",
+      inviteNeedsEmail: "تحتاج الدعوة إلى بريد إلكتروني في هذا الصف — أضف واحدًا أو اختر إعداد تسجيل دخول آخر",
+      inviteNeedsMailService: "تحتاج الدعوات إلى خدمة بريد تُسلِّم الرسائل — اضبط واحدة أو اختر إعداد تسجيل دخول آخر",
+      userExists: "يوجد مستخدم بهذا البريد الإلكتروني أو رقم الهاتف بالفعل",
       history: "السجل",
       historyBack: "العودة إلى الاستيراد",
       historyDescription: "عمليات الاستيراد الأخيرة لهذا الكائن.",
@@ -1300,6 +1307,12 @@ const ar = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "قابل للتعديل",
+    },
+    readOnly: {
+      short: "للقراءة فقط",
+    },
     systemWritable: {
       short: "مضمَّن · قابل للتعديل",
       title: "تحدده المنصة وقابل للكتابة من المسؤول",
@@ -3606,6 +3619,26 @@ const ar = {
       twoFactorUseBackupCodeText: "استخدام رمز نسخ احتياطي بدلًا من ذلك",
       twoFactorUseAuthenticatorText: "استخدام تطبيق المصادقة بدلًا من ذلك",
       twoFactorBackText: "العودة إلى تسجيل الدخول",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "يجب عليك تغيير كلمة المرور",
+      forcedPasswordChangeDescription: "عيّن لك أحد المسؤولين كلمة مرور مؤقتة. اختر كلمة مرور جديدة خاصة بك للمتابعة.",
+      forcedPasswordChangeNewPasswordLabel: "كلمة المرور الجديدة",
+      forcedPasswordChangeConfirmPasswordLabel: "تأكيد كلمة المرور الجديدة",
+      forcedPasswordChangeRuleText: "استخدم {min} أحرف على الأقل.",
+      forcedPasswordChangeSubmitButton: "تغيير كلمة المرور والمتابعة",
+      forcedPasswordChangeSubmittingButton: "جارٍ التحديث…",
+      forcedPasswordChangeMismatchError: "كلمتا المرور الجديدتان غير متطابقتين.",
+      forcedPasswordChangeSameAsTemporaryError: "اختر كلمة مرور جديدة تختلف عن كلمة المرور المؤقتة.",
+      forcedPasswordChangeTooShortError: "كلمة المرور هذه قصيرة جدًا. استخدم {min} أحرف على الأقل.",
+      forcedPasswordChangeTooLongError: "كلمة المرور هذه طويلة جدًا. استخدم {max} حرفًا كحد أقصى.",
+      forcedPasswordChangeServerTooShortError: "كلمة المرور هذه أقصر من الحد الأدنى للطول في هذا النظام. اختر كلمة مرور أطول، أو اسأل المسؤول عن الحد الأدنى.",
+      forcedPasswordChangeServerTooLongError: "كلمة المرور هذه أطول مما يسمح به هذا النظام. اختر كلمة مرور أقصر.",
+      forcedPasswordChangeWrongPasswordError: "كلمة المرور التي أدخلتها غير صحيحة. تحقق منها وحاول مرة أخرى.",
+      forcedPasswordChangeFailedError: "تعذّر تغيير كلمة المرور.",
+      forcedPasswordChangeSignOutText: "تسجيل الخروج بدلاً من ذلك",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "مرحبًا بعودتك",
@@ -3644,6 +3677,7 @@ const ar = {
     },
     register: {
       title: "إنشاء حساب",
+      byInvitationTitle: 'التسجيل بالدعوة فقط',
       description: "أدخل معلوماتك للبدء",
       invitationTitle: "أنشئ حسابًا للانضمام",
       invitationDescription: "سجّل بالبريد الإلكتروني الذي أُرسلت إليه الدعوة، فلا يمكن قبولها إلا بهذا العنوان.",
@@ -3921,6 +3955,8 @@ const ar = {
       upload: "رفع",
       replace: "استبدال",
       remove: "إزالة",
+      updated: 'تم تحديث الصورة.',
+      removed: 'تمت إزالة الصورة.',
     },
     info: {
       title: "المعلومات الشخصية",
@@ -5045,6 +5081,9 @@ const ar = {
       accepted: "تم قبول الدعوة",
       joinedDescription: "مرحبًا بك في {{orgName}}. انضممت بصفة {{role}}.",
       joinedWelcome: "مرحبًا بك في {{orgName}}.",
+      alreadyJoinedTitle: "تم قبول هذه الدعوة من قبل",
+      alreadyJoinedDescription: "لقد انضممت إلى {{orgName}}.",
+      openOrganization: "فتح المؤسسة",
       verifyEmailTitle: "تحقّق من عنوان بريدك الإلكتروني",
       verifyEmailDescription: "يجب أن يكون عنوان البريد الإلكتروني لهذا الحساب هو العنوان المدعو وأن يكون موثّقًا. وثّقه، ثم افتح رابط الدعوة من بريدك مرة أخرى.",
       proofInvalid: "لم يعد بالإمكان استخدام رابط الدعوة هذا. اطلب دعوة جديدة، أو سجّل الدخول إلى حساب موجود.",
@@ -5073,6 +5112,8 @@ const ar = {
   },
   notifications: {
     regionLabel: "الإشعارات",
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: "إغلاق الإشعار",
     groupCount: "{{count}} من الإشعارات",
     groupUnread: "{{count}} غير مقروء",
     groupUnread_zero: "غير المقروءة: {{count}}",
@@ -5379,6 +5420,8 @@ const ar = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'إرسال الرسالة',
     scrollToBottom: 'الانتقال إلى أحدث رسالة',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: 'تمت قراءة الصفوف في {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "سيُرسل عند انتهاء الرد الحالي",
@@ -5717,8 +5760,8 @@ const ar = {
       details: "التفاصيل",
     },
     uninstall: {
-      confirm: "إلغاء تثبيت {{manifestId}} v{{version}} من وقت التشغيل هذا؟\n\nستتم إزالة التطبيق من النواة الجارية فوراً، ومعه مجموعات الأذونات الخاصة به وتعييناتها، وستتم إزالة المانيفست المخزن مؤقتاً. تبقى السجلات المخزنة في كائناته في قاعدة البيانات.",
-      confirmNotLoaded: "إلغاء تثبيت {{manifestId}} v{{version}} من وقت التشغيل هذا؟\n\nسيتم إزالة المانيفست المخزن مؤقتاً. لم يقم وقت التشغيل هذا بتحميل الحزمة، لذا لا يعمل أي جزء منها.",
+      confirm: "إلغاء تثبيت {{name}} v{{version}} من وقت التشغيل هذا؟\n\nستتم إزالة التطبيق من النواة الجارية فوراً، ومعه مجموعات الأذونات الخاصة به وتعييناتها، وستتم إزالة المانيفست المخزن مؤقتاً. تبقى السجلات المخزنة في كائناته في قاعدة البيانات.",
+      confirmNotLoaded: "إلغاء تثبيت {{name}} v{{version}} من وقت التشغيل هذا؟\n\nسيتم إزالة المانيفست المخزن مؤقتاً. لم يقم وقت التشغيل هذا بتحميل الحزمة، لذا لا يعمل أي جزء منها.",
       successInList: "تمت إزالة {{manifestId}}: خرج التطبيق من النواة الجارية، ومعه مجموعات الأذونات الخاصة به وتعييناتها. تبقى السجلات المخزنة في كائناته في قاعدة البيانات.",
       successNotLoaded: "تمت إزالة {{manifestId}}. لم تكن الحزمة محمّلة، لذا لا حاجة لإعادة التشغيل.",
     },
@@ -5733,8 +5776,8 @@ const ar = {
         unreadableDeclaration: "تعلن {{packageId}} عن تبعياتها بصيغة لا يستطيع التثبيت قراءتها. اكتبها كخريطة من معرّف الحزمة إلى نطاق الإصدارات ثم أعد نشر الحزمة.",
       },
       protocolCheckSkipped: {
-        noRange: "لا تحدد الحزمة {{packageId}} بروتوكول المنصة الذي تدعمه، لذلك ثُبّتت تحت البروتوكول {{protocolVersion}} دون فحص التوافق وقد لا تعمل على إصدار المنصة هذا. يُفحص عند التثبيت أي إصدار من الحزمة يصرّح بالبروتوكول الذي يدعمه (engines.protocol).",
-        unparsedRange: "تصرّح الحزمة {{packageId}} ببروتوكول المنصة على أنه {{requiredRange}}، وهو ما لا تستطيع بيئة التشغيل هذه قراءته، لذلك ثُبّتت تحت البروتوكول {{protocolVersion}} دون فحص التوافق وقد لا تعمل على إصدار المنصة هذا. يُفحص عند التثبيت أي إصدار من الحزمة يصرّح بنطاق مقروء (engines.protocol).",
+        noRange: "لا يحدد {{name}} إصدار المنصة الذي يدعمه، لذلك ثُبّت دون التحقق من التوافق وقد لا يعمل بالكامل هنا. إذا لم يعمل شيء ما، فاطلب من الناشر إصدارًا محدّثًا.",
+        unparsedRange: "يحدد {{name}} إصدار المنصة الذي يدعمه بصيغة لا يستطيع هذا النظام قراءتها ({{requiredRange}})، لذلك ثُبّت دون التحقق من التوافق وقد لا يعمل بالكامل هنا. إذا لم يعمل شيء ما، فاطلب من الناشر إصدارًا محدّثًا.",
       },
     },
   },
@@ -7073,6 +7116,13 @@ const ar = {
     noSwitchPermission: "يتطلب تفعيل النماذج أو تعطيلها صلاحية تغيير إعدادات التطبيق، وهي ليست لديك.",
     shippedOff: "معطّل (عطّله تطبيقه)",
     statusUnknown: "غير معروف (تعذّرت قراءة نسخة التطبيق من هذا النموذج)",
+    afterSubmit: "بعد الإرسال: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "لا توجد قاعدة تعيين",
+    afterSubmitRules: "يعيّنها {{names}}",
+    afterSubmitNoFlow: "لا يوجد مسار تنبيه",
+    afterSubmitFlows: "ينبّهها {{names}}",
+    afterSubmitUnreadable: "بعد الإرسال: تعذّرت القراءة",
+    afterSubmitHowTo: "كيفية الإعداد",
   },
   slackSetup: {
     title: "رسائل Slack المباشرة",

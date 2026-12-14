@@ -29,6 +29,7 @@
   "scripts/step18-rationale-merge.test.ts",
   "scripts/strictness-ledger-doc.test.ts",
   "scripts/strictness-ledger.test.ts",
+  "src/ai/agent-access-permissions-retirement.test.ts",
   "src/ai/agent-lifecycle-retirement.test.ts",
   "src/ai/agent-memory-store-retirement.test.ts",
   "src/ai/agent-model-provider-retirement.test.ts",

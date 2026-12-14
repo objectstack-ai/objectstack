@@ -2434,6 +2434,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Outcome Messages",
         helpText: "Success message per handler outcome, as JSON: each key is a snake_case `outcome` value the handler returns in its success payload, and each value is the label shown for that outcome, e.g. {\"archived\": \"Archived\", \"already_archived\": \"Already archived\"}. A label may hold {{ result.* }} holes. An outcome with no entry shows the success message; a key the handler never returns is never shown. Not allowed beside a result dialog or `operation: 'update'`."
       },
+      outcomeSeverity: {
+        label: "Outcome Severity",
+        helpText: "Toast tone per handler outcome, as JSON: each key is an outcome the map above declares, each value one of info, success, warning, error. An outcome left out is shown as success. Style only: the action still succeeded."
+      },
       onSuccess: {
         label: "On Success",
         helpText: "Navigation after the action succeeds: the route to open, and where to open it."
@@ -3302,9 +3306,13 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Capabilities",
         description: "Skills and knowledge sources the agent can use."
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
-        label: "Access & Security",
-        description: "Who can use this agent and what safeguards apply."
+        label: "Safety",
+        description: "Safeguards and content policies the agent applies on every run."
       }
     },
     fields: {
@@ -3318,7 +3326,11 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       role: {
         label: "Role",
-        helpText: "Agent persona (e.g., \"Customer Support Specialist\")"
+        helpText: "Agent persona shown in the agent picker (e.g., \"Customer Support Specialist\"). Optional; defaults to \"A helpful assistant.\""
+      },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
       },
       avatar: {
         label: "Avatar",
@@ -3327,14 +3339,6 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       active: {
         label: "Active",
         helpText: "Enable/disable this agent"
-      },
-      surface: {
-        label: "Surface",
-        helpText: "Product surface this agent binds (ADR-0063 §1). Only skills whose own surface matches — or is 'both' — attach, and the agent's tool set is the union of those skills' tools. Default 'ask'.",
-        options: {
-          ask: "Ask (conversational surfaces)",
-          build: "Build (authoring surfaces)"
-        }
       },
       instructions: {
         label: "Instructions",
@@ -3360,13 +3364,9 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Skills",
         helpText: "Skill names (Agent→Skill→Tool architecture)"
       },
-      access: {
-        label: "Access",
-        helpText: "User IDs or role names who can chat with this agent"
-      },
-      permissions: {
-        label: "Permissions",
-        helpText: "Required permissions to use this agent"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "Guardrails",
@@ -3463,7 +3463,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "Surface",
-        helpText: "Agent surface this skill binds to (ADR-0063 §3). Binding it to an agent whose surface disagrees is a hard failure at resolve time, not a silent skip. Default 'ask'.",
+        helpText: "Which agent can use this skill: Ask answers questions in conversation, Build creates and changes the app, or choose Both. Defaults to Ask.",
         options: {
           ask: "Ask (conversational surfaces)",
           build: "Build (authoring surfaces)",
@@ -3630,6 +3630,18 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           keyword: "Keyword only (by words)",
           hybrid: "Hybrid (both)"
         }
+      },
+      "source.expand": {
+        label: "Bring with a hit",
+        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+      },
+      "source.expand.window": {
+        label: "Neighbouring passages",
+        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+      },
+      "source.expand.follow": {
+        label: "Related records",
+        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
       },
       "source.where": {
         label: "Records to index",

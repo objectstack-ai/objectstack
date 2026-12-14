@@ -4865,6 +4865,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Dernière erreur",
         help: "La phrase de la plateforme pour l'échec le plus récent : l'enregistrement, les tentatives et le type d'erreur. Jamais une valeur de champ d'un enregistrement, ni le texte propre du fournisseur."
       },
+      sync_backlog: {
+        label: "Synchronisations en attente",
+        help: "Synchronisations d'enregistrements publiées et pas encore terminées : le retard de la recherche de cette source pendant leur traitement. Vide quand aucune n'attend. Un rapprochement de la source qui se termine le remet à zéro."
+      },
+      sync_backlog_since: {
+        label: "En attente comptées depuis",
+        help: "Quand le décompte des attentes a recommencé à zéro pour la dernière fois, à la fin d'un rapprochement de la source. Les synchronisations publiées avant ne sont pas comptées. Vide tant qu'aucun rapprochement ne l'a remis à zéro."
+      },
       created_at: {
         label: "Créé le"
       },
@@ -5023,11 +5031,26 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Terminée le",
         help: "Renseigné par la plateforme quand le statut passe à Terminée, et effacé quand il ne l'est plus."
       },
+      object_name: {
+        label: "Objet associé",
+        help: "Nom technique de l’objet de l’enregistrement concerné par cette tâche. À renseigner avec « Associé à », ou aucun des deux."
+      },
+      record_id: {
+        label: "Associé à",
+        help: "L’enregistrement concerné par cette tâche. Il peut s’agir d’un enregistrement de n’importe quel objet."
+      },
       owner_id: {
         label: "Propriétaire"
       }
     },
     _views: {
+      by_due_date: {
+        label: "Par date d'échéance",
+        emptyState: {
+          title: "Aucune tâche pour l'instant",
+          message: "Les tâches que vous pouvez voir apparaissent ici, les plus proches de leur échéance en premier."
+        }
+      },
       assigned_to_me: {
         label: "Qui me sont assignées",
         emptyState: {
@@ -5061,6 +5084,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "Intitulé",
         help: "Le titre, ou la première ligne du corps quand le titre est vide. Tenu à jour par la plateforme."
+      },
+      object_name: {
+        label: "Objet associé",
+        help: "Nom technique de l’objet de l’enregistrement concerné par cette note. À renseigner avec « Associé à », ou aucun des deux."
+      },
+      record_id: {
+        label: "Associé à",
+        help: "L’enregistrement concerné par cette note. Il peut s’agir d’un enregistrement de n’importe quel objet."
       },
       owner_id: {
         label: "Propriétaire"

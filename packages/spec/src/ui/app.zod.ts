@@ -661,10 +661,15 @@ export const ObjectNavItemSchema = lazySchema(() => strictObject(navItemSurface(
     'URL filter conditions — targets the /:objectName/data bare surface via filter[<field>]=<value> params instead of a saved view. Values support template vars {current_user_id}, {current_org_id}. Mutually exclusive with recordId/viewName.',
   ),
   /**
-   * Deep-link auto-run (#4848): after landing on the object's LIST surface,
-   * the shell runs this declared action once — the entry navigates AND opens
-   * the action (e.g. a create dialog) in one click, instead of dropping the
-   * user on the list to find the toolbar button themselves.
+   * Deep-link open (#4848): after landing on the object's LIST surface, the
+   * shell opens this declared action's own dialog — the entry navigates AND
+   * opens the action (e.g. a create dialog) in one click, instead of dropping
+   * the user on the list to find the toolbar button themselves. The person
+   * still fills in the dialog or confirms, and cancelling runs nothing.
+   *
+   * An address opens an action's dialog, never runs it: an action with no
+   * dialog of its own (no params, no `confirmText`) is neither opened nor run,
+   * the rule a page address follows.
    *
    * This is the declared form of the `?runAction=<actionName>` URL contract
    * that cloud#844 shipped as two private string halves (objectui's
@@ -684,11 +689,11 @@ export const ObjectNavItemSchema = lazySchema(() => strictObject(navItemSurface(
    *
    * List-surface semantics only, so it composes with `viewName`, `filters`,
    * or the default view — but not with `recordId` (a record detail has no
-   * list toolbar to auto-run; rejected by `objectNavTargetExclusivity` so the
+   * list toolbar to open it from; rejected by `objectNavTargetExclusivity` so the
    * dead combination is unrepresentable rather than silently ignored).
    */
   runAction: z.string().optional().describe(
-    'Auto-run this declared action once on arrival at the object\'s list surface (deep-link "navigate = run action"). Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId.',
+    'Opens the action\'s own dialog (its params or its declared confirmation) on arrival at the object\'s list surface (deep-link "navigate = open action"). An address opens an action\'s dialog, never runs it: an action with no dialog of its own (no params, no confirmText) is neither opened nor run. Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId.',
   ),
 }));
 
@@ -726,18 +731,19 @@ export function objectNavTargetExclusivity(
         + 'Remove the extra field(s); runtime precedence would silently ignore them.',
     });
   }
-  // `runAction` is a LIST-surface contract (#4848): the consumer auto-runs the
-  // action from the list toolbar on arrival. A `recordId` entry lands on a
-  // record detail instead, so the declared auto-run would silently do nothing —
-  // the exact dead affordance the declared reference exists to make impossible.
+  // `runAction` is a LIST-surface contract (#4848): the consumer opens the
+  // action's own dialog from the list toolbar on arrival (an address opens an
+  // action's dialog, never runs it). A `recordId` entry lands on a record detail instead, so the
+  // declared deep link would silently do nothing — the exact dead affordance
+  // the declared reference exists to make impossible.
   if (item.runAction && item.recordId) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['runAction'],
       message:
-        '`runAction` cannot be combined with `recordId` — the auto-run fires on the object\'s '
-        + 'LIST surface, and a recordId entry lands on a record detail instead, so the declared '
-        + 'action would never run. Remove `recordId` to keep the list deep-link, or remove '
+        '`runAction` cannot be combined with `recordId` — the deep link opens the action on the '
+        + 'object\'s LIST surface, and a recordId entry lands on a record detail instead, so the '
+        + 'declared action would never open. Remove `recordId` to keep the list deep-link, or remove '
         + '`runAction` to keep the record deep-link.',
     });
   }

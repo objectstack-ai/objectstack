@@ -827,5 +827,16 @@ export const DEFAULT_CHANGES_BY_MAJOR: Readonly<Record<number, readonly Declared
         + 'now states the default the parser has always applied. There is nothing to write to keep '
         + 'the old behaviour.',
     },
+    {
+      key: 'ai/Agent:role',
+      from: '(none)',
+      to: '"A helpful assistant."',
+      reason:
+        'No stored or shipped agent changes: `role` was required, so every agent that parsed before '
+        + 'already writes one, and it keeps it. What changes is that an agent may now leave `role` out '
+        + '(cloud#5023 slice 1, customer-built agents), and then reads as "A helpful assistant.", the '
+        + 'wording the Studio create seed always pre-filled. The role is shown in the agent picker and '
+        + 'is never sent to the model; write `role` to show a different persona.',
+    },
   ],
 };

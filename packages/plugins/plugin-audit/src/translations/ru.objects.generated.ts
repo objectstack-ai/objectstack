@@ -94,7 +94,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "Недавние",
+        label: "Действия людей",
         emptyState: {
           title: "Нет событий аудита",
           message: "Активность появится здесь, когда пользователи начнут работать с платформой."
@@ -117,7 +117,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         label: "Конфигурация"
       },
       all_events: {
-        label: "Все"
+        label: "Все, включая системные события"
       }
     }
   },

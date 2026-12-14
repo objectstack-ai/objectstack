@@ -153,7 +153,11 @@ describe('the editor, Backspace and the commit rules a cell is given (objectstac
     expect(cellValueRefusal(amount, 'amount', null, t)).toBeNull();
     expect(cellValueRefusal({ type: 'email', label: 'Mail' }, 'mail', 'nobody', t)).toBe('validation.email|field=Mail');
     expect(cellValueRefusal({ type: 'email', label: 'Mail' }, 'mail', 'a@b.co', t)).toBeNull();
-    expect(cellValueRefusal({ type: 'url', label: 'Site' }, 'site', 'example.com', t)).toBe('validation.url|field=Site');
+    expect(cellValueRefusal({ type: 'url', label: 'Site' }, 'site', 'not a url', t)).toBe('validation.url|field=Site');
+    // The server's accept set after the bare-domain rule (objectstack#40630).
+    expect(cellValueRefusal({ type: 'url', label: 'Site' }, 'site', 'example.com', t)).toBeNull();
+    expect(cellValueRefusal({ type: 'url', label: 'Site' }, 'site', 'ftp://x', t)).toBeNull();
+    expect(cellValueRefusal({ type: 'url', label: 'Site' }, 'site', '/api/v1/storage/files/1', t)).toBeNull();
     expect(cellValueRefusal({ type: 'select', options: ['a'] }, 'pick', 'a', t)).toBeNull();
   });
 });

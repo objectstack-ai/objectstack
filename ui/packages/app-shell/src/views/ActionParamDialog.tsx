@@ -137,6 +137,7 @@ import {
   type ApiFetch,
 } from '@object-ui/react';
 import { getLazyFieldWidget, fileIdOf, buildValidationRules, resolveParamWidgetType } from '@object-ui/fields';
+import { normalizeUrlFieldValue } from '@objectstack/spec/data';
 import { useInitialFieldFocus } from '@object-ui/plugin-form/core';
 import { paramToField, paramDegradesWithoutTarget } from '../utils/paramToField.js';
 import { useActionDialogReturnFocus } from './actionDialogReturnFocus.js';
@@ -402,20 +403,28 @@ export function filterVisibleParams(
  * A `carryOver` param is exempt from all of it (objectui#6246): the spec's
  * contract is that its row value is submitted VERBATIM, so even a carried value
  * bound to an upload field goes out exactly as it was seeded.
+ *
+ * A `url` param's typed string goes out as `normalizeUrlFieldValue` stores it
+ * (`example.com` → `https://example.com`): the dialog accepts a bare domain by
+ * the form's shared url rule, so the action receives what a record write of
+ * the same value would store.
  */
 export function serializeParamValues(
   params: ActionParamDef[],
   values: Record<string, any>,
 ): Record<string, any> {
   const uploadNames = new Set<string>();
+  const urlNames = new Set<string>();
   for (const p of params) {
     if (p.carryOver) continue;
     const t = paramToField(p).type;
     if (t === 'file' || t === 'image') uploadNames.add(p.name);
+    if (resolveParamWidgetType(p.type) === 'url' && typeof values[p.name] === 'string') urlNames.add(p.name);
   }
-  if (uploadNames.size === 0) return values;
+  if (uploadNames.size === 0 && urlNames.size === 0) return values;
   const toId = (item: any) => fileIdOf(item) ?? item;
   const out: Record<string, any> = { ...values };
+  for (const name of urlNames) out[name] = normalizeUrlFieldValue(out[name]);
   for (const name of uploadNames) {
     const v = out[name];
     if (v == null) continue;

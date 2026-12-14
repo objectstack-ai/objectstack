@@ -51,6 +51,9 @@ import * as dataObjectstack from '@object-ui/data-objectstack';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 // Paid at collection, not in a case's clock: the source reaches `@objectstack/lint` on demand.
 import '@objectstack/lint';
+// Paid at collection, not inside a case's clock: ToolBindingFields (reached
+// through ObjectView) imports it dynamically (check:test-source-alias).
+import '@objectstack/metadata-core';
 import { buildViewTabs, loadViewOverrides, sanitizeViewOverride } from './ObjectView';
 import { answerObjectViewRead } from './__tests__/objectViewRoute';
 // @ts-expect-error — plain-JS shared helper, intentionally untyped (`allowJs: false`)
@@ -162,7 +165,7 @@ describe('objectui#5233 — a source-view filter change reaches users who have a
         // row an install has been carrying since then.
         plantOverlay(rows, {
             ...SOURCE_VIEW_AT_WRITE_TIME,
-            columnState: { order: ['status', 'name'], widths: { name: 220 } },
+            hiddenFields: ['owner'],
         });
 
         // The row really did capture the source view verbatim — the defect in
@@ -185,7 +188,6 @@ describe('objectui#5233 — a source-view filter change reaches users who have a
 
         plantOverlay(rows, {
             ...SOURCE_VIEW_AT_WRITE_TIME,
-            columnState: { order: ['status', 'name'], widths: { name: 220 } },
             sort: [{ field: 'created_at', order: 'desc' }],
             hiddenFields: ['owner'],
             rowHeight: 'compact',
@@ -194,7 +196,6 @@ describe('objectui#5233 — a source-view filter change reaches users who have a
 
         const tab = await tabAfterAdminEdit(ds);
 
-        expect(tab.columnState).toEqual({ order: ['status', 'name'], widths: { name: 220 } });
         expect(tab.sort).toEqual([{ field: 'created_at', order: 'desc' }]);
         expect(tab.hiddenFields).toEqual(['owner']);
         expect(tab.rowHeight).toBe('compact');
@@ -232,7 +233,7 @@ describe('objectui#5233 — rows written BEFORE this fix (the disposition, pinne
             ...SOURCE_VIEW_AT_WRITE_TIME,
             object: OBJECT_NAME,
             viewKind: 'list',
-            columnState: { order: ['status', 'name'] },
+            hiddenFields: ['owner'],
             _isOverride: true,
         });
 
@@ -240,7 +241,7 @@ describe('objectui#5233 — rows written BEFORE this fix (the disposition, pinne
 
         expect(tab.filter).toEqual(SOURCE_VIEW_AFTER_ADMIN_EDIT.filter);
         expect(tab.columns).toEqual(SOURCE_VIEW_AFTER_ADMIN_EDIT.columns);
-        expect(tab.columnState).toEqual({ order: ['status', 'name'] });
+        expect(tab.hiddenFields).toEqual(['owner']);
         // Nothing was rewritten to achieve that — the row is untouched at rest.
         expect(meta.saveItem).not.toHaveBeenCalled();
     });

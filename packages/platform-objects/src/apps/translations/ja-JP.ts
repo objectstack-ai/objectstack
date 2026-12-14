@@ -50,6 +50,7 @@ export const jaJP: TranslationData = {
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'AI アシスタントを接続' },
         nav_authorized_assistants: { label: '承認済みの AI アシスタント' },
+        nav_account_approval_delegations: { label: '不在時の委任' },
       },
     },
     setup: {

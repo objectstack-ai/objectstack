@@ -143,6 +143,17 @@ interface RecordDeleteDeps {
   restore?: (entryId: string) => Promise<unknown>;
   /** Labels for a refused restore's sentence; each falls back to the machine name. */
   refusalLabels?: RecycleBinRefusalLabels;
+  /**
+   * Remove ONE row through the object's owner's delete door instead of the
+   * data door (objectstack#40996) — the host's door call bound to the object
+   * (`client.work.tasks.delete` for `sys_task`). Pass it ONLY when the caller
+   * holds no `delete` grant on the object and the surface offered the Delete
+   * on rows the caller owns (`resolveOwnRowDelete` in `../utils/affordanceGrants`):
+   * then every row of the request, one or several, is removed through it, the
+   * door refusing any row the caller does not own with its own sentence. A
+   * door removal is permanent, so no recycle-bin entry is asked for.
+   */
+  deleteOwn?: (id: string) => Promise<unknown>;
 }
 
 /** The Undo action a delete toast carries (sonner's `action` shape). */
@@ -475,7 +486,7 @@ export const recordDelete = Object.freeze({
     // Bulk path — delete every record in parallel and report a summary.
     if (records && records.length > 1) {
       const results = await Promise.allSettled(
-        records.map((r) => dataSource.delete(objectName, r.id as string)),
+        records.map((r) => (deps.deleteOwn ? deps.deleteOwn(String(r.id)) : dataSource.delete(objectName, r.id as string))),
       );
       const refused = results.flatMap((r, i) =>
         r.status === 'rejected' ? [{ record: records[i], err: r.reason as unknown }] : [],
@@ -522,11 +533,17 @@ export const recordDelete = Object.freeze({
       // record was kept is the answer's fact, and the toast says so for every
       // caller. The callback changes nothing the adapter sends.
       let entryId: string | undefined;
-      await dataSource.delete(objectName, recordId as string, {
-        onRecycleBinEntry: (id) => {
-          entryId = id;
-        },
-      });
+      if (deps.deleteOwn) {
+        // The owner's delete door (objectstack#40996): a platform row it
+        // removes never enters the recycle bin, so there is no entry to ask for.
+        await deps.deleteOwn(String(recordId));
+      } else {
+        await dataSource.delete(objectName, recordId as string, {
+          onRecycleBinEntry: (id) => {
+            entryId = id;
+          },
+        });
+      }
       onRefresh?.();
       recordDelete.successToast(deps, record, entryId);
       return { success: true, reload: true, silent: true };

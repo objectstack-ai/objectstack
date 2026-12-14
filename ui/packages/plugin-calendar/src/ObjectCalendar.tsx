@@ -77,6 +77,7 @@ import {
   legacyRecordDrawerWidthKey,
   recordOverlayWidthStorageKey,
   toast,
+  WithheldFieldsNotice,
 } from '@object-ui/components';
 import {
   fieldReadOnlyByHand,
@@ -95,6 +96,13 @@ import {
   toDateInputValue,
   toDisplayDate,
   resolveAffordance,
+  readWithheldFieldNames,
+  refersToWithheldField,
+  withoutWithheldFilterFields,
+  withoutWithheldSort,
+  withheldNamesLeftOut,
+  NO_WITHHELD_NAMES_LEFT_OUT,
+  viewBindingFieldRefs,
   type SchemaLike,
 } from '@object-ui/core';
 
@@ -838,6 +846,23 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
   const filterScope = useFilterScope();
   const queryFilter = useResolvedFilter(schema.filter, filterScope);
 
+  // objectstack#40991 — the withheld names this calendar's own read leaves out
+  // (its filter's comparisons, its sort entries), drawn as the list view's
+  // notice line. A calendar whose events come from a host draws none: the host
+  // prunes its own request and says so itself.
+  const withheldLeftOut = useMemo(
+    () => (!hasExternalData && dataProvider === 'object'
+      ? withheldNamesLeftOut(readWithheldFieldNames(objectSchema), {
+          filter: queryFilter,
+          sort: schema.sort,
+          // objectstack#41020 — and its own `calendar` block bindings (a
+          // withheld start date places no event), as the list view names them.
+          refs: viewBindingFieldRefs(calendarConfig),
+        })
+      : NO_WITHHELD_NAMES_LEFT_OUT),
+    [hasExternalData, dataProvider, objectSchema, queryFilter, schema.sort, calendarConfig],
+  );
+
   // Fetch data based on provider
   useEffect(() => {
     // Skip internal fetch when data is managed by a parent component
@@ -985,9 +1010,13 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
           const expand = !perms?.isLoaded
             ? expandable
             : expandable.filter((f) => perms.checkField(objectName, f, 'read'));
+          // objectstack#34989 — a comparison or sort entry on a field a disabled
+          // package withholds is left out: the data door refuses the name
+          // (`400 INVALID_FIELD` / `INVALID_SORT`) and with it the calendar.
+          const withheld = readWithheldFieldNames(objectSchema);
           const result = await dataSource.find(objectName, {
-            $filter: queryFilter,
-            $orderby: convertSortToQueryParams(schema.sort),
+            $filter: withoutWithheldFilterFields(queryFilter, withheld),
+            $orderby: convertSortToQueryParams(withoutWithheldSort(schema.sort, withheld)),
             // The platform ceiling (objectui#7210, ruling a′). A calendar
             // still fetches the whole FILTERED set — it cannot lay out a month
             // from a page whose rows all fall in one week — but the fetch now
@@ -1064,13 +1093,22 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
       anchorSeededRef.current = true;
       return;
     }
+    // objectstack#34989 — a start field a disabled package withholds cannot be
+    // read, ordered or bounded (`400 INVALID_FIELD`): there is no record to
+    // anchor on, so the calendar opens on today, as it does for no answer. The
+    // view's filter goes without its comparisons on a withheld field.
+    const withheld = readWithheldFieldNames(objectSchema);
+    if (refersToWithheldField(anchorStartField, withheld)) {
+      anchorSeededRef.current = true;
+      return;
+    }
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
     const declaredType = (objectSchema?.fields as Record<string, any> | undefined)?.[anchorStartField]?.type;
     const params = recordAnchorQuery(
       initialDateAnchor,
       anchorStartField,
-      queryFilter,
+      withoutWithheldFilterFields(queryFilter, withheld),
       toStoredDateValue(startOfToday, declaredType, undefined),
     );
     let live = true;
@@ -1766,6 +1804,7 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
 
   const calendarView = (
     <div ref={pullRef} className={className}>
+      <WithheldFieldsNotice fields={withheldLeftOut} />
       {pullDistance > 0 && (
         <div
           className="flex items-center justify-center text-xs text-muted-foreground"

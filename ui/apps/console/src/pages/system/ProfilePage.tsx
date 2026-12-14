@@ -6,6 +6,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import {
   useAuth,
   usePasswordLengthRule,
@@ -102,7 +103,6 @@ export function ProfilePage() {
   const accessLabel = useResolvedAccessLabel(t);
   const { upload } = useUpload();
   const [name, setName] = useState(user?.name ?? '');
-  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
@@ -122,11 +122,11 @@ export function ProfilePage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setSaved(false);
 
     try {
       await updateUser({ name });
-      setSaved(true);
+      // [#40303 item 1] A save says so where every settings form does: a toast.
+      toast.success(t('profile.info.saved', { defaultValue: 'Profile updated successfully.' }));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -157,6 +157,7 @@ export function ProfilePage() {
     try {
       const result = await upload(new File([blob], AVATAR_NAME, { type: AVATAR_TYPE }));
       await updateUser({ image: result.url });
+      toast.success(t('profile.avatar.updated', { defaultValue: 'Photo updated.' }));
     } catch (err) {
       setAvatarError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -169,6 +170,7 @@ export function ProfilePage() {
     setAvatarError(null);
     try {
       await updateUser({ image: null as unknown as string });
+      toast.success(t('profile.avatar.removed', { defaultValue: 'Photo removed.' }));
     } catch (err) {
       setAvatarError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -290,14 +292,6 @@ export function ProfilePage() {
               <Alert variant="destructive">
                 <AlertCircle className="h-4 w-4" />
                 <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-            {saved && (
-              <Alert>
-                <CheckCircle2 className="h-4 w-4 text-green-600" />
-                <AlertDescription className="text-green-800 dark:text-green-400">
-                  {t('profile.info.saved', { defaultValue: 'Profile updated successfully.' })}
-                </AlertDescription>
               </Alert>
             )}
 

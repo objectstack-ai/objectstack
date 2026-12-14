@@ -95,7 +95,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "快照",
-        help: "提交時的記錄快照"
+        help: "執行開始時取得的記錄快照：執行自己的副本，在該執行的每個請求上都相同"
+      },
+      prior_values_json: {
+        label: "原值",
+        help: "觸發審批的那次更新之前，審批所涉欄位的取值、此請求開啟時的記錄，以及退回時的記錄"
       },
       flow_run_id: {
         label: "流程執行",
@@ -310,7 +314,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           revise: "退回修改",
           resubmit: "重新提交",
           ooo_substitute: "外出代理改派",
-          cancel: "作廢"
+          cancel: "作廢",
+          restore: "還原"
         }
       },
       actor_id: {
@@ -340,6 +345,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "轉入方",
         help: "槽位被移交到的待核准位址，依其儲存的寫法記錄：使用者 ID、電子郵件或職位位址（僅轉簽動作）。"
       },
+      restore_outcome: {
+        label: "還原結果",
+        help: "在還原記錄上：審批請求持有提交前值的每個欄位，以及它是否被還原、或因何被略過（已變動、關閉值、未寫入）。"
+      },
       attachments: {
         label: "附件",
         help: "佐證此動作的檔案——例如已簽署的合約或證明文件。"
@@ -367,7 +376,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_delegation: {
     label: "核准委派",
     pluralLabel: "核准委派",
-    description: "某人不在期間，直接指派給其本人的核准會轉給其代理人。",
+    description: "某人不在期間，直接指派給其本人的核准會轉給其代理人。每個人在「帳戶 → 收件匣 → 外出委派」中設定自己的委派。",
     fields: {
       id: {
         label: "委派 ID"
@@ -410,6 +419,13 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       active: {
         label: "生效中",
+        emptyState: {
+          title: "沒有委派",
+          message: "設定一則外出委派，你不在時核准就會轉給代理人。"
+        }
+      },
+      mine: {
+        label: "我的委派",
         emptyState: {
           title: "沒有委派",
           message: "設定一則外出委派，你不在時核准就會轉給代理人。"

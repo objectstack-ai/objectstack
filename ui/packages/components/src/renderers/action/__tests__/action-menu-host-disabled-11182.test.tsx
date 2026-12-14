@@ -75,13 +75,15 @@ function pendingHandler() {
 /**
  * The menu node. `label` names the trigger for `getByRole`; the one member runs
  * on mount through the menu's own execute path (`autoTrigger`), which is what
- * puts the menu in flight without opening the dropdown.
+ * puts the menu in flight without opening the dropdown. It asks first (a
+ * confirmation, answered yes by `tree`): `autoTrigger` opens, it never runs an
+ * action that asks nothing (see `../auto-trigger`).
  */
 function menuNode(member: Record<string, unknown> = {}, node: Record<string, unknown> = {}) {
   return {
     type: 'action:menu',
     label: 'More',
-    actions: [{ name: 'run', label: 'Run', type: 'api', ...member }],
+    actions: [{ name: 'run', label: 'Run', type: 'api', confirmText: 'Run it?', ...member }],
     ...node,
   };
 }
@@ -107,7 +109,7 @@ function tree(channel: Channel, schema: Record<string, unknown>, api: Handler) {
     menu = <SchemaRenderer schema={schema as never} />;
   }
   return (
-    <ActionProvider handlers={{ api }}>
+    <ActionProvider handlers={{ api }} onConfirm={async () => true}>
       <PredicateScopeProvider scope={SCOPE}>{menu}</PredicateScopeProvider>
     </ActionProvider>
   );

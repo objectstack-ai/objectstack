@@ -8,12 +8,12 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useContext } from 'react';
 import { useDataScope, SchemaRendererContext, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, usePredicateScope } from '@object-ui/react';
-import { ComponentRegistry, buildExpandFields, getRecordDisplayName, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, type SchemaLike } from '@object-ui/core';
-import { cn, Card, CardContent, NavigationOverlay } from '@object-ui/components';
+import { ComponentRegistry, buildExpandFields, getRecordDisplayName, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs, type SchemaLike } from '@object-ui/core';
+import { cn, Card, CardContent, NavigationOverlay, WithheldFieldsNotice } from '@object-ui/components';
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource, GalleryConfig, ObjectGallerySchema, QueryParams } from '@object-ui/types';
 import { ChevronRight, ChevronDown } from 'lucide-react';
-import { getCellRenderer, resolveCellRendererType, resolveFormulaValueType, readFileValues } from '@object-ui/fields';
+import { getCellRenderer, resolveCellRendererType, resolveFormulaValueType, readFileValues, type CellRendererProps } from '@object-ui/fields';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
 import { ListEmptyState, hasDeclaredFilter, filterNamesCurrentUser } from './ListEmptyState';
@@ -480,6 +480,22 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
     // `schema.filter`, so the effect does not re-run on every render.
     const filterScope = useFilterScope();
     const authoredFilter = useResolvedFilter(schema.filter, filterScope);
+    // objectstack#40991 — the withheld names this gallery's own read leaves
+    // out of its filter, drawn as the list view's notice line. A gallery whose
+    // cards come from a host draws none: the host prunes its own request and
+    // says so itself.
+    const withheldLeftOut = useMemo(
+        () => (fetchesForItself
+            ? withheldNamesLeftOut(readWithheldFieldNames(objectDef), {
+                filter: authoredFilter,
+                // objectstack#41020 — and its own bindings (a withheld cover
+                // draws no image), the `gallery` block and the flat pair it
+                // falls back to, as the list view names them.
+                refs: [...viewBindingFieldRefs(schema.gallery), schema.imageField, schema.titleField],
+            })
+            : NO_WITHHELD_NAMES_LEFT_OUT),
+        [fetchesForItself, objectDef, authoredFilter, schema.gallery, schema.imageField, schema.titleField],
+    );
 
     useEffect(() => {
         let isMounted = true;
@@ -551,7 +567,11 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                     // node's filter with its placeholders resolved
                     // (objectui#10666); a filter that carries none reaches
                     // the query structurally unchanged.
-                    $filter: authoredFilter as QueryParams['$filter'],
+                    //
+                    // objectstack#34989 — less its comparisons on a field a
+                    // disabled package withholds: the data door refuses the
+                    // name (`400 INVALID_FIELD`) and with it the gallery.
+                    $filter: withoutWithheldFilterFields(authoredFilter, readWithheldFieldNames(objectDef)) as QueryParams['$filter'],
                     ...(expand.length > 0 ? { $expand: expand } : {}),
                 });
 
@@ -665,29 +685,74 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         }));
     }, [defaultCollapsed]);
 
+    // [#40807] The objects the grouping's reference fields point at, read so a
+    // lookup group is named by its target's declared `nameField`, as the kanban
+    // swimlanes and the server-grouped grid name theirs. Keyed on the names
+    // (`ui/AGENTS.md` #10); a target in flight or unreadable is absent, and its
+    // groups are named by the record alone meanwhile.
+    const groupTargetsKey = JSON.stringify(
+        [...new Set((groupingFields ?? []).flatMap((f) => {
+            const def = objectDef?.fields?.[f.field];
+            return isExpandableFieldType(def) && typeof def?.reference === 'string' && def.reference ? [def.reference as string] : [];
+        }))].sort(),
+    );
+    const [groupTargetDefs, setGroupTargetDefs] = useState<{ key: string; defs: Record<string, unknown> } | null>(null);
+    useEffect(() => {
+        const names = JSON.parse(groupTargetsKey) as string[];
+        if (!names.length || !dataSource || typeof dataSource.getObjectSchema !== 'function') return;
+        let cancelled = false;
+        void Promise.all(names.map((name) => Promise.resolve(dataSource.getObjectSchema!(name)).then((d) => [name, d] as const, () => [name, undefined] as const)))
+            .then((answers) => {
+                if (cancelled) return;
+                const defs: Record<string, unknown> = {};
+                for (const [name, d] of answers) if (d && typeof d === 'object') defs[name] = d;
+                setGroupTargetDefs({ key: groupTargetsKey, defs });
+            });
+        return () => { cancelled = true; };
+    }, [dataSource, groupTargetsKey]);
+    const heldTargetDefs = groupTargetDefs?.key === groupTargetsKey ? groupTargetDefs.defs : undefined;
+
     const groupedItems = useMemo(() => {
         if (!isGrouped || !groupingFields) return [];
-        const map = new Map<string, { label: string; items: Record<string, unknown>[] }>();
+        const map = new Map<string, { label: string; segments: React.ReactNode[]; items: Record<string, unknown>[] }>();
         const keyOrder: string[] = [];
-        // [#38794] A lookup cell is the expanded record: keyed by its id and
-        // named by the shared referenced-record ladder, never "[object Object]".
-        const ref = (val: unknown): { id: string; title?: string } | null => {
+        // [#38794, #40807] Only a reference field's cell is a referenced record:
+        // keyed by its id and named by the target's `displayField` / `nameField`
+        // through the shared ladder. A cell with no id is not one.
+        const ref = (field: string, val: unknown): { id: string; title?: string } | null => {
             if (!val || typeof val !== 'object' || Array.isArray(val)) return null;
+            const def = objectDef?.fields?.[field];
+            if (def && !isExpandableFieldType(def)) return null;
             const v = val as Record<string, unknown>;
-            return { id: String(v.id ?? v._id ?? ''), title: referencedRecordTitle(undefined, v) };
+            const id = v.id ?? v._id;
+            if (id === undefined || id === null || id === '') return null;
+            const target = typeof def?.reference === 'string' ? heldTargetDefs?.[def.reference] : undefined;
+            const displayField = typeof def?.displayField === 'string' && def.displayField ? def.displayField : undefined;
+            return { id: String(id), title: referencedRecordTitle(target, v, displayField) };
+        };
+        // Any other structured cell is a value: grouped by its content and
+        // drawn in the header by the field's own cell renderer.
+        const segment = (field: string, val: unknown): { key: string; label: string; node?: React.ReactNode } => {
+            const r = ref(field, val);
+            if (r) return { key: r.id, label: r.title ?? r.id };
+            if (isEmptyValue(val)) return { key: '', label: '(empty)' };
+            if (typeof val === 'object') {
+                const json = JSON.stringify(val);
+                const enriched = buildEnrichedField(field);
+                const CellRenderer = getCellRenderer(resolveCellRendererType(enriched) || enriched.type || 'text');
+                return { key: json, label: json, node: <CellRenderer value={val} field={enriched as CellRendererProps['field']} /> };
+            }
+            return { key: String(val), label: String(val) };
         };
         for (const item of items) {
-            const key = groupingFields.map((f) => ref(item[f.field])?.id ?? String(item[f.field] ?? '')).join(' / ');
+            const parts = groupingFields.map((f) => segment(f.field, item[f.field]));
+            const key = parts.map((p) => p.key).join(' / ');
             if (!map.has(key)) {
-                const label = groupingFields
-                    .map((f) => {
-                        const val = item[f.field];
-                        const r = ref(val);
-                        if (r) return r.title ?? (r.id || '(empty)');
-                        return val !== undefined && val !== null && val !== '' ? String(val) : '(empty)';
-                    })
-                    .join(' / ');
-                map.set(key, { label, items: [] });
+                map.set(key, {
+                    label: parts.map((p) => p.label).join(' / '),
+                    segments: parts.map((p) => p.node ?? p.label),
+                    items: [],
+                });
                 keyOrder.push(key);
             }
             map.get(key)!.items.push(item);
@@ -700,9 +765,9 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         return keyOrder.map((key) => {
             const entry = map.get(key)!;
             const collapsed = key in collapsedGroups ? collapsedGroups[key] : defaultCollapsed;
-            return { key, label: entry.label, items: entry.items, collapsed };
+            return { key, label: entry.label, segments: entry.segments, items: entry.items, collapsed };
         });
-    }, [items, groupingFields, isGrouped, collapsedGroups, defaultCollapsed]);
+    }, [items, groupingFields, isGrouped, collapsedGroups, defaultCollapsed, objectDef, heldTargetDefs, buildEnrichedField]);
 
     if (loading && !items.length) return <div className="p-4 text-sm text-muted-foreground">Loading Gallery...</div>;
     // objectui#12217 — the empty state `ListView` draws for a grid, through the
@@ -718,16 +783,19 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
     // is not invited to create the first record.
     if (!items.length) {
         return (
-            <ListEmptyState
-                hasUserQuery={false}
-                hasBaseFilter={fetchesForItself && hasDeclaredFilter(authoredFilter)}
-                baseFilterNamesCurrentUser={fetchesForItself && filterNamesCurrentUser(authoredFilter, filterScope.currentUserId)}
-                mayCreate={perms.isLoaded && schema.objectName
-                    ? resolveAffordance('listNew', { objectSchema: objectDef as SchemaLike, objectName: schema.objectName, perms }).allowed
-                    : undefined}
-                t={t}
-                displayLocale={displayLocale}
-            />
+            <>
+                <WithheldFieldsNotice fields={withheldLeftOut} />
+                <ListEmptyState
+                    hasUserQuery={false}
+                    hasBaseFilter={fetchesForItself && hasDeclaredFilter(authoredFilter)}
+                    baseFilterNamesCurrentUser={fetchesForItself && filterNamesCurrentUser(authoredFilter, filterScope.currentUserId)}
+                    mayCreate={perms.isLoaded && schema.objectName
+                        ? resolveAffordance('listNew', { objectSchema: objectDef as SchemaLike, objectName: schema.objectName, perms }).allowed
+                        : undefined}
+                    t={t}
+                    displayLocale={displayLocale}
+                />
+            </>
         );
     }
 
@@ -921,6 +989,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
 
     return (
         <>
+            <WithheldFieldsNotice fields={withheldLeftOut} />
             {isGrouped ? (
                 <div className="space-y-2">
                     {groupedItems.map((group) => (
@@ -933,7 +1002,11 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                                 {group.collapsed
                                     ? <ChevronRight className="h-4 w-4 shrink-0" />
                                     : <ChevronDown className="h-4 w-4 shrink-0" />}
-                                <span>{group.label}</span>
+                                <span className="inline-flex flex-wrap items-center gap-1">
+                                    {group.segments.map((part, i) => (
+                                        <React.Fragment key={i}>{i > 0 && ' / '}{part}</React.Fragment>
+                                    ))}
+                                </span>
                                 <span className="ml-auto text-xs text-muted-foreground">{group.items.length}</span>
                             </button>
                             {!group.collapsed && renderGrid(group.items)}

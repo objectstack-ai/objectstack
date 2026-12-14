@@ -27,7 +27,7 @@ import { createHash } from 'node:crypto';
 import type { z } from 'zod';
 import { getMetadataTypeSchema, stripReadDecorations } from '@objectstack/spec/kernel';
 import type { MetadataValidationResult } from '@objectstack/spec/kernel';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { isViewFilterOrGroup } from '@objectstack/spec/ui';
 // [#5598] The READ path's share of the #5364 expansion. `zodIssuesToMetadataIssues`
 // is the ONE ranking this package speaks; the save path's 422 calls the same
@@ -264,7 +264,7 @@ export function computeMetadataDiagnostics(
     type: string,
     item: unknown,
 ): MetadataDiagnostics | undefined {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     const schema = getMetadataTypeSchema(singular);
     if (!schema) return undefined;
 
@@ -435,7 +435,7 @@ export function decorateMetadataItems<T>(type: string, items: T[]): T[] {
  * style locator) is kept as the gate wrote it.
  */
 function itemRelativeIssuePath(type: string, name: string, path: string): string {
-    const stackKey = stackKeyForType(PLURAL_TO_SINGULAR[type] ?? type);
+    const stackKey = stackKeyForType(pluralToSingular(type));
     if (!stackKey) return path;
     let rest: string | undefined;
     for (const prefix of [`${stackKey}[0]`, `${stackKey}.${name}`]) {
@@ -515,7 +515,7 @@ export function withPublishAdvisories(
     diagnostics: MetadataDiagnostics | undefined,
     advisories: readonly RuntimeAuthoringIssue[],
 ): MetadataDiagnostics | undefined {
-    if (advisories.length === 0 || !DRAFT_ADVISORY_TYPES.has(PLURAL_TO_SINGULAR[type] ?? type)) return diagnostics;
+    if (advisories.length === 0 || !DRAFT_ADVISORY_TYPES.has(pluralToSingular(type))) return diagnostics;
     const findingKey = (entry: { path: string; message: string }) => JSON.stringify([entry.path, entry.message]);
     const prior = diagnostics?.warnings ?? [];
     const seen = new Set(prior.map(findingKey));
@@ -634,7 +634,7 @@ export async function withFormLayoutWarnings<T>(
     served: T,
     getObject: ((name: string) => unknown) | undefined,
 ): Promise<T> {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     if ((singular !== 'form' && singular !== 'view') || !isRec(served) || !getObject) return served;
     const lint = await loadFormLayoutLint();
     if (!lint) return served;
@@ -729,7 +729,7 @@ export async function withListViewFieldWarnings<T>(
     served: T,
     getObject: ((name: string) => unknown) | undefined,
 ): Promise<T> {
-    if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'view' || !isRec(served) || !getObject) return served;
+    if (pluralToSingular(type) !== 'view' || !isRec(served) || !getObject) return served;
     const lint = await loadListViewFieldLint();
     if (!lint) return served;
     const objects: Rec[] = [];

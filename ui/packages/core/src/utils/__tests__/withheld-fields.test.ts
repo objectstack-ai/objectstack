@@ -13,9 +13,15 @@
 import { describe, it, expect } from 'vitest';
 import {
   NO_WITHHELD_FIELDS,
+  NO_WITHHELD_NAMES_LEFT_OUT,
+  withheldNamesLeftOut,
+  omitFilterFieldsNamed,
   readWithheldFieldNames,
   refersToWithheldField,
+  viewBindingFieldRefs,
   withheldFieldNamesOfFieldMap,
+  withoutWithheldFilterFields,
+  withoutWithheldSort,
 } from '../withheld-fields';
 
 const marked = () => ({
@@ -61,5 +67,99 @@ describe('refersToWithheldField (objectstack#34901)', () => {
     expect(refersToWithheldField('crm_projects', withheld)).toBe(false);
     expect(refersToWithheldField(undefined, withheld)).toBe(false);
     expect(refersToWithheldField('crm_project', NO_WITHHELD_FIELDS)).toBe(false);
+  });
+});
+
+/**
+ * objectstack#34989 — the rules every renderer's own read shares, so a view
+ * or page block on a withheld field is not refused `400 INVALID_FIELD` /
+ * `INVALID_SORT` while the package that adds the field is off.
+ */
+describe('withoutWithheldFilterFields (objectstack#34989)', () => {
+  const withheld = new Set(['crm_project']);
+
+  it('drops the comparisons on a withheld field, a dotted path included, and names what it dropped', () => {
+    const dropped = new Set<string>();
+    const out = withoutWithheldFilterFields(
+      ['and', ['crm_project', '=', 'p1'], ['amount', '>', 1], ['crm_project.name', 'contains', 'x']],
+      withheld,
+      dropped,
+    );
+    expect(out).toEqual(['amount', '>', 1]);
+    expect([...dropped]).toEqual(['crm_project']);
+  });
+
+  it('lowers an authored rule list or object filter first, then drops', () => {
+    expect(JSON.stringify(withoutWithheldFilterFields({ crm_project: 'p1', amount: 3 }, withheld))).not.toContain('crm_project');
+    expect(JSON.stringify(withoutWithheldFilterFields({ crm_project: 'p1', amount: 3 }, withheld))).toContain('amount');
+    expect(withoutWithheldFilterFields([{ field: 'crm_project', operator: 'equals', value: 'p1' }], withheld)).toBeUndefined();
+  });
+
+  it('answers undefined when every comparison was on a withheld field', () => {
+    expect(withoutWithheldFilterFields([['crm_project', '=', 'p1']], withheld)).toBeUndefined();
+  });
+
+  it('hands the filter back untouched, same identity, when nothing is withheld or nothing names it', () => {
+    const filter = { amount: 3 };
+    expect(withoutWithheldFilterFields(filter, NO_WITHHELD_FIELDS)).toBe(filter);
+    expect(withoutWithheldFilterFields(filter, withheld)).toBe(filter);
+    const ast = [['amount', '>', 1]];
+    expect(withoutWithheldFilterFields(ast, withheld)).toBe(ast);
+    expect(withoutWithheldFilterFields(undefined, withheld)).toBeUndefined();
+  });
+
+  it('keeps an or-group whole when its other member survives, and never touches a field that only shares a prefix', () => {
+    expect(omitFilterFieldsNamed(['or', ['crm_project', '=', 1], ['crm_projection', '=', 2]], withheld, new Set()))
+      .toEqual(['crm_projection', '=', 2]);
+  });
+});
+
+describe('withoutWithheldSort (objectstack#34989)', () => {
+  const withheld = new Set(['crm_project']);
+
+  it('drops a sort entry on a withheld field and keeps the rest in order', () => {
+    expect(withoutWithheldSort([{ field: 'crm_project', order: 'asc' }, { field: 'name', order: 'desc' }], withheld))
+      .toEqual([{ field: 'name', order: 'desc' }]);
+  });
+
+  it('hands the sort back untouched when nothing is left out, or when it is not an entry list', () => {
+    const sort = [{ field: 'name', order: 'asc' as const }];
+    expect(withoutWithheldSort(sort, withheld)).toBe(sort);
+    expect(withoutWithheldSort(sort, NO_WITHHELD_FIELDS)).toBe(sort);
+    expect(withoutWithheldSort(undefined, withheld)).toBeUndefined();
+  });
+});
+
+describe('viewBindingFieldRefs (objectstack#34989)', () => {
+  it('reads every …Field value and every …Fields / columns list entry, across blocks', () => {
+    expect(viewBindingFieldRefs(
+      { groupByField: 'crm_project', summarizeField: 'amount', hideEmptyFields: true, columns: ['name'] },
+      { startDateField: 'spent_on', tooltipFields: ['crm_project', 3], scale: 'week' },
+      undefined,
+      ['not', 'a', 'block'],
+    )).toEqual(['crm_project', 'amount', 'name', 'spent_on', 'crm_project']);
+  });
+});
+
+describe('withheldNamesLeftOut (objectstack#40991)', () => {
+  const withheld = new Set(['crm_project', 'crm_phase']);
+
+  it('names the roots of the dropped comparisons, sort entries and refs, once each, in first-seen order', () => {
+    expect(withheldNamesLeftOut(withheld, {
+      filter: ['and', ['crm_phase.name', '=', 'x'], ['amount', '>', 1], ['crm_project', '=', 'p1']],
+      sort: [{ field: 'crm_project', order: 'asc' }, { field: 'name', order: 'desc' }],
+      refs: ['crm_phase', 'status', undefined],
+    })).toEqual(['crm_phase', 'crm_project']);
+  });
+
+  it('agrees with what withoutWithheldFilterFields and withoutWithheldSort leave out', () => {
+    expect(withheldNamesLeftOut(withheld, { sort: [{ field: 'crm_phase', order: 'asc' }] })).toEqual(['crm_phase']);
+    expect(withheldNamesLeftOut(withheld, { filter: [['crm_project', '=', 'p1'], ['amount', '>', 1]] })).toEqual(['crm_project']);
+  });
+
+  it('is the one shared empty list when nothing is withheld or nothing names a withheld field', () => {
+    expect(withheldNamesLeftOut(NO_WITHHELD_FIELDS, { filter: [['crm_project', '=', 'p1']] })).toBe(NO_WITHHELD_NAMES_LEFT_OUT);
+    expect(withheldNamesLeftOut(withheld, { filter: [['amount', '>', 1]], sort: [{ field: 'name' }], refs: ['status'] })).toBe(NO_WITHHELD_NAMES_LEFT_OUT);
+    expect(withheldNamesLeftOut(withheld, {})).toBe(NO_WITHHELD_NAMES_LEFT_OUT);
   });
 });

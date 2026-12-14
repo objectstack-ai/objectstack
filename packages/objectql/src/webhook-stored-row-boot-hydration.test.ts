@@ -113,22 +113,54 @@ describe('a stored webhook row at boot: loadMetaFromDb registers it in its own h
         });
     }
 
+    for (const order of [[A, B], [B, A]]) {
+        it(`[#32692] two holders (${order[0] === A ? 'alpha' : 'beta'} first): a row its own holder's slot serves is not named by the census, and the Collision line names that holder only`, async () => {
+            for (const [own, other] of [[A, B], [B, A]]) {
+                warn.mockClear();
+                const got = await hydrate(order, [{ packageId: own, url: 'https://stored.example/row' }]);
+                expect(got.slots[own], own).toBe('https://stored.example/row');
+                const lines: string[] = warn.mock.calls.map((call: unknown[]) => String(call[0]));
+                // FROM: "No read serves them", although the row's holder serves it. TO: not named.
+                expect(lines.filter((line) => line.includes('metadata_sealed_overlay_unserved')), own).toEqual([]);
+                // FROM: the first-registered shipper named, and "every read … serves the stored row".
+                // TO: the row's own holder, and only its reads.
+                const collision = lines.filter((line) => line.includes('[Registry] Collision'));
+                expect(collision, own).toHaveLength(1);
+                expect(collision[0], own).toContain(`is shipped by package '${own}' and a runtime-authored row bound to that package`);
+                expect(collision[0], own).toContain(`in package '${own}' serves the stored row`);
+                expect(collision[0], own).not.toContain(other);
+                expect(collision[0], own).not.toContain('every read of');
+            }
+        });
+    }
+
+    it('[#32692] one holder: a row bound to it is served by its slot, so the census does not name it', async () => {
+        const got = await hydrate([A], [{ packageId: A, url: 'https://stored.example/row' }]);
+        expect(got.slots).toEqual({ [A]: 'https://stored.example/row' });
+        const lines: string[] = warn.mock.calls.map((call: unknown[]) => String(call[0]));
+        expect(lines.filter((line) => line.includes('metadata_sealed_overlay_unserved'))).toEqual([]);
+    });
+
     it('[#32692] CONTROL — one holder: a row naming a package that declares nothing keeps its reading (it is the one holder\'s), as before', async () => {
         const got = await hydrate([A], [{ packageId: S, url: 'https://stored.example/stray' }]);
         expect([got.holders, got.environment, got.slots]).toEqual([[A], undefined, { [A]: 'https://stored.example/stray' }]);
     });
 
     for (const order of [[A, B], [B, A]]) {
-        it(`[#32692] two holders (${order[0] === A ? 'alpha' : 'beta'} first): a row naming a package that holds no webhook of the name lands in no slot, and the boot census reports it`, async () => {
+        it(`[#32692, #34402] two holders (${order[0] === A ? 'alpha' : 'beta'} first): a row of an unrelated package that holds no webhook of the name lands in no holder's slot, and the boot census does not name it`, async () => {
             // FROM: the row took the first-registered holder's slot (alpha's,
             // or beta's in the other order), so that holder's events went to
-            // the row's URL. TO: no slot takes it.
+            // the row's URL. TO: no holder's slot takes it.
             const got = await hydrate(order, [{ packageId: S, url: 'https://stored.example/stray' }]);
             expect([got.holders, got.environment, got.stray]).toEqual([[A, B], undefined, undefined]);
             expect(got.slots).toEqual({ [A]: shipped(A), [B]: shipped(B) });
-            // A webhook is sealed (ADR-0131 D6): the census names the row.
+            // [#34402 ruling A 7666203447] FROM: a webhook is sealed (ADR-0131
+            // D6), so the census named the row "served by no read". TO: the row
+            // is its own package's item (`stray` is no holder, no holder's pair,
+            // meets neither namespace and depends on neither), served at its
+            // own address, so the census does not name it.
             const lines: string[] = warn.mock.calls.map((call: unknown[]) => String(call[0]));
-            expect(lines.some((line) => line.includes('metadata_sealed_overlay_unserved') && line.includes(T))).toBe(true);
+            expect(lines.filter((line) => line.includes('metadata_sealed_overlay_unserved') && line.includes(T))).toEqual([]);
         });
     }
 });
@@ -183,6 +215,22 @@ describe('a stored row of a two-holder name at boot, beyond the webhook (#32692)
         const lines = () => warn.mock.calls.map((call: unknown[]) => String(call[0]));
         return { registry, protocol, lines };
     }
+
+    it('[#32692] a retired-type action row bound to its own holder registers nothing, so the census still names it', async () => {
+        // ADR-0160 D7: the stored seam yields no item of an `ask_ai` action row.
+        // The census entry held for an own-slot row is named when nothing registers.
+        const body = (label: string, type: string) => ({ name: N, label, type, ...(type === 'url' ? { target: 'https://example.test/' } : {}) });
+        const { registry, lines } = await boot('action', [A], (id) => body(`shipped:${id}`, 'url'), [{ packageId: A, body: body('row:retired', 'ask_ai') }]);
+        expect((registry.getPackageScopedItem('action', N, A) as { label?: string } | undefined)?.label).toBe(`shipped:${A}`);
+        expect(lines().some((line: string) => line.includes('metadata_sealed_overlay_unserved') && line.includes(`action×1 (${N})`))).toBe(true);
+    });
+
+    it('[#32692] CONTROL — an action row bound to its own holder that registers is served by its slot, so the census does not name it', async () => {
+        const body = (label: string) => ({ name: N, label, type: 'url', target: 'https://example.test/' });
+        const { registry, lines } = await boot('action', [A], (id) => body(`shipped:${id}`), [{ packageId: A, body: body('row:own') }]);
+        expect((registry.getPackageScopedItem('action', N, A) as { label?: string } | undefined)?.label).toBe('row:own');
+        expect(lines().filter((line: string) => line.includes('metadata_sealed_overlay_unserved'))).toEqual([]);
+    });
 
     for (const order of [[A, B], [B, A]]) {
         const first = order[0] === A ? 'alpha' : 'beta';

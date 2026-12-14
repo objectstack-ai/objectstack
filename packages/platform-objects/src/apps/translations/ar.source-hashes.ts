@@ -67,6 +67,7 @@ export const arSourceHashes: Readonly<Record<string, string>> = {
   'apps.account.navigation.nav_account_api_keys.label': '8cda9851248b0490',
   'apps.account.navigation.nav_account_oauth_apps.label': '1b26cce61a4c10eb',
   'apps.account.navigation.nav_connect_agent.label': 'a4542422fb5e8a68',
+  'apps.account.navigation.nav_account_approval_delegations.label': 'aa944716f9e24c12',
   'apps.setup.label': 'e4bb0d8bcd47c273',
   'apps.setup.description': 'deacdfc679232a4a',
   'apps.setup.navigation.group_users_org.label': '0319b6b83dc6d419',

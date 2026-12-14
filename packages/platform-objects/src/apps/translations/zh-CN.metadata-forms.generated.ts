@@ -2434,6 +2434,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "按结果的成功消息",
         helpText: "按处理程序结果显示的成功消息，以 JSON 填写：每个键是处理程序在成功返回中给出的 snake_case `outcome` 值，每个值是该结果显示的文字，例如 {\"archived\": \"已归档\", \"already_archived\": \"此前已归档\"}。文字中可插入 {{ result.* }}。没有对应条目的结果显示成功消息；处理程序从不返回的键永远不会显示。不能与结果对话框或 `operation: 'update'` 同时使用。"
       },
+      outcomeSeverity: {
+        label: "按结果的提示语气",
+        helpText: "按处理程序结果设置提示的语气，以 JSON 填写：每个键是上面映射中声明的结果，每个值是 info、success、warning、error 之一。未列出的结果按成功显示。只改变样式：动作本身仍然成功。"
+      },
       onSuccess: {
         label: "成功后跳转",
         helpText: "动作成功后的跳转：要打开的路由，以及在哪里打开。"
@@ -3302,9 +3306,13 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "能力配置",
         description: "代理可使用的技能与知识来源"
       },
+      write_back: {
+        label: "回写",
+        description: "运行结果写回到所运行记录的哪个位置。"
+      },
       access: {
-        label: "访问与安全",
-        description: "谁能使用此代理以及防护措施"
+        label: "安全",
+        description: "代理每次运行时应用的防护措施与内容策略。"
       }
     },
     fields: {
@@ -3318,7 +3326,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       role: {
         label: "人设角色",
-        helpText: "代理人设（如：\"客户支持专家\"）"
+        helpText: "代理人设，显示在代理选择器中（如：\"客户支持专家\"）。可不填，默认为 \"A helpful assistant.\""
+      },
+      description: {
+        label: "说明",
+        helpText: "此代理做什么，供挑选、审核或停用它的管理员查看"
       },
       avatar: {
         label: "头像",
@@ -3327,14 +3339,6 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       active: {
         label: "启用",
         helpText: "启用或禁用此代理"
-      },
-      surface: {
-        label: "绑定产品界面",
-        helpText: "该智能体绑定的产品界面（ADR-0063 §1）。只有自身界面与之相符、或声明为 'both' 的技能才会挂载，而该智能体的工具集就是这些技能工具的并集。默认 'ask'。",
-        options: {
-          ask: "Ask（对话界面）",
-          build: "Build（创作界面）"
-        }
       },
       instructions: {
         label: "指令",
@@ -3360,13 +3364,9 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "技能",
         helpText: "技能名称（Agent→Skill→Tool 架构）"
       },
-      access: {
-        label: "访问",
-        helpText: "可以与此代理对话的用户 ID 或角色名"
-      },
-      permissions: {
-        label: "权限",
-        helpText: "使用此代理所需的权限"
+      writeBack: {
+        label: "回写字段",
+        helpText: "运行结果写入的对象及其文本、多行文本或 Markdown 字段。对象或字段不存在、或字段为其他类型时，发布会被拒绝。"
       },
       guardrails: {
         label: "护栏",
@@ -3463,7 +3463,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       surface: {
         label: "绑定智能体界面",
-        helpText: "该技能绑定的智能体界面（ADR-0063 §3）。把它挂到界面不相符的智能体上会在解析时直接报错，而不是悄悄跳过。默认 'ask'。",
+        helpText: "哪个智能体可以使用此技能：Ask 在对话中回答问题，Build 搭建和修改应用，也可以选「两者」。默认为 Ask。",
         options: {
           ask: "Ask（对话界面）",
           build: "Build（创作界面）",
@@ -3616,7 +3616,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "source.affinity": {
         label: "按提问人排序",
-        helpText: "可选。列出把与提问人相关的命中往前排的条目，例如 [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] 先排提问人本单位，再按上级单位逐级，最后其余；[{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] 让提问人负责的命中最多越过 3 条其他命中（1 到 20）。每个字段须列在筛选字段中，并指向用户（caller 为 user）或业务单位（caller 为 business_unit）；nearest 最多一条。不会丢弃命中，也不改分数，设置它不会触发重建。\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+        helpText: "可选。列出把与提问人相关的命中往前排的条目，例如 [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] 先排提问人本单位，再按上级单位逐级，最后其余；[{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] 让提问人负责的命中最多越过 3 条其他命中（1 到 20）。每个字段须列在筛选字段中，并指向用户（caller 为 user）或业务单位（caller 为 business_unit）；nearest 最多一条。不会丢弃命中，也不改分数，设置它不会触发重建。"
       },
       "source.retrieval": {
         label: "检索",
@@ -3630,6 +3630,18 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           keyword: "仅关键词（按词语）",
           hybrid: "混合（两者）"
         }
+      },
+      "source.expand": {
+        label: "命中时带出",
+        helpText: "命中时一并带出的内容，让答案不被截在半段。留空则不带出任何内容。设置它不会触发重建。"
+      },
+      "source.expand.window": {
+        label: "相邻段落",
+        helpText: "可选。命中段落前后各带出几段（同一文档内，1 到 9）。带出的段落不计入命中条数，答案中已有的段落不会重复带出。整篇切分（whole）下不可用：那时一篇文档只有一段。"
+      },
+      "source.expand.follow": {
+        label: "关联记录",
+        helpText: "可选。查找或主从字段，且须同时列在“筛选字段”中：每条命中会带出这些字段所指向的记录（对象、编号和显示名称），按提问人的权限读取。提问人无权读取的记录不会带出。多值查找最多带出前 10 条记录。只带一层。"
       },
       "source.where": {
         label: "要索引的记录",

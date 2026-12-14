@@ -111,9 +111,11 @@ stable across restarts of the same database.
 - **i18n / theming / portals**: `en` + `zh-CN` translations, light + dark
   themes, and an external client portal.
 
-> **Where is AI?** Deliberately absent. Agents are platform-owned (ADR-0063 —
-> third parties author skills/tools, never agents), and the open framework
-> exposes AI via `@objectstack/mcp` only. Rather than fake a demo, the
+> **Where is AI?** Deliberately absent. Skills are the primary way to extend
+> the chat agents `ask` and `build`, and since ADR-0164 a package may also
+> declare its own agents (jobs run on one record), but running one needs the
+> AI service, which the open framework does not ship: it exposes AI via
+> `@objectstack/mcp` only. Rather than fake a demo, the
 > coverage manifest **waives** `agent`/`tool`/`skill` with tracking issue
 > [#2610](https://github.com/objectstack-ai/objectstack/issues/2610).
 

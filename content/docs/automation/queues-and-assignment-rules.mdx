@@ -119,7 +119,7 @@ The moment someone claims it, the queue path stops applying: the other members l
 
 In the Console, a list of an object that carries the `queue` column has an **In a queue** toggle in its toolbar when your organization has at least one queue and the view's own filter does not require `owner_id` to hold a value (a top-level `equals`, `in` or `is_not_empty` condition on it, such as a "my records" view; one inside an OR group does not count), since a parked record has no owner. It narrows the list to parked records (`owner_id` empty and `queue` set); which of them you see is still the server's read filter, so a member sees what sits in their own queues.
 
-The toggle appears only where it can find something: on an object where a record of your organization sits in a queue now, or where an active assignment rule (the organization's own or a package's) routes new records into a queue. Nothing is declared for this; the server works it out and the Console reads it once per session from `GET /api/v1/auth/me/permissions` (`objectsUsingQueues`, which names only objects you may read). So the toggle on an object whose first record was just parked by hand appears from the next time the Console loads your permissions, for example after signing in again or reloading the page.
+The toggle appears only on an object where an active assignment rule (the organization's own or a package's) routes new records into a queue. An object whose records are only moved into a queue by hand, with no such rule, gets no toggle. Nothing else is declared for this; the server works it out from the rules and the Console reads it once per session from `GET /api/v1/auth/me/permissions` (`objectsUsingQueues`, which names only objects you may read). So the toggle on an object whose first queue rule was just switched on appears from the next time the Console loads your permissions, for example after signing in again or reloading the page.
 
 ## How a claim is spelled
 
@@ -142,11 +142,11 @@ There is no claim endpoint and no claim hook. The ownership gate admits this one
 
 Which of the three arrives is a matter of timing you do not control, so treat all three, straight after a claim, as one answer and not as an error: the record is no longer there to claim, so reload and move on. Do not write code or a test that expects `409` in particular. And neither `404` nor `403` says a colleague took the record: a deleted record, or one you were never admitted to, answers the same way.
 
-The line between `404` and `403` is not sharp either. The server checks a claim in several steps, and if the owner is set while those steps are running, you can get `403` for a record you can no longer read, and that `403` may carry the code `FORBIDDEN` in place of `PERMISSION_DENIED`. Read the status, not the code.
+The line between `404` and `403` is not sharp either. The server checks a claim in several steps, and if the owner is set while those steps are running, you can get `403` for a record you can no longer read, and that `403` may carry the code `FORBIDDEN` in place of `PERMISSION_DENIED`. Read the status, not the code: here `404` and `403` are one refusal, so this does not contradict branching on `error.code` elsewhere.
 
 One caller is outside this: someone who can edit the record and holds the transfer grant (`allowTransfer` or `modifyAllRecords`) is not claiming once the record has an owner. For them the same update is a transfer, and it succeeds.
 
-A claim of a record that is still unowned can be refused as well. If you cannot read the record, the answer is `404`, as for any record you cannot read. If you can read it and the sharing model gives you no edit on it, or the update is not a single-record claim of your own, the answer is `403 PERMISSION_DENIED`; a refusal from the ownership gate names the condition that failed in its message.
+A claim of a record that is still unowned can be refused as well. If you cannot read the record, the answer is `404`, as for any record you cannot read. If you can read it and the sharing model does not positively admit you, or the update is not a single-record claim of your own, the answer is `403 PERMISSION_DENIED`; a refusal from the ownership gate names the condition that failed in its message.
 
 The Console's **Claim** button on a record sends exactly this update. It appears only on a record that sits in a queue, and only after the server's explain answer says your claim would be admitted; when someone beats you to it, it says so.
 

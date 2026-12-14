@@ -65,6 +65,43 @@ export const SysWebhook = ObjectSchema.create({
   nameField: 'name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['name', 'object_name', 'url', 'active', 'updated_at'],
 
+  // [#40711] "Send test" on a webhook's record: one test delivery to its URL
+  // through the delivery queue, so an administrator can check the receiving
+  // system before a real record change fires (item 1 of the ruling on #39526).
+  // The door is `POST /api/v1/webhooks/test` (`webhook-test-send.ts`); it
+  // judges the caller as the redeliver door does (entitled to administer
+  // webhooks) and answers the first attempt's result as an `outcome`, whose
+  // copy is below. `record` only: a test is about one webhook, opened.
+  actions: [
+    {
+      name: 'send_test',
+      label: 'Send Test',
+      icon: 'send',
+      variant: 'secondary',
+      mode: 'custom',
+      locations: ['record'],
+      type: 'api',
+      method: 'POST',
+      target: '/api/v1/webhooks/test',
+      recordIdParam: 'webhookId',
+      confirmText: 'Send a test delivery to this webhook\'s URL now? It carries no record, and the receiving system sees it as a test (event webhook.test).',
+      outcomeMessages: {
+        delivered: 'Test delivered: the receiving system answered {{ result.responseCode }}.',
+        not_delivered: 'Test not delivered. See HTTP Deliveries for every attempt. Reason: {{ result.error }}',
+        sending: 'Test sent, but the receiving system has not answered yet. See HTTP Deliveries for the result.',
+      },
+      // #40960 (ruling B, record 7636978050) — the toast tone per outcome:
+      // `not_delivered` red, `sending` neutral; `delivered` stays success.
+      // `error` for not delivered is the analysis' proposal the maintainer may
+      // still strike for `warning` (the outbox keeps retrying a retryable miss).
+      outcomeSeverity: {
+        not_delivered: 'error',
+        sending: 'info',
+      },
+      refreshAfter: false,
+    },
+  ],
+
   listViews: {
     active: {
       type: 'grid',

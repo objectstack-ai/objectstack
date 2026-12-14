@@ -23,8 +23,10 @@
 
 /** Per object: the columns no ledger copy of its rows carries. */
 export const SIDE_COPY_COLUMNS: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>([
-  // The approvals request's subject snapshot (`plugin-approvals`).
-  ['sys_approval_request', Object.freeze(['payload_json'])],
+  // The approvals request's subject snapshot, and the prior values with the
+  // readings of the record it holds beside it (ADR-0019 R3, #40399), both
+  // narrowed per reader on the request row (`plugin-approvals`).
+  ['sys_approval_request', Object.freeze(['payload_json', 'prior_values_json'])],
 ]);
 
 /** The objects {@link SIDE_COPY_COLUMNS} lists. */

@@ -274,6 +274,8 @@ interface CacheableChatMessage {
   recordCitations?: StoredAnswerData['recordCitations'];
   /** objectstack#38609 — why the answer's turn ended and whether it may be resumed, cached as read. */
   turnEnd?: StoredAnswerData['turnEnd'];
+  /** objectstack#40182 — the answer's live result tables, cached as their queries (never rows). */
+  tables?: StoredAnswerData['tables'];
   /** objectstack#39249 — a user turn's stored files, local attachments and model note, cached so it draws again. */
   attachments?: Parameters<typeof userTurnPartsOf>[0]['attachments'];
   localAttachments?: Parameters<typeof userTurnPartsOf>[0]['localAttachments'];
@@ -446,6 +448,8 @@ export function sanitizeChatMessagesForCache(
       // objectstack#37487 — with every other kept data part
       // (`STORED_ANSWER_DATA_PARTS`): the verified citations list is cached as
       // the `data-record-citations` part, so its chips survive a cache reload.
+      // objectstack#40182 — a live result table is cached as its `data-table`
+      // part, the query alone: the browser cache never holds a row of it.
       // objectstack#39249 — a user turn is cached with its stored files, its
       // local attachments and its model note, so a cache restore draws the
       // bubble the live turn drew.
@@ -455,7 +459,12 @@ export function sanitizeChatMessagesForCache(
           : storedAnswerParts(
               message.content ?? '',
               message.role === 'assistant'
-                ? { charts: message.charts, recordCitations: message.recordCitations, turnEnd: message.turnEnd }
+                ? {
+                    charts: message.charts,
+                    recordCitations: message.recordCitations,
+                    turnEnd: message.turnEnd,
+                    tables: message.tables,
+                  }
                 : {},
             );
       if (message.role === 'assistant') {

@@ -1610,15 +1610,15 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
             expect(seedResult.success).toBe(true);
         });
 
-        it('rejects brand-new agent with not_creatable (allowRuntimeCreate:false)', async () => {
-            // `agent` has BOTH flags false (platform-owned, ADR-0063) → no
-            // runtime authoring allowed. (ADR-0088 retired the former
-            // `function` placeholder kind this test used to lean on.)
+        it('rejects brand-new job with not_creatable (allowRuntimeCreate:false)', async () => {
+            // `job` has BOTH flags false (a code artifact, #4509) → no runtime
+            // authoring allowed. The specimen was `agent` until ADR-0164 D1 made
+            // it runtime-creatable; ADR-0088 retired the `function` kind before that.
             await expect(
                 scoped.saveMetaItem({
-                    type: 'agent',
-                    name: 'my_agent',
-                    item: { name: 'my_agent', label: 'My Agent' },
+                    type: 'job',
+                    name: 'my_job',
+                    item: { name: 'my_job', label: 'My Job', schedule: { type: 'cron', expression: '0 0 * * *' }, handler: 'nope' },
                 }),
             ).rejects.toMatchObject({
                 code: 'NOT_CREATABLE',

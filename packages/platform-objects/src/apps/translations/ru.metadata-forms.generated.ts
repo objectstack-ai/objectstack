@@ -2434,6 +2434,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Сообщения по результату",
         helpText: "Сообщение об успехе для каждого результата обработчика в виде JSON: каждый ключ — значение `outcome` в snake_case, которое обработчик возвращает в успешном ответе, а каждое значение — метка для этого результата, например {\"archived\": \"Archived\", \"already_archived\": \"Already archived\"}. Метка может содержать подстановки {{ result.* }}. Для результата без записи показывается сообщение об успехе; ключ, который обработчик никогда не возвращает, никогда не показывается. Недопустимо вместе с диалогом результата или `operation: 'update'`."
       },
+      outcomeSeverity: {
+        label: "Тон уведомления по результату",
+        helpText: "Тон уведомления для каждого результата обработчика, в JSON: каждый ключ — результат, объявленный в карте выше, каждое значение — одно из info, success, warning, error. Результат без записи показывается как success. Меняется только стиль: действие всё равно выполнено."
+      },
       onSuccess: {
         label: "При успехе",
         helpText: "Навигация после успешного действия: какой маршрут открыть и где."
@@ -3302,9 +3306,13 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Возможности",
         description: "Навыки и источники знаний, которые может использовать агент."
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
-        label: "Доступ и безопасность",
-        description: "Кто может использовать этого агента и какие меры защиты действуют."
+        label: "Безопасность",
+        description: "Меры защиты и политики содержимого, которые агент применяет при каждом запуске."
       }
     },
     fields: {
@@ -3320,6 +3328,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Роль",
         helpText: "Персона агента (например, \"Специалист поддержки клиентов\")"
       },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+      },
       avatar: {
         label: "Аватар",
         helpText: "URL изображения аватара"
@@ -3327,14 +3339,6 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       active: {
         label: "Активен",
         helpText: "Включить/отключить этого агента"
-      },
-      surface: {
-        label: "Поверхность",
-        helpText: "Поверхность продукта, к которой привязан этот агент (ADR-0063 §1). Подключаются только навыки, собственная поверхность которых совпадает или равна 'both', а набор инструментов агента — объединение инструментов этих навыков. По умолчанию 'ask'.",
-        options: {
-          ask: "Ask (диалоговые поверхности)",
-          build: "Build (поверхности разработки)"
-        }
       },
       instructions: {
         label: "Инструкции",
@@ -3360,13 +3364,9 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Навыки",
         helpText: "Имена навыков (архитектура Агент→Навык→Инструмент)"
       },
-      access: {
-        label: "Доступ",
-        helpText: "ID пользователей или имена ролей, которые могут общаться с этим агентом"
-      },
-      permissions: {
-        label: "Разрешения",
-        helpText: "Разрешения, необходимые для использования этого агента"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "Меры защиты",
@@ -3463,7 +3463,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "Поверхность",
-        helpText: "Поверхность агента, к которой привязан этот навык (ADR-0063 §3). Привязка к агенту с другой поверхностью — жёсткая ошибка при разрешении, а не тихий пропуск. По умолчанию 'ask'.",
+        helpText: "Какой агент может использовать этот навык: Ask отвечает на вопросы в диалоге, Build создаёт и изменяет приложение, или выберите «Оба». По умолчанию — Ask.",
         options: {
           ask: "Ask (диалоговые поверхности)",
           build: "Build (поверхности разработки)",
@@ -3630,6 +3630,18 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           keyword: "Только ключевые слова (по словам)",
           hybrid: "Гибридный (оба)"
         }
+      },
+      "source.expand": {
+        label: "Bring with a hit",
+        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+      },
+      "source.expand.window": {
+        label: "Neighbouring passages",
+        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+      },
+      "source.expand.follow": {
+        label: "Related records",
+        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
       },
       "source.where": {
         label: "Records to index",

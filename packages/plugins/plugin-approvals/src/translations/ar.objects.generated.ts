@@ -95,7 +95,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "لقطة",
-        help: "لقطة السجل وقت الإرسال"
+        help: "لقطة السجل المأخوذة عند بدء التشغيل: نسخة التشغيل الخاصة، وهي نفسها في كل طلب من طلبات التشغيل"
+      },
+      prior_values_json: {
+        label: "القيم السابقة",
+        help: "القيم التي كانت للحقول المعنية بالموافقة قبل التحديث الذي بدأها، والسجل عند فتح هذا الطلب، والسجل عند إعادته"
       },
       flow_run_id: {
         label: "تشغيل التدفق",
@@ -310,7 +314,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           revise: "إعادة للمراجعة",
           resubmit: "إعادة إرسال",
           ooo_substitute: "استبدال بسبب الغياب",
-          cancel: "إلغاء"
+          cancel: "إلغاء",
+          restore: "استعادة"
         }
       },
       actor_id: {
@@ -340,6 +345,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "أُعيد إسناده إلى",
         help: "عنوان الموافِق المنتظَر الذي سُلِّمت إليه الخانة، بصيغته المخزّنة: معرّف مستخدم أو بريد إلكتروني أو عنوان منصب (لإجراءات إعادة الإسناد فقط)."
       },
+      restore_outcome: {
+        label: "نتيجة الاستعادة",
+        help: "في صف استعادة: كل حقل احتفظ الطلب بقيمته السابقة للإرسال، وهل أُعيد أو لماذا تُخطّي (تغيّر، قيمة مغلقة، لم يُكتب)."
+      },
       attachments: {
         label: "المرفقات",
         help: "ملفات تدعم هذا الإجراء — مثل عقد موقَّع أو دليل."
@@ -367,7 +376,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_delegation: {
     label: "تفويض الموافقة",
     pluralLabel: "تفويضات الموافقة",
-    description: "أثناء غياب شخص ما، تذهب الموافقات المسندة إليه شخصيًا إلى مفوَّضه.",
+    description: "أثناء غياب شخص ما، تذهب الموافقات المسندة إليه شخصيًا إلى مفوَّضه. يضبط كل شخص تفويضاته بنفسه من الحساب ← صندوق الوارد ← خارج المكتب.",
     fields: {
       id: {
         label: "معرّف التفويض"
@@ -410,6 +419,13 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       active: {
         label: "نشطة",
+        emptyState: {
+          title: "لا توجد تفويضات",
+          message: "أعلِن تفويضًا للغياب كي تُوجَّه الموافقات إلى بديل أثناء غيابك."
+        }
+      },
+      mine: {
+        label: "تفويضاتي",
         emptyState: {
           title: "لا توجد تفويضات",
           message: "أعلِن تفويضًا للغياب كي تُوجَّه الموافقات إلى بديل أثناء غيابك."

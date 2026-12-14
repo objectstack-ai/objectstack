@@ -95,7 +95,10 @@ export const FORM_REQUIRED_IN_GATED_SECTION_EXPLANATION: RuleExplanation = {
       'can carry a `visibleWhen` predicate, and on a signed-in form route that predicate can read who the ' +
       'user is. When such a section holds a field the object requires with no default, every user ' +
       'the predicate hides it from gets a form they cannot submit: the hidden section is skipped, the save ' +
-      'goes out without the field, and the server refuses it naming a field that is not on their screen.',
+      'goes out without the field, and the server refuses it naming a field that is not on their screen. ' +
+      'A section member written as `{ field, visibleWhen }` carries its own predicate, evaluated with the same ' +
+      'scope, so the same field behind an entry gated on the user is refused the same way, and such an entry ' +
+      'does not count as placing the field where every user can fill it.',
     'The rule does not decide whether the section really hides for someone: that depends on who opens the ' +
       'form. It refuses the combination of a required field and a predicate the object\'s own field rule ' +
       'cannot restate. A predicate over the record (`record`, `previous`, `parent`, a bare field) can be ' +
@@ -106,11 +109,12 @@ export const FORM_REQUIRED_IN_GATED_SECTION_EXPLANATION: RuleExplanation = {
     'A field counts as required when it declares `required: true`, no non-empty `defaultValue`, no ' +
       'choice option marked `default: true`, and is not `readonly`, `system` or computed (`formula`, ' +
       '`summary`, `autonumber`). A field the form fills through its `defaults`, or also places in a section ' +
-      'not gated on the user, is not refused. A section that takes its members from a field group ' +
-      '(`group`) is not read. To clear it, pick one: move the field to a section with no predicate on the ' +
-      'user; drop the predicate (to withhold data from some users, declare field-level security on a permission ' +
-      'set, which the server enforces); give the field a value every submission carries (a `defaultValue`, or ' +
-      'an entry in the form\'s `defaults`); or remove `required` from the field. A `requiredWhen` is no fix: ' +
-      'it cannot read the user, so a record it matches is still refused for a user the section hides from.',
+      'not gated on the user (by the section or by its own entry), is not refused. A section that takes its ' +
+      'members from a field group (`group`) is not read. To clear it, pick one: move the field to a section ' +
+      'with no predicate on the user; drop the section\'s or the entry\'s predicate (to withhold data from ' +
+      'some users, declare field-level security on a permission set, which the server enforces); give the ' +
+      'field a value every submission carries (a `defaultValue`, or an entry in the form\'s `defaults`); or ' +
+      'remove `required` from the field. A `requiredWhen` is no fix: it cannot read the user, so a record it ' +
+      'matches is still refused for a user the predicate hides the field from.',
   ],
 };
