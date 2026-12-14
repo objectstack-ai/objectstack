@@ -21,8 +21,9 @@ export const entry: SemanticMigration = {
   reason:
     'A `?` is not part of the pattern grammar. Read as written it can match no doc, so the group would claim '
     + 'nothing and every doc it was written to claim would keep only the audiences other books give it. Stored '
-    + 'books are not rewritten or refused at boot; the next save or publish of such a book is refused with the '
-    + 'fix named.',
+    + 'books are not rewritten or refused at boot; until such a book is next saved, a stored pattern holding a `?` '
+    + 'matches no doc, since `?` is matched as written and no doc name holds one; the next save or publish of such '
+    + 'a book is refused with the fix named.',
   acceptanceCriteria:
     'os validate reports no `include` pattern holding a `?`; each group claims the docs it is meant to.',
   relevantWhen: { kind: 'stack-declares', keys: ['books'] },
