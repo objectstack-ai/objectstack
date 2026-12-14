@@ -3255,6 +3255,7 @@ const fr = {
         changePayload: 'Contenu de la modification',
         before: 'Avant',
         after: 'Après',
+        valuesNotShown: 'L’objet « {{object}} » n’est pas disponible dans cet environnement : les valeurs enregistrées sur cette ligne ne sont donc pas affichées. Elles restent conservées dans le journal d’audit.',
         metadata: 'Métadonnées',
         system: 'Système',
       },

@@ -3338,6 +3338,7 @@ const zhHant = {
         changePayload: '變更內容',
         before: '變更前',
         after: '變更後',
+        valuesNotShown: '物件“{{object}}”在當前環境中不可用，此行記錄的改動前後值不顯示；這些值仍儲存在審計日誌中。',
         metadata: '中繼資料',
         system: '系統',
       },

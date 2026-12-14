@@ -3179,6 +3179,7 @@ const de = {
         changePayload: 'Änderungsdaten',
         before: 'Vorher',
         after: 'Nachher',
+        valuesNotShown: 'Das Objekt „{{object}}“ ist in dieser Umgebung nicht verfügbar, daher werden die in diesem Eintrag aufgezeichneten Werte nicht angezeigt. Sie bleiben im Audit-Protokoll gespeichert.',
         metadata: 'Metadaten',
         system: 'System',
       },

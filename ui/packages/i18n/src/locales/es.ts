@@ -3259,6 +3259,7 @@ const es = {
         changePayload: 'Contenido del cambio',
         before: 'Antes',
         after: 'Después',
+        valuesNotShown: 'El objeto «{{object}}» no está disponible en este entorno, por lo que no se muestran los valores registrados en esta entrada. Siguen almacenados en el registro de auditoría.',
         metadata: 'Metadatos',
         system: 'Sistema',
       },
