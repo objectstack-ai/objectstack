@@ -893,7 +893,8 @@ export function createObjectQLAdapterFactory(
   // the callback directly, and a driver without `beginTransaction` follows
   // the engine's ADR-0119 D1 warn-once degrade.
   let wrappedAdapter: unknown = null;
-  // The host's `secondaryStorage` and the verification store's identifier
+  // better-auth's `secondaryStorage` (set only on a host-built `authInstance`;
+  // the host session store option is retired) and the verification store's identifier
   // setting, read off the options better-auth builds this adapter with
   // (below): a credential write ends the reset tokens' cache entries with
   // their rows, and is refused where identifiers are not kept plain

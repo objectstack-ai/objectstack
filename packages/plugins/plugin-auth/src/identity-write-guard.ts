@@ -45,7 +45,7 @@ type LoggerLike = {
   debug?(msg: string): void;
 };
 
-/** Shape of better-auth's `secondaryStorage` (see secondary-storage.ts). */
+/** Shape of better-auth's `secondaryStorage`. */
 export interface SecondaryStorageLike {
   get(key: string): Promise<string | null | undefined>;
   set(key: string, value: string, ttl?: number): Promise<void>;
@@ -56,10 +56,11 @@ export interface IdentityWriteGuardOptions {
   packageId: string;
   logger?: LoggerLike;
   /**
-   * Resolves the EFFECTIVE better-auth secondaryStorage (kernel cache
-   * adapter or host-supplied). Undefined / throwing = session caching not
-   * wired = the D6 refresh is a no-op (single-node memory cache TTLs the
-   * stale snapshot out).
+   * Resolves the EFFECTIVE better-auth secondaryStorage. Undefined /
+   * throwing = session caching not wired = the D6 refresh is a no-op.
+   * `AuthPlugin` passes none: sessions live in the database only, and the
+   * host session store option is retired (`host-session-cache-retired.ts`),
+   * so on the platform this refresh never has a snapshot to keep coherent.
    */
   getSecondaryStorage?: () => SecondaryStorageLike | undefined;
 }
