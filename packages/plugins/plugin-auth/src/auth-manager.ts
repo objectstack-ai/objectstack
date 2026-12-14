@@ -345,6 +345,7 @@ import type { MintScimConnectionCredentialInput, MintedScimConnectionCredential 
 import type { OrganizationBoundaryJudge } from './scim-group-projection.js';
 import type { OidcAuthorizeGateAnswer, OidcAuthorizeGateRefusal } from './oauth-authorize-refusal.js';
 import { SignUpOfferResolver, type SignUpOfferOption } from './sign-up-offer.js';
+import { endOpenedAsAtDirectoryDeactivation } from './user-session-sweep-ends-opened-as.js';
 
 /**
  * Detect WebContainer (StackBlitz) environment.
@@ -5248,6 +5249,7 @@ export class AuthManager {
       // The directory's deactivation revokes the user's keys; a later
       // re-activation lifts the ban and re-arms none of them. After the ban, so
       // a revocation that cannot land never leaves the account enabled.
+      await endOpenedAsAtDirectoryDeactivation(engine as never, state.userId, this.config.logger as never);
       const revocation = await revokeDirectoryDeactivatedApiKeys(engine as never, state.userId);
       if (!revocation.complete) this.logScimKeyRevocationIncomplete(state.userId, revocation);
       // ...and suspends the AI service accounts the user is accountable for; a

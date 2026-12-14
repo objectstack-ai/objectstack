@@ -112,6 +112,7 @@ import {
   type RegistrationStore,
   resetOAuthGrantStore,
 } from './password-reset-ends-added-access.js';
+import type { OpenedAsRevokeReason } from './user-session-sweep-ends-opened-as.js';
 
 /**
  * The reason an administrator's forced reset records: `sys_session.revoke_reason`
@@ -384,10 +385,21 @@ export async function endSessionsActingFor(
   opts: {
     pageSize?: number;
     now?: number;
-    /** The `revoke_reason` each tombstone records. Absent ⇒ {@link FORCED_RESET_REVOKE_REASON}. */
-    reason?: ForcedRevocationReason;
+    /**
+     * The `revoke_reason` each tombstone records. Absent ⇒ {@link FORCED_RESET_REVOKE_REASON}.
+     * A door that ends the account's sessions records its own value
+     * (`user-session-sweep-ends-opened-as.ts`).
+     */
+    reason?: ForcedRevocationReason | OpenedAsRevokeReason;
     /** Sessions an earlier pass already ended ({@link EndedRows}); this pass adds the ones it ends. */
     ended?: EndedRows;
+    /**
+     * End only the sessions the user opened acting as another account, and
+     * leave the rows it signed in as itself to the caller: a door whose
+     * vendor sweep already ends those, by its own rule
+     * (`user-session-sweep-ends-opened-as.ts`).
+     */
+    openedAsOnly?: boolean;
   } = {},
 ): Promise<EndedSessions> {
   const ended = opts.ended ?? noEndedRows();
@@ -395,7 +407,8 @@ export async function endSessionsActingFor(
   const pageSize = Math.max(1, opts.pageSize ?? DEFAULT_PAGE_SIZE);
   const now = opts.now ?? Date.now();
   const result: EndedSessions = { ended: 0, failed: 0, read: true };
-  for (const column of ['user_id', 'impersonated_by'] as const) {
+  const columns = opts.openedAsOnly ? (['impersonated_by'] as const) : (['user_id', 'impersonated_by'] as const);
+  for (const column of columns) {
     const read = await walkByKey(
       engine,
       SystemObjectName.SESSION,
