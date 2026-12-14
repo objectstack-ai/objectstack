@@ -53,8 +53,8 @@ const ACTION_DOT: Record<string, string> = {
 /** The dot of a `restore` row whose write was refused: the record kept its values. */
 const REFUSED_RESTORE_DOT = 'bg-orange-500';
 
-/** The dot of a `restore` row that put back no field: the record kept its values, nothing refused. */
-const UNCHANGED_RESTORE_DOT = 'bg-slate-400';
+/** The dot of a `restore` row that put back no field: the restore's own hue, lighter, as nothing changed. */
+const UNCHANGED_RESTORE_DOT = 'bg-teal-300';
 
 /**
  * A `restore` row whose write was refused. The platform writes the restore

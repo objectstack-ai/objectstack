@@ -173,7 +173,7 @@ describe('the restore row on the approval timeline', () => {
     expect(unchanged.label).toBe(pack.actRestoreUnchanged);
     expect(done.dot).toContain('bg-teal-500');
     expect(refused.dot).toContain('bg-orange-500');
-    expect(unchanged.dot).toContain('bg-slate-400');
+    expect(unchanged.dot).toContain('bg-teal-300');
     for (const row of [done, refused, unchanged]) expect(row.dot).not.toContain('bg-muted-foreground');
     // The server's sentence stays below the refused row as its note.
     expect(screen.getByText(`"${REFUSED_NOTE}"`)).toBeTruthy();
