@@ -21,7 +21,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
-import type { EngineAggregateOptions, EngineQueryOptions } from '@objectstack/spec/data';
+import { referenceTargetOf, type EngineAggregateOptions, type EngineQueryOptions } from '@objectstack/spec/data';
+import { CLOUD_PROVIDED_OBJECT_NAMES } from '@objectstack/spec/system';
 
 import { AuditPlugin } from './audit-plugin.js';
 import {
@@ -322,6 +323,21 @@ describe('an activity query answers as if a referenced title were absent whereve
     }
   });
 
+  it('a reference into an unregistered cloud-only object does not refuse a query naming no parent', async () => {
+    // The premise: a registered object here references a cloud-only object this runtime does not register.
+    const reaches = (engine.registry.getAllObjects() as Array<{ name: string }>).some(({ name }) =>
+      Object.values(((engine as any).getSchema(name)?.fields ?? {}) as Record<string, unknown>).some((def) => {
+        let target: string | undefined;
+        try { target = referenceTargetOf(def); } catch { target = undefined; }
+        return !!target && CLOUD_PROVIDED_OBJECT_NAMES.includes(target) && !(engine as any).getSchema(target);
+      }),
+    );
+    expect(reaches).toBe(true);
+    const p = TITLE_PROBES[0];
+    expect((await find(CONTROL, contains(p, p.stored, false))).length).toBeGreaterThan(0);
+    expect(await find(CONTROL, contains(p, T.none, false))).toHaveLength(0);
+  });
+
   it('a system read is not judged', async () => {
     const p = OBJECT_PROBES[0];
     expect((await find(SYS, contains(p, p.stored, false))).length).toBeGreaterThan(0);
@@ -387,5 +403,21 @@ describe("the guard's title-bearing columns and the fields it asks about", () =>
     const titles = referenceTitlesPerRead(engine.getSchema, security, context, servedFieldsPerRead(security, context, undefined, 'test'));
     expect(await readerWithheldReferencedTitle(engine, titles, 'o')).toBe(true);
     expect(await readerWithheldReferencedTitle(engine, titles, 'p')).toBe(false);
+  });
+
+  it('a reference into an unregistered cloud-only object names no title on the query side; registered, it is judged as any other', async () => {
+    const cloud = CLOUD_PROVIDED_OBJECT_NAMES[0];
+    const schemas: Record<string, unknown> = {
+      o: { name: 'o', nameField: 'name', fields: { name: field('text'), ref: field('lookup', { reference: cloud }) } },
+    };
+    const engine = { getSchema: (object: string) => schemas[object] };
+    const withheldTitle = async (object: string) =>
+      object === cloud ? [] : Object.keys((schemas[object] as any)?.fields ?? {});
+    const security = { getReadableFields: withheldTitle, getQueryableFields: withheldTitle, canReadObject: async () => true };
+    const context = { userId: 'u', tenantId: 'org_1' };
+    const titlesNow = () => referenceTitlesPerRead(engine.getSchema, security, context, servedFieldsPerRead(security, context, undefined, 'test'));
+    expect(await readerWithheldReferencedTitle(engine, titlesNow(), 'o')).toBe(false);
+    schemas[cloud] = { name: cloud, nameField: 'name', fields: { name: field('text') } };
+    expect(await readerWithheldReferencedTitle(engine, titlesNow(), 'o')).toBe(true);
   });
 });

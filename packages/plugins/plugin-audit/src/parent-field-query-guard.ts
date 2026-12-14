@@ -86,10 +86,14 @@
  * per-object question is the pinned query's own, asked of each object.
  *
  * Measured on a stock showcase boot with its seeded admin: that admin is served
- * every field of every registered object, so its unpinned search over these
- * objects — the Setup audit-log list's search — is admitted, at three security
- * calls per registered object per such query. A reader withheld any field
- * anywhere is refused an unpinned query, as before.
+ * every field of every registered object, so its unpinned search over the
+ * ledger — the Setup audit-log list's search — is admitted, at three security
+ * calls per registered object per such query. On the activity stream an
+ * unpinned query over a title-bearing column also asks the referenced-title
+ * question below of every registered object, at one served-fields answer and
+ * one object admission per distinct target object per query; that admin is
+ * served every such title, so it is admitted there too. A reader withheld any
+ * field anywhere is refused an unpinned query, as before.
  *
  * ## A referenced record's title
  *
@@ -107,7 +111,11 @@
  * row, so the verdict does not depend on the query's values. A reference into
  * an object that is not registered serves no title to anyone, as on the
  * served rows, so a query that can reach one is refused for every non-system
- * reader. A reader served every such title, a reference into an object
+ * reader — except a reference into an object only the cloud runtime provides
+ * (`CLOUD_PROVIDED_OBJECT_NAMES`), which this runtime never registers and so
+ * whose titles no writer here can read: on the query side alone it is judged
+ * as naming no title. The served rows keep judging it closed. A reader served
+ * every such title, a reference into an object
  * titled by its id, and a deployment with no security service query the
  * column as before. The ledger's snapshots name a referenced record by its
  * id, so its guard declares no such column.
@@ -150,7 +158,8 @@
 
 import { operationUserMessage, type UserMessageCaller } from '@objectstack/core';
 import { sideCopyColumnsOf } from './side-copy-columns.js';
-import { FieldReferenceSchema, resolveDisplayField } from '@objectstack/spec/data';
+import { FieldReferenceSchema, referenceTargetOf, resolveDisplayField } from '@objectstack/spec/data';
+import { CLOUD_PROVIDED_OBJECT_NAMES } from '@objectstack/spec/system';
 import { ACTIVITY_STAMPED_COLUMNS } from './activity-changed-fields.js';
 import {
   resolveServedFields,
@@ -494,7 +503,9 @@ export function titleSourceFieldsOf(def: unknown): string[] {
  * `object`'s reference fields can name in its activity text
  * ({@link titleSourceFieldsOf}), or refused that record's object? The
  * question is the field redaction's own ({@link referenceTitlesPerRead}),
- * which answers `true` for a field that is not a reference. An object whose
+ * which answers `true` for a field that is not a reference; a reference into
+ * an unregistered cloud-only object is not asked
+ * ({@link namesUnregisteredCloudObject}). An object whose
  * definition cannot be read declares no reference here, as it declares none
  * to the redaction: its rows' titles are served as the redaction serves them.
  */
@@ -509,9 +520,31 @@ export async function readerWithheldReferencedTitle(
   } catch {
     def = undefined;
   }
-  const sources = titleSourceFieldsOf(def);
+  const fields = isRecord(def) && isRecord(def.fields) ? def.fields : {};
+  const sources = titleSourceFieldsOf(def).filter((field) => !namesUnregisteredCloudObject(engine, fields[field]));
   if (sources.length === 0) return false;
   return !(await titles(object, sources));
+}
+
+/**
+ * Whether a field declaration references an object only the cloud runtime
+ * provides that this engine does not register: no writer here can read such a
+ * target's title, so the query side judges the reference as naming none. A
+ * declaration whose target cannot be read is not one (it stays judged, closed).
+ */
+function namesUnregisteredCloudObject(engine: ParentObjectRegistryEngine, def: unknown): boolean {
+  let target: string | undefined;
+  try {
+    target = referenceTargetOf(def);
+  } catch {
+    return false;
+  }
+  if (!target || !CLOUD_PROVIDED_OBJECT_NAMES.includes(target)) return false;
+  try {
+    return !engine.getSchema?.(target);
+  } catch {
+    return false;
+  }
 }
 
 /** The refusal's shape — the engine's `PermissionDeniedError` envelope. */
