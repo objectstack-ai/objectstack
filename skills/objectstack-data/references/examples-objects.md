@@ -10,7 +10,7 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
 |:--|:--|:--|
 | `color` | `gray` | Tile colour behind the white `icon`: `gray` `blue` `teal` `green` `amber` `orange` `red` `pink` `purple` (no hex). Group the app's objects into a few business families, one name each, as the platform's own objects do: people `blue`, security `purple`, approvals and work `orange`, messaging `pink`, integrations `teal`, reference data and finance `green`, audit and settings `amber`. `red` only for an alert object; one nobody opens gets none |
 | `highlightFields` | derived | Ordered field keys used as a record's compact face: the columns a **related list** renders on the parent's detail page, and what a lookup picker shows. Declare it on the CHILD object (see [Relationships](../rules/relationships.md)) |
-| `nameField` | derived (e.g. `'name'`/`'title'`) | Record-title field: the stored field used as the record's display name. Use a single text/email field; a composite title to import, sort or search by is a stored computed field (a non-`formula` field with an `expression`); a text formula is display-only |
+| `nameField` | derived (e.g. `'name'`/`'title'`) | The stored field used as the record's display name. Use a single text/email field; a composite title to import, sort or search by is a stored computed field (a non-`formula` field with an `expression`); a text formula is display-only |
 | `ownership` | `'user'` | Whether `owner_id` exists at all, a different axis from `sharingModel` |
 
 ### Object Capabilities (`enable`)
@@ -19,7 +19,7 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
 |:--|:--|:--|
 | `fieldHistory` | on | A changed field's old → new values on the activity timeline, served per the reader's field read rule. `false`: off for the object. A field opts out with its own `fieldHistory: false`; a media or structured field (`json`, `address`, `code`…) shows values only with `true`, a credential never. `sys_audit_log` keeps its own grant |
 | `trackHistory` | `false` | Ledger view on the record page and the `history` API verb; not the values switch |
-| `apiMethods` | all | Whitelist over the six primitives (`get`, `list`, `create`, `update`, `delete`, `bulk`); derived verbs (search/export/upsert/…) follow automatically |
+| `apiMethods` | all | Whitelist over the six primitives (`get`, `list`, `create`, `update`, `delete`, `bulk`); derived verbs (search/export/upsert/…) follow automatically. Without `bulk`: no atomic parent-and-lines save, no related-tab Add ([Relationships](../rules/relationships.md)) |
 | `feeds` | `true` | Feed, comments, mentions; `false` hides the feed UI and rejects new comments |
 | `activities` | `true` | Activity timeline (`sys_activity` mirror of CRUD); `false` stops mirroring and hides the timeline |
 | `aiReadable` | — | Platform `sys_*` objects only; on an app object, `false` included, refused at parse |
@@ -91,8 +91,6 @@ export default ObjectSchema.create({
   highlightFields: ['subject', 'status', 'priority'],
   enable: {
     trackHistory: true,
-    feeds: true,
-    activities: true,
   },
   fields: {
     subject:     { type: 'text', required: true, maxLength: 255 },
