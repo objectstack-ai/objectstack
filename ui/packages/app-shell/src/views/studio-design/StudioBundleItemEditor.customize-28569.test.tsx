@@ -428,6 +428,10 @@ describe('a writable package (objectstack#28569)', () => {
     await waitFor(() => expect(mockClient.history).toHaveBeenCalled());
     await waitFor(() => expect(within(panel).getAllByText('ada').length).toBeGreaterThan(0), { timeout: 8000 });
     expect(within(panel).queryAllByTitle(t('engine.edit.rollback', 'en'))).toHaveLength(rollbacks);
+    // The open tab is written to the window's address, which outlives this
+    // case: put it back on the details tab for the cases after it.
+    fireEvent.click(screen.getByTestId('item-tab-details'));
+    await field('Subject');
   });
 
   it('objectstack#36901 — under the detail header the tabs share the one buffer, and × returns to the list', async () => {
