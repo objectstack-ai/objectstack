@@ -460,11 +460,13 @@ interface UseRecordApprovalsResult {
   /**
    * Which approval holds the record, whenever a lock answer said so — also
    * beside a pending request the viewer can see, where `recordLock` is `null`:
-   * the record page's one read answers the lock either way. `null` when no
-   * answer named a kind (not read, unlocked, or a service that names none).
-   * The record page hides Delete on `'master'` (objectstack#37195), as the
-   * grid's row menu does: the detail-row lock hook refuses a line's delete
-   * while its master is held.
+   * the record page's one read answers the lock either way, and a read of the
+   * hook's own (`refresh()`), which does not ask the door beside a pending
+   * request, keeps the kind the last answer named (objectstack#38841). `null`
+   * when no answer named a kind (not read, unlocked, or a service that names
+   * none). The record page's Delete reads the data lock's kind instead
+   * (`dataLock`, `recordDeleteRefusedByLock`, objectstack#37773), which every
+   * read asks.
    */
   lockSource: ApprovalLockSource | null;
   /**
@@ -904,9 +906,15 @@ function startRead(
         available: true,
         answered: true,
         recordLock,
-        // Read only when no visible pending request decides the lock; beside
-        // one, this read does not ask the door, so no kind is known.
-        lockSource: recordLock?.lockSource ?? null,
+        // Read only when no visible pending request decides the lock. Beside
+        // one, this read does not ask the door, and the kind the last answer
+        // named is kept (objectstack#38841): a `refresh()` after a decision
+        // that leaves the request pending does not drop a master's hold the
+        // record page's read reported. The next answer that names a kind, or
+        // a read with no pending request, replaces it.
+        lockSource: pending
+          ? entries.get(key)?.snapshot.lockSource ?? null
+          : recordLock?.lockSource ?? null,
       });
     } catch (err: any) {
       if (latestSeq.get(key) !== seq) return;
