@@ -258,10 +258,13 @@ export function StudioPackageMenu({
   };
 
   // Delete, once its confirmation is armed and answered: the package is gone,
-  // so Studio leaves for its entry, which opens the package the person was
-  // last in that is still listed, else the list of packages
-  // (`StudioEntryRedirect`). Nothing of the deleted package is left to keep,
-  // so the host's unsaved-work veto is not asked.
+  // so Studio leaves for its entry (`StudioEntryRedirect`), which opens the
+  // package the person was last in that is still listed. When there is none
+  // it goes where `studioEntryFallbackPath` says: Setup → Packages for a
+  // holder of `setup.access` and `manage_platform_settings`, else the Loose
+  // list of flows; Studio has no page that lists packages. Nothing of the
+  // deleted package is left to keep, so the host's unsaved-work veto is not
+  // asked.
   const remove = async (mode: PackageDeleteMode) => {
     setBusy('delete');
     try {
