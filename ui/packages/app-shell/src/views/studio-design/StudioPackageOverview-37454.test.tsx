@@ -198,6 +198,18 @@ beforeEach(() => {
       const path = url.pathname;
       const method = (init?.method ?? 'GET').toUpperCase();
       if (path === '/api/v1/packages') return json({ success: true, data: listed });
+      // objectstack#41133 — the detail door: the listed row with the disable
+      // door's verdict beside it (`true` for a writable package). The ⋯ menu
+      // draws Disable, Enable and Delete from this answer.
+      const detail = /^\/api\/v1\/packages\/([^/]+)$/.exec(path);
+      if (detail && method === 'GET') {
+        const row = (listed as Array<{ manifest: { id: string }; writable?: boolean }>).find(
+          (r) => r.manifest.id === decodeURIComponent(detail[1]),
+        );
+        return row
+          ? json({ success: true, data: { ...row, disableable: row.writable === true } })
+          : json({ success: false, error: { code: 'not_found', message: 'Package not found' } }, 404);
+      }
       const door = /^\/api\/v1\/packages\/([^/]+)\/(commits|export|revert)$/.exec(path);
       if (door) {
         const [, id, verb] = door;
@@ -334,9 +346,26 @@ describe('the overview header: name, two chips, the description, and the ⋯ men
     expect(screen.getAllByTestId('studio-package-menu')).toHaveLength(1);
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
     const content = await screen.findByTestId('studio-package-menu-content');
+    // objectstack#41133 — an enabled, authored package draws every row but
+    // Enable; the rows and what each does are pinned in the menu's own file.
+    await waitFor(() => expect(within(content).getByTestId('studio-package-menu-delete')).toBeInTheDocument(), { timeout: 8000 });
     expect(within(content).getAllByRole('menuitem').map((i) => i.getAttribute('data-testid'))).toEqual(
-      STUDIO_PACKAGE_MENU_ITEMS.map((id) => `studio-package-menu-${id}`),
+      STUDIO_PACKAGE_MENU_ITEMS.filter((id) => id !== 'enable').map((id) => `studio-package-menu-${id}`),
     );
+  });
+
+  it('the state chip follows the package list when it is announced changed (objectstack#41133)', async () => {
+    renderAt(`/studio/${OWN}/overview`);
+    await overviewRead('Sales');
+    const chip = () => within(overviewHeader()).getByTestId('studio-overview-chip-state');
+    expect(chip()).toHaveAttribute('data-enabled', 'true');
+    // The package is disabled elsewhere (the ⋯ menu's Disable announces it).
+    listed = PACKAGE_LIST.data.map((row) => (row.manifest.id === OWN ? { ...row, enabled: false } : row));
+    window.dispatchEvent(new CustomEvent('objectui:packages-changed'));
+    await waitFor(() => expect(chip()).toHaveAttribute('data-enabled', 'false'), { timeout: 8000 });
+    expect(chip()).toHaveTextContent('Disabled');
+    // Still the same page: the row stayed on screen through the re-read.
+    expect(within(overviewHeader()).getByTestId('studio-overview-title')).toHaveTextContent('Sales');
   });
 
   it('CONTROL: no ⋯ for a user without manage_metadata; the header is still drawn', async () => {
@@ -591,13 +620,17 @@ describe('Export is a button of the overview header, and has left the ⋯ menu w
   });
 
   // objectstack#38150 — the adopt row retired with its door (`POST /packages/:id/adopt-orphans`).
-  it('the ⋯ menu holds edit info, duplicate and Manage in Setup: no export row, no revert row, no adopt row', async () => {
+  // objectstack#41133 — Disable and Delete are rows again on an enabled, authored package.
+  it('the ⋯ menu holds edit info, duplicate, disable, delete and Manage in Setup: no export row, no revert row, no adopt row', async () => {
     renderAt(`/studio/${OWN}/overview`);
     await overviewRead('Sales');
     const content = await openMenu();
+    await waitFor(() => expect(within(content).getByTestId('studio-package-menu-delete')).toBeInTheDocument(), { timeout: 8000 });
     expect(within(content).getAllByRole('menuitem').map((i) => i.getAttribute('data-testid'))).toEqual([
       'studio-package-menu-edit',
       'studio-package-menu-duplicate',
+      'studio-package-menu-disable',
+      'studio-package-menu-delete',
       'studio-package-menu-manage',
     ]);
     expect(within(content).queryByText(t('engine.packages.detail.export', 'en-US'))).toBeNull();

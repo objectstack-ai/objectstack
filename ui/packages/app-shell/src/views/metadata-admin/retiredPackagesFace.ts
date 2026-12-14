@@ -16,7 +16,8 @@
  *  | Export, Revert to last publish        | Studio's 概览 header and its Publish history tab             |
  *  | Publish / discard the pending changes | Studio's top bar Publish and 概览's Pending tab; the revert  |
  *  | Import, New Package                   | Setup → Packages' header                                      |
- *  | View info, Enable, Disable, Delete    | Setup → Packages' detail sheet                                |
+ *  | View info                             | Setup → Packages' detail sheet                                |
+ *  | Enable, Disable, Delete               | Setup → Packages' detail sheet, and Studio's 「⋯」 package menu on the open package (objectstack#41133) |
  *  | the loose items                       | Setup → Packages' loose-items line (adoption retired, objectstack#38150) |
  *
  * Its addresses are bookmarks and the retired `metadata/package` routes (the
