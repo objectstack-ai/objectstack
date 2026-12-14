@@ -221,6 +221,14 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'every-stack',
     why: 'a duplicate in any named collection of a composed package: no key set narrower than the whole stack',
   },
+  '19:trust-proxy-range-floor': {
+    class: 'code',
+    why: 'besides a stack\'s `server` block, the same networks a host hands `AuthPlugin` or the dispatcher in code',
+  },
+  '19:trust-proxy-true-refused': {
+    class: 'code',
+    why: 'besides a stack\'s `server` block, the same value a host hands `AuthPlugin` or the dispatcher in code',
+  },
   '19:view-column-state-retired': { class: 'deployment', why: 'stored view rows only' },
   '19:view-forms-move-to-form-type': {
     class: 'deployment',
@@ -467,7 +475,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     entries: ['nav-keywords-empty-list-refused', 'translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
   },
   { site: 'mappings[]', stack: { mappings: [{ name: 'm' }] }, entries: ['incremental-source-delete-policy-stated'] },
-  { site: 'books[]', stack: { books: [{ name: 'b' }] }, entries: ['book-audience-two-gates-and-catch-all-claim-refused', 'book-public-reaches-own-docs-or-names'] },
+  { site: 'books[]', stack: { books: [{ name: 'b' }] }, entries: ['book-audience-two-gates-and-catch-all-claim-refused', 'book-public-reaches-own-docs-or-names', 'doc-audience-decided-by-governing-books'] },
   { site: 'requires (a knowledge capability)', stack: { requires: ['knowledge'] }, entries: ['knowledge-service-held-without-embedder-or-store'] },
   {
     site: 'knowledgeSources[]',

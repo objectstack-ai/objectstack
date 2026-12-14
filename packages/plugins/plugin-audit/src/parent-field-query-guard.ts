@@ -47,10 +47,11 @@
  * way: the fields this reader is served unmasked are
  * {@link resolveServedFields} — the composition the activity redaction serves
  * rows with — and the reader withholds a field when that set lacks one the
- * security service reads as the system. When the serve seam answers "no
- * answer" (`undefined`: no security service, or one that cannot resolve the
- * object), the redaction serves the text whole, so a predicate over it
- * discloses nothing the rows do not, and the query passes.
+ * security service reads as the system. With no security service installed
+ * the redaction serves the text whole, so a predicate over it discloses
+ * nothing the rows do not, and the query passes. Where a service is installed
+ * but has no answer for this reader about the object (`undefined`, or a
+ * throw), the redaction serves none of it, so the query is refused.
  *
  * ## Which parent
  *
@@ -309,8 +310,10 @@ export function pinnedParentObject(where: unknown, guarded: string): string | nu
 /**
  * Does the security answer for `context` withhold any field of `object`?
  *
- * The served set is the redaction's ({@link resolveServedFields}); `undefined`
- * from it is the serve seam's "narrow nothing", and answers `false`. The full
+ * The served set is the redaction's ({@link resolveServedFields}): `unnarrowed`
+ * (no security service installed) is the serve seam's "narrow nothing", and
+ * answers `false`; `withheld` (an installed service has no answer for this
+ * reader) serves no value, and answers `true`. The full
  * set is the security service's read projection as the system. When that
  * cannot be had, the answer is `true` — fail closed, as the redaction treats a
  * text of unknown provenance.
@@ -322,7 +325,8 @@ export async function readerWithholdsParentField(
   logger?: FieldRedactionLogger,
 ): Promise<boolean> {
   const served = await resolveServedFields(security, object, context, logger);
-  if (served === undefined) return false;
+  if (served.kind === 'unnarrowed') return false;
+  if (served.kind === 'withheld') return true;
   let all: string[] | undefined;
   try {
     all = await security.getReadableFields(object, SYSTEM_CTX as never);
@@ -330,7 +334,7 @@ export async function readerWithholdsParentField(
     all = undefined;
   }
   if (!Array.isArray(all)) return true;
-  const servedSet = new Set(served.map(String));
+  const servedSet = new Set(served.fields.map(String));
   return all.some((field) => !servedSet.has(String(field)));
 }
 

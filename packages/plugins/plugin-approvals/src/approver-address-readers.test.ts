@@ -145,6 +145,11 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: 'the other half of that partition',
   },
+  'admin-rescue-note.ts · waitsOnAdministratorsOnly · pending.every((slot) => on.has(slot))': {
+    role: 'slot-vs-slot',
+    why: '[#39801] is every pending slot one the admin_rescue slate opened on: the stored slate against the live '
+      + 'slate, both in their stored spelling; no caller identity is compared, so every reader is served the same flag',
+  },
   'approval-service.ts · issueActionTokens · pending.includes(approverId)': {
     role: 'slot-vs-slot',
     why: 'server code names the slot a token is minted for; tokens bind a slot, not a caller',

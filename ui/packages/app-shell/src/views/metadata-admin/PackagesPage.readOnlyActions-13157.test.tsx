@@ -21,17 +21,27 @@
  * A row with no boolean verdict is never treated as writable, as the badge
  * draws it. Enable is not refused on a read-only package, so a disabled one
  * still offers it.
+ *
+ * objectstack#41133 — the verdicts are facts of the package, the same for
+ * every caller, and every package write door requires `manage_metadata`. An
+ * organization admin who holds `setup.access` without it can open the sheet
+ * and was offered Disable and Delete, each answering 403. Pinned in its own
+ * block: the sheet offers Disable, Enable and Delete only to a
+ * `manage_metadata` holder, and says why when it withholds one.
  */
 
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 
 import { PackageDetailSheet, type InstalledPackageRow } from './PackagesPage';
 import { t } from './i18n';
-// Pay the source's dynamic `@objectstack/lint` load during collection, never inside a clocked case.
+// Pay the source's dynamic `@objectstack/lint` and `@objectstack/metadata-core` loads during collection,
+// never inside a clocked case.
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 const label = (key: string) => t(`engine.packages.detail.${key}`, 'en');
 
@@ -166,5 +176,90 @@ describe('PackageDetailSheet offers write actions only on a writable package (ob
     await renderSheet(row(false, { scope: 'project', enabled: false }));
     expect(screen.getByRole('button', { name: label('enable') })).toBeInTheDocument();
     expect(offered(WRITES)).toEqual([]);
+  });
+});
+
+/** A `/me/permissions` answer holding exactly `held`. */
+function answer(held: string[]): MePermissionsAuthenticatedResponse {
+  return {
+    authenticated: true,
+    userId: 'u1',
+    tenantId: null,
+    positions: [],
+    hasAnyQueue: false,
+    objectsUsingQueues: [],
+    permissionSets: [],
+    systemPermissions: held,
+    objects: {},
+    fields: {},
+  } as MePermissionsAuthenticatedResponse;
+}
+
+/** The shipped `organization_admin` set: Setup, and no `manage_metadata`. */
+const ORG_ADMIN = answer(['manage_org_users', 'setup.access', 'setup.write', 'manage_mailboxes', 'manage_connector_connections']);
+const METADATA_ADMIN = answer(['setup.access', 'manage_metadata']);
+
+async function renderSheetAs(perms: MePermissionsAuthenticatedResponse, pkg: InstalledPackageRow) {
+  render(
+    <MePermissionsProvider initialPermissions={perms}>
+      <MemoryRouter>
+        <PackageDetailSheet pkg={pkg} open onOpenChange={() => {}} onChanged={() => {}} />
+      </MemoryRouter>
+    </MePermissionsProvider>,
+  );
+  await screen.findByTestId('pkg-scope');
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
+describe('PackageDetailSheet offers a lifecycle action only to a manage_metadata holder (objectstack#41133)', () => {
+  const capabilityReason = () => screen.queryByTestId('pkg-detail-capability-reason');
+
+  it('an organization admin without manage_metadata is offered neither Disable nor Delete on a writable package, and is told why', async () => {
+    await renderSheetAs(ORG_ADMIN, row(true));
+    // The package itself allows both: its badge still reads Writable.
+    expect(screen.getByTestId('pkg-scope')).toHaveTextContent(t('engine.packages.scope.writable', 'en'));
+    expect(offered(WRITES)).toEqual([]);
+    expect(offered(READS)).toEqual(READS);
+    expect(capabilityReason()).toHaveTextContent(t('engine.packages.noCapability', 'en'));
+  });
+
+  it('the same caller is not offered Enable on a disabled package', async () => {
+    await renderSheetAs(ORG_ADMIN, row(false, { scope: 'project', enabled: false }));
+    expect(screen.queryByRole('button', { name: label('enable') })).toBeNull();
+    expect(capabilityReason()).toHaveTextContent(t('engine.packages.noCapability', 'en'));
+  });
+
+  it('a module the package lets be disabled is not said to be one this caller can disable', async () => {
+    const module: InstalledPackageRow = { ...row(false), disableable: true };
+    await renderSheetAs(ORG_ADMIN, module);
+    expect(offered(WRITES)).toEqual([]);
+    expect(screen.getByTestId('pkg-detail-readonly-reason')).toHaveTextContent(label('readOnly'));
+    expect(capabilityReason()).not.toBeNull();
+    cleanup();
+
+    // CONTROL: a holder is offered Disable there, and told so.
+    await renderSheetAs(METADATA_ADMIN, module);
+    expect(offered(WRITES)).toEqual(['disable']);
+    expect(screen.getByTestId('pkg-detail-readonly-reason')).toHaveTextContent(label('readOnlyDisableable'));
+    expect(capabilityReason()).toBeNull();
+  });
+
+  it('where the package allows nothing, the read-only reason stands alone: no capability line', async () => {
+    await renderSheetAs(ORG_ADMIN, row(false));
+    expect(offered(WRITES)).toEqual([]);
+    expect(screen.getByTestId('pkg-detail-readonly-reason')).toBeInTheDocument();
+    expect(capabilityReason()).toBeNull();
+  });
+
+  it('CONTROL: a manage_metadata holder is offered every write action, with no capability line', async () => {
+    await renderSheetAs(METADATA_ADMIN, row(true));
+    expect(offered(WRITES)).toEqual(WRITES);
+    expect(capabilityReason()).toBeNull();
+    cleanup();
+    await renderSheetAs(METADATA_ADMIN, row(false, { scope: 'project', enabled: false }));
+    expect(screen.getByRole('button', { name: label('enable') })).toBeInTheDocument();
+    expect(capabilityReason()).toBeNull();
   });
 });

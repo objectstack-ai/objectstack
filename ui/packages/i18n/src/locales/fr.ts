@@ -2717,6 +2717,8 @@ const fr = {
       cryptoRefusalTitle: "Ce déploiement ne peut pas chiffrer les secrets",
       platformManagedTitle: "Géré par la plateforme",
       platformManagedBody: "La plateforme d'hébergement fournit et configure ceci pour cet environnement ; il n'est donc pas réglé ici.",
+      notFoundTitle: "Cette page de paramètres n’existe pas",
+      notFoundBody: "Aucune page de paramètres ne s’appelle « {{namespace}} ». Vérifiez l’adresse ou ouvrez la page depuis le menu Paramètres système.",
       aiProviderManaged: "Le fournisseur d'IA, son modèle et ses identifiants sont gérés par la plateforme.",
       cryptoRefusalSubjectSuffix: "est déclaré chiffré, aucune écriture n'a donc eu lieu.",
       cryptoRefusalNoSubject: "La valeur déclarée chiffrée a été refusée, aucune écriture n'a donc eu lieu.",

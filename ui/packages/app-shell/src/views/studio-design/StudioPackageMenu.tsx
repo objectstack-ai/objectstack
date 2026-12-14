@@ -3,19 +3,32 @@
 /**
  * The 「⋯」 package menu (objectstack#37139), at the end of 概览 Overview's
  * header (objectstack#37454; ADR-0084, amended 2026-11-26). With the Studio
- * home gone (objectstack#36908), it is the door to the Packages page's
- * development-face actions on the open package that are not buttons of the
- * page itself. Its rows, in their order (objectstack#37958; ADR-0084, amended
- * 2026-11-28):
+ * home gone (objectstack#36908), it is the door to the whole-package actions
+ * on the open package that are not buttons of the page itself. Its rows, in
+ * their order (objectstack#37958; ADR-0084, amended 2026-11-28; and
+ * objectstack#41133, amended 2026-12-13, which restores the rows the epic's
+ * decision 9 lists):
  *
- *   1. Edit package info — the development face's Edit dialog; greyed on a
- *      read-only package.
- *   2. Duplicate as a new package — the development face's Duplicate form, in
- *      a dialog. The server refuses to duplicate a read-only package
- *      (`DUPLICATE_SOURCE_NOT_A_BASE`) and the development face does not offer
- *      it there, so it is greyed there too.
- *   3. Manage in Setup… — Setup → Packages on this package's row, where it is
- *      enabled, disabled or deleted.
+ *   1. Edit package info — the Edit dialog; greyed on a read-only package.
+ *   2. Duplicate as a new package — the Duplicate form, in a dialog. The
+ *      server refuses to duplicate a read-only package
+ *      (`DUPLICATE_SOURCE_NOT_A_BASE`), so it is greyed there too.
+ *   3. Disable, or Enable — one row. Disable is drawn on an enabled package
+ *      the disable door accepts (the served `disableable`), behind the
+ *      confirmation Setup → Packages shows; Enable on a disabled package,
+ *      and it runs at once.
+ *   4. Delete package — drawn only on a package the server calls `writable`,
+ *      one authored in this environment, behind the confirmation Setup →
+ *      Packages shows.
+ *   5. Manage in Setup… — Setup → Packages on this package's row: the list of
+ *      all packages, and where one is installed, imported, upgraded or
+ *      uninstalled.
+ *
+ * Rows 3 and 4 are drawn from the package's own served verdicts, read from
+ * its detail door (`readPackageLifecycle`), and by the rule Setup's detail
+ * sheet asks (`packageLifecycleOffers`): no verdict, no row. An installed or
+ * marketplace package therefore draws no Delete, and Disable only where it is
+ * `disableable`; uninstalling one stays Setup's.
  *
  * Export and Revert to last publish were rows here until objectstack#37958:
  * Export is now a button of the overview's header and the revert stands on its
@@ -24,24 +37,38 @@
  * its door (objectstack#38150): loose items move by an explicit selection now
  * (`POST /packages/:id/move-in`).
  *
- * Every request, dialog and form is the development face's own, imported from
- * `metadata-admin/packageActions.tsx`; ⛔ never a second copy. What differs is
- * where the answer goes: a toast, as everywhere else in Studio, instead of the
- * sheet's message line. Publishing every draft is not here: 概览's Pending tab
- * and the top bar's Changes and Publish already do it. Disabling, enabling
- * and deleting stay in Setup → Packages (question 1 on the amendment, ruled
- * B), reached by Manage in Setup….
+ * Every request, dialog and form is `metadata-admin/packageActions.tsx`'s,
+ * the ones Setup → Packages' detail sheet runs; ⛔ never a second copy. What
+ * differs is where the answer goes: a toast, as everywhere else in Studio,
+ * instead of the sheet's message line. Publishing every draft is not here:
+ * 概览's Pending tab already does it.
+ *
+ * What Studio does around a lifecycle action on the package that is open
+ * (ADR-0084, amended 2026-12-13, question 1 re-ruled):
+ *
+ *   - before a disable, the confirmation also says how many unpublished
+ *     drafts the package has (the Delete confirmation always has);
+ *   - after a disable or an enable it stays on 概览, which re-reads its row
+ *     (the 使用中 / 已停用 chip) on the `objectui:packages-changed`
+ *     announcement this menu makes, and the row turns to Enable or Disable;
+ *   - after a delete it leaves for Studio's entry (`/studio`), which opens
+ *     the package the person was last in that is still listed, else the list
+ *     of packages.
  *
  * The host draws the menu only where there is a current package (never on
  * `~all`) and only for a `manage_metadata` holder
- * (`useCanAuthorMetadata`). Writability the host has not learned yet (still
- * reading, or the read failed) greys nothing: the server's write gate stays the
- * authority, the same courtesy posture as the rest of Studio.
+ * (`useCanAuthorMetadata`); rows 3 and 4 ask that capability themselves too,
+ * through the shared rule, and ask it of the set Studio's entry gate read
+ * (`useHoldsManageMetadata`), which answers inside the console where the
+ * session's provider is not mounted around Studio. Writability the host has not learned yet (still
+ * reading, or the read failed) greys nothing on rows 1 and 2: the server's
+ * write gate stays the authority, the same courtesy posture as the rest of
+ * Studio.
  */
 
 import * as React from 'react';
 import { toast } from 'sonner';
-import { Copy, MoreHorizontal, Pencil, Settings } from 'lucide-react';
+import { Copy, MoreHorizontal, Pencil, Power, PowerOff, Settings, Trash2 } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -54,20 +81,57 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@object-ui/components';
+import { errorCodeIs } from '@object-ui/types';
+import { AUTHORING_CAPABILITY, useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import {
+  DeletePackageDialog,
+  DISABLE_RESTRICTED_BY_VALIDATION_RULE,
+  DisablePackageDialog,
   DuplicatePackageForm,
   EditPackageDialog,
+  deletePackage,
+  packageLifecycleOffers,
+  readPackageLifecycle,
+  setPackageEnabled,
+  type PackageDeleteMode,
+  type PackageLifecycleFacts,
 } from '../metadata-admin/packageActions.js';
 import type { PackageManifestRow } from '../metadata-admin/PackagesPage.js';
 import { setupPackagePath } from '../metadata-admin/packageSource.js';
 import { duplicatePackage, fetchListedPackageManifests } from './packages-io.js';
+import { STUDIO_ROOT_PATH } from './studioAddress.js';
+import { useStudioEntryPermissions } from './studioEntryPermissions.js';
 
-/** The menu's items, in their order; each `data-testid` is `studio-package-menu-<item>`. */
-export const STUDIO_PACKAGE_MENU_ITEMS = ['edit', 'duplicate', 'manage'] as const;
+/**
+ * The menu's items, in their order; each `data-testid` is
+ * `studio-package-menu-<item>`. `disable` and `enable` are one row, drawn as
+ * the one the package's state allows; `disable`, `enable` and `delete` are
+ * drawn only where the package's served verdicts offer them.
+ */
+export const STUDIO_PACKAGE_MENU_ITEMS = ['edit', 'duplicate', 'disable', 'enable', 'delete', 'manage'] as const;
 export type StudioPackageMenuItem = (typeof STUDIO_PACKAGE_MENU_ITEMS)[number];
 
-type Busy = 'edit' | 'duplicate' | null;
+type Busy = 'edit' | 'duplicate' | 'toggle' | 'delete' | null;
+
+/** The announcement a changed package list makes; 概览 and the switcher re-read on it. */
+const PACKAGES_CHANGED_EVENT = 'objectui:packages-changed';
+
+/**
+ * Whether this caller holds `manage_metadata`, asked the way that has an
+ * answer inside Studio. The console draws `/studio/*` outside the session's
+ * permission provider, so `useCanAuthorMetadata` has nothing to read there
+ * and fails open; the set Studio's entry gate read
+ * (`useStudioEntryPermissions`) is a loaded answer in that place, and a set
+ * that does not list the capability withholds the rows. Where no entry gate
+ * provides a set (a host that mounts the menu on its own), the session's
+ * answer stands alone.
+ */
+function useHoldsManageMetadata(): boolean {
+  const entrySet = useStudioEntryPermissions();
+  const session = useCanAuthorMetadata();
+  return session && (entrySet === undefined || entrySet.includes(AUTHORING_CAPABILITY));
+}
 
 const failureText = (e: unknown, locale: string): string =>
   e instanceof Error && e.message ? e.message : t('engine.packages.detail.actionFailed', locale);
@@ -99,6 +163,32 @@ export function StudioPackageMenu({
   const [editOpen, setEditOpen] = React.useState(false);
   const [dupOpen, setDupOpen] = React.useState(false);
   const [dupRefusal, setDupRefusal] = React.useState<string | null>(null);
+  const [disableOpen, setDisableOpen] = React.useState(false);
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
+
+  // objectstack#41133 — Disable, Enable and Delete are drawn from the open
+  // package's own served verdicts, read from its detail door on arrival and
+  // again after each of them answers. `null` until the read answers, and when
+  // it fails: an answer the server did not give offers no row.
+  const canManage = useHoldsManageMetadata();
+  const [lifecycle, setLifecycle] = React.useState<{ packageId: string; facts: PackageLifecycleFacts } | null>(null);
+  const [lifecycleRead, setLifecycleRead] = React.useState(0);
+  React.useEffect(() => {
+    let cancelled = false;
+    readPackageLifecycle(packageId).then(
+      (facts) => {
+        if (!cancelled) setLifecycle({ packageId, facts });
+      },
+      () => {
+        if (!cancelled) setLifecycle(null);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [packageId, lifecycleRead]);
+  // Another package's verdicts are never drawn as this one's.
+  const offers = packageLifecycleOffers(lifecycle?.packageId === packageId ? lifecycle.facts : null, canManage);
 
   const readOnly = writable === false;
   const readOnlyReason = t('engine.studio.pkg.readonlyHint', locale);
@@ -136,6 +226,61 @@ export function StudioPackageMenu({
     }
   };
 
+  /** The package's row changed: this menu's verdicts are read again, and the page hears of it. */
+  const announceChanged = () => {
+    setLifecycleRead((n) => n + 1);
+    window.dispatchEvent(new CustomEvent(PACKAGES_CHANGED_EVENT));
+  };
+
+  // Disable (after its confirmation) and Enable (at once): Studio stays on
+  // 概览, which then shows the package's new state.
+  const toggle = async (enable: boolean) => {
+    setBusy('toggle');
+    try {
+      await setPackageEnabled(packageId, enable);
+      toast.success(t(enable ? 'engine.packages.detail.enabled' : 'engine.packages.detail.disabled', locale));
+      announceChanged();
+    } catch (e) {
+      // objectstack#31003 — the disable door's refusal while a validation rule
+      // reads a field the package adds names every such rule and the remedy:
+      // shown whole, under the heading the sheet draws over it.
+      if (errorCodeIs(e, DISABLE_RESTRICTED_BY_VALIDATION_RULE)) {
+        toast.error(t('engine.packages.detail.disableRestricted', locale), {
+          description: failureText(e, locale),
+          classNames: { description: 'whitespace-pre-line' },
+        });
+      } else {
+        toast.error(failureText(e, locale));
+      }
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // Delete, once its confirmation is armed and answered: the package is gone,
+  // so Studio leaves for its entry (`StudioEntryRedirect`), which opens the
+  // package the person was last in that is still listed. When there is none
+  // it goes where `studioEntryFallbackPath` says: Setup → Packages for a
+  // holder of `setup.access` and `manage_platform_settings`, else the Loose
+  // list of flows; Studio has no page that lists packages. Nothing of the
+  // deleted package is left to keep, so the host's unsaved-work veto is not
+  // asked.
+  const remove = async (mode: PackageDeleteMode) => {
+    setBusy('delete');
+    try {
+      await deletePackage(packageId, mode);
+      setDeleteOpen(false);
+      toast.success(tFormat('engine.studio.packageMenu.deleted', locale, { name: packageName }));
+      window.dispatchEvent(new CustomEvent(PACKAGES_CHANGED_EVENT));
+      navigate(STUDIO_ROOT_PATH);
+    } catch (e) {
+      setDeleteOpen(false);
+      toast.error(e instanceof Error && e.message ? e.message : t('engine.packages.detail.deleteFailed', locale));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   // A greyed item states its reason as a visible second line, named apart from
   // its label and pointed at by `aria-describedby` (`DeclaredActionsBar`'s
   // menu form): the menu primitive makes a disabled item
@@ -147,6 +292,7 @@ export function StudioPackageMenu({
     label: string,
     onSelect: () => void,
     disabledReason: string | null = null,
+    className?: string,
   ) => {
     const labelId = `${idBase}-${id}-label`;
     const reasonId = `${idBase}-${id}-reason`;
@@ -157,6 +303,7 @@ export function StudioPackageMenu({
         data-disabled-reason={disabledReason ?? undefined}
         aria-labelledby={disabledReason ? labelId : undefined}
         aria-describedby={disabledReason ? reasonId : undefined}
+        className={className}
         onSelect={onSelect}
       >
         {icon}
@@ -207,6 +354,24 @@ export function StudioPackageMenu({
             },
             readOnly ? readOnlyReason : null,
           )}
+          {(offers.disable || offers.enable || offers.delete) && <DropdownMenuSeparator />}
+          {offers.disable &&
+            item('disable', <PowerOff className={iconClass} aria-hidden="true" />, t('engine.packages.detail.disable', locale), () =>
+              setDisableOpen(true),
+            )}
+          {offers.enable &&
+            item('enable', <Power className={iconClass} aria-hidden="true" />, t('engine.packages.detail.enable', locale), () =>
+              void toggle(true),
+            )}
+          {offers.delete &&
+            item(
+              'delete',
+              <Trash2 className={iconClass} aria-hidden="true" />,
+              t('engine.packages.detail.deletePackage', locale),
+              () => setDeleteOpen(true),
+              null,
+              'text-destructive focus:text-destructive',
+            )}
           <DropdownMenuSeparator />
           {item(
             'manage',
@@ -255,6 +420,26 @@ export function StudioPackageMenu({
           )}
         </DialogContent>
       </Dialog>
+
+      {/* objectstack#41133 — the confirmations Setup → Packages' detail sheet
+          shows, from the one place both import them. The disable's also says
+          the package's unpublished drafts here (`statesDrafts`). */}
+      <DisablePackageDialog
+        packageId={packageId}
+        displayName={packageName}
+        open={disableOpen}
+        onOpenChange={setDisableOpen}
+        onConfirm={() => void toggle(false)}
+        statesDrafts
+      />
+      <DeletePackageDialog
+        packageId={packageId}
+        displayName={packageName}
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        deleting={busy === 'delete'}
+        onDelete={(mode) => void remove(mode)}
+      />
     </>
   );
 }

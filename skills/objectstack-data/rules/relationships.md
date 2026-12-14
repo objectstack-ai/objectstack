@@ -240,7 +240,7 @@ The rendering side: objectstack-ui → Master-Detail Forms.
 `inlineEdit` only picks how a placed child's rows are entered:
 
 ```typescript
-inlineEdit: 'grid'     // editable line-item grid (fast bulk entry)
+inlineEdit: 'grid'     // editable line-item grid
 inlineEdit: 'form'     // read-only list; "Add" / per-row edit opens the FULL form
 ```
 
@@ -305,6 +305,9 @@ audit_ref: { type: 'master_detail', reference: 'invoice', relatedList: false },
 - `'primary'` — a full-width table in the record's details, with no tab. A parent field
   group naming a `master_detail` child (`relatedList: 'quote_line'`, written only when asked)
   places its table there too; its tab stays unless `relatedLists` omits it.
+- A tab's **Add** (pick existing records, where offered) is one `/api/v1/batch`
+  write, as the inline save above: a child declaring `enable.apiMethods`
+  without `'bulk'` gets no Add on a parent's tab.
 - The parent's `relatedLists` is the tab list (objectstack-ui Record Page): declared,
   only the named lists show, in order, built-ins by name
   (`sys_attachment`, `sys_approval_request`, `sys_activity`). An entry is the child,

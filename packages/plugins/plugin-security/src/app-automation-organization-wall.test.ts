@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { markAppAutomationElevation, markFlowWriteReferenceCheck, markRunCaller } from '@objectstack/core';
+import { markAppAutomationElevation, markFlowWriteReferenceCheck, markRunCaller, runCallerGuest } from '@objectstack/core';
 import type { TenantLayer0Verdict } from '@objectstack/spec/security';
 
 import {
@@ -825,6 +825,39 @@ describe('an app-authored elevation is judged by its caller’s organization wal
       expect(caller?.callerContext.userId).toBe('u_alice');
       expect(caller?.callerContext.posture).toBeUndefined();
       expect(caller?.callerContext.accessible_org_ids).toBeUndefined();
+    });
+
+    it('a decided segment of a run a guest began is judged as the guest entry, with the guest’s facts and none of the decider’s', async () => {
+      const decided = markRunCaller(
+        systemFlow({ userId: 'u_decider', tenantId: 'org_a', accessible_org_ids: ['org_b'], posture: 'MEMBER', email: 'd@example.test' }),
+        runCallerGuest({ tenantId: 'org_a', accessible_org_ids: [] }),
+      );
+      const caller = appAutomationWallCaller(decided);
+      expect(caller?.decided).toBe(true);
+      expect(caller?.callerContext).toMatchObject({ isSystem: false, principalKind: 'guest', tenantId: 'org_a', accessible_org_ids: [], positions: [], permissions: [] });
+      for (const key of ['userId', 'posture', 'email']) expect(caller?.callerContext[key]).toBeUndefined();
+
+      const deps = depsFor(ORG_A);
+      const opCtx: any = { object: 'task', operation: 'find', context: decided, ast: { object: 'task' } };
+      await applyAppAutomationOrganizationWall(opCtx, deps);
+      expect(deps.callerLayer0).toHaveBeenCalledOnce();
+      expect(deps.completeCaller).not.toHaveBeenCalled();
+      expect(opCtx.ast.where).toEqual({ organization_id: 'org_a' });
+    });
+
+    it('a decided segment of a run a guest with no organization began is denied, and its write naming an organization refused', async () => {
+      const decided = markRunCaller(systemFlow({ userId: 'u_decider', tenantId: 'org_b', accessible_org_ids: ['org_b'] }), runCallerGuest());
+      const caller = appAutomationWallCaller(decided);
+      expect(caller?.callerContext.tenantId).toBeUndefined();
+      expect(caller?.callerContext.accessible_org_ids).toBeUndefined();
+
+      const read: any = { object: 'task', operation: 'find', context: decided, ast: { object: 'task' } };
+      await applyAppAutomationOrganizationWall(read, depsFor(DENY));
+      expect(read.ast.where).toEqual(RLS_DENY_FILTER);
+      const refusal = await refusalOf(() =>
+        applyAppAutomationOrganizationWall({ object: 'task', operation: 'insert', context: decided, data: { name: 'x', organization_id: 'org_b' } } as any, depsFor(DENY)),
+      );
+      expect({ code: refusal.code, status: refusal.status }).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
     });
 
     it("a user's own context is not an elevation and is the plain door's to judge", () => {

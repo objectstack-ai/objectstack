@@ -384,13 +384,13 @@ export const WebToLead = defineForm({
 To let users enter a record **together with its child line items** (invoice +
 lines, project + tasks) and save them **atomically**, prefer, in order:
 
-1. **A parent field group naming the child (zero view config).** In the DATA
+1. **A parent field group naming the child.** In the DATA
    MODEL, the parent declares `fieldGroups: [{ key: 'lines', label: 'Lines',
    relatedList: 'invoice_line' }]`. Its standard New/Edit forms (modal,
-   drawer, full-page) then draw the children there and save parent + children
-   in one atomic `/api/v1/batch`. A parent or child
-   declaring `enable.apiMethods` must list `'bulk'`, or that save is refused
-   `405 OBJECT_API_METHOD_NOT_ALLOWED`. `inlineEdit` only picks how rows are
+   drawer, full-page) then draw the children there and save them in one
+   `/api/v1/batch`. A parent or child declaring `enable.apiMethods` must list
+   `'bulk'`, or that save is refused; a child without it also gets no Add on
+   its related tab, a batch write too. `inlineEdit` only picks how rows are
    edited, `'grid'` / `'form'` or left out:
    **objectstack-data → Relationships → Inline Editing**.
 

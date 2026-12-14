@@ -3449,6 +3449,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             abandoned: [...approvers],
             ...(fallbackDegraded ? { fallback: fallbackDegraded } : {}),
             ...(excludedFrom.has('approvers') ? { submitter_excluded: true as const } : {}),
+            // [#39801] The slate it opens on, so a read can tell a request
+            // still waiting on the administrators from one handed on.
+            opened_on: [...administratorSlate],
           };
           approvers = administratorSlate;
           slateSource = 'administrators';

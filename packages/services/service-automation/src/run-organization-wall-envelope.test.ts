@@ -87,3 +87,83 @@ describe('a system run carries what the organization wall reads about its caller
     expect(runCallerOf(ctx)).toBe('u_alice');
   });
 });
+
+describe('a system run that began for the guest runs for the guest', () => {
+  const guest = (extra: Record<string, unknown> = {}) =>
+    system({ beganForGuest: true, tenantId: 'org_a', accessible_org_ids: [], ...extra });
+
+  it('its data context names the guest as the caller, with the guest’s organization facts, and no run-caller mark', () => {
+    const ctx = resolveRunDataContext(guest()) as unknown as Record<string, unknown>;
+    expect(ctx).toMatchObject({ isSystem: true, principalKind: 'guest', tenantId: 'org_a', accessible_org_ids: [], flowRunId: 'run_1' });
+    expect(ctx.userId).toBeUndefined();
+    expect(runCallerOf(ctx)).toBeUndefined();
+  });
+
+  it('a guest with no organization is named as the guest all the same', () => {
+    const ctx = resolveRunDataContext(system({ beganForGuest: true })) as unknown as Record<string, unknown>;
+    expect(ctx.principalKind).toBe('guest');
+    expect(ctx.tenantId).toBeUndefined();
+    expect(ctx.accessible_org_ids).toBeUndefined();
+  });
+
+  it('control: a run that began for no caller names no kind and carries no membership set', () => {
+    const ctx = resolveRunDataContext(system({ tenantId: 'org_a', accessible_org_ids: [] })) as unknown as Record<string, unknown>;
+    expect(ctx.principalKind).toBeUndefined();
+    expect(ctx.accessible_org_ids).toBeUndefined();
+  });
+
+  it('after a human decision, its data context names the decider as its user and is marked with the guest, with the guest’s organization facts', () => {
+    const ctx = resolveRunDataContext(
+      guest({
+        userId: 'u_decider',
+        triggerUserId: null,
+        guestOrganization: { tenantId: 'org_a', accessible_org_ids: [] },
+        accessible_org_ids: ['org_b'],
+        posture: 'MEMBER',
+      }),
+    ) as unknown as Record<string, unknown>;
+    expect(ctx).toMatchObject({ isSystem: true, userId: 'u_decider', tenantId: 'org_a' });
+    // The decider is the attribution user: none of the segment's own organization facts ride along.
+    expect(ctx.accessible_org_ids).toBeUndefined();
+    expect(ctx.posture).toBeUndefined();
+    expect(ctx.principalKind).toBeUndefined();
+    expect(runCallerOf(ctx)).toEqual({ guest: true, tenantId: 'org_a', accessible_org_ids: [] });
+  });
+
+  it('after a human decision, a guest with no organization is marked as the guest with none', () => {
+    const ctx = resolveRunDataContext(system({ beganForGuest: true, userId: 'u_decider', triggerUserId: null, guestOrganization: {} }));
+    expect(runCallerOf(ctx)).toEqual({ guest: true });
+  });
+
+  it('a paused run whose decision kept no guest organization facts is marked as the guest with none, whatever the segment carries', () => {
+    const ctx = resolveRunDataContext(
+      system({
+        beganForGuest: true,
+        userId: 'u_decider',
+        triggerUserId: null,
+        tenantId: 'org_b',
+        accessible_org_ids: ['org_b'],
+        posture: 'MEMBER',
+      }),
+    ) as unknown as Record<string, unknown>;
+    expect(Object.prototype.hasOwnProperty.call(ctx, 'guestOrganization')).toBe(false);
+    expect(ctx.userId).toBe('u_decider');
+    expect(ctx.accessible_org_ids).toBeUndefined();
+    expect(ctx.posture).toBeUndefined();
+    expect(runCallerOf(ctx)).toEqual({ guest: true });
+  });
+
+  it('a run a write of a decided segment started is marked with the guest, whoever wrote', () => {
+    const ctx = resolveRunDataContext(
+      system({ beganForGuest: true, userId: 'u_writer', tenantId: 'org_a', guestOrganization: { tenantId: 'org_a' } }),
+    ) as unknown as Record<string, unknown>;
+    expect(ctx.userId).toBe('u_writer');
+    expect(runCallerOf(ctx)).toEqual({ guest: true, tenantId: 'org_a' });
+  });
+
+  it("control: a runAs:'user' run that began for the guest still names no user, and is refused", () => {
+    expect(() => resolveRunDataContext({ ...(guest() as object), runAs: 'user' } as AutomationContext)).toThrow(
+      expect.objectContaining({ code: 'AUTOMATION_UNSCOPED_RUN_DATA_ACCESS' }),
+    );
+  });
+});

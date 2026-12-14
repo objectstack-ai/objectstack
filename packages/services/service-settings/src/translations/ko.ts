@@ -124,7 +124,7 @@ export const ko: PlatformTranslationData = {
           help: '등록 주소의 국가입니다. 국가 이름을 입력한 뒤 목록에서 선택하세요.',
           options: countryOptionLabels('ko'),
         },
-        phone: { label: '전화', help: 'E.164 형식을 권장합니다(예: +82 2 5555 0100).' },
+        phone: { label: '전화', help: '회사 대표 전화번호입니다. 형식은 자유이며, 국가 번호를 함께 적는 것을 권장합니다(예: +82 2 5555 0100, E.164 형식).' },
         website: { label: '웹사이트', help: '예: https://example.com' },
         primary_contact_name: { label: '주요 연락처 이름' },
         primary_contact_email: { label: '주요 연락처 이메일', help: '예: ops@example.com' },

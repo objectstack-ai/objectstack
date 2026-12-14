@@ -2647,6 +2647,8 @@ const de = {
       cryptoRefusalTitle: "Diese Installation kann keine Geheimnisse verschlüsseln",
       platformManagedTitle: "Von der Plattform verwaltet",
       platformManagedBody: "Die Hosting-Plattform stellt dies für diese Umgebung bereit und konfiguriert es, daher wird es hier nicht eingestellt.",
+      notFoundTitle: "Diese Einstellungsseite gibt es nicht",
+      notFoundBody: "Es gibt keine Einstellungsseite namens „{{namespace}}“. Prüfen Sie die Adresse oder öffnen Sie die Seite über das Menü „Systemeinstellungen“.",
       aiProviderManaged: "Der KI-Anbieter, sein Modell und seine Zugangsdaten werden von der Plattform verwaltet.",
       cryptoRefusalSubjectSuffix: "ist als verschlüsselt deklariert, daher wurde nichts geschrieben.",
       cryptoRefusalNoSubject: "Der als verschlüsselt deklarierte Wert wurde abgelehnt, daher wurde nichts geschrieben.",
