@@ -918,11 +918,8 @@ What one run does:
   and a credential another administrator minted are not touched; the account's single
   sign-on providers and two-factor enrolment are kept. It prints how many of each it ended,
   and asks for no password change at the next sign-in.
-- **It writes the project database only.** A secondary storage the host configures for the
-  auth service (a cache that can hold reset links and sessions) is out of its reach, for the
-  reset links and the sessions alike. With one configured, run the command with the server
-  stopped, or restart the server afterwards; a secondary storage kept outside the server
-  process outlives a restart and is cleared of the account's entries by hand.
+- **It writes the project database only**, which is where every session and reset link
+  lives: the auth service accepts no host-supplied session store.
 
 ### Build & Validate
 

@@ -407,6 +407,13 @@ changed a Tier-1 field. Implementation detail delegated to the auth manager (it 
 the storage keys); the hook only reports "user X changed". No-op when secondary
 storage isn't wired (single-node memory cache TTLs it out).
 
+> **D6 note (2026-12-14).** On the platform the hook is now always the no-op arm:
+> sessions live in the database only, and the host `secondaryStorage` option it
+> refreshed is retired and refused at boot (maintainer ruling of 2026-12-13;
+> `packages/plugins/plugin-auth/src/host-session-cache-retired.ts`). `AuthPlugin` passes
+> the guard no storage. The hook and its option stay for a caller that registers the
+> guard itself; no decision here moves.
+
 > **D6 Amendment note (2026-09-05, #14951).** The mirror set and D1's Tier-1
 > whitelist are **no longer the same set**, and the divergence is deliberate rather
 > than a deferral. D6 mirrors the columns better-auth itself keeps in its cached

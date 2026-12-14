@@ -680,9 +680,8 @@ credentials it minted (revoked). A retired session or key answers exactly as a
 revoked one does, and the log names each account and what was retired. The
 retired sessions and keys record the revoke reason `dev_seed_retired`
 (**Development seed retired** on the API Keys list), not an administrator
-password reset, and only a platform administrator can restore a retired key. When
-the host supplies a `secondaryStorage` that holds the sessions, the server ends
-them there too, which `os user set-password` cannot reach. An
+password reset, and only a platform administrator can restore a retired key.
+Sessions always live in the database, so every one of them is in reach. An
 account whose password was set since the seed (by `os user set-password`, by
 an administrator, or by its own reset) holds a credential the seed did not
 issue and is untouched, as is every account the seed did not create. A boot in

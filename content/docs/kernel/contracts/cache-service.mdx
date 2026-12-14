@@ -4,7 +4,7 @@ navTitle: ICacheService Contract
 description: Reference for the Cache Service contract — key-value caching with TTL support
 ---
 
-The Cache Service provides a **key-value caching** layer used throughout ObjectStack for metadata caching, query result caching, and rate limiting. Implementations can range from in-memory Maps to Redis clusters. It does **not** store sessions: the session of record is always the `sys_session` table, because ADR-0069 D4's session controls (idle timeout, absolute lifetime, concurrent-session cap) revoke a session by writing that row. A host may opt in explicitly with `cacheSecondaryStorage()` from `@objectstack/plugin-auth`, but should know what it buys: better-auth then answers session lookups from the cached snapshot without reading the database, so **opting in disables all three D4 session controls** — a revoked session stays usable until its cached copy expires.
+The Cache Service provides a **key-value caching** layer used throughout ObjectStack for metadata caching, query result caching, and rate limiting. Implementations can range from in-memory Maps to Redis clusters. It does **not** store sessions: the session of record is always the `sys_session` table, because every session control (idle timeout, absolute lifetime, concurrent-session cap, password resets, bans) finds a session by that row and ends it by writing it. `@objectstack/plugin-auth` accepts no host-supplied session store: the former `secondaryStorage` option and the `cacheSecondaryStorage()` adapter are retired, and a server that still passes the option refuses to start and says to remove it.
 
 <Callout type="info">
 **Source:** `packages/spec/src/contracts/cache-service.ts`  
@@ -198,5 +198,5 @@ A counter kept in the cache — better-auth's sign-in rate limits through
 `rateLimit.customStorage`, the inbound API budget, the daily SMS quota, the `notify` node's
 per-address email limit — is one counter per cache, so on a
 per-process cache N replicas admit N times the declared limit. The Redis adapter makes it
-one counter. It never becomes better-auth's `secondaryStorage`: sessions stay in
-`sys_session` (see the top of this page).
+one counter. It never holds sessions: they stay in `sys_session` (see the top of this
+page).
