@@ -4482,6 +4482,7 @@ const zhHant = {
       description: '釋出將帶來以下變更。“新增”為全新內容，“更新”將覆蓋線上版本。',
       savedToCustomization: '儲存到 {{package}} 的定製',
       customizationEnvironment: '這些變更儲存在當前環境的資料庫裡，是 {{pair}} 的條目，不在專案原始碼中；只有通過 {{command}} 才能帶到其他環境。',
+      packageEnvironment: '這個軟體包儲存在當前環境的資料庫裡，不在專案原始碼和構建產物中；只有通過 {{command}} 才能帶到其他環境。',
       loading: '正在載入待發布變更…',
       loadFailed: '無法載入待發布變更：',
       empty: '沒有待發布的內容 —— 所有草稿均已釋出。',

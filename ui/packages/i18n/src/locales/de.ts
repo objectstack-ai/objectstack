@@ -5637,6 +5637,7 @@ const de = {
       description: 'Was die Veröffentlichung ändert. Neue Elemente werden hinzugefügt; Aktualisierungen überschreiben die Live-Version.',
       savedToCustomization: 'Gespeichert in den Anpassungen von {{package}}',
       customizationEnvironment: 'Diese Änderungen liegen in der Datenbank dieser Umgebung, als Elemente von {{pair}}, nicht im Quellcode Ihres Projekts. In eine andere Umgebung gelangen sie nur mit {{command}}.',
+      packageEnvironment: 'Dieses Paket liegt in der Datenbank dieser Umgebung, nicht im Quellcode oder Build Ihres Projekts. In eine andere Umgebung gelangt es nur mit {{command}}.',
       loading: 'Ausstehende Änderungen werden geladen…',
       loadFailed: 'Ausstehende Änderungen konnten nicht geladen werden:',
       empty: 'Nichts ausstehend — alle Entwürfe wurden veröffentlicht.',

@@ -5122,6 +5122,9 @@ const en = {
       // objectstack#30119 (ADR-0146 D2) — the pair lives in this environment's database and moves only by export;
       // `command` is always the literal `os package export`, never translated.
       customizationEnvironment: 'These changes are kept in this environment’s database as items of {{pair}}, not in your project’s source. They reach another environment only through {{command}}.',
+      // objectstack#41119 — a package created in Studio on a deployment started from a code project lives in
+      // this database only; `command` is always the literal `os package export`, never translated.
+      packageEnvironment: 'This package is kept in this environment’s database, not in your project’s source or build. It reaches another environment only through {{command}}.',
       loading: 'Loading pending changes…',
       loadFailed: 'Could not load pending changes:',
       empty: 'Nothing pending — every draft has been published.',

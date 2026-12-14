@@ -327,6 +327,20 @@ export interface AppShellRuntimeConfig {
    */
   hideSingleAppSwitcher?: boolean;
   /**
+   * The deployment was started from a code project (objectstack#41119): the
+   * top-level `codeProject` `RuntimeConfigPlugin` serves, observed from the
+   * boot — `os dev`, `os start` or `os serve` with the project's
+   * `objectstack.config.ts` — and `false` on a hosted environment. Where it is
+   * true, a package created in Studio lives in this deployment's database
+   * only, and Studio says so (`StudioPackageEnvironmentNote`).
+   *
+   * Optional and OFF unless served: only a real `true` turns it on (see
+   * {@link isCodeProjectRuntime}), so a runtime that predates the key, a
+   * hosted one and a failed config fetch all say nothing. Re-derived from
+   * each payload in full: a later payload without it withdraws it.
+   */
+  codeProject?: boolean;
+  /**
    * The deployment's default map style (objectstack#26163): the operator's
    * `OS_CONSOLE_MAP_STYLE_URL`, served by `RuntimeConfigPlugin` as the
    * top-level `mapStyleUrl` (objectstack#26001) and absent when the operator
@@ -372,6 +386,7 @@ export interface AppShellRuntimeConfig {
 const defaults: AppShellRuntimeConfig = {
   cloudUrl: '',
   singleEnvironment: false,
+  codeProject: false,
   defaultOrgId: null,
   defaultEnvironmentId: null,
   features: { installLocal: false, marketplace: true, deploymentNotice: true, aiStudio: true, autoPublishAiBuilds: true, customDomain: false, sso: false, scim: false, storageUsage: false },
@@ -497,6 +512,9 @@ export async function initRuntimeConfig(baseUrl: string = ''): Promise<void> {
       // objectui#12913 — a host's request, so only a real `true` turns it on;
       // `'true'`, `1` and an absent key all keep the switcher.
       hideSingleAppSwitcher: body.hideSingleAppSwitcher === true,
+      // objectstack#41119 — only a real `true` says the deployment was
+      // started from a code project; anything else says nothing.
+      codeProject: body.codeProject === true,
       // objectstack#26163 — the operator's map style, or none. Absent, empty
       // and non-string all withdraw it, so the map falls back to the demo style.
       mapStyleUrl:
@@ -817,6 +835,20 @@ export function isDeploymentNoticeServed(): boolean {
  */
 export function isStorageUsageServed(): boolean {
   return current.features?.storageUsage === true;
+}
+
+/**
+ * Was this deployment started from a code project? (objectstack#41119,
+ * {@link AppShellRuntimeConfig.codeProject})
+ *
+ * Fails CLOSED (`=== true`): the sentence it switches on — a Studio package
+ * lives in this database only and leaves through `os package export` — is
+ * said only where the server observed a project boot. A hosted environment,
+ * a runtime predating the key and a failed config fetch all keep today's
+ * silence.
+ */
+export function isCodeProjectRuntime(): boolean {
+  return current.codeProject === true;
 }
 
 /**
