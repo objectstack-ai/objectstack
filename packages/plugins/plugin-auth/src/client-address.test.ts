@@ -186,6 +186,41 @@ describe('readTrustProxy is the one reading of the declaration', () => {
     }
   });
 
+  it('refuses a range wider than /8 (IPv4) or /7 (IPv6), the IPv4 rule holding for an IPv4-mapped range', () => {
+    const refused: Array<[string[], RegExp]> = [
+      [['0.0.0.0/1'], /"0\.0\.0\.0\/1" is wider/],
+      [['0.0.0.0/1', '128.0.0.0/1'], /"0\.0\.0\.0\/1", "128\.0\.0\.0\/1" are wider/],
+      [['0.0.0.0/0'], /"0\.0\.0\.0\/0" is wider/],
+      [[PROXY_NETWORK, '10.0.0.0/7'], /"10\.0\.0\.0\/7" is wider/],
+      [['::/0'], /"::\/0" is wider/],
+      [['::/1'], /"::\/1" is wider/],
+      [['::/1', '8000::/1'], /"::\/1", "8000::\/1" are wider/],
+      [['fc00::/6'], /"fc00::\/6" is wider/],
+      [['::ffff:0.0.0.0/7'], /"::ffff:0\.0\.0\.0\/7" is wider/],
+      // A mapped range's prefix length is an IPv4 one: past 32 it names no range.
+      [['::ffff:0.0.0.0/97'], /"::ffff:0\.0\.0\.0\/97" is not an IP address or a CIDR range/],
+    ];
+    for (const [networks, message] of refused) {
+      expect(() => readTrustProxy({ networks }), JSON.stringify(networks)).toThrow(message);
+    }
+  });
+
+  it('accepts the internal ranges and a bare address at the floor or narrower', () => {
+    const networks = [
+      '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '192.0.2.7',
+      'fc00::/7', 'fe80::/10', '::1', '::1/128', '2001:db8::10', '::ffff:10.0.0.0/8',
+    ];
+    expect(readTrustProxy({ networks })).toEqual({ networks, header: 'x-forwarded-for' });
+  });
+
+  it('a range wider than the floor handed to the rule without its reading believes nothing', () => {
+    expect(resolveClientAddress({
+      headers: { 'x-forwarded-for': OTHER },
+      remoteAddress: CLIENT,
+      trustProxy: { networks: ['0.0.0.0/1', '128.0.0.0/1', '::/1', '8000::/1'] },
+    })).toBe(CLIENT);
+  });
+
   it('refuses the bare `true`: `server.trustProxy` names the trusted proxy networks', () => {
     expect(() => readTrustProxy(true)).toThrow(/\[server\.trustProxy\][\s\S]*networks/);
   });

@@ -165,18 +165,87 @@ export type StackServerSecurityParsed = z.infer<typeof StackServerSecuritySchema
 /**
  * One `server.trustProxy.networks` entry: an IP address or a CIDR range, IPv4
  * or IPv6 — the spelling an ADR-0069 D5 `allowed_ip_ranges` entry takes — and
- * never a range of prefix length 0, which would stand in for `true`. This is
- * the authoring-time SHAPE check; the runtime's own reading of a range
- * (`readTrustProxy` in `@objectstack/plugin-auth/client-address`) refuses at
- * boot what passes the shape but names no range (an address with a port, an
- * IPv4-mapped prefix wider than the mapping), so an entry is never silently
- * dropped.
+ * never a range wider than {@link TRUSTED_RANGE_FLOOR}. This is the
+ * authoring-time SHAPE check plus that floor; the runtime's own reading of a
+ * range (`readTrustProxy` in `@objectstack/plugin-auth/client-address`)
+ * applies the same floor and refuses at boot what passes the shape but names
+ * no range (an address with a port), so an entry is never silently dropped.
  */
 const IPV4_OCTET = '(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])';
 const TRUSTED_NETWORK_ENTRY = new RegExp(
-  `^(?:${IPV4_OCTET}(?:\\.${IPV4_OCTET}){3}(?:/(?:3[0-2]|[12][0-9]|[1-9]))?`
-  + '|[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*(?:/(?:12[0-8]|1[01][0-9]|[1-9][0-9]|[1-9]))?)$',
+  `^(?:${IPV4_OCTET}(?:\\.${IPV4_OCTET}){3}(?:/(?:3[0-2]|[12]?[0-9]))?`
+  + '|[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*(?:/(?:12[0-8]|1[01][0-9]|[1-9]?[0-9]))?)$',
 );
+
+/**
+ * The narrowest prefix length a trusted range may have, by family: an IPv4
+ * range is `/8` or narrower; an IPv6 range `/7` or narrower, so the IPv6
+ * internal ranges (`fc00::/7`, `fe80::/10`, `::1/128`) stay writable. An
+ * IPv4-mapped IPv6 entry (`::ffff:10.0.0.0/8`) is the IPv4 range it maps, its
+ * prefix length read as an IPv4 one (`readTrustProxy` reads it so), and a
+ * prefix length past 32 on one names no range. A bare address is `/32` or
+ * `/128`. The runtime holds the same floor (`readTrustProxy`).
+ */
+const TRUSTED_RANGE_FLOOR = { ipv4: 8, ipv6: 7 } as const;
+
+/** The rule sentence an entry wider than {@link TRUSTED_RANGE_FLOOR} is refused with. ⛔ Runtime text. */
+const TRUSTED_RANGE_TOO_WIDE =
+  `is wider than a trusted range may be: an IPv4 range is /${TRUSTED_RANGE_FLOOR.ipv4} or narrower and an IPv6 `
+  + `range /${TRUSTED_RANGE_FLOOR.ipv6} or narrower (an IPv4-mapped IPv6 range takes the IPv4 rule). List the `
+  + 'proxies\' own addresses or ranges.';
+
+/** Expand an IPv6 literal to its eight 16-bit groups, or `null`. An embedded IPv4 tail is two groups. */
+function ipv6Groups(text: string): number[] | null {
+  const halves = text.toLowerCase().split('::');
+  if (halves.length > 2) return null;
+  const groups = (part: string): number[] | null => {
+    if (part === '') return [];
+    const pieces = part.split(':');
+    const out: number[] = [];
+    for (let i = 0; i < pieces.length; i++) {
+      const piece = pieces[i]!;
+      if (piece.includes('.')) {
+        const octets = piece.split('.').map(Number);
+        if (i !== pieces.length - 1 || octets.length !== 4 || octets.some((o) => !(o >= 0 && o <= 255))) return null;
+        out.push((octets[0]! << 8) | octets[1]!, (octets[2]! << 8) | octets[3]!);
+      } else if (/^[0-9a-f]{1,4}$/.test(piece)) {
+        out.push(parseInt(piece, 16));
+      } else {
+        return null;
+      }
+    }
+    return out;
+  };
+  const head = groups(halves[0]!);
+  const tail = halves.length === 2 ? groups(halves[1]!) : [];
+  if (!head || !tail) return null;
+  if (halves.length === 1) return head.length === 8 ? head : null;
+  const elided = 8 - head.length - tail.length;
+  return elided < 1 ? null : [...head, ...new Array<number>(elided).fill(0), ...tail];
+}
+
+/**
+ * The floor check of one entry that passed {@link TRUSTED_NETWORK_ENTRY}:
+ * `undefined` when it stands, else the issue message. An IPv6 base this
+ * reading cannot expand is left to the runtime's reading, which refuses it.
+ */
+function trustedRangeProblem(entry: string): string | undefined {
+  const slash = entry.indexOf('/');
+  const base = slash === -1 ? entry : entry.slice(0, slash);
+  const prefix = slash === -1 ? undefined : Number(entry.slice(slash + 1));
+  if (!base.includes(':')) {
+    return prefix !== undefined && prefix < TRUSTED_RANGE_FLOOR.ipv4 ? TRUSTED_RANGE_TOO_WIDE : undefined;
+  }
+  const groups = ipv6Groups(base);
+  if (!groups) return undefined;
+  const mapped = groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff;
+  if (prefix === undefined) return undefined;
+  if (!mapped) return prefix < TRUSTED_RANGE_FLOOR.ipv6 ? TRUSTED_RANGE_TOO_WIDE : undefined;
+  if (prefix > 32) {
+    return 'is not an IP address or a CIDR range: an IPv4-mapped IPv6 range takes an IPv4 prefix length, 0 to 32.';
+  }
+  return prefix < TRUSTED_RANGE_FLOOR.ipv4 ? TRUSTED_RANGE_TOO_WIDE : undefined;
+}
 
 /**
  * `server.trustProxy`'s trusted-network form: the proxies this deployment
@@ -201,15 +270,19 @@ export const TrustedProxyNetworksSchema = lazySchema(() => strictObject(
     networks: z.array(
       z.string().regex(TRUSTED_NETWORK_ENTRY, {
         message:
-          'is not an IP address or a CIDR range. Each entry is an address, or an address, "/" and a prefix length: '
-          + '1 to 32 for IPv4, 1 to 128 for IPv6 (e.g. "10.20.0.0/28", "192.0.2.7", "2001:db8::10"). A prefix '
-          + 'length of 0 would trust every connection as a proxy: name the proxies.',
+          'is not an IP address or a CIDR range. Each entry is an address, or an address, "/" and a prefix length '
+          + '(e.g. "10.20.0.0/28", "192.0.2.7", "2001:db8::10"); an IPv4 range is /8 or narrower, an IPv6 range /7 '
+          + 'or narrower.',
+      }).superRefine((entry, ctx) => {
+        const problem = trustedRangeProblem(entry);
+        if (problem) ctx.addIssue({ code: 'custom', message: problem });
       }),
     ).min(1, { message: 'lists at least one proxy address or range' }).describe(
       'The addresses or CIDR ranges (IPv4 or IPv6) of the reverse proxies this deployment runs, and nothing else. A '
       + 'forwarded header is believed only when the connection comes from inside these networks, and the walk of '
       + '`X-Forwarded-For` skips every hop inside them: EVERY address inside them is taken for a proxy, so a range '
-      + 'clients connect from does not belong here. A prefix length of 0 is refused.',
+      + 'clients connect from does not belong here. A range wider than /8 (IPv4) or /7 (IPv6) is refused; an '
+      + 'IPv4-mapped IPv6 range takes the IPv4 rule.',
     ),
     header: z.enum(['x-forwarded-for', 'x-real-ip']).default('x-forwarded-for').describe(
       'The one header those proxies set. `x-forwarded-for` (the default) is read right to left past the trusted '

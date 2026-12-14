@@ -186,6 +186,34 @@ describe('server.trustProxy accepts a trusted-network form', () => {
     }
   });
 
+  it('refuses a range wider than /8 (IPv4) or /7 (IPv6), the IPv4 rule holding for an IPv4-mapped range', () => {
+    const refused: string[][] = [
+      ['0.0.0.0/1'], ['0.0.0.0/1', '128.0.0.0/1'], ['0.0.0.0/0'], ['10.0.0.0/7'],
+      ['::/0'], ['::/1'], ['::/1', '8000::/1'], ['fc00::/6'],
+      ['::ffff:0.0.0.0/97'], ['::ffff:0.0.0.0/7'],
+    ];
+    for (const networks of refused) {
+      const result = TrustedProxyNetworksSchema.safeParse({ networks });
+      expect(result.success, JSON.stringify(networks)).toBe(false);
+      expect(result.error!.issues.map((issue) => issue.path), JSON.stringify(networks))
+        .toEqual(networks.map((_, i) => ['networks', i]));
+      expect(StackServerConfigSchema.safeParse({ trustProxy: { networks } }).success, JSON.stringify(networks)).toBe(false);
+    }
+    const tooWide = TrustedProxyNetworksSchema.safeParse({ networks: ['0.0.0.0/1'] });
+    expect(tooWide.error!.issues[0]!.code).toBe('custom');
+    expect(tooWide.error!.issues[0]!.message).toMatch(/\/8/);
+  });
+
+  it('accepts the internal ranges and a bare address at the floor or narrower', () => {
+    const networks = [
+      '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '192.0.2.7',
+      'fc00::/7', 'fe80::/10', '::1', '::1/128', '2001:db8::10', '::ffff:10.0.0.0/8',
+    ];
+    const result = TrustedProxyNetworksSchema.safeParse({ networks });
+    expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+    expect(result.data!.networks).toEqual(networks);
+  });
+
   it('refuses a header it does not read, and an unknown key', () => {
     const header = TrustedProxyNetworksSchema.safeParse({ networks: ['10.0.0.0/8'], header: 'forwarded' });
     expect(header.success).toBe(false);

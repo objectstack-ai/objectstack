@@ -73,12 +73,31 @@ export interface TrustedProxyNetworks {
    * walk of that header skips: each an address or a CIDR range, IPv4 or IPv6,
    * read as the ADR-0069 D5 allow-list reads its entries (`./ip-range.ts`).
    * EVERY address inside them is taken for a proxy hop, so they name the
-   * proxies' own addresses, never a range clients connect from. A range of
-   * prefix length 0 is refused: it would stand in for `true`.
+   * proxies' own addresses, never a range clients connect from. A range
+   * wider than {@link TRUSTED_RANGE_FLOOR} is refused.
    */
   readonly networks: readonly string[];
   /** The header those proxies set; `x-forwarded-for` when absent. */
   readonly header?: TrustedProxyHeader;
+}
+
+/**
+ * The narrowest prefix length a trusted range may have, by family: an IPv4
+ * range is `/8` or narrower; an IPv6 range `/7` or narrower, so the IPv6
+ * internal ranges (`fc00::/7`, `fe80::/10`, `::1/128`) stay accepted. An
+ * IPv4-mapped IPv6 entry is the IPv4 range it maps, its prefix length read as
+ * an IPv4 one (`./ip-range.ts`), so the IPv4 floor applies to it; a mapped
+ * entry with a prefix length past 32 names no range. A bare address is `/32`
+ * or `/128`. The schema (`TrustedProxyNetworksSchema` in `@objectstack/spec`)
+ * holds the same floor.
+ */
+const TRUSTED_RANGE_FLOOR = Object.freeze({ ipv4: 8, ipv6: 7 } as const);
+
+/** Is `entry` a range wider than {@link TRUSTED_RANGE_FLOOR}? An entry that names no range is not. */
+function widerThanFloor(entry: unknown): boolean {
+  const range = parseIpRange(entry);
+  if (!range) return false;
+  return range.bits < ('v4' in range ? TRUSTED_RANGE_FLOOR.ipv4 : TRUSTED_RANGE_FLOOR.ipv6);
 }
 
 /**
@@ -120,8 +139,8 @@ const TRUST_PROXY_TRUE_REFUSED =
  *
  * An object that is not a well-formed trusted-network form is REFUSED, loudly,
  * naming what is wrong: `networks` must be a non-empty list whose every entry
- * is an address or a CIDR range other than one of prefix length 0 (which would
- * stand in for `true`), `header` (default `x-forwarded-for`) one of
+ * is an address or a CIDR range no wider than {@link TRUSTED_RANGE_FLOOR},
+ * `header` (default `x-forwarded-for`) one of
  * {@link TRUSTED_PROXY_HEADERS}, and no other key is read. A dropped entry
  * would trust fewer hops than declared, and a dropped form would trust none,
  * and neither would say so.
@@ -151,12 +170,13 @@ export function readTrustProxy(value: unknown): ClientAddressTrust {
         + `${unreadable.length === 1 ? 'is' : 'are'} not an IP address or a CIDR range`,
     );
   }
-  const everyAddress = (networks as unknown[]).filter((entry) => parseIpRange(entry)?.bits === 0);
-  if (everyAddress.length > 0) {
+  const tooWide = (networks as unknown[]).filter(widerThanFloor);
+  if (tooWide.length > 0) {
     refuse(
-      `${everyAddress.map((entry) => JSON.stringify(entry)).join(', ')} `
-        + `${everyAddress.length === 1 ? 'matches' : 'match'} every address (prefix length 0), which would trust `
-        + 'every connection as a proxy; name the proxies.',
+      `${tooWide.map((entry) => JSON.stringify(entry)).join(', ')} `
+        + `${tooWide.length === 1 ? 'is' : 'are'} wider than a trusted range may be: an IPv4 range is `
+        + `/${TRUSTED_RANGE_FLOOR.ipv4} or narrower and an IPv6 range /${TRUSTED_RANGE_FLOOR.ipv6} or narrower (an `
+        + 'IPv4-mapped IPv6 range takes the IPv4 rule)',
     );
   }
   const header = form.header === undefined ? 'x-forwarded-for' : form.header;
@@ -194,12 +214,13 @@ function isAddress(entry: string): boolean {
 }
 
 /**
- * Is `address` inside one of `networks`? A range of prefix length 0 counts for
- * nothing here, whoever handed it over: {@link readTrustProxy} refuses it, and
- * a value that skipped that reading must not stand in for `true` either.
+ * Is `address` inside one of `networks`? A range wider than
+ * {@link TRUSTED_RANGE_FLOOR} counts for nothing here, whoever handed it over:
+ * {@link readTrustProxy} refuses it, and a value that skipped that reading is
+ * held to the same floor.
  */
 function insideNetworks(address: string, networks: readonly string[]): boolean {
-  return networks.some((range) => parseIpRange(range)?.bits !== 0 && ipMatchesRange(address, range));
+  return networks.some((range) => !widerThanFloor(range) && ipMatchesRange(address, range));
 }
 
 /**
