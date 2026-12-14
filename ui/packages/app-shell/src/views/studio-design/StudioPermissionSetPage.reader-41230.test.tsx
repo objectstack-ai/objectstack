@@ -27,6 +27,9 @@ import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 // The matrix reaches `@objectstack/lint`'s dynamic imports; their first load is
 // paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+// The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's
+// fields); it is paid at collection as well (`check:test-source-alias`).
+import '@objectstack/metadata-core';
 
 const BASE_PKG = 'hotcrm';
 const PAIR_PKG = 'hotcrm.custom';
