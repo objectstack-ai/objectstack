@@ -471,6 +471,51 @@ const DECLINED_PAIR_ROW_UNSERVED = new Set(['mapping', 'app', 'page', 'dataset',
 const OVERRIDABLE = (type: string) => getOverrideTypeClassification(type)?.disposition === 'overridable';
 
 /**
+ * [#34402 R2, seat L2 7704344496 M2] A package-less row registered while the
+ * name is free, then the shipper installed live: the next list read declines
+ * the row and heals its stale copy, so the registry answers what a restart
+ * answers. FROM (R2 at a3209d5e): the heal asked for an environment-scoped
+ * entry, which a shipped name never has, so the copy stayed: `getItem` and
+ * crm's slot answered the declined row's body until a restart. Alone, and
+ * beside hr's own item in both orders.
+ */
+describe("a package-less row registered before the shipper arrived is healed live (#34402 R2)", () => {
+  async function snapshot(protocol: Protocol, type: string) {
+    const registry = registryAt(protocol);
+    return {
+      bareLookup: answerOf(registry.getItem(type, X)),
+      slotAtCrm: answerOf(registry.getPackageScopedItem(type, X, CRM)),
+      slotAtHr: answerOf(registry.getPackageScopedItem(type, X, HR)),
+      entries: registry.listItems<Row>(type, undefined, { includeDisabledPackages: true }).filter((item) => item?.name === X).map(answerOf).sort().join(' '),
+    };
+  }
+  const row = (type: string, packageId: string | null, caption: string) => ({
+    type, name: X, organization_id: null, package_id: packageId, metadata: JSON.stringify(bodyOf(type, X, caption)), state: 'active', version: 1,
+  });
+  for (const type of READ_TYPES.filter((t) => DECLINED_ROW_UNSERVED.has(t))) {
+    for (const beside of ['alone', 'own row first', 'package-less row first'] as const) {
+      it(`${type}: ${beside}`, async () => {
+        const rows = beside === 'alone' ? [row(type, null, 'CONTROL')]
+          : beside === 'own row first' ? [row(type, HR, 'HR-OWN'), row(type, null, 'CONTROL')]
+          : [row(type, null, 'CONTROL'), row(type, HR, 'HR-OWN')];
+        const registry = registryOf(type, ['hr']);
+        const engine = makeFakeEngine(registry);
+        for (const stored of rows) await engine.insert('sys_metadata', stored);
+        const live = protocolOf(engine);
+        await live.loadMetaFromDb();
+        registry.installPackage({ id: CRM, name: CRM, version: '1.0.0', type: 'app', namespace: NS[CRM] } as never, 'authored');
+        registry.registerItem(type as never, bodyOf(type, X, 'CRM-SHIPPED') as never, 'name' as never, CRM);
+        await live.getMetaItems({ type });
+        const restarted = await reboot(type, ['hr', 'crm', 'ship'], engine);
+        const got = await snapshot(live, type);
+        expect(got.slotAtCrm, 'registry slot at crm').toBe('CRM-SHIPPED');
+        expect(got).toEqual(await snapshot(restarted.protocol, type));
+      }, 60_000);
+    }
+  }
+});
+
+/**
  * [#34402 R2, L1-a N3 on #41163] Disabling either package moves only that
  * package's item: hr's own item is withheld while hr is off and crm's keeps
  * its address; while crm is off, hr's own item is the one holder, so the read

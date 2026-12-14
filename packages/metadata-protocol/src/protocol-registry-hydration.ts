@@ -66,7 +66,7 @@ import type { ProtocolHost } from './protocol-host.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
 import { declinesLeftoverDocRow, recordPackagelessDocRow } from './protocol-leftover-doc-heal.js';
-import { isOwnPackageItemRow } from './protocol-own-package-item.js';
+import { isOwnPackageItemRow, isOwnPackageItemType } from './protocol-own-package-item.js';
 import { followLentEnvelope, forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
@@ -991,16 +991,25 @@ export class ProtocolRegistryHydrationFacet {
         // whichever came first. The walk re-hydrates the stored rows, and this
         // row then finds no copy of its own, so it stops there.
         if (leftoverDocRow || (scoped && canonicalType !== 'flow' && !options.packageId && host.declinesStoredRow(type, rowName, { type, package_id: null, metadata: data }))) {
-            // [#34402 R2, seat L2 7701777582 M1] The heal is for THIS row's
-            // copy, a package-less one, so ask for that copy only: the
-            // environment-scoped entry. `getItem` answers the overlay tier
-            // first, where another package's own item of the name now stands
-            // tenant-authored; asked, it sent the walk to re-register that item
-            // and meet it again without end. A `doc` has no overlay tier.
-            const ownCopy = !leftoverDocRow && typeof registry.getEnvironmentScopedItem === 'function'
-                ? registry.getEnvironmentScopedItem(canonicalType, rowName, bundleMemberOf(type, data))
-                : registry.getItem?.(type, rowName);
-            if (isTenantAuthored(ownCopy)) {
+            // [#34402 R2, seat L2 7701777582 M1, 7704344496 M2] The heal is for
+            // THIS row's copy, a package-less one: a tenant-authored entry bound
+            // to no package. `getItem` answers the bare slot first, where that
+            // copy stands (registered before a package shipped the name), and
+            // otherwise the overlay tier, where another package's own item of
+            // the name stands tenant-authored under its package: counted, it
+            // sent the walk to re-register that item and meet it again without
+            // end. A package-less `action` copy can stand on another owner
+            // key's slot instead, which the walk retires too. A `doc` row is
+            // judged as before: it has no own item and no overlay tier.
+            const answered = registry.getItem?.(type, rowName);
+            const packagelessCopy = (entry: unknown): boolean => isTenantAuthored(entry)
+                && boundPackageOf((entry as { _packageId?: unknown } | undefined)?._packageId) === undefined;
+            const healsOwnCopy = leftoverDocRow
+                ? isTenantAuthored(answered)
+                : packagelessCopy(answered) || (canonicalType === 'action' && typeof registry.listItems === 'function'
+                    && (registry.listItems('action', undefined, { includeDisabledPackages: true }) as unknown[])
+                        .some((entry) => (entry as { name?: unknown } | undefined)?.name === rowName && packagelessCopy(entry)));
+            if (healsOwnCopy) {
                 await host.restoreArtifactRegistryView(type, rowName, null, null, bundleMemberOf(type, data));
             }
             return false;
@@ -1189,7 +1198,8 @@ export class ProtocolRegistryHydrationFacet {
         // by the state before (registered by name while no package shipped the
         // name, or in the slot while one did and has since been uninstalled),
         // is retired first.
-        if (rowPackage !== undefined && !takesPackageOverlaySlot(canonicalType)) {
+        // [seat L2 7704344496 N5] Only a type an own item is judged for can hold such a slot.
+        if (rowPackage !== undefined && !takesPackageOverlaySlot(canonicalType) && isOwnPackageItemType(canonicalType)) {
             const rowMember = bundleMemberOf(type, data);
             if (overlaySlot) {
                 const bare = registry.getItem?.(type, rowName, undefined, rowMember);
