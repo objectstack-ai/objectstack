@@ -13,4 +13,4 @@ Metadata-protocol: none
 - Such a run starts no `runAs: 'system'` child from a `subflow` or `map` step.
 - What to write instead: start cross-organization work from a schedule, and declare a child started after the decision `runAs: 'user'`, so it runs as the decider.
 
-The entry is no longer: the bullet is paid for by removing sentences the bundle states elsewhere (the node table's `notify` pointer row and the `script` row's gloss, a clause of § Filter operands, one word of item 3 and the second sentence of item 4 under § Valid-but-silently-wrong, and the closing pointer of § Integrations). No rule is removed. Nothing an author can write changes.
+The entry does not grow: the bullet is paid for by removing sentences the bundle states elsewhere (the node table's `notify` pointer row and the `script` row's gloss, a clause of § Filter operands, one word of item 3 and the second sentence of item 4 under § Valid-but-silently-wrong, and the closing pointer of § Integrations). No rule is removed. Nothing an author can write changes.
