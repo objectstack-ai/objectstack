@@ -54,7 +54,7 @@ definition as code.
    `defineObjectExtension`, relabelling the owner's fields through
    `fieldPatches` (redeclared in `fields`, a field is taken over and cut off
    from the owner's upgrades). An installed package's object is extended from
-   its paired `.custom` package, each added field and validation rule ending in `__c`; a kernel object (scope `system`/`cloud`: `sys_user`) is not, `400` at `extend`: look it up from your object ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
+   its paired `.custom` package, each added field and validation rule ending in `__c`; a kernel object (scope `system`/`cloud`: `sys_user`) is not, `400` at `extend` on save, publish and restore: look it up from your object ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
 
 ## Where to go
 
@@ -110,7 +110,7 @@ As JSON (in TypeScript the same literal goes inside `ObjectSchema.create({...})`
   sensitive data only its owner should see (HR reviews, pay), widened by
   sharing rules. `public_read`: reference
   data everyone reads and the owner maintains (price lists, policies).
-  `controlled_by_parent`: a `master_detail` child, inherited from its master.
+  `controlled_by_parent`: a `master_detail` child.
 - Author `pluralLabel` and `icon` beside `label`. The record title is
   `nameField`: one stored text or email field, never a text formula.
 
