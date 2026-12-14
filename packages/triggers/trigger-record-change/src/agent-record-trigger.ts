@@ -42,10 +42,14 @@
  *  4. the written object's package is not disabled — the question the
  *     record-change flow trigger asks, through the same registry accessor;
  *  5. for an update, something other than the write-back field changed
- *     ({@link changedBeyondWriteBack}); a field the platform stamps
- *     (`readonly` and `system` together, which covers the audit stamps) is
- *     not counted, so an edit that touched only the write-back field — the
- *     agent's own answer, or a person correcting it — starts no run;
+ *     ({@link changedBeyondWriteBack}): only the fields the write named are
+ *     compared with the pre-image, so a value the engine computes on read
+ *     (a `formula` it hydrates onto the after-row, never onto the pre-image)
+ *     is never mistaken for a change; a server-computed field
+ *     (`COMPUTED_VALUE_TYPES`) and a field the platform stamps (`readonly` and
+ *     `system` together, which covers the audit stamps) are not counted
+ *     either, so an edit that touched only the write-back field — the agent's
+ *     own answer, or a person correcting it — starts no run;
  *  6. the condition holds, when there is one: evaluated by the automation
  *     engine's `evaluateCondition`, the evaluator a record-change flow's start
  *     condition goes through, over the same `record` / `previous` roots
@@ -53,8 +57,9 @@
  *     evaluated is a fault, never a pass: nothing is dispatched, and the fault
  *     is logged with its source;
  *  7. the bounds of D6 — asked last, by the agent chain's own change, which
- *     hands over a refusal (`IAgentRunDispatcher.refuse`) where a bound stops
- *     the save. Nothing here reads a chain yet, so no message carries one.
+ *     also declares the refusal a bound hands over in place of a dispatch.
+ *     No bound exists yet: nothing here reads a chain, so no message carries
+ *     one and no hand-over is ever refused.
  *
  * ## After the commit, at most once (D3)
  *
@@ -69,7 +74,7 @@
  */
 
 import type { HookContext } from '@objectstack/spec/data';
-import { AUDIT_FIELD_DEFS } from '@objectstack/spec/data';
+import { AUDIT_FIELD_DEFS, COMPUTED_VALUE_TYPES } from '@objectstack/spec/data';
 import { AGENT_TRIGGER_EVENTS } from '@objectstack/spec/ai';
 import type { AgentRunDispatch, IAgentRunDispatcher } from '@objectstack/spec/contracts';
 import { agentSwitchedOff } from '@objectstack/core';
@@ -87,7 +92,11 @@ export interface AgentTriggerBinding {
     /** The agent definition's `name`. */
     readonly agent: string;
     readonly on: AgentTriggerOn;
-    /** CEL over `record` and `previous`; absent when the trigger has none. */
+    /**
+     * The condition's CEL source, over `record` and `previous`: the bare
+     * string, or the `source` of a `{ dialect: 'cel', source }` envelope.
+     * Absent when the trigger has none.
+     */
     readonly condition?: string;
     /** `writeBack.object`: the object the trigger watches. */
     readonly object: string;
@@ -147,6 +156,20 @@ function nonEmpty(v: unknown): string | undefined {
 }
 
 /**
+ * The CEL source of a trigger's `condition`, in either shape the evaluated
+ * slot (`EvaluatedExpressionInputSchema`) accepts: a bare string, or a
+ * `{ dialect: 'cel', source }` envelope. `undefined` for anything else — a
+ * blank source, another dialect, an `ast`-only envelope — each refused at
+ * publish, build and install, so only residue answers `undefined`.
+ */
+export function agentTriggerConditionSource(condition: unknown): string | undefined {
+    if (typeof condition === 'string') return condition.trim() === '' ? undefined : condition;
+    if (!isRec(condition) || condition.dialect !== 'cel') return undefined;
+    const source = condition.source;
+    return typeof source === 'string' && source.trim() !== '' ? source : undefined;
+}
+
+/**
  * The binding an agent body asks for, read off the published body:
  *
  *  - `{ binding }` — a trigger to bind;
@@ -165,8 +188,12 @@ export function agentTriggerBindingOf(item: unknown): { binding?: AgentTriggerBi
     if (!isRec(trigger) || !(AGENT_TRIGGER_EVENTS as readonly unknown[]).includes(trigger.on)) {
         return { skip: `agent '${agent}' has a trigger whose \`on\` is not one of ${AGENT_TRIGGER_EVENTS.join(', ')}` };
     }
-    if (trigger.condition !== undefined && nonEmpty(trigger.condition) === undefined) {
-        return { skip: `agent '${agent}' has a trigger whose \`condition\` is not a CEL text` };
+    const condition = trigger.condition === undefined ? undefined : agentTriggerConditionSource(trigger.condition);
+    if (trigger.condition !== undefined && condition === undefined) {
+        return {
+            skip: `agent '${agent}' has a trigger whose \`condition\` is neither a non-blank CEL string nor a `
+                + "`{ dialect: 'cel', source }` envelope with a non-blank source",
+        };
     }
     const writeBack = item.writeBack;
     const object = isRec(writeBack) ? nonEmpty(writeBack.object) : undefined;
@@ -178,7 +205,7 @@ export function agentTriggerBindingOf(item: unknown): { binding?: AgentTriggerBi
         binding: {
             agent,
             on: trigger.on as AgentTriggerOn,
-            ...(typeof trigger.condition === 'string' ? { condition: trigger.condition } : {}),
+            ...(condition !== undefined ? { condition } : {}),
             object,
             field,
         },
@@ -226,11 +253,23 @@ const AUDIT_FIELD_NAMES: ReadonlySet<string> = new Set(Object.keys(AUDIT_FIELD_D
 /**
  * [ADR-0165 D2 line 5] Did this update change a field other than `field`, the
  * agent's write-back field? A field changed when its value in the written
- * record (the write's payload, overlaid by the engine's after-row) differs
- * from its value in the pre-image the hook is handed (`ctx.previous`). Not
- * counted: `field` itself, `id`, the audit stamps (`AUDIT_FIELD_DEFS`) and any
- * field the object declares `readonly` and `system` together — what the
- * platform stamps, not what a writer changed.
+ * record differs from its value in the pre-image the hook is handed
+ * (`ctx.previous`).
+ *
+ * Only the fields the write NAMED are compared (the keys of its payload,
+ * `ctx.input.data`), each by its value on the engine's after-row where the
+ * after-row carries it (the stored, normalised value), else by the payload's.
+ * The after-row alone is not the written record: the engine hydrates the
+ * values it computes on read onto it — every `formula` field — and never onto
+ * the pre-image (a raw read), so comparing the whole after-row would see a
+ * non-null formula as changed on every update, the agent's own write-back
+ * included, and hand that write back to it.
+ *
+ * Not counted: `field` itself, `id`, the audit stamps (`AUDIT_FIELD_DEFS`), a
+ * server-computed field (`COMPUTED_VALUE_TYPES`: `formula`, `summary`,
+ * `autonumber`, which no writer writes) and any field the object declares
+ * `readonly` and `system` together — what the platform computes or stamps,
+ * not what a writer changed.
  *
  * With no pre-image (the engine binds one ahead of every by-id and per-row
  * update, so this is a write it could not read), a write that NAMES any
@@ -244,17 +283,19 @@ export function changedBeyondWriteBack(
     const input = isRec(ctx.input) ? ctx.input : {};
     const data = isRec(input.data) ? input.data : {};
     const after = isRec(ctx.result) ? ctx.result : {};
-    const written: AnyRec = { ...data, ...after };
     const counted = (name: string): boolean => {
         if (name === field || name === 'id' || AUDIT_FIELD_NAMES.has(name)) return false;
         const def = declared?.[name];
-        return !(isRec(def) && def.readonly === true && def.system === true);
+        if (!isRec(def)) return true;
+        if (typeof def.type === 'string' && COMPUTED_VALUE_TYPES.has(def.type)) return false;
+        return !(def.readonly === true && def.system === true);
     };
     const previous = isRec(ctx.previous) ? ctx.previous : undefined;
-    for (const name of Object.keys(written)) {
+    for (const name of Object.keys(data)) {
         if (!counted(name)) continue;
         if (previous === undefined) return true;
-        if (!sameValue(written[name], previous[name])) return true;
+        const written = Object.prototype.hasOwnProperty.call(after, name) ? after[name] : data[name];
+        if (!sameValue(written, previous[name])) return true;
     }
     return false;
 }

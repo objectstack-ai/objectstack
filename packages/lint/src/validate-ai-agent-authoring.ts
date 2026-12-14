@@ -30,7 +30,12 @@
  *    where the judge holds every skill the deployment has, one that does not
  *    exist.
  *  - a `trigger` on an agent with no `writeBack` (ADR-0165 D1): the trigger
- *    watches the write-back object, so without one it has nothing to watch.
+ *    watches the write-back object, so without one it has nothing to watch;
+ *  - a `trigger.condition` that is not a valid CEL predicate (ADR-0032 1a),
+ *    judged by the validator a flow's start condition goes through at
+ *    `os validate` and `registerFlow` (`validateExpression('predicate', …)`,
+ *    `@objectstack/formula`), so a broken condition is refused where it is
+ *    written instead of binding a trigger that faults on every save.
  *
  * `access` and `permissions` are not judged here. They were bounds of this
  * rule until the keys themselves were retired (#40906, ADR-0049; ruled void on
@@ -113,6 +118,7 @@
  * the signal has to be an authoring-time nudge rather than a build break.
  */
 
+import { validateExpression } from '@objectstack/formula';
 import { recordsOf } from './object-graph.js';
 import { isPlatformPackageManifest } from './validate-ai-tool-records.js';
 
@@ -251,6 +257,26 @@ export function customerAgentBoundViolations(
       message: '`trigger` needs a `writeBack` target: a trigger watches the object the agent writes its answer back to, and this agent has none',
       hint: 'Add `writeBack: { object, field }` naming the object to watch and the text field the answer goes into, or remove `trigger`.',
     });
+  }
+  // [ADR-0032 1a, ADR-0165 D1] The condition is parsed where it is written,
+  // by the validator a record-change flow's start condition goes through: a
+  // condition that does not parse would bind a trigger that faults, and so
+  // starts nothing, on every save. The blank condition is the strict parse's
+  // to refuse (an evaluated slot), so only a non-blank one is judged here.
+  const trigger = a.trigger;
+  if (trigger !== null && typeof trigger === 'object' && !Array.isArray(trigger)) {
+    const condition = (trigger as AnyRec).condition;
+    if (condition !== undefined && condition !== null) {
+      const result = validateExpression('predicate', condition as string | { dialect?: string; source?: string });
+      for (const e of result.errors) {
+        out.push({
+          key: 'trigger.condition',
+          message: `\`trigger.condition\` is not a valid CEL predicate over \`record\` and \`previous\`: ${e.message}`
+            + (e.source ? ` — source: \`${e.source}\`` : ''),
+          hint: "Write the condition as one CEL predicate, e.g. \"record.status == 'open' && previous.status != 'open'\".",
+        });
+      }
+    }
   }
   const bySkillName = new Map<string, AnyRec>();
   for (const skill of recordsOf(catalog.skills)) {

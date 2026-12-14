@@ -102,6 +102,7 @@ export class RecordChangeTriggerPlugin implements Plugin {
         this.unsubscribeAgentMutations = undefined;
         this.agentTrigger?.stopAll();
         this.agentTrigger = undefined;
+        this.agentProtocol = null;
     }
 
     /**
@@ -138,6 +139,8 @@ export class RecordChangeTriggerPlugin implements Plugin {
         const protocol = this.resolveService<AgentMetadataProtocol>(ctx, 'protocol');
         this.agentProtocol = protocol;
         await this.queueAgentSync(ctx, protocol);
+        // Destroyed while the first read was in flight: subscribe to nothing.
+        if (!this.agentTrigger) return;
         if (protocol && typeof protocol.onMetadataMutation === 'function') {
             this.unsubscribeAgentMutations = protocol.onMetadataMutation((evt) => {
                 // A draft save leaves the published body as it was.
@@ -171,6 +174,10 @@ export class RecordChangeTriggerPlugin implements Plugin {
                 );
                 return;
             }
+            // The plugin may have been destroyed while the read was in flight:
+            // a sync that lands after `destroy()` would bind hooks nobody
+            // unbinds.
+            if (this.agentTrigger !== trigger) return;
             const list = Array.isArray(raw) ? raw : (((raw as { items?: unknown[] } | null)?.items) ?? []);
             trigger.sync(list.map((entry) => (entry && typeof entry === 'object' && 'item' in entry ? (entry as { item: unknown }).item : entry)));
         });

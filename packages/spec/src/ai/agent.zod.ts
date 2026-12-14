@@ -8,6 +8,7 @@ import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { aiJsonSchemaSlot } from '../shared/ai-json-schema-slot';
 import { strictObject } from '../shared/strict-object';
+import { EvaluatedExpressionInputSchema } from '../shared/expression.zod';
 
 /**
  * Shared history for this file (#4001).
@@ -565,9 +566,16 @@ export const AgentSchema = lazySchema(() => strictObject({
    * (`customerAgentBoundViolations`, `@objectstack/lint`).
    *
    * `condition` is CEL over `record` and `previous`, the two roots a
-   * record-change flow's start condition reads, with the same meaning; a
-   * condition that cannot be evaluated starts nothing and is logged. An update
-   * that changed nothing but the write-back field never starts a run.
+   * record-change flow's start condition reads, with the same meaning. It is
+   * an evaluated slot, as every other predicate slot in the spec is
+   * (`EvaluatedExpressionInputSchema`): a bare non-blank CEL string (a `P`
+   * literal) or a `{ dialect: 'cel', source }` envelope; a blank or
+   * whitespace-only one is refused here, because it would bind a trigger
+   * that never fires. Its CEL is parsed at publish, package build and install
+   * through the validator a flow's start condition goes through, and a
+   * condition that does not parse is refused there; one that still cannot be
+   * evaluated at a save starts nothing and is logged. An update that changed
+   * nothing but the write-back field never starts a run.
    *
    * Read by `@objectstack/trigger-record-change` (`AgentRecordTrigger`), which
    * binds a published, active agent's trigger only where a host registered an
@@ -585,8 +593,9 @@ export const AgentSchema = lazySchema(() => strictObject({
     on: z.enum(AGENT_TRIGGER_EVENTS).describe(
       "The saves that start a run: 'create' (after an insert), 'update' (after an update) or 'write' (after either)",
     ),
-    condition: z.string().min(1).optional().describe(
-      'CEL over `record` and `previous` that must hold for the save to start a run (e.g. "record.status == \'open\'")',
+    condition: EvaluatedExpressionInputSchema.optional().describe(
+      'CEL over `record` and `previous` that must hold for the save to start a run (e.g. "record.status == \'open\'"): '
+      + 'a bare non-blank CEL string or a `{ dialect: \'cel\', source }` envelope; blank is refused',
     ),
   }).optional().describe(
     "Background trigger: start a run after a record of the write-back object is created or updated, when the condition holds; needs writeBack",

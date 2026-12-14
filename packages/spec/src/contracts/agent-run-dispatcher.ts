@@ -10,7 +10,23 @@
  * the reader (`@objectstack/trigger-record-change`'s `AgentRecordTrigger`)
  * treats an absent service as "not bound" — no hook is registered for any
  * agent's `trigger`, and the server says so once in its log. That is the open
- * edition's state. The runner, the model calls, the budget, the plan gate and
+ * edition's state.
+ *
+ * **When to register.** The reader resolves the slot once, at `kernel:ready`,
+ * after every plugin has started: a host registers its dispatcher during its
+ * own `init` or `start`, before `kernel:ready`. A dispatcher registered after
+ * that is not seen until the next boot. The reader is the record-change
+ * trigger plugin, which boots only where the stack declares the `triggers`
+ * capability: without it no agent trigger is bound, whatever is registered
+ * here.
+ *
+ * **Only the message half is declared here.** The refusal a bound of
+ * ADR-0165 D6 hands over in place of a dispatch, and the spelling of the
+ * reasons a run is skipped for, are not part of this contract yet: they are
+ * declared by the changes that build the bounds and the run's status, beside
+ * their first caller.
+ *
+ * The runner, the model calls, the budget, the plan gate and
  * the identity a run takes are all the host's (ADR-0165 D4, D5; the commercial
  * half stays in the host's own records).
  *
@@ -73,25 +89,6 @@ export interface AgentRunDispatch {
   readonly chain?: AgentRunChain;
 }
 
-/**
- * The bound of ADR-0165 D6 the hook judged and that stopped a save which
- * passed every other check: `same_agent` (the nearest run of the chain is this
- * agent's) or `chain_cap` (the chain already holds the cap's number of runs).
- * The third bound, the rate, is the host's to judge at the start of a run, and
- * is never handed over here.
- */
-export type AgentRunRefusalBound = 'same_agent' | 'chain_cap';
-
-/**
- * A refusal handed over in place of a dispatch (ADR-0165 D3, D6): the same ids
- * and chain a dispatch would carry, and the bound that stopped it, so the host
- * records a skipped run with that reason. Handed over after the commit, as a
- * dispatch is.
- */
-export interface AgentRunRefusal extends AgentRunDispatch {
-  readonly bound: AgentRunRefusalBound;
-}
-
 /** The host that runs an agent in the background. */
 export interface IAgentRunDispatcher {
   /**
@@ -99,14 +96,6 @@ export interface IAgentRunDispatcher {
    * here. Called once the save's unit of work has committed.
    */
   dispatch(message: AgentRunDispatch): void | Promise<void>;
-  /**
-   * Accept one refusal and record it as a skipped run with its bound.
-   *
-   * Declared for the bounds of ADR-0165 D6. No caller in this release: the
-   * chain and the two bounds the hook judges arrive with the chain's own
-   * change, which calls this where a bound stops a save.
-   */
-  refuse(refusal: AgentRunRefusal): void | Promise<void>;
 }
 
 /**
