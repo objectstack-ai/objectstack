@@ -27,6 +27,7 @@ import {
 } from '@objectstack/core';
 import { isPairOf, isSecurityCatalogType, itemDiscriminator } from '@objectstack/metadata-core';
 import { boundObjectOf, storedItemPackageId } from '@objectstack/metadata/stored-item-package';
+import { isOwnPackageItem } from './protocol-own-package-item.js';
 import type { FlowRegistration } from '@objectstack/spec/api';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { pluralToSingular } from '@objectstack/spec/shared';
@@ -1643,6 +1644,18 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             request.type, request.name, envelopePackageId(request.packageId, item), bundleMemberOf(request.type, item),
             artifactOwner,
         );
+    // [#34402 ruling A, R2] …and a package's own item of a name another
+    // package ships ({@link isOwnPackageItem}) wears no other package's
+    // envelope. An action read naming no package that serves hr's own item
+    // (crm, the shipper, disabled) asked the artifact lookup at hr, whose
+    // by-name fallback answers crm's artifact; the item went out under crm's
+    // `_packageId` and the served face withheld it as a disabled package's.
+    const ownItemPackage = exactAddress === undefined ? storedItemPackageId(item) : undefined;
+    const envelopeArtifact = artifactItem !== undefined && ownItemPackage !== undefined
+        && (artifactItem as { _packageId?: unknown } | null)?._packageId !== ownItemPackage
+        && isOwnPackageItem(host.engine, request.type, request.name, ownItemPackage, item)
+        ? undefined
+        : artifactItem;
     // [#21738] The lock is the one item-lock resolution's, over the layers
     // this read resolved from its address: [#21803] every installed
     // package that ships the name ({@link artifactLockLayerAt}), never the
@@ -1662,7 +1675,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     let decorated = serveItem(
         host.governServedObject(
             request.type,
-            mergeArtifactProtection(request.type, item, artifactItem, itemLock),
+            mergeArtifactProtection(request.type, item, envelopeArtifact, itemLock),
         ),
     );
     // ADR-0047 — list views additionally get reference-integrity

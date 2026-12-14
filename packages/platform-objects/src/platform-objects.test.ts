@@ -453,6 +453,16 @@ describe('@objectstack/platform-objects', () => {
       expect(token.readonly).toBe(true);
     });
 
+    it('SysSession records how a session was signed in in an internal column with no default', () => {
+      // A default would be rendered as the column's physical DEFAULT, and every
+      // row an earlier version's node writes would then read as recorded.
+      const marker = SysSession.fields.sso_provider_recorded as { type?: unknown; internal?: unknown; readonly?: unknown; defaultValue?: unknown };
+      expect(marker.type).toBe('boolean');
+      expect(marker.internal).toBe(true);
+      expect(marker.readonly).toBe(true);
+      expect(marker.defaultValue).toBeUndefined();
+    });
+
     it('no identity action identifies its record by a field the server never serves', () => {
       // An action seeds `recordIdParam` from the ROW the console holds. An
       // `internal` field is omitted from every read, so it can never be on that

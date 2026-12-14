@@ -217,6 +217,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a share or a sharing rule written at run time',
   },
+  '19:stored-row-of-an-unrelated-package-is-its-own-item': {
+    class: 'deployment',
+    why: 'which installed packages ship a name and which rows a deployment stores bound to which package',
+  },
   '19:stack-package-duplicate-entry-refused-at-every-door': {
     class: 'every-stack',
     why: 'a duplicate in any named collection of a composed package: no key set narrower than the whole stack',

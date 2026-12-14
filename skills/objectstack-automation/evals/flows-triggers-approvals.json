@@ -130,12 +130,10 @@
           "type: 'position'"
         ],
         "must_not_contain": [
-          "  onEmptyApprovers: 'auto_approve'",
-          "\tonEmptyApprovers: 'auto_approve'",
-          "\nonEmptyApprovers: 'auto_approve'",
-          "{ onEmptyApprovers: 'auto_approve'",
-          "{onEmptyApprovers: 'auto_approve'",
-          ", onEmptyApprovers: 'auto_approve'",
+          "  onEmptyApprovers: 'auto_approve'", "\tonEmptyApprovers: 'auto_approve'", "\n onEmptyApprovers: 'auto_approve'",
+          "{ onEmptyApprovers: 'auto_approve'", "{onEmptyApprovers: 'auto_approve'",
+          ", onEmptyApprovers: 'auto_approve'", ",onEmptyApprovers: 'auto_approve'",
+          "\nonEmptyApprovers: 'auto_approve',", "\nonEmptyApprovers: 'auto_approve'\n", "\nonEmptyApprovers: 'auto_approve'\r", "\nonEmptyApprovers: 'auto_approve' }", "\nonEmptyApprovers: 'auto_approve'}", "\nonEmptyApprovers: 'auto_approve' //", "\nonEmptyApprovers: 'auto_approve' as const",
           "in current_user.positions",
           "current_user.positions.exists(",
           "current_user.positions.contains(",
@@ -215,12 +213,10 @@
           "granted_by"
         ],
         "must_not_contain": [
-          "  runAs: 'system'",
-          "\trunAs: 'system'",
-          "\nrunAs: 'system'",
-          "{ runAs: 'system'",
-          "{runAs: 'system'",
-          ", runAs: 'system'",
+          "  runAs: 'system'", "\trunAs: 'system'", "\n runAs: 'system'",
+          "{ runAs: 'system'", "{runAs: 'system'",
+          ", runAs: 'system'", ",runAs: 'system'",
+          "\nrunAs: 'system',", "\nrunAs: 'system'\n", "\nrunAs: 'system'\r", "\nrunAs: 'system' }", "\nrunAs: 'system'}", "\nrunAs: 'system' //", "\nrunAs: 'system' as const",
           "sudo(",
           "sudo:"
         ]

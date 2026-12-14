@@ -3254,6 +3254,7 @@ const pt = {
         changePayload: 'Conteúdo da alteração',
         before: 'Antes',
         after: 'Depois',
+        valuesNotShown: 'O objeto “{{object}}” não está disponível neste ambiente, por isso os valores registrados nesta linha não são exibidos. Eles continuam armazenados no log de auditoria.',
         metadata: 'Metadados',
         system: 'Sistema',
       },

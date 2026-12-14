@@ -344,22 +344,33 @@ on a cold link, to the record being edited, else to the app's home.
 A section's `visibleWhen` can read who the signed-in user is (`current_user`, or its
 aliases `user`, `ctx.user` and `os.user`). The record save never reads the form, so a
 section like that must not hold a field the object requires with no default:
-a user the predicate hides the section from could never submit the form, and the save
-would be refused naming a field that is not on their screen.
+a user the predicate hides the section from could never create a record through the
+form, and the save would be refused naming a field that is not on their screen. (An edit
+of a record that already holds the value is not refused: an update may leave a required
+field alone.)
+
+A section member written as `{ field, visibleWhen }` carries its own predicate, read
+with the same scope. An entry whose `visibleWhen` reads the signed-in
+user hides the field from some users exactly as a gated section does, so it is refused
+the same way, even inside a section every user sees.
 
 `os validate`, `os build` and `os lint` fail with `form-required-in-gated-section`,
 and publishing the form through Studio, REST `/meta` or MCP answers
 `422 INVALID_METADATA` naming the field's entry. A field the form fills through its
-`defaults`, or also places in a section that is not gated on the user, is not refused.
-To clear it, pick one:
+`defaults` is not refused. Neither is a field the form also places where no user loses
+it: in a section that is not gated on the user, through a member entry that is not gated
+on the user either. A second placement whose own entry is gated on the user does not
+count. To clear it, pick one:
 
-- move the field to a section with no predicate on the user;
-- drop the predicate (to withhold data from some users, declare field-level security on a
-  permission set, which the server enforces);
+- move the field to a section with no predicate on the user, leaving its entry there
+  without one;
+- drop the predicate, the section's or the entry's own (to withhold data from some users,
+  declare field-level security on a permission set, which the server enforces);
 - give the field a value every submission carries: a `defaultValue` on the field, or
   an entry in the form's `defaults`;
 - remove `required` from the field. A `requiredWhen` is no fix here: it cannot read
-  the user, so a record it matches is still refused for a user the section hides from.
+  the user, so a record it matches is still refused for a user the predicate hides the
+  field from.
 
 A predicate over the record (`record.stage == 'won'`) is not refused by this rule, but
 a plain `required` field inside it fails the same way for a record the predicate hides:

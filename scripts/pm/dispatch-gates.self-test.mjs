@@ -16474,12 +16474,43 @@ export function selfTest({ tier = 'full' } = {}) {
     // The probe card names the changeset path AND the gate script, for the
     // reason the value-bearing block above states: this family was reached from
     // a changeset path alone only through the gate's own exclusion constant,
-    // which #15753 stopped reading as a watch surface. The first case below is
-    // that removal, pinned; the second is the card as it must now be spelled.
+    // which #15753 stopped reading as a watch surface. The first cases below
+    // are that removal, pinned; the NOT MEASURED cases after them are the card
+    // as it must now be spelled.
+    //
+    // A changeset path alone is NOT value-free any more, and that is meant:
+    // #41270 gave the queue guard two queue-leg passes in
+    // governed-surface-guard.yml whose argv takes workflow values
+    // (`--judged-tree="$GITHUB_WORKSPACE"`), and the guard family was already
+    // derived from the `.changeset` gate source, because its narrowed leg reads
+    // changesets. So the pin is exact rather than absent (#41322): those two
+    // passes, each through gate source `.changeset` in that one workflow, and
+    // NO other value-bearing family. A third family reached, or one pass gone,
+    // reds it; the #15753 point survives as the absence of the noise-floor
+    // family the exclusion constant used to derive.
     const changesetOnlyRun = runCliHypothetical([CHANGESET_PROBE_PATH]);
+    const changesetOnlyJson = runCliHypothetical(['--json', CHANGESET_PROBE_PATH]);
+    const changesetOnlyDoc = changesetOnlyJson.status === 0 ? JSON.parse(changesetOnlyJson.stdout ?? '{}') : null;
+    const changesetOnlyVb = [...(changesetOnlyDoc?.matched ?? []), ...(changesetOnlyDoc?.alwaysRunsPopulation ?? [])].filter((row) => row.notRunnable);
+    const QUEUE_GUARD_SCRIPT = 'scripts/pm/check-governed-queue-guard.mjs';
+    const queueLegPass = (flag) => changesetOnlyVb.filter((row) => row.script === QUEUE_GUARD_SCRIPT && row.command.split(' ').includes(flag));
+    const throughChangesetSourceOnly = (row) => (row.workflows ?? []).join(',') === 'governed-surface-guard.yml'
+      && (row.via ?? []).length > 0
+      && row.via.every((v) => v.path === CHANGESET_PROBE_PATH && v.via === 'gate source' && v.hint === '.changeset');
     t(
-      '⭐ a changeset path alone reaches NO value-bearing family any more — the noise floor it used to be derived through is an exclusion, not a surface (#15753)',
-      changesetOnlyRun.status === 0 && !(changesetOnlyRun.stdout ?? '').includes('Value-bearing argv'),
+      '⭐ a changeset path alone reaches value-bearing rows ONLY for the queue guard\'s two queue-leg passes, each through gate source .changeset in governed-surface-guard.yml (#41270, #41322)',
+      Boolean(changesetOnlyDoc)
+        && changesetOnlyVb.length === 2
+        && queueLegPass('--first-pass').length === 1
+        && queueLegPass('--second-pass').length === 1
+        && changesetOnlyVb.every(throughChangesetSourceOnly),
+    );
+    t(
+      '⭐ …and NO other value-bearing family: the noise floor it used to be derived through stays an exclusion, not a surface (#15753)',
+      Boolean(changesetOnlyDoc)
+        && changesetOnlyVb.every((row) => row.script === QUEUE_GUARD_SCRIPT)
+        && changesetOnlyRun.status === 0
+        && !(changesetOnlyRun.stdout ?? '').includes(VALUE_BEARING_PROBE_SCRIPT),
     );
     const notMeasuredRun = runCliHypothetical([CHANGESET_PROBE_PATH, VALUE_BEARING_PROBE_SCRIPT]);
     const notMeasuredOut = notMeasuredRun.stdout ?? '';

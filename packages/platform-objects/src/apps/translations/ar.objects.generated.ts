@@ -520,6 +520,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "مزوّد SSO",
         help: "مزوّد SSO الذي سُجّل الدخول من خلاله في هذه الجلسة، إن وُجد. حذف ذلك المزوّد يُنهي الجلسة. يُدار من قِبل النظام."
       },
+      sso_provider_recorded: {
+        label: "تم تسجيل الدخول",
+        help: "ما إذا كانت هذه الجلسة تسجّل طريقة تسجيل الدخول إليها (مزوّد SSO الخاص بها، أو لا شيء). يُدار من قِبل النظام؛ لا يُعرض أبدًا."
+      },
       active_organization_id: {
         label: "المؤسسة النشطة"
       },

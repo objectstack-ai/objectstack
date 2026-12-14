@@ -82,7 +82,6 @@ import { createEnsureDefaultOrganizationOnce } from './default-org-bootstrap-onc
 import {
   registerIdentityWriteGuard,
   registerManagedUpdateWhitelist,
-  type SecondaryStorageLike,
 } from './identity-write-guard.js';
 import { registerLastAdminGuard } from './last-admin-guard.js';
 import { registerApiKeyRestoreGuard } from './api-key-restore-guard.js';
@@ -132,7 +131,9 @@ import { AUTHORIZED_ASSISTANTS_UI_BUNDLE } from './authorized-assistants-ui.js';
 import { scheduleLegacySsoSecretMigration } from './sso-client-secret.js';
 import { reportSsoProvidersWithNonBareDomainEntries } from './sso-stored-domain-entries.js';
 import { reportSsoProviderAccessSweep } from './sso-provider-lifecycle.js';
+import { runSsoSignInRenewal } from './sso-sign-in-renewal.js';
 import { retireDevSeedCredentials, type DevSeedRetirementEngine } from './dev-seed-credential-retirement.js';
+import { endOpenedAsSessionsAtUpgrade, type OpenedAsUpgradeEngine } from './opened-as-sessions-end-at-upgrade.js';
 import {
   directSignInNetworkRefusal,
   isDirectSignInDoorNavigation,
@@ -763,11 +764,6 @@ export class AuthPlugin implements Plugin {
   private configuredSocialProviders: SocialProviderConfig | undefined;
   /** Whether each provider declared at boot holds a credential pair (the sign-in floor's count). */
   private bootProviderCredentials: ReadonlyMap<string, boolean> = new Map();
-  // ADR-0092 D6 — the EFFECTIVE better-auth secondaryStorage (host-supplied or
-  // the kernel-cache adapter wired in init). The identity write guard's
-  // session-snapshot refresh reads through this; undefined = refresh no-ops.
-  private effectiveSecondaryStorage: AuthManagerOptions['secondaryStorage'];
-
   /**
    * Memoized `bindAuthSettings()` run — see {@link ensureAuthSettingsBound}.
    */
@@ -892,20 +888,14 @@ export class AuthPlugin implements Plugin {
     // and therefore after ANY plugin ordering, and warns only when a counter
     // genuinely has nowhere shared to count.
     //
-    // Deliberately `rateLimit.customStorage`, NOT `secondaryStorage`: a
-    // `secondaryStorage` also relocates the SESSION of record into the cache
-    // (better-auth's `createSession` skips the `sys_session` row and
-    // `findSession` answers from the snapshot without reading the database),
-    // which would silently disable the ADR-0069 D4 session controls — idle
-    // timeout, absolute max and concurrent cap all revoke by writing that row.
-    // Whether the session of record should live in the cache at all is #4785.
-    // A host that supplies `secondaryStorage` itself still wins and keeps
-    // better-auth's own `storage: 'secondary-storage'` counters.
+    // Deliberately `rateLimit.customStorage`, a counters-only seam: sessions
+    // live in the database (`sys_session`) and nowhere else, and the host
+    // session store that once moved them into a cache is retired and refused
+    // at boot (`host-session-cache-retired.ts`).
     //
     // The SAME resolution carries ObjectStack's own per-number OTP send budget
     // (#2780) below — that counter had the identical hole (#4790): it counted
-    // in `secondaryStorage` when a host supplied one and per-process otherwise,
-    // which under the standard `serve` composition (nobody supplies one) meant
+    // per process, which under the standard `serve` composition meant
     // every node granted the same phone number its own cooldown + hourly cap.
     // The currency there is paid SMS, so an N-node deployment was billed for up
     // to N× the declared budget.
@@ -921,15 +911,11 @@ export class AuthPlugin implements Plugin {
       const { createLazyCacheRateLimitStorage, createLazyCounterStore } = await import(
         './rate-limit-storage.js'
       );
-      if (!authConfig.secondaryStorage) {
-        authConfig.rateLimitStorage = createLazyCacheRateLimitStorage({
-          resolveCache,
-          logger: ctx.logger,
-        });
-      }
-      // #4790 — ObjectStack's own counters. Wired even when the host supplied a
-      // `secondaryStorage` (AuthManager prefers that store for the budget and
-      // then never calls this resolver), so the two decisions stay independent.
+      authConfig.rateLimitStorage = createLazyCacheRateLimitStorage({
+        resolveCache,
+        logger: ctx.logger,
+      });
+      // #4790 — ObjectStack's own counters.
       authConfig.sharedCounterStore = createLazyCounterStore({
         resolveCache,
         logger: ctx.logger,
@@ -1029,9 +1015,6 @@ export class AuthPlugin implements Plugin {
     this.declaredAuthOptions = captureDeclaredAuthOptions(authConfig);
     // Initialize auth manager with data engine
     this.authManager = new AuthManager(authConfig);
-    // ADR-0092 D6 — remember the storage better-auth will actually use so the
-    // identity write guard can keep cached session snapshots coherent.
-    this.effectiveSecondaryStorage = authConfig.secondaryStorage;
     // [#30300] Deleting the last identity provider is judged by the same
     // sign-in method floor as the auth settings save (`sign-in-method-floor.ts`).
     const floorDeps = this.signInMethodFloorDeps(ctx, this.authManager);
@@ -1420,7 +1403,11 @@ export class AuthPlugin implements Plugin {
     // the live sessions signed in through it) is removed once per boot
     // (`sso-provider-lifecycle.ts` `sweepDeletedSsoProviderAccess`). Registered
     // unconditionally: the grants grant wherever they are read. Never throws
-    // into boot.
+    // into boot. Then, on a deployment that uses single sign-on, the live
+    // sessions that record neither how they were signed in nor a provider (an
+    // earlier version opened them, during an upgrade too) are ended, so a
+    // provider delete ends every session it vouched for
+    // (`sso-sign-in-renewal.ts`); every boot, and never throws either.
     ctx.hook('kernel:ready', async () => {
       let ql: IDataEngine | undefined;
       try { ql = ctx.getService<IDataEngine>('objectql'); } catch { ql = undefined; }
@@ -1428,6 +1415,7 @@ export class AuthPlugin implements Plugin {
         try { ql = ctx.getService<IDataEngine>('data'); } catch { ql = undefined; }
       }
       await reportSsoProviderAccessSweep(ql, ctx.logger);
+      await runSsoSignInRenewal(ql, ctx.logger);
     });
 
     // The two auth SMS topics, described for the template topic picker
@@ -1931,6 +1919,15 @@ export class AuthPlugin implements Plugin {
       });
     });
 
+    // Sessions opened as another user before this release end at upgrade:
+    // on `kernel:ready`, so it has settled before the socket opens. Never
+    // fails the boot (`opened-as-sessions-end-at-upgrade.ts`).
+    ctx.hook('kernel:ready', async () => {
+      let ql: OpenedAsUpgradeEngine | undefined;
+      try { ql = ctx.getService<OpenedAsUpgradeEngine>('objectql'); } catch { ql = undefined; }
+      await endOpenedAsSessionsAtUpgrade({ engine: ql, logger: ctx.logger });
+    });
+
     // Dev-only: provision a known, loginable platform admin on an empty DB.
     // Registered as its own kernel:ready hook (independent of registerRoutes)
     // so it runs whenever the runtime boots in development.
@@ -2364,8 +2361,6 @@ export class AuthPlugin implements Plugin {
         registerIdentityWriteGuard(engine, {
           packageId: 'com.objectstack.plugin-auth.identity-write-guard',
           logger: ctx.logger,
-          getSecondaryStorage: () =>
-            this.effectiveSecondaryStorage as SecondaryStorageLike | undefined,
         });
         // A key an administrator's forced password reset revoked is restored
         // by a platform administrator only, and `revoked_reason` is kept in

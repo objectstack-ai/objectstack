@@ -3849,6 +3849,7 @@ const en = {
         changePayload: 'Change payload',
         before: 'Before',
         after: 'After',
+        valuesNotShown: 'The object “{{object}}” is not available in this environment, so the values recorded on this row are not shown. They remain stored in the audit log.',
         metadata: 'Metadata',
         system: 'System',
       },

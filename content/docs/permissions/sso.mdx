@@ -1040,6 +1040,23 @@ Provider** (or `POST /api/v1/auth/sso/delete-provider` with
   revokes the live sessions that record this provider, with `revoke_reason`
   `sso_provider_deleted`, so their next request is signed out. A session signed
   in any other way (a password, another provider) is left as it is;
+- **ends the live sessions that do not record how they were signed in.**
+  Every session the current version opens records how it was signed in: its
+  provider, or none. A session opened by an earlier version records neither,
+  including one an earlier version's node opens during a rolling upgrade, so
+  nothing shows whether this provider vouched for it. The delete ends those
+  sessions too (`revoke_reason` `sso_sign_in_renewal`), and so does every start
+  of the server on a deployment that uses single sign-on. Their owners sign in
+  once more; sessions opened by the current version are not affected. A
+  deployment counts as using single sign-on when it stores an SSO provider, a
+  session that recorded a provider, a group mapping of an SSO provider, or an
+  audit log entry about an SSO provider; a deployment without single sign-on
+  sees no change. If you removed every single sign-on provider before
+  upgrading, end all sessions (have everyone sign in again) after upgrading.
+  The delete and the start end a session by writing its `sys_session` row: a
+  deployment that keeps sessions in its own session store (a host-supplied
+  better-auth `secondaryStorage`) ends them through that store, after
+  upgrading and whenever it deletes a provider;
 - **removes its group mappings and the permission-set grants they projected**
   (the grants whose `reason` is the provider's projection marker), never a grant
   made by hand or by SCIM.

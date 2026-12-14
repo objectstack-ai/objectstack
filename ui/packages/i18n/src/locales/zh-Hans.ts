@@ -3338,6 +3338,7 @@ const zh = {
         changePayload: '变更内容',
         before: '变更前',
         after: '变更后',
+        valuesNotShown: '对象“{{object}}”在当前环境中不可用，此行记录的改动前后值不显示；这些值仍保存在审计日志中。',
         metadata: '元数据',
         system: '系统',
       },
