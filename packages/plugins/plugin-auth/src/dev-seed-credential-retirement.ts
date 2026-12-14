@@ -58,8 +58,10 @@
  * - every outstanding password-reset token of the account
  *   (`credential-change-ends-reset-tokens.ts` {@link
  *   endOutstandingResetTokens}), rows and cache entries;
- * - with a host `secondaryStorage` holding the sessions of record (no
- *   `sys_session` row is written then), the account's sessions there, through
+ * - with a better-auth `secondaryStorage` holding the sessions of record (no
+ *   `sys_session` row is written then; reachable only through a host-built
+ *   `authInstance`, the host session store option being retired and refused
+ *   at boot), the account's sessions there, through
  *   better-auth's own `deleteUserSessions`, and read back to prove it.
  *
  * ## What is left
@@ -128,7 +130,7 @@ export interface RetiredDevSeedAccount {
   userId: string;
   /** Sessions in `sys_session`: its own, and those it opened as another account. */
   sessions: number;
-  /** Sessions ended in a host `secondaryStorage` that holds them. */
+  /** Sessions ended in a better-auth `secondaryStorage` that holds them (a host-built `authInstance` only). */
   cachedSessions: number;
   apiKeys: number;
   signInAccounts: number;
@@ -184,7 +186,7 @@ async function stampedAccountIds(engine: DevSeedRetirementEngine): Promise<strin
 }
 
 /**
- * Sessions of record a host `secondaryStorage` holds for `userId`, ended
+ * Sessions of record a better-auth `secondaryStorage` (host-built `authInstance` only) holds for `userId`, ended
  * through better-auth's own `deleteUserSessions` and read back. With no such
  * store, or with sessions kept in `sys_session` (retired there), none.
  */

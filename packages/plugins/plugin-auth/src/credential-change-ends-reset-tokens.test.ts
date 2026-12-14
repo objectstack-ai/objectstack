@@ -26,12 +26,8 @@
  *  - the same for an administrator setting a password for a user with no
  *    local one, and for a password write through the exported raw
  *    `createObjectQLAdapter`;
- *  - with a `secondaryStorage` cache, an ended link answers what a link never
- *    issued answers from the cache's reads too, and an ended texted code's
- *    cached copy is gone with it;
  *  - a password write whose tokens cannot be ended does not land: the old
- *    password stands and the outstanding link resets — when a delete fails,
- *    and when a cached link's key cannot be named;
+ *    password stands and the outstanding link resets when a delete fails;
  *  - the reset tokens are found only where identifiers are stored as issued:
  *    the composed verification store carries no identifier-storage setting
  *    (a closed key set), and a password write under one other than plain is
@@ -244,27 +240,6 @@ async function dropLocalPassword(s: Awaited<ReturnType<typeof stage>>) {
   await s.engine.delete('sys_account', { where: { id: credentials[0].id }, context: { isSystem: true } } as never);
 }
 
-/** A host `secondaryStorage` over a Map the case can read. */
-function cacheStorage() {
-  const cache = new Map<string, string>();
-  return {
-    cache,
-    secondaryStorage: {
-      get: async (key: string) => cache.get(key) ?? null,
-      set: async (key: string, value: string) => {
-        cache.set(key, value);
-      },
-      delete: async (key: string) => {
-        cache.delete(key);
-      },
-      increment: async (key: string) => {
-        const next = Number(cache.get(key) ?? 0) + 1;
-        cache.set(key, String(next));
-        return next;
-      },
-    },
-  };
-}
 
 describe("a completed reset ends the user's other reset links", () => {
   it('the earlier link answers what a link never issued answers, and the password is the one the spent link set', async () => {
@@ -443,70 +418,6 @@ describe('a password change ends the texted reset code outstanding before it', (
   }, 60_000);
 });
 
-describe('with a secondaryStorage cache, an ended token answers what a token never issued answers', () => {
-  // The embedded OAuth provider refuses a cache-held session store; it is not
-  // what these cases are about.
-  const cachedStage = (extra: Record<string, unknown> = {}) => {
-    const storage = cacheStorage();
-    return stage({ ...extra, plugins: { oidcProvider: false, ...((extra.plugins as Record<string, unknown>) ?? {}) }, secondaryStorage: storage.secondaryStorage })
-      .then((s) => ({ ...s, cache: storage.cache }));
-  };
-
-  it('a link: at the landing and at the reset door, the cache read first', async () => {
-    const s = await cachedStage();
-    const unknown = await neverIssued(s);
-    const earlier = await s.requestLink();
-    expect(s.cache.has(`verification:reset-password:${earlier}`), 'the link is cached as it is issued').toBe(true);
-    const { bearer } = await s.signIn(EMAIL, FIRST);
-
-    const changed = await s.fire('/change-password', { currentPassword: FIRST, newPassword: SECOND }, bearer);
-    expect(changed.status, await changed.clone().text()).toBe(200);
-
-    expect(s.cache.has(`verification:reset-password:${earlier}`)).toBe(false);
-    expect(await s.landing(earlier)).toBe(unknown.landing);
-    expect(await s.reset(earlier, THIRD)).toEqual(unknown.reset);
-  }, 60_000);
-
-  it('a texted code: its cached copy is ended with it', async () => {
-    const s = await cachedStage({ plugins: { phoneNumber: true }, phoneOtp: { cooldownSeconds: 0 } });
-    await s.engine.update('sys_user', { id: s.userId, phone_number: PHONE, phone_number_verified: true }, SYS);
-    const resetByCode = async (otp: string) =>
-      answer(await s.fire('/phone-number/reset-password', { phoneNumber: PHONE, otp, newPassword: THIRD }));
-    const neverSent = await resetByCode('000000');
-    const earlier = await s.requestCode();
-    expect(s.cache.has(`verification:${phoneResetCodeIdentifier(PHONE)}`), 'the code is cached as it is sent').toBe(true);
-    const { bearer } = await s.signIn(EMAIL, FIRST);
-
-    const changed = await s.fire('/change-password', { currentPassword: FIRST, newPassword: SECOND }, bearer);
-    expect(changed.status, await changed.clone().text()).toBe(200);
-
-    expect(s.cache.has(`verification:${phoneResetCodeIdentifier(PHONE)}`)).toBe(false);
-    expect(await resetByCode(earlier)).toEqual(neverSent);
-  }, 60_000);
-
-  it("a password write whose links' cached copies cannot be named does not land", async () => {
-    const s = await cachedStage();
-    const earlier = await s.requestLink();
-    const { bearer } = await s.signIn(EMAIL, FIRST);
-
-    const engine = s.engine as unknown as {
-      resolveInternalField(object: string, ids: readonly string[], field: string): Promise<Map<string, unknown>>;
-    };
-    const resolve = engine.resolveInternalField.bind(engine);
-    const unnamed = vi.spyOn(engine, 'resolveInternalField').mockImplementation(async (object, ids, field) =>
-      object === 'sys_verification' && field === 'identifier' ? new Map() : resolve(object, ids, field),
-    );
-    const changed = await s.fire('/change-password', { currentPassword: FIRST, newPassword: SECOND }, bearer);
-    expect(changed.status).toBeGreaterThanOrEqual(400);
-    unnamed.mockRestore();
-
-    expect((await s.signIn(EMAIL, FIRST)).status).toBe(200);
-    expect((await s.signIn(EMAIL, SECOND)).status).not.toBe(200);
-    expect(s.cache.has(`verification:reset-password:${earlier}`)).toBe(true);
-    expect(await s.reset(earlier, THIRD)).toEqual({ status: 200 });
-  }, 60_000);
-});
-
 describe('a password write whose reset tokens cannot be ended does not land', () => {
   it('the old password stands and the outstanding link resets', async () => {
     const s = await stage();
@@ -529,19 +440,15 @@ describe('a password write whose reset tokens cannot be ended does not land', ()
 });
 
 describe('the reset tokens are found only where identifiers are stored as issued', () => {
-  it('the composed verification store carries no identifier-storage setting, with or without a cache', async () => {
+  it('the composed verification store carries no identifier-storage setting', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    for (const extra of [{}, { plugins: { oidcProvider: false }, secondaryStorage: cacheStorage().secondaryStorage }]) {
-      const engine = await engines.take();
-      const manager = new AuthManager({ secret: SECRET, baseUrl: ORIGIN, dataEngine: engine as never, ...extra } as never);
-      const auth = (await manager.getAuthInstance()) as unknown as { options: { verification?: Record<string, unknown> } };
-      const verification = auth.options.verification ?? {};
-      // A closed set: a key added here is a decision this rule's matching must be re-read against.
-      expect(Object.keys(verification).sort()).toEqual(
-        'secondaryStorage' in extra ? ['fields', 'modelName', 'storeInDatabase'] : ['fields', 'modelName'],
-      );
-      expect(verification.storeIdentifier).toBeUndefined();
-    }
+    const engine = await engines.take();
+    const manager = new AuthManager({ secret: SECRET, baseUrl: ORIGIN, dataEngine: engine as never } as never);
+    const auth = (await manager.getAuthInstance()) as unknown as { options: { verification?: Record<string, unknown> } };
+    const verification = auth.options.verification ?? {};
+    // A closed set: a key added here is a decision this rule's matching must be re-read against.
+    expect(Object.keys(verification).sort()).toEqual(['fields', 'modelName']);
+    expect(verification.storeIdentifier).toBeUndefined();
   });
 
   it('a password write under an identifier-storage setting other than plain is refused before any read', async () => {

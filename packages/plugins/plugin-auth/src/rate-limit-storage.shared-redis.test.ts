@@ -10,8 +10,8 @@
  * `resolveKernelCache`), over a kernel composed the way a replica is: the
  * cluster plugin with the redis driver, then `CacheServicePlugin`, which picks
  * its adapter from the replica's own `OS_CLUSTER_REPLICAS`. ⛔ Never
- * better-auth's `secondaryStorage` — that moves the session of record into the
- * cache (see `secondary-storage.ts`).
+ * better-auth's `secondaryStorage` — that moved the session of record into the
+ * cache, and the host option is retired (see `host-session-cache-retired.ts`).
  *
  * Each leg runs its CONTROL beside it: the same replicas without the
  * declaration count per replica and admit `max` EACH. The control is what

@@ -75,12 +75,6 @@ const ENV_KEYS = [
 ] as const;
 
 type Who = 'admin' | 'staff' | 'control';
-type SecondaryStorage = {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string, ttl?: number): Promise<void>;
-  delete(key: string): Promise<void>;
-};
-
 const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 let kernel: ObjectKernel | undefined;
 let dir: string | undefined;
@@ -108,23 +102,6 @@ afterEach(async () => {
   }
 });
 
-/** A store shared by both boots, as a host's Redis outlives a restart. */
-function sharedSecondaryStorage(): SecondaryStorage & { keys(): string[] } {
-  const map = new Map<string, string>();
-  return {
-    async get(key) {
-      return map.get(key) ?? null;
-    },
-    async set(key, value) {
-      map.set(key, value);
-    },
-    async delete(key) {
-      map.delete(key);
-    },
-    keys: () => [...map.keys()],
-  };
-}
-
 function sqliteFilePlugin(filename: string): Plugin {
   return {
     name: 'test.driver.sqlite-file',
@@ -147,7 +124,7 @@ const cookieHeader = (res: Response): string =>
     .join('; ');
 
 /** One boot of the real composition over the test's database file, in `nodeEnv`. */
-async function boot(nodeEnv: string, options: { secondaryStorage?: SecondaryStorage; also?: Plugin } = {}) {
+async function boot(nodeEnv: string, options: { also?: Plugin } = {}) {
   process.env.NODE_ENV = nodeEnv;
   kernel = new ObjectKernel({ logger: { level: 'silent' } });
   await kernel.use(sqliteFilePlugin(join(dir!, 'app.sqlite')));
@@ -157,10 +134,7 @@ async function boot(nodeEnv: string, options: { secondaryStorage?: SecondaryStor
       secret: SECRET,
       baseUrl: ORIGIN,
       demoStaff: [{ name: 'Demo Staff 1', email: STAFF_EMAIL }] as never,
-      // The OIDC provider refuses a `secondaryStorage` that holds the sessions
-      // (`session-of-record.test.ts`), so a host that supplies one turns it off.
-      plugins: { admin: true, ...(options.secondaryStorage ? { oidcProvider: false } : {}) },
-      ...(options.secondaryStorage ? { secondaryStorage: options.secondaryStorage } : {}),
+      plugins: { admin: true },
     } as never),
   );
   await kernel.use(new SecurityPlugin());
@@ -230,7 +204,7 @@ async function isStamped(server: Server, userId: string): Promise<boolean> {
  * and a session, an API key and a reset link issued to each of the three.
  * `beforeStop` runs on the development database before the server stops.
  */
-async function seedInDevelopment(options: { secondaryStorage?: SecondaryStorage; beforeStop?: (dev: Server, ids: Record<Who, string>) => Promise<void> } = {}) {
+async function seedInDevelopment(options: { beforeStop?: (dev: Server, ids: Record<Who, string>) => Promise<void> } = {}) {
   const dev = await boot('development', options);
   const api: any = await dev.manager.getApi();
   // The administrator's create-user, as the `/admin/create-user` route drives it.
@@ -389,14 +363,4 @@ describe('leaving development mode retires what the development seed issued', ()
     expect(refused!.message).toContain('os user set-password');
   });
 
-  it('with a host secondaryStorage holding the sessions, the boot ends them there', async () => {
-    const storage = sharedSecondaryStorage();
-    const issued = await seedInDevelopment({ secondaryStorage: storage });
-    // No `sys_session` row is written: the store is the session of record.
-    expect(storage.keys().filter((k) => k === `active-sessions-${issued.ids.admin}`)).toHaveLength(1);
-    const server = await boot(PRODUCTION, { secondaryStorage: storage });
-    expect(await server.sessionUser(issued.cookies.admin)).toBeNull();
-    expect(await server.sessionUser(issued.cookies.staff)).toBeNull();
-    expect(await server.sessionUser(issued.cookies.control)).toBe(issued.ids.control);
-  });
 });
