@@ -235,6 +235,7 @@ import {
   restoreOutcomeNarrowedTo,
   type RestoreFieldOutcomes,
   restorePriorValues,
+  restorePutBackNothing,
   storedRestoreFields,
   RESTORE_OUTCOME_COLUMN,
   type RestoreAt,
@@ -4447,7 +4448,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     return { restore: restoreOutcomeNarrowedTo(outcome, kept) };
   }
 
-  /** [ADR-0019 amendment R5] Each `restore` row's fields, narrowed to the reader, as `restore`. */
+  /** [ADR-0019 amendment R5] Each `restore` row's fields, narrowed to the reader, as `restore`; whether it put back none, as `restore_unchanged`. */
   private async attachRestoreFields(
     actions: ApprovalActionRow[],
     raws: readonly any[],
@@ -4470,6 +4471,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const raw = stored ? stored.get(String(raws[i]?.id)) : raws[i]?.[RESTORE_OUTCOME_COLUMN];
       const fields = actions[i]?.action === 'restore' ? storedRestoreFields(raw) : undefined;
       if (!fields) continue;
+      // Whether it put back nothing, off the whole outcome: it names no field,
+      // and the activity feed tells every reader as much (`unchanged`).
+      actions[i].restore_unchanged = restorePutBackNothing(fields);
       served ??= await this.display.servedFields([name], context);
       actions[i].restore = await this.servedRestoreFields(fields, name, context, served);
     }
