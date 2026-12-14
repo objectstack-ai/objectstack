@@ -71,7 +71,7 @@
           "status": "live",
           "verifiedAt": "2026-12-14",
           "evidence": "packages/triggers/trigger-record-change/src/agent-record-trigger.ts#AgentRecordTrigger (conditionHolds, through the automation engine's evaluateCondition over the roots RecordChangeTrigger.conditionRoots builds)",
-          "note": "CEL over record and previous, evaluated as a record-change flow's start condition is; false or a fault (logged with its source) hands nothing over."
+          "note": "CEL over record and previous (an evaluated slot: a non-blank string or a cel envelope), evaluated as a record-change flow's start condition is; false or a fault (logged with its source) hands nothing over. A condition that does not parse is refused at build, publish and install (packages/lint/src/validate-ai-agent-authoring.ts#customerAgentBoundViolations)."
         }
       }
     },

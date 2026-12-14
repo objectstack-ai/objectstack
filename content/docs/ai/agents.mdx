@@ -460,10 +460,16 @@ defineAgent({
   trigger without `writeBack` is refused at `os build` / `os validate`, at publish and
   at install (`agent-authoring-withdrawn`, at `agents[i].trigger`).
 - **The condition** is CEL over `record` and `previous`, read exactly as a
-  record-change flow's start condition reads them. A condition that cannot be evaluated
-  starts nothing, and the server logs it with its source.
+  record-change flow's start condition reads them. Write it as a CEL string or as a
+  `P` literal (`{ dialect: 'cel', source }`); a blank one is refused. It is parsed
+  where it is written, by the same check a flow's start condition gets: a condition
+  that does not parse is refused at `os build` / `os validate`, at publish and at
+  install (at `agents[i].trigger.condition`). A condition that still cannot be
+  evaluated at a save starts nothing, and the server logs it with its source.
 - **What never starts a run.** An update that changed only the write-back field (the
-  agent's own answer, or a person correcting it), counting no field the platform stamps;
+  agent's own answer, or a person correcting it). Only the fields the write names are
+  compared with the record as it was, and a field the platform computes or stamps
+  (`formula`, `summary`, `autonumber`, the audit stamps) never counts;
   a write made with triggers or automations switched off (a seed replay, an import with
   automations unchecked); a write to an object whose package is disabled; an agent that
   is not published, is `active: false`, or is [switched off](#switching-an-agent-off).
@@ -472,15 +478,21 @@ defineAgent({
   background runner, and returns. A save that rolls back hands nothing over. A runner
   that fails never fails the save; it is logged. Each committed save hands over at most
   once, and nothing is replayed later.
-- **Who runs it, and what it may do,** is the runner's: in the background an agent
-  runs as the AI service account bound to it, never as the person who saved the
-  record (ADR-0165 D4).
+- **Who runs it, and what it may do,** is the runner's, and nothing here builds it.
+  ADR-0165 D4 decides it for the runner: in the background an agent is to run as the
+  AI service account bound to it, never as the person who saved the record.
+- **No chain bound yet.** Nothing yet stops one agent's answer from starting another
+  agent, or a chain of runs from growing: the bounds ADR-0165 D6 decides (the same
+  agent, a cap on the chain, a rate) are not built. An agent's own write-back alone
+  never starts it again.
 
 <Callout type="warn">
 **The open-source framework runs no agent in the background.** The trigger is valid
 metadata there and stays idle: with no background runner registered, no trigger is
 bound, and the server says so once in its log. The runner, its plan gate and its
-budget are the deployment's.
+budget are the deployment's. The trigger is read by the record-change trigger
+plugin, so a stack must also declare the `triggers` capability (`requires`); without
+it no agent trigger is bound either.
 </Callout>
 
 ## Switching an agent off
@@ -618,9 +630,10 @@ Use reputable data sources.`,
 });
 ```
 
-To run enrichment when a lead is created or on a schedule, trigger this agent
-from a [Flow or Workflow](/docs/automation) — agents themselves carry no
-`triggers`/`schedule` fields.
+To run enrichment by itself when a lead is created, give the agent a `writeBack`
+target and a `trigger` ([Running an agent when a record changes](#running-an-agent-when-a-record-changes)).
+An agent has no schedule: to run it on a schedule, start it from a
+[Flow or Workflow](/docs/automation).
 
 ## Revenue Intelligence Agent
 
