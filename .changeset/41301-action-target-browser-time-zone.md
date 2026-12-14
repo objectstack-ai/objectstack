@@ -7,7 +7,7 @@
 
 feat(actions)!: a page action can send the viewer's browser time zone, `${ctx.browserTimeZone}`
 
-Clause-②: yes (widening)
+Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
 
 <!-- adr-0087: registered action-target-browser-time-zone-misspelling-refused -->
