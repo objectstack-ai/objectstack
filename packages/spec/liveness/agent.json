@@ -55,6 +55,26 @@
         }
       }
     },
+    "trigger": {
+      "status": "live",
+      "verifiedAt": "2026-12-14",
+      "evidence": "packages/triggers/trigger-record-change/src/agent-record-trigger.ts#AgentRecordTrigger (bound at kernel:ready by packages/triggers/trigger-record-change/src/plugin.ts#RecordChangeTriggerPlugin, only where a host registered the agent-run dispatcher)",
+      "note": "ADR-0165 D1-D3: a published, active agent's trigger is bound to the after-insert / after-update hooks of its writeBack.object, and a save that passes the D2 checks is handed to the host's agent-run dispatcher after the save commits. With no dispatcher (the open edition) nothing is bound and the server says so once. A trigger without writeBack is refused at build, publish and install (packages/lint/src/validate-ai-agent-authoring.ts#customerAgentBoundViolations).",
+      "children": {
+        "on": {
+          "status": "live",
+          "verifiedAt": "2026-12-14",
+          "evidence": "packages/triggers/trigger-record-change/src/agent-record-trigger.ts#agentTriggerHookEvents",
+          "note": "create binds afterInsert, update binds afterUpdate, write binds both; the message names the save that fired (create or update)."
+        },
+        "condition": {
+          "status": "live",
+          "verifiedAt": "2026-12-14",
+          "evidence": "packages/triggers/trigger-record-change/src/agent-record-trigger.ts#AgentRecordTrigger (conditionHolds, through the automation engine's evaluateCondition over the roots RecordChangeTrigger.conditionRoots builds)",
+          "note": "CEL over record and previous, evaluated as a record-change flow's start condition is; false or a fault (logged with its source) hands nothing over."
+        }
+      }
+    },
     "instructions": {
       "status": "live",
       "verifiedAt": "2026-09-15",

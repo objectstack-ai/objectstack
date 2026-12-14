@@ -24,13 +24,19 @@
  * ## The checks, in the order D2 asks them
  *
  *  1. a dispatcher is registered — settled at bind time;
- *  2. the agent is published and active — settled at bind time: the plugin
- *     reads the protocol's execution view (published bodies; a draft binds
- *     nothing) and {@link agentTriggerBindingOf} skips `active: false`.
- *     ⚠ The third half of line 2, "not disabled", is slice 1's disable switch,
- *     which is not built yet: its read belongs in {@link AgentRecordTrigger}'s
- *     handler at the seam marked there. Until it lands, the host's re-check at
- *     the start of a run (D3) is the only stop for a disabled agent;
+ *  2. the agent is published, active and not disabled. Published and active
+ *     are settled at bind time: the plugin reads the protocol's execution view
+ *     (published bodies; a draft binds nothing) and
+ *     {@link agentTriggerBindingOf} skips `active: false`. Not disabled is
+ *     slice 1's disable switch, a row in the activation ledger
+ *     (`agentSwitchedOff`, `@objectstack/core`), which no definition carries.
+ *     ADR-0165 D2 leaves it to this reader to settle whether turning it off
+ *     unbinds the trigger or is asked per save: it is asked per hand-over,
+ *     AFTER the commit and before the dispatcher is called, so the read
+ *     never sits on the save's own path, a switch turned off takes effect on
+ *     the next save with nothing to re-bind, and a ledger that cannot be read
+ *     hands nothing over (fails closed). The host asks again at the start of
+ *     the run (D3), for the time that passes after the hand-over;
  *  3. the write does not ask for suppression (`skipTriggers`,
  *     `skipAutomations`);
  *  4. the written object's package is not disabled — the question the
@@ -66,6 +72,7 @@ import type { HookContext } from '@objectstack/spec/data';
 import { AUDIT_FIELD_DEFS } from '@objectstack/spec/data';
 import { AGENT_TRIGGER_EVENTS } from '@objectstack/spec/ai';
 import type { AgentRunDispatch, IAgentRunDispatcher } from '@objectstack/spec/contracts';
+import { agentSwitchedOff } from '@objectstack/core';
 
 import type { RecordChangeDataEngine, TriggerLogger } from './record-change-trigger.js';
 
@@ -355,9 +362,8 @@ export class AgentRecordTrigger {
             if (session.skipTriggers === true || session.skipAutomations === true) return;
             // Line 4: the written object's package is disabled.
             if (this.engine.registry?.isObjectPackageDisabled?.(binding.object) === true) return;
-            // Line 2, third half: slice 1's disable switch is read HERE once it
-            // is built — a disabled agent's trigger fires nothing. Until then
-            // the host asks again at the start of the run (ADR-0165 D3).
+            // Line 2, third half (not disabled) is asked after the commit, in
+            // `handOver`, so its ledger read never sits on the save's path.
             const event: AgentRunDispatch['event'] = ctx.event === 'afterInsert' ? 'create' : 'update';
             // Line 5: an edit of the write-back field alone starts no run.
             if (event === 'update' && !changedBeyondWriteBack(ctx, binding.field, this.declaredFields(binding.object))) return;
@@ -386,10 +392,31 @@ export class AgentRecordTrigger {
         }
     }
 
-    /** Hand one message to the dispatcher; a throw or a rejection is logged, never raised. */
+    /**
+     * After the commit: ask the disable switch (D2 line 2), then hand the
+     * message to the dispatcher. A switched-off agent hands nothing over; a
+     * ledger that cannot be read hands nothing over either, and says so. A
+     * dispatcher's throw or rejection is logged, never raised.
+     */
     private handOver(message: AgentRunDispatch): void {
         void Promise.resolve()
-            .then(() => this.dispatcher.dispatch(message))
+            .then(async () => {
+                let off: boolean;
+                try {
+                    off = await agentSwitchedOff(this.engine, message.agent);
+                } catch (err) {
+                    this.logError(
+                        `[agent-trigger] agent '${message.agent}': its disable switch could not be read, so the ${message.event} of `
+                            + `'${message.object}' ${message.recordId} was not handed over: ${(err as Error)?.message ?? String(err)}`,
+                    );
+                    return;
+                }
+                if (off) {
+                    this.logger.debug?.(`[agent-trigger] agent '${message.agent}' is switched off — nothing handed over`);
+                    return;
+                }
+                await this.dispatcher.dispatch(message);
+            })
             .catch((err: unknown) => {
                 this.logError(
                     `[agent-trigger] the agent-run dispatcher failed for agent '${message.agent}' on '${message.object}' ${message.recordId}: `
