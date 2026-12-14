@@ -14,18 +14,20 @@
     "area:package",
     "domain:server",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "huangyiirene"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-13T12:15:04Z",
-  "updated_at": "2026-12-13T13:14:12Z",
+  "updated_at": "2026-12-14T14:16:41Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41195",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFound while building #34402 R2 (zone ot-package). Not changed by R2; pre-existing on `main` (also for `permission`).\n\nTwo packages hold an item of one name. After one of them is uninstalled, a read naming the other (`?package=OTHER`) still answers the uninstalled package's item for `action`, `page` and `skill` until the process restarts. After a restart it answers correctly.\n\nAsked: the uninstall path clears the uninstalled package's items from the slots the other package's read consults, in the same process, with a pin per type. Related: #37500 (uninstall answers as after a restart). Awaiting triage grading."

@@ -22,7 +22,7 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-13T08:41:43Z",
-  "updated_at": "2026-12-13T11:50:50Z",
+  "updated_at": "2026-12-14T08:38:55Z",
   "closed_at": "2026-12-13T11:49:55Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",
@@ -30,7 +30,7 @@
     "type": "Bot"
   },
   "merged_at": null,
-  "comments": 7,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41172",
   "body": "repo:objectstack@baozhoutao · baozhoutao · session_01RKKVngFfp7HBk6JUUr5vfN\n\ncarries item 2 of #41155; #41155 keeps item 1 (`os g form` scaffold with no object, `packages/cli`).\n\n## What is red\n\nThe nightly tiers run 49072310757 at `3e3199c19` fails 2 of 48 in `examples/app-showcase/test/console-live-specs.live.test.ts`:\n\n- `ui/e2e/live/form-view-subforms.spec.ts:35` — `getByRole('dialog').getByRole('heading', { name: 'Lines', exact: true })`: element(s) not found.\n- `ui/e2e/live/grid-file-upload.spec.ts:51` — the same locator, the same error.\n\nBoth passed in the two nightlies before (48937040050 at `72d796bfa`, 48722037821 at `d5bf2191a`).\n\n## Why this seat owns it\n\nPR #41082 (merged 2026-12-12T11:59Z as `63416b130`, this seat's, for #41075) changed the child grid's heading from the fixed `form.lineItems.title` to a resolved one: title → the placing group's label → the child's plural label → `form.lineItems.title`. In the same PR, these two specs were changed from 'Line Items' to 'Lines'. The live tier runs on no PR or queue run, so this was first read at the nightly.\n\nThe showcase Invoice declares `fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'showcase_invoice_line' }]` (`examples/app-showcase/src/data/objects/invoice.object.ts:101`), and the child's plural label is 'Invoice Lines'. So the intended heading in the New Invoice modal is 'Lines', and the modal shows no heading by that name. The cause has not been read: the group lookup may miss in the modal path (giving 'Invoice Lines'), or the heading may no longer render with a heading role.\n\n## Done when\n\n- The New Invoice modal heads its line grid with the group's label, 'Lines', as a heading, as #41082 intended, and both live specs pass against a real showcase server.\n- A unit pin covers the modal path that missed.\n- The specs keep asserting 'Lines'. If the right answer is to change a spec instead, that is a finding to report first: `ui/e2e/live/` is under another seat's claim (#39888)."

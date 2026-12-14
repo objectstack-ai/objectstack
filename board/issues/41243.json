@@ -1,0 +1,37 @@
+{
+  "number": 41243,
+  "kind": "pull_request",
+  "title": "feat(approvals): a pending request flags when it waits only on the administrators",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T08:45:59Z",
+  "updated_at": "2026-12-14T09:45:54Z",
+  "closed_at": "2026-12-14T09:45:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-14T09:45:52Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41243",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao8UTtnhJEsPPqXCXaDkicyS)_\n\nPart of #39801\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 审批人岗位无人任职、审批被转给组织管理员时,服务端读到的待审请求会带上一个「转交管理员」标记,提交人和管理员的界面可据此当场看到;界面显示这一半另行处理。\n- 属于「管理员看不出审批按岗位路由」那张卡的第 2 项:岗位空缺时审批静默转给管理员,提交人和管理员都不知情。\n- 出错时只是这个标记显示或不显示,不改变审批由谁处理、能否决策;可直接撤回。\n- 无\n\n## What changes\nItem 2 of the card (\"an empty-position fallback is visible to the submitter and flagged to the admin\"), server and contract half, P4b in the card's claim amendment 4.\n\n- `packages/spec/src/contracts/approval-service.ts`: `ApprovalRequestRow` gains `admin_rescue?: true`. It is served while the request is pending and every slot still pending is one of the organization administrators an empty slate opened on (`onEmptyApprovers: 'admin_rescue'`, the default, or a `'fallback'` that also named no one). It is absent on a staffed step, on a decided request, once the request is reassigned or escalated to anyone not on that slate, on the request that names no one (organization without an administrator), and on a request opened before this change. The same value for every reader: it says only that the step named no one, which the request's timeline note already says to every reader.\n- `plugin-approvals/src/admin-rescue-note.ts`: the stored rescue note records the slate it opened on (`opened_on`, OOO delegates included); `adminRescueNoteOf` reads it (a malformed slate drops only the slate, the note still renders); new `waitsOnAdministratorsOnly(snapshot, status, pending)` is the one judgement.\n- `approval-service.ts` (open path, 3 lines inside the existing rescue branch): writes `opened_on`.\n- `approval-service/rows.ts` (`rowFromRequest`): serves the flag, so the opened row, `getRequest`, `listRequests` and every write's echoed request carry it.\n- `approver-address-readers.test.ts`: the new slate-vs-slate comparison is classified `slot-vs-slot` (stored slate against live slate, no caller identity).\n- Patch changeset for `@objectstack/spec` and `@objectstack/plugin-approvals`.\n\nWhy a recorded slate, not \"the note is present\": once an administrator hands the request to the position's new holder, the request no longer waits on the administrators, and a flag read off the note alone would keep telling the submitter it does. A request opened before `opened_on` existed is never flagged rather than guessed.\n\nNot in this PR: the console reading the flag (the record header and the approvals panel, `ui/packages/app-shell` `useRecordApprovals.ts` / `RecordApprovalsPanel.tsx`), which is what makes item 2 visible to a person; P1b (picker self-exclusion), which waits on #40791.\n\n## Tests\n<details><summary>Local readings at 4e1399d9 (tree identical to 9a169a37; only the commit message was reworded)</summary>\n\n- `admin-rescue-named-slate.integration.test.ts` (real ObjectQL on SqlDriver, real authz resolver), new block `[#39801]`: opened row, submitter's `getRequest`, an administrator's `getRequest` and the inbox `listRequests` all carry `admin_rescue: true`; the stored note's `opened_on` is the slate; a fallback that found no one is flagged the same; a `unanimous` step with one administrator still to decide stays flagged; an administrator's reassign to a member clears it (pending `u_cover, u_member`); an approved request is not flagged; CONTROLS: staffed slate, the no-administrator request, and a note with `opened_on` removed (a pre-change row, still pending on the administrators) are not flagged. The existing #25576 pin of the note's stored shape now also names `opened_on`.\n- `admin-rescue-note.test.ts`: `opened_on` read and malformed-slate tolerance; the judgement over pending, partial, handed-on, every decided status, empty slate, no note, pre-change note.\n- `pnpm --filter @objectstack/plugin-approvals test`: 173 files, 3113 tests, 1 failed on the first run (the slot-site census in `approver-address-readers.test.ts`, which this PR then classifies); that file re-run: 7 passed.\n- `pnpm --filter @objectstack/plugin-approvals typecheck` and `pnpm --filter @objectstack/spec typecheck`: exit 0.\n- Derived gates (`dispatch-gates.mjs --commands`, 98 families): 95 run, all exit 0; NOT MEASURED: `check:dual-build-cjs-loads` and `check:i18n` (exit 3, they need dist of packages this change does not build), `check:type-check-debt` (killed by the foreground cap). Reconciled with `--ran` at 98 accounted.\n</details>\n\n## Acceptance notes\n- Files to read first: `admin-rescue-note.ts` (`waitsOnAdministratorsOnly`, the `opened_on` read), then `rows.ts` (the served member), then the contract docblock.\n- A partial hand-off keeps the flag when other administrators are still pending: the request still waits only on administrators of the rescue slate plus nobody else. Once any pending slot is not one of them, it clears.\n- `approval-service.ts` is over 1,000 lines; the change there is 3 lines inside the existing rescue branch, the new judgement lives in `admin-rescue-note.ts`.\n- The flag is not served for the \"names no one\" request (no administrator to open on); the submitter there is already told by the no-approver notice.\n\n## Verification\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/admin-rescue-named-slate.integration.test.ts` — expect 40 passed, including the `[#39801]` block.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibwoaXqtx9QVgYpR9G3\n"
+}

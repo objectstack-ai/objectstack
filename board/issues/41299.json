@@ -1,0 +1,36 @@
+{
+  "number": 41299,
+  "kind": "pull_request",
+  "title": "fix(console): the Get-started count appears once every checklist reading has settled",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T13:24:24Z",
+  "updated_at": "2026-12-14T14:01:34Z",
+  "closed_at": "2026-12-14T14:01:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-14T14:01:32Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41299",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoNqXMeTbcnKAz55KRTybcVv)_\n\nFixes #40303 (its last items; claim 7698417962, amendment 1 7699015929). The card's other items shipped in #40787, #40830, #40847, #40882 and #41244, item 4 in #40822 (#39801 P3), and the rest were split or ruled (#40808, #40763, #40922; ruling 7625098430).\n\nClause-②: no\nMetadata-protocol: none\nRuling-ref: 7625098430\n\n## 维护者速读\n- 侧栏「开始使用 n/m」：刷新或换页后，不再先显示 0/2、1/3 再跳成 1/4，而是读数全部返回后一次显示完整计数。各页面、首页卡片看到的是同一个数。\n- 修的是走查里「同一时刻各页计数不同（2/4 → 1/2 → 3/4）」的问题；「已完成的步骤会被取消勾选」按裁定 7625098430 维持按实际状态，不改。\n- 第 12 项（导出 CSV 跟浏览器语言）实测不成立：界面中文、浏览器英文时，请求带 `Accept-Language: zh-Hans`，表头和选项值都是中文。不改代码。\n- 风险：某个读数一直不返回（既不成功也不失败）时，计数会一直不显示；失败的读数仍照旧算作已返回，只是不画那一行。\n\n## What changes\n- `ui/apps/console/src/pages/settings/firstRunChecklistState.tsx`: `FirstRunChecklistProvider` hands the checklist out (`useFirstRunChecklist() !== null`) only once every reading it will draw has **settled**:\n  - members + invitations answered or failed: a failure is now kept as `colleagues: null`, where it was dropped before;\n  - the connected-assistant read is not `loading` (when the page is served);\n  - the launcher's first `/me/apps` read is not pending;\n  - the first-record read answered or failed (when the profile adds that row): a failure is kept as `created: null`.\n- It latches per identity (`settledFor`), so later re-reads never hide the pill again. A new organization or user starts over.\n- The pill, Home's card, and the account menu's look-back dialog all read this one provider. The fix is in one place, and `FirstRunChecklistPill.tsx` is unchanged.\n- `.changeset/40303-get-started-one-count.md`: `@object-ui/console` patch.\n\nRead first: the `settled` / `shown` block in `firstRunChecklistState.tsx`.\n\n## Readings (main b86b0004, before the fix)\nShowcase `objectstack dev --seed-admin`, console through the ui Vite proxy, admin, browser `en-US`. The pill's `data-done/data-total` was sampled every 50 ms after each full page load:\n- Setup: `1/3` → `1/4`; Setup: `0/2` → `1/4`; showcase: `0/2` → `1/4`; showcase: `1/3` → `1/4`.\n- At this branch's head, 5 full loads (Setup, showcase, account, Setup, showcase) each go from no pill straight to `1/4`.\n\nItem 12, with the user locale set to `zh-Hans`, or unset with the deployment locale set to `zh-CN`:\n- Contact list → 导出为 CSV sends `GET /api/v1/data/showcase_contact/export?format=csv…` with `Accept-Language: zh-Hans`.\n- The CSV header is `姓名,邮箱,公司,阶段`, and option values are localized (`跟进中`).\n\n## Tests\n- New `ui/apps/console/src/pages/settings/__tests__/firstRunChecklistSettled-40303.test.tsx`, 2 cases:\n  - While the members read is out, no pill is drawn. Once it answers, the pill reads `0/3`, never the partial `0/2`.\n  - A failed members read settles, and the pill reads `0/2`.\n- Ablation: with `firstRunChecklistState.tsx` reset to main, case 1 goes red (1 of 2). Case 2 holds on main too and pins that failure still settles.\n- Every test file that names the checklist, plus `apps/console/src/__tests__/`: 83 files, 1270 passed.\n\n<details><summary>Derived gates (local)</summary>\n\n`dispatch-gates --ran`: 37 derived, 35 run with exit 0, and 2 NOT MEASURED (local 240 s cap, exit 124; CI reads them): `pnpm --dir ui exec vitest run scripts/` and `pnpm check:query-options-erasure`.\n\nAlso ran:\n- eslint on the two changed `.tsx` files: 0 errors. Its 2 warnings are the existing `react-refresh/only-export-components` lines.\n- Console type-check: NOT MEASURED locally (ui dists absent). Type Check UI in CI reads it.\n\nFull list: project file `card-40303-pr5/gates-ran-f611f0b5.list`.\n</details>\n\n## Screenshots\nSidebar pill right after a full load at this head (1280, light): project file `card-40303-pr5/pill-after-load-1280.png`. The change has no visual delta beyond the count no longer moving, so before/after is given as the timed readings above.\n\n## Verification\nTwo minutes: `cd ui && pnpm exec vitest run apps/console/src/pages/settings/__tests__/firstRunChecklistSettled-40303.test.tsx` → 2 passed. In a running app, reload any app page as an administrator: the 「开始使用」 pill appears once, with its final count.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibwYM1Lpqr11pf1ESGE\n"
+}

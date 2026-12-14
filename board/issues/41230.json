@@ -22,11 +22,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T06:26:46Z",
-  "updated_at": "2026-12-14T07:14:31Z",
+  "updated_at": "2026-12-14T14:21:03Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41230",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFiling gate: ① product defect with a named location · Source: fleet (zone ost-B, out-of-scope finding from the PR #41224 screenshot pass for #41209, measured live as a `studio.access`-only reader). Same family as #41209, but these controls are not gated by `useCanAuthorMetadata`, so #41209's fix does not reach them.\n\nClass a (courtesy gate, not an access hole: the server refuses).\n\n## What happens\n\nSigned in as a user who holds `studio.access` but may not author metadata:\n- On a writable package's flow, Studio offers \"Delete flow\", the active switch, Add node and the insert-node controls.\n- The flow list offers \"New Flow\".\n- A permission set offers \"Edit name / label\".\n\nThe server answers 403 to the PUT and DELETE (checked on a throwaway flow).\n\nCause (reading): the delete gate at `ui/packages/app-shell/src/views/studio-design/AutomationsPillar.tsx` ~L1360 (`onDelete: readOnly ? undefined : …`) checks only the package's `readOnly` flag, not whether the caller may author; the other listed controls are gated the same way (package writability only).\n\n## Expected\n\nEvery flow and permission-set write control in Studio also asks the caller's loaded author permission, so a reader is never offered a write the server refuses.\n\nDone when: each listed control is hidden or disabled (with a visible reason) for a `studio.access`-only reader, with a pin covering the flow canvas, flow list and permission set name edit."

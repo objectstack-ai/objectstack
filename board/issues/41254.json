@@ -1,0 +1,37 @@
+{
+  "number": 41254,
+  "kind": "pull_request",
+  "title": "fix(skills): objectstack-formula's date trap shows the refused date-against-number ordering",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T09:30:29Z",
+  "updated_at": "2026-12-14T13:52:31Z",
+  "closed_at": "2026-12-14T13:52:29Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-14T13:52:29Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41254",
+  "body": "Fixes #40932\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用 AI 写日期条件的人,在公式技能的日期陷阱里能直接看到「日期和数字比大小」这种会被拒绝的写法长什么样;技能总长度不变。\n- 为什么做:属于「公式技能的陷阱补全」这一组;这条拒绝规则早已上线,技能里只提了名字,没给出写法示例,也没有评测题覆盖。同组另外两张卡(按天数偏移的拒绝、系统注入列的空值检查)因技能已顶到长度上限而停下,不在这次改动里。\n- 出错会怎样:只动了技能里一句话和一道评测题,不影响任何运行行为;不合适可以直接撤回。\n- 要你做什么:这是受管的技能文本,需要你亲自合并。\n\n## What changes\n\nOne sentence of trap 5 in `skills/objectstack-formula/SKILL.md`, and one new eval case.\n\n- Trap 5 already said the build refuses \"a date ordered against a number\", with the two arithmetic shapes spelled out and none for the ordering. It now shows that shape too (`date > 5`), beside the rewrites the sentence already carried (`daysBetween(today(), record.due)`, `daysFromNow(n)`), which are the two the refusal's own sentence names.\n- The 13 added bytes are paid in the same paragraph: \"take the field as is\" became \"take it as is\" (7 bytes) and \"a full instant only\" became \"a full instant\" (5 bytes). The file is one byte longer and sits at the same token count.\n- `skills/objectstack-formula/evals/cel-predicates-formulas.json` gains case 15: a validation predicate for \"due date more than 30 days from today\". It passes on either rewrite (a `must_contain_any` group) behind a null test, and fails on the refused ordering or on date arithmetic.\n\nSkill size, both readings (lines, then tokens in the ratchet's own convention):\n\n| | before | after |\n|:-|:-|:-|\n| `skills/objectstack-formula/SKILL.md` | 134 lines, 2252 tokens (9027 bytes) | 134 lines, 2252 tokens (9028 bytes) |\n| every `SKILL.md` in the catalog, summed | 2121 lines, 119524 bytes | 2121 lines, 119525 bytes |\n| ratcheted authored total | 185432 tokens | 185432 tokens |\n\nThe eval file is measured and not ratcheted, and `evals/` does not ship; it grows by 11 lines.\n\n## Tests\n\nRead at head `fe7e816c`, merge base `b9bcc375`.\n\n<details><summary>The refused shape and both rewrites, against the built validator</summary>\n\n`validateExpression('predicate', SOURCE, { scope: 'record', fieldTypes, fields, faultOutcome: 'fail-closed' })` from the built `@objectstack/formula`, `due_date` declared `date`:\n\n```\nrecord.due_date > 5                                        => date-number-ordering-fail-closed\nrecord.due_date > daysFromNow(30)                          => no error\nrecord.due_date != null && record.due_date > daysFromNow(30) => no error\ndaysBetween(today(), record.due_date) > 30                 => no error\n```\n\n</details>\n\n<details><summary>Derived gates, local subset</summary>\n\n`node scripts/pm/dispatch-gates.mjs --ran RECORD`: `53 derived famil(ies) accounted for — 51 run, 2 NOT-MEASURED`. All 51 exited 0, among them:\n\n```\nnode scripts/check-skills-token-ratchet.mjs              exit 0   skills/objectstack-formula/SKILL.md 2252 / 2252 (+0)\nnode ui/scripts/check-skill-eval-tokens.mjs              exit 0   Every must_contain token and must_contain_any member is taught by its own skill bundle.\npnpm --filter @objectstack/spec run check:skill-docs     exit 0\npnpm --filter @objectstack/lint run check:doc-formula-expressions   exit 0\npnpm check:skill-links / check:skill-identifier-liveness / check:skill-frame-sync / check:skill-compatibility   exit 0\npnpm check:nul-bytes / check:doc-authoring               exit 0\nnode scripts/check-empty-changeset.mjs --base origin/main   exit 0\n```\n\nNOT MEASURED: `pnpm check:dual-build-cjs-loads` and `pnpm check:lean-entry-closure`, reason: both exit 3, PREREQUISITE NOT MET (they read every package's built output, and this diff builds no package). CI runs them.\n\nThe eval-token gate went red once on the first draft of case 15 (`forbids-own-answer`: a forbidden token also appeared in the case's own expected answer); the case was narrowed and the gate is green at this head.\n\n</details>\n\nNo ablation: the diff changes skill text and an eval fixture, no tested behaviour.\n\n## Live check\n\nNOT MEASURED: the `skill-evals` round for case 15, reason: the container has no subscription login (`claude auth status` answers `loggedIn: false`, `authMethod: none`), and an API-billed key is never used. The eval seat measures it: `pnpm --filter @objectstack/scenarios skill-evals --case objectstack-formula/cel-predicates-formulas#15`.\n\n## Acceptance notes\n\n- **This PR ships one of the three cards of its fold.** The other two are held, with their text written and measured on the backup branch `claude/issue-40988-wip` at `a5a38c1e` (no PR is opened from it):\n  - the day-offset teaching for trap 5 (#40988: both refusal codes, both rewrites, the `daysAgo` sign, one eval case) measures +313 bytes, 79 tokens;\n  - the injected-column sentence for trap 1 (#41003: the six columns read from `packages/lint/src/validate-null-guards.ts` and the upgrade-guide entry, `requiredWhen` added to the judged sites, equality and `in` not judged) measures +176 bytes, 44 tokens.\n  - `skills/objectstack-formula/SKILL.md` sits at its ceiling with zero headroom (2252 / 2252), and the ratchet's own history note for this row says nothing in a router this size restates a sentence. Tightening words across the two traps frees well under a hundred bytes. So the two additions, 123 tokens together, cannot be paid by deletion, and the standing note for a remainder covers at most 10 tokens. How they are paid (which teaching is cut, or a ruled raise) is the maintainer's call; this PR raises no ceiling.\n- The card's re-check (`rule 5 still lists no number-ordering family`) was already false at the merge base: the family was named there. What this PR adds is the part still owed, the refused shape and an eval case.\n- Trap 5 keeps `record.due` in its rewrites and shows the refused shape schematically (`date > 5`), in the style of the two arithmetic shapes beside it.\n- Reported, not changed: first check 2 says every `record.FIELD` must be a declared field, which the injected system columns make incomplete; it belongs with the sentence #41003 asks for.\n\n## Verification\n\nRead first, by risk:\n\n1. `skills/objectstack-formula/SKILL.md`, the one hunk in trap 5: three reworded phrases in a published, governed text. The risk is a lost meaning in \"take it as is\" and \"a full instant\".\n2. `skills/objectstack-formula/evals/cel-predicates-formulas.json`, case 15: whether a correct answer can miss the `must_contain_any` group.\n\nTwo-minute check: `node scripts/check-skills-token-ratchet.mjs`, and expect the row `skills/objectstack-formula/SKILL.md 2252 / 2252 (+0)` with exit 0.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Lft5DntVZUD9s3n37kAk5x)_\n"
+}

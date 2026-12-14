@@ -1,0 +1,32 @@
+{
+  "number": 41304,
+  "kind": "pull_request",
+  "title": "ci(governance): the guard's statically imported modules are Tier H register rows",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T14:22:17Z",
+  "updated_at": "2026-12-14T14:23:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41304",
+  "body": "Clause-②: no\nMetadata-protocol: none\nRule-change: ruled\nRuling-ref: 「上调上限,按 D 写进两处」 (ruling record 7698827294) and 「拆开:修复先合,名单另开 PR」 (ruling record 7700642429) — the maintainer, on #41270, 2026-12-14\n\n## 维护者速读\n\n- 改了什么：守卫、受管名单脚本及其工具模块所静态导入的七个辅助模块列入受管名单（Tier H）并补 CODEOWNERS；AGENTS.md 与 pm-dispatch 技能两处名单同步；两处字节上限按落地字节上调。\n- 为什么改：执行裁决 D（7698827294），按拆分裁决（7700642429）在 #41270 合并后单独提交。\n- 风险与回滚：只加名单行、文字与计数；不改任何判定逻辑；整体撤回即恢复。\n- 先看：`GOVERNED_SURFACES` 新增七行；守卫自测里\"静态导入必须在册\"的钉子；`check-skill-line-ratchet.mjs` 的来源侧裁决上调记录。\n- 两分钟验证：`pnpm check:pm-governed-prose` 与 `pnpm check:pm-skill-ratchet` 均通过。\n- 需要你做的：受管面 Tier H，需授权账号审阅批准，之后由座位落地。\n\n## What changes\n\nThe rule: **every module the guard, the register and the guard's instruments import statically is a Tier H register row.**\n\n- `scripts/pm/check-governed-merges.mjs` — seven Tier H rows (`guard-instruments`, `guard-clause2`, `guard-git-history`, `guard-git-env`, `guard-invoked-as`, `guard-import-prereq`, `guard-cli-build-prereq`); the register's row pins move from 17 to 24.\n- `.github/CODEOWNERS` — the seven matching lines.\n- `scripts/pm/check-governed-queue-guard.mjs` + `scripts/pm/governed-instruments.mjs` — a self-test pin: the static-import closure of the three roots (9 files) is all register rows.\n- `AGENTS.md` (directive 14) and `.claude/skills/pm-dispatch/SKILL.md` (the path fork) name the seven, as `check:pm-governed-prose` requires.\n- `scripts/pm/check-skill-line-ratchet.mjs` — ceilings raised by the landed bytes under ruling record 7698827294: `AGENTS.md` +230 (76761 → 76991, headroom 13 kept), pm-dispatch `SKILL.md` +215 (33348 → 33563). A cross-file move's source may now carry `ruledRaises` with the destination's shape and bars; one live record books the SKILL.md raise, and a pin ties it to its ceiling row.\n\nThe remaining helper modules stay as they are, an accepted residual of the same ruling.\n\n## Tests\n\n- Guard: 692 cases pass; queue-leg battery floor 43. Audit: 1041 assertions pass.\n- `check:pm-governed-prose`: 24 of 24 surfaces named in both regions. `check:pm-skill-ratchet`: 124 cases pass (floor 116 → 124); the move reads +557 against 571, the total down 14.\n- `check:pm-dispatch-gates` (fast tier): 3096 pass. Derived gate families: 78 of 78 exit 0; `check:i18n-coverage` not measured (needs dist builds, no package touched).\n- Ablations (local, reverted): one row dropped → the closure pin red; the live source record's delta off by one → its pin red.\n- ESLint clean on the touched scripts.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01J8VVAorPLpp4M3iTBrBGck\n"
+}

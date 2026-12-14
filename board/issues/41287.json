@@ -1,0 +1,29 @@
+{
+  "number": 41287,
+  "kind": "pull_request",
+  "title": "chore(pm): seat-numbers row for repo:objectstack seat 1 (zhuangjianguo)",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T12:38:37Z",
+  "updated_at": "2026-12-14T14:23:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41287",
+  "body": "Clause-②: no\nMetadata-protocol: none\n\nAdds the retired-number row for the repo:objectstack seat 1 to `SEAT_NUMBER_ACCOUNTS`.\n\n## 维护者速读\n- 用户无感:只是调度台账里多一行座位编号与账户的对应。\n- 为了让座位改名为账户名后,旧的 #1 记录仍能算到该账户座位上。\n- 出错时旧记录会被当成另一个座位的,可直接撤回这一行。\n- 无。\n\n## What changes\n`scripts/pm/fleet-roster.mjs` and `scripts/pm/card-pick.mjs`: each `selfTest()` now runs its body under `withSeatNumbers([], selfTestBody)` (the helper `check-half-states.mjs` exports), so a checked-in row never moves a vacant-seat fixture; cases that prove a row's effect still inject their own table. Case counts unchanged (163, 69).\n\n`scripts/pm/seat-numbers.mjs`: one row `{ lane: 'repo:objectstack', number: 1, account: 'zhuangjianguo' }`, placed before the lane's existing number-3 row. Request: triage comment https://github.com/objectstack-ai/objectstack/issues/34366#issuecomment-7691223339; ruling record 7249169754 (numbered seats move to account names).\n\nSeat post quoted per the file header: https://github.com/objectstack-ai/objectstack/issues/34366 , current title `[PM seat] repo:objectstack · seat 1 — 🟢 zhuangjianguo · 由 zhuangjianguo 账户的项目负责 · area:ai (batch 3)` (renamed from `repo:objectstack#1`).\n\n## Tests\n`node scripts/pm/check-half-states.mjs --self-test` exit 0, 5563 cases pass (incl. retired seat numbers 33/33). Tier: no path-derived mandate.\n\n## Verification\nHead `db28defea8` (patch round): `scripts/pm/dispatch-gates.data.mjs` gains two `COMPOUND_ANCHOR_LEDGER` rows, `scripts/pm/card-pick.mjs::selfTestBody` and `scripts/pm/fleet-roster.mjs::selfTestBody` (both genuine batteries, `false`), and its pinned docblock counts move with them (TOTAL 38→40, GENUINE 27→29, distinct spellings 31→32; ACCIDENTAL stays eleven). No rename. `check-governed-merges --branch` reads NOT governed (0 of 4 paths on the register). CI at this head: 25 success, 21 skipped, 0 failed.\n\nEarlier round,\nHead `9b2c3ee23`: `node scripts/pm/fleet-roster.mjs --self-test` 163 cases / 13 batteries pass (2 failed before); `node scripts/pm/card-pick.mjs --self-test` 69 / 8 pass (2 failed before). A hostile-table run (seat-numbers temporarily remapping #1, #2, #5, #7, then restored) kept both green. All members of `pnpm check:pm-record-recognisers` and `pnpm check:pm-prior-rulings`, `check-half-states --self-test` (5563), and every other seat-numbers importer's self-test (check-handover, check-skill-line-ratchet, post-stamped, fleet-write/execute, topic-board) exit 0.\n\n## Acceptance notes\nNo changeset: scripts/pm is a non-published fast-lane path; `skip-changeset` rides the create. No card, no Fixes.\n\n## Seat post rename order\nThe seat-numbers header says the row lands first and the post is renamed once it is on main. The post #34366 title still reads `repo:objectstack · seat 1`; the seat retitles it to `repo:objectstack@zhuangjianguo` and switches its signature only after this PR merges.\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U -->\n"
+}

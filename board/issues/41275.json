@@ -1,0 +1,33 @@
+{
+  "number": 41275,
+  "kind": "pull_request",
+  "title": "docs(changelog): 19.0.0 trustProxy entry states the 19-line refusal of `true`",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T11:45:18Z",
+  "updated_at": "2026-12-14T14:13:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41275",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs515uzxGLcS15aBsCS4EzKJ)_\n\nClause-②: no\nMetadata-protocol: none\nRuling-ref: maintainer decision-card answer 「全按推荐,19.x 拒收」, 2026-12-13 04:36Z, in the security seat's project thread: `trustProxy: true` is refused in a 19 minor, not at the next major (implemented by #40507). Range floor: maintainer ruling of 2026-12-14 06:27Z, recorded in the security seat's project thread; #40507 paraphrases it rather than quoting it.\n\n## 维护者速读\n\n- 用户能看到什么变化:查 19.0.0 升级说明的运维和智能体,会读到旧的笼统“信任代理”写法在 19 系列的下一个小版本就被拒收,而不是原先写的“下一个大版本”;产品行为不变。\n- 为什么做:你裁定在 19 系列就拒收,推翻了 19.0.0 说明里写的时间;这是代理信任加固的收尾,替按说明安排升级的人纠错。\n- 出错会怎样:只改四个包的已发布说明里同一句话,不动代码;措辞有误可直接撤回本次合并。\n- 要你做的:无\n\n## What changes\n\nOne sentence of the released 19.0.0 `server.trustProxy` entry, amended in place and byte-identical in the four CHANGELOGs that carry it:\n\n- `packages/plugins/plugin-auth/CHANGELOG.md` line 684\n- `packages/spec/CHANGELOG.md` line 3683\n- `packages/runtime/CHANGELOG.md` line 1808\n- `packages/cli/CHANGELOG.md` line 1673\n\nBefore:\n\n> `true` is refused at boot from the next major; to move now, replace it with `{ networks: [...] }` listing your proxies' addresses or ranges.\n\nAfter:\n\n> `true` is refused at boot from the first 19 minor release after 19.0.0, not from the next major as this entry first said: the maintainer moved the refusal into the 19 line. To move now, replace it with `{ networks: [...] }` listing your proxies' addresses or ranges, each `/8` or narrower for IPv4 and `/7` or narrower for IPv6, the floor that release also sets.\n\n### Which correction path, and why\n\nAGENTS.md, Documentation Guardrails, row `packages/*/CHANGELOG.md`: a factual error in a released entry is fixed **in that entry, in a dedicated docs-only PR**. It is never an erratum in a later entry, so this PR adds no changeset, and never a rider on code. Precedent: #35275 (CHANGELOG-only, `skip-changeset`). No changeset is modified: the 19.0.0 source changeset was consumed by the release, and the repository is not in pre mode. `content/docs/releases/` does not mention this timing, so it is not touched.\n\n## Tests\n\nNo code. Measured at `6f8b09f293`:\n\n- The four `+` lines of the diff hash to the same sha256 (`5419851e…`). The four `-` lines were identical on `origin/main` (md5 `54d5f197…` for all four).\n- `git grep -n -F 'refused at boot from the next major'` returns no `trustProxy` hit on the branch.\n\n## Acceptance notes\n\n- What stays: the rest of the entry describes 19.0.0 as it shipped. That includes \"`server.trustProxy: true` reads as before\", the per-process `warn`, and \"a range of prefix length 0 is refused\". Each is accurate for 19.0.0. The 19 minor's own entry (from `.changeset/trust-proxy-names-networks.md`, #40507) says what changes.\n- Older entries (18.x) that tell operators to declare `trustProxy: true` were accurate for their release and made no claim about later releases, so they are left.\n- The sentence about the range floor is in the amendment because the \"to move now\" advice it follows would otherwise lead a reader to write a range the next minor refuses.\n\n## Verification\n\nFirst read: the one-line hunk in `packages/spec/CHANGELOG.md`. The other three are the same line.\n\nTwo-minute check: `git grep -nF \"the maintainer moved the refusal into the 19 line\" origin/claude/sec-sunhaolin-535v-changelog` gives exactly four hits, one in each file above.\n\n<details><summary>Gates at 6f8b09f293</summary>\n\n`node scripts/pm/dispatch-gates.mjs --repo objectstack-ai/objectstack --commands` derived 64 families. 60 ran locally and exited 0. 4 exited 3 with a prerequisite refusal because they need built `dist/` and no package is built for a CHANGELOG-only diff: `check:dts-closure`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content`. These 4 are NOT MEASURED here, and CI runs them. `--ran` reconciliation: \"64 derived, 60 run, 4 NOT-MEASURED (4 DERIVED from a recorded exit 3), 0 UNRUN\".\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTWKMCHrDC8M1FKZte\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcTWKMCHrDC8M1FKZte -->\n"
+}

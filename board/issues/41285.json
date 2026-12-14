@@ -1,0 +1,37 @@
+{
+  "number": 41285,
+  "kind": "pull_request",
+  "title": "fix(auth): a ban set through the administrator's user update is in force for exactly the expiry it names",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T12:21:12Z",
+  "updated_at": "2026-12-14T13:05:55Z",
+  "closed_at": "2026-12-14T13:05:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-14T13:05:53Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41285",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67x58ny14AywCBnm4hbxHmVw9)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员通过“编辑用户”设置封禁时，封禁按这次写明的到期时间生效；没写到期时间的封禁一直生效，直到管理员解封。\n- 安全席位的加固项，让“编辑用户”和专门的封禁操作遵守同一条规则。\n- 风险与回滚：只在“编辑用户”写入封禁时补齐到期字段；可直接撤回，无数据迁移。\n- 无。\n\n## What changes\n\nHardening rule: **every door that bans a person leaves the ban in force for exactly the expiry that door names, and a ban that names no expiry is in force until it is lifted** — now held on the administrator's general user-update door (`POST /admin/update-user`), as the dedicated ban door already holds it.\n\n- New `admin-update-user-ban-expiry.ts`: on that door, a write that names the ban state and no expiry lands \"no expiry\" (`banExpires: null`) beside it, the field the ban door always writes. A write that names an expiry keeps it as given; a write that names neither ban field is left as it came.\n- `auth-manager-before-hook.ts`: one call to it, after the held-caller refusal on the admin plugin's role-scalar paths. That file is over 1,000 lines, so the rule lives in its own module.\n\n## Tests\n\n- `ban-without-expiry-in-force.test.ts` (the shared harness: real `AuthManager` + real `ObjectQL` over better-sqlite3, the real route mount) gains one top-level `describe` for this door: 3 rule cases (the row and the API key door, password sign-in, a timed ban made one with no expiry) + 2 CONTROLs (a ban that names an expiry still lapses; an update naming no ban field leaves a running ban's expiry as it was). The 3 rule cases were red with the new call removed and are green with it; the 2 CONTROLs are green on both.\n- Local, at `998e2410`: that file 10/10 green; the 6 plugin-auth files that drive the admin plugin's user and ban paths 193/193 green; `pnpm --filter @objectstack/plugin-auth typecheck` exit 0 (incl. `check:test-typecheck` OK).\n\n<details><summary>Derived gates (dispatch-gates, 73 families)</summary>\n\n67 run locally at `998e2410`, exit 0. 6 NOT MEASURED locally, left to CI: `check-comment-mask-corpus`, `check:query-options-erasure`, `check:slot-lookup`, `check:type-check-debt` (repo-wide scans past the local time budget), `check-plugin-teardown-shape --self-test` (exit 3, its verdict not reached in this shallow clone), `check:dual-build-cjs-loads` (needs every package built). `dispatch-gates --ran`: 73 accounted, 67 run, 6 NOT MEASURED. The full plugin-auth suite did not fit one 10-minute foreground run: NOT MEASURED locally, CI runs it.\n\n</details>\n\n## Acceptance notes\n\n- No-card order from the security seat; no issue to close.\n\n## Verification\n\nRead first:\n1. `packages/plugins/plugin-auth/src/admin-update-user-ban-expiry.ts` — `completeAdminUpdateUserBanExpiry`.\n2. `packages/plugins/plugin-auth/src/auth-manager-before-hook.ts` — the one new call.\n3. `packages/plugins/plugin-auth/src/ban-without-expiry-in-force.test.ts` — the new `describe` and the `updateUser` helper in the harness.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-auth exec vitest run src/ban-without-expiry-in-force.test.ts` — expect 10 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01J8VVAjeXLacd8in7W9u9iw\n\n<!-- signed: security@huangyiirene · huangyiirene · session_01J8VVAjeXLacd8in7W9u9iw -->\n"
+}

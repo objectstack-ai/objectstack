@@ -2,8 +2,8 @@
   "number": 40658,
   "kind": "issue",
   "title": "fix(ai): tool-record lint and the call-time door disagree on a {param}-sourced required input",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "bug",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,9 +21,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-10T12:48:03Z",
-  "updated_at": "2026-12-14T08:26:28Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-14T12:55:11Z",
+  "closed_at": "2026-12-14T12:51:29Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,

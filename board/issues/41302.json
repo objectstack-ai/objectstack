@@ -1,0 +1,30 @@
+{
+  "number": 41302,
+  "kind": "issue",
+  "title": "Setup → Users on a managed environment shows the roster states its host reports: 「邀请已失效」 and 「已移出组织」",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-14T13:43:58Z",
+  "updated_at": "2026-12-14T14:13:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41302",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-14: 「全按修订推荐」 on the nine organization-management decisions; then 「这些卡都用 fable 评估，使用 fable 立卡」; then, on the filing plan, 「立卡，框架交车道」)\nReader: the objectstack lane that holds `ui/packages/app-shell` (Setup → Users) and `packages/plugins/plugin-auth` (the environment-user host seam); the `repo:cloud@hotlong` seat supplies the states in the cloud card T11\nDedupe: `repo:objectstack-ai/objectstack environment users list invitation status removed` → 115 hits. Nearest: #33187 with PR #33755 (closed; add-person and import with a per-row invitation state) and #35220 (closed; removing a pending person). Both read the system → cloud direction. The two states that arrive from the cloud have no card.\nGrading: area:ux · Feature · priority:p2 (suggested).\nTopic: objectstack-ai/cloud#5744 · this card is F5 in the topic's child list; a comment on the topic card maps every T / F name used below to its card.\nBlocked-by: objectstack-ai/cloud#5753\nOnly the state names wait on that card; the list work can start before it.\n\n## What\nOn a managed environment, a user row can carry one of two more states, reported by the host:\n- 「邀请已失效」 — the person's invitation was cancelled, declined or expired; the row offers 「重发邀请」 and 「删除」.\n- 「已移出组织 · 已停用」 — the person was removed from the hosting organization and is deactivated; the row offers 「重新启用（重发邀请）」.\nA pending row keeps 「删除」; a user who arrived through the organization's identity provider can be deactivated; deactivation asks for a confirmation that says the person also leaves the hosting organization.\n\n## Why\nThe hosting cloud will reconcile its roster into the system (cloud card T11, decision 9 of the 2026-12-14 session). Without these states the list says 在职 for a person who can no longer sign in.\n\n## Scope\n- The host seam (`environment-user-host.ts`): how a host states a row's roster state. The names are agreed with T11 before either merges.\n- The Users list and its row actions on a managed environment (`managedEnvironmentUsers.tsx` and the `sys_user` list); four locales.\n- A self-hosted environment is unchanged: no host, no states.\n\n## Out of scope\nWho decides the state (the host); the ban itself; SCIM.\n\n## Acceptance\n- [ ] With a host reporting each state, the row shows it and offers exactly the actions above.\n- [ ] A host that reports nothing leaves the list as it is today.\n- [ ] 「删除」 on a pending row and 「停用」 keep calling the host first, as they do now.\n- [ ] The deactivation confirmation on a managed environment names the hosting organization's consequence; on a self-hosted one it is unchanged.\n- [ ] en, zh-CN, ja-JP, es-ES.\n\n## Risks\nA state the host cannot read must draw as no state, never as 「已移出组织」.\n\n## Effort\n2.5 lane days.\n\n## Mockup\nhttps://claude.ai/artifact/ARdgoy7EY8f4voWjuVVwfW — top bar 「系统 · 员工」: rows 王伙伴 (邀请已失效) and, after a removal in the cloud, 徐玉顺 (已移出组织 · 已停用). The link opens for the maintainer only; screenshots are attached to this card (mockup images owed until uploaded: 员工 table states)."
+}

@@ -2,7 +2,7 @@
   "number": 41235,
   "kind": "pull_request",
   "title": "fix(skills): objectstack-data teaches the dynamic roll-ups the build admits",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -12,7 +12,6 @@
   },
   "labels": [
     "documentation",
-    "pm:awaiting-merge",
     "size/s",
     "tooling"
   ],
@@ -22,10 +21,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-14T07:31:31Z",
-  "updated_at": "2026-12-14T08:13:00Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-14T08:35:17Z",
+  "closed_at": "2026-12-14T08:33:26Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-14T08:33:26Z",
   "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41235",

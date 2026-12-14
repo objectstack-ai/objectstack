@@ -1,0 +1,37 @@
+{
+  "number": 41250,
+  "kind": "pull_request",
+  "title": "fix(skills): the data skill says an app does not grant sys_business_unit",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T09:20:33Z",
+  "updated_at": "2026-12-14T13:55:48Z",
+  "closed_at": "2026-12-14T13:55:45Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-14T13:55:45Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41250",
+  "body": "Fixes #40013\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用 AI 或照着技能文档写权限集的应用作者,会被告知「部门表组织内成员默认可读,应用不要再给它授权」;最终用户无感。\n- 为什么做:您此前已裁定部门表全员可读、应用不用授权,平台默认权限已经照此上线,对外发布的数据建模技能还没写这句话,这张卡把它补上。\n- 出错会怎样:最坏是作者仍给部门表多写一条授权,多余但无害;这次只改一句说明文字,可以直接撤回。\n- 要你做什么:这是对外发布技能的文字改动,需要您批准这个 PR。\n\n## What changes\n\nOne sentence in the published `objectstack-data` skill, `skills/objectstack-data/rules/security.md`, in the object-permission bullet list beside the `isDefault` baseline bullet:\n\n> ⛔ No app set grants `sys_business_unit`: internal members read their organization's business units by default, read only.\n\nIt carries the binding of the maintainer ruling recorded in comment 7252551540 on the security-model card, letter D, verbatim 「D 全员可读，应用不用授权」: \"The docs and the authoring skills that teach permission sets say that an app does not grant this table\".\n\nThe sentence is true of main at b9bcc375: `packages/plugins/plugin-security/src/objects/default-permission-sets.ts` line 996 gives `member_default` the line `sys_business_unit: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false }`, with no row policy, and `external_default` has no such line (hence \"internal members\").\n\nNothing to remove for the card's second box: `grep -rn sys_business_unit skills/objectstack-data/` at b9bcc375 answers zero hits, so the data skill carried no example granting the table.\n\nThe token ratchet for this file had zero headroom, so the sentence is paid for by deleting two restatements in the same file:\n\n- the intro line \"Grant CRUD access per object with boolean bits on a permission set:\" above the first example (the heading, the example and the \"Three axes\" bullet under it say the same);\n- the long form of the label \"Recipe — env-global, admin-only object that admins can fully see:\" under the heading \"Platform-global / admin-only objects\", now \"Recipe:\" (the heading and the paragraph above it say the same).\n\nSkill size readings (lines; tokens by the ratchet's own count):\n\n| Reading | Before (b9bcc375) | After (e42b88bd) |\n|:--|--:|--:|\n| `skills/objectstack-data/rules/security.md`, lines | 424 | 424 |\n| `skills/objectstack-data/rules/security.md`, bytes / tokens | 21647 / 5412 | 21646 / 5412 |\n| all `skills/*/SKILL.md`, lines | 2121 | 2121 |\n| ratcheted authored bundle, tokens | 185432 | 185432 |\n| bundle total, tokens | 310046 | 310046 |\n\nNet lines in the skill file: +3 / -3 = 0 (the card's budget is 10 or fewer). A patch changeset for `@objectstack/skills` carries both declaration lines.\n\nRead first: `skills/objectstack-data/rules/security.md` (the one added bullet, then the two deleted restatements). Risk hunk: the added bullet, because it is the text every customer agent reads.\n\n## Tests\n\nNo code changes; no test pins this prose. All readings at head e42b88bd.\n\n<details><summary>Token ratchet</summary>\n\n`node scripts/check-skills-token-ratchet.mjs` exit 0: \"skills/objectstack-data/rules/security.md is 5412 tokens (ceiling 5412; headroom 0)\" and \"63 authored bundle file(s) within their ceilings; 11 generator-owned file(s) and 42 eval fixture(s) measured, not ratcheted.\"\n\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands, 51 families)</summary>\n\n`node scripts/pm/dispatch-gates.mjs --ran`: \"51 derived famil(ies) accounted for — 45 run, 6 NOT-MEASURED (5 DERIVED from a recorded exit 3, 1 claimed)\", exit 0. The 45 run all exit 0, among them `check:skill-links`, `check:skill-identifier-liveness`, `check:skill-compatibility`, `check:skill-frame-sync`, `check:doc-authoring`, `check:corpus-claim-drift`, `check:nul-bytes`, `check:published-files`, `check:pm-skill-id-lint`, `check-empty-changeset`, `check-changeset-no-major`, `check-adr-0087-registration`.\n\nNOT MEASURED, left to CI:\n\n- exit 3, prerequisite not met (they read package `dist/`, which this text-only diff does not build): `check:doc-formula-expressions`, `check:dts-closure`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content`.\n- `node scripts/check-comment-mask-corpus.mjs`: killed by a 175 s foreground timeout on the shared box (and by a 100 s one before it); no verdict of its own.\n\n`node scripts/pm/overlap-check.mjs`: \"VERDICT clean exit 0\" against origin/main b9bcc375 and 0 PR heads.\n\n</details>\n\n## Live check\n\nNOT MEASURED: the skill-evals round needs the container's subscription login, and `claude auth status` in this container answers `loggedIn: false`, `authMethod: none` (a credential this container does not have). For the dispatching seat `repo:objectstack#1` or the verification seat to measure. No eval case of `objectstack-data` names business units (`grep` over `skills/objectstack-data/evals/` for \"business unit\", \"business_unit\" and \"department\": zero files), so no existing case exercises the sentence.\n\n## Acceptance notes\n\n- Card box 1 (the sentence): done. Box 2 (remove granting examples): nothing to remove, see above. Box 3 (net added lines 10 or fewer, duplicates cut first): net 0, two restatements cut.\n- \"Internal members\" follows the code: an `external` member resolves `external_default`, which has no such line. The file already says, in its `external` tier bullet, that the `everyone` baseline does not reach that tier.\n- `skills/objectstack-project/references/platform-catalog.md` and `skills/objectstack-ai/**` name the table in other contexts (catalog row, knowledge-source scope); neither teaches a grant, and both are outside this card's file surface. Not touched.\n- The claim's file surface names the skill file only; the changeset file beside it is the one the repository's changeset rule requires for a diff that publishes.\n\n## Verification\n\nTwo-minute check: `git grep -n sys_business_unit -- skills/objectstack-data/` answers exactly one line, the new bullet in `rules/security.md`; then `node scripts/check-skills-token-ratchet.mjs` ends with the \"within their ceilings\" line and exit 0.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Lft5DntVZUD9s3n37kAk5x)_\n\n\n<!-- signed: repo:objectstack#1 · zhuangjianguo · session_01Lft5DntVZUD9s3n37kAk5x -->\n"
+}

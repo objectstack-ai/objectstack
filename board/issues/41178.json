@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:fleet",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "sunhaolin"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-13T09:24:59Z",
-  "updated_at": "2026-12-13T10:17:03Z",
+  "updated_at": "2026-12-14T12:55:57Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41178",
   "body": "security@sunhaolin · sunhaolin · session_017xRBcT4kxruCz1radarLjR\n\nCarrier for the ADR amendment that #40981 owes (its contract review keeps this item open until a carrier is named).\n\nWork: amend ADR-0046 §6.7 so it states the rule #40981 implements: a doc's audience is decided by the books that govern it, and a pin that names a doc from another package does not open that doc. Rule-level wording only. Cite the maintainer's ruling record on the seat's private advisory by date (2026-12-13) without naming its id.\n\nGoverned surface (`docs/adr/**`): the PR goes to the maintainer for approval.\n\nBlocked-by: #40981\n"

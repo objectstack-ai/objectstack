@@ -1,0 +1,37 @@
+{
+  "number": 41256,
+  "kind": "pull_request",
+  "title": "docs(skills): a beforeFind / afterFind hook condition reads only the request",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T09:31:43Z",
+  "updated_at": "2026-12-14T13:55:47Z",
+  "closed_at": "2026-12-14T13:55:45Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-14T13:55:45Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41256",
+  "body": "Fixes #41006\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 让 AI 或人照着技能包和文档写「读取时触发」的钩子条件时,会先读到:这里的条件只能看查询请求,看不到记录字段和旧值;平台行为不变,用户无感。\n- 属于「读取钩子条件提前校验」那项工作的收尾:校验已上线,但技能包和文档仍在教会被拒绝的写法,本单把两处文字补齐。\n- 碰到的是按技能包写读取钩子的作者;若文字有误,他们会照错的说明写条件并在校验时被拒,撤回本合并即恢复原文。\n- 请确认技能包这段文字可以发布(技能包属受管内容,本单保持草稿等待确认)。\n\n## What changes\n\n1. `skills/objectstack-data/references/data-hooks.md`, the `condition` section: one paragraph. On `beforeFind` / `afterFind` there is no row; `record` is the read's request and `previous` is unbound; only `record.ast` (the query) and `record.options` (the caller's options) evaluate; validation accepts those two on `object: '*'` and not on a named object; any other `record.` or `previous` read is refused; the decision belongs in the hook body (`ctx.input`, `ctx.user`) or in a hook split off the read event.\n2. Same file, one sentence made true beside the new paragraph: \"`previous` is UNBOUND only for a write to an existing row…\" now opens \"On a write\", since `previous` is also unbound on a read event.\n3. `content/docs/automation/hooks.mdx`, \"The `condition` gate\": the same limit as one paragraph at the end of the section.\n4. Changeset: `@objectstack/skills` patch.\n\n**The named-target caveat.** The card beside this one (the lint card on `record.options` / `record.ast` on a named object) is open with no PR, so it has not landed. The text therefore does not promise the two request reads on a named target: it says validation accepts them on `object: '*'` and, on a named object, does not (the docs page: \"reads them as unknown fields\"). When that card lands, its PR owns rewording these two sentences.\n\n**Paying the bytes (token ratchet, headroom 0 on this file).** The paragraph is paid for inside `data-hooks.md`, the ceiling row is untouched:\n\n- deleted: the `annual_revenue` example line (the schema block above it shows the same `!= null` guard shape); the two-line transition comment shortened to one; \"and it is the same binding a validation predicate reads\"; in the ⚠️ paragraph the clause \"a column read off `previous` on an insert\" (the bullet above it already says that read faults); in the `multi: true` bullet the restated \"both phases dispatch once per matched row … (ADR-0058 Addendum II, D1/D2)\" shortened (the \"Why so few?\" block states it with the citation) and the \"(D3)\" tag;\n- alignment padding before trailing comments in three code blocks collapsed to two spaces (12 lines, no word changed).\n\nSkill readings:\n\n| | before | after |\n|:--|:--|:--|\n| `data-hooks.md` lines | 850 | 851 |\n| `data-hooks.md` bytes / ratchet tokens | 40474 / 10119 | 40474 / 10119 (ceiling 10119) |\n| all `skills/*/SKILL.md`, lines | 2121 | 2121 |\n\nNet added lines under `skills/**`: 1.\n\n## Tests\n\nNo code changes, so no unit test moves. Local gates at `064d6d5f`:\n\n<details><summary>Derived gate run</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --ran`: 76 derived, 75 run exit 0, 1 NOT MEASURED, 0 unrun.\n- NOT MEASURED: `pnpm check:dual-build-cjs-loads` exit 3, PREREQUISITE NOT MET (it reads the `dist` of every workspace package; this diff touches no package). CI owns it.\n- Among the 75: `check-skills-token-ratchet` (\"data-hooks.md is 10119 tokens (ceiling 10119; headroom 0)\"), `check:skill-examples` (after building the client-react closure), `check:skill-identifier-liveness`, `check:skill-links`, `check:doc-authoring`, `check:doc-anchors`, `check:docs` (after `gen:schema`), `check-empty-changeset`, `check-changeset-no-major`, `check:nul-bytes`, `check-comment-mask-corpus` (273.6 s).\n- Outside the derivation, also exit 0: `pnpm check:changeset-fixed`.\n- `overlap-check`: merges cleanly with `origin/main` b9bcc3750b.\n\n</details>\n\n## Live check\n\nNOT MEASURED. This diff changes `skills/**` text, so a `skill-evals --skills objectstack-data` pair is owed. The container has no subscription login (`claude auth status` answers not logged in, auth method none), so the round cannot start here. To be measured by the dispatching seat or the verification seat on a container with the login.\n\n## Acceptance notes\n\n- Every sentence was read against the merged rule: `packages/lint/src/validate-hook-read-event-reads.ts` (what a read event binds, what is refused, the remedy text) and the upgrade entry `19.hook-read-event-condition-record-read-refused.ts` (\"accepts it on `object: '*'` and reads it as an unknown field on a named target\"). The named-target behaviour itself was not re-measured here; it is taken from that merged text and from the open lint card's recorded `os validate` answer.\n- \"refused\" in the skill paragraph covers `os validate` / `os build` / `os lint` and the publish door; the docs paragraph names them.\n- The skill's event table still offers `beforeFind` for \"Filter queries by user context\": that is done in the hook body, which the new paragraph points to. Left as is.\n- No card number, comment id or dated quotation is added to skill text.\n\n## Verification\n\nRead first, by risk:\n\n1. `skills/objectstack-data/references/data-hooks.md`, the new paragraph under the `condition` examples, and the deletions around it (the hunk from the code examples to the ⚠️ paragraph).\n2. `content/docs/automation/hooks.mdx`, the paragraph before \"Elevation\".\n\nTwo-minute check: `grep -n \"record.options\" skills/objectstack-data/references/data-hooks.md content/docs/automation/hooks.mdx` prints one line per file; `node scripts/check-skills-token-ratchet.mjs` exits 0 with `data-hooks.md` at 10119 / 10119.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Lft5DntVZUD9s3n37kAk5x)_\n"
+}

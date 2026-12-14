@@ -1,0 +1,30 @@
+{
+  "number": 41274,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0069 D5 records the trusted-network rule, the 19-line refusal of `trustProxy: true` and the range floor",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T11:44:22Z",
+  "updated_at": "2026-12-14T13:59:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41274",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs515uzxGLcS15aBsCS4EzKJ)_\n\nClause-②: no\nMetadata-protocol: none\nRuling-ref: maintainer decision-card answer 「全按推荐,19.x 拒收」, 2026-12-13 04:36Z, in the security seat's project thread: `trustProxy: true` is refused in a 19 minor, not at the next major. Maintainer ruling of 2026-12-14 06:27Z (paraphrased from the record): in the trusted-network form, refuse any trusted range wider than /8 for IPv4, under an IPv6 floor that keeps `fc00::/7`, `fe80::/10` and `::1/128` accepted, in the schema and at boot. Both implemented by #40507.\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感;企业认证加固那份架构决策记录里,“怎样认定访问者地址、信任哪些代理”这一段改成与现在代码一致的说法。\n- 为什么做:把你这两天的两项裁定(旧的笼统“信任代理”写法在 19 系列就拒收、受信代理网段不得过宽)记进决策记录,是上一个代理信任改动约定的收尾。\n- 出错会怎样:只改文档和一条防回退的锚点,不动代码;措辞有误可直接撤回本次合并。\n- 要你做的:审阅并合并(决策记录目录须由你合入)。\n\n## What changes\n\n`docs/adr/0069-enterprise-authentication-hardening.md` (ADR-0069, the ADR that governs the client-address rule through D5):\n\n- **Status line:** one more `**Amended**` entry, after the 2026-11-06 one: the date, both maintainer decisions, PR #40507 and its merge commit `63e4a8cccf`, what changes (D5's client-address mechanism) and that D5's decision does not.\n- **D5, a second dated note** under the 2026-10-20 one, which still says the forwarded headers are believed whenever `server.trustProxy` is declared, leftmost `X-Forwarded-For` entry first. The new note states the rule the code applies now: `false` or `{ networks, header }`; a header believed only from a transport peer inside `networks`, read from the right; the bare `true` refused at the key and at boot (decision of 2026-12-13, quoted verbatim, recorded as reversing the \"from the next major\" timing 19.0.0 published); a trusted range no wider than `/8` (IPv4) or `/7` (IPv6) (decision of 2026-12-14, marked as paraphrased); both ADR-0087 entries named. The 2026-10-20 note is left as written, as the 2026-11-06 amendment left the dated snapshots.\n\n`scripts/adr-anchors/packages__plugins__plugin-auth__src__client-address.ts.json` (new): pins `ADR-0069` in `client-address.ts`, with an invariant that names both decisions, so a later edit that drops the reference is told what it would reverse.\n\nWhy an amendment of ADR-0069 and not a new ADR: AGENTS.md Prime Directive 13 allows a reversal as \"a new ADR (or an amended status line on the old one)\". What the 2026-12-13 decision reverses is a timing published in 19.0.0's notes, not a decision of any ADR. ADR-0069 D5 is the only ADR that describes the client-address rule (`git grep trustProxy docs/adr` hits only it). It already carries the same kind of amendment for this mechanism (2026-10-20, PR #24795).\n\n## Tests\n\nNo code. Measured at `e6fbedeb4d` (`git rev-parse --short HEAD`):\n\n- `pnpm check:adr-anchors`: \"OK (137 anchored file(s), every governing ADR still referenced …)\", exit 0, the new anchor included.\n- `pnpm adr:index`: \"unchanged docs/adr/README.md\": the index shows a shortened status, and the appended entry does not change it.\n\n## Acceptance notes\n\n- **Tier H.** The diff changes the status line in place, so it is not an add-only note. Only the maintainer lands it.\n- The 06:27Z decision is paraphrased, as in #40507's `Ruling-ref:`, because no verbatim text of it was in hand. The 04:36Z decision is quoted verbatim.\n- The four 19.0.0 CHANGELOG entries that still give the earlier timing are amended by their own docs-only PR, branch `claude/sec-sunhaolin-535v-changelog`.\n\n## Verification\n\nFirst read: the new note under ADR-0069 D5, which starts \"Which proxies are trusted\", and the status line's last `**Amended**` entry.\n\nTwo-minute check: `git grep -n \"Which proxies are trusted\" origin/claude/sec-sunhaolin-535v-adr -- docs/adr` gives one hit in ADR-0069, and `pnpm check:adr-anchors` prints `OK`.\n\n<details><summary>Gates at e6fbedeb4d</summary>\n\n`node scripts/pm/dispatch-gates.mjs --repo objectstack-ai/objectstack --commands` derived 29 families. All 29 ran locally and exited 0, including `check-adr-links` (1403 links resolve), `check:adr-index`, `check:adr-anchors`, `check:adr-symbol-anchors`, `check:pm-governed-merges`, `check:doc-authoring` and `check:nul-bytes`. `@objectstack/lint` `check:doc-formula-expressions` first exited 3 (prerequisite not met: `@objectstack/formula` not built). It passed after `turbo run build --filter=@objectstack/formula --filter=@objectstack/lint`. `--ran` reconciliation: \"29 derived, 29 run, 0 NOT-MEASURED, 0 UNRUN\". CI runs everything else.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTWKMCHrDC8M1FKZte\n"
+}

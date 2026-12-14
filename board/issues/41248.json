@@ -1,0 +1,36 @@
+{
+  "number": 41248,
+  "kind": "pull_request",
+  "title": "test(plugin-auth): pin where a custom genericOAuth getToken answer lands in sys_account",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T09:06:33Z",
+  "updated_at": "2026-12-14T10:24:27Z",
+  "closed_at": "2026-12-14T10:24:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-14T10:24:25Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41248",
+  "body": "Fixes #41232\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：只新增一个测试，钉住企业微信类登录方式的账号落库行为。\n- 属于「企业微信插件」专题：为后续登录方式运行时字段那张卡定安全前提。\n- 出错时只会让这条测试转红，不影响任何线上行为，可直接撤回。\n- 无\n\n## What changes\n\nOne new test file, `packages/plugins/plugin-auth/src/__tests__/generic-oauth-custom-get-token-landing.probe.test.ts`, measuring over a REAL store (ObjectQL + `@objectstack/driver-sql` over better-sqlite3, rows read back with raw SQL below the engine) and the real better-auth 1.7.29 routes (`/sign-in/social`, `/link-social`, `/callback/:id`) what a `genericOAuth` provider with runtime `getToken` / `getUserInfo` does:\n\n1. Each `getToken` field lands in one named `sys_account` column; omitted fields leave their column empty; `raw`, `tokenType` and any extra key are persisted nowhere in the store (whole-store scan, with a positive control).\n2. An answer carrying no token at all (empty, or the credential only inside `raw`) still completes the sign-in with a session.\n3. A `placeholder.invalid` address from `getUserInfo`, once linked to an existing user by an explicit link (`allowDifferentEmails: true`), never replaces that user's email, on the link and on two later sign-ins (`overrideUserInfo` unset). Control: without `allowDifferentEmails` the vendor refuses the link with `email_does_not_match` and writes nothing.\n\n`oidcProviders` passes only static fields into `genericOAuth`, so the test merges the runtime functions in at the `better-auth/plugins/generic-oauth` import, keyed by provider id. The functions delegate at call time, because the manager builds the plugin once, on its first request. Everything else is unmocked. The file is kept as the regression pin for the later runtime-provider-fields change: when that change lands, the import seam goes away and the same assertions run through the real config.\n\n## Tests\n\nRun at head `e55c8f5f`.\n\n<details><summary>probe file: 7 passed</summary>\n\n`pnpm --filter @objectstack/plugin-auth exec vitest run --maxWorkers=2 src/__tests__/generic-oauth-custom-get-token-landing.probe.test.ts` gave `Tests  7 passed (7)`, with `tests 1.39s` of wall.\n\n</details>\n\n<details><summary>typecheck</summary>\n\n`pnpm --filter @objectstack/plugin-auth typecheck` exited 0, with `check:test-typecheck: OK` (the 71 errors and 23 pinned signatures already in the debt ledger are unchanged, so the new file adds none).\n\n</details>\n\n## Acceptance notes\n\n- This is a measurement card, so there is no runtime change. The readings are posted on the card by the seat.\n- Gates run locally: 53 of the 59 derived families exited 0. The other 6 were NOT MEASURED, and CI runs them: 4 hit my 120 s per-command local cap, `check:plugin-teardown-shape --self-test` needs an unshallowed clone, and `check:dual-build-cjs-loads` needs every sibling dist built.\n\n## Verification\n\nFiles to read first: the probe file only. The riskiest hunk is the `vi.mock` of `better-auth/plugins/generic-oauth`, which must stay a pass-through apart from the two delegates.\n\nTwo-minute check: run the vitest command above and expect `7 passed`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01TsNV8FxHZ6UrPZkG1naCE1\n"
+}

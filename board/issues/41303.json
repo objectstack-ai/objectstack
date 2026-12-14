@@ -1,0 +1,33 @@
+{
+  "number": 41303,
+  "kind": "pull_request",
+  "title": "fix(lint): name the record picker only where the record page draws one (sweep #39767, ost-B round 2)",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T14:15:36Z",
+  "updated_at": "2026-12-14T14:17:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41303",
+  "body": "Refs #39767\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在不画记录选择器的八种字段类型上，元数据作者看到的发布拒绝文字里不再提这个选择器；拒绝本身照旧。\n- 为什么做：属于构建检查本周的扫尾清单，是上次数据模型发布检查评审留下的一条小尾巴。\n- 出错会怎样：最坏情况是某种类型的拒绝文字少了或多了一句说明，不会放过也不会误拒任何元数据，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nSweep round 2 for zone ost-B, rows from #37577 (the contract-review follow-ups of the data-model publish checks).\n\n| Row | Disposition |\n|:---|:---|\n| N6: record-picker clause too wide | **Shipped** |\n| N8: object-level edit still sends a stray stored `reference` | **Dropped**: the save body is built outside the claimed file surface |\n| Retype `lookup` to `user` keeps a foreign target | **Dropped**: the retype is decided outside the claimed file surface |\n| N7: one exported source for the reference types | **Not in this sweep**: it is a new cross-package export |\n\n**N6 (shipped).** `field/reference-on-non-reference-type` still refuses a `reference` on every type that links no record, at the same severity and path and with the same fix. Its message adds the clause \"the record page edits it with a record picker that writes a record id into it\" only for types where the record page draws that picker. Each of the eight types the row names was checked against the record page's inline editors before it was added to `TYPES_EDITED_WITHOUT_REFERENCE`:\n- `html` and `richtext`: `InlineFieldInput` sends them to `TextAreaField` before it reaches the reference branch.\n- `password`, `secret`, `vector`, `composite`, `record` and `repeater`: the detail hosts open no inline editor for them, because `isInlineExcludedDetailFieldType` excludes them through the fields package's `INLINE_EXCLUDED_FIELD_TYPES`. The three container types reach that set through the alias to `object`.\n\nThe docblock's \"every other non-reference type falls through\" is narrowed by the same eight types.\n\n**N8 (dropped).** Studio builds the object save body outside `object-fields-io.ts`. Each object save path builds it as `dropServedPicklistOptions(draft)`:\n- `ui/packages/data-objectstack/src/picklist-binding.ts:67` is the one shared conversion from the served object to the authored one.\n- It is called from `ui/packages/app-shell/src/views/studio-design/DataPillar.tsx:1168`, `ui/packages/app-shell/src/views/metadata-admin/EmbeddedItemEditor.tsx:186`, `ui/packages/app-shell/src/views/studio-design/PackageOwdOverviewPanel.tsx:654` and `ui/packages/app-shell/src/services/MetadataService.ts:983`.\n\n`object-fields-io.ts` strips the key only when the fields are read. A body that never goes back through `writeFields` therefore still sends the key. Fixing this once means a change in `picklist-binding.ts` (another package) or in each of the four callers. Both are outside this claim's file surface, so the row goes back to the card.\n\n**Retype `lookup` to `user` (dropped).** The retype is decided in `changeType` in `ui/packages/app-shell/src/views/metadata-admin/inspectors/ObjectFieldInspector.tsx`, around line 1308. It drops `reference` only when `readsReference(nextType)` is false, and `user` reads one. The fix belongs on that line: on a retype to `user`, also drop a `reference` other than `sys_user`. That file is outside the claimed surface.\n\nDoing it at the read door of `object-fields-io.ts` instead would be wrong. The spec's refusal of a foreign `user` target leaves that choice to the author: no conversion is carried, and its text says \"the author decides\". A read-door strip would make that choice silently for every stored row, and a body that does not go back through `writeFields` would still not be fixed.\n\n## Tests\n\n<details><summary>Pin, ablation, typecheck (head f0ca682b3)</summary>\n\n- New pin in `packages/lint/src/data-model-rules.field-reference-shapes.test.ts`, \"names no record picker on the types the record page opens no inline picker for\". It covers the eight types: one finding each, with `severity: 'error'`, the same path, and no picker clause.\n- `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/data-model-rules.field-reference-shapes.test.ts` gave 11 passed (11).\n- **Ablation:** `data-model-rules.ts` was restored from base 10503f0c4 with the test kept. The run went red: 1 failed | 10 passed, `html: expected 'html field \"deal.account\" declares re…' not to contain 'record picker'`. The file was then restored.\n- `pnpm --filter @objectstack/lint typecheck` exited 0. The test layer is held by `test-typecheck-debt.json` as before.\n\n</details>\n\n## Acceptance notes\n\n- The existing pins for text, number and date (which keep the clause), select and formula are unchanged and pass.\n\n## Verification\n\n<details><summary>Derived gate families (dispatch-gates --commands, 68 families, at f0ca682b3)</summary>\n\n- 65 families ran locally with exit 0. `check:docs-transcript-drift` passed after `@objectstack/lint` was built.\n- 3 families were NOT MEASURED because their prerequisites were not met:\n  - `check:dual-build-cjs-loads` and `check:lean-entry-closure` need a full `pnpm build`.\n  - `check-plugin-teardown-shape.mjs --self-test` needs history deep enough to reach its pinned fixture commit.\n  - CI runs all three.\n- `--ran` reconciliation: 68 derived, 65 run, 3 NOT-MEASURED, 0 UNRUN.\n\n</details>\n\nRead first: `packages/lint/src/data-model-rules.ts` (the `TYPES_EDITED_WITHOUT_REFERENCE` set and its docblock).\n\nTwo-minute check: `pnpm --filter @objectstack/lint exec vitest run src/data-model-rules.field-reference-shapes.test.ts`. Expect 11 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmQpZ1zBGfVzvkQwUvd)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQpZ1zBGfVzvkQwUvd -->\n"
+}

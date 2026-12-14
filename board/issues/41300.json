@@ -1,0 +1,32 @@
+{
+  "number": 41300,
+  "kind": "pull_request",
+  "title": "docs(data-modeling): Studio's Add field on a kernel object is refused 409 by the pair's ensure door",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T13:38:16Z",
+  "updated_at": "2026-12-14T13:39:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41300",
+  "body": "Fixes #41223\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 搭建者在数据建模文档的「内核对象」表里,现在看到工作室「添加字段」单独一行:点下去当场被拒(冲突),而不是保存或发布时被拒(校验错误);平台行为不变。\n- 修正已上线文档对工作室行为的错误描述,接续已关闭的技能说明修正(数据建模技能里「内核对象不能扩展」那条)。\n- 只改了一张表的文字,出错也只是文档说法不准,可以直接撤回。\n- 请审批并合并。\n\n## What changes\n\n`content/docs/data-modeling/object-extensions.mdx`, the \"Kernel objects\" door table. The runtime `object_extension` row named Studio's **Add field** among the doors that refuse a kernel-object extension `400 VALIDATION_ERROR` at `extend` on save, publish or restore. Studio never reaches that judge for a kernel object, so the door now has its own row: refused `409 RESOURCE_CONFLICT` when the field is added, before any save, by the pair's ensure door. The `400` row keeps its doors (the meta `PUT`, the MCP and AI authoring doors) and its wording, which matches the qualifier trap 3 of `skills/objectstack-data/SKILL.md` landed with (save, publish, restore).\n\nRead on `origin/main` 10503f0c4, not from the card (the code agrees with the card):\n\n- `ui/packages/app-shell/src/views/studio-design/DataPillar.tsx:1654` — on a read-only base, Add field calls `extPairFor(customization)` right away; `:1310` the extension Save awaits the same answer before any `PUT`.\n- `ui/packages/app-shell/src/views/studio-design/studioSurfaceScope.ts:193` and `packages-io.ts:301` — that is `POST /api/v1/packages/ID/ensure-customization`.\n- `packages/metadata-protocol/src/protocol-customization-package.ts:405` — `customizationPairEnsureRefusal` answers a kernel base (scope `system`/`cloud`) `409` first, before the existing-pair check, so a `KERNEL_ID.custom` an earlier version created changes nothing.\n- `packages/runtime/src/domains/packages-ensure-customization.test.ts:254-266` pins it on the wire: `409`, `RESOURCE_CONFLICT`, the message naming the package and its scope.\n\n### Read first\n\n1. The new table row in `content/docs/data-modeling/object-extensions.mdx` (~L415) — the only hunk.\n\n### Two-minute check\n\n`grep -n \"Add field\" content/docs/data-modeling/object-extensions.mdx` — expect the Studio row with `409 RESOURCE_CONFLICT` and no Studio mention in the `400` row.\n\n## Tests\n\nDocs only; no behaviour changes, nothing to ablate.\n\n<details><summary>dispatch-gates --commands families, run at 3b8ecabc4</summary>\n\n45 derived families run locally, every one exit 0; `dispatch-gates --ran` reconciliation: \"45 derived famil(ies) accounted for — 45 run, 0 NOT-MEASURED (a DERIVED zero)\". `check:docs-transcript-drift` and `check:skill-examples` first answered `PREREQUISITE NOT MET` (exit 3) and were re-run green after building `@objectstack/lint...` and `@objectstack/client-react...`.\n\n</details>\n\n## Acceptance notes\n\n- No changeset: `apps/docs` (`@objectstack/docs`) is private, nothing published moves; `skip-changeset` is set with the create.\n\n## Verification\n\nCI check-runs on this head are the verdict for every family outside the local subset.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQpZ1zBGfVzvkQwUvd\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQpZ1zBGfVzvkQwUvd -->\n"
+}

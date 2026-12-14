@@ -1,0 +1,36 @@
+{
+  "number": 41241,
+  "kind": "pull_request",
+  "title": "fix(console): Invite User on a phone draws the email input again",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T08:35:02Z",
+  "updated_at": "2026-12-14T10:01:31Z",
+  "closed_at": "2026-12-14T10:01:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-14T10:01:29Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41241",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao3KM3RbdXgN1yTwyQinkiFF)_\nFixes #41169\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在手机上打开「设置 › 用户 › 邀请用户」时，以前邮箱一栏显示报错、确认按钮点不了，现在能填邮箱并发出邀请；电脑上本来就正常。\n- 为什么做：手机上管理员没法邀请任何人，属于用户可见的故障（分诊定为 p2）。\n- 出错会怎样：只影响手机顶栏里列表按钮的运行方式，最坏是手机上这类按钮又走回旧路；一次回退即可撤回。\n- 要你做什么：无。\n\n## What changes\n\nOn a phone, Setup › Users › Invite User now draws the email input and Confirm sends the invitation. Before, at 390 px the dialog showed \"This parameter cannot be shown … `.email`\" where the input belongs, and Confirm stayed disabled.\n\n**Root cause (the card's suspected carrier was wrong).** The refusal is `ActionParamDialog`'s (`param-unresolved-email`), not `BulkActionDialog`'s. Since #40728 the list's toolbar actions sit on the phone page bar, which `ObjectView` publishes into the app bar's store (`usePublishPhonePageBar`) and the app bar draws, outside `ObjectView`'s own `ActionProvider`. A press there reached `ConsoleShell`'s page-less `GlobalActionRuntimeProvider`, whose `useConsoleActionRuntime({ dataSource })` has no `objectName`, so `resolveActionParams` looked the field-backed `{ field: 'email' }` param up on object `''` (hence `.email`) and marked it unresolved. The same miss also dropped the action's declared `notices` (the \"Mail is not configured\" warning) and the list refresh after the action on a phone.\n\n**Fix.** `ObjectView` wraps the published phone row's `end` in its own `ActionProvider`, spread from `actionRuntime.actionProviderProps`, so the row's actions run through the list's runtime (its object, refresh and app segment), as the desktop toolbar's always did. One file, no prop or metadata change.\n\nFiles (read first, by risk):\n1. `ui/packages/app-shell/src/views/ObjectView.tsx` — the `usePublishPhonePageBar` call: `end` now wrapped.\n2. `ui/packages/app-shell/src/views/ObjectView.phoneToolbarActions-40728.test.tsx` — new case; the harness can now mount the console's page-less runtime around the tree, as the app does.\n\n## Tests\n\n- New case `the phone row runs its actions through the list (objectstack#41169)`: Invite User as `sys_user` authors it (`type: 'api'`, `params: [{ field: 'email', required: true }]`), the tree inside `ConsoleActionRuntimeProvider` (the app's global runtime). Asserts no `param-unresolved-email`, the field label `Email`, and an input.\n- Ablation (fix removed from `ObjectView.tsx`, test kept): the case goes red on `email is not refused` (the `role=alert` refusal box was found where null was expected); restored: green.\n- `pnpm exec vitest run --maxWorkers=2 packages/app-shell/src/views/ObjectView` (from `ui/`): Test Files 118 passed (118), Tests 1040 passed (1040).\n- `pnpm --filter @object-ui/app-shell type-check` (after `turbo run build --filter='@object-ui/app-shell^...'`): exit 0.\n- Live, `examples/app-starter` (`objectstack dev --seed-admin`) + ui console dev proxy, Playwright at 390×844 (mobile, touch): on `origin/main` d0e8e5c4 the dialog carries `param-unresolved-email` and the console warns ``` `.email` is not in the object metadata ```; on this branch the dialog carries `action-dialog-notices action-param-body select-trigger-role`, the email input is drawn, and Confirm created `sys_invitation` row `newperson@example.com` (`GET /api/v1/data/sys_invitation`). 1440 unchanged (input drawn before and after).\n\nGates: the derived local list (`node scripts/pm/dispatch-gates.mjs --commands` at 89ba23a9) has 39 commands: 38 ran with exit 0, and `pnpm check:query-options-erasure` is NOT MEASURED locally (it went past a 280 s timeout on a shared 4-core box). `--ran` accounts for all 39. CI on 89ba23a9: 39 checks passed, 15 skipped and none failed, including `Lint · scoped · query-options erasure`, `Test UI`, `Type Check UI` and `Build & E2E UI`. Report: #41169 comment 7693118989.\n\n## Screenshots\n\nLight theme, app-starter seed data (one user). Files in the project share `card-41169/screenshots/`:\n- 390 px, before: `before-main-390-invite-email-refused.png` — taken on origin/main d0e8e5c4 (`ObjectView.tsx` restored to that sha; `param-unresolved-email` in the dialog, the `.email` console warning), email refused, Confirm disabled. Retaken in zone L1 rework r1: the first copy had been overwritten by an after-fix run.\n- 390 px, after, empty: `after-390-invite-empty.png` — mail notice, Email input, Role.\n- 390 px, after, filled: `after-390-invite-filled.png` — Confirm enabled.\n- 390 px, after send (neighbouring list): `after-390-users-list-after-send.png`.\n- 1440 px, after: `after-1440-invite.png` — same dialog as before the change on desktop.\n\nUI quality self-check: no layout changed; the phone dialog now matches the desktop one field for field (⑥ consistent with the neighbouring desktop dialog). ①–⑤ unchanged by this diff.\n\n## Acceptance notes\n\n- The card's suspected carrier (`BulkActionDialog`) is not involved; the selection-bar dialog resolves its params with `ObjectGrid`'s own `objectName`.\n- `usePublishPhonePageBar` has one caller (`ObjectView`), so no other page publishes a row outside its runtime today.\n\n## Verification\n\nTwo-minute check: open the console at 390 px wide, Setup › Users, tap the Invite User icon on the top row. Expected: an Email input (not a red \"cannot be shown … .email\" box), and Confirm enables once an address is typed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibvGyWJLHtLAZKsaC6g\n\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibvGyWJLHtLAZKsaC6g -->\n\n"
+}
