@@ -520,6 +520,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "SSO 공급자",
         help: "이 세션이 로그인할 때 거친 SSO 공급자(있는 경우)입니다. 해당 공급자를 삭제하면 세션이 종료됩니다. 시스템에서 관리합니다."
       },
+      sso_provider_recorded: {
+        label: "로그인 기록됨",
+        help: "이 세션이 로그인 방식(SSO 공급자 또는 없음)을 기록하는지 여부입니다. 시스템에서 관리하며 제공되지 않습니다."
+      },
       active_organization_id: {
         label: "활성 조직"
       },

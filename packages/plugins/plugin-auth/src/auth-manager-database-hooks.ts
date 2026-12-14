@@ -70,7 +70,7 @@ import { LOCKED_ACCOUNT_ROW_FIELDS, refuseLockedAccountSession } from './auth-ma
 import { refuseDevSeedCredentialSession, stampDevSeedCredential } from './dev-seed-credential.js';
 import { PLATFORM_IDP_PROVIDER_ID } from './implicit-account-linking.js';
 import { PENDING_SSO_SOURCE } from './pending-sso-marker.js';
-import { settleSsoSignInProvider } from './sso-session-provider.js';
+import { markSessionSignInRecording, settleSsoSignInProvider } from './sso-session-provider.js';
 import { endRegistrationsBeforeAccountDelete, RemovedAccountRegistrationsNotEnded } from './removed-account-registrations.js';
 import { resolveAttributedUserId } from './auth-actor-attribution.js';
 
@@ -444,7 +444,7 @@ export function composeDatabaseHooks(
   // impersonation or minted session gets a session for one, whatever runs
   // after it. See service-account-identity.ts.
   const SESSION_USER_ROW_FIELDS = [...SESSION_ADMISSION_ROW_FIELDS, ...LOCKED_ACCOUNT_ROW_FIELDS];
-  const sessionBefore = async (session: any, ctx: any) => {
+  const judgeSessionCreate = async (session: any, ctx: any) => {
     // [#33181] The same one read of the row carries the columns the next
     // refusal judges: a pending person holds no session but the platform
     // sign-in's, and a ban holds on a kernel without the vendor admin plugin
@@ -479,6 +479,15 @@ export function composeDatabaseHooks(
     await refuseUnadmittedScoping(final?.userId, final?.activeOrganizationId, ctx, final);
     if (hasData || candidates) return { data: final };
     return captured === session ? result : { data: captured };
+  };
+  // Every session this version opens records how it was signed in, in the
+  // same insert (`sso-session-provider.ts`, "The marker"): stamped on what the
+  // judgement above admitted, after every host hook, so no hook drops it.
+  const sessionBefore = async (session: any, ctx: any) => {
+    const result = await judgeSessionCreate(session, ctx);
+    if (result === false) return false;
+    const admitted = result && typeof result === 'object' && 'data' in result ? { ...session, ...(result as any).data } : session;
+    return { data: markSessionSignInRecording(admitted, ctx) };
   };
 
   // [#8144] The `login` / `logout` audit writers (#7675 sub-issue A). See

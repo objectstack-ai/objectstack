@@ -131,6 +131,7 @@ import { AUTHORIZED_ASSISTANTS_UI_BUNDLE } from './authorized-assistants-ui.js';
 import { scheduleLegacySsoSecretMigration } from './sso-client-secret.js';
 import { reportSsoProvidersWithNonBareDomainEntries } from './sso-stored-domain-entries.js';
 import { reportSsoProviderAccessSweep } from './sso-provider-lifecycle.js';
+import { runSsoSignInRenewal } from './sso-sign-in-renewal.js';
 import { retireDevSeedCredentials, type DevSeedRetirementEngine } from './dev-seed-credential-retirement.js';
 import { endOpenedAsSessionsAtUpgrade, type OpenedAsUpgradeEngine } from './opened-as-sessions-end-at-upgrade.js';
 import {
@@ -1402,7 +1403,11 @@ export class AuthPlugin implements Plugin {
     // the live sessions signed in through it) is removed once per boot
     // (`sso-provider-lifecycle.ts` `sweepDeletedSsoProviderAccess`). Registered
     // unconditionally: the grants grant wherever they are read. Never throws
-    // into boot.
+    // into boot. Then, on a deployment that uses single sign-on, the live
+    // sessions that record neither how they were signed in nor a provider (an
+    // earlier version opened them, during an upgrade too) are ended, so a
+    // provider delete ends every session it vouched for
+    // (`sso-sign-in-renewal.ts`); every boot, and never throws either.
     ctx.hook('kernel:ready', async () => {
       let ql: IDataEngine | undefined;
       try { ql = ctx.getService<IDataEngine>('objectql'); } catch { ql = undefined; }
@@ -1410,6 +1415,7 @@ export class AuthPlugin implements Plugin {
         try { ql = ctx.getService<IDataEngine>('data'); } catch { ql = undefined; }
       }
       await reportSsoProviderAccessSweep(ql, ctx.logger);
+      await runSsoSignInRenewal(ql, ctx.logger);
     });
 
     // The two auth SMS topics, described for the template topic picker

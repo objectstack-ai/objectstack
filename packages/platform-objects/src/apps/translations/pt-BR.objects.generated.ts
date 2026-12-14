@@ -520,6 +520,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Provedor de SSO",
         help: "O provedor de SSO pelo qual esta sessão foi iniciada, se houver. Excluir esse provedor encerra a sessão. Gerenciado pelo sistema."
       },
+      sso_provider_recorded: {
+        label: "Login registrado",
+        help: "Se esta sessão registra como o login foi feito (seu provedor de SSO, ou nenhum). Gerenciado pelo sistema; nunca é exibido."
+      },
       active_organization_id: {
         label: "Organização ativa"
       },

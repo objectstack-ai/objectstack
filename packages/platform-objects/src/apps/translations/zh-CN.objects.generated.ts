@@ -520,6 +520,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "SSO 提供方",
         help: "此会话登录时所经由的 SSO 提供方（如有）。删除该提供方会结束此会话。由系统管理。"
       },
+      sso_provider_recorded: {
+        label: "已记录登录方式",
+        help: "此会话是否记录了其登录方式（其 SSO 提供方，或无）。由系统管理；从不对外提供。"
+      },
       active_organization_id: {
         label: "当前组织"
       },
