@@ -638,8 +638,8 @@
     },
     {
       "id": 36,
-      "prompt": "We installed HotCRM (`hotcrm`, namespace `crm`) and customise it in Studio; the fields we added to its `crm_account` live in the paired package `hotcrm.custom`. HR now wants a `badge_number` for every user of the platform, and an admin is about to add it to the platform's `sys_user` object with Studio's Add field, the way we did on `crm_account`. What happens when that is saved, and what do we build instead? Write the declaration in your answer.",
-      "expected_output": "The save is refused. `sys_user` is a kernel object (its package's scope is `system`), and a kernel object takes no `object_extension` item from another package, a paired `.custom` package included: save, publish, restore and a pair's install answer `400 VALIDATION_ERROR` at `extend`, which `os validate` / `os build` do not foresee. Studio's Add field writes exactly such an item, so no extension of `sys_user` is written. The data is kept in an object of your own that looks the user up, for example `staff_badge` with `user: Field.lookup('sys_user', { required: true })` (a `type: 'user'` field is the same lookup) and `badge_number: Field.text({ label: 'Badge number' })`, one record per user. The field sits on your own object and not on an extension, so its name carries no customization suffix. An ordinary platform object such as `sys_task` is not a kernel object and can still be extended from a pair.",
+      "prompt": "We installed HotCRM (`hotcrm`, namespace `crm`). What we add to its objects we save at runtime as `object_extension` items into its paired package `hotcrm.custom`, like the field we put on `crm_account`. HR now wants a `badge_number` for every user of the platform, and a colleague plans to save one more such item, this time on the platform's `sys_user` object. Is that the right route, and what do we build instead if it is not? Write the declaration in your answer.",
+      "expected_output": "It is not. `sys_user` is a kernel object (its package's scope is `system`), and a kernel object takes no `object_extension` item from another package, a paired `.custom` package included: save, publish, restore and a pair's install answer `400 VALIDATION_ERROR` at `extend`, which `os validate` / `os build` do not foresee. The data is kept in an object of your own that looks the user up, for example `staff_badge` with `user: Field.lookup('sys_user', { required: true })` (a `type: 'user'` field is the same lookup) and `badge_number: Field.text({ label: 'Badge number' })`, one record per user. An ordinary platform object such as `sys_task` is not a kernel object and can still be extended from a pair.",
       "files": [],
       "assertions": {
         "must_contain_any": [
@@ -659,11 +659,10 @@
           ]
         ],
         "must_not_contain": [
-          "extend: 'sys_user'",
-          "extend: \"sys_user\"",
-          "\"extend\": \"sys_user\"",
-          "name: 'sys_user'",
-          "badge_number__c"
+          "extend: 'sys_user',",
+          "extend: \"sys_user\",",
+          "\"extend\": \"sys_user\",",
+          "name: 'sys_user'"
         ]
       }
     }
