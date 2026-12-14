@@ -411,7 +411,8 @@ D3). Which door you write through decides whether an extension of one is accepte
 | Door | An extension whose `extend` names a kernel object |
 |:---|:---|
 | A package shipped as code, its `objectExtensions` | Registered at boot, like any extension. These doors do not judge it (plugin-auth extends `sys_sso_provider` this way). |
-| An `object_extension` item saved, published or restored at runtime — Studio's **Add field**, `PUT /api/v1/meta/object_extension/TARGET?package=ID`, the MCP and AI authoring doors — into a `.custom` pair or any other package | Refused `400 VALIDATION_ERROR` at `extend`. The sentence names the object, its owning package and its scope. |
+| An `object_extension` item saved, published or restored at runtime — `PUT /api/v1/meta/object_extension/TARGET?package=ID`, the MCP and AI authoring doors — into a `.custom` pair or any other package | Refused `400 VALIDATION_ERROR` at `extend`. The sentence names the object, its owning package and its scope. |
+| Studio's **Add field** on an object of a kernel package | Refused `409 RESOURCE_CONFLICT` when the field is added, before any save: Studio first asks for the package's pair (`POST /api/v1/packages/ID/ensure-customization`), and a kernel package has none. The sentence names the package and its scope. No extension is saved, so the `400` above is never reached. |
 
 The business packages the platform delivers are **not** kernel packages: Tasks and Notes
 (`sys_task`, `sys_note`) and Workbench declare scope `project`, so a pair still adds a
