@@ -2398,7 +2398,7 @@
           "revision": 1,
           "date": "2026-12-14",
           "change": "initial — card #40907 item 1 (cloud#5023 slice 1). First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: clause 0 PASS (skills [qaag_builder] answered 422 agent-authoring-withdrawn at agents[0].skills[0]; surface build answered 422 at agents[0].surface; GET answered 404). Clauses 1 and 2 blocked(environment): the open edition answers 501 on the run route, and no cloud host or model provider was reachable from the run. Item verdict partial",
-          "ref": "#40907"
+          "ref": "#41307"
         }
       ]
     },
@@ -2488,7 +2488,7 @@
           "revision": 1,
           "date": "2026-12-14",
           "change": "initial — card #40907 item 2 (cloud#5023 slice 1). First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: clause 0 PASS (qaag_nosuch 422 agent-write-back-object-unknown; nosuch and owner 422 agent-write-back-field-unknown; status and score 422 agent-write-back-field-not-text; owner_id, created_by and id 422 agent-write-back-field-not-text naming a system column; GET 404), clause 1 PASS (notes 200). Clauses 2 to 4 blocked(environment): no cloud host reachable. Item verdict partial",
-          "ref": "#40907"
+          "ref": "#41307"
         }
       ]
     },
@@ -2561,7 +2561,7 @@
           "revision": 1,
           "date": "2026-12-14",
           "change": "initial — card #40907 item 3 (cloud#5023 slice 1). First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: every clause blocked(environment), item verdict blocked: the open edition answers 501 on the run route, and no cloud host or model provider was reachable from the run",
-          "ref": "#40907"
+          "ref": "#41307"
         }
       ]
     },
@@ -2642,7 +2642,7 @@
           "revision": 1,
           "date": "2026-12-14",
           "change": "initial — card #40907 item 4 (cloud#5023 slice 1). First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: every clause blocked(environment), item verdict blocked: no cloud host or model provider was reachable from the run",
-          "ref": "#40907"
+          "ref": "#41307"
         }
       ]
     },
@@ -2742,7 +2742,7 @@
           "revision": 1,
           "date": "2026-12-14",
           "change": "initial — card #40907 item 5 (cloud#5023 slice 1). First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: clause 0 PASS (200 enabled false; one sys_metadata_activation row metadata_type agent, name qaag_triage, package_id com.acme.qaagents, active false; published definition unchanged), clause 1 PASS (member 403 PERMISSION_DENIED naming manage_metadata; ask 400 PLATFORM_AGENT_NOT_SWITCHABLE; qaag_nosuch 404 RESOURCE_NOT_FOUND). Clauses 2 to 5 blocked(environment): no cloud host reachable. Item verdict partial. The switch's open half (the door and its reader) landed in PR #41103; the run-side refusal is the cloud host's",
-          "ref": "#40907"
+          "ref": "#41307"
         }
       ]
     },
@@ -2828,7 +2828,7 @@
           "revision": 1,
           "date": "2026-12-14",
           "change": "initial — card #40907 item 6 (cloud#5023 slice 1). First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: clause 0 PASS (member save and draft save 403 FORBIDDEN naming manage_metadata; anonymous 401 UNAUTHENTICATED; member publish, delete and rollback 403 naming manage_metadata; published read 404 before the admin publish and the admin body after), clause 1 PASS (draft 200 state draft, publish 200, body returned), clause 2 PASS (run and runs list 501 NOT_IMPLEMENTED with the Cloud/Enterprise remedy for admin and member, anonymous 401). Clause 3 blocked(environment): no cloud host reachable. Item verdict partial",
-          "ref": "#40907"
+          "ref": "#41307"
         }
       ]
     },
@@ -2904,7 +2904,7 @@
           "revision": 1,
           "date": "2026-12-14",
           "change": "initial — the N3 input carried on card #40907 from PR #41062. First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: clause 0 PASS (skill republished as build 200; agent published body unchanged; history only its create event), clause 1 PASS (skill delete 200; GET skill 404; agent unchanged), clause 2 PASS (re-publish 422 agent-authoring-withdrawn: build-surface skill, then does not exist here). Clause 3 blocked(environment): no cloud host reachable. Item verdict partial",
-          "ref": "#40907"
+          "ref": "#41307"
         }
       ]
     },
@@ -2978,7 +2978,7 @@
           "revision": 1,
           "date": "2026-12-14",
           "change": "initial — the N2 input carried on card #40907 from PR #41062. First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: clause 0 PASS (409 RESOURCE_CONFLICT, candidates com.acme.qaagents and com.acme.qaagentsb), clause 1 PASS as recorded (listing ask-first: qaag_twin_a 200 and qaagb_twin_b 200; after the reorder, listing build-first: both 422 agent-authoring-withdrawn, skill qa_twin_skill is a build-surface skill). The install door was not driven. Clause 2 blocked(environment): no cloud host reachable. Item verdict partial",
-          "ref": "#40907"
+          "ref": "#41307"
         }
       ]
     }
