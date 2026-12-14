@@ -73,7 +73,7 @@ function SetCard({ name, set, source, state, actions, tone, locale }: SetCardPro
       data-testid="position-set-card"
       data-set={name}
     >
-      <div className="flex flex-wrap items-start gap-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-sm font-medium text-primary">{setLabelOf(data.setsByName, name)}</span>

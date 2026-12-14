@@ -138,9 +138,9 @@ export function PositionsListPage({ creatingAtStart = false }: { creatingAtStart
               <TableHeader>
                 <TableRow>
                   <TableHead className="min-w-[12rem]">{c('list.colPosition')}</TableHead>
-                  <TableHead className="whitespace-nowrap">{c('list.colSource')}</TableHead>
-                  <TableHead className="whitespace-nowrap text-right sm:text-left">{c('list.colPeople')}</TableHead>
-                  <TableHead className="min-w-[14rem]">{c('list.colSets')}</TableHead>
+                  <TableHead className="hidden whitespace-nowrap md:table-cell">{c('list.colSource')}</TableHead>
+                  <TableHead className="hidden whitespace-nowrap md:table-cell">{c('list.colPeople')}</TableHead>
+                  <TableHead className="hidden min-w-[14rem] md:table-cell">{c('list.colSets')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -178,14 +178,27 @@ export function PositionsListPage({ creatingAtStart = false }: { creatingAtStart
                         <TableCell>
                           <div className="font-medium">{positionLabelOf(p)}</div>
                           {note && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{note}</div>}
+                          {/* A narrow screen reads the row as one column: source, count and sets below the name. */}
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground md:hidden">
+                            <SourceBadge source={sourceOfItem.position(p)} className="whitespace-normal" testId="position-source-compact" />
+                            {holderCountOf(p) !== null && <span>{c('page.people', { n: holderCountOf(p) ?? 0 })}</span>}
+                            {sets.map((s) => (
+                              <Badge key={s} variant="outline" className="font-normal">
+                                {setLabelOf(data.setsByName, s)}
+                              </Badge>
+                            ))}
+                            {isEveryone(p.name) && pendingCount > 0 && (
+                              <span className="text-amber-800 dark:text-amber-300">{c('list.pending', { n: pendingCount })}</span>
+                            )}
+                          </div>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="hidden md:table-cell">
                           <SourceBadge source={sourceOfItem.position(p)} />
                         </TableCell>
-                        <TableCell className="text-right sm:text-left">
+                        <TableCell className="hidden md:table-cell">
                           <PeopleCount count={holderCountOf(p)} />
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="hidden md:table-cell">
                           <div className="flex flex-wrap gap-1" data-testid="setup-position-sets">
                             {sets.length === 0 ? (
                               <span className="text-xs text-muted-foreground">{c('list.none')}</span>

@@ -70,13 +70,21 @@ export function sourceLabel(source: PositionSource, c: ReturnType<typeof usePosi
   }
 }
 
-export function SourceBadge({ source, className }: { source: PositionSource; className?: string }): React.ReactElement {
+export function SourceBadge({
+  source,
+  className,
+  testId = 'position-source',
+}: {
+  source: PositionSource;
+  className?: string;
+  testId?: string;
+}): React.ReactElement {
   const { c } = usePositionsCopy();
   return (
     <Badge
       variant="outline"
       className={cn('whitespace-nowrap text-[11px] font-normal', SOURCE_TONE[source.kind], className)}
-      data-testid="position-source"
+      data-testid={testId}
       data-source={source.kind}
     >
       {sourceLabel(source, c)}
