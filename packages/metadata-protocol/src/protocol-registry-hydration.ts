@@ -1004,11 +1004,14 @@ export class ProtocolRegistryHydrationFacet {
             const answered = registry.getItem?.(type, rowName);
             const packagelessCopy = (entry: unknown): boolean => isTenantAuthored(entry)
                 && boundPackageOf((entry as { _packageId?: unknown } | undefined)?._packageId) === undefined;
+            // [#34402 R2 seat L2 7706620929 N7] The other owner keys' slots
+            // are read for this name alone (`packagelessActionsAsideOf`), never
+            // by listing every action: a declined package-less action row
+            // asks it on every boot load and unscoped list read.
             const healsOwnCopy = leftoverDocRow
                 ? isTenantAuthored(answered)
-                : packagelessCopy(answered) || (canonicalType === 'action' && typeof registry.listItems === 'function'
-                    && (registry.listItems('action', undefined, { includeDisabledPackages: true }) as unknown[])
-                        .some((entry) => (entry as { name?: unknown } | undefined)?.name === rowName && packagelessCopy(entry)));
+                : packagelessCopy(answered) || (canonicalType === 'action' && typeof registry.packagelessActionsAsideOf === 'function'
+                    && registry.packagelessActionsAsideOf(rowName).some(packagelessCopy));
             if (healsOwnCopy) {
                 await host.restoreArtifactRegistryView(type, rowName, null, null, bundleMemberOf(type, data));
             }

@@ -140,6 +140,12 @@ export class ItemsFacet {
     return rows.length === 1 ? rows[0].key : name;
   }
 
+  /** The body of `SchemaRegistry#packagelessActionsAsideOf`; the method's docblock there is its contract. */
+  static packagelessActionsAsideOf(this: Pick<ItemsHost, 'metadata'>, name: string): unknown[] {
+    const collection = this.metadata.get('action');
+    return collection === undefined ? [] : packagelessActionSlotEntriesOf(collection, name).map(({ item }) => item);
+  }
+
   /**
    * [ADR-0150 D4] Retire one package-less action slot of `name`. When it is
    * the bare slot, the first other owner key's item takes it, so the bare
