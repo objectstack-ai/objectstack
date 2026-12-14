@@ -17,9 +17,10 @@
  *  3. An app's position offers no 移除 / 添加权限集, no 编辑, no 删除; an own
  *     position offers them. Adding or removing a set, the edit dialog, a
  *     create and a delete reach the item doors with the position as AUTHORED
- *     (never the served translation) and pinned to a pending draft, which is
- *     built on and kept. A concurrent edit and a refused save are said, and
- *     the page re-reads. A set the server does not grant is marked not in
+ *     (never the served translation), pinned. A draft pending from elsewhere
+ *     refuses each of them with one sentence, nothing written and the draft
+ *     kept. A concurrent edit and a refused save are said, and the page
+ *     re-reads. A set the server does not grant is marked not in
  *     force.
  *  4. 全体成员: an app's suggestion is accepted or declined on the suggestion
  *     record, and the page re-reads; an accepted one may be removed; an
@@ -332,7 +333,7 @@ describe('a position\'s page is a tab frame', () => {
     expect(await screen.findByTestId('position-delete-confirm')).toHaveTextContent('3 人');
     fireEvent.click(screen.getByTestId('position-confirm-ok'));
     await waitFor(() => expect(where()).toBe(BASE));
-    expect(door.calls).toEqual([['reset', 'position', 'region_mgr', { packageId: CUSTOM }]]);
+    expect(doorCall('reset')).toEqual([['reset', 'position', 'region_mgr', { packageId: CUSTOM }]]);
     expect(door.liveOf('position', 'region_mgr', CUSTOM)).toBeUndefined();
     expect(positionReads()).toBe(2);
   });
@@ -346,6 +347,20 @@ describe('a position\'s page is a tab frame', () => {
     fireEvent.click(await screen.findByTestId('position-delete'));
     fireEvent.click(await screen.findByTestId('position-confirm-ok'));
     expect(await screen.findByTestId('position-confirm-error')).toHaveTextContent('岗位仍被引用');
+    expect(where()).toBe(`${BASE}/region_mgr/sets`);
+  });
+
+  it('over a pending draft, delete is refused with nothing deleted, and the draft is kept', async () => {
+    const theirs = { ...REGION_AUTHORED, label: 'Drafted in Studio' };
+    await theirDraft(theirs);
+    await mount('/region_mgr/sets');
+    fireEvent.keyDown(screen.getByTestId('position-more'), { key: 'Enter' });
+    fireEvent.click(await screen.findByTestId('position-delete'));
+    fireEvent.click(await screen.findByTestId('position-confirm-ok'));
+    expect(await screen.findByTestId('position-confirm-error')).toHaveTextContent(ZH['write.pendingDraft']);
+    expect(doorCall('reset')).toEqual([]);
+    expect(door.draftOf('position', 'region_mgr', CUSTOM)).toEqual(theirs);
+    expect(door.liveOf('position', 'region_mgr', CUSTOM)).toEqual(REGION_AUTHORED);
     expect(where()).toBe(`${BASE}/region_mgr/sets`);
   });
 });
@@ -377,6 +392,20 @@ describe('the edit dialog', () => {
     expect(door.liveOf('position', 'region_mgr', CUSTOM)).toEqual({ ...REGION_AUTHORED, label: 'East region lead' });
     expect(door.draftOf('position', 'region_mgr', CUSTOM)).toBeUndefined();
     expect(positionReads()).toBe(2);
+  });
+
+  it('over a pending draft, the dialog says so and cannot save; nothing is written', async () => {
+    const theirs = { ...REGION_AUTHORED, description: 'Drafted in Studio' };
+    await theirDraft(theirs);
+    await mount('/region_mgr/sets');
+    fireEvent.click(screen.getByTestId('position-edit'));
+    expect(await screen.findByTestId('position-form-error')).toHaveTextContent(ZH['write.pendingDraft']);
+    fireEvent.change(screen.getByTestId('position-form-label'), { target: { value: 'Mine' } });
+    fireEvent.click(screen.getByTestId('position-form-submit'));
+    await waitFor(() => expect(screen.getByTestId('position-form-error')).toBeInTheDocument());
+    expect(doorCall('save')).toEqual([]);
+    expect(door.draftOf('position', 'region_mgr', CUSTOM)).toEqual(theirs);
+    expect(door.liveOf('position', 'region_mgr', CUSTOM)).toEqual(REGION_AUTHORED);
   });
 });
 
@@ -410,31 +439,20 @@ describe('the permission-sets tab', () => {
     expect(doorCall('get')).toEqual([]);
   });
 
-  it('over another writer\'s pending draft: the save is pinned to it, builds on it, and keeps their change', async () => {
-    const version = await theirDraft({ ...REGION_AUTHORED, description: 'Drafted in Studio' });
+  it('over another writer\'s pending draft, adding or removing a set is refused: nothing written, their draft kept', async () => {
+    const theirs = { ...REGION_AUTHORED, description: 'Drafted in Studio' };
+    await theirDraft(theirs);
     await mount('/region_mgr/sets');
     await addExportSet();
-    await waitFor(() => expect(positionReads()).toBe(2));
-    expect(doorCall('save')[0][3]).toEqual({ mode: 'draft', packageId: CUSTOM, ifMatch: version });
-    expect(door.liveOf('position', 'region_mgr', CUSTOM)).toEqual({
-      ...REGION_AUTHORED,
-      description: 'Drafted in Studio',
-      permissionSets: ['crm_sales_user', 'crm_export'],
-    });
-  });
-
-  it('a refused publish over a pending draft keeps that draft: nothing is taken back', async () => {
-    await theirDraft({ ...REGION_AUTHORED, description: 'Drafted in Studio' });
-    const publish = door.client.publish;
-    door.client.publish = async () => {
-      door.client.publish = publish;
-      throw conflict();
-    };
-    await mount('/region_mgr/sets');
-    await addExportSet();
-    expect(await screen.findByTestId('position-add-set-error')).toHaveTextContent(ZH['write.conflict']);
-    expect(doorCall('reset')).toEqual([]);
-    expect(door.draftOf('position', 'region_mgr', CUSTOM)).toMatchObject({ description: 'Drafted in Studio' });
+    expect(await screen.findByTestId('position-add-set-error')).toHaveTextContent(ZH['write.pendingDraft']);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    fireEvent.click(screen.getByTestId('position-set-remove'));
+    fireEvent.click(await screen.findByTestId('position-confirm-ok'));
+    expect(await screen.findByTestId('position-confirm-error')).toHaveTextContent(ZH['write.pendingDraft']);
+    expect(doorCall('save')).toEqual([]);
+    expect(doorCall('publish')).toEqual([]);
+    expect(door.draftOf('position', 'region_mgr', CUSTOM)).toEqual(theirs);
+    expect(door.liveOf('position', 'region_mgr', CUSTOM)).toEqual(REGION_AUTHORED);
   });
 
   it('a concurrent edit is said, its own draft taken back, and the page re-reads; a refused save says the server\'s reason', async () => {

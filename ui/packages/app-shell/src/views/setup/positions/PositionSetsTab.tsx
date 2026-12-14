@@ -165,6 +165,7 @@ export function PositionSetsTab({ position, editable }: PositionTabProps): React
       const read = await readPositionForWrite(client, position.name, packageId);
       if (read.kind === 'not-found') return c('page.notFound', { name: position.name });
       if (read.kind === 'draft-unreadable') return draftUnreadableSentence(read.error, c);
+      if (read.kind === 'pending-draft') return c('write.pendingDraft');
       const next = change(declaredSetsOf(read.body));
       const body = { ...read.body };
       if (next.length > 0) body.permissionSets = next;
@@ -175,7 +176,6 @@ export function PositionSetsTab({ position, editable }: PositionTabProps): React
         body,
         pin: read.pin,
         draftPin: read.draftPin,
-        hadDraft: read.hadDraft,
       });
       if (outcome.kind === 'published') {
         await data.refresh();

@@ -158,6 +158,8 @@ const EN = {
   'write.failed': 'Not saved: {reason}',
   'write.conflict': 'Someone else changed this position just now. It has been read again; please try once more.',
   'write.draftUnreadable': 'Not saved: this position has a change waiting to be published that you cannot read, so nothing was written over it.',
+  'write.pendingDraft':
+    'This position has an unpublished change (for example from Studio or the assistant). Publish or discard it under Studio → Changes first; nothing was changed here.',
   'write.working': 'Saving…',
 } as const;
 
@@ -299,6 +301,7 @@ const ZH: Record<PositionsCopyKey, string> = {
   'write.failed': '保存没有成功：{reason}',
   'write.conflict': '这个岗位刚被别人改过，已重新读取。请再操作一次。',
   'write.draftUnreadable': '保存没有成功：这个岗位有一份你无法读取的待发布修改，没有覆盖它。',
+  'write.pendingDraft': '这个岗位有一份还没发布的修改（比如来自 Studio 或 AI 助手）。请先在 Studio 的「更改」里发布或放弃它；这里没有做任何改动。',
   'write.working': '正在保存…',
 };
 

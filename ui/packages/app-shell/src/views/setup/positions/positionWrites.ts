@@ -8,23 +8,25 @@
  * writer published or drafted since.
  *
  *  - An edit starts from the position AS AUTHORED ({@link readPositionForWrite},
- *    `authoredBuffer`): the pending draft row when one is pending, else the
- *    published item as stored. ⛔ Never the served read: positions are a
- *    translated type, and a served label or description is the caller's
- *    locale, which an edit would store as the definition.
- *  - An edit's draft save is pinned to the draft read (`If-Match` the pending
- *    draft's version, `If-None-Match: *` when none is pending), and its
- *    publish to the published row read: a draft or a row that moved in
- *    between is refused `409 METADATA_CONFLICT` and nothing is promoted
+ *    `authoredBuffer`): the published item as stored. ⛔ Never the served
+ *    read: positions are a translated type, and a served label or description
+ *    is the caller's locale, which an edit would store as the definition.
+ *  - A write (an edit, a set added or removed, a delete) never lands over a
+ *    draft pending from elsewhere (Studio's, the assistant's): no Setup surface
+ *    draws that draft, so publishing it with the edit would send live a change
+ *    the admin never saw. The read reports it (`pending-draft`), the write is
+ *    refused with nothing written, and the draft stays as it is — as the
+ *    permission-set editor does (objectstack#41324).
+ *  - An edit's draft save carries the first-write pin (`If-None-Match: *`), so
+ *    a draft that appears between the read and the save is refused, and its
+ *    publish is pinned to the published row read: a row that moved in between
+ *    is refused `409 METADATA_CONFLICT` and nothing is promoted
  *    ({@link isWriteConflict}). The pins are read before the body.
- *  - A draft pending before the edit (Studio's, the assistant's) is built on,
- *    never replaced, and a refused publish keeps it (`hadDraft`), as the
- *    generic item page does (`ResourceEditPage.tsx`).
  *  - A create is the first-write pin (`If-None-Match: *`, `createOnly`), and
  *    its publish asserts no published row exists (`publishCreated`).
- *  - A refused publish takes back the draft this write made when no other was
- *    pending before it (`publishDetailSave`), so a refused change leaves
- *    nothing pending.
+ *  - A refused publish takes back the draft this write made
+ *    (`publishDetailSave`); none was pending before it, so a refused change
+ *    leaves nothing pending.
  *  - A delete is the item's delete door, at the package that holds it.
  *
  * Every refusal reaches the caller with the server's error, never a guess.
@@ -52,16 +54,19 @@ export type PositionWriteOutcome = { kind: 'published' } | { kind: 'refused'; er
 export type PositionForWrite =
   | {
       kind: 'read';
-      /** The position as its author wrote it: the pending draft row, else the published item. */
+      /** The position as its author wrote it: the published item as stored. */
       body: Record<string, unknown>;
       /** The published pin the edit's publish sends. */
       pin: DraftPin | null;
-      /** The draft pin the edit's draft save sends. */
+      /** The draft pin the edit's draft save sends: none was pending, so the first-write pin. */
       draftPin: DraftPin | null;
-      /** A draft was pending before the edit: `body` is it, and a refused publish keeps it. */
-      hadDraft: boolean;
     }
   | { kind: 'not-found' }
+  /**
+   * A draft of this position is pending from elsewhere (Studio, the assistant,
+   * another tab): the write is refused, nothing is written, the draft is kept.
+   */
+  | { kind: 'pending-draft' }
   /**
    * A draft is pending and its stored row was not served to this caller (the
    * draft read refused `403`, or the layers carry no `draft`): nothing is
@@ -90,9 +95,10 @@ export async function readPositionForWrite(
   const pin = publishedPinOfLayers(layered);
   const authored = authoredBuffer(TYPE, layered as AuthoredLayers, extractDraftBody(draft.answer));
   if (authored.kind === 'unserved') return { kind: 'draft-unreadable', error: null };
+  if (authored.fromDraft) return { kind: 'pending-draft' };
   const body = definitionOf(authored.body);
   if (Object.keys(body).length === 0) return { kind: 'not-found' };
-  return { kind: 'read', body, pin, draftPin: draft.pin, hadDraft: authored.fromDraft };
+  return { kind: 'read', body, pin, draftPin: draft.pin };
 }
 
 /** Write a position's definition and make it live at once (module doc). */
@@ -106,8 +112,6 @@ export async function writePositionLive(
     pin?: DraftPin | null;
     /** The draft pin an edit read; `null` sends the draft save unpinned. */
     draftPin?: DraftPin | null;
-    /** A draft was pending before the edit: a refused publish keeps it. */
-    hadDraft?: boolean;
     create?: boolean;
   },
 ): Promise<PositionWriteOutcome> {
@@ -128,7 +132,7 @@ export async function writePositionLive(
   const outcome = await publishDetailSave(
     client,
     { type: TYPE, name, ...scope(packageId), ...(draftVersion ? { draftVersion } : {}) },
-    !create && target.hadDraft === true,
+    false,
     create
       ? publishCreated
       : async (c, type, itemName, options = {}) => {
@@ -140,13 +144,19 @@ export async function writePositionLive(
   return { kind: 'refused', error: outcome.kind === 'refused' ? outcome.error : null };
 }
 
-/** Delete a position at the package that holds it. */
+/**
+ * Delete a position at the package that holds it — never while a draft of it
+ * is pending from elsewhere, or one the caller cannot read: the delete would
+ * take that change with it unseen. The read's answer comes back, nothing done.
+ */
 export async function deletePosition(
-  client: Pick<MetadataClient, 'reset'>,
+  client: Pick<MetadataClient, 'reset' | 'layered' | 'getDraft'>,
   name: string,
   packageId: string | null | undefined,
-): Promise<PositionWriteOutcome> {
+): Promise<PositionWriteOutcome | Extract<PositionForWrite, { kind: 'pending-draft' | 'draft-unreadable' }>> {
   try {
+    const read = await readPositionForWrite(client, name, packageId);
+    if (read.kind === 'pending-draft' || read.kind === 'draft-unreadable') return read;
     await client.reset(TYPE, name, scope(packageId));
     return { kind: 'published' };
   } catch (error) {

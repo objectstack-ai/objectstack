@@ -7,16 +7,16 @@
  * real doors do. Each request's options and order are asserted:
  *
  *  1. An edit reads the draft, then the layers, and starts from the position
- *     AS AUTHORED: the published row as stored, or the pending draft row.
- *     ⛔ Never the served read, which a translated position answers in the
- *     caller's locale (L2 S2).
- *  2. An edit's draft save is pinned to that draft read: `If-None-Match: *`
- *     with none pending, `If-Match` the pending draft's version over one. A
- *     pending draft is built on and kept when the publish is refused, never
- *     replaced or taken back (L2 S1).
- *  3. The publish is pinned to the published row read and to the edit's own
- *     draft receipt; a refused publish with no draft pending before takes
- *     back the draft the edit wrote, pinned to that receipt.
+ *     AS AUTHORED: the published row as stored. ⛔ Never the served read,
+ *     which a translated position answers in the caller's locale (L2 S2).
+ *  2. A draft pending from elsewhere (Studio's, the assistant's) refuses the
+ *     write: an edit and a delete write nothing, and the draft stays as it
+ *     was — no Setup surface draws it, so it is never published unseen
+ *     (L1-d REWORK, option a; as the permission-set editor does).
+ *  3. An edit's draft save carries the first-write pin (`If-None-Match: *`),
+ *     so a draft appearing after the read is refused; the publish is pinned
+ *     to the published row read and to the edit's own draft receipt, and a
+ *     refused publish takes back the draft the edit wrote.
  *  4. A create is the first-write pin plus `createOnly`, its publish asserts
  *     no live row; a delete is the item's delete door at its package.
  */
@@ -68,7 +68,6 @@ async function editAddingSet(door: DraftPublishDoor, set: string) {
     body,
     pin: read.pin,
     draftPin: read.draftPin,
-    hadDraft: read.hadDraft,
   });
   return { read, outcome };
 }
@@ -84,16 +83,14 @@ describe('an edit reads the position as authored (readPositionForWrite)', () => 
       body: AUTHORED,
       pin: { ifMatch: live },
       draftPin: { ifNoneMatch: '*' },
-      hadDraft: false,
     });
   });
 
-  it('over a pending draft, the body is that draft row and its version is the draft pin', async () => {
+  it('a draft pending from elsewhere is reported, never read as the body: only reads are made', async () => {
     const { door } = doorWithPosition();
-    const theirs = { ...AUTHORED, description: 'Drafted in Studio' };
-    const version = await pendingDraftOf(door, theirs);
-    const read = await readPositionForWrite(client(door), NAME, PKG);
-    expect(read).toMatchObject({ kind: 'read', body: theirs, draftPin: { ifMatch: version }, hadDraft: true });
+    await pendingDraftOf(door, { ...AUTHORED, description: 'Drafted in Studio' });
+    expect(await readPositionForWrite(client(door), NAME, PKG)).toEqual({ kind: 'pending-draft' });
+    expect(doorsCalled(door)).toEqual(['getDraft', 'layered']);
   });
 
   it('a draft whose read is refused 403 is never written over', async () => {
@@ -107,7 +104,7 @@ describe('an edit reads the position as authored (readPositionForWrite)', () => 
     expect(draftUnreadableSentence(refusal, say)).toBe('write.failed:You may not read this draft.');
   });
 
-  it('a pending draft the layers do not serve is unreadable; CONTROL — served, it is read', async () => {
+  it('a pending draft the layers do not serve is unreadable; CONTROL — served, it is a pending draft', async () => {
     const { door } = doorWithPosition();
     await pendingDraftOf(door, { ...AUTHORED, label: 'Theirs' });
     const layered = door.client.layered;
@@ -116,7 +113,7 @@ describe('an edit reads the position as authored (readPositionForWrite)', () => 
     const say = (key: string) => key;
     expect(draftUnreadableSentence(null, say)).toBe('write.draftUnreadable');
     door.client.layered = layered;
-    expect((await readPositionForWrite(client(door), NAME, PKG)).kind).toBe('read');
+    expect((await readPositionForWrite(client(door), NAME, PKG)).kind).toBe('pending-draft');
   });
 
   it('a position with no layer at all is not found', async () => {
@@ -138,14 +135,14 @@ describe('an edit writes the authored position, pinned (writePositionLive)', () 
     expect(door.liveOf(TYPE, NAME, PKG)).toEqual({ ...AUTHORED, permissionSets: ['crm_sales_user', 'crm_export'] });
   });
 
-  it('over a pending draft: built on it, pinned If-Match to it, and the change goes live with it', async () => {
+  it('over a pending draft an edit writes nothing: the draft stays theirs and nothing goes live', async () => {
     const { door } = doorWithPosition();
     const theirs = { ...AUTHORED, description: 'Drafted in Studio' };
-    const version = await pendingDraftOf(door, theirs);
-    const { outcome } = await editAddingSet(door, 'crm_export');
-    expect(outcome).toEqual({ kind: 'published' });
-    expect(door.calls.find(([d]) => d === 'save')?.[3]).toEqual({ mode: 'draft', packageId: PKG, ifMatch: version });
-    expect(door.liveOf(TYPE, NAME, PKG)).toEqual({ ...theirs, permissionSets: ['crm_sales_user', 'crm_export'] });
+    await pendingDraftOf(door, theirs);
+    await expect(editAddingSet(door, 'crm_export')).rejects.toThrow('not read: pending-draft');
+    expect(doorsCalled(door)).toEqual(['getDraft', 'layered']);
+    expect(door.draftOf(TYPE, NAME, PKG)).toEqual(theirs);
+    expect(door.liveOf(TYPE, NAME, PKG)).toEqual(AUTHORED);
   });
 
   it('a draft written between the read and the save is refused as a concurrent edit, and kept', async () => {
@@ -159,7 +156,6 @@ describe('an edit writes the authored position, pinned (writePositionLive)', () 
       body: { ...read.body, label: 'Mine' },
       pin: read.pin,
       draftPin: read.draftPin,
-      hadDraft: read.hadDraft,
     });
     expect(outcome.kind).toBe('refused');
     expect(outcome.kind === 'refused' && isWriteConflict(outcome.error)).toBe(true);
@@ -168,26 +164,7 @@ describe('an edit writes the authored position, pinned (writePositionLive)', () 
     expect(door.liveOf(TYPE, NAME, PKG)).toEqual(AUTHORED);
   });
 
-  it('a refused publish over a pending draft keeps it: nothing is taken back', async () => {
-    const { door } = doorWithPosition();
-    await pendingDraftOf(door, { ...AUTHORED, description: 'Drafted in Studio' });
-    const read = await readPositionForWrite(client(door), NAME, PKG);
-    if (read.kind !== 'read') throw new Error('not read');
-    door.seedLive(TYPE, NAME, PKG, { ...AUTHORED, label: 'Published since' });
-    const outcome = await writePositionLive(client(door), {
-      name: NAME,
-      packageId: PKG,
-      body: { ...read.body, label: 'Mine' },
-      pin: read.pin,
-      draftPin: read.draftPin,
-      hadDraft: read.hadDraft,
-    });
-    expect(outcome.kind === 'refused' && isWriteConflict(outcome.error)).toBe(true);
-    expect(doorsCalled(door).filter((d) => d === 'reset')).toEqual([]);
-    expect(door.draftOf(TYPE, NAME, PKG)).toEqual({ ...AUTHORED, description: 'Drafted in Studio', label: 'Mine' });
-  });
-
-  it('CONTROL — a refused publish with no draft pending before takes back its own draft, pinned to its receipt', async () => {
+  it('a refused publish takes back the edit\'s own draft, pinned to its receipt', async () => {
     const { door } = doorWithPosition();
     const read = await readPositionForWrite(client(door), NAME, PKG);
     if (read.kind !== 'read') throw new Error('not read');
@@ -198,7 +175,6 @@ describe('an edit writes the authored position, pinned (writePositionLive)', () 
       body: { ...read.body, label: 'Mine' },
       pin: read.pin,
       draftPin: read.draftPin,
-      hadDraft: read.hadDraft,
     });
     expect(outcome.kind === 'refused' && isWriteConflict(outcome.error)).toBe(true);
     const saved = door.calls.find(([d]) => d === 'save');
@@ -253,8 +229,19 @@ describe('a create and a delete', () => {
   it('a delete is the item\'s delete door at the package that holds it', async () => {
     const { door } = doorWithPosition();
     expect(await deletePosition(client(door), NAME, PKG)).toEqual({ kind: 'published' });
-    expect(door.calls).toEqual([['reset', TYPE, NAME, { packageId: PKG }]]);
+    expect(doorsCalled(door)).toEqual(['getDraft', 'layered', 'reset']);
+    expect(door.calls[2]).toEqual(['reset', TYPE, NAME, { packageId: PKG }]);
     expect(door.liveOf(TYPE, NAME, PKG)).toBeUndefined();
+  });
+
+  it('a delete over a pending draft deletes nothing: the draft and the live row stay', async () => {
+    const { door } = doorWithPosition();
+    const theirs = { ...AUTHORED, label: 'Drafted in Studio' };
+    await pendingDraftOf(door, theirs);
+    expect(await deletePosition(client(door), NAME, PKG)).toEqual({ kind: 'pending-draft' });
+    expect(doorsCalled(door)).toEqual(['getDraft', 'layered']);
+    expect(door.draftOf(TYPE, NAME, PKG)).toEqual(theirs);
+    expect(door.liveOf(TYPE, NAME, PKG)).toEqual(AUTHORED);
   });
 
   it('a refused delete answers the server\'s error', async () => {

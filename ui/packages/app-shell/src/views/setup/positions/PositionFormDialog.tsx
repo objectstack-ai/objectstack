@@ -15,10 +15,11 @@
  * not be true.
  *
  * Edit: name, description and delegation, read when the dialog opens from the
- * position as authored (`readPositionForWrite`: the pending draft, else the
- * published item as stored, ⛔ never the served, translated item) and written
- * back over that read, pinned to the draft and published versions it read. A
- * concurrent edit re-reads and re-seeds the fields.
+ * position as authored (`readPositionForWrite`: the published item as
+ * stored, ⛔ never the served, translated item) and written back over that
+ * read, pinned to the versions it read. A draft pending from elsewhere is not
+ * edited over: the dialog says so and cannot save. A concurrent edit re-reads
+ * and re-seeds the fields.
  *
  * The system name `new` is refused: `position/new` is the create address.
  */
@@ -120,7 +121,11 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
           return;
         }
         sentence =
-          answer.kind === 'not-found' ? say('page.notFound', { name: editingName }) : draftUnreadableSentence(answer.error, say);
+          answer.kind === 'not-found'
+            ? say('page.notFound', { name: editingName })
+            : answer.kind === 'pending-draft'
+              ? say('write.pendingDraft')
+              : draftUnreadableSentence(answer.error, say);
       } catch (err) {
         if (!current) return;
         sentence = say('write.failed', { reason: refusalSentence(err) });
@@ -180,7 +185,6 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
         body,
         pin: read.pin,
         draftPin: read.draftPin,
-        hadDraft: read.hadDraft,
       });
       if (outcome.kind === 'refused') {
         if (isWriteConflict(outcome.error)) {
