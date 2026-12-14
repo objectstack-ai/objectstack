@@ -326,9 +326,12 @@ function refuseUnboundAnswerSources(
  *
  * ## Where each half of a skill runs (#3905)
  *
- * ADR-0063 §2 makes skills the only third-party extension primitive, and the
- * open distribution is deliberately BYO-AI (cloud ADR-0025): it ships MCP, not
- * an in-product agent runtime. The two halves of a skill therefore reach very
+ * Skills are the primary third-party AI extension (ADR-0063 §2): they are how
+ * a third party extends the chat agents `ask` and `build`. Since ADR-0164 D1 a
+ * package may also declare an agent of its own, within the authoring bounds,
+ * for a job on one record rather than a chat. The open distribution is
+ * deliberately BYO-AI (cloud ADR-0025): it ships MCP, not an in-product agent
+ * runtime. The two halves of a skill therefore reach very
  * different runtimes, and the schema says which is which rather than implying
  * both work everywhere:
  *

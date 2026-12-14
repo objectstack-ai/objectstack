@@ -11,9 +11,12 @@
  *
  * ## Why this exists (#3905)
  *
- * ADR-0063 §2 names skills (+ tools / MCP) the **only third-party extension
- * primitive**, and the open distribution is deliberately MCP-only (BYO-AI,
- * cloud ADR-0025): it ships no in-product agent runtime. Until this module,
+ * ADR-0063 §2 names skills (+ tools / MCP) the **primary third-party AI
+ * extension**: how a third party extends the chat agents `ask` and `build`.
+ * (Since ADR-0164 D1 a package may also declare an agent of its own, within
+ * the authoring bounds, for a job on one record rather than a chat.) The open
+ * distribution is deliberately MCP-only (BYO-AI, cloud ADR-0025): it ships no
+ * in-product agent runtime. Until this module,
  * that left `skill` metadata authorable, lint-validated (`validateAiToolReferences`
  * / `validateAiSurfaceAffinity`) — and consumed by nothing here. An open-source
  * author wrote a skill, it validated, it linted, and it never ran.

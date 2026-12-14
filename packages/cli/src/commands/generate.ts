@@ -806,8 +806,11 @@ export default ${toCamelCase(name)}App;
  * ${toTitleCase(name)} Skill
  *
  * Skills are how a third party extends the platform's two chat agents, \`ask\`
- * and \`build\` (ADR-0063 §2). A skill, plus the declarative actions your app
- * already ships, is how you give the assistant a new capability.
+ * and \`build\` (ADR-0063 §2), and they stay the primary AI extension. A
+ * skill, plus the declarative actions your app already ships, is how you give
+ * the assistant a new capability. A package may also declare an agent of its
+ * own, for a job on one record rather than a chat, within the bounds of
+ * ADR-0164 D1.
  *
  * Authored through \`defineSkill\` rather than as a bare typed literal so the
  * object is parsed the moment this module loads: an unknown or retired key is
