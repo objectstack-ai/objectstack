@@ -152,7 +152,12 @@ export function StudioPermissionSetPage({
   // The set's label as the matrix last drew it, for the discard's question.
   const titleRef = React.useRef(name);
 
-  const hasDraft = !readOnly && !!read?.drafts.has(name);
+  // A draft is discarded through the metadata door's reset, which refuses a
+  // caller who may not author (objectstack-ai/objectstack#41230: the author
+  // answer, Studio's entry set) as it refuses a save: neither Discard is
+  // offered to that caller, the person's own nor the AI's.
+  const canDiscard = !readOnly && canAuthor;
+  const hasDraft = canDiscard && !!read?.drafts.has(name);
   // Who wrote the pending draft, as the matrix's load read it.
   const [draftChanges, setDraftChanges] = React.useState<DraftChange[] | null>(null);
   const aiDraft = (draftChanges ?? []).some((change) => isAgentDraftSurface(change.by));
@@ -399,7 +404,7 @@ export function StudioPermissionSetPage({
         <StudioAiDraftNotice
           locale={locale}
           published={read === null ? undefined : read.published.has(name)}
-          onDiscard={readOnly ? undefined : () => void discardAiDraft()}
+          onDiscard={canDiscard ? () => void discardAiDraft() : undefined}
           busy={discarding}
           className="mx-3 mt-2"
         />
