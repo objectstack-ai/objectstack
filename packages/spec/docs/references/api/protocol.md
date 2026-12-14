@@ -1154,7 +1154,7 @@ This schema accepts one of the following structures:
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **ruleId** | `Enum<'flow-sequential-branch-durable-pause-refused' \| …>` | ✅ | The rule's id: the id of its D3 semantic migration entry, one of `AT_REST_TOLERATED_RULES` (`flow-sequential-branch-durable-pause-refused`, `flow-concurrent-branch-durable-pause-refused`). |
+| **ruleId** | `Enum<'flow-sequential-branch-durable-pause-refused' \| …>` | ✅ | The rule's id: the id of its D3 semantic migration entry, one of the flow rules of `AT_REST_TOLERATED_RULES` (`flow-sequential-branch-durable-pause-refused`, `flow-concurrent-branch-durable-pause-refused`). |
 | **path** | `string` | ✅ | Where in the flow the rule hit, dotted (`edges.1`). |
 | **message** | `string` | ✅ | The engine's warning, verbatim: the rule's own sentence naming the node and the edges, what the armed flow does at run time, and that its next save is refused. Render it as sent; do not parse it. |
 
@@ -1197,7 +1197,7 @@ This schema accepts one of the following structures:
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **ruleId** | `Enum<'flow-sequential-branch-durable-pause-refused' \| 'flow-concurrent-branch-durable-pause-refused' \| 'book-include-question-mark-refused'>` | ✅ | The rule's id: the id of its D3 semantic migration entry, one of `AT_REST_TOLERATED_RULES` (`flow-sequential-branch-durable-pause-refused`, `flow-concurrent-branch-durable-pause-refused`). |
+| **ruleId** | `Enum<'flow-sequential-branch-durable-pause-refused' \| 'flow-concurrent-branch-durable-pause-refused'>` | ✅ | The rule's id: the id of its D3 semantic migration entry, one of the flow rules of `AT_REST_TOLERATED_RULES` (`flow-sequential-branch-durable-pause-refused`, `flow-concurrent-branch-durable-pause-refused`). |
 | **path** | `string` | ✅ | Where in the flow the rule hit, dotted (`edges.1`). |
 | **message** | `string` | ✅ | The engine's warning, verbatim: the rule's own sentence naming the node and the edges, what the armed flow does at run time, and that its next save is refused. Render it as sent; do not parse it. |
 
