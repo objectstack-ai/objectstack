@@ -120,7 +120,7 @@ export async function endOpenedAsSessionsPastTheirLifetime(
 export interface OpenedAsUpgradeLogger {
   info?: (msg: string, meta?: Record<string, any>) => void;
   warn: (msg: string, meta?: Record<string, any>) => void;
-  error?: (msg: string, meta?: Record<string, any>) => void;
+  error?: (msg: string, error?: Error, meta?: Record<string, any>) => void;
 }
 
 /**
@@ -170,7 +170,7 @@ function report(logger: OpenedAsUpgradeLogger | undefined, outcome: OpenedAsUpgr
     + `(${outcome.ended} ended, ${outcome.failed} refused, read ${outcome.read ? 'finished' : 'did not finish'}). `
     + 'Each one left still ends at its stored expiry. Remedy: fix the database access, then restart the server, '
     + 'which runs this again.';
-  if (typeof logger?.error === 'function') logger.error(message, meta);
+  if (typeof logger?.error === 'function') logger.error(message, undefined, meta);
   else if (logger) logger.warn(message, meta);
   else console.error(message, meta);
 }
