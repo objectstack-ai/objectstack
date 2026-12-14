@@ -44,10 +44,28 @@ export type BookNode =
   | string
   | { doc?: string; href?: string; label?: string; badge?: string; icon?: string };
 
+/**
+ * The refusal for a `?` in a doc-name pattern (ADR-0046 §6.2.1).
+ *
+ * The pattern grammar is doc-name characters plus one wildcard, `*`, and the
+ * book docs say so ("Only `*` is special"). `?` is neither: it is no
+ * wildcard, and no doc name can hold it (`DocSchema.name` is snake_case), so
+ * a pattern carrying one matches no doc. Read silently, the group would claim
+ * nothing and every doc it was written to claim would keep only the other
+ * books' audiences. So the parse refuses it, at every authoring door.
+ */
+const BOOK_INCLUDE_NO_QUESTION_MARK =
+  'A doc-name pattern has one wildcard, `*`, which stands for any run of characters (none included). `?` is '
+  + 'not part of the pattern grammar and no doc name can hold it, so this pattern would match no doc. Write the '
+  + 'pattern with `*` (`crm_guide*` matches `crm_guide` and `crm_guides`), or name each doc in the group\'s `pages`.';
+
 /** Rule that derives a group's membership without storing it. */
 export const BookIncludeSchema = lazySchema(() =>
   z.union([
-    z.string().describe('Glob over doc names, e.g. "crm_guide_*"'),
+    z
+      .string()
+      .regex(/^[^?]*$/, BOOK_INCLUDE_NO_QUESTION_MARK)
+      .describe('Glob over doc names, e.g. "crm_guide_*". `*` is the only wildcard; a `?` is refused'),
     z.object({ tag: z.string() }).describe('Match by doc tag (§5 vocabulary)'),
   ]),
 );
@@ -472,6 +490,9 @@ function namesStampedBy(docs: readonly ResolverDoc[], packages: readonly string[
  *    whatever order the groups come in; it appears in a book only where no
  *    package of the book ships a doc of that name. A pinned name keeps the
  *    per-scope order above. A book with no package scope resolves as before.
+ *    This rule decides what the tree SHOWS, never whose gate a doc is under:
+ *    a gated book keeps its claim over the environment's package-less doc of
+ *    the same name ({@link audienceClaimsPerBook}).
  *  - "Claimed" is judged against `books`, every registered book (#27091):
  *    a doc a SIBLING book places is placed, not "left unplaced" (§6.4), so
  *    it is not this book's orphan — two books splitting one package's docs
@@ -554,6 +575,23 @@ export function resolveBookPlacement(
   bookPackage?: string,
   books?: readonly AudienceBook[],
 ): BookPlacement {
+  return placeBook(book, docs, bookPackage, books, true);
+}
+
+/**
+ * {@link resolveBookPlacement}'s pass. `yieldToOwnDocs` is the prefer-local
+ * rule (ADR-0048 §3.3): on, a doc bound to no package yields to the book's
+ * own doc of its name. Off, it is placed as any other doc is, which is what
+ * the claim of a gated book reads ({@link audienceClaimsPerBook}); the tree is
+ * never resolved with it off.
+ */
+function placeBook(
+  book: Book,
+  docs: ResolverDoc[],
+  bookPackage: string | undefined,
+  books: readonly AudienceBook[] | undefined,
+  yieldToOwnDocs: boolean,
+): BookPlacement {
   const groupsSorted = [...book.groups]
     .map((g, i) => ({ g, i }))
     .sort((a, b) => (a.g.order ?? 0) - (b.g.order ?? 0) || a.i - b.i)
@@ -577,7 +615,7 @@ export function resolveBookPlacement(
   // A doc bound to no package yields, everywhere in this book, to the book's
   // own doc of its name (ADR-0048 §3.3; ruling 7511624561): the book's
   // packages are judged as one set, never one group's scope at a time.
-  const stampedByBook = namesStampedBy(docs, ownPackages);
+  const stampedByBook = yieldToOwnDocs ? namesStampedBy(docs, ownPackages) : new Set<string>();
   const yieldsToBookDoc = (d: ResolverDoc): boolean => !d.packageId && stampedByBook.has(d.name);
   // How a doc matches a group by rule or explicit placement, before ownership.
   const matchedBy = (d: ResolverDoc, group: BookGroup, scope: string | undefined): UnreachedBookDoc['by'] | undefined => {
@@ -824,7 +862,9 @@ export interface AudienceBook extends Book {
  * THE cross-book claim pass: each book with the docs it claims — the docs of
  * `docs` its tree's claimed entries stand for, over its own `packageId`
  * ({@link BookPlacement.pages}). `resolveDocAudiences` and
- * {@link resolveDocAudienceReader} union audiences over it and
+ * {@link resolveDocAudienceReader} union audiences over it (through
+ * {@link audienceClaimsPerBook}, which adds a gated book's claim over the
+ * environment's package-less doc of a name its packages also ship) and
  * `resolveBookTree`'s orphan pass reads its union ({@link claimedByBooks}),
  * so none of them judges "claimed" apart; its names are the names
  * {@link resolveBookClaimedDocs} answers for the docs `docs` holds, the same
@@ -836,6 +876,34 @@ function* claimsPerBook(
 ): Generator<[AudienceBook, Set<ResolverDoc>]> {
   for (const book of books) {
     yield [book, new Set([...resolveBookPlacement(book, docs, book.packageId).pages.values()].flat())];
+  }
+}
+
+/** Whether a book's audience is a gate: neither `'org'` (or unset) nor `'public'`. */
+function isGatedAudience(audience?: BookAudience): boolean {
+  return audience !== undefined && audience !== 'org' && !isPublicAudience(audience);
+}
+
+/**
+ * The docs whose audience a book's claim decides (ADR-0046 §6.7): the docs
+ * its tree's claimed entries stand for ({@link claimsPerBook}), and, for a
+ * gated book, also each doc bound to no package that the book claims where
+ * the prefer-local rule is off. The prefer-local rule (ADR-0048 §3.3) decides
+ * which doc of a name a package's book SHOWS; it never takes a gated book's
+ * claim off the environment's own doc of the same name, so that doc stays
+ * under the book's gate. Only gated books keep it: a gate can only ever
+ * restrict, so keeping the claim never opens a doc to anyone.
+ */
+function* audienceClaimsPerBook(
+  books: readonly AudienceBook[],
+  docs: ResolverDoc[],
+): Generator<[AudienceBook, Set<ResolverDoc>]> {
+  for (const [book, claimed] of claimsPerBook(books, docs)) {
+    if (isGatedAudience(book.audience)) {
+      const kept = placeBook(book, docs, book.packageId, undefined, false).pages.values();
+      for (const doc of [...kept].flat()) if (!doc.packageId) claimed.add(doc);
+    }
+    yield [book, claimed];
   }
 }
 
@@ -882,7 +950,7 @@ function governsDoc(book: AudienceBook, doc: ResolverDoc): boolean {
 }
 
 /**
- * One claim pass ({@link claimsPerBook}) read two ways: each doc's effective
+ * One claim pass ({@link audienceClaimsPerBook}) read two ways: each doc's effective
  * audience by the doc itself, and by its name (the union over the docs of
  * the name). Both §6.7 unions; unclaimed → `'org'`.
  *
@@ -906,7 +974,7 @@ function audiencesOf(
   // Every claim of every book on every doc, in book order, split by owner.
   const own = new Map<ResolverDoc, number[]>(docs.map((d) => [d, []]));
   const foreign = new Map<ResolverDoc, number[]>(docs.map((d) => [d, []]));
-  const claims = [...claimsPerBook(books, docs)];
+  const claims = [...audienceClaimsPerBook(books, docs)];
   claims.forEach(([book, claimed], i) => {
     for (const doc of claimed) (governsDoc(book, doc) ? own : foreign).get(doc)?.push(i);
   });
