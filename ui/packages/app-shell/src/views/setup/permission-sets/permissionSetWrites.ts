@@ -12,25 +12,39 @@
  * "New similar" and "New from this template" are the server's clone door
  * (`metadata-admin/permission-set-clone.ts`), never a copy made here.
  *
+ * The body an edit starts from is the set as its author stored it
+ * (`authoredBuffer` over the untranslated layered read), never the served item:
+ * `permission` is a translated type, so the served label and description are
+ * the caller's locale, and writing them back would store the translation as the
+ * author's text. An edit never lands over another writer's pending draft: the
+ * read reports one (`pendingDraft`), and the draft save carries the first-write
+ * pin, so a draft that appears between the read and the save is refused
+ * `409 METADATA_CONFLICT` with nothing written.
+ *
  * Every refusal reaches the caller with the server's error, never a guess.
  */
 
-import type { MetadataClient } from '@object-ui/data-objectstack';
+import { authoredBuffer, type AuthoredLayers, type MetadataClient } from '@object-ui/data-objectstack';
 import { publishDetailSave } from '../../metadata-admin/detailSaveAtOnce.js';
 import { draftReceiptVersion, type DraftPin } from '../../metadata-admin/draftVersionGuard.js';
 import { publishCreated, publishedPinOfLayers } from '../../studio-design/studioSaveBar.js';
-import { definitionOf } from '../positions/positionsModel.js';
 import type { SetDefinition } from './permissionSetsModel.js';
 
 const TYPE = 'permission';
 
-type WriteClient = Pick<MetadataClient, 'save' | 'publish' | 'reset' | 'getDraft' | 'layered' | 'get'>;
+type WriteClient = Pick<MetadataClient, 'save' | 'publish' | 'reset' | 'getDraft'>;
 
 export type SetWriteOutcome = { kind: 'published' } | { kind: 'refused'; error: unknown };
 
 export interface SetForWrite {
+  /** The set as its author stored it (untranslated). */
   body: SetDefinition;
   pin: DraftPin | null;
+  /**
+   * A draft of this set is pending (Studio, the assistant, another tab): the
+   * page writes nothing over it and says so.
+   */
+  pendingDraft: boolean;
 }
 
 function scope(packageId: string | null | undefined): { packageId?: string } {
@@ -40,17 +54,21 @@ function scope(packageId: string | null | undefined): { packageId?: string } {
 /**
  * The definition an edit starts from and the pin it publishes with — the pin
  * read before the body, so a publish in between is refused, never written over.
+ * One layered read gives both, untranslated (module doc).
  */
 export async function readSetForWrite(
-  client: Pick<MetadataClient, 'layered' | 'get'>,
+  client: Pick<MetadataClient, 'layered'>,
   name: string,
   packageId: string | null | undefined,
 ): Promise<SetForWrite | null> {
   const layered = await client.layered(TYPE, name, scope(packageId));
+  if (!layered) return null;
   const pin = publishedPinOfLayers(layered);
-  const served = await client.get<Record<string, unknown>>(TYPE, name, scope(packageId));
-  if (!served) return null;
-  return { body: definitionOf(served) as SetDefinition, pin };
+  const authored = authoredBuffer(TYPE, layered as AuthoredLayers, null);
+  if (authored.kind !== 'buffer') return null;
+  if (authored.fromDraft) return { body: authored.body as SetDefinition, pin, pendingDraft: true };
+  if (Object.keys(authored.body).length === 0) return null;
+  return { body: authored.body as SetDefinition, pin, pendingDraft: false };
 }
 
 /** Write a set's definition and make it live at once (module doc). */
@@ -62,10 +80,13 @@ export async function writeSetLive(
   const packageId = target.packageId ?? undefined;
   let draftVersion: string | undefined;
   try {
+    // The first-write pin on every draft save: an edit starts where no draft is
+    // pending (readSetForWrite), so a draft that appeared since is refused.
     const receipt = await client.save<unknown>(TYPE, name, body, {
       mode: 'draft',
       ...scope(packageId),
-      ...(create ? { ifNoneMatch: '*' as const, createOnly: true } : {}),
+      ifNoneMatch: '*' as const,
+      ...(create ? { createOnly: true } : {}),
     });
     draftVersion = draftReceiptVersion(receipt);
   } catch (error) {

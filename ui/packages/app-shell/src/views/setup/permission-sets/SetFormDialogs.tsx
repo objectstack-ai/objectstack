@@ -235,8 +235,12 @@ export function EditSetDialog({
   const { data } = usePermissionSetsContext();
   const { c } = usePermissionSetsCopy();
   const client = useMetadataClient();
-  const [label, setLabel] = React.useState(permissionSetLabelOf(set));
-  const [description, setDescription] = React.useState(typeof set.description === 'string' ? set.description : '');
+  const [seed] = React.useState(() => ({
+    label: permissionSetLabelOf(set),
+    description: typeof set.description === 'string' ? set.description : '',
+  }));
+  const [label, setLabel] = React.useState(seed.label);
+  const [description, setDescription] = React.useState(seed.description);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
@@ -255,9 +259,18 @@ export function EditSetDialog({
         setError(c('page.notFound', { name: set.name }));
         return;
       }
-      const body: Record<string, unknown> = { ...read.body, label: label.trim() };
-      if (description.trim()) body.description = description.trim();
-      else delete body.description;
+      if (read.pendingDraft) {
+        setError(c('save.pendingDraft'));
+        return;
+      }
+      // Only what the person changed: the fields were seeded from the served
+      // (translated) set, so an untouched field keeps the author's own text.
+      const body: Record<string, unknown> = { ...read.body };
+      if (label.trim() !== seed.label.trim()) body.label = label.trim();
+      if (description.trim() !== seed.description.trim()) {
+        if (description.trim()) body.description = description.trim();
+        else delete body.description;
+      }
       const outcome = await writeSetLive(client, { name: set.name, packageId, body, pin: read.pin });
       if (outcome.kind === 'refused') {
         if (isWriteConflict(outcome.error)) {

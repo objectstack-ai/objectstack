@@ -162,6 +162,8 @@ const EN = {
   'save.saved': 'Saved',
   'save.failed': 'The save did not go through: {reason}',
   'save.conflict': 'Someone else just changed this permission set; it has been read again. Please make your change again.',
+  'save.pendingDraft':
+    'This permission set has an unpublished change (for example from Studio or the assistant). Publish or discard it under Studio → Changes first; nothing was saved here.',
   'save.leave': 'You have unsaved changes. Leave and discard them?',
 
   'guard.everyone': 'this permission set is in Every member, so it cannot hold {what}',
@@ -349,6 +351,7 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'save.saved': '已保存',
   'save.failed': '保存没有成功：{reason}',
   'save.conflict': '这个权限集刚被别人改过，已重新读取。请再修改一次。',
+  'save.pendingDraft': '这个权限集有一份还没发布的修改（比如来自 Studio 或 AI 助手）。请先在 Studio 的「更改」里发布或放弃它；这里没有保存任何内容。',
   'save.leave': '有未保存的修改。离开并放弃这些修改？',
 
   'guard.everyone': '这个权限集在「全体成员」中，不能含{what}',

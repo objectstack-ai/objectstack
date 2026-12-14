@@ -269,6 +269,7 @@ describe('[#41280] an own set is edited in place', () => {
     writes.readSetForWrite.mockResolvedValue({
       body: { name: 'south_export', label: 'South export (stored)', objects: { crm_account: { allowRead: true, allowExport: true } } },
       pin,
+      pendingDraft: false,
     });
     mount('/south_export/objects');
     fireEvent.click(screen.getAllByTestId('permission-set-flag-allowCreate')[0]);
@@ -292,6 +293,7 @@ describe('[#41280] an own set is edited in place', () => {
     writes.readSetForWrite.mockResolvedValue({
       body: { name: 'south_export', objects: { crm_account: { allowRead: true } } },
       pin: null,
+      pendingDraft: false,
     });
     mount('/south_export/objects');
     fireEvent.click(screen.getAllByTestId('permission-set-flag-allowCreate')[0]);
@@ -299,6 +301,21 @@ describe('[#41280] an own set is edited in place', () => {
     await waitFor(() => expect(screen.getByTestId('permission-set-save-error')).toHaveTextContent(ZH['save.conflict']));
     expect(writes.writeSetLive).not.toHaveBeenCalled();
     expect(refresh).toHaveBeenCalled();
+  });
+});
+
+describe('[#41280] a pending draft is never written over', () => {
+  it('says so and writes nothing when the set has an unpublished change', async () => {
+    writes.readSetForWrite.mockResolvedValue({
+      body: { name: 'south_export', objects: { crm_account: { allowRead: true, allowExport: true } } },
+      pin: null,
+      pendingDraft: true,
+    });
+    mount('/south_export/objects');
+    fireEvent.click(screen.getAllByTestId('permission-set-flag-allowCreate')[0]);
+    fireEvent.click(screen.getByTestId('permission-set-save'));
+    await waitFor(() => expect(screen.getByTestId('permission-set-save-error')).toHaveTextContent(ZH['save.pendingDraft']));
+    expect(writes.writeSetLive).not.toHaveBeenCalled();
   });
 });
 

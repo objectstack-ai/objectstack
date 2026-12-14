@@ -262,6 +262,10 @@ export function PermissionSetPage(): React.ReactElement {
         setSaveError(c('page.notFound', { name: set.name }));
         return;
       }
+      if (read.pendingDraft) {
+        setSaveError(c('save.pendingDraft'));
+        return;
+      }
       // The definition moved since this page read it: someone else saved. Write nothing.
       if (definitionsDiffer(facetsOf(read.body), facetsOf(base))) {
         await data.refresh();
