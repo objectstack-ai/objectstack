@@ -9,6 +9,7 @@ feat(actions)!: a page action can send the viewer's browser time zone, `${ctx.br
 
 Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
+Skills-docs: follow-up owed — skills/objectstack-ui/rules/actions.md
 
 <!-- adr-0087: registered action-target-browser-time-zone-misspelling-refused -->
 
