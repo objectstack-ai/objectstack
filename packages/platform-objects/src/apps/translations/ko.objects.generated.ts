@@ -4724,8 +4724,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "캘린더 예외",
-    pluralLabel: "캘린더 예외",
+    label: "공휴일 및 대체 근무일",
+    pluralLabel: "공휴일 및 대체 근무일",
     description: "근무 캘린더의 날짜별 재정의: 공휴일, 대체 근무일, 휴업일. 근무일에는 그날의 전체 근무 시간대를 입력합니다.",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "전체",
         emptyState: {
-          title: "아직 캘린더 예외 없음",
+          title: "아직 공휴일 및 대체 근무일 없음",
           message: "공휴일이나 대체 근무일마다 한 행을 추가하거나, 파일에서 1년 치를 가져오세요."
         }
       }
@@ -5031,11 +5031,26 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "완료 시간",
         help: "상태가 '완료'가 되면 플랫폼이 기록하고, '완료'에서 벗어나면 지웁니다."
       },
+      object_name: {
+        label: "관련 개체",
+        help: "이 작업이 관련된 레코드가 속한 개체의 API 이름입니다. '관련 레코드'와 함께 설정하거나 둘 다 비워 둡니다."
+      },
+      record_id: {
+        label: "관련 레코드",
+        help: "이 작업과 관련된 레코드입니다. 어떤 개체의 레코드든 지정할 수 있습니다."
+      },
       owner_id: {
         label: "소유자"
       }
     },
     _views: {
+      by_due_date: {
+        label: "마감일순",
+        emptyState: {
+          title: "아직 작업이 없습니다",
+          message: "볼 수 있는 작업이 마감일이 가까운 순서로 여기에 표시됩니다."
+        }
+      },
       assigned_to_me: {
         label: "나에게 할당됨",
         emptyState: {
@@ -5069,6 +5084,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "표시 제목",
         help: "제목이며, 제목이 비어 있으면 본문의 첫 줄입니다. 플랫폼이 관리합니다."
+      },
+      object_name: {
+        label: "관련 개체",
+        help: "이 메모가 관련된 레코드가 속한 개체의 API 이름입니다. '관련 레코드'와 함께 설정하거나 둘 다 비워 둡니다."
+      },
+      record_id: {
+        label: "관련 레코드",
+        help: "이 메모와 관련된 레코드입니다. 어떤 개체의 레코드든 지정할 수 있습니다."
       },
       owner_id: {
         label: "소유자"

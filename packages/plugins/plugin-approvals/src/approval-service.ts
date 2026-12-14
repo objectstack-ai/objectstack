@@ -33,6 +33,7 @@ import type {
   ApprovalSendBackResult,
   ApprovalResubmitInput,
   ApprovalResubmitResult,
+  ApprovalRestoreOutcome,
   ApprovalStatus,
   ResumeFailureReport,
 } from '@objectstack/spec/contracts';
@@ -116,7 +117,7 @@ import {
 } from './reader-locale-labels.js';
 import type { SlotLabelSource } from './display-label-backfill.js';
 import { recordsHeldByLockingApproval } from './lifecycle-hooks.js';
-import type { FieldVisibilitySource } from './payload-redaction.js';
+import { WITHHELD, type FieldVisibilitySource, type SnapshotFieldAnswer } from './payload-redaction.js';
 import { APPROVAL_REQUEST_CHILD_OBJECTS, type RequestVisibilitySource } from './request-read-gate.js';
 import {
   detailRowHeldByLockingApproval, detailRowsHeldByLockingApproval,
@@ -129,7 +130,12 @@ import { renderConfirmPage, renderResultPage } from './action-link-pages.js';
 import { closedValuesOf, judgeApprovalOpening, type OpeningFlow } from './approval-opening-check.js';
 import { approvalStepLabels, flowBodyReadable, openBranchAtEnd, openBranchWhy, runFlowBody } from './approval-fanout-judge.js';
 import { gapsAreAboutTheField, openingRefusalText } from './approval-opening-refusal.js';
-import { closeRequestForEndedRun, type EndedRunCloseAnswer, type EndedRunStatus } from './approval-ended-run-close.js';
+import {
+  closeRequestForEndedRun,
+  closeReturnedRequestForEndedRun,
+  type EndedRunCloseAnswer,
+  type EndedRunStatus,
+} from './approval-ended-run-close.js';
 import {
   APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY, APPROVER_ORIGINS_SNAPSHOT_KEY, approverOriginsOnSlate,
   originLabelsFor,
@@ -185,6 +191,7 @@ import {
   type StrandedContinuationSignal,
   type StrandedRunState,
   TERMINAL_RUN_STATUSES,
+  releaseDeadReviseWindows,
 } from './approval-service/run-liveness.js';
 import {
   ABANDONED_APPROVAL_TOPIC,
@@ -212,12 +219,27 @@ import {
   stopOf,
 } from './approval-service/run-step-log.js';
 import { parseJson } from './approval-service/parse-json.js';
+import {
+  heldReadingsAtOpening,
+  heldReadingsAtSendBack,
+  heldReadingsAtWindowClose,
+} from './approval-service/held-readings-store.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { ApprovalDisplay } from './approval-service/approval-display.js';
 import { ApprovalNotifier } from './approval-service/approval-notifier.js';
+import {
+  restoreFieldsOfOutcome,
+  restoreOutcomeNarrowedTo,
+  type RestoreFieldOutcomes,
+  restorePriorValues,
+  storedRestoreFields,
+  RESTORE_OUTCOME_COLUMN,
+  type RestoreAt,
+} from './approval-service/prior-values-restore.js';
+import { noticeRefusedRestore } from './approval-service/restore-refused-notice.js';
 import {
   type ApprovalJudgement,
   type ApprovalRunRead,
@@ -256,6 +278,14 @@ import {
   rowFromRequest,
 } from './approval-service/rows.js';
 import { type ParticipantProbe, SCHEMA_READ_DELEGATED_OBJECTS } from './approval-service/read-doors.js';
+import {
+  filterAsksForPlatformSlot,
+  foldOwnApproverId,
+  platformSlotReach,
+  platformSlotReachesRequest,
+  widenOrgScope,
+  withReach,
+} from './approval-service/platform-slot-reach.js';
 import { RECORD_DELETE_CANCEL_LIMIT } from './approval-service/limits.js';
 import type { ApprovalNodeAutoOutcome, ApprovalRecordRun, ApprovalRootRun } from './approval-service/node-runs.js';
 import { type RunStepRecord, runStoredLabel } from './approval-service/run-step-record.js';
@@ -448,7 +478,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /** [ADR-0162 Execution item 8] Where the reconciler's walk over the marked requests stopped ({@link reconcileMarkedApprovals}). */
   private reconcileScanCursor: string | null = null;
   private tenancyPosture?: () => string | undefined;
-  private fieldVisibility?: FieldVisibilitySource;
+  /**
+   * The field-visibility slot ({@link attachFieldVisibility}), asked on every
+   * read; `undefined` while nothing is attached.
+   */
+  private fieldVisibility?: () => FieldVisibilitySource | undefined;
   /** [#23637] Lazily-resolved object-level read admission ({@link attachObjectReadAdmission}). */
   private objectReadAdmission?: ObjectReadAdmissionSource;
   /** [#11993] Lazily-resolved deployment i18n lookup for refusal copy. */
@@ -573,7 +607,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       engine: opts.engine,
       logger: opts.logger,
       systemContext: SYSTEM_CTX,
-      fieldVisibility: () => this.fieldVisibility,
+      fieldVisibility: () => this.fieldVisibility?.(),
+      fieldVisibilityAttached: () => this.fieldVisibility !== undefined,
       tenancyPosture: () => this.tenancyPosture?.(),
       objectReadAdmission: () => this.objectReadAdmission,
       i18nServiceSource: opts.i18nServiceSource,
@@ -604,7 +639,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       display: this.display,
     });
     this.tenancyPosture = opts.tenancyPosture;
-    this.fieldVisibility = opts.fieldVisibility;
+    this.attachFieldVisibility(opts.fieldVisibility);
     this.messageTranslator = opts.messageTranslator;
     this.i18nServiceSource = opts.i18nServiceSource;
     this.ownershipQueues = opts.ownershipQueues;
@@ -699,9 +734,27 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * [#10749] Attach (or replace) the field-visibility authority the payload
    * redaction seam reads. Late-bound: plugin load order does not guarantee the
    * security service exists when this one is constructed.
+   *
+   * A source, or a resolver asked on every read. A resolver that answers
+   * `undefined` says no source is installed, which the seam tells apart from
+   * an installed source with no answer for the reader
+   * (`resolveReadableSnapshotFields`): the snapshot is served whole on the
+   * first and withheld on the second. So a host that means "do not narrow"
+   * attaches a resolver answering `undefined`, never a source whose
+   * `getReadableFields` answers `undefined`.
+   *
+   * Attaching anything, a resolver answering `undefined` included, keeps the
+   * seam's two per-reader askings that need no source to be asked: a
+   * notification resolves each recipient's envelope before titling the record
+   * for them, and a free-text search spanning every object does not match
+   * inside the snapshot. `undefined` detaches the seam.
    */
-  attachFieldVisibility(source: FieldVisibilitySource | undefined): void {
-    this.fieldVisibility = source;
+  attachFieldVisibility(
+    source: FieldVisibilitySource | (() => FieldVisibilitySource | undefined) | undefined,
+  ): void {
+    this.fieldVisibility = source === undefined
+      ? undefined
+      : typeof source === 'function' ? source : () => source;
   }
 
   /**
@@ -2071,6 +2124,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }
     }
 
+    // [ADR-0019 amendment R1 ▲11, R4, #40399] Abandoned between two steps:
+    // put back off the latest request (a retry restores nothing twice).
+    await this.noticeRefusedRestore(latest, await this.restoreAt({ request: latest, movedTest: true, actorId: null }));
+
     try {
       // A put-back the reconciler tries again leaves its line once.
       if (!(await this.hasTimelineLine(String(latest.id), abandonedNoteText(why, left)))) {
@@ -2929,14 +2986,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    * Read under system identity: approver routing is a platform concern and the
    * record is the flow's own subject, so the submitter's RLS/FLS must not narrow
-   * it. Degrades to `fallback` (the snapshot) when the record can't be re-read —
-   * hard-deleted between submit and node entry, or an object whose backend can't
-   * serve a point read — warning rather than throwing so a transient miss can't
-   * wedge an approval. That "warn but proceed" stance matches the
-   * no-concrete-approver guard (#3424) and the "record is gone" enrichment path
-   * that already falls back to the payload snapshot.
+   * it. Answers `undefined` when the record can't be re-read — hard-deleted
+   * between submit and node entry, or an object whose backend can't serve a
+   * point read — warning rather than throwing so a transient miss can't wedge
+   * an approval; the caller then resolves against the snapshot. That "warn but
+   * proceed" stance matches the no-concrete-approver guard (#3424) and the
+   * "record is gone" enrichment path that already falls back to the payload
+   * snapshot. [#40399] The opening's reading of the record
+   * (`heldReadingsAtOpening`) is this same read, not a second one.
    */
-  private async loadLiveRecord(object: string, recordId: string, fallback?: any): Promise<any> {
+  private async readLiveRecord(object: string, recordId: string): Promise<any> {
     try {
       const rows = await this.engine.find(object, {
         where: { id: recordId }, limit: 1, context: SYSTEM_CTX,
@@ -2956,7 +3015,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         + 'normally resolved from.',
       );
     }
-    return fallback ?? {};
+    return undefined;
   }
 
   // ── ADR-0019: Approval-as-flow-node ──────────────────────────
@@ -3017,6 +3076,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
        */
       submitterId?: string | null;
       record?: any;
+      /**
+       * [ADR-0019 R3, #40399] The pre-image of the save that started the run:
+       * the record as it stood before the update, as the run holds it
+       * (`previous`). Absent or not this record's: the request holds no prior
+       * values ({@link heldReadingsAtOpening}).
+       */
+      previous?: unknown;
       organizationId?: string | null;
       /**
        * #3447 P2: flow variables at node entry (nested by dotted key, as the
@@ -3140,7 +3206,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // #3447: resolve approvers against the record's LIVE state at node entry, not
     // the trigger snapshot carried in `input.record`. This is the whole fix — an
     // earlier step may have written the field this node routes on.
-    const liveRecord = await this.loadLiveRecord(input.object, input.recordId, input.record);
+    const storedRecord = await this.readLiveRecord(input.object, input.recordId);
+    const liveRecord = storedRecord ?? input.record ?? {};
     // Live state first, trigger snapshot second — the same precedence the
     // approver expansion just below applies to the record itself (#3447).
     const subjectOrg = this.recordOrgResolver.organizationOf(input.object, liveRecord, input.record);
@@ -3382,6 +3449,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             abandoned: [...approvers],
             ...(fallbackDegraded ? { fallback: fallbackDegraded } : {}),
             ...(excludedFrom.has('approvers') ? { submitter_excluded: true as const } : {}),
+            // [#39801] The slate it opens on, so a read can tell a request
+            // still waiting on the administrators from one handed on.
+            opened_on: [...administratorSlate],
           };
           approvers = administratorSlate;
           slateSource = 'administrators';
@@ -3510,6 +3580,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       pending_approvers: approvers.join(','),
       pending_approver_labels: await this.display.slateLabels(approvers),
       payload_json: input.record != null ? JSON.stringify(this.snapshotRecord(input.object, input.record)) : null,
+      // [ADR-0019 R3, #40399] The approval's prior values and the record as
+      // this request opens, beside the snapshot (`held-readings-store.ts`).
+      prior_values_json: await heldReadingsAtOpening(this.engine, {
+        object: input.object, recordId: input.recordId, runId: input.runId, rootRunId: input.rootRun?.runId ?? null,
+        record: input.record, previous: input.previous, stored: storedRecord ?? null,
+        statusField: input.config.approvalStatusField ?? null,
+      }, this.logger),
       flow_run_id: input.runId,
       flow_node_id: input.nodeId,
       // [ADR-0162 Execution item 7] The request's approval: its root run.
@@ -3929,7 +4006,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     requestId: string,
     input: { decision: 'approve' | 'reject'; actorId: string; comment?: string; attachments?: string[]; outputs?: Record<string, unknown> },
     context: ExecutionContext,
-  ): Promise<{ request: ApprovalRequestRow; runId: string | null; nodeId: string | null; finalized: boolean; decision: 'approve' | 'reject'; outputs?: Record<string, unknown> }> {
+  ): Promise<{ request: ApprovalRequestRow; runId: string | null; nodeId: string | null; finalized: boolean; decision: 'approve' | 'reject'; outputs?: Record<string, unknown>; restore?: ApprovalRestoreOutcome }> {
     if (!requestId) throw new Error('VALIDATION_FAILED: requestId is required');
     // [ADR-0090 D10] A decision whose delegation link names no person, or
     // that names no acting user beside its delegation, cannot be bounded as
@@ -4152,7 +4229,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       via_override: viaOverride,
       attachments: input.attachments?.length ? input.attachments : null,
       created_at: now,
-    }), { context: SYSTEM_CTX });
+      // The row's writes act in the request's organization, so a file copy its
+      // attachments field makes is stamped with it, as the row is.
+    }), { context: { ...SYSTEM_CTX, ...(org ? { tenantId: org } : {}) } });
 
     // Multi-approver aggregation on approve (#3266). A rejection always
     // finalizes the node (one veto), so only the approve path can hold it open.
@@ -4245,8 +4324,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         actingUserId(context), org, undefined, { request: raw, step: nodeId },
       );
     }
+    // [ADR-0019 amendment R1 ▲1, #40399] A reject puts the record back, with
+    // the mirror's write and before the run is resumed.
+    const restore = finalStatus === 'rejected'
+      ? await this.restoreAt({ request: raw, movedTest: true, actorId: actingUserId(context) ?? null })
+      : undefined;
     const fresh = await this.readBackRequest(requestId, context);
-    return { request: fresh, runId, nodeId, finalized: true, decision: input.decision, outputs: mergedOutputs };
+    return { request: fresh, runId, nodeId, finalized: true, decision: input.decision, outputs: mergedOutputs, ...(restore ? { restore } : {}) };
   }
 
   /**
@@ -4302,6 +4386,93 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       rows.filter((r) => r?.owner_id != null && String(r.owner_id) === userId).map((r) => String(r.id)),
     );
     if (!wanted.every((id) => uploadedByCaller.has(id))) refuse();
+  }
+
+  /** [ADR-0019 amendment R1, R4, #40399] The restore at a transition (`prior-values-restore.ts`). */
+  private restoreAt(at: RestoreAt): Promise<ApprovalRestoreOutcome | undefined> {
+    return restorePriorValues({
+      engine: this.engine,
+      logger: this.logger,
+      systemContext: SYSTEM_CTX,
+      now: () => this.clock.now().toISOString(),
+      actionRow: (request, row) => this.display.actionRow(request, row),
+      // The status mirror's attribution: the person as the system, else the system.
+      writeContext: async (object, recordId, actorId, org) => (
+        actorId ? this.attributedMirrorContext(object, recordId, actorId, org) : SYSTEM_CTX
+      ),
+      closedValuesOf: (object, field) => this.closedValuesOf(object, field),
+      // [R4 ▲5] The approval's own flow is its root run's, read as the restore is written.
+      flowNameOfRun: async (runId) => {
+        if (typeof this.automation?.getRun !== 'function') return undefined;
+        const run = await this.automation.getRun(runId, { strict: true });
+        return typeof run?.flowName === 'string' && run.flowName ? run.flowName : undefined;
+      },
+    }, at);
+  }
+
+  /** [ADR-0019 amendment R5] A refused restore where nobody is at the door (`restore-refused-notice.ts`). */
+  private noticeRefusedRestore(request: any, outcome: ApprovalRestoreOutcome | undefined): Promise<void> {
+    return noticeRefusedRestore({ holders: this.holders, notifier: this.notifier, logger: this.logger }, request, outcome);
+  }
+
+  /**
+   * [ADR-0019 amendment R5] The fields a restore names, as `context` may be
+   * served them: narrowed exactly as the approval's prior values are, through
+   * the one seam that narrows those (`ApprovalDisplay.redactPayloads` over the
+   * reader's field answer). The names are the prior-value set's own keys, so a
+   * withheld field and a field never held are the same absent member.
+   */
+  private async servedRestoreFields(
+    fields: RestoreFieldOutcomes,
+    object: unknown,
+    context: ExecutionContext,
+    served?: ReadonlyMap<string, SnapshotFieldAnswer>,
+  ): Promise<RestoreFieldOutcomes> {
+    const name = String(object ?? '');
+    const answer = served ?? await this.display.servedFields([name], context);
+    const row: Record<string, unknown> = { object_name: name, prior_values: { ...fields } };
+    this.display.redactPayloads([row as any], answer, context);
+    const kept = row.prior_values;
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? (kept as RestoreFieldOutcomes) : {};
+  }
+
+  /** [ADR-0019 amendment R5] The answer's `restore`, narrowed to the caller's readable fields; `{}` when there is none. */
+  private async servedRestore(
+    outcome: ApprovalRestoreOutcome | undefined,
+    object: unknown,
+    context: ExecutionContext,
+  ): Promise<{ restore?: ApprovalRestoreOutcome }> {
+    if (!outcome) return {};
+    const kept = await this.servedRestoreFields(restoreFieldsOfOutcome(outcome), object, context);
+    return { restore: restoreOutcomeNarrowedTo(outcome, kept) };
+  }
+
+  /** [ADR-0019 amendment R5] Each `restore` row's fields, narrowed to the reader, as `restore`. */
+  private async attachRestoreFields(
+    actions: ApprovalActionRow[],
+    raws: readonly any[],
+    object: unknown,
+    context: ExecutionContext,
+  ): Promise<void> {
+    const name = String(object ?? '');
+    let served: ReadonlyMap<string, SnapshotFieldAnswer> | undefined;
+    // The column is `internal: true`, so no `find` serves it: read by id.
+    const ids = raws.filter((_, i) => actions[i]?.action === 'restore').map((r) => String(r?.id));
+    const stored = ids.length && this.engine.resolveInternalField
+      ? await this.engine.resolveInternalField('sys_approval_action', ids, RESTORE_OUTCOME_COLUMN).catch((err: any) => {
+        this.logger?.warn?.('[approvals] the restore rows\' fields could not be read: the trail is served without them', {
+          rows: ids.length, error: err?.message ?? String(err),
+        });
+        return new Map();
+      })
+      : undefined;
+    for (let i = 0; i < actions.length; i++) {
+      const raw = stored ? stored.get(String(raws[i]?.id)) : raws[i]?.[RESTORE_OUTCOME_COLUMN];
+      const fields = actions[i]?.action === 'restore' ? storedRestoreFields(raw) : undefined;
+      if (!fields) continue;
+      served ??= await this.display.servedFields([name], context);
+      actions[i].restore = await this.servedRestoreFields(fields, name, context, served);
+    }
   }
 
   /**
@@ -4437,6 +4608,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (result.finalized && submitterToldBy === 'outcome' && judgement !== 'abandoned') {
       await this.notifier.notifyDecisionOutcome(result.request, result.decision, input.comment, context);
     }
+    // [ADR-0019 amendment R5] The clock's reject has nobody at the door.
+    if (submitterToldBy === 'escalation') await this.noticeRefusedRestore(result.request, result.restore);
 
     return {
       request: result.request,
@@ -4450,6 +4623,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // than `undefined`, so a consumer that merely checks `'resumeFailure'
       // in result` reads presence correctly.
       ...(resumeFailure ? { resumeFailure } : {}),
+      ...(await this.servedRestore(result.restore, result.request?.object_name, context)),
     };
   }
 
@@ -4570,8 +4744,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
     }), { context: SYSTEM_CTX });
 
+    // [ADR-0019 R8 ▲9, #40399] A recall from the revise window grows the held
+    // set by the fields first changed inside the window.
+    const windowHeld = inReviseWindow
+      ? await heldReadingsAtWindowClose(this.engine, raw, config.approvalStatusField ?? null, this.logger)
+      : undefined;
     await this.engine.update('sys_approval_request', {
       id: requestId, status: 'recalled', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
+      ...(windowHeld !== undefined ? { prior_values_json: windowHeld } : {}),
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(requestId, [], org, now);
     if (config.approvalStatusField) {
@@ -4582,6 +4762,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         actingUserId(context), org, { payloadJson: raw.payload_json }, { request: raw, step: nodeId },
       );
     }
+    // [ADR-0019 amendment R1 ▲1, R8 ▲9, #40399] A recall puts the record back,
+    // before the run is resumed or cancelled; from the revise window, with
+    // the grown set and without the moved-value test.
+    const restore = await this.restoreAt({
+      request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw,
+      movedTest: !inReviseWindow,
+      actorId: actingUserId(context) ?? null,
+    });
     // [ADR-0162 Execution item 8] The recall abandons the approval at its open
     // request: the marks its earlier decisions left are cleared.
     await this.clearEarlierMarks(raw);
@@ -4701,6 +4889,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // made, the door judges the approval.
     await this.judgeApprovalAfterDoor(raw, 'the recall');
 
+    // [#40763] The approvers it was waiting on are told, and the notices that
+    // asked them to act on it leave their bell (`ApprovalNotifier.notifyRecall`).
+    await this.notifier.notifyRecall(raw, pendingSlateOf(raw), context);
+
     const fresh = await this.readBackRequest(requestId, context);
     return {
       request: fresh,
@@ -4711,6 +4903,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // `undefined` — the same spelling `decide` uses — so a consumer that
       // reads presence with `'resumeFailure' in result` reads it correctly.
       ...(resumeFailure ? { resumeFailure } : {}),
+      ...(await this.servedRestore(restore, raw.object_name, context)),
     };
   }
 
@@ -4997,6 +5190,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           actingUserId(context), org, undefined, { request: raw, step: nodeId },
         );
       }
+      // [ADR-0019 amendment R1, #40399] The revision limit's reject is a reject.
+      const restore = await this.restoreAt({ request: raw, movedTest: true, actorId: actingUserId(context) ?? null });
       let resumed = false;
       let resumeError: string | undefined;
       if (runId) {
@@ -5035,11 +5230,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         });
       }
       const fresh = await this.readBackRequest(requestId, context);
-      return { request: fresh, runId, resumed, autoRejected: true, ...(resumeError ? { resumeError } : {}) };
+      return {
+        request: fresh, runId, resumed, autoRejected: true, ...(resumeError ? { resumeError } : {}),
+        ...(await this.servedRestore(restore, raw.object_name, context)),
+      };
     }
 
+    // [ADR-0019 R8, #40399] The reading of the record as the revise window opens.
+    const sendBackHeld = await heldReadingsAtSendBack(this.engine, raw, config.approvalStatusField ?? null, this.logger);
     await this.engine.update('sys_approval_request', {
       id: requestId, status: 'returned', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
+      ...(sendBackHeld !== undefined ? { prior_values_json: sendBackHeld } : {}),
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(requestId, [], org, now);
     if (config.approvalStatusField) {
@@ -5159,6 +5360,27 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       step_name: nodeId, step_index: 0, action: 'resubmit',
       actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
     }), { context: SYSTEM_CTX });
+    // [ADR-0019 R8 ▲9, #40399] The revise window closes: the held set grows by
+    // the fields first changed inside it, written on the returned request
+    // BEFORE the resume, so the next round's request carries the grown set.
+    const resubmitConfig = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [] } as any);
+    const windowHeld = await heldReadingsAtWindowClose(
+      this.engine, raw, resubmitConfig.approvalStatusField ?? null, this.logger,
+    );
+    // A failure to write the readings never blocks a transition: the
+    // `resubmit` action row is already written, so a throw here would leave
+    // the run parked and a retry would record a second resubmit.
+    if (windowHeld !== undefined) {
+      try {
+        await this.engine.update('sys_approval_request', {
+          id: requestId, prior_values_json: windowHeld, updated_at: now,
+        }, { context: SYSTEM_CTX });
+      } catch (err: any) {
+        this.logger?.warn?.('[approvals] the resubmit went ahead without growing the prior values: they could not be written', {
+          request: requestId, error: err?.message ?? String(err),
+        });
+      }
+    }
 
     let resumed = false;
     let resumeError: string | undefined;
@@ -5894,7 +6116,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       comment: input.comment.trim(),
       attachments: input.attachments?.length ? input.attachments : null,
       created_at: now,
-    }), { context: SYSTEM_CTX });
+      // Acts in the request's organization, as the decision row does.
+    }), { context: { ...SYSTEM_CTX, ...(raw.organization_id ? { tenantId: raw.organization_id } : {}) } });
 
     // Notify the other side of the thread.
     const audience = isSubmitter ? pending : [String(raw.submitter_id ?? '')].filter(Boolean);
@@ -7062,10 +7285,43 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         });
       }
     }
+    // [#40803] A request a send-back left `returned` whose run ended in the
+    // revise window (`run-liveness.ts`).
+    const window = await releaseDeadReviseWindows({
+      listReturned: async () => await this.engine.find('sys_approval_request', {
+        where: { status: 'returned' }, orderBy: [{ field: 'created_at', order: 'desc' }], limit: 500, context: SYSTEM_CTX,
+      }) ?? [],
+      runStatus: async (runId) => {
+        const run = await this.automation!.getRun!(runId);
+        return typeof run?.status === 'string' ? run.status : undefined;
+      },
+      latestRequestIdOfRun: (runId) => this.latestRequestIdOfRun(runId),
+      resubmitted: async (requestId) => {
+        const rows = await this.engine.find('sys_approval_action', {
+          where: { request_id: requestId, action: 'resubmit' }, fields: ['id'], limit: 1, context: SYSTEM_CTX,
+        });
+        return Array.isArray(rows) && rows.length > 0;
+      },
+      abandonForDeadRun: (raw, runId, runStatus) => this.abandonForDeadRun(raw, runId, runStatus),
+      logger: this.logger,
+    });
+    const scanned = rows.length + window.scanned;
+    released += window.released;
     if (released > 0) {
-      this.logger?.info?.('[approvals] dead-run sweep', { scanned: rows.length, released });
+      this.logger?.info?.('[approvals] dead-run sweep', { scanned, released });
     }
-    return { scanned: rows.length, released };
+    return { scanned, released };
+  }
+
+  /** [#40803] The id of the newest request `runId` opened, read as the system; `undefined` for none. */
+  private async latestRequestIdOfRun(runId: string): Promise<string | undefined> {
+    // SortNode's key is `order` (spec/data/query.zod.ts), as in `assertLatestForRun`.
+    const rows = await this.engine.find('sys_approval_request', {
+      where: { flow_run_id: runId }, fields: ['id'],
+      orderBy: [{ field: 'created_at', order: 'desc' }], limit: 1, context: SYSTEM_CTX,
+    });
+    const latest = Array.isArray(rows) ? rows[0] : undefined;
+    return latest?.id != null ? String(latest.id) : undefined;
   }
 
   /**
@@ -7079,6 +7335,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const org = raw.organization_id ?? null;
     const nodeId: string | null = raw.flow_node_id ?? raw.current_step ?? null;
     const now = this.clock.now().toISOString();
+    // [ADR-0019 R8 ▲9, #40399] A request swept in its revise window grows the
+    // held set as a recall from the window does, and the restore reads it.
+    const windowHeld = raw.status === 'returned'
+      ? await heldReadingsAtWindowClose(this.engine, raw, parseJson<any>(raw.node_config_json, {})?.approvalStatusField ?? null, this.logger)
+      : undefined;
 
     await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: raw.id, organization_id: org,
@@ -7094,6 +7355,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     await this.engine.update('sys_approval_request', {
       id: raw.id, status: 'recalled', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
+      ...(windowHeld !== undefined ? { prior_values_json: windowHeld } : {}),
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(raw.id, [], org, now);
 
@@ -7110,6 +7372,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         { payloadJson: raw.payload_json }, { request: raw, step: raw.current_step ?? null },
       );
     }
+    // [ADR-0019 amendment R1 ▲11, #40399] The platform abandons the approval:
+    // the record is put back, a request in its revise window as a recall from
+    // the window puts it back. Nobody is at the door.
+    await this.noticeRefusedRestore(raw, await this.restoreAt({
+      request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw, movedTest: raw.status !== 'returned', actorId: null,
+    }));
     // [ADR-0162 Execution item 8] The sweep abandons the approval at its open
     // request: the marks its earlier decisions left are cleared.
     await this.clearEarlierMarks(raw);
@@ -7205,6 +7473,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         { payloadJson: latest.payload_json }, { request: latest, step: latest.current_step ?? null },
       );
     }
+    // [ADR-0019 amendment R1 ▲11, R4, #40399] Abandoned with no request open:
+    // put back off the latest request, its opening reading the moved test's.
+    await this.noticeRefusedRestore(latest, await this.restoreAt({ request: latest, movedTest: true, actorId: null }));
     await this.clearEarlierMarks(latest);
     this.logger?.info?.('[approvals] an approval step on an ended run opened no request: the approval was abandoned', {
       request: latest.id, run: input.runId, runStatus: input.runStatus, node: input.nodeId,
@@ -7226,6 +7497,28 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       readRequest: async (requestId) => {
         const rows = await this.engine.find('sys_approval_request', {
           where: { id: requestId }, limit: 1, context: SYSTEM_CTX,
+        });
+        return Array.isArray(rows) ? rows[0] : undefined;
+      },
+      abandonForDeadRun: (raw, runId, runStatus) => this.abandonForDeadRun(raw, runId, runStatus),
+    }, input);
+  }
+
+  /**
+   * [#40803] Close the `returned` request whose run the engine failed or
+   * cancelled while it stood in the revise window, as the dead-run sweep
+   * closes one. Called by the revise node's `onSuspensionReleased`; the body
+   * and its answers live in `approval-ended-run-close.ts`.
+   */
+  closeReturnedForEndedRun(input: {
+    runId: string; runStatus: EndedRunStatus;
+  }): Promise<Exclude<EndedRunCloseAnswer, 'other-run'>> {
+    return closeReturnedRequestForEndedRun({
+      readLatestRequestOfRun: async (runId) => {
+        const id = await this.latestRequestIdOfRun(runId);
+        if (!id) return undefined;
+        const rows = await this.engine.find('sys_approval_request', {
+          where: { id }, limit: 1, context: SYSTEM_CTX,
         });
         return Array.isArray(rows) ? rows[0] : undefined;
       },
@@ -7561,6 +7854,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       q?: string;
     } | undefined,
     context: ExecutionContext,
+    reach?: ReadonlySet<string>,
   ): Promise<{ where: any; tenantOrg: string | null }> {
     const f: any = {};
     if (filter?.object) f.object_name = filter.object;
@@ -7573,7 +7867,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // SYSTEM_CTX to bypass RLS on the engine (the approver-visibility rule
     // spans three identity forms, which RLS can't model cleanly).
     // `organizationId` is not on the envelope — see isOverrideActor().
-    const tenantOrg = (context as any)?.organizationId ?? context?.tenantId ?? null;
+    const tenantOrg = ApprovalService.requestTenantOrg(context);
     if (tenantOrg) f.organization_id = tenantOrg;
     // Status pushes down whole: `$in` for arrays (all bundled drivers
     // support it), equality for a single value. Set before the free-text arms
@@ -7608,10 +7902,24 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // The text the row SHOWS this caller — title, process label, object
       // label, requester name — each resolved to the machine values it names
       // first, as this caller is served it. See `servedTextArms`.
-      arms.push(...await this.servedTextArms(q, { ...f }, context));
+      // [#34409] Its scope is the organization the list serves: the caller's,
+      // widened by the platform slot's reach (`reach`, from the list's and the
+      // count's own `platformSlotScope`), so a request the list serves without
+      // a term is found by the text it shows.
+      const scope = { ...f };
+      if (reach) widenOrgScope(scope, tenantOrg, reach);
+      arms.push(...await this.servedTextArms(q, scope, context));
       f.$or = arms;
     }
     return { where: f, tenantOrg };
+  }
+
+  /**
+   * The organization a request read is narrowed to: the caller context's
+   * tenant identifier, or `null` for a SYSTEM caller (every row).
+   */
+  private static requestTenantOrg(context: ExecutionContext): string | null {
+    return (context as any)?.organizationId ?? context?.tenantId ?? null;
   }
 
   /**
@@ -7729,10 +8037,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
 
     // Record title: as served to this caller, per subject object.
-    const served = new Map<string, string[] | undefined>();
+    const served = new Map<string, SnapshotFieldAnswer>();
     for (const [object, ids] of records) {
-      const readable = (await this.display.servedFields([object], context, served)).get(object);
-      const titled = await this.recordsTitledWith(object, ids, readable, q);
+      const answer = (await this.display.servedFields([object], context, served)).get(object) ?? WITHHELD;
+      const titled = await this.recordsTitledWith(object, ids, answer, q);
       if (titled.length) arms.push({ object_name: object, record_id: oneOf(titled) });
     }
     return arms;
@@ -7740,8 +8048,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /**
    * The `ids` of `object` whose title AS SERVED to the reader holds `q`:
-   * `ApprovalDisplay.titleAsServed` over the reader's served fields (`readable`,
-   * `undefined` the seam's pass-through), the function the served
+   * `ApprovalDisplay.titleAsServed` over the reader's field answer (`answer`;
+   * `unnarrowed` passes the title through, `withheld` serves none, so finds
+   * nothing), the function the served
    * `record_title` is picked by (`ApprovalDisplay.titlesAsServed`). So a title field the
    * reader may not read, or reads masked, finds nothing, exactly as it names
    * nothing on serve.
@@ -7756,13 +8065,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   private async recordsTitledWith(
     object: string,
     ids: ReadonlySet<string>,
-    readable: string[] | undefined,
+    answer: SnapshotFieldAnswer,
     q: string,
   ): Promise<string[]> {
     const list = Array.from(ids);
-    if (!list.length) return [];
+    if (!list.length || answer.kind === 'withheld') return [];
     const displayField = this.display.resolveDisplayField(object);
-    const served = readable === undefined ? undefined : new Set(readable.map(String));
+    const served = answer.kind === 'unnarrowed' ? undefined : new Set(answer.fields.map(String));
     const candidates = ApprovalDisplay.titleCandidates(displayField)
       .filter((f) => f !== 'id' && (served === undefined || served.has(f)));
     if (!candidates.length) return [];
@@ -7790,7 +8099,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const out: string[] = [];
     for (const rec of recs) {
       if (rec?.id == null) continue;
-      if (ApprovalDisplay.titleAsServed(rec, displayField, readable)?.includes(q)) out.push(String(rec.id));
+      if (ApprovalDisplay.titleAsServed(rec, displayField, answer)?.includes(q)) out.push(String(rec.id));
     }
     return out;
   }
@@ -8163,6 +8472,51 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     return true;
   }
 
+  /**
+   * [#34409 · ruling 7626577500, letter A] The list and the count, as one
+   * caller asks them: the approver filter with the caller's own id folded to
+   * the addresses they act under (`foldOwnApproverId`), and the platform
+   * slot's reach outside the caller's organization (`platformSlotReach`),
+   * already applied to the filter's organization narrowing and to the scope
+   * its free-text arms resolve labels over. One reading for both doors, so
+   * the count agrees with the list it paginates.
+   */
+  private async platformSlotScope(
+    filter: Parameters<IApprovalService['listRequests']>[0],
+    context: ExecutionContext,
+    caller: ActingCaller | null,
+  ): Promise<{
+    where: any;
+    tenantOrg: string | null;
+    approverTargets: string[];
+    reach: Awaited<ReturnType<typeof platformSlotReach>>;
+  }> {
+    const sent = (Array.isArray(filter?.approverId) ? filter!.approverId : filter?.approverId ? [filter.approverId] : [])
+      .map(t => String(t).trim())
+      .filter(Boolean);
+    const tenantOrg = ApprovalService.requestTenantOrg(context);
+    const reach = await platformSlotReach(this.engine, caller, tenantOrg, ApprovalService.APPROVER_INDEX_CAP, this.logger);
+    const { where } = await this.buildRequestWhere(filter, context, reach.all);
+    widenOrgScope(where, tenantOrg, reach.all);
+    return { where, tenantOrg, approverTargets: foldOwnApproverId(sent, caller), reach };
+  }
+
+  /**
+   * {@link approverRequestIds} for the list and the count: the index read
+   * inside the caller's organization, plus the requests outside it that wait
+   * on the platform slot when the filter asks for the slot (`pending`, from
+   * {@link platformSlotScope}; empty for a caller the slot does not reach).
+   */
+  private async approverIdsWithinReach(
+    targets: string[],
+    tenantOrg: string | null,
+    pending: ReadonlySet<string>,
+  ): Promise<string[] | null> {
+    const ids = await this.approverRequestIds(targets, tenantOrg);
+    if (!ids || pending.size === 0 || !filterAsksForPlatformSlot(targets)) return ids;
+    return [...new Set([...ids, ...pending])];
+  }
+
   async listRequests(
     filter: {
       object?: string;
@@ -8176,15 +8530,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     } | undefined,
     context: ExecutionContext,
   ): Promise<ApprovalRequestRow[]> {
-    const { where, tenantOrg } = await this.buildRequestWhere(filter, context);
-    const approverTargets = (Array.isArray(filter?.approverId) ? filter!.approverId : filter?.approverId ? [filter.approverId] : [])
-      .map(t => String(t).trim())
-      .filter(Boolean);
+    const caller = await this.actors.actingCaller(context);
+    const { where, tenantOrg, approverTargets, reach } = await this.platformSlotScope(filter, context, caller);
 
     // Every filter now pushes into the engine (issue #1745): approver via
     // the normalized index, status arrays via $in — so the page window is
     // always engine-side and correct at any table size.
-    const ids = await this.approverRequestIds(approverTargets, tenantOrg);
+    const ids = await this.approverIdsWithinReach(approverTargets, tenantOrg, reach.pending);
     if (ids) {
       if (ids.length === 0) return [];
       where.id = ids.length === 1 ? ids[0] : { $in: ids };
@@ -8195,10 +8547,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // what this caller actually participates in.
     // [#8652] The filter's own `object`/`recordId` is what names the target
     // record the read-only tier anchors on; without them nothing is widened.
-    const caller = await this.actors.actingCaller(context);
-    if (!this.applyVisibility(where, await this.visibleRequestIds(context, tenantOrg, {
+    // [#34409] The platform slot's reach joins what this caller may see.
+    if (!this.applyVisibility(where, withReach(await this.visibleRequestIds(context, tenantOrg, {
       object: filter?.object, recordId: filter?.recordId,
-    }, caller))) return [];
+    }, caller), reach.all))) return [];
 
     const findOpts: EngineQueryOptions = {
       where,
@@ -8220,7 +8572,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // snapshot and the subject title are narrowed by ONE answer for the reader;
     // [#23618] the lookup targets' titles by the same reader's answers for them.
     const served = await this.display.servedSubjectFields(list, context);
-    this.display.redactPayloads(list, served);
+    this.display.redactPayloads(list, served, context);
     await this.display.enrichRows(list, served, context);
     const labels = this.display.readerLabels(context);
     if (labels) for (const row of list) localizeRequestLabels(row, labels);
@@ -8232,22 +8584,21 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     filter: Parameters<IApprovalService['listRequests']>[0],
     context: ExecutionContext,
   ): Promise<number> {
-    const { where, tenantOrg } = await this.buildRequestWhere(filter, context);
-    const approverTargets = (Array.isArray(filter?.approverId) ? filter!.approverId : filter?.approverId ? [filter.approverId] : [])
-      .map(t => String(t).trim())
-      .filter(Boolean);
+    const caller = await this.actors.actingCaller(context);
+    const { where, tenantOrg, approverTargets, reach } = await this.platformSlotScope(filter, context, caller);
 
-    const ids = await this.approverRequestIds(approverTargets, tenantOrg);
+    const ids = await this.approverIdsWithinReach(approverTargets, tenantOrg, reach.pending);
     if (ids) {
       if (ids.length === 0) return 0;
       where.id = ids.length === 1 ? ids[0] : { $in: ids };
     }
 
     // #3590 — the count must agree with the list it paginates, so it reads the
-    // same target (#8652) as `listRequests` above.
-    if (!this.applyVisibility(where, await this.visibleRequestIds(context, tenantOrg, {
+    // same target (#8652) and the same platform-slot reach (#34409) as
+    // `listRequests` above.
+    if (!this.applyVisibility(where, withReach(await this.visibleRequestIds(context, tenantOrg, {
       object: filter?.object, recordId: filter?.recordId,
-    }))) return 0;
+    }, caller), reach.all))) return 0;
 
     const countFn = (this.engine as any).count;
     if (typeof countFn === 'function') {
@@ -8386,13 +8737,25 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   ): Promise<{ raw: any; caller: ActingCaller | null } | null> {
     // `organizationId` is not on the envelope — see isOverrideActor().
     const tenantOrg = (context as any)?.organizationId ?? context?.tenantId;
-    const raw = await findRequestRow(this.engine, requestId, tenantOrg ?? null);
+    let raw = await findRequestRow(this.engine, requestId, tenantOrg ?? null);
+    let caller = raw || !tenantOrg ? undefined : await this.actors.actingCaller(context);
+    // [#34409 · ruling 7626577500] A request the platform slot reaches is
+    // served outside the caller's organization to a caller in live platform
+    // standing: found anywhere, then kept only when its slate holds the slot
+    // or a decision was taken under it. That is the reach rule itself, so the
+    // participant rule below is not asked of it.
+    let reached = false;
+    if (!raw && tenantOrg && caller?.platformAdmin === true) {
+      const anywhere = await findRequestRow(this.engine, requestId, null);
+      reached = await platformSlotReachesRequest(this.engine, caller, tenantOrg ?? null, anywhere);
+      if (reached) raw = anywhere;
+    }
     if (!raw) return null;
-    const caller = await this.actors.actingCaller(context);
+    if (caller === undefined) caller = await this.actors.actingCaller(context);
     // #3590: tenant scoping alone let any authenticated user read any request
     // — and, once decision attachments derived their access from the request
     // (#3580), its files too. Participation is the rest of the rule.
-    if (enforceVisibility) {
+    if (enforceVisibility && !reached) {
       // [#8652] The row itself names the target record, so a request loaded by
       // id carries its own anchor — which is what makes `listActions` and the
       // decision-attachment gate follow this rule without a second copy of it.
@@ -8509,7 +8872,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // snapshot and the subject title are narrowed by ONE answer for the reader;
     // [#23618] the lookup targets' titles by the same reader's answers for them.
     const served = await this.display.servedSubjectFields([row], context);
-    this.display.redactPayloads([row], served);
+    this.display.redactPayloads([row], served, context);
     await this.display.enrichRows([row], served, context);
     const labels = this.display.readerLabels(context);
     if (labels) localizeRequestLabels(row, labels);
@@ -8809,6 +9172,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       context: SYSTEM_CTX,
     });
     const actions = Array.isArray(rows) ? rows.map(rowFromAction) : [];
+    // [ADR-0019 amendment R5, #40399] A `restore` row names its fields
+    // narrowed to the reader, as the snapshot.
+    await this.attachRestoreFields(actions, Array.isArray(rows) ? rows : [], req.object_name, context);
     // Timeline display: resolve the PERSON in `actor_id` to a name so the
     // audit trail never shows a raw identifier. The slot the action was taken
     // as travels beside it in `acted_as`, as stored — the "acting as" half of

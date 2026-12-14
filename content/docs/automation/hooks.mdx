@@ -157,6 +157,16 @@ are stamped on every stored row and need no guard, except in a `beforeInsert` ho
 one with a `priority` below 10 runs before the stamp and reads them as `null`, so
 `os build` and the publish gate ask for the guard at every `beforeInsert` hook.
 
+**On `beforeFind` / `afterFind` the condition reads the request, not a record.** A
+read event carries no row: `record` is the read's request, of which `record.ast` (the
+query) and `record.options` (the caller's options) evaluate, and `previous` is
+unbound. `os validate`, `os build` and the publish gate refuse a hook listing either
+event whose condition reads `record.<field>` or `previous`. They accept the two
+request reads on `object: '*'`; on a named object they read them as unknown fields.
+Decide in the hook body instead, which reads the request (`ctx.input`) and the reader
+(`ctx.user`), or move the read event into a hook of its own and keep the condition on
+the write events.
+
 ## Elevation — `runAs`
 
 A hook's `ctx.api` runs with the context of the write that **fired** it. That is usually what you want, and it is the one thing that makes a column both *guarded* and *maintained* impossible to express: author `editable: false` (or `readonly: true`) so nobody hand-writes the column, and the hook that computes it is refused by the very same check. The guard and the legitimate writer are the same door.

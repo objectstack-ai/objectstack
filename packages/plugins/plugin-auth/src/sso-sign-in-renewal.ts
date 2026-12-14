@@ -272,7 +272,7 @@ export async function runSsoSignInRenewalOnce(
     ),
     'The one-time sign-in renewal for single sign-on',
     logger,
-    'The next boot runs it AGAIN, and asks everyone whose session records no provider to sign in once more, again.',
+    { repeatCost: 'everyone whose session records no provider is asked to sign in once more, again' },
   );
   return { status: recorded ? 'ran' : 'ran-unrecorded', renewal };
 }

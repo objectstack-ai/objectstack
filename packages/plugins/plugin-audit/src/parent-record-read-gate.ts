@@ -190,15 +190,21 @@
  * closed, said once by the engine.)
  */
 
-import { resolveReadableParentIds, withoutOperationPrivateKeys } from '@objectstack/core';
-import type {
-  EngineSchemaRegistryView,
-  IDataEngine,
-  IObjectQLEngine,
-  ISecurityService,
-  SecurityContext,
-} from '@objectstack/spec/contracts';
-import { ReadableIds, canServeApiOperation, type EnableLike } from '@objectstack/spec/data';
+import {
+  PARENT_OBJECT_NAME_RE,
+  doorServedParentObjects,
+  enumerateParentObjects as enumerateSubjectParentObjects,
+  namedParentObjects,
+  planParentReads as planSubjectParentReads,
+  resolveReadableParentIds,
+  withoutOperationPrivateKeys,
+  type ParentProbeClass,
+  type ParentReadPlan,
+  type ParentReadPlanEngine,
+  type ParentReadPlanSubject,
+} from '@objectstack/core';
+import type { ISecurityService, SecurityContext } from '@objectstack/spec/contracts';
+import { ReadableIds } from '@objectstack/spec/data';
 import { AUDIT_EXCLUDED_OBJECTS } from './audit-writers.js';
 import {
   type CommentAccessEngine,
@@ -222,15 +228,12 @@ export type ParentObjectReadAdmissionSource = () => ParentObjectReadAdmission | 
 
 /**
  * The engine a parent-record gate reads through: the comment gate's slice,
- * plus the three questions that decide, per parent object, between a leaf and
- * the probe (ADR-0139 D5). Each is optional on its contract; without all
- * three the gate cannot tell a composable parent from a refused one.
+ * plus the registry view and the two questions that decide, per parent
+ * object, between a leaf and the probe (ADR-0139 D5; `ParentReadPlanEngine`,
+ * `@objectstack/core`). Each is optional on its contract; without all three
+ * the gate cannot tell a composable parent from a refused one.
  */
-export type ParentRecordGateEngine = CommentAccessEngine & {
-  /** The registry the parent objects are enumerated from. */
-  registry?: Pick<EngineSchemaRegistryView, 'getAllObjects'>;
-} & Partial<Pick<IObjectQLEngine, 'hasObjectMiddleware'>> &
-  Partial<Pick<IDataEngine, 'resolveEffectiveDatasource'>>;
+export type ParentRecordGateEngine = CommentAccessEngine & ParentReadPlanEngine;
 
 /** The engine reads a parent-record read gate answers for. */
 export const PARENT_GATE_READ_OPS: ReadonlySet<string> = new Set(['find', 'findOne', 'count', 'aggregate']);
@@ -240,78 +243,22 @@ export const PARENT_GATE_READ_OPS: ReadonlySet<string> = new Set(['find', 'findO
  * leaked). The leaf has no bound. */
 export const PARENT_GATE_SCAN_LIMIT = 2_000;
 
-/**
- * Why a parent object is read through the bounded probe and not as a
- * `ReadableIds` leaf — ADR-0139 D5's two remaining classes, by name, plus the
- * two states in which the gate cannot write a leaf at all. Every value is
- * decided before any leaf is written. A delegated caller is none of them
- * (D5.1, as amended: the engine composes its leaf; module header).
- */
-export type ParentProbeClass =
-  /** D5.2 — an object-scoped read middleware narrows this parent. */
-  | 'object-middleware'
-  /** D5.3 — this parent is bound to another datasource than the gated object. */
-  | 'federated-parent'
-  /** The engine exposes no registry view, `hasObjectMiddleware` or
-   * `resolveEffectiveDatasource`: the whole read is the probe. */
-  | 'engine-cannot-classify'
-  /** The security service answers no `canReadObject`, or none is composed:
-   * the whole read is the probe (module header). */
-  | 'no-object-admission';
-
-/**
- * How one read reaches its parents: the parent objects written as leaves, and
- * the ones the probe reads, each with its class — or the one state that sends
- * the whole read to the probe.
- */
-export type ParentReadPlan =
-  | { probeWholeRead: 'engine-cannot-classify' | 'no-object-admission' }
-  | {
-      probeWholeRead: null;
-      /** One `ReadableIds` leaf each, in name order. */
-      leaves: string[];
-      /** Read through the probe, each with its D5 class, in name order. */
-      probed: Map<string, 'object-middleware' | 'federated-parent'>;
-    };
+// The registry-only half of this gate — the door rule, the parents a read's
+// own `where` names, the enumeration and D5's classification — lives in
+// `@objectstack/core` (`parent-record-read-plan.ts`), where the sharing
+// layer's primary-record arm (ADR-0139 D7) asks the same functions. This
+// module adds what is the audit streams' own: `AUDIT_EXCLUDED_OBJECTS`, a
+// gate's named parents, the bounded probe and the exemption.
+export { doorServedParentObjects, namedParentObjects };
+export type { ParentProbeClass, ParentReadPlan };
 
 const SYSTEM_CTX = { isSystem: true } as const;
 
 /** Object machine-name shape (`ObjectSchema.name` in packages/spec). */
-const OBJECT_NAME_RE = /^[a-z_][a-z0-9_]*$/;
+const OBJECT_NAME_RE = PARENT_OBJECT_NAME_RE;
 
 /** The columns the probe pre-scans: the parent pair. */
 const PARENT_COLUMNS = ['object_name', 'record_id'] as const;
-
-/** The data door's operation a reader opens one record by. */
-const PARENT_DOOR_OPERATION = 'get';
-
-/**
- * Whether the data door opens a record of this registered object: its
- * `enable` block, judged by the door's own decision (module header, "A parent
- * the data door does not serve"). No `enable` block refuses nothing.
- */
-function doorServesParent(schema: unknown): boolean {
-  const enable = (schema as { enable?: EnableLike | null } | null | undefined)?.enable;
-  return canServeApiOperation(enable, PARENT_DOOR_OPERATION);
-}
-
-/**
- * The registered objects whose records the data door opens — `null` when the
- * engine exposes no registry view, so nothing can be confirmed served and
- * every caller fails closed. Read on every call: an object registered or
- * redeclared after boot is judged by its current declaration.
- */
-export function doorServedParentObjects(engine: ParentRecordGateEngine): Set<string> | null {
-  const getAllObjects = engine.registry?.getAllObjects;
-  if (typeof getAllObjects !== 'function') return null;
-  const served = new Set<string>();
-  for (const schema of getAllObjects.call(engine.registry) ?? []) {
-    const name = (schema as { name?: unknown } | null | undefined)?.name;
-    if (typeof name !== 'string' || !OBJECT_NAME_RE.test(name)) continue;
-    if (doorServesParent(schema)) served.add(name);
-  }
-  return served;
-}
 
 /** The record a row is about. */
 export interface ParentRecord {
@@ -397,55 +344,17 @@ export function parseParentRecord(
   return { object, recordId: String(recordId) };
 }
 
-/** The machine names a comparand on `object_name` confines a row to, or `null` for a shape not read. */
-function confinedObjectNames(comparand: unknown): string[] | null {
-  const machineName = (v: unknown): v is string => typeof v === 'string' && OBJECT_NAME_RE.test(v);
-  if (typeof comparand === 'string') return machineName(comparand) ? [comparand] : null;
-  if (typeof comparand !== 'object' || comparand === null || Array.isArray(comparand)) return null;
-  const operators = Object.keys(comparand);
-  if (operators.length !== 1) return null;
-  const operand = (comparand as Record<string, unknown>)[operators[0]];
-  if (operators[0] === '$eq') return machineName(operand) ? [operand] : null;
-  if (operators[0] === '$in') return Array.isArray(operand) && operand.every(machineName) ? [...operand] : null;
-  return null;
-}
-
 /**
- * [ADR-0139 D4] The parent objects a read's own `where` confines its rows to,
- * or `null` when it confines them to no set this can prove — and then every
- * enumerated parent keeps its branch.
- *
- * A confinement is a conjunct every row the read can match satisfies: a key of
- * the root condition, or of a condition inside a root `$and` (at any depth of
- * `$and`). Of those, three shapes on `object_name` are read: a plain value,
- * `{ $eq: V }` and `{ $in: [V, …] }`, each the only key of its comparand and
- * each `V` a machine name. Two distinct machine names (lowercase ASCII letters,
- * digits, `_`) compare unequal under every collation and coercion a driver
- * applies, so no row matches both a named value and the branch of a parent the
- * read does not name; a value of any other spelling (another case, a padded
- * string, a number) could, so its conjunct is not read. Several confinements
- * intersect. Anything else — an `$or`, a `$not`, any other operator — is passed
- * over: it is still a conjunct of the read, so it can only narrow the rows
- * further, and the set stays an over-approximation of the parents they name.
+ * What `gate` is to the shared plan: its object, and the registered objects it
+ * never enumerates — `AUDIT_EXCLUDED_OBJECTS` (the CRUD mirror writes no row
+ * about one) less the gate's {@link ParentRecordGate.namedParents}.
  */
-export function namedParentObjects(where: unknown): ReadonlySet<string> | null {
-  let named: Set<string> | null = null;
-  const walk = (condition: unknown): void => {
-    if (typeof condition !== 'object' || condition === null || Array.isArray(condition)) return;
-    for (const [key, value] of Object.entries(condition)) {
-      if (key === '$and' && Array.isArray(value)) {
-        for (const sub of value) walk(sub);
-        continue;
-      }
-      if (key !== 'object_name') continue;
-      const confined = confinedObjectNames(value);
-      if (confined === null) continue;
-      const before: Set<string> | null = named;
-      named = new Set(before === null ? confined : confined.filter((name) => before.has(name)));
-    }
-  };
-  walk(where);
-  return named;
+function subjectOf(gate: ParentRecordGate): ParentReadPlanSubject {
+  // Read at call time, never at module load: `audit-writers.ts` sits on an
+  // import cycle with this module's consumers.
+  const excluded = new Set<string>(AUDIT_EXCLUDED_OBJECTS);
+  for (const named of gate.namedParents ?? []) excluded.delete(named);
+  return { object: gate.object, excluded };
 }
 
 /**
@@ -465,23 +374,7 @@ export function enumerateParentObjects(
   gate: ParentRecordGate,
   where?: unknown,
 ): string[] | null {
-  const getAllObjects = engine.registry?.getAllObjects;
-  if (typeof getAllObjects !== 'function') return null;
-  // Read at call time, never at module load: `audit-writers.ts` sits on an
-  // import cycle with this module's consumers.
-  const excluded = new Set<string>(AUDIT_EXCLUDED_OBJECTS);
-  for (const named of gate.namedParents ?? []) excluded.delete(named);
-  const readNames = namedParentObjects(where);
-  const names = new Set<string>();
-  for (const schema of getAllObjects.call(engine.registry) ?? []) {
-    const name = (schema as { name?: unknown } | null | undefined)?.name;
-    if (typeof name !== 'string' || !OBJECT_NAME_RE.test(name)) continue;
-    if (name === gate.object || excluded.has(name)) continue;
-    if (readNames !== null && !readNames.has(name)) continue;
-    if (!doorServesParent(schema)) continue;
-    names.add(name);
-  }
-  return [...names].sort();
+  return enumerateSubjectParentObjects(engine, subjectOf(gate), where);
 }
 
 /**
@@ -500,26 +393,7 @@ export function planParentReads(
   objectAdmission: boolean,
   where?: unknown,
 ): ParentReadPlan {
-  if (!objectAdmission) return { probeWholeRead: 'no-object-admission' };
-  const parents = enumerateParentObjects(engine, gate, where);
-  const hasObjectMiddleware = engine.hasObjectMiddleware;
-  const datasourceOf = engine.resolveEffectiveDatasource;
-  if (parents === null || typeof hasObjectMiddleware !== 'function' || typeof datasourceOf !== 'function') {
-    return { probeWholeRead: 'engine-cannot-classify' };
-  }
-  // `undefined` is "rides the default driver", for the gated object and a
-  // parent alike: two `undefined`s are one datasource, and an explicit binding
-  // to the default driver's own name reads as another one, which sends that
-  // parent to the probe — the bound, never a refused read.
-  const outer = datasourceOf.call(engine, gate.object);
-  const leaves: string[] = [];
-  const probed = new Map<string, 'object-middleware' | 'federated-parent'>();
-  for (const parent of parents) {
-    if (hasObjectMiddleware.call(engine, parent)) probed.set(parent, 'object-middleware');
-    else if (datasourceOf.call(engine, parent) !== outer) probed.set(parent, 'federated-parent');
-    else leaves.push(parent);
-  }
-  return { probeWholeRead: null, leaves, probed };
+  return planSubjectParentReads(engine, subjectOf(gate), objectAdmission, where);
 }
 
 /** The whole-read probe states a gate has already reported, per engine and seam. */

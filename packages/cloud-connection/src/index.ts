@@ -92,6 +92,10 @@ export type {
 export { CloudConnectionPlugin, createCloudConnectionPlugin } from './cloud-connection-plugin.js';
 export type { CloudConnectionPluginConfig } from './cloud-connection-plugin.js';
 export { RuntimeConfigPlugin } from './runtime-config-plugin.js';
+// [#41119] Was this deployment started from a code project? The CLI's serve
+// boot registers the declaration; the runtime config serves its presence.
+export { CODE_PROJECT_SERVICE, isCodeProjectDeployment } from './runtime-config-code-project.js';
+export type { CodeProjectDeclaration } from './runtime-config-code-project.js';
 export type { RuntimeConfigPluginConfig, RuntimeFeatureOverrides, RuntimeConfigPlanFeatures, PlatformStage } from './runtime-config-plugin.js';
 // #12681 — the SPA's client error-reporting SOURCE carried on that payload,
 // and the canonical fail-closed way to read it. The reader is exported

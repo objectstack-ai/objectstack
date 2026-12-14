@@ -17,6 +17,7 @@
 import * as React from 'react';
 import { cn } from '@object-ui/components';
 import { PercentCellRenderer, resolveFormulaValueType } from '@object-ui/fields';
+import { RelatedRecordActionsProvider, useRelatedRecordActions } from '@object-ui/react';
 import { resolveGridCellRendering } from './cellRendererResolution';
 
 /** The slice of a column draft the face rules read. */
@@ -38,6 +39,44 @@ export function phoneCardHostTitleKey(
   if (typeof hostTitleField !== 'string' || hostTitleField === '') return undefined;
   if (shownColumns.has(hostTitleField) || objectFields?.[hostTitleField] !== undefined) return hostTitleField;
   return undefined;
+}
+
+/** Field types whose stored value is the id of another record. */
+const REFERENCE_TITLE_FIELD_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail', 'tree', 'user', 'owner']);
+
+/**
+ * Whether the card's title field stores a pointer that only its field face can
+ * name (objectstack#40742): a record reference (`lookup`, `master_detail`,
+ * `tree`, `user`, `owner`), a `referenceVia` pointer pair, or a text field
+ * whose `widget` promotes it to a face of its own (`recipient-picker`,
+ * `object-ref`, ...). Printed as stored, such a title reads as a raw id or an
+ * API name where the table's cell names the record. Every other field keeps
+ * its stored text, so a plain name title is unchanged.
+ */
+export function phoneCardTitleDrawsFace(fieldDef: unknown): boolean {
+  if (!fieldDef || typeof fieldDef !== 'object') return false;
+  const def = fieldDef as { type?: unknown; widget?: unknown; referenceVia?: unknown };
+  if (typeof def.type !== 'string' || def.type === '') return false;
+  if (REFERENCE_TITLE_FIELD_TYPES.has(def.type)) return true;
+  if (typeof def.referenceVia === 'string' && def.referenceVia !== '') return true;
+  if (typeof def.widget !== 'string' || def.widget === '') return false;
+  return resolveGridCellRendering(def as Parameters<typeof resolveGridCellRendering>[0]).rendererType === def.widget;
+}
+
+/**
+ * The card title's field face, drawn with no link of its own: the card is the
+ * title's tap target and opens the card's record, so a reference in the title
+ * names its record as plain text (a host that cannot route to an object draws
+ * the plain value, as the record-link cell's content does).
+ */
+export function PhoneCardTitleFace({ children }: { children: React.ReactNode }) {
+  const host = useRelatedRecordActions();
+  if (!host) return <>{children}</>;
+  return (
+    <RelatedRecordActionsProvider value={{ ...host, recordHref: undefined, openRecord: undefined }}>
+      {children}
+    </RelatedRecordActionsProvider>
+  );
 }
 
 /**

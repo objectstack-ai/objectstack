@@ -4724,8 +4724,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "Excepción de calendario",
-    pluralLabel: "Excepciones de calendario",
+    label: "Festivo o día laborable trasladado",
+    pluralLabel: "Festivos y días laborables trasladados",
     description: "Excepciones fechadas a un calendario laboral: festivos, días laborables de recuperación y cierres. Un día laborable lleva sus franjas de trabajo completas.",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "Todos",
         emptyState: {
-          title: "Aún no hay excepciones de calendario",
+          title: "Aún no hay festivos ni días laborables trasladados",
           message: "Añade una fila por cada festivo o día laborable de recuperación, o importa un año de ellos desde un archivo."
         }
       }
@@ -5031,11 +5031,26 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Completada el",
         help: "La plataforma lo escribe cuando el estado pasa a Completada y lo borra cuando deja de serlo."
       },
+      object_name: {
+        label: "Objeto relacionado",
+        help: "Nombre técnico del objeto del registro al que se refiere esta tarea. Se rellena junto con «Relacionado con», o ninguno de los dos."
+      },
+      record_id: {
+        label: "Relacionado con",
+        help: "El registro al que se refiere esta tarea. Puede ser un registro de cualquier objeto."
+      },
       owner_id: {
         label: "Propietario"
       }
     },
     _views: {
+      by_due_date: {
+        label: "Por fecha de vencimiento",
+        emptyState: {
+          title: "Aún no hay tareas",
+          message: "Aquí aparecen las tareas que puedes ver, primero las que vencen antes."
+        }
+      },
       assigned_to_me: {
         label: "Asignadas a mí",
         emptyState: {
@@ -5069,6 +5084,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "Encabezado",
         help: "El título o, si está vacío, la primera línea del cuerpo. Lo mantiene la plataforma."
+      },
+      object_name: {
+        label: "Objeto relacionado",
+        help: "Nombre técnico del objeto del registro al que se refiere esta nota. Se rellena junto con «Relacionado con», o ninguno de los dos."
+      },
+      record_id: {
+        label: "Relacionado con",
+        help: "El registro al que se refiere esta nota. Puede ser un registro de cualquier objeto."
       },
       owner_id: {
         label: "Propietario"

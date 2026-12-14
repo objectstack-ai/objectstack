@@ -564,6 +564,12 @@ const fr = {
       postalCode: "Code postal",
       country: "Pays",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'Remplir la semaine standard',
+      standard: 'Du lundi au vendredi, 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'Sélectionner une devise',
@@ -2717,6 +2723,8 @@ const fr = {
       cryptoRefusalTitle: "Ce déploiement ne peut pas chiffrer les secrets",
       platformManagedTitle: "Géré par la plateforme",
       platformManagedBody: "La plateforme d'hébergement fournit et configure ceci pour cet environnement ; il n'est donc pas réglé ici.",
+      notFoundTitle: "Cette page de paramètres n’existe pas",
+      notFoundBody: "Aucune page de paramètres ne s’appelle « {{namespace}} ». Vérifiez l’adresse ou ouvrez la page depuis le menu Paramètres système.",
       aiProviderManaged: "Le fournisseur d'IA, son modèle et ses identifiants sont gérés par la plateforme.",
       cryptoRefusalSubjectSuffix: "est déclaré chiffré, aucune écriture n'a donc eu lieu.",
       cryptoRefusalNoSubject: "La valeur déclarée chiffrée a été refusée, aucune écriture n'a donc eu lieu.",
@@ -3380,6 +3388,26 @@ const fr = {
       twoFactorUseBackupCodeText: "Utiliser plutôt un code de secours",
       twoFactorUseAuthenticatorText: "Utiliser plutôt l'application d'authentification",
       twoFactorBackText: "Retour à la connexion",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "Vous devez changer votre mot de passe",
+      forcedPasswordChangeDescription: "Un administrateur vous a attribué un mot de passe temporaire. Choisissez votre propre nouveau mot de passe pour continuer.",
+      forcedPasswordChangeNewPasswordLabel: "Nouveau mot de passe",
+      forcedPasswordChangeConfirmPasswordLabel: "Confirmer le nouveau mot de passe",
+      forcedPasswordChangeRuleText: "Utilisez au moins {min} caractères.",
+      forcedPasswordChangeSubmitButton: "Changer le mot de passe et continuer",
+      forcedPasswordChangeSubmittingButton: "Mise à jour…",
+      forcedPasswordChangeMismatchError: "Les nouveaux mots de passe ne correspondent pas.",
+      forcedPasswordChangeSameAsTemporaryError: "Choisissez un nouveau mot de passe différent de votre mot de passe temporaire.",
+      forcedPasswordChangeTooShortError: "Ce mot de passe est trop court. Utilisez au moins {min} caractères.",
+      forcedPasswordChangeTooLongError: "Ce mot de passe est trop long. Utilisez au plus {max} caractères.",
+      forcedPasswordChangeServerTooShortError: "Ce mot de passe est plus court que la longueur minimale de ce système. Choisissez un mot de passe plus long ou demandez la longueur minimale à votre administrateur.",
+      forcedPasswordChangeServerTooLongError: "Ce mot de passe dépasse la longueur autorisée par ce système. Choisissez un mot de passe plus court.",
+      forcedPasswordChangeWrongPasswordError: "Le mot de passe saisi est incorrect. Vérifiez-le et réessayez.",
+      forcedPasswordChangeFailedError: "Impossible de changer le mot de passe.",
+      forcedPasswordChangeSignOutText: "Se déconnecter à la place",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "Bon retour",
@@ -4771,6 +4799,9 @@ const fr = {
       accepted: "Invitation acceptée",
       joinedDescription: "Bienvenue dans {{orgName}}. Vous l'avez rejoint en tant que {{role}}.",
       joinedWelcome: "Bienvenue dans {{orgName}}.",
+      alreadyJoinedTitle: "Invitation déjà acceptée",
+      alreadyJoinedDescription: "Vous avez rejoint {{orgName}}.",
+      openOrganization: "Ouvrir l'organisation",
       verifyEmailTitle: "Vérifiez votre adresse e-mail",
       verifyEmailDescription: "L'adresse e-mail de ce compte doit être celle invitée et être vérifiée. Vérifiez-la, puis rouvrez le lien d'invitation depuis votre boîte de réception.",
       proofInvalid: "Ce lien d'invitation ne peut plus être utilisé. Demandez une nouvelle invitation ou connectez-vous à un compte existant.",
@@ -5089,6 +5120,8 @@ const fr = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Envoyer le message',
     scrollToBottom: 'Aller au dernier message',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: 'Lignes lues à {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "Sera envoyé à la fin de la réponse en cours",
@@ -5505,6 +5538,7 @@ const fr = {
     snapshotCurrentUnreadable: 'L’enregistrement actuel est illisible ; les modifications après la soumission ne sont donc pas signalées.',
     snapshotChildCurrent: 'Lignes actuelles : la soumission ne conserve pas les lignes enfants.',
     snapshotNoFieldAccess: "Vous n'avez pas accès aux champs de cet objet ; demandez l'accès à votre administrateur.",
+    snapshotWithheld: 'Les valeurs soumises sont temporairement indisponibles ; réessayez plus tard.',
     progressTitle: 'Avancement de l’approbation',
     attachmentsTitle: 'Pièces jointes',
     attachmentChip: 'Pièce jointe',
@@ -5719,6 +5753,7 @@ const fr = {
       description: 'Ce que la publication changera. Les nouveaux éléments sont ajoutés ; les mises à jour remplacent la version en ligne.',
       savedToCustomization: 'Enregistré dans les personnalisations de {{package}}',
       customizationEnvironment: 'Ces modifications sont stockées dans la base de données de cet environnement, comme éléments de {{pair}}, et non dans les sources de votre projet. Elles ne passent dans un autre environnement que par {{command}}.',
+      packageEnvironment: 'Ce paquet est stocké dans la base de données de cet environnement, et non dans les sources ni dans le build de votre projet. Il ne passe dans un autre environnement que par {{command}}.',
       loading: 'Chargement des modifications en attente…',
       loadFailed: 'Impossible de charger les modifications en attente :',
       empty: 'Rien en attente — tous les brouillons ont été publiés.',

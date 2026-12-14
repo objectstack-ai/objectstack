@@ -242,6 +242,7 @@ Writes fail loudly rather than silently degrading:
 | Key not declared by the manifest | `UnknownKeyError` | `SETTINGS_UNKNOWN_KEY` |
 | Namespace has no manifest | `UnknownNamespaceError` | `SETTINGS_UNKNOWN_NAMESPACE` |
 | Patch would leave a visible required field empty, or violates a declared constraint | `SettingsValidationError` | per-key `FieldError` list (ADR-0114) |
+| Cloud-managed process only (`OS_CLOUD_MANAGED=1`): the patch names a key the hosting platform manages (any `storage` key, a hidden `ai` key), a clear included; refused whole for every caller, in-process included, before any row, audit row or change event | `SettingsCloudManagedError` (`details.managedBy: 'platform'`) | none on the error; REST answers `409 RESOURCE_CONFLICT` |
 
 ### Scope is declared
 
@@ -386,7 +387,11 @@ key also the `sys_secret` row whose id that row holds in `value_enc`.
 Requests that arrive across this boundary are marked `enforced`, which makes the
 service check the manifest's `readPermission` / `writePermission` instead of the
 trusted in-process pass-through. An in-process caller
-(`kernel.getService('settings')` at boot or seed time) keeps full access.
+(`kernel.getService('settings')` at boot or seed time) skips those permission
+checks, with one exception: on a cloud-managed process (`OS_CLOUD_MANAGED=1`) a
+write naming a key the hosting platform manages (any `storage` key, a hidden
+`ai` key) is refused with `SettingsCloudManagedError` for the in-process caller
+too. In-process reads of those keys still answer.
 
 The `sys_setting` object also exposes `get` / `list` through the data API for the
 admin grid in Setup. That grid is **diagnostic only** — writes must go through

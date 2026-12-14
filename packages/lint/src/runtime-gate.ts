@@ -78,6 +78,7 @@ import { membershipKeyOwnersOf } from './validate-membership-key-declarations.js
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from './object-graph.js';
 import type { AiToolRecordDoorReach } from './validate-ai-tool-records.js';
+import type { AgentSkillCatalog } from './validate-ai-agent-authoring.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -1562,6 +1563,15 @@ export function runRuntimeAuthoringRules(args: {
    * into actions and flows of a package. Ignored on every other write type.
    */
   toolRecordReach?: AiToolRecordDoorReach;
+  /**
+   * [ADR-0164 D1, point 1] On an `agent` write: every skill the deployment
+   * holds as the host read them, `complete` when it could list. Handed to the
+   * rules as `AuthoringRuleContext.agentSkills`, the same value in every pass,
+   * so it moves no baseline; with it `validateAgentDeclarations` refuses a
+   * skill name that does not exist. Omitted, an unknown skill name is not
+   * judged at this door. Ignored on every other write type.
+   */
+  agentSkills?: AgentSkillCatalog;
 }): RuntimeGateResult {
   const rules = runtimeAuthoringRulesFor(args.type);
   const empty: RuntimeGateResult = { errors: [], advisories: [], rulesRun: [] };
@@ -1653,6 +1663,11 @@ export function runRuntimeAuthoringRules(args: {
     // a tool write only; the same value in every pass, so it moves no baseline.
     ...(args.type === 'tool' && args.toolRecordReach !== undefined
       ? { toolRecordReach: args.toolRecordReach }
+      : {}),
+    // [ADR-0164 D1] The host's read of the deployment's skills, on an agent
+    // write only; the same value in every pass, so it moves no baseline.
+    ...(args.type === 'agent' && args.agentSkills !== undefined
+      ? { agentSkills: args.agentSkills }
       : {}),
   };
   const added = addedFindings(rules, snapshots, ctx, args.type, args.item);

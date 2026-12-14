@@ -227,12 +227,12 @@ describe('[#28508] /auth/me/permissions carries hasAnyQueue from the ownership-q
     });
 });
 
-// [#34602] `objectsUsingQueues`: the objects on which the "in a queue" filter can
-// find something (a record sits in a queue now, or an active assignment rule
-// routes the object into one). The service's answer, for the caller's
-// organization, asked only when `hasAnyQueue` is true, and narrowed on the full
-// body to the objects the caller may read. The service's own union is pinned in
-// plugin-sharing's `ownership-queue.test.ts`.
+// [#34602] `objectsUsingQueues`: the objects on which the "in a queue" filter is
+// offered (an active assignment rule routes the object into a queue; rules only,
+// ruling 7667253987). The service's answer, for the caller's organization, asked
+// only when `hasAnyQueue` is true, and narrowed on the full body to the objects
+// the caller may read. The service's own answer is pinned in plugin-sharing's
+// `ownership-queue.test.ts`.
 describe('[#34602] /auth/me/permissions carries objectsUsingQueues, narrowed to readable objects', () => {
     const READABLE = { crm_case: { allowRead: true }, crm_lead: { allowRead: true }, crm_secret: { allowRead: false } };
 

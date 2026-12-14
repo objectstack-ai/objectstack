@@ -564,6 +564,12 @@ const pt = {
       postalCode: "Código postal",
       country: "País",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'Preencher semana padrão',
+      standard: 'De segunda a sexta, 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'Selecionar moeda',
@@ -2716,6 +2722,8 @@ const pt = {
       cryptoRefusalTitle: "Esta implantação não consegue criptografar segredos",
       platformManagedTitle: "Gerenciado pela plataforma",
       platformManagedBody: "A plataforma de hospedagem fornece e configura isso para este ambiente, por isso não é definido aqui.",
+      notFoundTitle: "Esta página de configurações não existe",
+      notFoundBody: "Não há nenhuma página de configurações chamada “{{namespace}}”. Confira o endereço ou abra a página pelo menu Configurações do sistema.",
       aiProviderManaged: "O provedor de IA, seu modelo e suas credenciais são gerenciados pela plataforma.",
       cryptoRefusalSubjectSuffix: "está declarado como criptografado, portanto nada foi gravado.",
       cryptoRefusalNoSubject: "O valor declarado como criptografado foi recusado, portanto nada foi gravado.",
@@ -3379,6 +3387,26 @@ const pt = {
       twoFactorUseBackupCodeText: "Usar um código de backup",
       twoFactorUseAuthenticatorText: "Usar o aplicativo autenticador",
       twoFactorBackText: "Voltar para o login",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "Você precisa alterar sua senha",
+      forcedPasswordChangeDescription: "Um administrador definiu uma senha temporária para você. Escolha uma nova senha sua para continuar.",
+      forcedPasswordChangeNewPasswordLabel: "Nova senha",
+      forcedPasswordChangeConfirmPasswordLabel: "Confirmar nova senha",
+      forcedPasswordChangeRuleText: "Use pelo menos {min} caracteres.",
+      forcedPasswordChangeSubmitButton: "Alterar senha e continuar",
+      forcedPasswordChangeSubmittingButton: "Atualizando…",
+      forcedPasswordChangeMismatchError: "As novas senhas não coincidem.",
+      forcedPasswordChangeSameAsTemporaryError: "Escolha uma nova senha diferente da sua senha temporária.",
+      forcedPasswordChangeTooShortError: "Esta senha é muito curta. Use pelo menos {min} caracteres.",
+      forcedPasswordChangeTooLongError: "Esta senha é muito longa. Use no máximo {max} caracteres.",
+      forcedPasswordChangeServerTooShortError: "Esta senha é mais curta que o tamanho mínimo deste sistema. Escolha uma senha mais longa ou pergunte ao administrador qual é o mínimo.",
+      forcedPasswordChangeServerTooLongError: "Esta senha é mais longa do que este sistema permite. Escolha uma senha mais curta.",
+      forcedPasswordChangeWrongPasswordError: "A senha que você digitou está incorreta. Verifique-a e tente novamente.",
+      forcedPasswordChangeFailedError: "Não foi possível alterar a senha.",
+      forcedPasswordChangeSignOutText: "Sair da conta",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "Bem-vindo de volta",
@@ -4770,6 +4798,9 @@ const pt = {
       accepted: "Convite aceito",
       joinedDescription: "Boas-vindas a {{orgName}}. Você entrou como {{role}}.",
       joinedWelcome: "Boas-vindas a {{orgName}}.",
+      alreadyJoinedTitle: "Convite já aceito",
+      alreadyJoinedDescription: "Você entrou em {{orgName}}.",
+      openOrganization: "Abrir organização",
       verifyEmailTitle: "Verifique seu endereço de e-mail",
       verifyEmailDescription: "O endereço de e-mail desta conta precisa ser o convidado e estar verificado. Verifique-o e abra novamente o link do convite a partir da sua caixa de entrada.",
       proofInvalid: "Este link de convite não pode mais ser usado. Peça um novo convite ou entre em uma conta existente.",
@@ -5088,6 +5119,8 @@ const pt = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Enviar mensagem',
     scrollToBottom: 'Ir para a mensagem mais recente',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: 'Linhas lidas às {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "Será enviada quando a resposta atual terminar",
@@ -5504,6 +5537,7 @@ const pt = {
     snapshotCurrentUnreadable: 'Não é possível ler o registro atual, então as alterações após o envio não são marcadas.',
     snapshotChildCurrent: 'Linhas atuais: o envio não guarda as linhas filhas.',
     snapshotNoFieldAccess: "Você não tem acesso aos campos deste objeto; peça acesso ao seu administrador.",
+    snapshotWithheld: 'Os valores enviados estão temporariamente indisponíveis; tente novamente mais tarde.',
     progressTitle: 'Progresso da aprovação',
     attachmentsTitle: 'Anexos',
     attachmentChip: 'Anexo',
@@ -5718,6 +5752,7 @@ const pt = {
       description: 'O que a publicação vai mudar. Itens novos são adicionados; atualizações sobrescrevem a versão publicada.',
       savedToCustomization: 'Salvo nas personalizações de {{package}}',
       customizationEnvironment: 'Estas alterações ficam no banco de dados deste ambiente, como itens de {{pair}}, e não no código-fonte do seu projeto. Só chegam a outro ambiente por meio de {{command}}.',
+      packageEnvironment: 'Este pacote fica no banco de dados deste ambiente, e não no código-fonte nem no build do seu projeto. Só chega a outro ambiente por meio de {{command}}.',
       loading: 'Carregando alterações pendentes…',
       loadFailed: 'Não foi possível carregar as alterações pendentes:',
       empty: 'Nada pendente — todos os rascunhos foram publicados.',

@@ -50,7 +50,7 @@ import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import { ApprovalsTranslations } from './translations/index.js';
 import { approvalMessages, enMessages } from './translations/messages.js';
-import { installDefaultOrganization } from './default-organization.testkit.js';
+import { installDefaultOrganization, installMemberships } from './default-organization.testkit.js';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
 const asUser = (userId: string) => ({ userId, positions: [], permissions: [] }) as any;
@@ -129,6 +129,8 @@ async function bootEngine(users: Array<Record<string, unknown>>): Promise<Object
   // derive it (ADR-0131 D9), as a fresh NOT NULL tenant column requires (D1).
   await installDefaultOrganization(engine);
   for (const u of users) await engine.insert('sys_user', u, { context: SYSTEM } as any);
+  // An in-app message reaches members of its own organization only.
+  await installMemberships(engine, users.map((u) => String(u.id)), ORG);
   return engine;
 }
 

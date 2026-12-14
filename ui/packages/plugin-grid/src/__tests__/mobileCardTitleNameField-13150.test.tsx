@@ -31,13 +31,13 @@
  */
 
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
 
 import { ObjectGrid } from '../ObjectGrid';
-import { registerAllFields } from '@object-ui/fields';
-import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
+import { registerAllFields, registerFieldRenderer } from '@object-ui/fields';
+import { ActionProvider, RelatedRecordActionsProvider, SchemaRendererProvider } from '@object-ui/react';
 
 registerAllFields();
 
@@ -167,5 +167,116 @@ describe('mobile card is titled by the declared nameField, not the first column 
     expect(cards.map((c) => c.title)).toEqual(['Dev Admin', 'Dev Admin']);
     expect(cards[0].body).toContain('Plant A check');
     expect(cards[1].body).toContain('Plant B check');
+  });
+});
+
+/**
+ * objectstack#40742 — a card titled by a name field that stores a POINTER
+ * names what it points at, as the table's cell does, never the stored id.
+ *
+ * Measured at 390 px (Setup, Sharing Details): `sys_record_share` declares
+ * `nameField: 'recipient_id'`, a text field whose `recipient-picker` widget
+ * face names the recipient; the desktop cell read "Mei Phone (demo)" and the
+ * card title read "usr_showcase_phone_demo".
+ *
+ * Pinned on the real ObjectGrid:
+ *   - a `lookup` name field holding a bare id titles the card with the
+ *     referenced record's name, read through the lookup face;
+ *   - a text name field with a `widget` face titles the card through that
+ *     face (the host registers the face; a stand-in is registered here);
+ *   - the title's reference is plain text: no link of its own inside the
+ *     card, which itself opens the record.
+ * Control: a plain text name field keeps its stored text.
+ */
+describe('a phone card titled by a pointer field names the record, not the stored id (objectstack#40742)', () => {
+  const POINTER_FIELDS = {
+    id: { type: 'text' },
+    subject: { type: 'text', label: 'Subject' },
+    assignee: { type: 'lookup', label: 'Assignee', reference: 'sys_user' },
+    recipient_id: { type: 'text', label: 'Recipient', widget: 'recipient-picker' },
+    access_level: { type: 'text', label: 'Access' },
+  };
+  const POINTER_ROWS = [
+    { id: 's1', subject: 'Plant A check', assignee: 'u1', recipient_id: 'u1', access_level: 'read' },
+    { id: 's2', subject: 'Plant B check', assignee: 'u2', recipient_id: 'u2', access_level: 'edit' },
+  ];
+  const USERS: Record<string, { id: string; name: string }> = {
+    u1: { id: 'u1', name: 'Mei Phone' },
+    u2: { id: 'u2', name: 'Ada Auditor' },
+  };
+
+  // The host's `recipient-picker` read face (the console registers its own):
+  // it names the id it is handed.
+  registerFieldRenderer('recipient-picker', ({ value }: { value: unknown }) => (
+    <span data-testid="recipient-face">{USERS[String(value)]?.name ?? String(value)}</span>
+  ));
+
+  function renderPointerGrid(nameField: string, columns: unknown[]) {
+    const dataSource = {
+      find: vi.fn(async (object: string, params: Record<string, any>) => {
+        if (object === 'sys_user') {
+          const id = params?.$filter?.id;
+          const data = USERS[id] ? [USERS[id]] : [];
+          return { data, total: data.length, hasMore: false, pageSize: 50 };
+        }
+        return { data: POINTER_ROWS, total: POINTER_ROWS.length, hasMore: false, pageSize: 50 };
+      }),
+      findOne: vi.fn(async (_object: string, id: string) => USERS[id]),
+      getObjectSchema: async (name: string) => name === 'sys_user'
+        ? { name, nameField: 'name', fields: { id: { type: 'text' }, name: { type: 'text', label: 'Name' } } }
+        : { name, nameField, fields: POINTER_FIELDS },
+    } as any;
+    const schema: any = {
+      type: 'object-grid',
+      objectName: 'showcase_share',
+      columns,
+      pagination: { pageSize: 50 },
+    };
+    // A host that routes to every object, so a reference COULD draw a link.
+    const host = {
+      recordHref: (object: string, id: string | number) => `/apps/test/${object}/record/${id}`,
+      openRecord: vi.fn(),
+    };
+    setMobileWidth();
+    render(
+      <ActionProvider>
+        <SchemaRendererProvider dataSource={dataSource}>
+          <RelatedRecordActionsProvider value={host as any}>
+            <ObjectGrid schema={schema} dataSource={dataSource} />
+          </RelatedRecordActionsProvider>
+        </SchemaRendererProvider>
+      </ActionProvider>,
+    );
+  }
+
+  async function titleTexts(expected: string[]) {
+    await waitFor(() => {
+      expect(screen.getAllByTestId('grid-card-title').map((t) => t.textContent)).toEqual(expected);
+    });
+    return screen.getAllByTestId('grid-card-title');
+  }
+
+  it('a lookup name field holding a bare id titles the card with the referenced record\'s name', async () => {
+    renderPointerGrid('assignee', [{ field: 'subject' }, { field: 'access_level' }, { field: 'assignee' }]);
+    const titles = await titleTexts(['Mei Phone', 'Ada Auditor']);
+    // The title names the record as plain text: the card opens its own record.
+    for (const title of titles) expect(title.querySelector('a')).toBeNull();
+  });
+
+  it('a lookup name field no column shows titles the card through the same face', async () => {
+    renderPointerGrid('assignee', [{ field: 'subject' }, { field: 'access_level' }]);
+    await titleTexts(['Mei Phone', 'Ada Auditor']);
+  });
+
+  it('the measured shape: a text name field with a widget face titles the card through that face', async () => {
+    renderPointerGrid('recipient_id', [{ field: 'subject' }, { field: 'access_level' }, { field: 'recipient_id' }]);
+    const titles = await titleTexts(['Mei Phone', 'Ada Auditor']);
+    for (const title of titles) expect(title.querySelector('[data-testid="recipient-face"]')).not.toBeNull();
+  });
+
+  it('CONTROL: a plain text name field keeps its stored text', async () => {
+    renderPointerGrid('subject', [{ field: 'assignee' }, { field: 'subject' }]);
+    const titles = await titleTexts(['Plant A check', 'Plant B check']);
+    for (const title of titles) expect(title.children).toHaveLength(0);
   });
 });

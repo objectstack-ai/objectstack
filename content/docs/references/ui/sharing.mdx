@@ -56,9 +56,9 @@ const result = SharingConfigSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **enabled** | `boolean` | optional (default: `false`) | Enable public sharing |
 | **publicLink** | `string` | optional | Public slug of the form, chosen by the author: not a URL, and never generated. `/forms/x`, `forms/x` and `x` name one slug, `x`. It is served to anonymous visitors only while `enabled` and `allowAnonymous` are both true: the REST form door answers `GET /api/v1/forms/:slug` (default API base), and a host that serves the console shows the form at `/_console/f/:slug` and redirects `/forms/:slug` there, query string carried. |
-| **password** | `string` | optional | Password required to access shared link |
-| **allowedDomains** | `string[]` | optional | Restrict access to specific email domains (e.g. ["example.com"]) |
-| **expiresAt** | `string` | optional | Expiration date/time in ISO 8601 format |
+| **password** | `never` | optional | [REMOVED] `sharing.password` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — a public form has no password gate: while it is enabled, anonymous and before its `expiresAt`, anyone holding its address reaches it. Delete the key. To stop serving a form, set `sharing.enabled: false` or an `expiresAt`; to put a record behind a password, share it through a share link, which takes one. Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
+| **allowedDomains** | `never` | optional | [REMOVED] `sharing.allowedDomains` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — a public form has no email-domain gate: its visitors are anonymous, so there is no domain to judge. Delete the key. A form only signed-in people may open is not shared anonymously: leave `allowAnonymous` false. Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
+| **expiresAt** | `string` | optional | Expiration date/time in ISO 8601 format. From that moment the form is closed on both public form doors, answered as a form that is not public; a value that is not a readable date closes it too. |
 | **allowAnonymous** | `boolean` | optional (default: `false`) | Allow access without authentication |
 
 

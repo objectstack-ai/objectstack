@@ -410,6 +410,10 @@
  * assignee cleared) is legal by both halves, and the self-test pins it. A pull request carries no card state, so it
  * is never judged. No flag lets either half through: every legal exit is a state.
  *
+ * The one stateless shape the skill writes is the tracking parent (`TRACKING_PARENT_RULE`): a target carrying
+ * `tracking` passes the strip half, so a parent's last pm state can come off it — and a write that ADDS
+ * `pm:dispatched` to a `tracking` target is refused at the same door, because a parent is never dispatched.
+ *
  * ## The kind rule — no pm state on a pull request, no `pm:awaiting-merge` on an issue
  *
  * `.claude/skills/pm-dispatch/SKILL.md` keeps the two inboxes apart: the six
@@ -724,6 +728,17 @@ export const STATELESS_RULE_PATH = '.claude/skills/pm-dispatch/references/state-
 export const STATELESS_RULE = '开着的卡离手恒落一态';
 
 /**
+ * The tracking parent — the one OPEN card the skill writes with NO pm state (header: the stateless write).
+ * `TRACKING_PARENT_RULE_PATH` says a parent carries `tracking` + `area:*`, no pm state label, and is never
+ * dispatched; patrol (`check-half-states.mjs`) and `close-cards.mjs --stateless` already read it that way. So the strip
+ * half passes a target carrying `TRACKING_LABEL`, and a write that ADDS `pm:dispatched` to such a target is refused.
+ */
+export const TRACKING_LABEL = 'tracking';
+export const TRACKING_PARENT_RULE_PATH = '.claude/skills/pm-dispatch/references/seat-lifecycle.md';
+export const TRACKING_PARENT_RULE = '父单挂 `tracking`+`area:*`,无 pm 状态标签,永不派发';
+const TRACKING_NEVER_DISPATCHED = 'pm:dispatched';
+
+/**
  * The stateless write (header), asked of ONE card's TARGET: would this write take the last `pm:*` state off an OPEN
  * card, or leave an assignee on a card parked in `PARKED_STATE_LABELS`? Returns the refusal sentence, or null.
  *
@@ -737,7 +752,8 @@ export const STATELESS_RULE = '开着的卡离手恒落一态';
  * The strip half: a `pm:*` state on the card (one of `PM_EXCLUSIVE_STATE_LABELS` other than the inbox label) that the
  * target drops, while the target carries NO state at all. The exits the rule names are all "the target still carries a
  * state": the same write adds another state, or adds `needs-user-decision`; a card that carried two states and loses
- * one (the ONE-OF repair) keeps one and passes too. The assignee half: the target is parked AND keeps an assignee, and
+ * one (the ONE-OF repair) keeps one and passes too; a target carrying `tracking` is the tracking parent the skill
+ * writes stateless and passes as well, while ADDING `pm:dispatched` to one is refused. The assignee half: the target is parked AND keeps an assignee, and
  * THIS write moved a state or an assignee — a write that touches neither (a priority, a domain) did not make the pair
  * and is not refused for it. Labels compare case-insensitively (`labelKey`), as GitHub matches them.
  */
@@ -751,7 +767,16 @@ export function refuseStatelessWrite({ state = 'open', closes = false, kind = KI
   const kept = PM_EXCLUSIVE_STATE_LABELS.filter((l) => tgt.has(labelKey(l)));
   const tick = (ls) => ls.map((l) => `\`${l}\``).join(', ');
   const rule = `${STATELESS_RULE_PATH}: 「${STATELESS_RULE}」`;
-  if (stripped.length && kept.length === 0) {
+  const tracking = tgt.has(labelKey(TRACKING_LABEL));
+  const dispatchKey = labelKey(TRACKING_NEVER_DISPATCHED);
+  if (tracking && tgt.has(dispatchKey) && !cur.has(dispatchKey)) {
+    return (
+      `the write puts \`${TRACKING_NEVER_DISPATCHED}\` on a \`${TRACKING_LABEL}\` card — ${TRACKING_PARENT_RULE_PATH}: 「${TRACKING_PARENT_RULE}」. ` +
+      'A tracking parent is worked through its children, so dispatch a child instead, or take `tracking` off in this ' +
+      'same write if the card really is the work.'
+    );
+  }
+  if (stripped.length && kept.length === 0 && !tracking) {
     return (
       `the write takes ${tick(stripped)} off an OPEN card and leaves it with NO state — ${rule}. A card no state names is ` +
       'in no view: not the queue, not a lane, not the unlock scan, not the decision inbox, so nobody picks it up. Name ' +
@@ -3391,8 +3416,19 @@ export async function selfTest() {
     const plainQueue = await driveOffline(closingArgv, { labels: ['pm:queue', 'domain:skills'] });
     t('⭐ the same strip from the command line (`--remove pm:queue`) is still exit 2 at step ②, zero writes', [plainQueue.exit, plainQueue.res.stoppedAt, plainQueue.fake.calls.filter((c) => c.method !== 'GET').length], [EXIT_USAGE, 2, 0]);
     t('…because no flag spells it: `--closes` is unrecognised, and a parsed command line carries no `closes` key', [parseOptions([...closingArgv, '--closes']).ok, 'closes' in parseOptions(closingArgv).options], [false, false]);
+    // The tracking parent: the one OPEN card the skill writes with no pm state, and never dispatches.
+    t('⭐ the last pm state off an OPEN `tracking` parent passes — the shape the skill writes it in', sw({ current: ['tracking', 'area:fleet', 'pm:blocked'], target: ['tracking', 'area:fleet'] }), null);
+    t('…and a write turning a card INTO a tracking parent passes the same way', sw({ current: ['pm:queue', 'area:fleet'], target: ['tracking', 'area:fleet'] }), null);
+    t('…`tracking` spelled in another case is that label', sw({ current: ['Tracking', 'pm:blocked'], target: ['Tracking'] }), null);
+    t('CONTROL: the same strip with no `tracking` on the target is still REFUSED', typeof sw({ current: ['tracking', 'pm:blocked'], target: [] }), 'string');
+    const trackingDispatch = sw({ current: ['tracking', 'area:fleet'], target: ['tracking', 'area:fleet', 'pm:dispatched'] });
+    t('⭐ ADDING `pm:dispatched` to a `tracking` card is REFUSED, quoting the rule and where it lives', typeof trackingDispatch === 'string' && trackingDispatch.includes(TRACKING_PARENT_RULE) && trackingDispatch.includes(TRACKING_PARENT_RULE_PATH));
+    t('…a `tracking` card already carrying `pm:dispatched` is not refused for a write that only takes it off', sw({ current: ['tracking', 'pm:dispatched'], target: ['tracking', 'pm:blocked'] }), null);
+    t('CONTROL: adding `pm:dispatched` to a card without `tracking` is not this refusal', sw({ current: ['pm:queue'], target: ['pm:dispatched'] }), null);
+    const parentStrip = await driveOffline(['--repo', 'o/r', '--issue', '7', '--remove', 'pm:blocked'], { labels: ['tracking', 'area:fleet', 'pm:blocked'] });
+    t('⭐ end to end: a lone --remove pm:blocked on a tracking parent lands and reads back', [parentStrip.exit, parentStrip.fake.board.labels], [EXIT_OK, ['tracking', 'area:fleet']]);
     const ruleText = readFileSync(new URL(STATELESS_RULE_PATH, REPO_ROOT), 'utf8');
-    t('the quoted rules are substrings of the files they name', [ruleText.includes(STATELESS_RULE), readFileSync(new URL(KIND_RULE_PATH, REPO_ROOT), 'utf8').includes(PARKED_RULE)], [true, true]);
+    t('the quoted rules are substrings of the files they name', [ruleText.includes(STATELESS_RULE), readFileSync(new URL(KIND_RULE_PATH, REPO_ROOT), 'utf8').includes(PARKED_RULE), readFileSync(new URL(TRACKING_PARENT_RULE_PATH, REPO_ROOT), 'utf8').includes(TRACKING_PARENT_RULE)], [true, true, true]);
   }
 
   // ── the read-back verdict ────────────────────────────────────────────────

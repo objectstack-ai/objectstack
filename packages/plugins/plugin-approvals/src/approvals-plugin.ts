@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { Plugin, PluginContext, PublicOriginService } from '@objectstack/core';
-import { publicOriginService } from '@objectstack/core';
+import { publicOriginService, resolveEnvPublicOrigin } from '@objectstack/core';
 import type {
   IHttpServer,
   II18nService,
@@ -56,6 +56,14 @@ import { APPROVAL_EMAIL_TEMPLATES } from './approval-email-templates.js';
 import { registerApprovalNotificationTopics } from './approval-notification-topics.js';
 import { consolePageLink, registerPublicBaseUrlOption } from './public-base-url.js';
 
+/**
+ * [#40628] The resolver's answer when no address is configured at all — taken
+ * from the resolver itself with an empty environment, never restated — as
+ * against an address that is set but unusable, which it answers naming the
+ * variable.
+ */
+const NOTHING_CONFIGURED = resolveEnvPublicOrigin({}).problem;
+
 export interface ApprovalsPluginOptions {
   /** Disable runtime registration (schemas still register). */
   disableService?: boolean;
@@ -78,9 +86,11 @@ export interface ApprovalsPluginOptions {
    * one fails the boot, and says which two settings disagree.
    *
    * Unset, the links resolve from the deployment's configured address —
-   * `OS_AUTH_URL` (legacy `BETTER_AUTH_URL`), then `OS_BASE_URL`; with none
-   * of them set they are relative and the plugin warns once at start
-   * (`public-base-url.ts`).
+   * `OS_AUTH_URL` (legacy `BETTER_AUTH_URL`), then `OS_BASE_URL`. A value
+   * that is set but unusable is warned once at start, naming the variable;
+   * with none of them set the links are relative and the plugin warns once,
+   * at the first approval e-mail that carries a relative link
+   * (`public-base-url.ts`, `ApprovalNotifier`).
    */
   publicBaseUrl?: string;
   /**
@@ -343,7 +353,12 @@ export class ApprovalsServicePlugin implements Plugin {
         `ApprovalsServicePlugin: ${this.publicBaseUrlOptionProblem}. Approval links are built under ${publicBase.origin ? `${publicBase.origin} (from ${publicBase.source})` : 'no origin'} instead.`,
       );
     }
-    if (!publicBase.origin) {
+    // [#40628] An address that is set but unusable is a misconfiguration, said
+    // at boot. With nothing configured at all, the warning waits for the first
+    // approval e-mail (`ApprovalNotifier`): a stack that opens no approval
+    // request (every new project's dev boot and test run) sends none, and a
+    // boot warning there names a problem the deployment does not have.
+    if (!publicBase.origin && publicBase.problem !== NOTHING_CONFIGURED) {
       ctx.logger.warn(
         `ApprovalsServicePlugin: no public base URL (${publicBase.problem}) — approval e-mails link to the request with a relative URL, which a mail client cannot open. Set OS_BASE_URL (or OS_AUTH_URL) to this deployment's address, or pass the publicBaseUrl option.`,
       );
@@ -449,7 +464,9 @@ export class ApprovalsServicePlugin implements Plugin {
     // at start would pin `undefined` for the life of the process — which here
     // means "never redact", i.e. the leak this seam closes, silently reopened
     // by load order. `getService` THROWS on an empty slot, so an absent
-    // security plugin degrades to serving snapshots exactly as before.
+    // security plugin degrades to serving snapshots exactly as before. A
+    // `security` service without `getReadableFields` counts as not installed:
+    // the resolver answers `undefined` for it, as for an empty slot.
     const fieldVisibility = (): FieldVisibilitySource | undefined => {
       try {
         const sec = ctx.getService<FieldVisibilitySource>('security');
@@ -458,26 +475,18 @@ export class ApprovalsServicePlugin implements Plugin {
         return undefined;
       }
     };
-    this.service.attachFieldVisibility({
-      getReadableFields: (object: string, context?: unknown) => {
-        const sec = fieldVisibility();
-        return sec
-          ? sec.getReadableFields(object, context)
-          : Promise.resolve(undefined);
-      },
-      // [#20964] The masked-for-this-caller answer, from the same service: the
-      // read projection counts a masked field readable, so the service door
-      // narrows by both. A service without the member answers `undefined`
-      // here, which the redaction reads as "cannot tell" and fails closed on
-      // (`resolveReadableSnapshotFields`). The generic data door below is
-      // handed the service itself and reads the same member directly.
-      getQueryableFields: (object: string, context?: unknown) => {
-        const sec = fieldVisibility();
-        return sec && typeof sec.getQueryableFields === 'function'
-          ? sec.getQueryableFields(object, context)
-          : Promise.resolve(undefined);
-      },
-    });
+    // Attached as the resolver itself, so the seam can tell "no security
+    // service installed" (the snapshot is served whole, as the record is)
+    // from "installed, with no answer for this reader" (the snapshot is
+    // withheld) — an adapter that answers `undefined` for both would conflate
+    // them. Attached whether or not a service is installed, so the seam's
+    // per-reader askings that need no source (a notification recipient's
+    // envelope, a search scope of one known object) are made as they were
+    // when an adapter was attached here. [#20964] The masked-for-this-caller answer comes from the same
+    // service: a service without `getQueryableFields` is read as "cannot
+    // tell" and fails closed on (`resolveReadableSnapshotFields`). The generic
+    // data door below is handed the same resolver.
+    this.service.attachFieldVisibility(fieldVisibility);
     // [#23637] The same service's object-level read admission (`canReadObject`),
     // asked before a lookup target is read as the reader, so a target object
     // the reader may not read at all is skipped without a logged denial
@@ -563,8 +572,10 @@ export class ApprovalsServicePlugin implements Plugin {
       // its reads could not be narrowed.
       bindApprovalActivityReadGate(engine as any, visibility, ctx.logger);
       bindApprovalActivityFeed(engine as any, ctx.logger);
-      // …each entry's line in the reader's language, by the same lookup.
-      bindApprovalActivityLocale(engine as any, i18nService, ctx.logger);
+      // …each entry's line in the reader's language, by the same lookup, and
+      // [#40399] a restore entry's fields narrowed to the reader by the same
+      // lazily-resolved field-visibility source the snapshot redaction reads.
+      bindApprovalActivityLocale(engine as any, i18nService, ctx.logger, fieldVisibility);
     } else {
       ctx.logger.warn(
         'ApprovalsServicePlugin: the ObjectQL engine has no middleware seam — reads of sys_approval_request, '

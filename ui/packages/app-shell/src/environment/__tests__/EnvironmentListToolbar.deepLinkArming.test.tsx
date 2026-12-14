@@ -49,6 +49,10 @@ const CREATE = {
   // (`useAutoTriggerOnce`). The provider below fills the dialog in.
   params: [{ name: 'displayName', type: 'text', label: 'Name' }],
 };
+/** The same create action with no dialog of its own (no params, no `confirmText`). */
+const CREATE_NO_DIALOG = { ...CREATE, params: undefined };
+/** The same create action declaring its own confirmation instead of params. */
+const CREATE_CONFIRM = { ...CREATE, params: undefined, confirmText: 'Create the production environment?' };
 /** A perfectly ordinary second toolbar action — the one the old predicate counted. */
 const REFRESH = {
   name: 'refresh_environments',
@@ -99,6 +103,8 @@ function mountStack(opts: {
   actions: any[];
   entitlements: EnvironmentEntitlementsState | null;
   held?: string[];
+  /** The user's answer to a declared confirmation; accepts by default. */
+  onConfirm?: (message: string) => Promise<boolean>;
 }) {
   // The implementation spells out the `(action, ctx)` parameters `handlers`
   // entries are called with, even though it reads neither: a zero-arity
@@ -113,6 +119,10 @@ function mountStack(opts: {
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <ActionProvider
         context={{ user: { id: 'u1', ...(opts.held ? { systemPermissions: opts.held } : {}) } } as any}
+        onConfirm={async (message: string) => {
+          events.push('runner:asked');
+          return opts.onConfirm ? opts.onConfirm(message) : true;
+        }}
         handlers={{ api: execute as any }}
         onParamCollection={async () => {
           events.push('runner:params');
@@ -265,5 +275,42 @@ describe('EnvironmentListToolbar — the non-arming affordances read the same li
       expect(screen.queryByTestId('environment-development-locked')).toBeNull();
       unmount();
     }
+  });
+});
+
+describe('EnvironmentListToolbar — an address opens an action, never runs it', () => {
+  it('the create action named by the address, with no dialog of its own, is neither opened nor run', async () => {
+    deepLink();
+    const { execute } = mountStack({ actions: [CREATE_NO_DIALOG], entitlements: SETUP_PRODUCTION });
+
+    await new Promise((r) => setTimeout(r, 50));
+    expect(execute).not.toHaveBeenCalled();
+    expect(events).not.toContain('runner:asked');
+    expect(events).not.toContain('runner:params');
+  });
+
+  it('the create action declaring its own confirmation opens it, and runs only once accepted', async () => {
+    deepLink();
+    let answer!: (yes: boolean) => void;
+    const asked = vi.fn((_message: string) => new Promise<boolean>((resolve) => { answer = resolve; }));
+    const { execute } = mountStack({ actions: [CREATE_CONFIRM], entitlements: SETUP_PRODUCTION, onConfirm: asked });
+
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    expect(asked.mock.calls[0][0]).toBe('Create the production environment?');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(execute).not.toHaveBeenCalled();
+
+    answer(true);
+    await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+  });
+
+  it('declining the declared confirmation runs nothing', async () => {
+    deepLink();
+    const asked = vi.fn(async (_message: string) => false);
+    const { execute } = mountStack({ actions: [CREATE_CONFIRM], entitlements: SETUP_PRODUCTION, onConfirm: asked });
+
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(execute).not.toHaveBeenCalled();
   });
 });

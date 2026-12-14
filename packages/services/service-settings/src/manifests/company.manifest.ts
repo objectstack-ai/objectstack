@@ -110,7 +110,7 @@ export const companySettingsManifest: SettingsManifest = {
     { type: 'group', id: 'contact', label: 'Contact', required: false },
     {
       type: 'text', key: 'phone', label: 'Phone', required: false,
-      description: 'Primary business phone (E.164 recommended, e.g. +1 415 555 0100).',
+      description: 'The main business phone number. Any format is accepted; include the country code, e.g. +1 415 555 0100 (E.164).',
       maxLength: 40,
     },
     {

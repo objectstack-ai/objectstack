@@ -97,6 +97,7 @@ import { registerUserPreferenceHooks } from './user-preference-hooks.js';
 import { registerServiceAccountRowGuard } from './service-account-identity.js';
 import { personalViewCallerResolver, registerPersonalViewRoutes, PERSONAL_VIEW_REMOVE_ROUTE, type PersonalViewEngine, type PersonalViewRoutesDeps } from './personal-view-routes.js';
 import { createPersonalViewDoorsService } from './personal-view-door-member.js';
+import { createTaskNoteDoorsService, mountTaskNoteDoors } from './task-note-door-member.js';
 import { registerMembershipEndedSessionTrigger } from './membership-ended-session.js';
 import {
   IDP_GROUP_MAPPING_MATCH_PACKAGE_ID,
@@ -104,6 +105,7 @@ import {
   registerIdpGroupMappingMatchTrigger,
 } from './idp-group-mapping-match.js';
 import { registerServiceAccountOwnerLeavesTrigger } from './service-account-owner-leaves.js';
+import { runOneTimeServiceAccountTimedBanHeal } from './service-account-timed-ban-heal.js';
 import { registerMemberRoleCanonicalization } from './member-role-canonical.js';
 import { registerUserLocaleCaseFold } from './sys-user-locale-case.js';
 import { registerSessionFirstActivity } from './session-first-activity.js';
@@ -1125,6 +1127,10 @@ export class AuthPlugin implements Plugin {
     // door answers wherever the plugin is composed; the self-hosted mount below
     // is unchanged and nothing is mounted twice.
     ctx.registerService('personal-views', createPersonalViewDoorsService(() => this.personalViewDoorDeps()));
+    // [#40893] The task and note delete doors, the same shape and the same
+    // deps (an own-row delete door's deps name no object): the dispatcher's
+    // `/work` domain forwards to this slot. See task-note-routes.ts.
+    ctx.registerService('task-notes', createTaskNoteDoorsService(() => this.personalViewDoorDeps()));
 
     // The stack's `demoStaff` — decided here, from configuration alone, so the
     // application's seed (which starts before `kernel:ready`) can wait for the
@@ -1803,6 +1809,9 @@ export class AuthPlugin implements Plugin {
           // `delete` grant (seat ruling 6583289013 on #29443; the #26161 shape).
           // See personal-view-routes.ts.
           this.mountPersonalViewDoor(httpServer, ctx);
+          // [#40893] A member deletes the tasks and notes they own, with no
+          // object-level `delete` grant. See task-note-routes.ts.
+          mountTaskNoteDoors(httpServer, this.personalViewDoorDeps(), ctx.logger);
         } else {
           ctx.logger.warn(
             'No HTTP server available — auth routes not registered. ' +
@@ -2349,7 +2358,9 @@ export class AuthPlugin implements Plugin {
         // [ADR-0151 D1] A user's principal kind is fixed when the row is
         // created, and an AI service account names a person accountable for
         // it — for every writer, the system included, ahead of every other
-        // `sys_user` hook (priority 4). See service-account-identity.ts.
+        // `sys_user` hook (priority 4). See service-account-identity.ts. Its
+        // stop is lifted only through resume (ADR-0151 D6,
+        // service-account-stop-guard.ts).
         registerServiceAccountRowGuard(engine, {
           packageId: 'com.objectstack.plugin-auth.service-account-row',
           logger: ctx.logger,
@@ -2425,6 +2436,11 @@ export class AuthPlugin implements Plugin {
           packageId: 'com.objectstack.plugin-auth.service-account-owner-leaves',
           logger: ctx.logger,
         });
+        // [ADR-0151 D6] An AI service account stored with a timed ban from
+        // before its stop lost the expiry is re-judged at boot until the
+        // deployment ledger records the pass (service-account-timed-ban-heal.ts).
+        // Never throws into boot.
+        await runOneTimeServiceAccountTimedBanHeal(engine, ctx.logger);
         // An IdP group mapping says whether it matches a group its SCIM
         // connection pushes now, kept current on every write to either side
         // and re-judged once per boot. It describes the row; the projection
@@ -3904,8 +3920,7 @@ export class AuthPlugin implements Plugin {
           + 'While the allow-list is set, every request whose address cannot be established is refused. Fix: '
           + 'serve through a transport that reports the socket address, or terminate on a reverse proxy you '
           + 'control and declare it: `server.trustProxy: { networks: [...] }` naming that proxy\'s address or '
-          + 'range, or `server.trustProxy: true` only when that proxy OVERWRITES X-Forwarded-For on every request, '
-          + 'never appends to it; or clear `allowed_ip_ranges`.',
+          + 'range; or clear `allowed_ip_ranges`.',
       );
       return;
     }
@@ -3917,8 +3932,7 @@ export class AuthPlugin implements Plugin {
         + 'allow-list judged the connection\'s peer address, because `server.trustProxy` is not declared and so the '
         + 'request\'s X-Forwarded-For / X-Real-IP header was not believed. If this deployment sits behind a reverse '
         + 'proxy you control, declare it: `server.trustProxy: { networks: [...] }` naming that proxy\'s address or '
-        + 'range, or `server.trustProxy: true` only when that proxy OVERWRITES X-Forwarded-For on every request, '
-        + 'never appends to it. Until then the allow-list judges the proxy\'s own address.',
+        + 'range. Until then the allow-list judges the proxy\'s own address.',
       { judgedAddress: ip },
     );
   }

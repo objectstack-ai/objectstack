@@ -200,7 +200,10 @@ An `include` rule takes one of two forms:
   membership that cuts across naming; prefer a name convention when one exists.
 
 `group.package` scopes a rule to one package id (default: the book's own), so a group can
-deliberately gather docs another package ships.
+deliberately gather docs another package ships — except in a `'public'` book, which reaches
+only the docs it owns, or pins by exact name (see *Identity and access* below). Gathering or
+pinning places those docs in the tree; it does not decide who reads them: a doc's readers are
+decided by its governing books (see the access rules below).
 
 ### The three per-doc keys the spine reads
 
@@ -262,6 +265,21 @@ pinned `pages`), not with `include: '*'`. A package scope leaves out only a doc 
 book would claim it as well and take it away from every reader outside the audience.
 `os validate`, `os build` and `os lint` refuse such a group (`book-gated-catch-all-include`),
 and so does saving the book through Studio, REST `/meta` or MCP.
+
+A `'public'` book reaches only the docs it owns, or pins. Its rules (a name glob, a tag, a
+`...` rest) and a doc's own `group` placement reach only a doc owned as the book is owned: a
+doc of the book's own package, or, for a book bound to no package, a doc bound to none. A
+group's `package` scope does not widen that. Any other doc enters a public book's tree only
+where a group pins its exact name in `pages`; keep `'...'` in that group's `pages` (add it when
+the group first gains `pages`) to keep the group's rule members and the docs placed in it by
+their own `group`, since a group with `pages` keeps them only through `'...'`. A pin lists such
+a doc without publishing it: the book does not govern it (see the access rules below), so an
+anonymous reader is refused it and a signed-in member reads it as its governing books say. A
+doc a public book's rule or placement names but does not reach keeps the audience its other
+books give it (`'org'` when none claims it). The book-tree read names both kinds in the server
+log, with the ways to publish such a page. A public book claims its pages by name too:
+`include: '*'` on one is refused (`book-public-catch-all-include`) by the same commands and
+doors.
 
 <Callout type="info">
 The gate is a **capability** reference, never a distribution one: packages own permission
@@ -366,8 +384,9 @@ the resolved groups and entries. Two behaviours follow from that:
   and that is what renders the flat case.
 - **Access is filtered twice.** The book's `audience` gates the whole tree (401 anonymous,
   403 for a missing permission set), and then each entry is filtered by its doc's own
-  effective audience — the union over every book claiming it, defaulting to `'org'` for a
-  doc no book claims. An anonymous reader of a public book therefore never sees a nav
+  effective audience — the union over the doc's governing books that claim it, defaulting to
+  `'org'` for a doc none of them claims; where none claims it, another book may restrict it but
+  never open it. An anonymous reader of a public book therefore never sees a nav
   entry that would fail on fetch. Orphans in the *Uncategorized* group are deliberately
   excluded from what a book "claims", so an unclaimed doc can never ride a public book out
   of the tenant.
@@ -381,6 +400,26 @@ the resolved groups and entries. Two behaviours follow from that:
   group keyed `uncategorized`, the implicit per-package book) — and a book claims exactly the
   docs its tree places outside every group keyed `uncategorized`. A list narrowed by
   `?package=` or `?names=` lists exactly the docs its by-name reads serve.
+- **A doc's readers are decided by its governing books.** A doc's governing books are the
+  books of the package that ships it and the environment's own books (bound to no package).
+  Any other book that lists the doc is a pointer: wherever a governing book claims the doc, the
+  pointer does not count toward its audience, even when it places the doc in its tree (a
+  pinned page, a group scoped to that package, an explicit `doc.group`). Where none does, the
+  pointer may still restrict the doc but never opens it: its claim reads as `'org'`, the
+  default the doc already has. So a `'public'` book's exact-name pin of a doc it does not
+  govern lists the doc and never publishes it. A doc bound to no package that a package's book
+  reaches is judged by the environment's books: where no environment book claims it, it reads
+  as `'org'` under a package's `public` manual. A package and its customization pair (`<package>.custom`) are two parties: a
+  pair's own book is a pointer to the package's docs, and a declared override of the
+  package's book is served as the package's own book.
+- **Listed here, not opened here.** The book-tree read logs a warning, once per environment,
+  book and doc, for each doc a `'public'` book lists that an anonymous reader is refused, and
+  each doc an `'org'` book lists that a member outside its governing books' gate is refused.
+  To publish such a page, or open it to every member: claim it with that audience from a book
+  of the page's own package; for a page bound to no package, move it into a package you own
+  (Studio's package menu) and claim it from that package's book; for a page of a package you
+  customize, declare an override of that package's book in its customization package. An
+  environment book exists only where one is already stored: no door creates a new one.
 
 ## Next Steps
 

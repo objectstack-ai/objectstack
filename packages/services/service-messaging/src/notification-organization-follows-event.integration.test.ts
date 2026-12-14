@@ -43,6 +43,7 @@ import { MessagingService, NOTIFICATION_EVENT_OBJECT } from './messaging-service
 import { createInboxChannel, INBOX_OBJECT, RECEIPT_OBJECT } from './inbox-channel.js';
 import { SqlNotificationOutbox, DELIVERY_OBJECT } from './sql-outbox.js';
 import { InboxMessage, NotificationDelivery, NotificationPreference, NotificationReceipt } from './objects/index.js';
+import { installMemberships } from './default-organization.testkit.js';
 
 const SYSTEM = { context: { isSystem: true } as ExecutionContext };
 
@@ -74,6 +75,8 @@ async function boot(organizations: readonly string[]): Promise<ObjectQL> {
     ql.setTenancyPostureProvider(() => 'single');
     for (const id of organizations) await ql.insert('sys_organization', { id, name: id }, SYSTEM);
     await ql.insert('sys_user', { id: 'user_1', name: 'Recipient' }, SYSTEM);
+    // An in-app message reaches members of its own organization only.
+    for (const id of organizations) await installMemberships(ql as never, ['user_1'], id);
     engine = ql;
     return ql;
 }
@@ -228,6 +231,7 @@ describe('the event row\'s derived organization is the one role: and the prefere
         ql.setTenancyPostureProvider(() => 'single');
         for (const id of organizations) await ql.insert('sys_organization', { id, name: id }, SYSTEM);
         for (const id of ['user_1', 'u_admin', 'u_member', 'u_old_admin']) await ql.insert('sys_user', { id, name: id }, SYSTEM);
+        for (const id of organizations) await installMemberships(ql as never, ['user_1'], id);
         engine = ql;
         return ql;
     }
@@ -321,7 +325,9 @@ async function bootInbox(): Promise<{ ql: ObjectQL; messaging: MessagingService;
     await emit('gone-2', 'org_gone');
     await emit('gone-3', 'org_gone');
 
-    // The engine's own organization delete: the kept engine-owned rows do not refuse it.
+    // Its members leave first, as an organization delete requires; then the
+    // engine's own organization delete: the kept engine-owned rows do not refuse it.
+    await ql.delete('sys_member', { where: { organization_id: 'org_gone' }, multi: true, ...SYSTEM } as any);
     await ql.delete('sys_organization', { where: { id: 'org_gone' }, ...SYSTEM } as any);
     expect(await ql.find('sys_organization', { fields: ['id'] }, SYSTEM)).toEqual([{ id: 'org_live' }]);
     return { ql, messaging, warnings, ids };

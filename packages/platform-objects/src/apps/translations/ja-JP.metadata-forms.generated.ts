@@ -2434,6 +2434,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "結果別の成功メッセージ",
         helpText: "ハンドラーの結果ごとの成功メッセージ（JSON で記述）。各キーはハンドラーが成功時のペイロードで返す snake_case の `outcome` 値、各値はその結果に表示するラベルです（例：{\"archived\": \"アーカイブしました\", \"already_archived\": \"すでにアーカイブ済みです\"}）。ラベルには {{ result.* }} を埋め込めます。対応する項目がない結果には成功メッセージが表示され、ハンドラーが返さないキーは表示されることがありません。結果ダイアログや `operation: 'update'` とは併用できません。"
       },
+      outcomeSeverity: {
+        label: "結果ごとの通知トーン",
+        helpText: "ハンドラーの結果ごとの通知トーン（JSON 形式）：各キーは上のマップで宣言した結果、各値は info、success、warning、error のいずれかです。記載のない結果は success として表示されます。見た目のみの指定で、アクション自体は成功しています。"
+      },
       onSuccess: {
         label: "成功後の遷移",
         helpText: "アクション成功後の遷移。開くルートと、それを開く場所を指定します。"
@@ -3302,9 +3306,13 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "機能",
         description: "エージェントが使用できるスキルとナレッジソース。"
       },
+      write_back: {
+        label: "書き戻し",
+        description: "実行結果を、実行対象のレコードのどこに書き込むか。"
+      },
       access: {
-        label: "アクセスとセキュリティ",
-        description: "このエージェントを使用できるユーザーと適用する安全対策。"
+        label: "安全性",
+        description: "エージェントが実行のたびに適用する安全対策とコンテンツポリシー。"
       }
     },
     fields: {
@@ -3318,7 +3326,11 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       role: {
         label: "ペルソナロール",
-        helpText: "エージェントペルソナ（例: \"Customer Support Specialist\"）"
+        helpText: "エージェント選択画面に表示されるペルソナ（例：\"カスタマーサポート担当\"）。省略可。既定値は \"A helpful assistant.\""
+      },
+      description: {
+        label: "説明",
+        helpText: "このエージェントの役割。選択・確認・停止を行う管理者向けの説明です"
       },
       avatar: {
         label: "アバター",
@@ -3327,14 +3339,6 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       active: {
         label: "有効",
         helpText: "このエージェントの有効/無効"
-      },
-      surface: {
-        label: "バインドする製品サーフェス",
-        helpText: "このエージェントがバインドする製品サーフェス（ADR-0063 §1）。自身のサーフェスが一致するか 'both' のスキルだけがアタッチされ、エージェントのツールセットはそれらのスキルのツールの和集合になります。既定は 'ask' です。",
-        options: {
-          ask: "Ask（対話型サーフェス）",
-          build: "Build（作成サーフェス）"
-        }
       },
       instructions: {
         label: "指示",
@@ -3360,13 +3364,9 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "スキル",
         helpText: "スキル名（Agent→Skill→Tool アーキテクチャ）"
       },
-      access: {
-        label: "アクセス",
-        helpText: "このエージェントとチャット可能なユーザー ID またはロール名"
-      },
-      permissions: {
-        label: "権限",
-        helpText: "このエージェントの使用に必要な権限"
+      writeBack: {
+        label: "書き戻し先",
+        helpText: "実行結果を書き込むオブジェクトと、そのテキスト・テキストエリア・Markdown 項目。存在しないオブジェクトや項目、他の型の項目を指定すると公開は拒否されます。"
       },
       guardrails: {
         label: "ガードレール",
@@ -3463,7 +3463,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       surface: {
         label: "バインドするエージェントサーフェス",
-        helpText: "このスキルがバインドするエージェントのサーフェス（ADR-0063 §3）。サーフェスが食い違うエージェントにバインドすると、黙ってスキップされるのではなく解決時にエラーになります。既定は 'ask' です。",
+        helpText: "このスキルを使えるエージェント：Ask は会話で質問に答え、Build はアプリを作成・変更します。「両方」も選べます。既定は Ask です。",
         options: {
           ask: "Ask（対話型サーフェス）",
           build: "Build（作成サーフェス）",
@@ -3616,7 +3616,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "source.affinity": {
         label: "質問者に合わせた並び順",
-        helpText: "任意。質問者に関係するヒットを上位に移すエントリを並べます。例：[{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] は質問者自身の部門を先頭に、次に上位部門を順に、最後にその他を並べ、[{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] は質問者が所有するヒットを最大 3 件分上に移します（1〜20）。各フィールドはフィルターフィールドに含まれ、ユーザー（caller が user）またはビジネスユニット（caller が business_unit）を指す必要があります。nearest は 1 つまでです。ヒットを除外することもスコアを変えることもなく、設定しても再構築は行われません。\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+        helpText: "任意。質問者に関係するヒットを上位に移すエントリを並べます。例：[{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] は質問者自身の部門を先頭に、次に上位部門を順に、最後にその他を並べ、[{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] は質問者が所有するヒットを最大 3 件分上に移します（1〜20）。各フィールドはフィルターフィールドに含まれ、ユーザー（caller が user）またはビジネスユニット（caller が business_unit）を指す必要があります。nearest は 1 つまでです。ヒットを除外することもスコアを変えることもなく、設定しても再構築は行われません。"
       },
       "source.retrieval": {
         label: "検索",
@@ -3638,6 +3638,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "source.expand.window": {
         label: "隣接する段落",
         helpText: "省略可。ヒットした段落の前後それぞれ何段落を、同じドキュメント内から一緒に返すか（1〜9）。ヒット件数には数えず、回答に既にある段落は重ねて返しません。分割方式 whole では使えません（ドキュメント全体が1段落のため）。"
+      },
+      "source.expand.follow": {
+        label: "関連レコード",
+        helpText: "省略可。参照（lookup）または主従（master-detail）項目で、「フィルター項目」にも含まれているもの。ヒットごとに、各項目が指すレコードをオブジェクト・ID・表示名で返します。読み取りは質問者の権限で行われ、質問者が読めないレコードは返しません。複数値の参照は先頭の 10 件まで。1 段階のみ。"
       },
       "source.where": {
         label: "インデックス化するレコード",

@@ -71,11 +71,13 @@ in place of its own `options`, and the server serves that field with the list's 
 `dataset` writes an analytics dataset (`src/datasets/<name>.dataset.ts`, with
 `defineDataset`) over that object, which dashboard and report widgets bind to by name.
 
-`agent` is **retired** (ADR-0063 §2): agents are platform-internal, so a scaffolded
-`src/agents/*.ts` validated, published and was then filtered out of the runtime
-catalog without a word. `os g agent` now says so and points at skills — the
-third-party extension primitive — which are authored as `src/skills/<name>.skill.ts`
-with `defineSkill`, and which `os g skill <name>` scaffolds for you.
+`agent` stays **retired**: no scaffold is maintained for a package agent. Since
+ADR-0164 a package may declare an agent of its own, a job run on one record rather
+than a chat agent, so `os g agent` writes nothing and points you to a hand-written
+`defineAgent` file (`src/agents/<name>.agent.ts`) listed under `agents` in your stack.
+Skills stay the primary way to extend the two chat agents, `ask` and `build`: they are
+authored as `src/skills/<name>.skill.ts` with `defineSkill`, and `os g skill <name>`
+scaffolds one for you.
 
 Every type is written as `NAME.TYPE.ts` — `customer.object.ts`, `customer.view.ts`,
 `lead_qualification.skill.ts` — and the infix comes from the metadata type registry,

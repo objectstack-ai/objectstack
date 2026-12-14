@@ -38,13 +38,12 @@
  *      object. A second, independently derived notion of "redacted" would
  *      drift from serve, and that drift is the defect one layer down.
  *
- * (3) has two shapes, and they are not interchangeable. Serve declines to
- * narrow both when NO authority is wired (the shape every deployment that has
- * not wired the security plugin runs) and when a wired authority answers
- * `undefined` — "schema unresolvable", explicitly NOT a denial (#3807). The
- * rule here is CONSISTENCY WITH SERVE, not blanket fail-closed: hardening the
- * `undefined` case into a narrowing serve itself does not perform would invent
- * a behaviour with no counterpart on the way out.
+ * (3) has one shape: serve declines to narrow only when NO authority is
+ * wired (the shape every deployment that has not wired the security plugin
+ * runs). A wired authority that has no answer for the object (it answers
+ * `undefined`, or throws) is not that shape: serve withholds the snapshot from
+ * such a reader, so the filter drops the arm, as it does for a masked caller.
+ * The rule here is CONSISTENCY WITH SERVE in both directions.
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -327,18 +326,39 @@ describe('#11040 free-text search does not push a predicate onto a masked snapsh
       expect(lastFreeTextColumns(engine)).toEqual(UNMASKED_COLUMNS);
     });
 
-    it('`undefined` readable set is NOT a denial (#3807) — serve does not narrow, so neither does the filter', async () => {
-      service.attachFieldVisibility(makeVisibility({ [OBJECT]: undefined }));
+  });
 
-      const rows = await service.listRequests(
-        { object: OBJECT, q: SPLIT_TOKEN }, asUser(APPROVER),
-      );
+  describe('(3b) a wired authority with no answer for the object — serve withholds the snapshot, so the arm is dropped', () => {
+    const noAnswer: Array<[string, () => any]> = [
+      ['it answers undefined', () => makeVisibility({ [OBJECT]: undefined })],
+      ['it throws', () => ({
+        async getReadableFields() { throw new Error('field visibility unavailable'); },
+        async getQueryableFields() { throw new Error('field visibility unavailable'); },
+      })],
+    ];
+    for (const [how, source] of noAnswer) {
+      it(`${how}: a term carried only inside the snapshot matches nothing`, async () => {
+        service.attachFieldVisibility(source());
 
-      // Consistency with serve, not blanket fail-closed: hardening this case
-      // would invent a narrowing the way out does not perform.
-      expect(rows.map(r => r.id)).toEqual([REQ_A, REQ_B]);
-      expect(lastFreeTextColumns(engine)).toEqual(UNMASKED_COLUMNS);
-    });
+        const rows = await service.listRequests(
+          { object: OBJECT, q: SNAPSHOT_ONLY_TOKEN }, asUser(APPROVER),
+        );
+
+        expect(rows).toEqual([]);
+        expect(lastFreeTextColumns(engine)).toEqual(MASKED_COLUMNS);
+      });
+
+      it(`${how}: the machine arms still match`, async () => {
+        service.attachFieldVisibility(source());
+
+        const rows = await service.listRequests(
+          { object: OBJECT, q: SPLIT_TOKEN }, asUser(APPROVER),
+        );
+
+        expect(rows.map(r => r.id)).toEqual([REQ_B]);
+        expect(lastFreeTextColumns(engine)).toEqual(MASKED_COLUMNS);
+      });
+    }
   });
 
   describe('(4) same authority as serve', () => {

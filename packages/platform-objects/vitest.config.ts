@@ -60,6 +60,12 @@ export default defineConfig({
         find: /^@objectstack\/lint$/,
         replacement: path.resolve(__dirname, '../lint/src/index.ts'),
       },
+      // `work/hooks.ts` throws the platform's validation refusal through
+      // `@objectstack/types`' `validationFailure`; anchored for the reason above.
+      {
+        find: /^@objectstack\/types$/,
+        replacement: path.resolve(__dirname, '../types/src/index.ts'),
+      },
     ],
   },
   // Discovery is untouched — but this file is NOT "the alias and nothing else".

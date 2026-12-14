@@ -73,7 +73,7 @@ const approvalFlow = {
 | `version` | `number` | optional | Version number (defaults to `1`) |
 | `status` | `enum` | optional | `'draft'`, `'active'`, `'obsolete'`, `'invalid'` (defaults to `'draft'`) |
 | `type` | `FlowType` | ✅ | Flow trigger type (see below) |
-| `runAs` | `enum` | optional | `'system'` (elevated, bypasses RLS but not the organization wall: a run for a user has its reads and writes judged by that user's organization wall, and a run that began for no caller is not judged by it; after an approval decision its attribution user is the decider) or `'user'` (the default, RLS-respecting: the trigger user until a human decision, the decider after it, with the decider's permissions (through an OAuth-delegated agent: the agent's consented scope intersected with the decider's permissions)). A `'user'` run that resolved **no** trigger user has nothing to scope to, so its data operations are refused — declare `'system'` for schedule / time-relative / API triggers and for record-change flows fired by a write that carried no user. A sub-flow declared `'system'` and started from a `subflow` or `map` step is refused `PERMISSION_DENIED` for a run that began for a guest, a run that names no user and carries no system mark (a record-change run never carries it, whatever wrote the record), a run acting for an AI service account, and a run whose user's kind cannot be read; put elevated steps in the entry flow itself (a record-change flow declared `'system'` runs them) or start them from a schedule |
+| `runAs` | `enum` | optional | `'system'` (elevated, bypasses RLS but not the organization wall: a run for a user has its reads and writes judged by that user's organization wall, and a run that began for no caller is not judged by it; a record-change run fired by a guest's write (a public form submission, a write through an anonymous door) keeps that guest origin and is judged by the guest's organization wall, as an elevated hook under the same write is, before and after a human decision; after an approval decision its attribution user is the decider, who never widens the organization boundary the run is judged by) or `'user'` (the default, RLS-respecting: the trigger user until a human decision, the decider after it, with the decider's permissions (through an OAuth-delegated agent: the agent's consented scope intersected with the decider's permissions)). A `'user'` run that resolved **no** trigger user has nothing to scope to, so its data operations are refused — declare `'system'` for schedule / time-relative / API triggers and for record-change flows fired by a write that carried no user. A sub-flow declared `'system'` and started from a `subflow` or `map` step is refused `PERMISSION_DENIED` for a run that began for a guest, a run that names no user and carries no system mark (a record-change run never carries it, whatever wrote the record), a run acting for an AI service account, and a run whose user's kind cannot be read; put elevated steps in the entry flow itself (a record-change flow declared `'system'` runs them) or start them from a schedule |
 | `requiredPermissions` | `string[]` | optional | Capabilities a caller must hold, every one listed, to START the flow. Checked at every door that starts a flow by name (the trigger route, a `type: 'flow'` action over REST and MCP `run_action`, a declared `type: 'flow'` endpoint): anyone else but the system principal is refused `403` `PERMISSION_DENIED` and nothing runs. An action that starts the flow inherits the list. A child flow started from a parent's `subflow` step, or from a `map` step for one of its items, is held to the same capability check against the user the run acts for, whatever the parent's `runAs`: a user missing a capability fails the step with the same `PERMISSION_DENIED` refusal (the run's `innerRefusal`) and the child never starts; a run that names a user is judged as that user; a run that names no user starts it as the system principal does only when it carries the system mark (`startedBySystem`) and did not begin for a guest; only the server's own system producers set the mark (a schedule, a time-relative sweep, a door the system principal calls), and a record-change run never carries it, whatever wrote the record; every other run that names no user (a signed inbound hook, every record-change run, a public form's submission) holds no capability there, so a child that names any capability fails the step with the same refusal. This is how to say who may start an elevated `screen` or `api` flow; `current_user.positions` is not an authorization input |
 | `variables` | `FlowVariable[]` | optional | Input/output variables |
 | `nodes` | `FlowNode[]` | ✅ | Flow nodes |
@@ -448,15 +448,18 @@ that is not `email`-typed, another channel, and a flow with no triggering
 record.
 
 In a node whose `channels` include `email`, an address a **value expression
-computes** must belong to a user, written bare or as `user:ADDRESS`: an
-envelope that evaluates to a user's address reaches that user, and one that
-evaluates to an address no user holds
+computes** must belong to a member of the notification's organization (to a
+user, when the notification has none), written bare or as `user:ADDRESS`: an
+envelope that evaluates to a member's address reaches that member, and one
+that evaluates to any other address
 fails the node, pointing to `{ emailField }` — an expression over record text
 would otherwise let whoever typed that text choose who the flow mails. A node
 that does not name `email` (`inbox` alone, the default) mails nobody, so its
 computed recipients resolve as before. An address **written out** in the flow
 (`recipients: ['ops@example.com']`) is the author's constant and is sent as
-written.
+written: on the `email` channel to the address itself, and on any other
+channel to the member of the notification's organization who holds it, the
+node failing when no member does.
 
 **A CRUD node's filter: each operand computes before the query, and the query
 placeholders stay.** In a `get_record`, `update_record` or `delete_record`
@@ -2050,11 +2053,16 @@ A paused run reports its trigger attribution and its variable snapshot exactly
 as it did before the restart; it carries no `durationMs`, because a suspension
 records when the run started, not when it parked.
 
-While a process resumes a parked run, `getRun` in that process reports it
-`running`, from the moment the resume takes the run's pause until the run parks
-again or ends. The mark is held in this process only, so another process
-reading the same run sees what the stored rows say by then: no pause, and no
-newer row yet.
+While a process resumes a parked run, `getRun` reports it `running`, from the
+moment the resume takes the run's pause until the run parks again or ends. On a
+multi-node deployment (a cluster driver whose state every process shares, such
+as Redis), the resuming process also keeps a mark for the run in the cluster's
+key-value store, with a 30-second time-to-live that it renews every ten seconds
+while the resume runs, so `getRun` in every other process reports the run
+`running` too. If the resuming process dies, its mark lapses on its own within
+that time-to-live, and other processes read the stored rows again; nothing is
+written to the run for it. With the in-process cluster driver, or no cluster
+service, the mark is held in the resuming process only.
 
 ### Run summaries
 
@@ -2467,7 +2475,7 @@ variables: [
 | `isInput` | `boolean` | Available as input parameter |
 | `isOutput` | `boolean` | Available as output parameter |
 | `defaultValue` | `unknown` | Bound at run start when no parameter supplies one — this is what makes the declaration a guarantee. Optional |
-| `objectName` | `string` | **Planned.** On an input only (refused at parse on any other variable): the input is the id of a record of this object. No start door reads it yet. See [a start input that is a record id](#a-start-input-that-is-a-record-id). Optional |
+| `objectName` | `string` | On an input only (refused at parse on any other variable): the input is the id of a record of this object. Every door that starts the flow by name loads the value from that object in the caller's own scope before the run exists, and refuses an id the caller cannot read there `404` `RECORD_NOT_FOUND`. See [a start input that is a record id](#a-start-input-that-is-a-record-id). Optional |
 
 A variable key — a node's `id` (it heads every key the node's output is stored
 under), a declared `name`, an `assignment` target, a node's `outputVariable` /

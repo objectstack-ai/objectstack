@@ -10,6 +10,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   adminRescueNoteOf, adminRescueNoteText, adminRescuePositions, adminRescueReason, type ApprovalSentenceRender,
+  waitsOnAdministratorsOnly,
 } from './admin-rescue-note.js';
 import { approvalMessages } from './translations/messages.js';
 
@@ -81,5 +82,42 @@ describe('[#25576] the admin_rescue note', () => {
     ]) {
       expect(adminRescueNoteOf(bad), JSON.stringify(bad)).toBeUndefined();
     }
+  });
+});
+
+describe('[#39801] a request waiting only on the administrators its rescue opened on', () => {
+  const snapshot = (note: Record<string, unknown>) => ({ __adminRescueNote: { action_id: 'aact_1', abandoned: [], ...note } });
+  const opened = snapshot({ opened_on: ['u_owner', 'u_admin'] });
+
+  it('reads the slate it opened on, and a malformed slate costs only the slate', () => {
+    expect(adminRescueNoteOf(opened)?.opened_on).toEqual(['u_owner', 'u_admin']);
+    for (const bad of ['u_owner', [1], { 0: 'u_owner' }]) {
+      const note = adminRescueNoteOf(snapshot({ opened_on: bad }));
+      expect(note, JSON.stringify(bad)).toEqual({ action_id: 'aact_1', abandoned: [] });
+    }
+  });
+
+  it('is pending with every slot still pending on that slate, part of it included', () => {
+    expect(waitsOnAdministratorsOnly(opened, 'pending', ['u_owner', 'u_admin'])).toBe(true);
+    expect(waitsOnAdministratorsOnly(opened, 'pending', ['u_admin'])).toBe(true);
+  });
+
+  it('is not, once a slot still pending is anyone else', () => {
+    expect(waitsOnAdministratorsOnly(opened, 'pending', ['u_member', 'u_admin'])).toBe(false);
+    expect(waitsOnAdministratorsOnly(opened, 'pending', ['u_member'])).toBe(false);
+  });
+
+  it('is not on a decided request, or one with no pending slot', () => {
+    for (const status of ['approved', 'rejected', 'recalled', 'returned', 'cancelled', undefined]) {
+      expect(waitsOnAdministratorsOnly(opened, status, ['u_owner']), String(status)).toBe(false);
+    }
+    expect(waitsOnAdministratorsOnly(opened, 'pending', [])).toBe(false);
+  });
+
+  it('is never guessed: no note, or a note written before the slate was recorded, answers no', () => {
+    expect(waitsOnAdministratorsOnly({}, 'pending', ['u_owner'])).toBe(false);
+    expect(waitsOnAdministratorsOnly(undefined, 'pending', ['u_owner'])).toBe(false);
+    expect(waitsOnAdministratorsOnly(snapshot({}), 'pending', ['u_owner'])).toBe(false);
+    expect(waitsOnAdministratorsOnly(snapshot({ opened_on: [] }), 'pending', ['u_owner'])).toBe(false);
   });
 });

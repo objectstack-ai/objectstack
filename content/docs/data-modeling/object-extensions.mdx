@@ -17,7 +17,8 @@ DDL, the same forms and list views, the same API.
 
 | Situation | Do this |
 |:---|:---|
-| You need extra data on an object another package ships (`sys_user`, a CRM package's `account`) | **Object extension** |
+| You need extra data on an object another package ships (a CRM package's `account`, the platform's `sys_task`) | **Object extension** |
+| You need extra data on a kernel object (`sys_user`, `sys_session`) from Studio, the draft door or MCP | An object of your own with a lookup to it — a pair's extension of a kernel object is refused, [below](#kernel-objects) |
 | You need a new business entity of your own | Define your own [object](/docs/data-modeling/objects) |
 | Your deployment needs a field on an object an installed package ships | An object extension in that package's paired `.custom` package, the field named `<name>__c` — [below](#customizing-an-installed-packages-object) |
 | You need an action, hook, view or page on someone else's object | Declare that artifact at the top level and bind it to the target object — [see below](#what-an-extension-may-not-contribute) |
@@ -125,6 +126,16 @@ objectExtensions: [{
   child object of your package with a lookup to the target, or `object.field`) right after
   or before one of the target's tabs, with that tab's own title and columns (each column a
   field of the child, checked by `os validate` as a `relatedLists` entry's columns are).
+
+**A child list on another app package's object builds only inside one artifact.** The child
+object's lookup names an object your package does not define (`acme_contract` pointing at
+`crm_account` above; a platform object such as `sys_user` resolves in any build), and `os validate` and `os build` resolve that name only when the two
+packages are composed into the same artifact:
+`composeStacks([crmStack, acmeStack], { manifest: 'preserve' })`, as in
+[a multi-package project](/docs/getting-started/examples#a-project-is-a-multi-package-artifact).
+A package built on its own is refused with `object-reference-unknown`, and declaring the
+owner in the manifest's `dependencies` does not change that. The fields an extension adds
+are not judged this way, so an extension that brings no child object builds either way.
 
 Write `after` or `before`, not both; neither means the end. An anchor may be an item
 another placement brings, in whatever order the two are written or installed. An anchor
@@ -273,7 +284,7 @@ D10). The object is extended, never replaced:
   pair (`PUT /api/v1/meta/object_extension/crm_account?package=hotcrm.custom`, the body
   `ObjectExtensionSchema` with `extend`), drafted, published and exported like any item.
   Studio's **Add field** on a read-only base object writes exactly that, creating the
-  pair on first use.
+  pair on first use. A kernel object is not such a base object: [below](#kernel-objects).
 - **An object takes no `overrides` declaration.** Declaring one on an object is refused,
   naming the extension as the route.
 - **The pair may arrange the whole record page.** Its extension, and no other package's,
@@ -384,6 +395,39 @@ vendor's, another package's extension's, the pair's own `__c` fields. A group's
   - **Do not use it for a `required` field that has no default.** The create form no
     longer shows the field while the save still requires it, so the form cannot be
     submitted: the save is refused naming a field the user cannot see.
+
+---
+
+## Kernel objects
+
+A **kernel object** is one a kernel package owns: a package whose manifest declares scope
+`system` or `cloud` — `sys_user`, `sys_session` and the other objects of plugin-auth, the
+platform objects package and the control plane. The kernel ships with the runtime at the
+runtime's version, and no kernel object takes fields or rules from another package in this
+version
+([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
+D3). Which door you write through decides whether an extension of one is accepted:
+
+| Door | An extension whose `extend` names a kernel object |
+|:---|:---|
+| A package shipped as code, its `objectExtensions` | Registered at boot, like any extension. These doors do not judge it (plugin-auth extends `sys_sso_provider` this way). |
+| An `object_extension` item saved, published or restored at runtime — Studio's **Add field**, `PUT /api/v1/meta/object_extension/TARGET?package=ID`, the MCP and AI authoring doors — into a `.custom` pair or any other package | Refused `400 VALIDATION_ERROR` at `extend`. The sentence names the object, its owning package and its scope. |
+
+The business packages the platform delivers are **not** kernel packages: Tasks and Notes
+(`sys_task`, `sys_note`) and Workbench declare scope `project`, so a pair still adds a
+field to a task, like it does to an object an installed app ships.
+
+**The way out.** Keep the data in an object of your own package with a lookup to the kernel
+object — a `user` or `lookup` field naming `sys_user` — or extend an object an installed app
+or a platform business package ships. The refusal says the same.
+
+**A row stored before the refusal** (upgrade entry `object-extension-kernel-object-refused`,
+listed by `os migrate meta --from 18`) is not dropped: it stays served, the boot names it
+in one `error` line (`[metadata_kernel_object_extension]`) with that entry and the way out,
+and its next save, publish or restore is refused. Move its data to an object of your own
+with a lookup, then delete the row. A row in a kernel package's own pair (`KERNEL_ID.custom`,
+which the 18.3.0 ensure door created) is served as it is until the kernel whitelist
+version re-identifies that pair; its line asks for no move.
 
 ---
 

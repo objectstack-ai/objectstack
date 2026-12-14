@@ -26,6 +26,34 @@ import { recordedActor } from './actors.js';
 import { approvalNotice, type ApprovalNoticeInput, type ApprovalNotificationPayload } from './notice.js';
 import type { ApprovalEngine, ApprovalMessagingSurface, ApprovalServiceOptions } from './options.js';
 
+/**
+ * [#40763] The notices that ask their recipient to act on a request: the
+ * opening, a hand-over, an out-of-office cover, a reminder and an escalation.
+ * A recall takes them off the bell of the approvers it tells.
+ */
+export const ACT_ON_REQUEST_TOPICS: ReadonlySet<string> = new Set([
+  'approval.requested',
+  'approval.reassigned',
+  'approval.ooo_substituted',
+  'approval.reminder',
+  'approval.escalated',
+]);
+
+/**
+ * [#40763] The messaging service's mark-read door that names its recipient
+ * (`MessagingService.markRead`, `INotificationService.markRead`), declared
+ * here structurally as the rest of the surface is (`ApprovalMessagingSurface`):
+ * a recall is made by the submitter, and the notices it retracts are the
+ * approvers', so the caller-scoped door cannot reach them.
+ */
+interface ApprovalInboxMarkRead {
+  markRead(userId: string, ids: readonly string[]): Promise<unknown>;
+}
+
+function offersMarkRead(messaging: unknown): messaging is ApprovalInboxMarkRead {
+  return !!messaging && typeof (messaging as Partial<ApprovalInboxMarkRead>).markRead === 'function';
+}
+
 /** What `ApprovalService` hands its one {@link ApprovalNotifier}. */
 export interface ApprovalNotifierDeps {
   readonly engine: ApprovalEngine;
@@ -58,6 +86,11 @@ export class ApprovalNotifier {
   private readonly publicBaseUrl: string;
   private readonly getConsoleUrl?: ConsolePageComposer;
   private readonly display: ApprovalDisplay;
+  /**
+   * [#40628] Set once an e-mailed notice has gone out with a relative link
+   * ({@link warnRelativeEmailLink}): the warning is said once per service.
+   */
+  private relativeEmailLinkWarned = false;
 
   constructor(deps: ApprovalNotifierDeps) {
     this.engine = deps.engine;
@@ -145,6 +178,7 @@ export class ApprovalNotifier {
         && event.source.id
       ) {
         const actionUrl = `/system/approvals?request=${encodeURIComponent(event.source.id)}`;
+        if (EMAILED_APPROVAL_TOPICS.has(event.topic)) this.warnRelativeEmailLink();
         payload = {
           ...payload,
           actionUrl,
@@ -189,6 +223,28 @@ export class ApprovalNotifier {
     }
     return notified;
   }
+  /**
+   * [#40628] Warn, once per service, when an approval e-mail is about to carry
+   * a relative link: the deployment's public origin resolved to nothing, so a
+   * mail client cannot open the link.
+   *
+   * Said HERE, at the first e-mailed notice, and not at boot: a stack that
+   * opens no approval request sends no approval e-mail, so a boot warning
+   * there (every new project's dev boot and test run) names a problem the
+   * deployment does not have. An address that is set but unusable is still
+   * warned of at boot by the plugin, naming the variable
+   * (`ApprovalsServicePlugin.start`).
+   */
+  private warnRelativeEmailLink(): void {
+    if (this.publicBaseUrl || this.relativeEmailLinkWarned) return;
+    this.relativeEmailLinkWarned = true;
+    this.logger?.warn?.(
+      'ApprovalsServicePlugin: no public base URL — this approval e-mail, and every one after it, links to the '
+      + 'request with a relative URL, which a mail client cannot open. Set OS_BASE_URL (or OS_AUTH_URL) to this '
+      + 'deployment\'s address, or pass the publicBaseUrl option.',
+    );
+  }
+
   /**
    * [#24753] Tell the submitter how their approval ended. A send-back
    * (`approval.returned`) and a question (`approval.request_info`) already
@@ -283,6 +339,93 @@ export class ApprovalNotifier {
       }),
     });
   }
+  /**
+   * [#40763] Tell the approvers a recall took a request away from, and take
+   * the notices that asked them to act on it off their bell.
+   *
+   * `slate` is the request's pending slate as it stood before the recall
+   * emptied it: each concrete approver on it (a user id or an e-mail, never a
+   * `type:value` literal, which names no one) is told once, by
+   * `approval.recalled`, with a sentence naming the record and the person who
+   * recalled it (the submitter, or the administrator whose override recalled
+   * it; no person for a system recall). The recaller is not told about their
+   * own recall.
+   *
+   * Then every notice of {@link ACT_ON_REQUEST_TOPICS} about the request is
+   * marked read for each of them through the messaging service's mark-read
+   * door, so the request no longer counts in their badge: a notice they were
+   * not sent writes nothing there. A messaging service without that door, or
+   * a store with no notification events, leaves the bell as it was.
+   *
+   * A recall from the revise window has no pending slate (the send-back
+   * emptied it), so it tells no one. Best-effort like every `notify()`: the
+   * recall is durable before this runs, so nothing here can fail it.
+   */
+  async notifyRecall(
+    request: {
+      readonly id: string; readonly object_name: string; readonly record_id: string;
+      readonly organization_id?: string | null;
+    },
+    slate: readonly string[],
+    context: ExecutionContext,
+  ): Promise<void> {
+    const actor = recordedActor(context);
+    const approvers = [...new Set(slate.filter((a) => a && !a.includes(':') && a !== actor))];
+    if (!approvers.length) return;
+    let person: string | undefined;
+    if (actor) {
+      try {
+        person = (await this.display.resolveUserNames([actor])).get(actor) || actor;
+      } catch {
+        person = actor;
+      }
+    }
+    for (const approver of approvers) {
+      await this.notify({
+        topic: 'approval.recalled',
+        organizationId: request.organization_id,
+        audience: [approver],
+        actorContext: context,
+        source: { object: 'sys_approval_request', id: request.id },
+        dedupKey: `approval-recalled-${request.id}-${approver}`,
+        about: { object: request.object_name, recordId: request.record_id },
+        text: (subject) => approvalNotificationText(person
+          ? { title: 'approvalRecalledTitle', body: 'approvalRecalledBody', params: { ...subject, person } }
+          : { title: 'approvalRecalledTitle', body: 'approvalRecalledNoActorBody', params: subject }),
+      });
+    }
+    await this.markActNoticesRead(request.id, approvers);
+  }
+
+  /**
+   * [#40763] Mark every notice of {@link ACT_ON_REQUEST_TOPICS} about
+   * `requestId` read for each of `people`, through the messaging service's
+   * mark-read door (`MessagingService.markRead`, the
+   * `INotificationService.markRead` contract). The events are read off
+   * `sys_notification` by the request they name (`source_object` /
+   * `source_id`), as the system. Best-effort: a failure only logs.
+   */
+  private async markActNoticesRead(requestId: string, people: readonly string[]): Promise<void> {
+    const messaging = this.messaging;
+    if (!people.length || !offersMarkRead(messaging)) return;
+    try {
+      const events = await this.engine.find('sys_notification', {
+        where: {
+          source_object: 'sys_approval_request', source_id: requestId,
+          topic: { $in: [...ACT_ON_REQUEST_TOPICS] },
+        },
+        fields: ['id'], context: this.systemContext,
+      });
+      const ids = (Array.isArray(events) ? events : []).map((e: any) => String(e?.id ?? '')).filter(Boolean);
+      if (!ids.length) return;
+      for (const person of people) await messaging.markRead(person, ids);
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] could not mark the notices about a recalled request read', {
+        request: requestId, error: err?.message ?? String(err),
+      });
+    }
+  }
+
   /**
    * [#34862] The action-link pages' "Open the Approvals Inbox" link: the
    * Console's inbox under the approval links' base and the Console's mount,

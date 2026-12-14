@@ -571,6 +571,12 @@ const ru = {
       postalCode: "Почтовый индекс",
       country: "Страна",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'Заполнить стандартную неделю',
+      standard: 'С понедельника по пятницу, 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'Выберите валюту',
@@ -2797,6 +2803,8 @@ const ru = {
       cryptoRefusalTitle: "Эта установка не может шифровать секреты",
       platformManagedTitle: "Управляется платформой",
       platformManagedBody: "Хостинг-платформа предоставляет и настраивает это для данной среды, поэтому здесь это не настраивается.",
+      notFoundTitle: "Такой страницы настроек нет",
+      notFoundBody: "Страницы настроек с именем «{{namespace}}» нет. Проверьте адрес или откройте страницу из меню «Системные настройки».",
       aiProviderManaged: "Поставщик ИИ, его модель и учётные данные управляются платформой.",
       cryptoRefusalSubjectSuffix: "объявлен зашифрованным, поэтому ничего не было записано.",
       cryptoRefusalNoSubject: "Значение, объявленное зашифрованным, было отклонено, поэтому ничего не было записано.",
@@ -3469,6 +3477,26 @@ const ru = {
       twoFactorUseBackupCodeText: "Использовать резервный код",
       twoFactorUseAuthenticatorText: "Использовать приложение-аутентификатор",
       twoFactorBackText: "Вернуться ко входу",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "Необходимо сменить пароль",
+      forcedPasswordChangeDescription: "Администратор задал для вас временный пароль. Чтобы продолжить, задайте собственный новый пароль.",
+      forcedPasswordChangeNewPasswordLabel: "Новый пароль",
+      forcedPasswordChangeConfirmPasswordLabel: "Подтвердите новый пароль",
+      forcedPasswordChangeRuleText: "Используйте не менее {min} символов.",
+      forcedPasswordChangeSubmitButton: "Изменить пароль и продолжить",
+      forcedPasswordChangeSubmittingButton: "Обновление…",
+      forcedPasswordChangeMismatchError: "Новые пароли не совпадают.",
+      forcedPasswordChangeSameAsTemporaryError: "Выберите новый пароль, отличный от временного.",
+      forcedPasswordChangeTooShortError: "Пароль слишком короткий. Используйте не менее {min} символов.",
+      forcedPasswordChangeTooLongError: "Пароль слишком длинный. Используйте не более {max} символов.",
+      forcedPasswordChangeServerTooShortError: "Этот пароль короче минимальной длины, установленной в этой системе. Выберите пароль длиннее или узнайте минимальную длину у администратора.",
+      forcedPasswordChangeServerTooLongError: "Этот пароль длиннее, чем допускает эта система. Выберите пароль короче.",
+      forcedPasswordChangeWrongPasswordError: "Введён неверный пароль. Проверьте его и попробуйте снова.",
+      forcedPasswordChangeFailedError: "Не удалось изменить пароль.",
+      forcedPasswordChangeSignOutText: "Выйти из аккаунта",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "С возвращением",
@@ -4880,6 +4908,9 @@ const ru = {
       accepted: "Приглашение принято",
       joinedDescription: "Добро пожаловать в {{orgName}}. Вы присоединились в роли {{role}}.",
       joinedWelcome: "Добро пожаловать в {{orgName}}.",
+      alreadyJoinedTitle: "Приглашение уже принято",
+      alreadyJoinedDescription: "Вы состоите в организации {{orgName}}.",
+      openOrganization: "Открыть организацию",
       verifyEmailTitle: "Подтвердите адрес электронной почты",
       verifyEmailDescription: "Адрес электронной почты этой учётной записи должен совпадать с приглашённым и быть подтверждён. Подтвердите его, затем снова откройте ссылку приглашения из почтового ящика.",
       proofInvalid: "Эту ссылку приглашения больше нельзя использовать. Запросите новое приглашение или войдите в существующую учётную запись.",
@@ -5204,6 +5235,8 @@ const ru = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Отправить сообщение',
     scrollToBottom: 'Перейти к последнему сообщению',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: 'Строки прочитаны в {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "Отправится, когда закончится текущий ответ",
@@ -5627,6 +5660,7 @@ const ru = {
     snapshotCurrentUnreadable: 'Не удаётся прочитать текущую запись, поэтому изменения после подачи не отмечены.',
     snapshotChildCurrent: 'Текущие строки: при подаче дочерние строки не сохраняются.',
     snapshotNoFieldAccess: "У вас нет доступа к полям этого объекта; запросите доступ у администратора.",
+    snapshotWithheld: 'Отправленные значения временно недоступны; повторите попытку позже.',
     progressTitle: 'Ход согласования',
     attachmentsTitle: 'Вложения',
     attachmentChip: 'Вложение',
@@ -5852,6 +5886,7 @@ const ru = {
       description: 'Что изменит публикация. Новые элементы добавляются; обновления перезаписывают опубликованную версию.',
       savedToCustomization: 'Сохранено в настройках {{package}}',
       customizationEnvironment: 'Эти изменения хранятся в базе данных этой среды как элементы {{pair}}, а не в исходном коде проекта. В другую среду они попадают только через {{command}}.',
+      packageEnvironment: 'Этот пакет хранится в базе данных этой среды, а не в исходном коде или сборке проекта. В другую среду он попадает только через {{command}}.',
       loading: 'Загрузка ожидающих изменений…',
       loadFailed: 'Не удалось загрузить ожидающие изменения:',
       empty: 'Ничего не ожидает — все черновики опубликованы.',

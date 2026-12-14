@@ -289,9 +289,22 @@ const CALLERS: Record<string, Classification> = {
       'authored target this pin holds (its header names fixed-object reads as outside it); the reads serve nothing to ' +
       'the caller but an order among hits that each passed their own re-check. What keeps the reads to those two ' +
       "objects for every source, saved through the door or not, is the reader itself: it never follows an entry's " +
-      "field; the target refusal only keeps a source saved through this door from naming another object. Pinned by " +
+      "field. The target refusal keeps a source saved through this door from naming another object, and the lint rule " +
+      '`knowledge-source-affinity-field-not-caller-target` keeps a source a package ships from it, in `os validate` and ' +
+      'the publish gate; a source registered in code meets neither. Pinned by ' +
       '`packages/services/service-knowledge/src/__tests__/affinity-38503.test.ts` (a refused save makes no engine call; ' +
       'a `user`-only source reads no row; a `business_unit` source reads its user row and units alone, as the caller)',
+  },
+  // [#38505] A knowledge source's `expand.follow` (ADR-0161, the dated note of 2026-11-29 under K1).
+  'packages/services/service-knowledge/src/knowledge-expand.ts': {
+    kind: 'decided',
+    read:
+      "a knowledge search's `expand.follow` (`relatedOfAnswer` reads, as the caller, the record each followed lookup " +
+      "of an answered hit points at, projected to `id` and the target's display field)",
+    operation: 'get',
+    decision: { file: 'packages/services/service-knowledge/src/knowledge-expand.ts', fn: 'relatedReadOf' },
+    wiring: { file: 'packages/services/service-knowledge/src/knowledge-expand.ts', call: 'relatedReadOf(object, ctx, deps)' },
+    pin: 'packages/services/service-knowledge/src/__tests__/expand-follow-38505.test.ts',
   },
   'packages/qa/scenarios/src/score/scenario-graph.ts': {
     kind: 'not-a-served-read',
@@ -634,6 +647,7 @@ describe('[#22661] every read that reaches a second object asks that object its 
       expect(decided.map((d) => d.decision.fn).sort()).toEqual([
         'assertObjectsExposed',
         'refuseUnservedRelationTarget',
+        'relatedReadOf',
         'servesExpansionTarget',
         'servesLabelTarget',
         'servesPayloadDisplayTarget',

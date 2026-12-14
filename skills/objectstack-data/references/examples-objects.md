@@ -10,7 +10,7 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
 |:--|:--|:--|
 | `color` | `gray` | Tile colour behind the white `icon`: `gray` `blue` `teal` `green` `amber` `orange` `red` `pink` `purple` (no hex). Group the app's objects into a few business families, one name each, as the platform's own objects do: people `blue`, security `purple`, approvals and work `orange`, messaging `pink`, integrations `teal`, reference data and finance `green`, audit and settings `amber`. `red` only for an alert object; one nobody opens gets none |
 | `highlightFields` | derived | Ordered field keys used as a record's compact face: the columns a **related list** renders on the parent's detail page, and what a lookup picker shows. Declare it on the CHILD object (see [Relationships](../rules/relationships.md)) |
-| `nameField` | derived (e.g. `'name'`/`'title'`) | Record-title field: the stored field used as the record's display name. Use a single text/email field; a composite title to import, sort or search by is a stored computed field (a non-`formula` field with an `expression`); a text formula is display-only |
+| `nameField` | derived (e.g. `'name'`/`'title'`) | The stored field used as the record's display name. Use a single text/email field; a composite title to import, sort or search by is a stored computed field (a non-`formula` field with an `expression`); a text formula is display-only |
 | `ownership` | `'user'` | Whether `owner_id` exists at all, a different axis from `sharingModel` |
 
 ### Object Capabilities (`enable`)
@@ -19,7 +19,7 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
 |:--|:--|:--|
 | `fieldHistory` | on | A changed field's old → new values on the activity timeline, served per the reader's field read rule. `false`: off for the object. A field opts out with its own `fieldHistory: false`; a media or structured field (`json`, `address`, `code`…) shows values only with `true`, a credential never. `sys_audit_log` keeps its own grant |
 | `trackHistory` | `false` | Ledger view on the record page and the `history` API verb; not the values switch |
-| `apiMethods` | all | Whitelist over the six primitives (`get`, `list`, `create`, `update`, `delete`, `bulk`); derived verbs (search/export/upsert/…) follow automatically |
+| `apiMethods` | all | Whitelist over the six primitives (`get`, `list`, `create`, `update`, `delete`, `bulk`); derived verbs (search/export/upsert/…) follow automatically. Without `bulk`: no atomic parent-and-lines save, no related-tab Add ([Relationships](../rules/relationships.md)) |
 | `feeds` | `true` | Feed, comments, mentions; `false` hides the feed UI and rejects new comments |
 | `activities` | `true` | Activity timeline (`sys_activity` mirror of CRUD); `false` stops mirroring and hides the timeline |
 | `aiReadable` | — | Platform `sys_*` objects only; on an app object, `false` included, refused at parse |
@@ -91,8 +91,6 @@ export default ObjectSchema.create({
   highlightFields: ['subject', 'status', 'priority'],
   enable: {
     trackHistory: true,
-    feeds: true,
-    activities: true,
   },
   fields: {
     subject:     { type: 'text', required: true, maxLength: 255 },
@@ -161,8 +159,6 @@ contract**, and the canonical patterns.
 
 ## Metadata Protection (`protection`)
 
-Package authors can lock shipped metadata against edits / deletes.
-
 The `protection` block is **declared on the source schema** (`*.object.ts`,
 `*.app.ts`, `*.view.ts`, …) and stripped at load time — it never appears in
 the runtime envelope. The runtime instead populates `_lock`, `_lockReason`,
@@ -175,7 +171,6 @@ A type excerpt, so `check:skill-examples` skips it:
 
 ```ts
 protection?: {
-  /** What Studio can do to this item. */
   lock: 'none' | 'no-overlay' | 'no-delete' | 'full';
   /** REQUIRED: shown in the Studio lock banner (1–500 chars). */
   reason: string;
@@ -213,7 +208,7 @@ export const SysUserObject = ObjectSchema.create({
 The same block works on non-object metadata (apps, views, dashboards, flows,
 agents, tools, skills, reports, email-templates). Enforcement: `PUT`/`DELETE` on
 `/api/v1/meta/:type/:name` return `403 item_locked`, and an artifact lock
-overrides a package lock. Default to **no** `protection` block for
+overrides a package lock. The block is for a code package's source: leave it off
 tenant-authored metadata.
 
 ## Search Fields (`searchableFields`)
@@ -274,6 +269,8 @@ is not object-level `ownership` (`'user' | 'business_unit' | 'org' | 'none'`).
 `place: [{ field: 'tax_id', group: 'basic', after: 'industry' }, { list: 'acme_contract', after: 'crm_opportunity' }]`
 puts the extension's own fields, groups (`{ group: { key, label }, after }`) and child lists
 after (or `before`) a named item, where the target declares `fieldGroups` / `relatedLists`.
+`os validate` / `os build` accept a child list on another app package's object only in one
+artifact (`composeStacks`, `manifest: 'preserve'`), not through `dependencies`.
 
 **A `fieldPatches` patch** (`SKILL.md` trap 3) carries display keys only:
 `label`, `description`, `inlineHelpText`,
@@ -292,9 +289,8 @@ serves the patch text.
 **An object an installed package ships** is extended from the
 base's paired `.custom` package (`hotcrm.custom`; **objectstack-platform**
 § Customizing an installed package), never replaced: it takes no `overrides`
-declaration. Every field the pair adds ends in `__c` (`region__c`). The suffix is
-reserved to the pair, so a `__c` field in any other package, or an unsuffixed
-field in a `.custom` extension, is refused at save, publish and install and by
+declaration. Every field the pair adds ends in `__c` (`region__c`). A `__c` field in
+any other package, or an unsuffixed field in a `.custom` extension, is refused at save, publish and install and by
 `os validate` / `os build`.
 Only the pair's extension also writes `fieldGroups`, `relatedLists` and `actionLayout`
 (**objectstack-ui**), shaped as on an object. A written key replaces that arrangement
@@ -304,3 +300,14 @@ field shows after the last group, an unnamed tab after the listed ones, and
 refused at those doors: use `place`, or for an action its own `locations` and `order`.
 Studio's **Add field** on a base object writes the same extension, as an
 `object_extension` item of the pair.
+A kernel object (its package's scope is `system` or `cloud`: `sys_user`, not `sys_task`)
+takes no `object_extension` item from another package, a pair included: save, publish,
+restore and a pair's install answer `400 VALIDATION_ERROR` at `extend`, which `os validate` /
+`os build` do not foresee. Keep the data in an object of your own
+with a lookup to it.
+
+**A shared list (`picklist`) an installed package ships** gains values as a
+`picklist_extension` item of the pair, stored under the list's name:
+`{ extend: 'industry', options: [{ label: 'Aerospace', value: 'aerospace__c' }] }`.
+It only adds, and every value (not its label) ends in `__c`: `aerospace` is refused
+`400 VALIDATION_ERROR` at `options.0.value`. Studio's **Add option** writes the same item.

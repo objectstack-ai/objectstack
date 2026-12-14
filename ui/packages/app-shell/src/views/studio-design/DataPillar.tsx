@@ -18,7 +18,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { useAdapter, SchemaRendererProvider } from '@object-ui/react';
-import { leadWithNameField } from '@object-ui/core';
+import { leadWithNameField, resolveNameField } from '@object-ui/core';
 import {
   dropServedPicklistOptions,
   extractDraftBody,
@@ -2476,6 +2476,10 @@ export function DataPillar({
                   draftMarkedFields={agentMarkedFields}
                   arrangeContributed={layoutWritable}
                   fieldSources={fieldLayoutSources}
+                  // The field that titles the records (ADR-0079) is badged,
+                  // and the badge opens Settings, where the title is chosen.
+                  titleField={resolveNameField(shownDraft)}
+                  onShowTitleSetting={() => selectViewMode('settings')}
                 />
                 </>
               ) : (

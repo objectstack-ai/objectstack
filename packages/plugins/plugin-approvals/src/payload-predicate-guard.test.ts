@@ -95,7 +95,12 @@ async function expectRefused(probe: Promise<unknown>, words: string): Promise<vo
 describe('[#21154] a query over the approval snapshot by a reader withheld a subject field is refused', () => {
   let engine: ObjectQL;
 
-  const fieldsOf = (object: string) => (object === SUBJECT ? SUBJECT_FIELDS : object === OPEN_SUBJECT ? OPEN_FIELDS : undefined);
+  // Every registered object has a field universe, as the security plugin's answer does.
+  const fieldsOf = (object: string) => (object === SUBJECT ? SUBJECT_FIELDS : object === OPEN_SUBJECT ? OPEN_FIELDS
+    : (() => {
+      const def: any = engine?.registry.getObject(object);
+      return def ? Object.keys(def.fields ?? {}) : undefined;
+    })());
   const security: {
     getReadableFields?: (object: string, context?: any) => Promise<string[] | undefined>;
     getQueryableFields: (object: string, context?: any) => Promise<string[] | undefined>;

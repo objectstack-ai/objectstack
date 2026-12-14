@@ -54,6 +54,9 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 // The surface's reach loads `@objectstack/lint` lazily; pay that load during
 // collection, not inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
+// The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's
+// fields); it is paid at collection as well.
+import '@objectstack/metadata-core';
 // The surface mounts the command palette, which reaches the record preview's
 // `lazy()` detail entry: its first load is paid at collection too.
 import '@object-ui/plugin-detail';
@@ -86,6 +89,12 @@ vi.mock('./customizeOverride', async (importOriginal) => ({
   useCustomizeDoorWalled: () => walledFixture,
 }));
 vi.mock('../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
+// objectstack#41119 — whether the runtime config reported a code-project deployment; off unless a case says so.
+let codeProjectFixture = false;
+vi.mock('../../runtime-config', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isCodeProjectRuntime: () => codeProjectFixture,
+}));
 
 /** Each mounted panel's latest props: the top bar's sheet, and the Pending tab's (`embedded`). */
 const panels: { sheet: Record<string, unknown> | null; embedded: Record<string, unknown> | null } = { sheet: null, embedded: null };
@@ -105,6 +114,7 @@ import { formatChangedAt } from '../metadata-admin/listChangedAt';
 import { STUDIO_PACKAGE_MENU_ITEMS } from './StudioPackageMenu';
 import { StudioPackageOverviewPage, type StudioPackageOverviewPageProps } from './StudioPackageOverviewPage';
 import { retiredOrgScopeTarget } from './studioOrgScopeRetired';
+import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
 
 const OWN = 'com.example.sales';
 const INSTALLED = 'com.vendor.crm';
@@ -178,6 +188,7 @@ let doors: string[] = [];
 beforeEach(() => {
   localeFixture = 'en-US';
   walledFixture = false;
+  codeProjectFixture = false;
   adapterFixture = {};
   panels.sheet = null;
   panels.embedded = null;
@@ -194,6 +205,18 @@ beforeEach(() => {
       const path = url.pathname;
       const method = (init?.method ?? 'GET').toUpperCase();
       if (path === '/api/v1/packages') return json({ success: true, data: listed });
+      // objectstack#41133 — the detail door: the listed row with the disable
+      // door's verdict beside it (`true` for a writable package). The ⋯ menu
+      // draws Disable, Enable and Delete from this answer.
+      const detail = /^\/api\/v1\/packages\/([^/]+)$/.exec(path);
+      if (detail && method === 'GET') {
+        const row = (listed as Array<{ manifest: { id: string }; writable?: boolean }>).find(
+          (r) => r.manifest.id === decodeURIComponent(detail[1]),
+        );
+        return row
+          ? json({ success: true, data: { ...row, disableable: row.writable === true } })
+          : json({ success: false, error: { code: 'not_found', message: 'Package not found' } }, 404);
+      }
       const door = /^\/api\/v1\/packages\/([^/]+)\/(commits|export|revert)$/.exec(path);
       if (door) {
         const [, id, verb] = door;
@@ -330,9 +353,26 @@ describe('the overview header: name, two chips, the description, and the ⋯ men
     expect(screen.getAllByTestId('studio-package-menu')).toHaveLength(1);
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
     const content = await screen.findByTestId('studio-package-menu-content');
+    // objectstack#41133 — an enabled, authored package draws every row but
+    // Enable; the rows and what each does are pinned in the menu's own file.
+    await waitFor(() => expect(within(content).getByTestId('studio-package-menu-delete')).toBeInTheDocument(), { timeout: 8000 });
     expect(within(content).getAllByRole('menuitem').map((i) => i.getAttribute('data-testid'))).toEqual(
-      STUDIO_PACKAGE_MENU_ITEMS.map((id) => `studio-package-menu-${id}`),
+      STUDIO_PACKAGE_MENU_ITEMS.filter((id) => id !== 'enable').map((id) => `studio-package-menu-${id}`),
     );
+  });
+
+  it('the state chip follows the package list when it is announced changed (objectstack#41133)', async () => {
+    renderAt(`/studio/${OWN}/overview`);
+    await overviewRead('Sales');
+    const chip = () => within(overviewHeader()).getByTestId('studio-overview-chip-state');
+    expect(chip()).toHaveAttribute('data-enabled', 'true');
+    // The package is disabled elsewhere (the ⋯ menu's Disable announces it).
+    listed = PACKAGE_LIST.data.map((row) => (row.manifest.id === OWN ? { ...row, enabled: false } : row));
+    window.dispatchEvent(new CustomEvent('objectui:packages-changed'));
+    await waitFor(() => expect(chip()).toHaveAttribute('data-enabled', 'false'), { timeout: 8000 });
+    expect(chip()).toHaveTextContent('Disabled');
+    // Still the same page: the row stayed on screen through the re-read.
+    expect(within(overviewHeader()).getByTestId('studio-overview-title')).toHaveTextContent('Sales');
   });
 
   it('CONTROL: no ⋯ for a user without manage_metadata; the header is still drawn', async () => {
@@ -587,13 +627,17 @@ describe('Export is a button of the overview header, and has left the ⋯ menu w
   });
 
   // objectstack#38150 — the adopt row retired with its door (`POST /packages/:id/adopt-orphans`).
-  it('the ⋯ menu holds edit info, duplicate and Manage in Setup: no export row, no revert row, no adopt row', async () => {
+  // objectstack#41133 — Disable and Delete are rows again on an enabled, authored package.
+  it('the ⋯ menu holds edit info, duplicate, disable, delete and Manage in Setup: no export row, no revert row, no adopt row', async () => {
     renderAt(`/studio/${OWN}/overview`);
     await overviewRead('Sales');
     const content = await openMenu();
+    await waitFor(() => expect(within(content).getByTestId('studio-package-menu-delete')).toBeInTheDocument(), { timeout: 8000 });
     expect(within(content).getAllByRole('menuitem').map((i) => i.getAttribute('data-testid'))).toEqual([
       'studio-package-menu-edit',
       'studio-package-menu-duplicate',
+      'studio-package-menu-disable',
+      'studio-package-menu-delete',
       'studio-package-menu-manage',
     ]);
     expect(within(content).queryByText(t('engine.packages.detail.export', 'en-US'))).toBeNull();
@@ -1023,5 +1067,99 @@ describe('a read-only package Studio customizes says its edits are saved as a cu
     renderPage(`/studio/${INSTALLED}/overview`, { packageId: INSTALLED, packageName: 'Vendor CRM', writable: false, publishReadOnly: true });
     await waitFor(() => expect(screen.getByTestId('studio-overview-field-version')).toHaveTextContent('2.0.0'), { timeout: 8000 });
     expect(chip()).toHaveAttribute('title', t('engine.studio.pkg.readonlyHint', 'en-US'));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// objectstack-ai/objectstack#41209 — Studio as the console mounts it
+// ---------------------------------------------------------------------------
+
+/**
+ * The console draws `/studio/*` with no session permission provider; the
+ * entry gate hands its pages the set it loaded. The ⋯ menu (Edit package
+ * info, Duplicate) and Export ask that set, so a `studio.access`-only reader
+ * is offered neither and the server's 403 is never reached.
+ */
+function renderInStudio(entry: string, entrySet: readonly string[]) {
+  return render(
+    <StudioEntryPermissionsProvider value={entrySet}>
+      <MemoryRouter initialEntries={[entry]}>
+        <Routes>
+          <Route
+            path="/studio/:packageId/:tab"
+            element={
+              <StudioPillarRedirect>
+                <StudioDesignSurface />
+              </StudioPillarRedirect>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    </StudioEntryPermissionsProvider>,
+  );
+}
+
+describe('under the console’s Studio gate the overview asks the entry gate’s loaded set (objectstack#41209)', () => {
+  it('a studio.access-only reader gets neither the ⋯ menu nor Export; the header is still drawn', async () => {
+    renderInStudio(`/studio/${OWN}/overview`, ['studio.access']);
+    await overviewRead('Sales');
+    expect(within(overviewHeader()).getByTestId('studio-overview-title')).toHaveTextContent('Sales');
+    expect(screen.queryByTestId('studio-package-menu')).toBeNull();
+    expect(screen.queryByTestId('studio-overview-export')).toBeNull();
+  });
+
+  it('CONTROL: a manage_metadata holder gets both', async () => {
+    renderInStudio(`/studio/${OWN}/overview`, ['studio.access', 'manage_metadata']);
+    await overviewRead('Sales');
+    expect(await within(overviewHeader()).findByTestId('studio-package-menu', undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(exportButton()).toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// objectstack#41119 — a package Studio created, on a code-project deployment
+// ---------------------------------------------------------------------------
+
+describe('a package Studio created says it lives in this database, on a code-project deployment (objectstack#41119)', () => {
+  const CODE = 'com.example.fromsource';
+  const CODE_ROW = {
+    manifest: { id: CODE, name: 'From source', namespace: 'fromsource', version: '1.0.0', type: 'app' },
+    writable: false,
+    enabled: true,
+    source: 'code',
+  };
+  const note = () => within(overviewHeader()).queryByTestId('studio-overview-environment-note');
+
+  it('signal on: the header of a Studio-created package draws the line, naming the export command', async () => {
+    codeProjectFixture = true;
+    renderAt(`/studio/${OWN}/overview`);
+    await overviewRead('Sales');
+    expect(note()).not.toBeNull();
+    expect(note()).toHaveTextContent('os package export');
+    // The description stays beside it.
+    expect(within(overviewHeader()).getByTestId('studio-overview-description')).toHaveTextContent('Pipeline and orders');
+  });
+
+  it('signal on: a package from the project’s source draws no line; CONTROL: its header is read', async () => {
+    codeProjectFixture = true;
+    listed = [...PACKAGE_LIST.data, CODE_ROW];
+    renderAt(`/studio/${CODE}/overview`);
+    await overviewRead('From source');
+    expect(note()).toBeNull();
+  });
+
+  it('signal on: a marketplace package draws no line', async () => {
+    codeProjectFixture = true;
+    renderAt(`/studio/${INSTALLED}/overview`);
+    await overviewRead('Vendor CRM');
+    expect(note()).toBeNull();
+  });
+
+  it('signal off (a hosted environment): a Studio-created package draws no line', async () => {
+    codeProjectFixture = false;
+    renderAt(`/studio/${OWN}/overview`);
+    await overviewRead('Sales');
+    expect(note()).toBeNull();
+    expect(within(overviewHeader()).getByTestId('studio-overview-description')).toHaveTextContent('Pipeline and orders');
   });
 });

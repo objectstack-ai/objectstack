@@ -491,6 +491,10 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
     },
     minApprovals: { label: '最少审批数', help: '所需审批数 —— 「法定人数」方式下为总数,「分组会签」方式下为每组的数量。服务端会做钳制以防死锁。' },
     lockRecord: { label: '锁定记录', help: '此节点待处理期间锁定触发记录,禁止编辑。' },
+    restorePriorValues: {
+      label: '恢复提交前的值',
+      help: '此步骤的请求被驳回、撤回或被放弃时,把记录恢复为触发审批的那次保存之前的值。只有由修改记录触发的审批才有可恢复的值。',
+    },
     approvalStatusField: {
       label: '状态字段',
       help: '将请求状态(待审 / 通过 / 驳回)镜像到的业务对象字段。应为只读。',

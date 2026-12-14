@@ -120,14 +120,17 @@ predicate** over `record` and `previous` (use `P\`...\`` from
 `@objectstack/spec`; SQL-style `=` / `AND` / `IN (...)` is not CEL):
 
 ```typescript
-condition: P`record.annual_revenue != null && record.annual_revenue > 1000000`
-
 condition: P`record.status in ['pending', 'in_review']`
 
-// A TRANSITION — fires only on the update that completes the task,
-// not on later updates of an already-done record
+// A transition: only the update that completes the task
 condition: P`previous.done != true && record.done == true`
 ```
+
+**`beforeFind` / `afterFind` carry no row:** `record` is the read's request and
+`previous` is unbound. Only `record.ast` (the query) and `record.options` (the
+caller's options) evaluate, and validation accepts them on `object: '*'`, not on a
+named object; any other `record.` or `previous` read is refused. Decide in the
+hook body (`ctx.input`, `ctx.user`), or split the read event into its own hook.
 
 **`record` here is the RECORD, not this write's payload.** The condition
 is evaluated against the stored row overlaid with the fields this write carries,
@@ -139,27 +142,23 @@ in neither). So:
 - `record` describes the record's **state**, not the diff. `record.done == true`
   fires on every update of an already-done record, not only on the update that
   set it. **For the transition, compare against `previous`**, as above. `previous` is the stored
-  pre-write row, made total over the same declared fields, and it is the same
-  binding a validation predicate reads.
+  pre-write row, made total over the same declared fields.
 - **`previous` is `null` on insert** (`beforeInsert` / `afterInsert`), so
   `previous == null || …` judges an insert and `previous != null && …` skips
   one; a column read off it there (`previous.done`) has no value and faults.
-  `previous` is UNBOUND only for a write to an existing row whose prior state
-  is not in hand, which fails closed rather than reading an update as an
-  insert. The `before*` dispatch of a predicate (`multi: true`) write is
-  **not** such a case: `beforeUpdate` / `beforeDelete` dispatch once per
-  matched row, each with that row's pre-image as `previous` (ADR-0058 Addendum II,
-  D1/D2), so a transition condition evaluates there exactly as on a
-  single-record write, and `record` is that row's state, stored ⊕ payload. Only
-  the *payload* stays batch-scoped (D3):
+  On a write `previous` is UNBOUND only for one to an existing row whose prior
+  state is not in hand, which fails closed rather than reading an update as an
+  insert. The dispatch of a predicate (`multi: true`) write is
+  **not** such a case: each matched row is dispatched
+  with its pre-image as `previous`, so a transition condition evaluates there
+  exactly as on a single-record write, and `record` is that row's state, stored ⊕ payload. Only
+  the *payload* stays batch-scoped:
   every row's dispatch carries the one payload, so a rewrite made on any row
   applies to every matched row, and a rewrite *decided* per row must assign the
   same key set on every row, in place (`ctx.input.x = …`, never a replaced
   object) — the engine refuses the batch whole, before any write, when two rows'
   key sets differ (`MULTI_UPDATE_HOOK_KEY_DIVERGENCE`, status 400; ADR-0058
   Amendment II.3).
-- **`after*` hooks dispatch once per matched row too**, so a transition condition on `afterUpdate` /
-  `afterDelete` means the same whether the write carried an id or a predicate.
 - **Guard optional values with `!= null`, never with `has(...)`.** A declared
   field holding `null` is *present*, so `has(record.spent)` is uniformly true and
   `has(record.spent) && record.spent > record.budget` still faults on
@@ -167,8 +166,8 @@ in neither). So:
   spelling, not your data.
 
 ⚠️ **An unevaluable condition ABORTS the operation.** A typo'd key
-(`record.stauts`), a column read off `previous` on an insert, or a comparison
-CEL has no overload for does **not** degrade to "the hook did not fire" — it
+(`record.stauts`) or a comparison CEL has no overload for does **not** degrade
+to "the hook did not fire" — it
 **fails the write**.
 
 ---
@@ -187,11 +186,11 @@ CEL has no overload for does **not** degrade to "the hook did not fire" — it
 
 ```jsonc
 body: {
-  language: 'js',                 // 'js' = L2 sandboxed script | 'expression' = L1 pure formula
+  language: 'js',  // 'js' = L2 sandboxed script | 'expression' = L1 pure formula
   source: "/* function body */",
   capabilities: ['api.read', 'api.write', 'log'],  // default: []
-  timeoutMs: 250,                 // optional, ≤ 30000 (hook default 250ms, action 5000ms)
-  memoryMb: 32,                   // optional, ≤ 256 (best-effort under QuickJS)
+  timeoutMs: 250,  // optional, ≤ 30000 (hook default 250ms, action 5000ms)
+  memoryMb: 32,  // optional, ≤ 256 (best-effort under QuickJS)
 }
 ```
 
@@ -268,11 +267,11 @@ record your `if (!row)` cannot catch. So `findOne()`, `findOne({})`
 and `findOne({ where: {} })` **throw**. Be specific in one of three ways:
 
 ```js
-await ctx.api.object('candidate').findOne({ where: { id } });    // by predicate
-await ctx.api.object('candidate').findOne({ search: 'Acme' });   // by search
+await ctx.api.object('candidate').findOne({ where: { id } });  // by predicate
+await ctx.api.object('candidate').findOne({ search: 'Acme' });  // by search
 await ctx.api.object('audit')
   .findOne({ orderBy: [{ field: 'created_at', order: 'desc' }] });// "the newest one"
-await ctx.api.object('candidate').find({ limit: 1 });            // any row will do
+await ctx.api.object('candidate').find({ limit: 1 });  // any row will do
 ```
 
 An unpredicated `find` / `count` is fine: every row is an honest answer.
@@ -312,7 +311,7 @@ The body's VM is **not** Node:
   `Array`, `String`, `Number`, `RegExp`, `Map`, `Set`, `Promise`, `parseInt`,
   `encodeURIComponent`, … — plus `ctx.*` and `await`.
 - **Not available** (verified absent from the QuickJS heap): `console` (use
-  `ctx.log`), `fetch` (use Connectors), `setTimeout` / `setInterval`, `URL`,
+  `ctx.log`), `fetch`, `setTimeout` / `setInterval`, `URL`,
   `TextEncoder` / `TextDecoder`, `structuredClone`, `atob` / `btoa`, `require`,
   Node modules, the filesystem.
 - **Rejected by `objectstack build`:** `import` / `require` / dynamic `import()`,
@@ -340,6 +339,11 @@ On `afterUpdate`, both `ctx.result` and `ctx.input` carry only the fields this
 PATCH touched (`ctx.result` adds `id`). A field you did **not** write — a lookup FK, a status
 you want to branch on — is **absent**, not stale. To read the whole record,
 re-query it by `ctx.result.id`, as the example below does.
+
+An update whose every caller key a strip took (`readonly`, a TRUE `readonlyWhen`, `formula`,
+primary key) writes nothing and runs **no** `afterUpdate`, stamp, roll-up or realtime event: by
+id it answers the current record, by predicate 0, and still reports the drops. A key a
+`beforeUpdate` hook wrote keeps it a real update.
 
 ### ⚠️ Gotcha 2 — cross-object writes obey the *target's* sharing model
 
@@ -394,7 +398,7 @@ export default fillPositionOnHire;
 - **`[BodyRunner] sandboxed hook threw`** *(error)* — the body raised. The
   wrapped message names the hook; the usual causes are a missing capability, a
   `FORBIDDEN` cross-object write (gotcha 2), or a `ReferenceError` from a free
-  identifier or an unavailable global (e.g. `console`).
+  identifier or an unavailable global.
 - **`ctx.log.*` produced no output** — without the `log` capability the call
   **throws**; **with** it, it emits only when the runtime wired a logger into the
   hook context — otherwise it is a **silent no-op**. Treat `ctx.log` as best-effort diagnostics,
@@ -412,12 +416,12 @@ export default fillPositionOnHire;
 ```typescript
 interface HookContext {
   // Immutable
-  id?: string;           // Unique execution ID for tracing
-  object: string;        // Target object name (e.g., 'account')
+  id?: string;  // Unique execution ID for tracing
+  object: string;  // Target object name (e.g., 'account')
   event: HookEventType;  // Current event (e.g., 'beforeInsert')
 
-  input: Record<string, unknown>;    // Operation parameters (MUTABLE)
-  result?: unknown;                  // Operation result (MUTABLE, after* only)
+  input: Record<string, unknown>;  // Operation parameters (MUTABLE)
+  result?: unknown;  // Operation result (MUTABLE, after* only)
   previous?: Record<string, unknown>; // Previous state (update/delete)
 
   session?: {
@@ -427,21 +431,21 @@ interface HookContext {
                              // Privilege is judged by the security service,
                              // never by a session claim.
     accessToken?: string;
-    isSystem?: boolean;      // Elevated system context (engine self-writes).
+    isSystem?: boolean;  // Elevated system context (engine self-writes).
   };
 
   transaction?: unknown;
 
-  ql: IDataEngine;       // ObjectQL engine instance
+  ql: IDataEngine;  // ObjectQL engine instance
   api?: ScopedContext;
   notice?: (message: string) => void;
 
-  // User info shortcut (undefined for system / unauthenticated writes)
+  // User info shortcut
   user?: {
     id?: string;
     name?: string;
     email?: string;
-    organizationId?: string; // Same value as session.organizationId
+    organizationId?: string;
   };
 }
 ```

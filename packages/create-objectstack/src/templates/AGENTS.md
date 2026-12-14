@@ -75,6 +75,7 @@ Run `{{PM}} run build` when you need the compiled `dist/objectstack.json` artifa
 │   ├── picklists/            # Shared option sets that select fields reuse
 │   ├── security/             # Permission sets (what signed-in users may do)
 │   ├── datasets/             # Analytics datasets that dashboard widgets bind to
+│   ├── forms/                # Data-entry forms, each creating a record of one object
 │   ├── data/                 # Sample rows (seeds), loaded on each boot
 │   ├── knowledge/            # Knowledge sources AI clients search by meaning
 │   └── translations/         # One file per language; the config's `i18n` block lists the languages

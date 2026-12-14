@@ -65,7 +65,7 @@
  * several permission sets.
  */
 
-import type { AudienceCaller, Book, DocAudienceReader, ResolvedBook, ResolverDoc } from '@objectstack/spec/system';
+import type { AudienceCaller, Book, DocAudienceReader, ResolvedBook, ResolverDoc, UnreachedBookDoc } from '@objectstack/spec/system';
 import { preferredLocaleFromHeader, renderOperationMessage, resolveBundleLocale } from '@objectstack/spec/system';
 import { apiExposureDenialReason } from '@objectstack/spec/data';
 import { resolveObjectSortability } from '@objectstack/spec/api';
@@ -91,6 +91,8 @@ import { deriveViewContainerObject } from '@objectstack/metadata/view-container'
 import type { ExpandedViewItem } from '@objectstack/spec/ui';
 import { isEndpointMatchAuthority, selectServedEndpoints } from './served-endpoints.js';
 import { logError, logWarn } from './log.js';
+import { listUnopenedBookDocs, warnUnopenedBookDocs, warnUnreachedBookDocs } from './book-unreached-docs.js';
+import type { UnopenedBookDoc } from './book-unreached-docs.js';
 import { metaRepresentationCaching } from './meta-representation-validator.js';
 // [#23072] The recognition sentence and the arity rule's portable halves, for
 // the by-name doors' query decision ({@link metaItemQueryRefusal}).
@@ -460,12 +462,18 @@ export interface DocsAudience {
      * audience has admitted the caller. Its *Uncategorized* group holds only
      * the docs NO book of this audience claims (#27091), so a sibling book's
      * pages never land there. `canRead` is a {@link docReader} over
-     * the same `docs` when the caller already holds one.
+     * the same `docs` when the caller already holds one. `tellUnreached`, when
+     * given, is handed the docs a `'public'` book names but does not reach
+     * (`BookPlacement.unreached`, listed only when asked); `tellUnopened`, when
+     * given, the docs the book lists but whose governing books do not open to
+     * its audience ({@link listUnopenedBookDocs}, computed only when asked).
      */
     readableTree(
         book: Book & { _packageId?: string },
         docs: ResolverDoc[],
         canRead?: DocAudienceReader,
+        tellUnreached?: (unreached: readonly UnreachedBookDoc[]) => void,
+        tellUnopened?: (unopened: readonly UnopenedBookDoc[]) => void,
     ): ResolvedBook;
     /**
      * The book's PAGES this caller may read: the names `book` claims over
@@ -838,11 +846,14 @@ export async function resolveDocsAudience(
             books.find((b: any) => b && b.name === name) ?? deriveImplicitPackageBook(name, name),
         admitsBook: (book: Book) => audienceAllows(book?.audience, caller),
         docReader,
-        readableTree: (book, docs, canRead) => {
+        readableTree: (book, docs, canRead, tellUnreached, tellUnopened) => {
             // [#27091] Every book this audience was built over judges the
             // *Uncategorized* catch-all, so a doc a sibling book places is not
             // this book's orphan (ADR-0046 §6.4).
             const placement = resolveBookPlacement(book, docs, book._packageId, books);
+            tellUnreached?.(placement.unreached);
+            tellUnopened?.(listUnopenedBookDocs(book, placement.pages, (who) =>
+                resolveDocAudienceReader(books as any, docs, who)));
             const tree = placement.tree;
             // The fast path serves the tree whole — no entry can fail an
             // audience every doc passes, and the empty-group drop below is
@@ -1060,6 +1071,60 @@ export function withheldListViewNames(stored: unknown, served: unknown): string[
     const kept = new Set(keysOf(after.listViews));
     for (const key of keysOf(before.listViews)) if (!kept.has(key)) out.push(`listViews.${key}`);
     return out.sort();
+}
+
+// ── The skill instructions strip ──────────────────────────────────────────────
+
+/**
+ * [#40942] The capabilities that admit a caller to a `skill` item's
+ * `instructions` — the maintainer's decision
+ * 「只对成员藏技能指令」. The same pair `RestServer`'s authoring-trail admission
+ * (`AUTHORING_TRAIL_READ_CAPABILITIES`) reads: `setup.access`, which
+ * organization administrators hold by role, is not one. Every caller the
+ * `/meta` save door admits by capability (`manage_metadata`) is, so a skill
+ * loaded to be edited and saved back is always read whole.
+ */
+export const SKILL_INSTRUCTIONS_READ_CAPABILITIES: readonly string[] = Object.freeze(['manage_metadata', 'studio.access']);
+
+/**
+ * [#40942] May this caller read a skill's `instructions`? A holder of one of
+ * {@link SKILL_INSTRUCTIONS_READ_CAPABILITIES}, read through
+ * {@link callerSystemPermissions}, the one caller reading every arm of these
+ * gates asks — so a caller with no signed-in user is the system caller it is
+ * on every arm (an anonymous request is refused before any `/meta` read of a
+ * skill, on both transports) and reads the skill whole. Anything else — a
+ * member, a `setup.access`-only administrator — is served it without.
+ */
+export function mayReadSkillInstructions(caller: unknown): boolean {
+    const sysPerms = callerSystemPermissions(caller as MetaReadGateCaller | undefined);
+    return !sysPerms || SKILL_INSTRUCTIONS_READ_CAPABILITIES.some((p) => sysPerms.has(p));
+}
+
+/**
+ * [#40942] A skill as a caller {@link mayReadSkillInstructions} does not admit
+ * is served it: without its `instructions` key, every other key as stored. The
+ * same object when it carries none; the input is never mutated, so the store
+ * and the runtime that loads skills from it (the `ask` prompt assembly,
+ * package skills) read the whole item, as before.
+ */
+export function withoutSkillInstructions<T>(document: T): T {
+    if (!document || typeof document !== 'object' || Array.isArray(document)) return document;
+    if (!Object.prototype.hasOwnProperty.call(document, 'instructions')) return document;
+    const { instructions: _withheld, ...rest } = document as Record<string, unknown>;
+    return rest as T;
+}
+
+/**
+ * [#40942] What the skill strip withheld from `stored` when the gate served
+ * `served`: `['instructions']`, or empty. The plain read's cached arm folds it
+ * into its shared validator beside {@link withheldListViewNames}, so a member
+ * and an author are never answered one `ETag` for two different bodies.
+ */
+export function withheldSkillInstructions(stored: unknown, served: unknown): string[] {
+    if (!stored || typeof stored !== 'object' || stored === served) return [];
+    if (!Object.prototype.hasOwnProperty.call(stored, 'instructions')) return [];
+    const kept = !!served && typeof served === 'object' && Object.prototype.hasOwnProperty.call(served, 'instructions');
+    return kept ? [] : ['instructions'];
 }
 
 // ── The app and dashboard filters ─────────────────────────────────────────────
@@ -1754,6 +1819,8 @@ const DOCS_HOLDER_MESSAGE = 'This documentation is limited to holders of a permi
  *    it made the doc unclaimed, i.e. `org`, and served it to every member.
  *    Refused `401 UNAUTHENTICATED` anonymous, `403 PERMISSION_DENIED`
  *    otherwise; holdings that cannot be resolved deny (ADR-0049).
+ *  - `skill` — [#40942] served without its `instructions` to a caller
+ *    {@link mayReadSkillInstructions} does not admit; never refused.
  *
  * One audience resolution, the docs reads' own ({@link resolveDocsAudience}),
  * for every door — ⛔ no second resolver. NOT here: the ADR-0106 object mask,
@@ -1873,6 +1940,16 @@ export function createMetaItemReadGate(
     // three documents, `/diff` up to three, against one caller.
     let callerOnce: Promise<MetaReadGateCaller | undefined> | undefined;
     const resolveCallerOnce = (): Promise<MetaReadGateCaller | undefined> => (callerOnce ??= sources.resolveCaller());
+
+    if (metaType === 'skill') {
+        // [#40942] Served whole to an author, and without `instructions` to
+        // anyone else ({@link mayReadSkillInstructions}), on every door and
+        // under both `arms`: a per-caller projection that refuses nothing.
+        return async (document) => {
+            if (document == null) return serve(document);
+            return serve(mayReadSkillInstructions(await resolveCallerOnce()) ? document : withoutSkillInstructions(document));
+        };
+    }
 
     if (metaType === 'dashboard') {
         return async (document) => {
@@ -2047,6 +2124,8 @@ export function createMetaItemReadGate(
  *    identity, so a listed doc reads exactly as its by-name read does. The
  *    fast path (no set-gated book anywhere) serves an authenticated caller
  *    every doc.
+ *  - `skill` — [#40942] each skill without its `instructions` for a caller
+ *    {@link mayReadSkillInstructions} does not admit — the item arm's rule.
  *
  * Every other type is returned as given. One audience resolution, the docs
  * reads' own ({@link resolveDocsAudience}) — ⛔ no second resolver.
@@ -2148,6 +2227,21 @@ export function createMetaListReadGate(
                 const gated = filterObjectListViewsForUser(it, sysPerms);
                 if (gated !== it) changed = true;
                 return gated;
+            });
+            return changed ? out : items;
+        };
+    }
+
+    if (metaType === 'skill') {
+        // [#40942] The list face of the `skill` arm above: each skill without
+        // its `instructions` for a caller who may not read them.
+        return async (items) => {
+            if (items.length === 0 || mayReadSkillInstructions(await sources.resolveCaller())) return items;
+            let changed = false;
+            const out = items.map((it: any) => {
+                const served = withoutSkillInstructions(it);
+                if (served !== it) changed = true;
+                return served;
             });
             return changed ? out : items;
         };
@@ -5754,6 +5848,14 @@ export interface MetaBookTreeSources
     listTreeInput(type: 'book' | 'doc', packageId: string | undefined): Promise<unknown>;
     /** This request's locale, as {@link MetaItemAnswerSources.requestLocale} reads it. */
     requestLocale(i18n?: unknown): string | undefined;
+    /**
+     * The environment this request resolved to, asked only when the book
+     * names a doc it does not reach or lists a doc it does not open, so the
+     * diagnostic names it and each environment is told
+     * ({@link warnUnreachedBookDocs}, {@link warnUnopenedBookDocs}). Absent, or an
+     * answer that is not a string: the line names no environment.
+     */
+    resolveEnvironmentId?(): Promise<unknown>;
 }
 
 /**
@@ -5838,5 +5940,15 @@ export async function createMetaBookTreeAnswer(
         'book',
         book,
     );
-    return { ok: true, tree: audience.readableTree(served as typeof book, docs) };
+    let unreached: readonly UnreachedBookDoc[] = [];
+    let unopened: readonly UnopenedBookDoc[] = [];
+    const tree = audience.readableTree(
+        served as typeof book, docs, undefined, (u) => { unreached = u; }, (u) => { unopened = u; });
+    if (unreached.length > 0 || unopened.length > 0) {
+        const environmentId = await sources.resolveEnvironmentId?.().catch(() => undefined);
+        const named = typeof environmentId === 'string' ? environmentId : undefined;
+        warnUnreachedBookDocs(named, book.name, unreached);
+        warnUnopenedBookDocs(named, book.name, unopened);
+    }
+    return { ok: true, tree };
 }

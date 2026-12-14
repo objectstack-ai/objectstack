@@ -398,3 +398,263 @@ describe.each(ORDERS)('a package\'s implicit book that places the environment\'s
         expect([res.statusCode, treeLabels(res.body)]).toEqual([200, ['environment doc']]);
     });
 });
+
+// ── A doc's audience is judged by the books of its own package ──────────────
+
+/**
+ * Package alpha gates its page on `alpha_ops`; package beta ships no doc of
+ * that name, and its manual reaches the page in one of the ways a book can
+ * place another package's doc. Beta's audience never judges alpha's page.
+ */
+const GATED_NAME = 'alpha_ops_guide';
+const GATED_BODY = 'The alpha operations guide.';
+const ALPHA_GATED_DOC = { name: GATED_NAME, label: 'alpha ops', content: GATED_BODY, group: 'shared', _packageId: ALPHA };
+const alphaGate = {
+    name: 'alpha_gate', label: 'Alpha gate', audience: { permissionSet: 'alpha_ops' }, _packageId: ALPHA,
+    groups: [{ key: 'start', label: 'Start', pages: [GATED_NAME] }],
+};
+const betaReaching = (form: string, audience: unknown) => ({
+    name: 'beta_manual', label: 'Beta manual', audience, _packageId: BETA,
+    groups: [
+        form === 'pinned page' ? { key: 'start', label: 'Start', pages: [GATED_NAME] }
+            : form === 'group scoped to another package' ? { key: 'start', label: 'Start', package: ALPHA, include: '*' }
+                : { key: 'shared', label: 'Shared' },
+    ],
+});
+const REACH_FORMS = ['pinned page', 'group scoped to another package', 'explicit group placement'];
+const readGated = (rest: any, query: Record<string, string> = {}) =>
+    call(rest, '/:type/:name', { type: 'doc', name: GATED_NAME }, query);
+const listedGated = (body: any): string[] => items(body).filter((d: any) => d?.name === GATED_NAME).map((d: any) => d.label);
+
+describe.each(REACH_FORMS)('a doc\'s audience is judged by the books of its own package: another package\'s book reaches it by a %s', (form) => {
+    it('a member outside the package\'s gate is refused the doc at both addresses, and the list leaves it out', async () => {
+        const rest = setup({ books: [alphaGate, betaReaching(form, 'org')], docs: [ALPHA_GATED_DOC] });
+        for (const query of [{}, { package: ALPHA }] as Record<string, string>[]) {
+            const res = await readGated(rest, query);
+            expect(envelope(res)).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+            expect(JSON.stringify(res.body ?? null)).not.toContain(GATED_BODY);
+        }
+        const list = await call(rest, '/:type', { type: 'doc' }, { include: 'content' });
+        expect([list.statusCode, listedGated(list.body)]).toEqual([200, []]);
+        expect(JSON.stringify(list.body ?? null)).not.toContain(GATED_BODY);
+        const tree = await bookTree(rest, 'beta_manual');
+        expect([tree.statusCode, treeLabels(tree.body)]).toEqual([200, []]);
+    });
+
+    it('an anonymous caller is refused a package\'s doc another package\'s public book reaches', async () => {
+        const rest = setup({ books: [betaReaching(form, 'public')], docs: [ALPHA_GATED_DOC], anonymous: true });
+        const res = await readGated(rest, { package: ALPHA });
+        expect(envelope(res)).toEqual({ status: 401, code: 'UNAUTHENTICATED' });
+        const list = await call(rest, '/:type', { type: 'doc' }, { include: 'content' });
+        expect(JSON.stringify(list.body ?? null)).not.toContain(GATED_BODY);
+    });
+
+    it('CONTROL: the holder of the package\'s gate reads it, and the other package\'s tree lists it to them', async () => {
+        const rest = setup({ books: [alphaGate, betaReaching(form, 'org')], docs: [ALPHA_GATED_DOC], permissionSets: ['alpha_ops'] });
+        const res = await readGated(rest, { package: ALPHA });
+        expect([res.statusCode, res.body?.item?.label]).toEqual([200, 'alpha ops']);
+        const tree = await bookTree(rest, 'beta_manual');
+        expect([tree.statusCode, treeLabels(tree.body)]).toEqual([200, ['alpha ops']]);
+    });
+});
+
+describe('a doc\'s audience is judged by the books of its own package: the environment\'s doc', () => {
+    const ENV_GATED_DOC = { name: GATED_NAME, label: 'environment ops', content: GATED_BODY };
+    const envGate = {
+        name: 'env_gate', label: 'Environment gate', audience: { permissionSet: 'env_ops' },
+        groups: [{ key: 'start', label: 'Start', pages: [GATED_NAME] }],
+    };
+
+    it('a package\'s public book does not open the environment\'s gated doc to a member', async () => {
+        const rest = setup({ books: [envGate, betaReaching('pinned page', 'public')], docs: [ENV_GATED_DOC] });
+        const res = await readGated(rest);
+        expect(envelope(res)).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+        expect(JSON.stringify(res.body ?? null)).not.toContain(GATED_BODY);
+    });
+
+    it('CONTROL: an environment book still gates a package\'s doc it claims', async () => {
+        const rest = setup({ books: [envGate], docs: [ALPHA_GATED_DOC] });
+        expect(envelope(await readGated(rest, { package: ALPHA }))).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+        const holder = setup({ books: [envGate], docs: [ALPHA_GATED_DOC], permissionSets: ['env_ops'] });
+        expect((await readGated(holder, { package: ALPHA })).statusCode).toBe(200);
+    });
+});
+
+/**
+ * The environment's own page, bound to no package, that no environment book
+ * claims: a package's public manual reaches it in each way a book can place a
+ * page bound to no package. That manual is not one of the page's own books, so
+ * the page keeps the `org` default on every door.
+ */
+const LOOSE_DOC = { name: GATED_NAME, label: 'environment ops', content: GATED_BODY, group: 'shared', tags: ['ops'] };
+const betaPublicReaching = (form: string) => ({
+    name: 'beta_manual', label: 'Beta manual', audience: 'public', _packageId: BETA,
+    groups: [
+        form === 'pinned page' ? { key: 'start', label: 'Start', pages: [GATED_NAME] }
+            : form === 'name rule' ? { key: 'start', label: 'Start', include: 'alpha_*' }
+                : form === 'tag rule' ? { key: 'start', label: 'Start', include: { tag: 'ops' } }
+                    : { key: 'shared', label: 'Shared' },
+    ],
+});
+const LOOSE_FORMS = ['pinned page', 'name rule', 'tag rule', 'explicit group placement'];
+
+describe.each(LOOSE_FORMS)('a doc\'s audience is judged by its own books: a package\'s public book reaches the environment\'s unclaimed doc by a %s', (form) => {
+    it('an anonymous caller is refused it at the bare address, and the list and the tree leave it out', async () => {
+        const rest = setup({ books: [betaPublicReaching(form)], docs: [LOOSE_DOC], anonymous: true });
+        const res = await readGated(rest);
+        expect(envelope(res)).toEqual({ status: 401, code: 'UNAUTHENTICATED' });
+        expect(JSON.stringify(res.body ?? null)).not.toContain(GATED_BODY);
+        const list = await call(rest, '/:type', { type: 'doc' }, { include: 'content' });
+        expect(listedGated(list.body)).toEqual([]);
+        expect(JSON.stringify(list.body ?? null)).not.toContain(GATED_BODY);
+        const tree = await bookTree(rest, 'beta_manual');
+        expect([tree.statusCode, treeLabels(tree.body)]).toEqual([200, []]);
+    });
+
+    it('CONTROL: a signed-in member reads it, and the package\'s tree lists it to them', async () => {
+        const rest = setup({ books: [betaPublicReaching(form)], docs: [LOOSE_DOC] });
+        const res = await readGated(rest);
+        expect([res.statusCode, res.body?.item?.label]).toEqual([200, 'environment ops']);
+        const tree = await bookTree(rest, 'beta_manual');
+        expect([tree.statusCode, treeLabels(tree.body)]).toEqual([200, ['environment ops']]);
+    });
+});
+
+// ── A public book reaches only the docs it owns, or names ───────────────────
+
+describe('a public book reaches only the docs it owns, or names, on every docs door', () => {
+    const LOOSE_BODY = 'A note written in this environment.';
+    // A doc bound to no package that the book's catch-all names, and another
+    // package's doc whose own `group` names the book's group.
+    const LOOSE_DOC = { name: 'env_note', label: 'environment note', content: LOOSE_BODY };
+    const PLACED_DOC = { name: 'beta_note', label: 'beta note', content: BETA_BODY, group: 'start', _packageId: BETA };
+    const reachingBook = {
+        name: 'alpha_manual', label: 'Alpha manual', audience: 'public', _packageId: ALPHA,
+        groups: [{ key: 'start', label: 'Start', include: '*' }],
+    };
+    const docs = [ALPHA_DOC, LOOSE_DOC, PLACED_DOC];
+    const readNamed = (rest: any, name: string) => call(rest, '/:type/:name', { type: 'doc', name });
+
+    it('an anonymous caller is served the book\'s own doc, and neither doc its rules name without owning', async () => {
+        const rest = setup({ books: [reachingBook], docs, anonymous: true });
+        expect(treeLabels((await bookTree(rest, 'alpha_manual')).body)).toEqual(['alpha doc']);
+        const listed = items((await listDocs(rest)).body).map((d: any) => d.label);
+        expect(listed).toEqual(['alpha doc']);
+        for (const name of ['env_note', 'beta_note']) {
+            const res = await readNamed(rest, name);
+            expect([name, envelope(res)]).toEqual([name, { status: 401, code: 'UNAUTHENTICATED' }]);
+            expect(JSON.stringify(res.body ?? null)).not.toMatch(/environment\. |beta package/);
+        }
+    });
+
+    it('a signed-in member still reads each doc the book does not reach', async () => {
+        const rest = setup({ books: [reachingBook], docs });
+        for (const name of ['env_note', 'beta_note']) {
+            const res = await readNamed(rest, name);
+            expect([name, res.statusCode]).toEqual([name, 200]);
+        }
+    });
+
+    it('the tree read tells the book\'s author which docs the book does not reach, once each', async () => {
+        // The package's tests run with `OS_REST_LOG: silent`; this case reads the line.
+        vi.stubEnv('OS_REST_LOG', 'warn');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const rest = setup({ books: [{ ...reachingBook, name: 'alpha_reach_manual' }], docs, anonymous: true });
+            await bookTree(rest, 'alpha_reach_manual');
+            await bookTree(rest, 'alpha_reach_manual');
+            const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("'alpha_reach_manual'"));
+            expect(lines).toHaveLength(2);
+            expect(lines.find((l) => l.includes("'env_note'"))).toMatch(/group 'start' names it by its rule.*pin/);
+            expect(lines.find((l) => l.includes("'beta_note'"))).toMatch(/its own `group` names the book's group 'start'.*pin/);
+        } finally {
+            warn.mockRestore();
+            vi.unstubAllEnvs();
+        }
+    });
+
+    it('the tree read tells each environment the process serves, and names it', async () => {
+        vi.stubEnv('OS_REST_LOG', 'warn');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const book = { ...reachingBook, name: 'alpha_env_manual' };
+            for (const env of ['env_east', 'env_west', 'env_east']) {
+                const rest = setup({ books: [book], docs, anonymous: true });
+                rest.resolveRequestEnvironmentId = async () => env;
+                await bookTree(rest, 'alpha_env_manual');
+            }
+            const lines = warn.mock.calls.map((c) => String(c[0]))
+                .filter((l) => l.includes("'alpha_env_manual'") && l.includes("'env_note'"));
+            expect(lines.map((l) => l.match(/environment '([a-z_]+)'/)?.[1])).toEqual(['env_east', 'env_west']);
+        } finally {
+            warn.mockRestore();
+            vi.unstubAllEnvs();
+        }
+    });
+
+    it('pinning a doc\'s exact name lists it in the book without publishing it', async () => {
+        const pinning = { ...reachingBook, groups: [{ key: 'start', label: 'Start', pages: [ALPHA_DOC.name, 'env_note', 'beta_note'] }] };
+        const anonymous = setup({ books: [pinning], docs, anonymous: true });
+        for (const name of ['env_note', 'beta_note']) {
+            const res = await readNamed(anonymous, name);
+            expect([name, envelope(res)]).toEqual([name, { status: 401, code: 'UNAUTHENTICATED' }]);
+            expect(JSON.stringify(res.body ?? null)).not.toMatch(/environment\. |beta package/);
+        }
+        expect(treeLabels((await bookTree(anonymous, 'alpha_manual')).body)).toEqual(['alpha doc']);
+        // CONTROL: a signed-in member reads both, and the tree lists them to them.
+        const member = setup({ books: [pinning], docs });
+        for (const name of ['env_note', 'beta_note']) {
+            expect([name, (await readNamed(member, name)).statusCode]).toEqual([name, 200]);
+        }
+        expect(treeLabels((await bookTree(member, 'alpha_manual')).body)).toEqual(['alpha doc', 'environment note', 'beta note']);
+    });
+
+    it('the tree read tells the book\'s author which pinned docs it lists but does not open, once each', async () => {
+        vi.stubEnv('OS_REST_LOG', 'warn');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const pinning = {
+                ...reachingBook, name: 'alpha_pin_manual',
+                groups: [{ key: 'start', label: 'Start', pages: [ALPHA_DOC.name, 'env_note', 'beta_note'] }],
+            };
+            for (const anonymous of [true, false, true]) {
+                await bookTree(setup({ books: [pinning], docs, anonymous }), 'alpha_pin_manual');
+            }
+            const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("'alpha_pin_manual'"));
+            // One line per doc the book does not govern; its own doc is opened, so not named.
+            expect(lines).toHaveLength(2);
+            expect(lines.some((l) => l.includes(`'${ALPHA_DOC.name}'`))).toBe(false);
+            for (const name of ['env_note', 'beta_note']) {
+                expect(lines.find((l) => l.includes(`'${name}'`)))
+                    .toMatch(/listed in public book .* but not opened by it.*governing books.*package menu.*declare an override/);
+            }
+        } finally {
+            warn.mockRestore();
+            vi.unstubAllEnvs();
+        }
+    });
+});
+
+describe('the tree read tells a members book\'s author which docs it lists but does not open', () => {
+    it('another package\'s gated doc an org book pins is named once, its own docs never', async () => {
+        vi.stubEnv('OS_REST_LOG', 'warn');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const book = { ...betaReaching('pinned page', 'org'), name: 'beta_org_manual' };
+            for (let i = 0; i < 2; i++) {
+                await bookTree(setup({ books: [alphaGate, book], docs: [ALPHA_GATED_DOC] }), 'beta_org_manual');
+            }
+            const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("'beta_org_manual'"));
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toMatch(new RegExp(`doc '${GATED_NAME}' \\(package '${ALPHA}'\\) is listed in org book`));
+            expect(lines[0]).toMatch(/a member outside its governing books' gate is refused it/);
+            // CONTROL: where the doc's own package leaves it open, nothing is said.
+            warn.mockClear();
+            await bookTree(setup({ books: [{ ...book, name: 'beta_org_open' }], docs: [ALPHA_GATED_DOC] }), 'beta_org_open');
+            expect(warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("'beta_org_open'"))).toEqual([]);
+        } finally {
+            warn.mockRestore();
+            vi.unstubAllEnvs();
+        }
+    });
+});

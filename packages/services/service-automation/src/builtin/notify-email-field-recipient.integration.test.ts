@@ -51,14 +51,33 @@ interface Row { [key: string]: unknown; id: string }
 function dataEngine(opts: { records?: Record<string, Row[]>; users?: Row[] } = {}) {
     const written: Array<{ object: string; row: Record<string, unknown> }> = [];
     let seq = 0;
-    const tables: Record<string, Row[]> = { ...(opts.records ?? {}), sys_user: opts.users ?? [] };
+    const tables: Record<string, Row[]> = {
+        ...(opts.records ?? {}),
+        sys_user: opts.users ?? [],
+        sys_member: (opts.users ?? []).map((u) => ({ id: `m_${u.id}`, organization_id: 'org_1', user_id: u.id })),
+    };
     const engine = {
         async insert(object: string, row: Record<string, unknown>) {
             const stored = { ...row, id: row.id != null ? String(row.id) : `row_${++seq}` };
             written.push({ object, row: stored });
             return stored;
         },
-        async find() { return []; },
+        // Every user here is a member of the run's organization (`org_1`): the
+        // membership reads the notify node and the messaging resolver make
+        // (`sys_member` by organization and user id, or ids) answer so.
+        // Equality, or `$in` over a list, on plain fields (a combinator or any
+        // other operator is refused); the bound applied after.
+        async find(object: string, query?: { where?: Record<string, unknown>; limit?: number }) {
+            const hits = (tables[object] ?? []).filter((r) => Object.entries(query?.where ?? {}).every(([k, v]) => {
+                const inList = typeof v === 'object' && v !== null && Array.isArray((v as { $in?: unknown }).$in);
+                if (!k.startsWith('$') && inList) return (v as { $in: unknown[] }).$in.includes(r[k]);
+                if (k.startsWith('$') || (typeof v === 'object' && v !== null)) {
+                    throw new Error(`this double matches equality or \`$in\` on plain fields only: ${JSON.stringify(query?.where)}`);
+                }
+                return r[k] === v;
+            }));
+            return typeof query?.limit === 'number' ? hits.slice(0, query.limit) : hits;
+        },
         async findOne(object: string, query?: EngineFindOneQueryInput) {
             assertEngineFindOnePredicate(object, query);
             const where = (query as { where?: Record<string, unknown> } | undefined)?.where ?? {};
@@ -248,7 +267,7 @@ describe('#25647 — a computed recipient address must be a user', () => {
         );
         expect(run.success).toBe(false);
         expect(step?.error?.message).toContain('recipients[0] evaluated to an email address — source: `record.contact_text`');
-        expect(step?.error?.message).toContain('no user holds it');
+        expect(step?.error?.message).toContain("no member of organization 'org_1' holds it");
         expect(step?.error?.message).toContain("`recipients: { emailField: 'FIELD' }`");
         expect(await stack.outbox.list()).toHaveLength(0);
     });
@@ -261,7 +280,7 @@ describe('#25647 — a computed recipient address must be a user', () => {
         const { run, step } = await runOnce(stack, { recipients: [CEL(source)], channels: 'email' }, onCreate('lead_1', LEAD));
         expect(run.success).toBe(false);
         expect(step?.error?.message).toContain(`recipients[0] evaluated to an email address — source: \`${source}\``);
-        expect(step?.error?.message).toContain('no user holds it');
+        expect(step?.error?.message).toContain("no member of organization 'org_1' holds it");
         expect(await stack.outbox.list()).toHaveLength(0);
         await stack.dispatcher.tick();
         expect(stack.mailed).toHaveLength(0);

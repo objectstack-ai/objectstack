@@ -26,7 +26,8 @@ const t = (key: string, options?: Record<string, unknown>) => String(options?.de
 
 const EMPTY_COPY = 'No recent activity';
 const ERROR_COPY = 'An unexpected error occurred.';
-// U+2026, matching `common.loading` in the en pack.
+// U+2026, matching `common.loading` in the en pack: the pending line's
+// accessible name, never drawn text (objectstack#40086).
 const LOADING_COPY = 'Loading…';
 
 const ROW = {
@@ -55,7 +56,13 @@ describe("Home's activity card reads the feed's status and grant (objectui#12081
 
   it('a read still in flight claims nothing about the feed', () => {
     card({ value: [], status: 'loading', readable: true });
-    expect(screen.getByTestId('home-activity-unanswered')).toHaveTextContent(LOADING_COPY);
+    const line = screen.getByTestId('home-activity-unanswered');
+    expect(line).toHaveAttribute('data-status', 'loading');
+    // One grey bar in the line's 16 px, no words drawn (objectstack#40086).
+    expect(line).toHaveTextContent(/^$/);
+    expect(line.querySelectorAll('.animate-pulse')).toHaveLength(1);
+    expect(line.querySelector('[data-testid="home-row-skeleton"] > .h-4')).not.toBeNull();
+    expect(screen.getByRole('status', { name: LOADING_COPY })).toBeInTheDocument();
     expect(screen.queryByText(EMPTY_COPY)).not.toBeInTheDocument();
   });
 

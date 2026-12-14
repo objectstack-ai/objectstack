@@ -35,8 +35,9 @@ describe('[#39526] sys_http_delivery.event — the select and its vocabulary', (
     expect(fields.event.multiple ?? false).toBe(false);
   });
 
-  it('offers exactly the spec data-event vocabulary, per-record and bulk', () => {
-    const spec = [...DataEventType.options, ...BulkDataEventType.options];
+  it('offers exactly the spec data-event vocabulary, per-record and bulk, plus the test send', () => {
+    // [#40711] `webhook.test`: a test delivery sent from the webhook's record in Setup.
+    const spec = [...DataEventType.options, ...BulkDataEventType.options, 'webhook.test'];
     expect([...optionValues()].sort()).toEqual([...spec].sort());
     expect([...HTTP_DELIVERY_EVENT_VALUES].sort()).toEqual([...spec].sort());
   });
@@ -70,6 +71,7 @@ describe('[#39526] httpDeliveryEventOf — the derivation the outbox writes', ()
     ['data.record.deleted', 'data.record.deleted'],
     ['data.records.updated', 'data.records.updated'],
     ['data.records.deleted', 'data.records.deleted'],
+    ['webhook.test', 'webhook.test'],
   ])('a webhook label %s is its own event', (label, event) => {
     expect(httpDeliveryEventOf(label)).toBe(event);
   });

@@ -145,3 +145,38 @@ describe('where each tab comes from (card item 7)', () => {
     expect(source('meeting', 'lead__c')).toEqual({ kind: 'environment' });
   });
 });
+
+/**
+ * objectstack#41112 — the installed-tabs ranking reads an entry as the
+ * derivation does: a record pointer's list of a child that also holds a lookup
+ * here (`byFieldOnly`) sits at its `child.field` entry, not at the bare
+ * child's. The catalog offers the pointer list (objectstack#41201).
+ */
+describe('a record pointer tab ranks at its child.field entry (objectstack#41112)', () => {
+  const toProject = { type: 'lookup', reference: 'project' };
+  const pointer = { object_name: { type: 'text' }, record_id: { type: 'text', referenceVia: 'object_name' } };
+  const rank = (childFields: Record<string, unknown>) => {
+    const project = { name: 'project', _packageId: BASE, relatedLists: ['call', 'x', 'call.record_id'] };
+    const objects = [
+      project,
+      { name: 'call', _packageId: BASE, fields: childFields },
+      { name: 'x', _packageId: BASE, fields: { project: toProject } },
+    ];
+    // objectstack#41201 — the catalog offers the pointer list itself.
+    const catalog = recordTabsCatalog(project, objects);
+    const list = catalog.candidates.find((c) => c.id === 'call.record_id')!.list;
+    return { list, order: initialInstalledTabsDraft(project, objects, catalog).order };
+  };
+
+  it("['call', 'x', 'call.record_id'] for a child with a lookup here: call.project, x, then the pointer", () => {
+    const { list, order } = rank({ project: toProject, ...pointer });
+    expect(list.byFieldOnly).toBe(true);
+    expect(order).toEqual(['call.project', 'x.project', 'call.record_id', 'sys_approval_request', 'sys_activity']);
+  });
+
+  it('control: a child with no lookup here (as sys_task) ranks its pointer at the bare entry', () => {
+    const { list, order } = rank(pointer);
+    expect(list.byFieldOnly).toBeUndefined();
+    expect(order).toEqual(['call.record_id', 'x.project', 'sys_approval_request', 'sys_activity']);
+  });
+});

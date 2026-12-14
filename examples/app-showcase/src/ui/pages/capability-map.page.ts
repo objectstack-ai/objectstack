@@ -12,8 +12,9 @@ import { definePage } from '@objectstack/spec/ui';
  * (`kind: 'html'` constrained JSX — parsed, never executed, ADR-0080; theme
  * tokens per ADR-0065).
  *
- * The AI card is deliberately a "deferred" card, not a demo: agents are
- * platform-owned (ADR-0063) and the open framework exposes AI via MCP only —
+ * The AI card is deliberately a "deferred" card, not a demo: a package may
+ * declare its own agents (ADR-0164), but running one needs the AI service,
+ * and the open framework exposes AI via MCP only —
  * the coverage manifest waives agent/tool/skill with issue #2610. Never
  * advertise what the runtime doesn't deliver (Prime Directive #10).
  */
@@ -81,7 +82,7 @@ ${card('security', 'Roles, permissions & sharing', 'A role hierarchy, permission
   ['apps/com.example.showcase/showcase_private_note', 'Private Notes (owner-only)'],
   ['docs/showcase_tour_security', 'Read the Security tour'],
 ])}
-${card('ai · deferred', 'Agents, tools & skills', 'Deliberately not demonstrated here: agents are platform-owned (ADR-0063) and the open framework exposes AI via MCP only. The coverage manifest waives agent/tool/skill with a tracking issue instead of faking a demo.', [
+${card('ai · deferred', 'Agents, tools & skills', 'Deliberately not demonstrated here: skills extend the chat agents and a package may declare its own agents (ADR-0164), but running one needs the AI service, and the open framework exposes AI via MCP only. The coverage manifest waives agent/tool/skill with a tracking issue instead of faking a demo.', [
   ['https://github.com/objectstack-ai/objectstack/issues/2610', 'Tracking issue #2610'],
 ])}
   </box>

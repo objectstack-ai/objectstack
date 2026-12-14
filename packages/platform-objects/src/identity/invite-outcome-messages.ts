@@ -51,6 +51,17 @@ export const RESEND_INVITATION_OUTCOME_MESSAGES = {
 } as const;
 
 /**
+ * [#40960, ruling B, record 7636978050] The toast tone of the outcomes above
+ * (`ActionSchema.outcomeSeverity`), on the four `invite_user` mirrors and on
+ * `sys_invitation.resend_invitation`: `link_only` is done-but-take-note — the
+ * invitation exists, yet no email went out — so it is a warning, not a green
+ * success. `sent` is left out and stays success.
+ */
+export const INVITE_OUTCOME_SEVERITY = {
+  link_only: 'warning',
+} as const;
+
+/**
  * [#39045, ruling A] The notice the invite dialogs draw BEFORE submit
  * (`ActionSchema.notices`), on a deployment that delivers no mail: the four
  * `invite_user` mirrors and `sys_invitation.resend_invitation`, one spelling

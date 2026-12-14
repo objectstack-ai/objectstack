@@ -15,7 +15,13 @@ import { findNamespaceObjectNameClashes, namespacedHoldersMeet, validateObjectNa
 import { validateNamespaceNotAddressLiteral } from './kernel/address-grammar';
 import { PLATFORM_CAPABILITY_TOKENS, RETIRED_PLATFORM_CAPABILITY_GUIDANCE } from './kernel/platform-capabilities';
 import { DatasourceSchema } from './data/datasource.zod';
-import { isRecordPageBuiltinTab, relatedListEntryName } from './data/related-list-entry';
+import {
+  fieldGroupPointerListRefusal,
+  isPointerRelatedListChild,
+  isRecordPageBuiltinTab,
+  isRecordPointerRelationship,
+  relatedListEntryName,
+} from './data/related-list-entry';
 import { TranslationBundleSchema, TranslationConfigSchema } from './system/translation.zod';
 import { StackServerConfigSchema } from './system/stack-server.zod';
 import { StackEmailConfigSchema } from './system/email-config.zod';
@@ -1194,20 +1200,38 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    *
    * Three-tier composition (Agent → Skill → Tool) aligned with Salesforce
    * Agentforce Topics, Microsoft Copilot Studio Topics, and ServiceNow Now
-   * Assist Skills. Per ADR-0063, **skills (+ tools / MCP) are the only
-   * third-party extension primitive**:
+   * Assist Skills. Per ADR-0063, **skills (+ tools / MCP) are how a third
+   * party extends the two chat agents**; ADR-0164 D1 (amending ADR-0063 §2)
+   * adds a package's own agents, for a different job:
    *
-   * - **agents**: PLATFORM-INTERNAL (ADR-0063 §2). The kernel ships exactly
-   *   two agents — `ask` (data product) and `build` (authoring product) —
-   *   bound by surface, never picked from a roster. Tenant/app-package custom
-   *   agents were withdrawn (ADR-0040 §3 reversed): an agent declared here
-   *   parses, but the runtime catalog filters non-platform agent records, so
-   *   it is not a supported extension surface. Author skills instead.
+   * - **agents**: a package may declare its own agents (ADR-0164 D1). The
+   *   kernel's two chat agents — `ask` (data product) and `build` (authoring
+   *   product) — stay platform-owned, bound by surface, never picked from a
+   *   roster (ADR-0063 §1). A package's agent is not a chat agent: it is run
+   *   on one record, and the platform writes its answer to the record's
+   *   `writeBack` field when one is declared (that target has refusals of its
+   *   own, `validate-agent-write-back.ts`; see `AgentSchema.writeBack`). The
+   *   bounds are judged at build (`os build` / `os validate` / `os lint`), at
+   *   publish and at install (`customerAgentBoundViolations` in
+   *   `@objectstack/lint`); a package's agent is refused when it
+   *   - takes a platform agent name (`ask`, `build`, or their retired
+   *     aliases `data_chat`, `metadata_assistant`);
+   *   - declares `surface: 'build'` (omit it, or write `'ask'`);
+   *   - names a skill whose `surface` is `'build'` (at build, only a skill
+   *     the stack itself declares can be judged), or, at publish and install
+   *     where every skill the deployment has is known, a skill that does not
+   *     exist; a build never refuses an unknown skill name, which may be a
+   *     platform skill.
+   *   At build, a platform package's own stack (manifest `scope` `system`
+   *   or `cloud`) is not judged; the install door judges every package.
+   *   `access` and `permissions` are no bounds: both keys are retired from
+   *   `AgentSchema`, whose own parse refuses them (a run acts as the person
+   *   who started it, so they would grant nothing).
    * - **skills**: Reusable capability bundles ("topics" in Salesforce
-   *   parlance) — THE extension primitive. Each skill groups related tools,
-   *   declares its agent surface affinity (`'ask' | 'build' | 'both'`,
-   *   ADR-0063 §3 — checked by lint, enforced at load) and `triggerConditions`
-   *   (an AND of context field/operator/value) for context-aware activation.
+   *   parlance) — how a third party extends `ask` and `build`. Each skill
+   *   groups related tools, declares its agent surface affinity
+   *   (`'ask' | 'build' | 'both'`, ADR-0063 §3 — checked by lint, enforced at
+   *   load) and `triggerConditions` (an AND of context field/operator/value) for context-aware activation.
    *   Activation is that intersected with the agent's own skill allowlist —
    *   there is no phrase list: `triggerPhrases` was retired in #3896 because
    *   phrases were never matched against the user's message, and the key is now
@@ -1223,9 +1247,9 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    *   for AI-presentation refinement (Phase 2: LLM description, parameter
    *   narrowing, flow exposure) and has no runtime reader until that lands.
    */
-  agents: z.array(AgentSchema).optional().describe('AI Agents — platform-internal (ADR-0063 §2): the kernel ships exactly two (ask/build); third parties extend via skills, not agents'),
+  agents: z.array(AgentSchema).optional().describe("AI Agents a package declares (ADR-0164 D1): run on one record; the platform writes the answer to writeBack when declared (a target with refusals of its own). Refused at build, publish and install when the agent takes a platform agent name (ask, build, data_chat, metadata_assistant), declares surface 'build', or names a 'build'-surface skill (at build, only one the stack declares); at publish and install where every skill is known, also when it names a skill that does not exist. The retired keys access and permissions are refused by the agent schema itself. The chat agents ask/build stay platform-owned and are extended via skills"),
   tools: z.array(ToolSchema).optional().describe('AI Tool metadata records — optional refinement layer, never required: the default path is skills referencing platform tools or materialised action tools, action_<object>__<action> or action_<action> for a top-level action (ADR-0109)'),
-  skills: z.array(SkillSchema).optional().describe('AI Skills (reusable capability bundles — the third-party AI extension primitive, ADR-0063)'),
+  skills: z.array(SkillSchema).optional().describe('AI Skills (reusable capability bundles — how a third party extends the ask/build chat agents, ADR-0063)'),
   /**
    * [ADR-0160 D1] Context packs: which of one record's fields, related lists
    * and body text are handed to a model, read as the caller by
@@ -4780,6 +4804,18 @@ const RELATED_LIST_AUDIT_FKS: ReadonlySet<string> = new Set(['created_by', 'upda
  * whose `reference` is this object. An entry is a child object name (every
  * relationship of that child), or `object.field` (that one FK).
  *
+ * [#40888] A child's record pointer (a `text` field declaring `referenceVia`,
+ * `isRecordPointerRelationship`) is an inbound relationship of EVERY object,
+ * since its sibling column can name any of them: `sys_task` and `sys_note`
+ * declare one, so an object's `relatedLists` may name them. A bare name of a
+ * child that also has an FK to this object keeps naming its FKs alone (the
+ * pointer is `child.field`), and a pointer whose `referenceVia` names no other
+ * field of the child is none. A field group naming only pointers is refused
+ * by `fieldGroupPointerListRefusal` (a pointer list is never a body table);
+ * one naming an FK is judged on it as before. The built-in tab names keep their branch, which runs
+ * first, and a child carrying a built-in or activity-stream part name gives no
+ * pointer list (`isPointerRelatedListChild`).
+ *
  * A cross-object question, so it is judged here, where every child's fields
  * are known, and not in the object's own parse. The children are the stack's
  * `objects`, every `packages[].manifest.objects`, and the fields their
@@ -4842,9 +4878,19 @@ function collectRelatedListNameErrors(
 
   // Parent name → its inbound relationships, in child then field order.
   const inbound = new Map<string, NamedInboundRelationship[]>();
+  // [#40888] The record pointers: inbound relationships of every parent.
+  const pointers: NamedInboundRelationship[] = [];
   for (const [child, fields] of fieldsByObject) {
     for (const [field, def] of Object.entries(fields)) {
       const fieldDef = asRecord(def);
+      if (fieldDef && isRecordPointerRelationship(fieldDef)) {
+        // Its object half must be another field of the child (ADR-0052 §5).
+        const via = fieldDef.referenceVia as string;
+        if (isPointerRelatedListChild(child) && via !== field && hasOwnKey(fields, via) && asRecord(fields[via])) {
+          pointers.push({ child, field, def: fieldDef });
+        }
+        continue;
+      }
       if (!fieldDef || (fieldDef.type !== 'lookup' && fieldDef.type !== 'master_detail')) continue;
       if (typeof fieldDef.reference !== 'string' || RELATED_LIST_AUDIT_FKS.has(field)) continue;
       const list = inbound.get(fieldDef.reference) ?? [];
@@ -4869,13 +4915,20 @@ function collectRelatedListNameErrors(
     const parentName = parent.name as string;
     if (seen.has(parentName)) continue;
     seen.add(parentName);
-    const relationships = inbound.get(parentName) ?? [];
-    // The inbound relationships an entry names: every FK of a bare child, or the one `object.field`.
+    const fks = inbound.get(parentName) ?? [];
+    const relationships = [...fks, ...pointers];
+    // The inbound relationships an entry names: the one `object.field`, or
+    // every FK of a bare child. [#40888] A bare child with no FK to this
+    // object names its pointers; one with an FK keeps naming its FKs alone.
     const namedBy = (entry: string): NamedInboundRelationship[] => {
       const dot = entry.indexOf('.');
-      const child = dot === -1 ? entry : entry.slice(0, dot);
-      const field = dot === -1 ? undefined : entry.slice(dot + 1);
-      return relationships.filter((r) => r.child === child && (field === undefined || r.field === field));
+      if (dot !== -1) {
+        const child = entry.slice(0, dot);
+        const field = entry.slice(dot + 1);
+        return relationships.filter((r) => r.child === child && r.field === field);
+      }
+      const own = fks.filter((r) => r.child === entry);
+      return own.length > 0 ? own : pointers.filter((r) => r.child === entry);
     };
     const judge = (entry: unknown, where: string): void => {
       if (typeof entry !== 'string') return;
@@ -4884,7 +4937,8 @@ function collectRelatedListNameErrors(
       if (!fieldsByObject.has(child) && (artifactScope.has(child) || isPlatformObjectName(child))) return;
       errors.push(
         `Object '${parentName}' ${where} '${entry}' matches no inbound relationship of '${parentName}' ` +
-          `(a lookup / master_detail field of a child object whose reference is '${parentName}'); ` +
+          `(a lookup / master_detail field of a child object whose reference is '${parentName}', ` +
+          `or a child's record pointer, a text field declaring referenceVia); ` +
           `${spell(relationships)}. Name the child object, or object.field when that child has more than one.`,
       );
     };
@@ -4903,7 +4957,9 @@ function collectRelatedListNameErrors(
         if (record?.relatedList === undefined) return;
         judge(record.relatedList, `fieldGroups[${i}].relatedList`);
         if (typeof record.relatedList !== 'string') return;
-        const refusal = fieldGroupBodyTableRefusal(parentName, i, record.relatedList, namedBy(record.relatedList));
+        const named = namedBy(record.relatedList);
+        const refusal = fieldGroupPointerListRefusal(parentName, i, record.relatedList, named)
+          ?? fieldGroupBodyTableRefusal(parentName, i, record.relatedList, named);
         if (refusal !== undefined) errors.push(refusal);
       });
     }
@@ -6626,13 +6682,13 @@ function validateCrossReferences(
               `App '${appName}' navigation references report '${nav.reportName}' which is not defined in reports.`,
             );
           }
-          // Deep-link auto-run (#4848): a `runAction` that resolves to no
+          // Deep-link open (#4848): a `runAction` that resolves to no
           // defined action is exactly the dead affordance the declared slot
-          // exists to reject — the entry navigates and the auto-run silently
-          // never fires. Size-gated like the dashboard/page/report checks
-          // above: a stack declaring NO actions may be referencing one
-          // provided by another package (lint's `validate-action-name-refs`
-          // still reports it there).
+          // exists to reject — the entry navigates and the action silently
+          // never opens (an address opens an action's dialog, never runs it).
+          // Size-gated like the dashboard/page/report checks above: a stack
+          // declaring NO actions may be referencing one provided by another
+          // package (lint's `validate-action-name-refs` still reports it there).
           if (nav.type === 'object' && typeof nav.runAction === 'string' && actionNames.size > 0 && !actionNames.has(nav.runAction)) {
             errors.push(
               `App '${appName}' navigation deep-link references action '${nav.runAction}' (via runAction) which is not defined in actions (neither stack.actions nor any object's actions).`,

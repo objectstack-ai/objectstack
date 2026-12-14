@@ -4724,8 +4724,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "استثناء تقويم",
-    pluralLabel: "استثناءات التقويم",
+    label: "عطلة أو يوم عمل بديل",
+    pluralLabel: "العطلات وأيام العمل البديلة",
     description: "استثناءات مؤرّخة لتقويم العمل: العطلات الرسمية وأيام العمل التعويضية وأيام الإغلاق. يحمل يوم العمل فترات عمله كاملة.",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "الكل",
         emptyState: {
-          title: "لا توجد استثناءات تقويم بعد",
+          title: "لا توجد عطلات أو أيام عمل بديلة بعد",
           message: "أضف صفًا لكل عطلة أو يوم عمل تعويضي، أو استورد سنة كاملة منها من ملف."
         }
       }
@@ -5031,11 +5031,26 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "وقت الإكمال",
         help: "تكتبه المنصة عندما تصبح الحالة مكتملة، وتمسحه عندما تتغير عنها."
       },
+      object_name: {
+        label: "الكائن المرتبط",
+        help: "الاسم البرمجي لكائن السجل الذي تخصّه هذه المهمة. يُعيَّن مع «مرتبط بـ» أو يُترك الاثنان فارغين."
+      },
+      record_id: {
+        label: "مرتبط بـ",
+        help: "السجل الذي تخصّه هذه المهمة، ويمكن أن يكون سجلًا من أي كائن."
+      },
       owner_id: {
         label: "المالك"
       }
     },
     _views: {
+      by_due_date: {
+        label: "حسب تاريخ الاستحقاق",
+        emptyState: {
+          title: "لا توجد مهام بعد",
+          message: "تظهر هنا المهام التي يمكنك رؤيتها، الأقرب استحقاقًا أولًا."
+        }
+      },
       assigned_to_me: {
         label: "المسندة إليّ",
         emptyState: {
@@ -5069,6 +5084,14 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "العنوان المعروض",
         help: "العنوان، أو السطر الأول من النص عندما يكون العنوان فارغًا. تحافظ عليه المنصة."
+      },
+      object_name: {
+        label: "الكائن المرتبط",
+        help: "الاسم البرمجي لكائن السجل الذي تخصّه هذه الملاحظة. يُعيَّن مع «مرتبط بـ» أو يُترك الاثنان فارغين."
+      },
+      record_id: {
+        label: "مرتبط بـ",
+        help: "السجل الذي تخصّه هذه الملاحظة، ويمكن أن يكون سجلًا من أي كائن."
       },
       owner_id: {
         label: "المالك"

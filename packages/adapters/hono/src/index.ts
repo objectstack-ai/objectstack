@@ -55,6 +55,11 @@ import {
   resolveMaxRequestBodyBytes,
   RequestBodyTooLarge,
 } from '@objectstack/plugin-hono-server';
+import { carryTransportPeer, hostTransportPeerReader, type TransportPeerAddressReader } from './transport-peer.js';
+import { installInboundRateLimit, type ObjectStackHonoRateLimitOptions } from './inbound-rate-limit.js';
+
+export type { TransportPeerAddressReader } from './transport-peer.js';
+export type { ObjectStackHonoRateLimitOptions } from './inbound-rate-limit.js';
 
 export interface ObjectStackHonoCorsOptions {
   /** Enable or disable CORS. Defaults to true. */
@@ -104,6 +109,43 @@ export interface ObjectStackHonoOptions {
    * @default 10485760
    */
   maxRequestBodyBytes?: number;
+  /**
+   * How this runtime reports the connecting peer's address for a request.
+   *
+   * Unset, the peer is the Node socket `@hono/node-server` exposes on
+   * `c.env.incoming`, read as before. A host on a runtime without a Node
+   * socket (Bun, Deno, Cloudflare Workers, Vercel and other edge runtimes)
+   * supplies the transport peer here, in code: typically
+   * `(c) => getConnInfo(c).remote.address` with its runtime's Hono helper (the
+   * README maps each runtime to one). Stack metadata never names it.
+   *
+   * Supplied, it is the only source of the peer on every request this app
+   * hands on with one, the default socket read included. An answer that is
+   * not a non-empty string, or a throw, is "no peer". A value that is not a
+   * function makes `createHonoApp` throw.
+   */
+  transportPeerAddress?: TransportPeerAddressReader;
+  /**
+   * The inbound rate limit on this door: the same limiter, in the same shape,
+   * as the main server's `server.security.rateLimit`
+   * (`createDispatcherPlugin({ rateLimit })`). A budget given only to the
+   * dispatcher plugin does not reach this app; a host serving its kernel
+   * through `createHonoApp` hands the budget here.
+   *
+   * Unset, or `budget.enabled` not `true`, nothing is installed. Armed, a
+   * caller over budget is answered `429 RATE_LIMIT_EXCEEDED` with
+   * `Retry-After`, before every route this app registers (`/auth/*`
+   * included) and after CORS, so the answer carries the CORS headers;
+   * `OPTIONS` is never metered. A signed-in caller is keyed by principal,
+   * an anonymous one by the peer `transportPeerAddress` reports (forwarded
+   * headers only under `trustProxy`); with no peer, anonymous callers share
+   * one bucket and the app warns once. Counts live in the kernel `cache`
+   * service when one is registered, else per process (per isolate on a
+   * serverless runtime). An armed budget it cannot honour, or a `trustProxy`
+   * that is `true` or a malformed trusted-network form whether or not the
+   * budget is armed, makes `createHonoApp` throw.
+   */
+  rateLimit?: ObjectStackHonoRateLimitOptions;
   /**
    * @deprecated RETIRED (ADR-0006 Phase 5) — ignored. Multi-tenant routing is
    * owned by the host's `KernelResolver` (registered as the
@@ -671,6 +713,10 @@ export function createHonoApp(options: ObjectStackHonoOptions): Hono {
   // request is forwarded to) reads through it. Resolved now, so a bad value
   // refuses the app instead of serving it with no bound.
   const maxRequestBodyBytes = resolveMaxRequestBodyBytes(options.maxRequestBodyBytes);
+  // The one reader of the transport peer for every request below: the host's,
+  // when it supplied one, else the Node socket. Resolved now, so a bad value
+  // refuses the app instead of serving it.
+  const readPeer = hostTransportPeerReader(options.transportPeerAddress) ?? readTransportPeerAddress;
   installRequestBodyLimit(app, () => maxRequestBodyBytes);
   // Every `/api/` answer tells search engines not to index it, the same lane
   // `HonoHttpServer` installs, so both doors send the same headers.
@@ -746,6 +792,10 @@ export function createHonoApp(options: ObjectStackHonoOptions): Hono {
       }));
     }
   }
+
+  // The inbound rate limit, after CORS (a 429 carries its headers) and before
+  // every route below, `/auth/*` included. Absent or not armed: nothing.
+  installInboundRateLimit(app, { kernel: options.kernel, option: options.rateLimit, readPeer });
 
   /**
    * This mount's shared refusal body, in the envelope `BaseResponseSchema`
@@ -1111,7 +1161,7 @@ export function createHonoApp(options: ObjectStackHonoOptions): Hono {
       if (authService && typeof authService.handleRequest === 'function') {
         // The transport's peer goes along: the auth service establishes the
         // request's client address from it under its own trust rule.
-        const remoteAddress = readTransportPeerAddress(c);
+        const remoteAddress = readPeer(c);
         const response = await authService.handleRequest(c.req.raw, remoteAddress ? { remoteAddress } : {});
         const forwarded = () => new Response(response.body, {
           status: response.status,
@@ -1160,7 +1210,9 @@ export function createHonoApp(options: ObjectStackHonoOptions): Hono {
       // Fallback to legacy dispatcher
       if (method !== 'GET' && method !== 'HEAD') read = await readDispatchBody(c);
       const body = read ? read.value : {};
-      const result = await dispatcher.handleAuth(path, method, body, { request: c.req.raw });
+      // The same peer the `handleRequest` call above passes: the dispatcher's
+      // `/auth` domain hands it to the auth service (`carryTransportPeer`).
+      const result = await dispatcher.handleAuth(path, method, body, { request: carryTransportPeer(c.req.raw, readPeer(c)) });
       // [#23914] A body this adapter could not parse, READ by the domain: the
       // refusal is the answer, whatever the domain answered (see `readDispatchBody`).
       const refusal = read?.refusalRead();
@@ -1223,7 +1275,10 @@ export function createHonoApp(options: ObjectStackHonoOptions): Hono {
       const queryParams = readDispatchQuery(c);
 
       // [#24245] A `HEAD` is dispatched as the `GET` it is answered from (`dispatchedMethod`).
-      const result = await dispatcher.dispatch(dispatchedMethod(method), subPath, read?.value, queryParams, { request: c.req.raw }, prefix);
+      // The same peer the auth mount passes: the dispatcher's identity step and
+      // its `/auth` domain hand it to the auth service (`carryTransportPeer`).
+      const request = carryTransportPeer(c.req.raw, readPeer(c));
+      const result = await dispatcher.dispatch(dispatchedMethod(method), subPath, read?.value, queryParams, { request }, prefix);
       // [#23914] A body this adapter could not parse, READ by the domain: the
       // refusal is the answer, whatever the domain answered (see `readDispatchBody`).
       const refusal = read?.refusalRead();

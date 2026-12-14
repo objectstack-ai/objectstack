@@ -39,7 +39,7 @@
  * stays on the class, the contract, and its function keeps the placeholder.
  */
 
-import { markRunCaller, runCallerOf } from '@objectstack/core';
+import { isRunCallerGuest, markRunCaller, runCallerOf } from '@objectstack/core';
 import type { HookContext } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 
@@ -116,7 +116,13 @@ export function buildSession(execCtx?: ExecutionContext): HookContext['session']
   // the run-caller mark (`@objectstack/core`) says the run has no caller. The
   // mark rides the session so a run this write starts (the record-change
   // trigger) begins for no caller too; nothing else reads it here.
-  if (runCallerOf(execCtx) === null) return markRunCaller(session as object, null) as HookContext['session'];
+  // [ADR-0138] So does the guest the mark names for a run a guest's write
+  // began: a run this write starts began for that guest too, with the guest's
+  // organization facts the mark carries.
+  const runCaller = runCallerOf(execCtx);
+  if (runCaller === null || isRunCallerGuest(runCaller)) {
+    return markRunCaller(session as object, runCaller) as HookContext['session'];
+  }
   return session;
 }
 
@@ -158,6 +164,17 @@ export function buildSession(execCtx?: ExecutionContext): HookContext['session']
  * writer here, never through `session` (ADR-0090 D10 rule 4, as the owner's
  * ruling on objectstack-ai/cloud#3826 reads it; #33786). Each is copied from
  * its `ExecutionContext.performedBy` sibling and nothing else.
+ *
+ * `performedByRunId` rides beside `performedByAgentId` on the same reasoning
+ * (ADR-0164 D6, #40904): an agent run writes AS the person who started it,
+ * and the run id is what tells that write from a chat's in the audit row.
+ *
+ * `approvalRestoreRequestId` and `approvalRestoreFlowName` ride it so the
+ * record-change trigger can tell an approval's restore of its record, and
+ * hold back that approval's own flow from it (ADR-0019 amendment R4 ▲5).
+ * Server-set by the approvals plugin on its one system-context update; read
+ * here from a system context alone, and spent on that write
+ * ({@link withoutApprovalRestoreMark}).
  */
 export function buildProvenance(execCtx?: ExecutionContext): HookContext['provenance'] {
   const flowRunId = (execCtx as any)?.flowRunId;
@@ -170,19 +187,30 @@ export function buildProvenance(execCtx?: ExecutionContext): HookContext['proven
   const performedByAgentId = performedBy?.agentId;
   const performedByConversationId = performedBy?.conversationId;
   const performedByConfirmationId = performedBy?.confirmationId;
+  const performedByRunId = performedBy?.runId;
   const impersonatedBy = (execCtx as any)?.impersonatedBy;
+  // [ADR-0019 amendment R4 ▲5, #40399] The approval's own write: surfaced
+  // only from a system context, which the approvals plugin's restore writes
+  // under, so an ordinary caller's context naming it surfaces nothing; the
+  // own flow's name rides only beside the request id.
+  const approvalRestoreRequestId = execCtx?.isSystem === true ? (execCtx as any)?.approvalRestoreRequestId : undefined;
+  const approvalRestoreFlowName = approvalRestoreRequestId ? (execCtx as any)?.approvalRestoreFlowName : undefined;
   if (
     !flowRunId && !attributedUserId && !performedByClientId && !performedByAgentId
-    && !performedByConversationId && !performedByConfirmationId && !impersonatedBy
+    && !performedByConversationId && !performedByConfirmationId && !performedByRunId && !impersonatedBy
+    && !approvalRestoreRequestId
   ) return undefined;
   return {
     ...(flowRunId ? { flowRunId: String(flowRunId) } : {}),
     ...(flowRootRunId ? { flowRootRunId: String(flowRootRunId) } : {}),
+    ...(approvalRestoreRequestId ? { approvalRestoreRequestId: String(approvalRestoreRequestId) } : {}),
+    ...(approvalRestoreFlowName ? { approvalRestoreFlowName: String(approvalRestoreFlowName) } : {}),
     ...(attributedUserId ? { attributedUserId: String(attributedUserId) } : {}),
     ...(performedByClientId ? { performedByClientId: String(performedByClientId) } : {}),
     ...(performedByAgentId ? { performedByAgentId: String(performedByAgentId) } : {}),
     ...(performedByConversationId ? { performedByConversationId: String(performedByConversationId) } : {}),
     ...(performedByConfirmationId ? { performedByConfirmationId: String(performedByConfirmationId) } : {}),
+    ...(performedByRunId ? { performedByRunId: String(performedByRunId) } : {}),
     ...(impersonatedBy ? { impersonatedBy: String(impersonatedBy) } : {}),
   };
 }
@@ -224,4 +252,19 @@ export function buildUser(execCtx?: ExecutionContext): HookContext['user'] {
     // Undefined on unscoped (platform/community) calls.
     ...(execCtx.tenantId != null ? { organizationId: String(execCtx.tenantId) } : {}),
   };
+}
+
+/**
+ * [ADR-0019 amendment R4 ▲5, #40399] `context` without the approval's
+ * own-write mark (`approvalRestoreRequestId`, `approvalRestoreFlowName`):
+ * the same object when it carries neither, else a copy with every other key.
+ * The mark is spent on the update the approvals plugin names it on: every
+ * repository a scoped api builds over a context (a hook's `ctx.api`, its
+ * `sudo()`, the platform's own system api) writes without it, so a write a
+ * hook makes while the restore runs is an ordinary write.
+ */
+export function withoutApprovalRestoreMark<T extends ExecutionContext | undefined>(context: T): T {
+  if (!context || (context.approvalRestoreRequestId === undefined && context.approvalRestoreFlowName === undefined)) return context;
+  const { approvalRestoreRequestId: _request, approvalRestoreFlowName: _flow, ...rest } = context;
+  return rest as T;
 }

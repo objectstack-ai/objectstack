@@ -560,6 +560,12 @@ const ja = {
       postalCode: "郵便番号",
       country: "国",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: '標準の週を入力',
+      standard: '月曜〜金曜 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: '通貨を選択',
@@ -2649,6 +2655,8 @@ const ja = {
       cryptoRefusalTitle: "このデプロイメントはシークレットを暗号化できません",
       platformManagedTitle: "プラットフォームが管理しています",
       platformManagedBody: "ホスティングプラットフォームがこの環境向けに提供・設定しているため、ここでは設定しません。",
+      notFoundTitle: "この設定ページはありません",
+      notFoundBody: "「{{namespace}}」という設定ページはありません。アドレスを確認するか、システム設定のメニューから開いてください。",
       aiProviderManaged: "AI プロバイダー、モデル、認証情報はプラットフォームが管理しています。",
       cryptoRefusalSubjectSuffix: "は暗号化対象として宣言されているため、何も書き込まれませんでした。",
       cryptoRefusalNoSubject: "暗号化対象として宣言された値は拒否され、何も書き込まれませんでした。",
@@ -3306,6 +3314,26 @@ const ja = {
       twoFactorUseBackupCodeText: "バックアップコードを使用する",
       twoFactorUseAuthenticatorText: "認証アプリを使用する",
       twoFactorBackText: "サインインに戻る",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "パスワードの変更が必要です",
+      forcedPasswordChangeDescription: "管理者が一時パスワードを設定しました。続行するには、ご自身の新しいパスワードを設定してください。",
+      forcedPasswordChangeNewPasswordLabel: "新しいパスワード",
+      forcedPasswordChangeConfirmPasswordLabel: "新しいパスワード（確認）",
+      forcedPasswordChangeRuleText: "{min}文字以上で入力してください。",
+      forcedPasswordChangeSubmitButton: "パスワードを変更して続行",
+      forcedPasswordChangeSubmittingButton: "更新しています…",
+      forcedPasswordChangeMismatchError: "新しいパスワードが一致しません。",
+      forcedPasswordChangeSameAsTemporaryError: "仮パスワードとは異なる新しいパスワードを設定してください。",
+      forcedPasswordChangeTooShortError: "パスワードが短すぎます。{min}文字以上にしてください。",
+      forcedPasswordChangeTooLongError: "パスワードが長すぎます。{max}文字以下にしてください。",
+      forcedPasswordChangeServerTooShortError: "このパスワードは、このシステムの最小文字数より短いです。より長いパスワードを設定するか、最小文字数を管理者に確認してください。",
+      forcedPasswordChangeServerTooLongError: "このパスワードは、このシステムで使用できる長さを超えています。より短いパスワードを設定してください。",
+      forcedPasswordChangeWrongPasswordError: "入力したパスワードが正しくありません。確認してもう一度お試しください。",
+      forcedPasswordChangeFailedError: "パスワードを変更できませんでした。",
+      forcedPasswordChangeSignOutText: "代わりにサインアウト",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "おかえりなさい",
@@ -4681,6 +4709,9 @@ const ja = {
       accepted: "招待を承諾しました",
       joinedDescription: "{{orgName}} へようこそ。{{role}} として参加しました。",
       joinedWelcome: "{{orgName}} へようこそ。",
+      alreadyJoinedTitle: "招待は承諾済みです",
+      alreadyJoinedDescription: "{{orgName}} に参加しています。",
+      openOrganization: "組織を開く",
       verifyEmailTitle: "メールアドレスを確認してください",
       verifyEmailDescription: "このアカウントのメールアドレスは招待されたアドレスで、確認済みである必要があります。確認してから、メールボックスの招待リンクをもう一度開いてください。",
       proofInvalid: "この招待リンクはもう使用できません。新しい招待を依頼するか、既存のアカウントにサインインしてください。",
@@ -4993,6 +5024,8 @@ const ja = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'メッセージを送信',
     scrollToBottom: '最新のメッセージまでスクロール',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: '{{time}} に読み込んだ行',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "現在の返信が終わると送信されます",
@@ -5402,6 +5435,7 @@ const ja = {
     snapshotCurrentUnreadable: '現在のレコードを読み取れないため、申請後の変更は表示されません。',
     snapshotChildCurrent: '現在の値：申請時の明細行は保存されていません。',
     snapshotNoFieldAccess: 'このオブジェクトのフィールドにアクセスする権限がありません。管理者にアクセス権を依頼してください。',
+    snapshotWithheld: '申請された値は一時的に表示できません。しばらくしてから再度お試しください。',
     progressTitle: '承認の進捗',
     attachmentsTitle: '添付ファイル',
     attachmentChip: '添付ファイル',
@@ -5605,6 +5639,7 @@ const ja = {
       description: '公開で何が変わるか。新規項目は追加され、更新は公開中のバージョンを上書きします。',
       savedToCustomization: '{{package}} のカスタマイズに保存',
       customizationEnvironment: 'これらの変更はこの環境のデータベースに {{pair}} の項目として保存され、プロジェクトのソースには含まれません。別の環境へは {{command}} でのみ移せます。',
+      packageEnvironment: 'このパッケージはこの環境のデータベースに保存され、プロジェクトのソースにもビルドにも含まれません。別の環境へは {{command}} でのみ移せます。',
       loading: '保留中の変更を読み込み中…',
       loadFailed: '保留中の変更を読み込めませんでした:',
       empty: '保留中の変更はありません — すべてのドラフトが公開済みです。',

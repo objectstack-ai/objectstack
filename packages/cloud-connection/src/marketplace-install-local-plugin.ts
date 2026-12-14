@@ -426,6 +426,11 @@ import { unmanagedInstallPostureRefusal, isWritablePackage, READ_ONLY_PACKAGE_SC
 // the predicate every package install asks of such an id — asked by the pair
 // install before the pair's ensure door.
 import { customizationPairManifestRefusal } from '@objectstack/metadata-protocol';
+import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
+// [ADR-0164 D1, point 1] Step 1c-agent-bounds: every agent the install would
+// register, judged by the customer-agent bounds the package build and the
+// publish gate run.
+import { agentBoundsInstallRefusals, deliveredAgents, retiredAgentKeyInstallRefusals } from './marketplace-install-local-agent-bounds.js';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
@@ -3185,6 +3190,40 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }
         }
 
+        // 1b⁗. [#40601] ⭐ THE PLATFORM'S MARKERS ARE NOT AN AUTHOR'S. A
+        //      platform package loads in-process and never arrives through
+        //      this door, so a package declaring a platform-reserved namespace
+        //      (`ManifestSchema.namespace`: "base", "system", "sys"),
+        //      `scope: 'system'` or an id under `com.objectstack.` is an
+        //      author's package readers would take for the platform's. Before
+        //      this, the namespace-ownership check below skipped those
+        //      namespaces ("nothing held") and the package installed. Refused
+        //      `INVALID_REQUEST` with the markers named, with the id gate's
+        //      status split, before any judgement or write — the package
+        //      itself and every package a composed artifact bundles.
+        {
+            const bundled: unknown[] = Array.isArray(manifest.packages)
+                ? manifest.packages.map((entry: unknown) => (isPlainObject(entry) && isPlainObject((entry as any).manifest) ? (entry as any).manifest : undefined))
+                : [];
+            // The registry is read for the pair exemption only: the id of an
+            // installed platform package's `.custom` pair is not a marker.
+            let registry: { getPackage?(id: string): any } | undefined;
+            try { registry = ctx.getService<IObjectQLEngine>('objectql')?.registry; } catch { /* no data engine — nothing installed */ }
+            for (const candidate of [manifest, ...bundled]) {
+                if (candidate === undefined) continue;
+                const refusal = platformReservedMarkerRefusal(candidate, {
+                    packageId: candidate === manifest ? manifestId : undefined,
+                    installed: (id) => registry?.getPackage?.(id),
+                });
+                if (refusal !== undefined) {
+                    return c.json({
+                        success: false,
+                        error: { code: 'INVALID_REQUEST', message: refusal.message, details: refusal.details },
+                    }, callerManifest ? 400 : 502);
+                }
+            }
+        }
+
         // 1b′. [#31963, cloud#3624 ruling A] ⭐ THE GRANT GOVERNS THE COPY. A
         //      grant-path inline manifest is copied only when it declares the
         //      package and version the control plane granted: the cloud
@@ -3410,6 +3449,91 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         details: { refusals },
                     },
                 }, UNRUNNABLE_REFUSAL_STATUS);
+            }
+        }
+
+        // 1c-agent-bounds. [ADR-0164 D1, point 1 「三处都拦」] ⭐ EVERY AGENT
+        //     THE INSTALL WOULD REGISTER STAYS WITHIN THE CUSTOMER-AGENT
+        //     BOUNDS, judged where the three steps above are and for the same
+        //     reason: before the manifest service sees the artifact, so a
+        //     refused install registers, writes and ledgers nothing, on the
+        //     managed and the unmanaged branch alike. Which agents is the
+        //     registration's own answer — the flat body, each `packages[]`
+        //     body, each body's nested `plugins[]`, and the residual top level
+        //     of a multi-package artifact, each under the name it registers
+        //     under (`name`, else `id`) — and the judge is the one the package
+        //     build and the publish gate run: see
+        //     `marketplace-install-local-agent-bounds.ts`. Every delivered
+        //     package is judged whatever its manifest `scope` says: a platform
+        //     package loads in-process and never arrives here. The skills an
+        //     agent may name are the ones the install delivers and the
+        //     deployment's (the protocol's listing, registered and stored
+        //     alike); a name in neither is refused only when that listing
+        //     answered. The answer is this door's own body refusal,
+        //     `VALIDATION_ERROR` / 422, one row per broken bound in
+        //     `details.refusals`.
+        //
+        //     [#40906] The body judged is the CONVERTED one — the body that
+        //     registers — so this step reads what the registration reads. An
+        //     older package's agent that still carries the retired `access` /
+        //     `permissions` arrives with both keys deleted by the forward
+        //     conversion and installs; read raw, the residual rule's at-rest
+        //     package read refused that body, and the fallback judged the
+        //     whole top level, a body's agent twice. An agent that keeps a key
+        //     after the conversion (a floor past the retirement, or no declared
+        //     range, which the registration does not convert) is refused here,
+        //     on both branches, in the agent schema's own tombstone words: the
+        //     registration does not parse an agent body, and the unmanaged
+        //     copy converts each item whatever the floor, so neither branch
+        //     would refuse it later.
+        //     ADR-0087 D2 — converted forward ONCE here
+        //     ({@link convertPackageBodyForward}): the converted body is also
+        //     what the access check compares (2c), what registers (3), what
+        //     the binder binds (4c) and what the side effects replay (5). The
+        //     ledger entry (4) keeps the body as installed, and rehydrate
+        //     converts it again at every boot.
+        const converted = this.convertPackageBodyForward(ctx, manifest);
+        {
+            const delivered = deliveredAgents(converted);
+            if (delivered.agents.length > 0) {
+                let listed: unknown[] | undefined;
+                let lister: OverrideGateLister | undefined;
+                try { lister = ctx.getService<OverrideGateLister>('protocol'); } catch { /* no protocol service: no listing */ }
+                if (typeof lister?.getMetaItems === 'function') {
+                    try {
+                        listed = listedItems(await lister.getMetaItems({ type: 'skill' }));
+                    } catch (err) {
+                        // Said, because the unknown-skill bound is skipped for
+                        // this install: a skill no delivered package holds is
+                        // then not judged.
+                        ctx.logger?.warn?.(
+                            `[MarketplaceInstallLocal] ${manifestId}: the deployment's skill listing failed, so an agent's skill `
+                            + `that no delivered package holds is not judged by this install: ${err instanceof Error ? err.message : String(err)}`,
+                        );
+                    }
+                }
+                // [#40906] A retired key the conversion left (a floor past the
+                // retirement, or no declared range) is refused first, in the
+                // agent schema's own tombstone words; its row carries no hint.
+                const refusals: Array<{ message: string; hint?: string }> = [
+                    ...retiredAgentKeyInstallRefusals(delivered),
+                    ...agentBoundsInstallRefusals(delivered, listed),
+                ];
+                if (refusals.length > 0) {
+                    const n = refusals.length;
+                    const first = refusals[0]!;
+                    return c.json({
+                        success: false,
+                        error: {
+                            code: UNRUNNABLE_REFUSAL_CODE,
+                            message: `Package '${manifestId}' cannot be installed: `
+                                + (first.hint !== undefined ? `${first.message}. ${first.hint}` : first.message)
+                                + (n > 1 ? ` (${n - 1} more in \`details.refusals\`.)` : '')
+                                + ' Nothing was installed or written.',
+                            details: { refusals },
+                        },
+                    }, UNRUNNABLE_REFUSAL_STATUS);
+                }
             }
         }
 
@@ -3764,13 +3888,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }, 409);
         }
 
-        // ADR-0087 D2 — the fetched bundle is a published artifact, so it is
-        // converted forward ONCE here ({@link convertPackageBodyForward}); the
-        // converted body is what the access check compares (2c), what
-        // registers (3), what the binder binds (4c) and what the side effects
-        // replay (5). The ledger entry (4) keeps the body as installed, and
-        // rehydrate converts it again at every boot.
-        const converted = this.convertPackageBodyForward(ctx, manifest);
+        // ADR-0087 D2 — the fetched bundle is a published artifact, so it was
+        // converted forward ONCE, at step 1c-agent-bounds above (`converted`);
+        // that body is what the access check compares (2c), what registers
+        // (3), what the binder binds (4c) and what the side effects replay (5).
 
         // 2c. [ADR-0126 §6 wall 3] ⭐ AN UPGRADE NEVER UN-MAKES AN ACCESS
         //     CHOICE UNCONFIRMED. On a re-install over an installed package —

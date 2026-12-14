@@ -339,9 +339,17 @@ describe('[#21155] sys_audit_log before/after snapshots are served through the s
     }
   });
 
-  it('no answer: a row about an object the security service cannot resolve is served as written', async () => {
+  it('no answer: a row about an object the installed security service cannot resolve keeps no snapshot', async () => {
     expect(byId(await read(UNSERVED_READER), 'foreign')).toBeUndefined();
     const row = await redactedAtRest('foreign', UNSERVED_READER);
+    expect(row.id).toBe(rowIds.foreign);
+    expect(row).not.toHaveProperty('new_value');
+    expect(JSON.stringify(row)).not.toContain(V.foreign);
+  });
+
+  it('no service installed: a row about an object no answer exists for is served as written', async () => {
+    const row = (await engine.findOne(LEDGER, { where: { id: rowIds.foreign }, context: SYS })) as Row;
+    await redactAuditLogRows([row], undefined, UNSERVED_READER);
     expect(JSON.stringify(row)).toContain(V.foreign);
   });
 

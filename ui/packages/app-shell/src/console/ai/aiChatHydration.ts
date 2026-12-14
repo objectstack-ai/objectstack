@@ -222,7 +222,9 @@ function mapHydratedMessages(messages: HydratedUIMessage[]): ChatMessage[] {
     // objectstack#40047 — a turn stopped before any round was stored keeps
     // its end on the person's own message: read there too, so the turn is
     // labelled Stopped after a reload. Continue is drawn only under an answer.
-    const { charts, recordCitations, turnEnd } =
+    // objectstack#40182 — and the answer's live result tables: their QUERIES
+    // only, so each table reads its rows afresh, as the viewer, when drawn.
+    const { charts, recordCitations, turnEnd, tables } =
       message.role === 'assistant'
         ? storedAnswerData(message.parts)
         : message.role === 'user'
@@ -239,6 +241,7 @@ function mapHydratedMessages(messages: HydratedUIMessage[]): ChatMessage[] {
       ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
       ...(charts ? { charts } : {}),
       ...(recordCitations ? { recordCitations } : {}),
+      ...(tables ? { tables } : {}),
       ...(turnEnd ? { turnEnd } : {}),
       // The turn the server stamped, which the answer's rating addresses.
       ...(message.turnId !== undefined ? { turnId: message.turnId } : {}),

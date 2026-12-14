@@ -5,7 +5,7 @@ import { PLATFORM_ADMIN_USERS_GATE } from './platform-admin-action-gate.js';
 import {
   INVITATION_ROLE_OPTIONS, MEMBERSHIP_ROLE_ADMIN, MEMBERSHIP_ROLE_OWNER, mapMembershipRole,
 } from '@objectstack/spec/identity';
-import { INVITE_USER_OUTCOME_MESSAGES, MAIL_NOT_DELIVERED_NOTICES } from './invite-outcome-messages.js';
+import { INVITE_USER_OUTCOME_MESSAGES, MAIL_NOT_DELIVERED_NOTICES, INVITE_OUTCOME_SEVERITY } from './invite-outcome-messages.js';
 import { MEMBERSHIP_ROLE_PARAM_HELP } from './membership-role-help.js';
 import { INVITE_PLACEMENT_AI_CLAUSE, INVITE_PLACEMENT_PARAMS } from './invite-placement-params.js';
 
@@ -182,6 +182,7 @@ export const SysUser = ObjectSchema.create({
       // or `link_only` when this deployment does not deliver mail. The
       // `successMessage` above stays the fallback for an answer without one.
       outcomeMessages: { ...INVITE_USER_OUTCOME_MESSAGES },
+      outcomeSeverity: { ...INVITE_OUTCOME_SEVERITY },
       // [#39045] Warns before submit on a deployment that delivers no mail; the
       // copy and its rules sit beside the outcome copy above.
       notices: { ...MAIL_NOT_DELIVERED_NOTICES },
@@ -321,7 +322,7 @@ export const SysUser = ObjectSchema.create({
       ai: {
         exposed: true,
         description:
-          'Lift the ban on a banned user (the record), so they can sign in again. It resumes no AI service account, enables no OAuth application and restores no SCIM credential the ban ended. Platform administrators only. Ask the human to confirm before calling.',
+          'Lift the ban on a banned user (the record), so they can sign in again. It resumes no AI service account, enables no OAuth application and restores no SCIM credential the ban ended. On the record of an AI service account it is refused and changes nothing: tell the person that an AI service account is resumed only by an administrator through POST /api/v1/auth/service-account/resume (the Console has no action for it), and only while its accountable owner\'s account is active. Platform administrators only. Ask the human to confirm before calling.',
         requiresConfirmation: true,
       },
     },
@@ -1646,6 +1647,14 @@ export const SysUser = ObjectSchema.create({
       required: false,
       maxLength: 35,
       group: 'Profile',
+      // [#40303] The console's pick-or-type language input (the one the
+      // notification template's locale already uses): it suggests the
+      // deployment's languages and still takes any tag up to the bound
+      // above, so an admin editing a user picks a language instead of typing
+      // a tag. The field stays `text`; the `locale_bcp47_shape` rule below
+      // still judges what is saved, and an unregistered widget degrades to
+      // the text box.
+      widget: 'locale-tag',
       description:
         'The language this user sees the interface in and receives notifications in, as a language tag ' +
         'such as zh-CN or ja-JP. When unset, the deployment\'s default language applies.',

@@ -560,6 +560,12 @@ const de = {
       postalCode: "Postleitzahl",
       country: "Land",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'Standardwoche ausfüllen',
+      standard: 'Montag bis Freitag, 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'Währung auswählen',
@@ -2647,6 +2653,8 @@ const de = {
       cryptoRefusalTitle: "Diese Installation kann keine Geheimnisse verschlüsseln",
       platformManagedTitle: "Von der Plattform verwaltet",
       platformManagedBody: "Die Hosting-Plattform stellt dies für diese Umgebung bereit und konfiguriert es, daher wird es hier nicht eingestellt.",
+      notFoundTitle: "Diese Einstellungsseite gibt es nicht",
+      notFoundBody: "Es gibt keine Einstellungsseite namens „{{namespace}}“. Prüfen Sie die Adresse oder öffnen Sie die Seite über das Menü „Systemeinstellungen“.",
       aiProviderManaged: "Der KI-Anbieter, sein Modell und seine Zugangsdaten werden von der Plattform verwaltet.",
       cryptoRefusalSubjectSuffix: "ist als verschlüsselt deklariert, daher wurde nichts geschrieben.",
       cryptoRefusalNoSubject: "Der als verschlüsselt deklarierte Wert wurde abgelehnt, daher wurde nichts geschrieben.",
@@ -3304,6 +3312,26 @@ const de = {
       twoFactorUseBackupCodeText: "Stattdessen einen Backup-Code verwenden",
       twoFactorUseAuthenticatorText: "Stattdessen die Authenticator-App verwenden",
       twoFactorBackText: "Zurück zur Anmeldung",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "Sie müssen Ihr Passwort ändern",
+      forcedPasswordChangeDescription: "Ein Administrator hat ein temporäres Passwort für Sie festgelegt. Wählen Sie ein eigenes neues Passwort, um fortzufahren.",
+      forcedPasswordChangeNewPasswordLabel: "Neues Passwort",
+      forcedPasswordChangeConfirmPasswordLabel: "Neues Passwort bestätigen",
+      forcedPasswordChangeRuleText: "Verwenden Sie mindestens {min} Zeichen.",
+      forcedPasswordChangeSubmitButton: "Passwort ändern & fortfahren",
+      forcedPasswordChangeSubmittingButton: "Wird aktualisiert…",
+      forcedPasswordChangeMismatchError: "Die neuen Passwörter stimmen nicht überein.",
+      forcedPasswordChangeSameAsTemporaryError: "Wählen Sie ein neues Passwort, das sich von Ihrem temporären Passwort unterscheidet.",
+      forcedPasswordChangeTooShortError: "Dieses Passwort ist zu kurz. Verwenden Sie mindestens {min} Zeichen.",
+      forcedPasswordChangeTooLongError: "Dieses Passwort ist zu lang. Verwenden Sie höchstens {max} Zeichen.",
+      forcedPasswordChangeServerTooShortError: "Dieses Passwort ist kürzer als die Mindestlänge dieses Systems. Wählen Sie ein längeres Passwort oder fragen Sie Ihren Administrator nach der Mindestlänge.",
+      forcedPasswordChangeServerTooLongError: "Dieses Passwort ist länger, als dieses System erlaubt. Wählen Sie ein kürzeres Passwort.",
+      forcedPasswordChangeWrongPasswordError: "Das eingegebene Passwort ist falsch. Prüfen Sie es und versuchen Sie es erneut.",
+      forcedPasswordChangeFailedError: "Passwort konnte nicht geändert werden.",
+      forcedPasswordChangeSignOutText: "Stattdessen abmelden",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "Willkommen zurück",
@@ -4679,6 +4707,9 @@ const de = {
       accepted: "Einladung angenommen",
       joinedDescription: "Willkommen bei {{orgName}}. Sie sind als {{role}} beigetreten.",
       joinedWelcome: "Willkommen bei {{orgName}}.",
+      alreadyJoinedTitle: "Einladung bereits angenommen",
+      alreadyJoinedDescription: "Sie sind {{orgName}} beigetreten.",
+      openOrganization: "Organisation öffnen",
       verifyEmailTitle: "Bestätigen Sie Ihre E-Mail-Adresse",
       verifyEmailDescription: "Die E-Mail-Adresse dieses Kontos muss die eingeladene und bestätigt sein. Bestätigen Sie sie und öffnen Sie dann den Einladungslink aus Ihrem Postfach erneut.",
       proofInvalid: "Dieser Einladungslink kann nicht mehr verwendet werden. Fordern Sie eine neue Einladung an oder melden Sie sich bei einem bestehenden Konto an.",
@@ -4991,6 +5022,8 @@ const de = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Nachricht senden',
     scrollToBottom: 'Zur neuesten Nachricht scrollen',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: 'Zeilen gelesen um {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "Wird gesendet, sobald die aktuelle Antwort fertig ist",
@@ -5400,6 +5433,7 @@ const de = {
     snapshotCurrentUnreadable: 'Der aktuelle Datensatz kann nicht gelesen werden, daher sind Änderungen nach der Einreichung nicht markiert.',
     snapshotChildCurrent: 'Aktuelle Zeilen: Die Einreichung speichert keine untergeordneten Zeilen.',
     snapshotNoFieldAccess: "Sie haben keinen Zugriff auf die Felder dieses Objekts; bitten Sie Ihren Administrator um Zugriff.",
+    snapshotWithheld: 'Die eingereichten Werte sind vorübergehend nicht verfügbar; versuchen Sie es später erneut.',
     progressTitle: 'Genehmigungsfortschritt',
     attachmentsTitle: 'Anhänge',
     attachmentChip: 'Anhang',
@@ -5603,6 +5637,7 @@ const de = {
       description: 'Was die Veröffentlichung ändert. Neue Elemente werden hinzugefügt; Aktualisierungen überschreiben die Live-Version.',
       savedToCustomization: 'Gespeichert in den Anpassungen von {{package}}',
       customizationEnvironment: 'Diese Änderungen liegen in der Datenbank dieser Umgebung, als Elemente von {{pair}}, nicht im Quellcode Ihres Projekts. In eine andere Umgebung gelangen sie nur mit {{command}}.',
+      packageEnvironment: 'Dieses Paket liegt in der Datenbank dieser Umgebung, nicht im Quellcode oder Build Ihres Projekts. In eine andere Umgebung gelangt es nur mit {{command}}.',
       loading: 'Ausstehende Änderungen werden geladen…',
       loadFailed: 'Ausstehende Änderungen konnten nicht geladen werden:',
       empty: 'Nichts ausstehend — alle Entwürfe wurden veröffentlicht.',

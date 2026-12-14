@@ -137,7 +137,7 @@ export class RunModule {
     private readonly entryFlowChecksums = new WeakMap<ExecutionLogEntry, string>();
 
     /** [#38708] The runs this process is advancing: the engine's one map, on its collaborators ({@link EngineCollaborators.advancingRuns}). */
-    private readonly advancingRuns: Map<string, SuspendedRun>;
+    private readonly advancingRuns: EngineCollaborators['advancingRuns'];
 
     /**
      * @param options the engine's construction options; `maxLogSize` and `runSummaryLog` are read.
@@ -1190,7 +1190,8 @@ export class RunModule {
         const logged = recordLog.call(host, entry, context, consumedSuspension);
         // [#38708] The run parked again or ended: its ring entry answers
         // `getRun` from here, not the advancing mark its resume set.
-        this.advancingRuns.delete(logged.id);
+        // [#40798] Its shared entry, if any, is withdrawn with it.
+        this.advancingRuns.release(logged.id);
         // The body a finished run ran, beside its ring entry (see {@link RunModule.getRunFlowChecksum}).
         const checksum = runRecordFlowChecksum(context, logged.id, consumedSuspension);
         if (checksum !== undefined && isTerminalRunStatus(logged.status)) this.entryFlowChecksums.set(logged, checksum);

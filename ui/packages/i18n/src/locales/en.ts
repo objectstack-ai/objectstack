@@ -442,6 +442,12 @@ const en = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'Complete required fields',
     requiredPromptDescription: 'This change makes the fields below required. Fill them in to save it.',
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'Fill standard week',
+      standard: 'Monday to Friday, 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'Select currency',
@@ -2960,6 +2966,8 @@ const en = {
       cryptoRefusalTitle: 'This deployment cannot encrypt secrets',
       platformManagedTitle: 'Managed by the platform',
       platformManagedBody: 'The hosting platform provides and configures this for this environment, so it is not set here.',
+      notFoundTitle: 'This settings page does not exist',
+      notFoundBody: 'No settings page is named “{{namespace}}”. Check the address, or open the page from the System Settings menu.',
       aiProviderManaged: 'The AI provider, its model and credentials are managed by the platform.',
       // `{{subject}}` is rendered as a `< code >` element by the view, so the
       // sentence is split around it rather than interpolated.
@@ -3913,6 +3921,26 @@ const en = {
       twoFactorUseBackupCodeText: 'Use a backup code instead',
       twoFactorUseAuthenticatorText: 'Use your authenticator app instead',
       twoFactorBackText: 'Back to sign in',
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: 'You must change your password',
+      forcedPasswordChangeDescription: 'An administrator set a temporary password for you. Choose a new password of your own to continue.',
+      forcedPasswordChangeNewPasswordLabel: 'New password',
+      forcedPasswordChangeConfirmPasswordLabel: 'Confirm new password',
+      forcedPasswordChangeRuleText: 'Use at least {min} characters.',
+      forcedPasswordChangeSubmitButton: 'Change password & continue',
+      forcedPasswordChangeSubmittingButton: 'Updating…',
+      forcedPasswordChangeMismatchError: 'New passwords do not match.',
+      forcedPasswordChangeSameAsTemporaryError: 'Choose a new password that is different from your temporary password.',
+      forcedPasswordChangeTooShortError: 'This password is too short. Use at least {min} characters.',
+      forcedPasswordChangeTooLongError: 'This password is too long. Use at most {max} characters.',
+      forcedPasswordChangeServerTooShortError: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
+      forcedPasswordChangeServerTooLongError: 'This password is longer than this system allows. Choose a shorter password.',
+      forcedPasswordChangeWrongPasswordError: 'The password you entered is incorrect. Check it and try again.',
+      forcedPasswordChangeFailedError: 'Could not change password.',
+      forcedPasswordChangeSignOutText: 'Sign out instead',
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: 'Welcome back',
@@ -5094,6 +5122,9 @@ const en = {
       // objectstack#30119 (ADR-0146 D2) — the pair lives in this environment's database and moves only by export;
       // `command` is always the literal `os package export`, never translated.
       customizationEnvironment: 'These changes are kept in this environment’s database as items of {{pair}}, not in your project’s source. They reach another environment only through {{command}}.',
+      // objectstack#41119 — a package created in Studio on a deployment started from a code project lives in
+      // this database only; `command` is always the literal `os package export`, never translated.
+      packageEnvironment: 'This package is kept in this environment’s database, not in your project’s source or build. It reaches another environment only through {{command}}.',
       loading: 'Loading pending changes…',
       loadFailed: 'Could not load pending changes:',
       empty: 'Nothing pending — every draft has been published.',
@@ -5614,6 +5645,9 @@ const en = {
       accepted: 'Invitation accepted',
       joinedDescription: 'Welcome to {{orgName}}. You joined as {{role}}.',
       joinedWelcome: 'Welcome to {{orgName}}.',
+      alreadyJoinedTitle: 'Invitation already accepted',
+      alreadyJoinedDescription: 'You have joined {{orgName}}.',
+      openOrganization: 'Open organization',
       verifyEmailTitle: 'Verify your email address',
       verifyEmailDescription: 'The email address of this account must be the invited one, and verified. Verify it, then open the invitation link from your mailbox again.',
       proofInvalid: 'This invitation link can no longer be used. Ask for a new invitation, or sign in to an existing account.',
@@ -5966,6 +6000,8 @@ const en = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Send message',
     scrollToBottom: 'Scroll to the latest message',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: 'Rows read at {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: 'Sends when the current reply finishes',
@@ -6385,6 +6421,7 @@ const en = {
     snapshotCurrentUnreadable: 'The current record cannot be read, so changes made after submission are not marked.',
     snapshotChildCurrent: 'Current rows: the submission does not keep child rows.',
     snapshotNoFieldAccess: "You don't have access to this object's fields; ask an administrator.",
+    snapshotWithheld: 'The submitted values are temporarily unavailable; try again later.',
     progressTitle: 'Approval progress',
     attachmentsTitle: 'Attachments',
     attachmentChip: 'Attachment',

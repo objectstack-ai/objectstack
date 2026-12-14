@@ -41,7 +41,6 @@ import {
   Button,
   Input,
   Badge,
-  Label,
   Separator,
   Skeleton,
   Empty,
@@ -58,16 +57,6 @@ import {
   SheetHeader,
   SheetTitle,
   SheetDescription,
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  RadioGroup,
-  RadioGroupItem,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -76,21 +65,24 @@ import {
   ToggleGroupItem,
   cn,
 } from '@object-ui/components';
-import { useMetadataLocale, t, tFormat, translateMetadataType, type SupportedLocale } from './i18n.js';
-import {
-  holdsAccess,
-  readPackageAccessContents,
-  readPackageAccessHolderCount,
-  type PackageAccessContents,
-  type PackageHolderCount,
-} from './packageDisableAccess.js';
+import { useMetadataLocale, t, tFormat } from './i18n.js';
 import { useMetadataClient } from './useMetadata.js';
 import { newAppStep } from '../studio-design/newAppDoor.js';
 import { PackageFormDialog } from './PackageFormDialog.js';
-import { EditPackageDialog, PACKAGES_API, packagesApiJson } from './packageActions.js';
-import { readPackageRemovalContents, type PackageRemovalState } from './packageRemovalContents.js';
-import { PackageRemovalSummary } from './PackageRemovalSummary.js';
-import { useAdapter, useMetadata } from '@object-ui/react';
+import {
+  DeletePackageDialog,
+  DISABLE_RESTRICTED_BY_VALIDATION_RULE,
+  DisablePackageDialog,
+  EditPackageDialog,
+  PACKAGES_API,
+  deletePackage,
+  isPackageEnabled,
+  packageLifecycleOffers,
+  packagesApiJson,
+  setPackageEnabled,
+  type PackageDeleteMode,
+} from './packageActions.js';
+import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { useObjectLabel } from '@object-ui/i18n';
 import { PageHeader } from '../../layout/PageHeader.js';
 import { errorCodeIs } from '@object-ui/types';
@@ -219,110 +211,6 @@ type UncheckedPackageRow = Omit<InstalledPackageRow, 'source' | 'writable'> & {
 // live in `packageActions.tsx`, shared with Studio's 「⋯」 package menu.
 const API = PACKAGES_API;
 const apiJson = packagesApiJson;
-
-/**
- * The code `PATCH /packages/:id/disable` answers, with `409`, while a
- * validation rule of an enabled package reads a field the package adds through
- * `objectExtensions` (registered in the spec's error-code ledger). Its message
- * names every such rule and the remedy; the refusal carries no `details`.
- */
-const DISABLE_RESTRICTED_BY_VALIDATION_RULE = 'PACKAGE_DISABLE_RESTRICTED_BY_VALIDATION_RULE';
-
-/* -------------------------------------------------------------------------- */
-/* What a disable takes away from people (objectstack#40301)                   */
-/* -------------------------------------------------------------------------- */
-
-/**
- * The Disable dialog's state for the access list: still reading, the read
- * failed, or the contents with the holder count (`undefined` while it is
- * read, `{ error }` when it cannot be read; `packageDisableAccess.ts`).
- */
-export type PackageDisableAccessState =
-  | { status: 'loading' }
-  | { status: 'failed' }
-  | { status: 'ready'; contents: PackageAccessContents; holders: PackageHolderCount | { error: true } | undefined };
-
-/**
- * The Disable dialog's access block: drawn only when the package holds
- * positions or permission sets. While the list is read, or when it cannot be
- * read, one line says so rather than nothing, so "nothing listed" never reads
- * as "nothing lost".
- */
-export function PackageDisableAccessSummary({
-  state,
-  locale,
-}: {
-  state: PackageDisableAccessState | null;
-  locale: SupportedLocale;
-}) {
-  if (!state) return null;
-  if (state.status === 'loading') {
-    return (
-      <p className="text-xs text-muted-foreground" data-testid="pkg-detail-disable-access-loading">
-        {t('engine.packages.detail.disableAccessLoading', locale)}
-      </p>
-    );
-  }
-  if (state.status === 'failed') {
-    return (
-      <p className="text-xs text-muted-foreground" data-testid="pkg-detail-disable-access-failed">
-        {t('engine.packages.detail.disableAccessFailed', locale)}
-      </p>
-    );
-  }
-  const { positions, permissionSets } = state.contents;
-  if (positions.length === 0 && permissionSets.length === 0) return null;
-  const holders = state.holders;
-  return (
-    <div className="grid gap-2 text-sm" data-testid="pkg-detail-disable-access">
-      <p
-        role="alert"
-        className="rounded-md border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive"
-        data-testid="pkg-detail-disable-access-headline"
-      >
-        {tFormat('engine.packages.detail.disableAccessHeadline', locale, {
-          positions: positions.length,
-          permissionSets: permissionSets.length,
-        })}
-        {/* Chinese sentences join with no space after the full stop. */}
-        {locale === 'en-US' ? ' ' : ''}
-        <span data-testid="pkg-detail-disable-access-holders">
-          {holders === undefined
-            ? t('engine.packages.detail.disableAccessHoldersCounting', locale)
-            : 'error' in holders
-              ? t('engine.packages.detail.disableAccessHoldersUnknown', locale)
-              : holders.everyone
-                ? t('engine.packages.detail.disableAccessHoldersEveryone', locale)
-                : holders.truncated
-                  ? tFormat('engine.packages.detail.disableAccessHoldersAtLeast', locale, { count: holders.count })
-                  : holders.count === 1
-                    ? tFormat('engine.packages.detail.disableAccessHoldersOne', locale, { count: holders.count })
-                    : tFormat('engine.packages.detail.disableAccessHoldersOther', locale, { count: holders.count })}
-        </span>
-      </p>
-      <ul className="grid max-h-40 gap-1 overflow-y-auto rounded-md border p-2 text-xs">
-        {positions.map((p) => (
-          <li key={`position:${p.name}`} className="flex items-baseline justify-between gap-3" data-testid={`pkg-detail-disable-position-${p.name}`}>
-            <span className="min-w-0 break-words">
-              {p.label}
-              {p.label !== p.name && <span className="ml-1 font-mono text-muted-foreground">{p.name}</span>}
-            </span>
-            <span className="shrink-0 text-muted-foreground">{translateMetadataType('position', locale)}</span>
-          </li>
-        ))}
-        {permissionSets.map((s) => (
-          <li key={`permission:${s.name}`} className="flex items-baseline justify-between gap-3" data-testid={`pkg-detail-disable-permission-${s.name}`}>
-            <span className="min-w-0 break-words">
-              {s.label}
-              {s.label !== s.name && <span className="ml-1 font-mono text-muted-foreground">{s.name}</span>}
-            </span>
-            <span className="shrink-0 text-muted-foreground">{translateMetadataType('permission', locale)}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
 
 /* -------------------------------------------------------------------------- */
 /* Scope badge                                                                 */
@@ -686,14 +574,6 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
 export { EditPackageDialog };
 
 /**
- * What *Delete app* removes (ADR-0070 D4, Q3). `structure` removes the
- * package's metadata and keeps the object tables with their records
- * (`?keepData=true`); `all` also drops those tables. `''` = not chosen yet:
- * the dialog has no default, so the author always picks one.
- */
-type DeleteMode = '' | 'structure' | 'all';
-
-/**
  * One package's detail sheet on Setup → Packages. It offers the administration
  * actions only (objectstack#36834; objectstack#37401 retired the development
  * face's): View info, Disable / Enable and Delete, plus "Open in Studio" on an
@@ -722,35 +602,23 @@ export function PackageDetailSheet({
     text: string;
     heading?: string;
   } | null>(null);
-  // ADR-0033 — pending DRAFT items bound to this package, counted in the
-  // Delete dialog's summary of what goes (`PackageRemovalSummary`).
-  const [drafts, setDrafts] = React.useState<Array<{ type: string; name: string }> | null>(null);
   const [viewOpen, setViewOpen] = React.useState(false);
   // objectui#11784 — the confirmations this sheet asks are in-app, never
   // `window.confirm` / `window.prompt`: those are blocked or auto-answered in
   // an embedded frame, and the old delete chained two confirms where the
-  // second one's Cancel still deleted.
+  // second one's Cancel still deleted. objectstack#41133 — both are
+  // `packageActions.tsx`'s (`DeletePackageDialog`, `DisablePackageDialog`),
+  // the ones Studio's package menu opens; each reads what it states (what the
+  // delete removes, whose access the disable takes away) when it opens.
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   // Disable takes a package's metadata out of service for every user, so it
   // is confirmed first; Enable restores and runs at once.
   const [disableOpen, setDisableOpen] = React.useState(false);
-  const [deleteMode, setDeleteMode] = React.useState<DeleteMode>('');
-  const [deleteTyped, setDeleteTyped] = React.useState('');
-  // objectstack#31025 — what the delete removes, read when its dialog opens.
-  const [removal, setRemoval] = React.useState<PackageRemovalState | null>(null);
-  // The count reads key on the package id alone (AGENTS.md #10): the adapter
-  // is read through a ref, kept current from an effect.
-  const adapter = useAdapter();
-  const adapterRef = React.useRef(adapter);
-  // The disable confirm's holder count reads the position and permission
-  // registries; the store is read through a ref (AGENTS.md #10).
-  const metadataStore = useMetadata();
-  const metadataStoreRef = React.useRef(metadataStore);
-  React.useEffect(() => {
-    adapterRef.current = adapter;
-    metadataStoreRef.current = metadataStore;
-  });
-  const fieldId = React.useId();
+  // objectstack#41133 — every package write door requires `manage_metadata`,
+  // and the served `writable` / `disableable` are facts of the package, the
+  // same for every caller: a caller without the capability is offered no
+  // lifecycle action (`packageLifecycleOffers`), and told why.
+  const canManage = useCanAuthorMetadata();
 
   React.useEffect(() => {
     setMsg(null);
@@ -758,100 +626,9 @@ export function PackageDetailSheet({
     setDeleteOpen(false);
   }, [pkg?.manifest.id]);
 
-  React.useEffect(() => {
-    const pid = pkg?.manifest.id;
-    if (!open || !pid) {
-      setDrafts(null);
-      return;
-    }
-    let cancelled = false;
-    apiJson<{ drafts?: Array<{ type: string; name: string }> }>(
-      `/api/v1/meta/_drafts?package=${encodeURIComponent(pid)}`,
-    )
-      .then((r) => {
-        if (!cancelled) setDrafts(r?.drafts ?? []);
-      })
-      .catch(() => {
-        if (!cancelled) setDrafts([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, pkg?.manifest.id]);
-
-  // objectstack#31025 — the Delete dialog states what goes: the export door's
-  // items (each object with the rows the data list counts), read each time
-  // the dialog opens (`openDelete` marks it loading).
-  // objectstack#40301 — the Disable dialog states the positions and permission
-  // sets that go out of service and how many people hold them, read each time
-  // the dialog opens.
-  const [disableAccess, setDisableAccess] = React.useState<PackageDisableAccessState | null>(null);
-  const disablePackageId = disableOpen ? pkg?.manifest.id : undefined;
-  React.useEffect(() => {
-    if (!disablePackageId) {
-      setDisableAccess(null);
-      return;
-    }
-    let cancelled = false;
-    setDisableAccess({ status: 'loading' });
-    apiJson<unknown>(`${API}/${encodeURIComponent(disablePackageId)}/export`)
-      .then((manifest) => {
-        if (cancelled) return;
-        const contents = readPackageAccessContents(manifest);
-        setDisableAccess({ status: 'ready', contents, holders: undefined });
-        if (!holdsAccess(contents)) return;
-        readPackageAccessHolderCount(adapterRef.current, metadataStoreRef.current, disablePackageId, contents)
-          .catch(() => ({ error: true as const }))
-          .then((holders) => {
-            if (cancelled) return;
-            setDisableAccess((prev) => (prev?.status === 'ready' ? { ...prev, holders } : prev));
-          });
-      })
-      .catch(() => {
-        if (!cancelled) setDisableAccess({ status: 'failed' });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [disablePackageId]);
-
-  const removalPackageId = deleteOpen ? pkg?.manifest.id : undefined;
-  React.useEffect(() => {
-    if (!removalPackageId) return;
-    let cancelled = false;
-    apiJson<unknown>(`${API}/${encodeURIComponent(removalPackageId)}/export`)
-      .then((manifest) => {
-        if (cancelled) return;
-        const contents = readPackageRemovalContents(manifest);
-        setRemoval({ status: 'ready', contents, counts: {} });
-        const source = adapterRef.current;
-        for (const { name } of contents.objects) {
-          const counted: Promise<number | null> =
-            source && typeof source.find === 'function'
-              ? source
-                  .find(name, { $top: 0 })
-                  .then((r) => (typeof r?.total === 'number' ? r.total : null))
-                  .catch(() => null)
-              : Promise.resolve(null);
-          void counted.then((count) => {
-            if (cancelled) return;
-            setRemoval((prev) =>
-              prev?.status === 'ready' ? { ...prev, counts: { ...prev.counts, [name]: count } } : prev,
-            );
-          });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setRemoval({ status: 'failed' });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [removalPackageId]);
-
   if (!pkg) return null;
   const id = pkg.manifest.id;
-  const enabled = pkg.enabled !== false && pkg.status !== 'disabled';
+  const enabled = isPackageEnabled(pkg);
   const isKernel = pkg.manifest.scope === 'system' || pkg.manifest.scope === 'cloud';
   // objectui#13157 — the sheet offers a write action only on a package the
   // Scope badge above draws Writable: the same served verdict, the row's
@@ -865,12 +642,18 @@ export function PackageDetailSheet({
   // `true` for a writable base and for a module of an installed app, which
   // stays read-only for every other write action above and below.
   const disableable = pkg.disableable === true;
+  // objectstack#41133 — which of Disable, Enable and Delete are offered: the
+  // one rule Studio's package menu asks too, over those two verdicts and the
+  // caller's `manage_metadata`. `withheld` is true where the package allows
+  // an action this caller may not run, so the sheet says why none is drawn.
+  const offers = packageLifecycleOffers(pkg, canManage);
+  const allowed = packageLifecycleOffers(pkg, true);
+  const withheld = !canManage && (allowed.disable || allowed.enable || allowed.delete);
   // The name the delete dialog asks the author to type: the one the sheet's
   // title shows — the package's name in the reader's language where its
   // translation bundle carries one (objectstack#35513), else `manifest.name`.
   const displayName = packageName({ id, name: pkg.manifest.name });
   const shownDescription = packageDescription({ id, description: pkg.manifest.description });
-  const deleteArmed = deleteMode !== '' && deleteTyped.trim() === displayName.trim();
 
   // objectui#13339 — the sheet's one message line answers the action the
   // author started LAST. An action that runs straight away clears it as it
@@ -908,29 +691,14 @@ export function PackageDetailSheet({
     }
   }
 
-  // ADR-0033 — delete the WHOLE package: every metadata row (active + draft),
-  // and — unless the author keeps the data — each object's physical table
-  // (DESTRUCTIVE). One in-app dialog (objectui#11784): the author picks
-  // *structure only* or *structure and data* explicitly (no default), types the
-  // package's name, and only then is the delete armed. Its Cancel deletes
-  // nothing. Closes the sheet on success; a failure is shown on the sheet.
-  const openDelete = () =>
-    startAction(() => {
-      setDeleteMode('');
-      setDeleteTyped('');
-      setRemoval({ status: 'loading' });
-      setDeleteOpen(true);
-    });
-
-  const deleteApp = async () => {
-    if (!deleteArmed) return;
-    // ADR-0070 D4 (Q3) — `?keepData=true` removes the metadata and keeps the
-    // object tables with their records; without it the tables are dropped.
-    const qs = deleteMode === 'structure' ? '?keepData=true' : '';
+  // ADR-0033 — delete the WHOLE package. The dialog asks (`DeletePackageDialog`:
+  // an explicit mode, the package's name typed); this sends, with the mode it
+  // answers. Closes the sheet on success; a failure is shown on the sheet.
+  const deleteApp = async (mode: PackageDeleteMode) => {
     setBusy('delete');
     setMsg(null);
     try {
-      await apiJson(`${API}/${encodeURIComponent(id)}${qs}`, { method: 'DELETE' });
+      await deletePackage(id, mode);
       setDeleteOpen(false);
       onChanged();
       onOpenChange(false);
@@ -945,13 +713,9 @@ export function PackageDetailSheet({
   const toggleEnable = () =>
     run(
       'toggle',
-      () =>
-        apiJson(`${API}/${encodeURIComponent(id)}/${enabled ? 'disable' : 'enable'}`, {
-          method: 'PATCH',
-        }),
+      () => setPackageEnabled(id, !enabled),
       enabled ? t('engine.packages.detail.disabled', locale) : t('engine.packages.detail.enabled', locale),
     );
-
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -1022,11 +786,20 @@ export function PackageDetailSheet({
             </p>
           ) : pkg.writable === false ? (
             <p className="text-sm text-muted-foreground" data-testid="pkg-detail-readonly-reason">
+              {/* "…but you can disable it" is said only to a caller who can. */}
               {pkg.manifest.scope === 'project'
-                ? t(disableable ? 'engine.packages.detail.codeReadOnlyDisableable' : 'engine.packages.detail.codeReadOnly', locale)
-                : t(disableable ? 'engine.packages.detail.readOnlyDisableable' : 'engine.packages.detail.readOnly', locale)}
+                ? t(disableable && canManage ? 'engine.packages.detail.codeReadOnlyDisableable' : 'engine.packages.detail.codeReadOnly', locale)
+                : t(disableable && canManage ? 'engine.packages.detail.readOnlyDisableable' : 'engine.packages.detail.readOnly', locale)}
             </p>
           ) : null}
+          {/* objectstack#41133 — the package allows an action here that this
+              caller may not run (no `manage_metadata`): said, as the read-only
+              reason is, because an absent button explains nothing. */}
+          {withheld && (
+            <p className="text-sm text-muted-foreground" data-testid="pkg-detail-capability-reason">
+              {t('engine.packages.noCapability', locale)}
+            </p>
+          )}
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
             {t('engine.packages.detail.actions', locale)}
           </p>
@@ -1038,12 +811,13 @@ export function PackageDetailSheet({
             {/* Disable is offered where the disable door accepts it, the
                 served `disableable`; Enable is not refused anywhere (the
                 server's enable door has no writability gate), so any disabled
-                package can still be switched back on. */}
-            {(disableable || !enabled) && (
+                package can still be switched back on. Both, and Delete below,
+                only to a `manage_metadata` holder (`packageLifecycleOffers`). */}
+            {(offers.disable || offers.enable) && (
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => (enabled ? startAction(() => setDisableOpen(true)) : void toggleEnable())}
+                onClick={() => (offers.disable ? startAction(() => setDisableOpen(true)) : void toggleEnable())}
                 disabled={!!busy}
               >
                 {enabled ? (
@@ -1054,11 +828,11 @@ export function PackageDetailSheet({
                 {enabled ? t('engine.packages.detail.disable', locale) : t('engine.packages.detail.enable', locale)}
               </Button>
             )}
-            {writable && (
+            {offers.delete && (
               <Button
                 size="sm"
                 variant="outline"
-                onClick={openDelete}
+                onClick={() => startAction(() => setDeleteOpen(true))}
                 disabled={!!busy}
                 className="text-destructive hover:bg-destructive/10 hover:text-destructive"
               >
@@ -1104,133 +878,22 @@ export function PackageDetailSheet({
           manifest={pkg?.manifest ?? null}
         />
 
-        <AlertDialog
+        <DeletePackageDialog
+          packageId={id}
+          displayName={displayName}
           open={deleteOpen}
-          onOpenChange={(next) => {
-            // Not dismissable while the DELETE is in flight.
-            if (busy === 'delete') return;
-            setDeleteOpen(next);
-          }}
-        >
-          <AlertDialogContent data-testid="pkg-detail-delete-dialog">
-            <AlertDialogHeader>
-              <AlertDialogTitle>
-                {tFormat('engine.packages.detail.deleteTitle', locale, { name: displayName })}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {t('engine.packages.detail.deleteDescription', locale)}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <RadioGroup
-              value={deleteMode}
-              onValueChange={(v) => setDeleteMode(v === 'structure' || v === 'all' ? v : '')}
-              aria-label={t('engine.packages.detail.deletePackage', locale)}
-              className="gap-3"
-            >
-              <div className="flex items-start gap-2">
-                <RadioGroupItem
-                  value="structure"
-                  id={`${fieldId}-delete-structure`}
-                  data-testid="pkg-detail-delete-mode-structure"
-                  className="mt-0.5"
-                />
-                <Label htmlFor={`${fieldId}-delete-structure`} className="grid gap-0.5 font-normal">
-                  <span className="font-medium">{t('engine.packages.detail.deleteModeStructure', locale)}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {t('engine.packages.detail.deleteModeStructureHint', locale)}
-                  </span>
-                </Label>
-              </div>
-              <div className="flex items-start gap-2">
-                <RadioGroupItem
-                  value="all"
-                  id={`${fieldId}-delete-all`}
-                  data-testid="pkg-detail-delete-mode-all"
-                  className="mt-0.5"
-                />
-                <Label htmlFor={`${fieldId}-delete-all`} className="grid gap-0.5 font-normal">
-                  <span className="font-medium">{t('engine.packages.detail.deleteModeAll', locale)}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {t('engine.packages.detail.deleteModeAllHint', locale)}
-                  </span>
-                </Label>
-              </div>
-            </RadioGroup>
-            <PackageRemovalSummary
-              state={removal}
-              draftCount={drafts?.length ?? 0}
-              dropsTables={deleteMode === 'all'}
-              locale={locale}
-            />
-            <div className="grid gap-1.5">
-              <Label htmlFor={`${fieldId}-delete-name`} className="text-sm font-medium">
-                {tFormat('engine.packages.detail.deleteTypeName', locale, { name: displayName })}
-              </Label>
-              <Input
-                id={`${fieldId}-delete-name`}
-                value={deleteTyped}
-                onChange={(e) => setDeleteTyped(e.target.value)}
-                placeholder={displayName}
-                autoComplete="off"
-                data-testid="pkg-detail-delete-name-input"
-              />
-            </div>
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={busy === 'delete'} data-testid="pkg-detail-delete-cancel">
-                {t('engine.cancel', locale)}
-              </AlertDialogCancel>
-              <AlertDialogAction
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                disabled={!deleteArmed || busy === 'delete'}
-                data-testid="pkg-detail-delete-confirm"
-                onClick={(e) => {
-                  // Stay open while the DELETE runs; `deleteApp` closes it.
-                  e.preventDefault();
-                  void deleteApp();
-                }}
-              >
-                {busy === 'delete'
-                  ? t('engine.packages.detail.deleting', locale)
-                  : t('engine.packages.detail.deletePackage', locale)}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+          onOpenChange={setDeleteOpen}
+          deleting={busy === 'delete'}
+          onDelete={(mode) => void deleteApp(mode)}
+        />
 
-        <AlertDialog open={disableOpen} onOpenChange={setDisableOpen}>
-          <AlertDialogContent data-testid="pkg-detail-disable-dialog">
-            <AlertDialogHeader>
-              <AlertDialogTitle>
-                {tFormat('engine.packages.detail.disableTitle', locale, { name: displayName })}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {t('engine.packages.detail.disableDescription', locale)}
-              </AlertDialogDescription>
-              {/* objectstack#31003 — the served `disableable` says what the
-                  package allows, not whether a rule elsewhere still reads its
-                  fields; the door answers that only when asked, so the dialog
-                  says the disable can still be refused. */}
-              <p className="text-sm text-muted-foreground" data-testid="pkg-detail-disable-may-refuse">
-                {t('engine.packages.detail.disableMayBeRefused', locale)}
-              </p>
-            </AlertDialogHeader>
-            <PackageDisableAccessSummary state={disableAccess} locale={locale} />
-            <AlertDialogFooter>
-              <AlertDialogCancel data-testid="pkg-detail-disable-cancel">
-                {t('engine.cancel', locale)}
-              </AlertDialogCancel>
-              <AlertDialogAction
-                data-testid="pkg-detail-disable-confirm"
-                onClick={() => {
-                  setDisableOpen(false);
-                  void toggleEnable();
-                }}
-              >
-                {t('engine.packages.detail.disable', locale)}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <DisablePackageDialog
+          packageId={id}
+          displayName={displayName}
+          open={disableOpen}
+          onOpenChange={setDisableOpen}
+          onConfirm={() => void toggleEnable()}
+        />
 
       </SheetContent>
     </Sheet>

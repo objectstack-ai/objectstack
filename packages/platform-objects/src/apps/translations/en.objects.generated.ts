@@ -4724,8 +4724,8 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "Calendar Exception",
-    pluralLabel: "Calendar Exceptions",
+    label: "Holiday or Workday Swap",
+    pluralLabel: "Holidays & Workday Swaps",
     description: "Dated overrides of a working calendar: public holidays, make-up workdays and shutdowns. A working day carries its full working periods.",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "All",
         emptyState: {
-          title: "No calendar exceptions yet",
+          title: "No holidays or workday swaps yet",
           message: "Add one row per holiday or make-up workday, or import a year of them from a file."
         }
       }
@@ -5031,11 +5031,26 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Completed At",
         help: "Written by the platform when the status becomes Done, and cleared when it leaves Done."
       },
+      object_name: {
+        label: "Related Object",
+        help: "Machine name of the object of the record this task is about. Set together with Related To, or neither."
+      },
+      record_id: {
+        label: "Related To",
+        help: "The record this task is about. It can be a record of any object."
+      },
       owner_id: {
         label: "Owner"
       }
     },
     _views: {
+      by_due_date: {
+        label: "By Due Date",
+        emptyState: {
+          title: "No tasks yet",
+          message: "Tasks you can see appear here, the soonest due first."
+        }
+      },
       assigned_to_me: {
         label: "Assigned to Me",
         emptyState: {
@@ -5069,6 +5084,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "Heading",
         help: "The title, or the first line of the body when the title is empty. Kept by the platform."
+      },
+      object_name: {
+        label: "Related Object",
+        help: "Machine name of the object of the record this note is about. Set together with Related To, or neither."
+      },
+      record_id: {
+        label: "Related To",
+        help: "The record this note is about. It can be a record of any object."
       },
       owner_id: {
         label: "Owner"

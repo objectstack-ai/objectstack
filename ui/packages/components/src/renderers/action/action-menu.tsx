@@ -358,6 +358,8 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
             // See action-button.tsx — success copy per handler outcome, the
             // toast's first rung (objectui#11344).
             outcomeMessages: action.outcomeMessages,
+            // objectstack#40960 — the toast tone per outcome, beside its copy.
+            outcomeSeverity: action.outcomeSeverity,
             errorMessage: action.errorMessage,
             refreshAfter: action.refreshAfter,
             // Placement declaration — see action-button.tsx (#2210).

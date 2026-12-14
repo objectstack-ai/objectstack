@@ -4724,8 +4724,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "日曆例外",
-    pluralLabel: "日曆例外",
+    label: "節假日與補班",
+    pluralLabel: "節假日與補班",
     description: "工作日曆的依日期覆寫：國定假日、補班日與停工日。工作日須帶上當天完整的工作時段。",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "全部",
         emptyState: {
-          title: "還沒有日曆例外",
+          title: "還沒有節假日與補班",
           message: "每個假日或補班日登錄一列，或從檔案匯入一整年的資料。"
         }
       }
@@ -5031,11 +5031,26 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "完成時間",
         help: "狀態變為「完成」時由平台寫入，離開「完成」時清除。"
       },
+      object_name: {
+        label: "關聯物件",
+        help: "這項任務所關聯記錄的物件 API 名稱。與「關聯記錄」同時填寫，或都不填。"
+      },
+      record_id: {
+        label: "關聯記錄",
+        help: "這項任務所關聯的記錄，可以是任何物件的記錄。"
+      },
       owner_id: {
         label: "擁有者"
       }
     },
     _views: {
+      by_due_date: {
+        label: "依到期日",
+        emptyState: {
+          title: "尚無任務",
+          message: "你能看到的任務會顯示在這裡，最先到期的排在前面。"
+        }
+      },
       assigned_to_me: {
         label: "指派給我的",
         emptyState: {
@@ -5069,6 +5084,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "顯示標題",
         help: "標題；標題為空時取內文第一行。由平台維護。"
+      },
+      object_name: {
+        label: "關聯物件",
+        help: "這則備忘所關聯記錄的物件 API 名稱。與「關聯記錄」同時填寫，或都不填。"
+      },
+      record_id: {
+        label: "關聯記錄",
+        help: "這則備忘所關聯的記錄，可以是任何物件的記錄。"
       },
       owner_id: {
         label: "擁有者"

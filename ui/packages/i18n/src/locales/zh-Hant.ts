@@ -573,6 +573,12 @@ const zhHant = {
       postalCode: '郵政編碼',
       country: '國家 / 地區',
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: '填充標準工作周',
+      standard: '週一至週五 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: '選擇幣種',
@@ -2542,6 +2548,8 @@ const zhHant = {
       cryptoRefusalTitle: '此部署無法加密機密資訊',
       platformManagedTitle: '此項由平台託管',
       platformManagedBody: '託管平台為此環境提供並配置此項，因此無需在此設定。',
+      notFoundTitle: '沒有這個設定頁面',
+      notFoundBody: '找不到名為「{{namespace}}」的設定頁面。請檢查地址，或從系統設定的選單進入。',
       aiProviderManaged: 'AI 提供商、模型與憑據由平台託管。',
       cryptoRefusalSubjectSuffix: '被宣告為加密欄位，因此未寫入任何內容。',
       cryptoRefusalNoSubject: '宣告為加密的值被拒絕，因此未寫入任何內容。',
@@ -3428,6 +3436,26 @@ const zhHant = {
       twoFactorUseBackupCodeText: '改用備用碼',
       twoFactorUseAuthenticatorText: '改用身份驗證器應用',
       twoFactorBackText: '返回登入',
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: '您必須修改密碼',
+      forcedPasswordChangeDescription: '管理員為您設定了臨時密碼。請設定您自己的新密碼後繼續。',
+      forcedPasswordChangeNewPasswordLabel: '新密碼',
+      forcedPasswordChangeConfirmPasswordLabel: '確認新密碼',
+      forcedPasswordChangeRuleText: '至少使用 {min} 個字元。',
+      forcedPasswordChangeSubmitButton: '修改密碼並繼續',
+      forcedPasswordChangeSubmittingButton: '正在更新…',
+      forcedPasswordChangeMismatchError: '兩次輸入的新密碼不一致。',
+      forcedPasswordChangeSameAsTemporaryError: '請設定一個與臨時密碼不同的新密碼。',
+      forcedPasswordChangeTooShortError: '密碼太短，請至少使用 {min} 個字元。',
+      forcedPasswordChangeTooLongError: '密碼太長，最多可使用 {max} 個字元。',
+      forcedPasswordChangeServerTooShortError: '該密碼短於本系統要求的最小長度。請設定更長的密碼，或向管理員詢問最小長度要求。',
+      forcedPasswordChangeServerTooLongError: '該密碼超過了本系統允許的長度。請設定更短的密碼。',
+      forcedPasswordChangeWrongPasswordError: '你輸入的密碼不正確，請檢查後重試。',
+      forcedPasswordChangeFailedError: '無法修改密碼。',
+      forcedPasswordChangeSignOutText: '改為退出登入',
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: '歡迎回來',
@@ -4454,6 +4482,7 @@ const zhHant = {
       description: '釋出將帶來以下變更。“新增”為全新內容，“更新”將覆蓋線上版本。',
       savedToCustomization: '儲存到 {{package}} 的定製',
       customizationEnvironment: '這些變更儲存在當前環境的資料庫裡，是 {{pair}} 的條目，不在專案原始碼中；只有通過 {{command}} 才能帶到其他環境。',
+      packageEnvironment: '這個軟體包儲存在當前環境的資料庫裡，不在專案原始碼和構建產物中；只有通過 {{command}} 才能帶到其他環境。',
       loading: '正在載入待發布變更…',
       loadFailed: '無法載入待發布變更：',
       empty: '沒有待發布的內容 —— 所有草稿均已釋出。',
@@ -4937,6 +4966,9 @@ const zhHant = {
       accepted: '邀請已接受',
       joinedDescription: '歡迎加入 {{orgName}}，您的身份是 {{role}}。',
       joinedWelcome: '歡迎加入 {{orgName}}。',
+      alreadyJoinedTitle: '該邀請已接受',
+      alreadyJoinedDescription: '您已加入 {{orgName}}。',
+      openOrganization: '進入組織',
       verifyEmailTitle: '請驗證您的郵箱地址',
       verifyEmailDescription: '此賬號的郵箱地址須是受邀地址且已驗證。請先完成驗證，再從郵箱中重新開啟邀請連結。',
       proofInvalid: '此邀請連結已無法使用。請索取新的邀請，或登入已有賬號。',
@@ -5249,6 +5281,8 @@ const zhHant = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: '傳送訊息',
     scrollToBottom: '滾動到最新訊息',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: '資料行讀取於 {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: '當前回覆結束後傳送',
@@ -5659,6 +5693,7 @@ const zhHant = {
     snapshotCurrentUnreadable: '無法讀取當前記錄，提交後的改動無法標出。',
     snapshotChildCurrent: '當前值：提交時未儲存子表資料。',
     snapshotNoFieldAccess: '你沒有檢視此物件欄位的權限，請聯絡管理員。',
+    snapshotWithheld: '提交的值暫時無法檢視，請稍後再試。',
     progressTitle: '審批進度',
     attachmentsTitle: '附件',
     attachmentChip: '附件',

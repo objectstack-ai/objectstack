@@ -569,6 +569,12 @@ const es = {
       postalCode: "Código postal",
       country: "País",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'Rellenar semana estándar',
+      standard: 'De lunes a viernes, 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'Seleccionar moneda',
@@ -2721,6 +2727,8 @@ const es = {
       cryptoRefusalTitle: "Esta instalación no puede cifrar secretos",
       platformManagedTitle: "Gestionado por la plataforma",
       platformManagedBody: "La plataforma de alojamiento proporciona y configura esto para este entorno, por lo que no se ajusta aquí.",
+      notFoundTitle: "Esta página de configuración no existe",
+      notFoundBody: "No hay ninguna página de configuración llamada «{{namespace}}». Revisa la dirección o abre la página desde el menú Configuración del sistema.",
       aiProviderManaged: "El proveedor de IA, su modelo y sus credenciales los gestiona la plataforma.",
       cryptoRefusalSubjectSuffix: "está declarado como cifrado, por lo que no se escribió nada.",
       cryptoRefusalNoSubject: "El valor declarado como cifrado fue rechazado, por lo que no se escribió nada.",
@@ -3384,6 +3392,26 @@ const es = {
       twoFactorUseBackupCodeText: "Usar un código de respaldo",
       twoFactorUseAuthenticatorText: "Usar la aplicación de autenticación",
       twoFactorBackText: "Volver a iniciar sesión",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "Debe cambiar su contraseña",
+      forcedPasswordChangeDescription: "Un administrador le asignó una contraseña temporal. Elija una contraseña nueva propia para continuar.",
+      forcedPasswordChangeNewPasswordLabel: "Nueva contraseña",
+      forcedPasswordChangeConfirmPasswordLabel: "Confirmar nueva contraseña",
+      forcedPasswordChangeRuleText: "Usa al menos {min} caracteres.",
+      forcedPasswordChangeSubmitButton: "Cambiar contraseña y continuar",
+      forcedPasswordChangeSubmittingButton: "Actualizando…",
+      forcedPasswordChangeMismatchError: "Las nuevas contraseñas no coinciden.",
+      forcedPasswordChangeSameAsTemporaryError: "Elija una nueva contraseña distinta de su contraseña temporal.",
+      forcedPasswordChangeTooShortError: "Esta contraseña es demasiado corta. Usa al menos {min} caracteres.",
+      forcedPasswordChangeTooLongError: "Esta contraseña es demasiado larga. Usa como máximo {max} caracteres.",
+      forcedPasswordChangeServerTooShortError: "Esta contraseña es más corta que la longitud mínima de este sistema. Elige una contraseña más larga o pregunta a tu administrador cuál es el mínimo.",
+      forcedPasswordChangeServerTooLongError: "Esta contraseña es más larga de lo que permite este sistema. Elige una contraseña más corta.",
+      forcedPasswordChangeWrongPasswordError: "La contraseña que ha introducido es incorrecta. Revísela e inténtelo de nuevo.",
+      forcedPasswordChangeFailedError: "No se pudo cambiar la contraseña.",
+      forcedPasswordChangeSignOutText: "Cerrar sesión en su lugar",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "Bienvenido de nuevo",
@@ -4775,6 +4803,9 @@ const es = {
       accepted: "Invitación aceptada",
       joinedDescription: "Te damos la bienvenida a {{orgName}}. Te uniste como {{role}}.",
       joinedWelcome: "Te damos la bienvenida a {{orgName}}.",
+      alreadyJoinedTitle: "Invitación ya aceptada",
+      alreadyJoinedDescription: "Te uniste a {{orgName}}.",
+      openOrganization: "Abrir organización",
       verifyEmailTitle: "Verifica tu dirección de correo",
       verifyEmailDescription: "La dirección de correo de esta cuenta debe ser la invitada y estar verificada. Verifícala y vuelve a abrir el enlace de invitación desde tu buzón.",
       proofInvalid: "Este enlace de invitación ya no se puede usar. Pide una nueva invitación o inicia sesión en una cuenta existente.",
@@ -5093,6 +5124,8 @@ const es = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Enviar mensaje',
     scrollToBottom: 'Ir al último mensaje',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: 'Filas leídas a las {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "Se enviará cuando termine la respuesta actual",
@@ -5509,6 +5542,7 @@ const es = {
     snapshotCurrentUnreadable: 'No se puede leer el registro actual, así que los cambios posteriores al envío no se marcan.',
     snapshotChildCurrent: 'Filas actuales: el envío no guarda las filas secundarias.',
     snapshotNoFieldAccess: "No tiene acceso a los campos de este objeto; pida acceso a su administrador.",
+    snapshotWithheld: 'Los valores enviados no están disponibles temporalmente; inténtelo de nuevo más tarde.',
     progressTitle: 'Progreso de la aprobación',
     attachmentsTitle: 'Adjuntos',
     attachmentChip: 'Adjunto',
@@ -5723,6 +5757,7 @@ const es = {
       description: 'Lo que cambiará al publicar. Los elementos nuevos se añaden; las actualizaciones sobrescriben la versión publicada.',
       savedToCustomization: 'Guardado en las personalizaciones de {{package}}',
       customizationEnvironment: 'Estos cambios se guardan en la base de datos de este entorno, como elementos de {{pair}}, no en el código fuente de su proyecto. Solo llegan a otro entorno mediante {{command}}.',
+      packageEnvironment: 'Este paquete se guarda en la base de datos de este entorno, no en el código fuente ni en la compilación de su proyecto. Solo llega a otro entorno mediante {{command}}.',
       loading: 'Cargando cambios pendientes…',
       loadFailed: 'No se pudieron cargar los cambios pendientes:',
       empty: 'Nada pendiente — todos los borradores se han publicado.',

@@ -242,7 +242,7 @@
   
   **BREAKING** accept-set narrowing, for one flow-condition spelling only, beside a wider accept-set widening. No switch restores the old behaviour.
   
-  **Widened.** A date or datetime field equated (`==` / `!=`) with a text field or computed text validated clean on its own. It was refused as `date-text-ordering` when the same expression also held another shape the check looks at and the run answers. Examples are a date ordered against a text literal and a concatenation with a date:
+  **Widened.** A date or datetime field equated (`==` / `!=`) with a text field, computed text or a number validated clean on its own. It was refused as `date-text-ordering` when the same expression also held another shape the check looks at and the run answers. Examples are a date ordered against a text literal and a concatenation with a date:
   
   - `record.due_date < '2026-01-01' && record.due_date == record.title`, and the `!=` form under `||`
   - `record.due_date < '2026-01-01' && [record.title].exists(x, record.due_date == x)`
@@ -250,7 +250,7 @@
   - `record.picked_up_at < '2026-01-01' && record.picked_up_at == upper(record.title)`
   - `record.due_date < '2026-01-01' && record.due_date == 5`
   
-  The refusal's sentence said the equality "orders" the date and "answers which text sorts first", which is untrue of an equality. The run answers an equality: it compares the date's text with the text. This was an error at a validation rule, a record-triggered flow condition, a time-relative sweep and an unproven bare name, and a warning at a formula field and a flow condition with no declared outcome. `os validate`, `os build` and the metadata publish door now pass these expressions wherever they are written.
+  The refusal's sentence said the equality "orders" the date and "answers which text sorts first", which is untrue of an equality. The run answers an equality: it compares the date's text with the text. This was an error at a validation rule, a record-triggered flow condition, a time-relative sweep and an unproven bare name (except the equality with a number, which was a warning at an unproven bare name), and a warning at a formula field and a flow condition with no declared outcome. `os validate`, `os build` and the metadata publish door now pass these expressions wherever they are written.
   
   - An equality of a date with text is never judged. `date-text-ordering` is served only for an ordering (`<`, `<=`, `>`, `>=`) of a date against a text counterpart. That #32595 verdict is unchanged, and it is still served when an equality sits in the same expression: `record.due_date < record.notes && record.due_date == record.title` names `<` and `record.notes`. Where an expression orders a date against text more than once, the first ordering is the one named.
   

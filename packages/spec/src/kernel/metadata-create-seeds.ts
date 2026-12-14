@@ -120,8 +120,8 @@ const BUILTIN_METADATA_CREATE_SEEDS: Partial<Record<MetadataType, unknown>> = {
   agent: {
     name: 'new_agent',
     label: 'New Agent',
-    // role + instructions are required — the agent's persona and behavior.
-    role: 'A helpful assistant.',
+    // `instructions` is required. `role` is not written: the schema supplies
+    // the same wording (`AGENT_DEFAULT_ROLE`) when an author leaves it out.
     instructions: 'Describe what this agent should do.',
   },
   // `tool` HAD a create seed here. It was REMOVED with ADR-0109 amendment A4:

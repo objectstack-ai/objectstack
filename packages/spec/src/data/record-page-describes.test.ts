@@ -67,7 +67,7 @@ describe('[#27311] relatedLists describes the refusal that is enforced', () => {
   const text = descriptionAt(objectRoot, ['relatedLists']);
 
   it('refuses a stack child with no inbound FK everywhere', () => {
-    expect(text).toContain('is in the stack but has no inbound lookup / master_detail field to this object is refused everywhere');
+    expect(text).toContain('is in the stack but has no inbound lookup / master_detail field to this object and no record pointer is refused everywhere');
   });
 
   it('refuses a child that exists nowhere on os validate / os build and on a write that names no package', () => {

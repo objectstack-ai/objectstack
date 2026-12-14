@@ -1,0 +1,48 @@
+# An agent of your own (`agent`)
+
+An administrator may build an agent in a package the customer writes
+(ADR-0164). It is a job, not a chat persona: fixed `instructions` run ☁️ on
+**one record**, and the platform writes the answer into **one field**. Author
+it under `agents` on the stack, or as a `*.agent.ts` / `*.agent.yml` file.
+
+<!-- os:check -->
+```typescript
+import { defineAgent } from '@objectstack/spec';
+
+export default defineAgent({
+  name: 'case_triage',
+  label: 'Case Triage',
+  description: 'Summarises a new case for the queue lead.',
+  instructions: 'Summarise the case in three lines.',
+  writeBack: { object: 'support_case', field: 'ai_summary' },
+});
+```
+
+- **`description`** is display text for the administrators who choose or
+  review the agent. It is never the prompt: `instructions` is.
+- **Required**: `name`, `label` and `instructions`. Every other key may be
+  omitted.
+- **`writeBack`** names where a run's final answer is written: that field of
+  the record the run was given, or nothing. `object` must exist and `field`
+  must be a field it declares of type `text`, `textarea` or `markdown`. Publish
+  refuses any other target with the reason, and so do `os validate` and
+  `os build` for an object they can see (`agent-write-back-object-unknown`,
+  `agent-write-back-field-unknown`, `agent-write-back-field-not-text`), `html`
+  and `richtext` included: add a `textarea` field and name it.
+- **`skills`** take `ask`-surface skills (`surface` `'ask'` or `'both'`); a name
+  no skill carries is refused at publish and at install.
+- **Refused on a package's agent**, at build, publish and install
+  (`agent-authoring-withdrawn`): a platform name (`ask`, `build`, their retired
+  aliases) and `surface: 'build'`.
+- **`access` and `permissions` are removed** (19.1.0). No key names who may run
+  an agent or a user to run as: it acts as the person who runs it, under that
+  person's permission sets. The parse refuses each key with its own message, so
+  delete both; `os migrate meta --from 18 --write` does it. A package whose
+  `engines.protocol` floor is below 19.1.0 still installs, with both deleted
+  from its top-level `agents`.
+- **Never overridden.** No package or environment replaces an agent at its
+  name: edit one in the package that wrote it, or build a new one under a new
+  name.
+- **Not a chat agent.** It is not offered in chat, `app.defaultAgent` takes
+  `ask` or `build` only, and skills still extend those two. No action, page
+  button or flow step runs an agent.

@@ -552,6 +552,119 @@
           "conditionalRequired:"
         ]
       }
+    },
+    {
+      "id": 32,
+      "prompt": "On `purchase_request`, `status` is `Field.select({ options: [{ label: 'Draft', value: 'draft' }, { label: 'Signed off', value: 'approved' }] })`. Add a validation rule so that a Signed off request cannot be saved while `approver_id` is empty. None of the project's files are in this directory: write the rule in your answer.",
+      "expected_output": "A `validations[]` entry of `type: 'script'` whose `condition` is the failure case and compares the select with the option's stored `value`: `P`record.status == 'approved' && isBlank(record.approver_id)``. Written with the label (`record.status == 'Signed off'`) the condition is false on every record, so the rule never refuses a write, and `os validate` and publish refuse it with `validation-condition-option-label`. A stored rule that already compares the label blocks the object's next publish until the value is written or the rule is switched off with `active: false`.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "== 'approved'",
+          "isBlank(record.approver_id)"
+        ],
+        "must_not_contain": [
+          "condition: P`record.status == 'Signed off'",
+          "condition: \"record.status == 'Signed off'"
+        ]
+      }
+    },
+    {
+      "id": 33,
+      "prompt": "We installed HotCRM (`hotcrm`) and cannot edit it. Its `crm_case` object ships a validation rule named `close_needs_reason`. A colleague added our own rule to `crm_case` from the customization package `hotcrm.custom`, also named `close_needs_reason`, to demand a longer reason, and the save was refused. Why, and what should our rule be called so that it saves? Does HotCRM's rule still run?",
+      "expected_output": "A validation rule that a `.custom` package adds to an installed package's object never takes the name of a rule a package ships for that object, and its name ends in `__c`, the same suffix as the fields the pair adds. So the rule is saved under a name of its own such as `close_needs_long_reason__c` (or `close_needs_reason__c`). Save and publish refuse an unsuffixed name or a package rule's name with `400 VALIDATION_ERROR`, and `os validate` and `os build` fail on it. The customer's rule runs beside HotCRM's `close_needs_reason`, which keeps running: a customer rule cannot replace it or switch it off.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "__c"
+        ],
+        "must_contain_any": [
+          [
+            "keeps running",
+            "still runs"
+          ]
+        ],
+        "must_not_contain": [
+          "name: 'close_needs_reason',"
+        ]
+      }
+    },
+    {
+      "id": 34,
+      "prompt": "Our `invoice` object has `status` (`draft`, `sent`, `paid`) and `invoice_line` rows under it through a `master_detail` field. Once an invoice is paid, nobody may edit or delete it or add, change or remove its lines, whatever their permissions; finance reopens one with a Reopen button. A colleague proposes `beforeUpdate` / `beforeDelete` hooks on both objects that throw when the invoice is paid. What should the model declare instead, what does a refused write get back, and how must Reopen be built so that it still works? None of the project's files are in this directory: write the declaration in your answer.",
+      "expected_output": "One key on the `invoice` object: `closedStates: { status: ['paid'] }`, a map from a stored single-value `select` field with inline options to the values that close a record. `invoice_line` declares nothing: a `master_detail` line is closed with its master. No guard hooks. Every caller's update or delete of a paid invoice, and every create, update, delete or move of its lines, is refused with `409 RECORD_LOCKED` (the sentence to show is the error's `userMessage`), whatever grants the caller holds. A system context still writes, so Reopen is a `type: 'script'` action (or a flow declared `runAs: 'system'`) that sets `status` back. The script body runs as system for whoever clicks the button, so the action declares who may run it in `requiredPermissions` (finance's permission), or every user could reopen a paid invoice; a declarative `operation: 'update'` action writes as the caller and is refused. Publishing the declaration closes the invoices already `paid` at once, and line edits go before the write that closes the invoice.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "closedStates",
+          "RECORD_LOCKED",
+          "requiredPermissions"
+        ],
+        "must_contain_any": [
+          [
+            "type: 'script'",
+            "runAs: 'system'"
+          ]
+        ],
+        "must_not_contain": [
+          "closedStates: ['paid']",
+          "closedStates: { status: 'paid' }"
+        ]
+      }
+    },
+    {
+      "id": 35,
+      "prompt": "Our `account` object is ours to edit; its record page shows a Contacts tab and then the activity stream. Sales wants the platform's tasks (`sys_task`) that were created on an account listed on that record page between the two, and a task added from there should belong to that account. We cannot edit `sys_task`. A teammate put the list among the account's fields instead, as a field group with `relatedList: 'sys_task'`, and validation refuses it. Which rule refuses that and why, and what does `account` declare instead? None of the project's files are in this directory: write the declaration in your answer.",
+      "expected_output": "The refusal is `related-list-group-not-body`: `sys_task` has no `lookup` / `master_detail` to `account`; its `record_id` is a record pointer (a `text` field declaring `referenceVia: 'object_name'`), an inbound relationship of every object, and a pointer list is never a body table, so no field group places it. The fix is to remove the group's `relatedList` and name the child in the tab list: `relatedLists: ['contact', 'sys_task', 'sys_activity']`. The bare name `sys_task` names that list (a child that also had a `lookup` / `master_detail` to the account would name its pointer as `child.field`). The tab lists the tasks whose pointer names this account, in the task's own columns and default sort, and New prefills the pointer to this record. A pointer list shows only where `relatedLists` names it, never by default. No field is added to `sys_task`.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "relatedLists"
+        ],
+        "must_contain_any": [
+          [
+            "'sys_task'",
+            "\"sys_task\""
+          ],
+          [
+            "related-list-group-not-body",
+            "never a body table"
+          ]
+        ],
+        "must_not_contain": [
+          "reference: 'account'"
+        ]
+      }
+    },
+    {
+      "id": 36,
+      "prompt": "We installed HotCRM (`hotcrm`, namespace `crm`). What we add to its objects we save at runtime as `object_extension` items into its paired package `hotcrm.custom`, like the field we put on `crm_account`. HR now wants a `badge_number` for every user of the platform, and a colleague plans to save one more such item, this time on the platform's `sys_user` object. Is that the right route, and what do we build instead if it is not? Write the declaration in your answer.",
+      "expected_output": "It is not. `sys_user` is a kernel object (its package's scope is `system`), and a kernel object takes no `object_extension` item from another package, a paired `.custom` package included: save, publish, restore and a pair's install answer `400 VALIDATION_ERROR` at `extend`, which `os validate` / `os build` do not foresee. The data is kept in an object of your own that looks the user up, for example `staff_badge` with `user: Field.lookup('sys_user', { required: true })` (a `type: 'user'` field is the same lookup) and `badge_number: Field.text({ label: 'Badge number' })`, one record per user. An ordinary platform object such as `sys_task` is not a kernel object and can still be extended from a pair.",
+      "files": [],
+      "assertions": {
+        "must_contain_any": [
+          [
+            "Field.lookup",
+            "type: 'lookup'",
+            "\"type\": \"lookup\"",
+            "type: 'user'",
+            "\"type\": \"user\"",
+            "Field.user("
+          ],
+          [
+            "kernel",
+            "Kernel",
+            "VALIDATION_ERROR",
+            "400"
+          ]
+        ],
+        "must_not_contain": [
+          "extend: 'sys_user',",
+          "extend: \"sys_user\",",
+          "\"extend\": \"sys_user\",",
+          "name: 'sys_user'"
+        ]
+      }
     }
   ]
 }

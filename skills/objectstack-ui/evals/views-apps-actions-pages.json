@@ -326,6 +326,48 @@
         "must_contain": ["type: 'url'", "https://help.example.com", "mailto:support@example.com"],
         "must_not_contain": ["url: 'tel:", "url: \"tel:", "url: 'help.example.com'", "url: '//help.example.com"]
       }
+    },
+    {
+      "id": 33,
+      "prompt": "The `extend_trial` record action on `account` (a `js` script body) pushes the trial end out 14 days and returns `{ trial_ends_at: new Date(...).toISOString() }`. After it runs, show the new end date and time in a dialog instead of a toast. Write the action's dialog.",
+      "expected_output": "The action declares `resultDialog` with `fields: [{ path: 'trial_ends_at', label: 'Trial ends', format: 'datetime' }]` and no `successMessage`. The answer says `datetime` draws the ISO 8601 instant (with its `Z`) in the workspace time zone and display language, and that a value without a zone designator would draw as `json`. Not the `text` format, which shows the raw ISO string, and no date formatting in the body.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["resultDialog", "trial_ends_at", "format: 'datetime'"],
+        "must_not_contain": ["format: 'text'", "toLocaleString(", "successMessage:"]
+      }
+    },
+    {
+      "id": 34,
+      "prompt": "On the `crm_enterprise` app's home page, add a 'New Task' button that asks for a subject, creates the `task` record and opens the new task's record page. Write the page component.",
+      "expected_output": "An `element:button` whose inline `action` is `type: 'api'` with `target: '/api/v1/data/task'`, a `subject` param and `onSuccess: { navigate: '/apps/crm_enterprise/task/record/${result.id}' }`. `${result.*}` reads the call's response, and the create answers the new record's `id`, so the hop lands on the record just made. The id is not read through a `data` member (the read starts at the response's payload, not its envelope) nor through `output` (that is a flow's `isOutput` read), and no second `type: 'url'` action for the hop: `onSuccess` is refused beside `url`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["element:button", "onSuccess", "${result."],
+        "must_not_contain": ["${result.data.", "${result.output."]
+      }
+    },
+    {
+      "id": 35,
+      "prompt": "The `Send Test` action on our `webhook` object is `type: 'api'`, and its endpoint answers `outcome: 'delivered'`, `'not_delivered'` or `'sending'`. All three show the same green toast. Make a test that was not delivered show as an error and one still sending show as neutral, each with its own sentence. Write the action.",
+      "expected_output": "One `defineAction` with `outcomeMessages` giving a sentence for each of the three outcomes, and beside it `outcomeSeverity: { not_delivered: 'error', sending: 'info' }`. `delivered` needs no entry: an outcome with no tone shows as success. The tone is a sibling map keyed by the same outcome names, not a member of the message, and its values come from the closed set of four (info, success, warning, error): any other value is refused at validate and publish. The not-delivered sentence is not moved to `errorMessage`: the call succeeded and reported how it went, so the tone only restyles the toast.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["outcomeMessages", "outcomeSeverity", "not_delivered", "sending"],
+        "must_contain_any": [["'info'", "\"info\""]],
+        "must_not_contain": ["outcomeTone"]
+      }
+    },
+    {
+      "id": 36,
+      "prompt": "Our `expense` object has a lookup to `expense_report`, and its `enable` block serves only get, list, create, update and delete. On an expense report's record page the Expenses tab still creates a new expense, but the button that attaches existing unassigned expenses to the report is not there. Nothing in the permission sets changed. Why is it missing, and what is the smallest change that brings it back?",
+      "expected_output": "Attaching existing records from a related tab is sent as one `/api/v1/batch` write, and the server serves that only for an object that grants the batch primitive. `expense` declares `enable.apiMethods` as a whitelist that leaves `'bulk'` out, so the console offers no Add on the report's Expenses tab; creating a new expense is a single write and stays. The fix is on the child object, in the data model: add `'bulk'` to `expense`'s `apiMethods` (or drop the whitelist, since every primitive is served when it is not declared). No view, page or permission-set change is needed, and the same line is what the atomic parent-and-lines save asks of a child.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["apiMethods", "bulk"],
+        "must_contain_any": [["batch"]],
+        "must_not_contain": []
+      }
     }
   ]
 }

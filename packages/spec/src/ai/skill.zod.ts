@@ -291,9 +291,13 @@ export type SkillAnswerSource = z.input<typeof SkillAnswerSourceSchema>;
 export type SkillAnswerSourceParsed = z.infer<typeof SkillAnswerSourceSchema>;
 
 /**
- * A skill that declares `answersFrom` binds `search_knowledge`, by name or by
- * a wildcard that matches it: a held answer is sent back to that tool, so
- * without it the key could only refuse. Refused here, at parse.
+ * A skill that declares `answersFrom` binds `search_knowledge`: a held answer
+ * is sent back to that tool, so without it the key could only refuse. Refused
+ * here, at parse. The refusal tells the author to add the tool by name, the
+ * one spelling every skill may write. A trailing wildcard that matches the
+ * name passes this parse too, as the platform-skill pattern; in an app
+ * (package) skill `os validate` refuses it (`ai-skill-tool-wildcard`), so the
+ * refusal does not offer it.
  */
 function refuseUnboundAnswerSources(
   skill: { answersFrom?: unknown; tools?: unknown },
@@ -305,8 +309,8 @@ function refuseUnboundAnswerSources(
     path: ['tools'],
     message:
       `A skill with \`answersFrom\` sends an answer given without its text back to the \`${SEARCH_KNOWLEDGE_TOOL}\` `
-      + `tool, which this skill does not bind. Add "${SEARCH_KNOWLEDGE_TOOL}" to \`tools\` (or a wildcard that `
-      + 'matches it), or remove `answersFrom`.',
+      + `tool, which this skill does not bind. Add "${SEARCH_KNOWLEDGE_TOOL}" to \`tools\` by name, or remove `
+      + '`answersFrom`.',
   });
 }
 
@@ -322,9 +326,12 @@ function refuseUnboundAnswerSources(
  *
  * ## Where each half of a skill runs (#3905)
  *
- * ADR-0063 §2 makes skills the only third-party extension primitive, and the
- * open distribution is deliberately BYO-AI (cloud ADR-0025): it ships MCP, not
- * an in-product agent runtime. The two halves of a skill therefore reach very
+ * Skills are the primary third-party AI extension (ADR-0063 §2): they are how
+ * a third party extends the chat agents `ask` and `build`. Since ADR-0164 D1 a
+ * package may also declare an agent of its own, within the authoring bounds,
+ * for a job on one record rather than a chat. The open distribution is
+ * deliberately BYO-AI (cloud ADR-0025): it ships MCP, not an in-product agent
+ * runtime. The two halves of a skill therefore reach very
  * different runtimes, and the schema says which is which rather than implying
  * both work everywhere:
  *
@@ -348,14 +355,15 @@ function refuseUnboundAnswerSources(
  * All three are still validated — a skill naming a tool that does not exist is
  * an authoring error in both distributions.
  *
- * NOTE — there is deliberately NO per-skill `permissions` field. Access to AI
- * capability is gated at the AGENT level (`agent.access` / `agent.permissions`,
- * both enforced at the chat route), and each tool enforces its own authz when
- * invoked. A `permissions` key authored on a skill is unknown to this schema
- * and is REJECTED outright at parse time, with a located message keyed on
- * `permissions` (see `guidance.permissions` below) pointing the author at the
- * agent-level gate instead (ADR-0049: no unenforced security-shaped fields).
- * Do not author one.
+ * NOTE — there is deliberately NO per-skill `permissions` field. An agent and
+ * its skills act as the person who runs them, and each tool enforces that
+ * person's own authz when invoked; whether a person may use AI at all is the
+ * deployment's setting. (The agent-level `access` / `permissions` gates this
+ * note used to point at are retired too, #40906.) A `permissions` key authored
+ * on a skill is unknown to this schema and is REJECTED outright at parse time,
+ * with a located message keyed on `permissions` (see `guidance.permissions`
+ * below) saying where the gate really is (ADR-0049: no unenforced
+ * security-shaped fields). Do not author one.
  *
  * @example
  * <!-- os:check -->
@@ -402,9 +410,9 @@ export const SkillSchema = lazySchema(() => strictObject({
       + '`description` / `instructions`, which are the strings actually put in front of the model.',
     permissions:
       '`permissions` is not a skill key — skill invocation was never permission-gated, '
-      + 'so this was stripped in silence and the author believed they had a gate. Gate at '
-      + 'the AGENT instead, '
-      + "or on the underlying tools' actions.",
+      + 'so this was stripped in silence and the author believed they had a gate. Delete it: '
+      + 'a skill and its tools act as the person who runs the agent, so each tool reaches only '
+      + "what that person's permission sets grant; gate the underlying tools' actions to narrow it.",
   },
 }, {
   /** Machine name (snake_case, globally unique) */

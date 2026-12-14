@@ -73,8 +73,8 @@ function fakeEngine(opts: { rateObjectRegistered?: boolean } = {}) {
   return { engine, rates, objects, count };
 }
 
-function rig(opts: { rateObjectRegistered?: boolean; objectLabel?: CurrencyLockObjectLabel } = {}) {
-  const svc = new SettingsService({ env: {} });
+function rig(opts: { rateObjectRegistered?: boolean; objectLabel?: CurrencyLockObjectLabel; env?: Record<string, string> } = {}) {
+  const svc = new SettingsService({ env: opts.env ?? {} });
   svc.registerManifest(localizationSettingsManifest);
   const fake = fakeEngine(opts);
   expect(registerLocalizationCurrencyLock(svc, fake.engine, opts.objectLabel)).toBe(true);
@@ -264,7 +264,7 @@ class MockHttp implements IHttpServer {
   getInstance() { return null; }
 }
 
-function pageRig(opts: { objectLabel?: CurrencyLockObjectLabel } = {}) {
+function pageRig(opts: { objectLabel?: CurrencyLockObjectLabel; env?: Record<string, string> } = {}) {
   const base = rig(opts);
   const http = new MockHttp();
   registerSettingsRoutes(http, base.svc, {
@@ -305,12 +305,16 @@ describe('the Localization page states what uses the currency', () => {
       type: 'info_banner',
       id: SETTINGS_LIVE_STATUS_BANNER_ID,
       label: 'Default currency locked: USD',
-      bannerText: 'In use by 1 object (Invoice) and 1 exchange rate. Converted amounts are stored in this currency, so it can no longer be changed.',
+      bannerText:
+        'In use by 1 object (Invoice) and 1 exchange rate. Converted amounts are stored in this currency. ' +
+        'It can change again only once no exchange rate is recorded and no object declares a home-currency amount.',
       bannerSeverity: 'info',
     });
     const zh = (await call('GET', { 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' })).body.data.manifest.specifiers[0];
     expect(zh.label).toBe('默认币种已锁定：USD');
-    expect(zh.bannerText).toBe('已被 1 个对象（Invoice）和 1 条汇率使用。换算后的金额都以该币种存储，因此不能再修改。');
+    expect(zh.bannerText).toBe(
+      '已被 1 个对象（Invoice）和 1 条汇率使用。换算后的金额都以该币种存储。只有在不再有任何汇率记录、也没有任何对象声明本位币金额之后，才能修改。',
+    );
   });
 
   it('warns while the currency is unset and something already needs it', async () => {
@@ -330,6 +334,79 @@ describe('the Localization page states what uses the currency', () => {
     expect(body.error.code).toBe('SETTINGS_VALIDATION');
     expect(body.error.details.fields[0]).toMatchObject({ field: 'currency', code: 'invalid_value' });
     expect(body.error.details.fields[0].message).toMatch(/^La moneda predeterminada está bloqueada en USD porque está en uso en 1 tipo de cambio\./);
+  });
+});
+
+/**
+ * The page's statement says what lifts the lock, as the refusal does (ADR-0144
+ * D4: the lock lifts once no rate row and no `homeAmount` declaration remain),
+ * and never that the currency "can no longer be changed". A value pinned by the
+ * environment is refused for the pin, so there the statement names the pin.
+ */
+describe('the Localization page says what lifts the lock', () => {
+  /** A fresh showcase-shaped instance with its samples installed: two EUR and two JPY rate rows, and an Invoice declaring a home amount. */
+  function installSamples(rates: Array<{ organization_id: string | null; currency: string }>, objects: unknown[]) {
+    objects.push({ ...INVOICE, name: 'showcase_invoice' });
+    for (const currency of ['EUR', 'EUR', 'JPY', 'JPY']) rates.push({ organization_id: ORG, currency });
+  }
+  const LIFTS_EN = 'It can change again only once no exchange rate is recorded and no object declares a home-currency amount.';
+
+  it('on a fresh instance with samples installed, the banner says what lifts the lock, in the words of the refusal', async () => {
+    const { svc, rates, objects, call } = pageRig();
+    await svc.set('localization', 'currency', 'USD', ctx);
+    installSamples(rates, objects);
+    const banner = (await call('GET', {})).body.data.manifest.specifiers[0];
+    expect(banner).toMatchObject({ id: SETTINGS_LIVE_STATUS_BANNER_ID, label: 'Default currency locked: USD', bannerSeverity: 'info' });
+    expect(banner.bannerText).toBe(
+      `In use by 1 object (Invoice) and 4 exchange rates. Converted amounts are stored in this currency. ${LIFTS_EN}`,
+    );
+    const refused = await call('PUT', {}, { currency: 'EUR' });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error.code).toBe('SETTINGS_VALIDATION');
+    expect(refused.body.error.details.fields[0].message.endsWith(LIFTS_EN)).toBe(true);
+  });
+
+  it('every language: the banner and the refusal carry the same lifting condition', () => {
+    for (const [locale, copy] of Object.entries(CURRENCY_LOCK_COPY)) {
+      expect(copy.lifts.trim(), locale).not.toBe('');
+      expect(copy.lockedText('2 objects', copy.lifts), locale).toContain(copy.lifts);
+      expect(copy.refusal('USD', '2 objects', copy.lifts), locale).toContain(copy.lifts);
+    }
+  });
+
+  it('when the environment pins the currency, the banner names the pin as the reason, as the refusal does', async () => {
+    const { rates, objects, call } = pageRig({ env: { OS_LOCALIZATION_CURRENCY: 'USD' } });
+    installSamples(rates, objects);
+    const banner = (await call('GET', {})).body.data.manifest.specifiers[0];
+    expect(banner.label).toBe('Default currency locked: USD');
+    expect(banner.bannerText).toBe(
+      'Pinned by the platform administrator, so it cannot be changed here. ' +
+        'In use by 1 object (Invoice) and 4 exchange rates; converted amounts are stored in this currency.',
+    );
+    const zh = (await call('GET', { 'accept-language': 'zh-CN' })).body.data.manifest.specifiers[0];
+    expect(zh.bannerText.startsWith('此值已由平台管理员固定，无法在这里修改。')).toBe(true);
+    const refused = await call('PUT', {}, { currency: 'EUR' });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe('SETTINGS_LOCKED');
+  });
+
+  it('CONTROL: while the currency is unset, the page still asks for it, word for word as before', async () => {
+    const { rates, objects, call } = pageRig();
+    installSamples(rates, objects);
+    const banner = (await call('GET', {})).body.data.manifest.specifiers[0];
+    expect(banner).toMatchObject({ label: 'No default currency set', bannerSeverity: 'warning' });
+    expect(banner.bannerText).toBe(
+      'Exchange rates and home-currency amounts need a default currency, and none is set. ' +
+        'In use: 1 object (Invoice) and 4 exchange rates. Choose it below; once saved, it cannot be changed.',
+    );
+  });
+
+  it('CONTROL: with nothing using the currency, set or pinned, the page states nothing', async () => {
+    const tenant = pageRig();
+    await tenant.svc.set('localization', 'currency', 'USD', ctx);
+    expect((await tenant.call('GET', {})).body.data.manifest.specifiers).toEqual(localizationSettingsManifest.specifiers);
+    const pinned = pageRig({ env: { OS_LOCALIZATION_CURRENCY: 'USD' } });
+    expect((await pinned.call('GET', {})).body.data.manifest.specifiers).toEqual(localizationSettingsManifest.specifiers);
   });
 });
 
@@ -365,7 +442,7 @@ describe('the lock names its objects in the caller’s language', () => {
     objects.push(INVOICE);
     rates.push({ organization_id: ORG, currency: 'EUR' });
     const zh = (await call('GET', { 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' })).body.data.manifest.specifiers[0];
-    expect(zh.bannerText).toBe('已被 1 个对象（发票）和 1 条汇率使用。换算后的金额都以该币种存储，因此不能再修改。');
+    expect(zh.bannerText.startsWith('已被 1 个对象（发票）和 1 条汇率使用。')).toBe(true);
     const en = (await call('GET', {})).body.data.manifest.specifiers[0];
     expect(en.bannerText).toContain('In use by 1 object (Invoice)');
   });

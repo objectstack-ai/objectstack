@@ -402,7 +402,7 @@ export const AuthFeaturesConfigSchema = lazySchema(() => z.object({
   // `AuthManagerOptions.signUpOffer`, only when the host sets it.
   signUpOffer: SignUpOfferTextSchema.optional().describe(
     'What an account created here gets, as a title and one to three short items the host already resolved in the request language. '
-    + 'The register page draws it as given, as one line of small text under its description, for an ordinary sign-up only: not for a sign-up from an invitation, which joins an organization that exists, and not for the deployment\'s first account. '
+    + 'The register page draws it as given, as one line of small text under its description, for an ordinary sign-up only: not for a sign-up from an invitation, which joins an organization that exists, and not for the deployment\'s first account, once the page\'s owner probe has answered that the deployment has no owner yet (before that answer, or when the probe fails, the offer may still show). '
     + 'Display text only: it changes no server behaviour. Served only when the host sets it; absent means the register page says nothing of the kind',
   ),
   turnstileSiteKey: z.string().optional().describe(
@@ -442,10 +442,10 @@ export const AuthFeaturesConfigSchema = lazySchema(() => z.object({
     + 'Banning, unbanning, unlocking and setting a password answer without it, and whether the console offers those actions does not depend on it. Absent means not wired',
   ),
   termsUrl: z.string().optional().describe(
-    'Terms-of-service link shown beneath the login and register cards: the trimmed OS_TERMS_URL value when set, otherwise the public ObjectStack terms page; absent when the operator set OS_TERMS_URL to an empty or blank (whitespace-only) value to suppress the link',
+    'Terms-of-service link shown beneath the login and register cards: the trimmed OS_TERMS_URL value; absent when OS_TERMS_URL is unset, empty or blank (whitespace-only), so no link is shown unless the operator configures one',
   ),
   privacyUrl: z.string().optional().describe(
-    'Privacy-policy link shown beneath the login and register cards: the trimmed OS_PRIVACY_URL value when set, otherwise the public ObjectStack privacy page; absent when the operator set OS_PRIVACY_URL to an empty or blank (whitespace-only) value to suppress the link',
+    'Privacy-policy link shown beneath the login and register cards: the trimmed OS_PRIVACY_URL value; absent when OS_PRIVACY_URL is unset, empty or blank (whitespace-only), so no link is shown unless the operator configures one',
   ),
   publicBaseUrl: z.string().optional().describe(
     'This deployment\'s public base URL, the one the auth layer builds every link it hands out on: the configured baseUrl '

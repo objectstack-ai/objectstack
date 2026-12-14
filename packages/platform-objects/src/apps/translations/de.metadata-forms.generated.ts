@@ -2434,6 +2434,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Ergebnismeldungen",
         helpText: "Erfolgsmeldung pro Handler-Ergebnis, als JSON: Jeder Schlüssel ist ein `outcome`-Wert in snake_case, den der Handler in seiner Erfolgsantwort zurückgibt, und jeder Wert ist die für dieses Ergebnis angezeigte Bezeichnung, z. B. {\"archived\": \"Archiviert\", \"already_archived\": \"Bereits archiviert\"}. Eine Bezeichnung kann Platzhalter {{ result.* }} enthalten. Ein Ergebnis ohne Eintrag zeigt die Erfolgsmeldung; ein Schlüssel, den der Handler nie zurückgibt, wird nie angezeigt. Neben einem Ergebnisdialog oder `operation: 'update'` nicht zulässig."
       },
+      outcomeSeverity: {
+        label: "Hinweis-Ton je Ergebnis",
+        helpText: "Ton der Benachrichtigung je Handler-Ergebnis, als JSON: jeder Schlüssel ist ein Ergebnis, das die Zuordnung oben deklariert, jeder Wert einer von info, success, warning, error. Ein nicht aufgeführtes Ergebnis wird als success angezeigt. Nur die Darstellung: Die Aktion war trotzdem erfolgreich."
+      },
       onSuccess: {
         label: "Bei Erfolg",
         helpText: "Navigation nach erfolgreicher Aktion: die zu öffnende Route und wo sie geöffnet wird."
@@ -3302,9 +3306,13 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Funktionen",
         description: "Fähigkeiten und Wissensquellen, die der Agent nutzen kann."
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
-        label: "Zugriff und Sicherheit",
-        description: "Wer diesen Agenten nutzen kann und welche Schutzmaßnahmen gelten."
+        label: "Sicherheit",
+        description: "Schutzmaßnahmen und Inhaltsrichtlinien, die der Agent bei jedem Lauf anwendet."
       }
     },
     fields: {
@@ -3320,6 +3328,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Rolle",
         helpText: "Persona des Agenten (z. B. „Kundensupport-Spezialist“)"
       },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+      },
       avatar: {
         label: "Avatar",
         helpText: "URL des Avatar-Bilds"
@@ -3327,14 +3339,6 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       active: {
         label: "Aktiv",
         helpText: "Diesen Agenten aktivieren/deaktivieren"
-      },
-      surface: {
-        label: "Oberfläche",
-        helpText: "Produktoberfläche, an die dieser Agent gebunden ist (ADR-0063 §1). Nur Fähigkeiten, deren eigene Oberfläche übereinstimmt – oder 'both' ist –, werden angehängt, und der Werkzeugsatz des Agenten ist die Vereinigung der Werkzeuge dieser Fähigkeiten. Standard 'ask'.",
-        options: {
-          ask: "Ask (Konversationsoberflächen)",
-          build: "Build (Erstellungsoberflächen)"
-        }
       },
       instructions: {
         label: "Anweisungen",
@@ -3360,13 +3364,9 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Fähigkeiten",
         helpText: "Namen der Fähigkeiten (Architektur Agent→Fähigkeit→Werkzeug)"
       },
-      access: {
-        label: "Zugriff",
-        helpText: "Benutzer-IDs oder Rollennamen, die mit diesem Agenten chatten dürfen"
-      },
-      permissions: {
-        label: "Berechtigungen",
-        helpText: "Zur Nutzung dieses Agenten erforderliche Berechtigungen"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "Schutzmaßnahmen",
@@ -3463,7 +3463,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "Oberfläche",
-        helpText: "Agentenoberfläche, an die diese Fähigkeit gebunden ist (ADR-0063 §3). Sie an einen Agenten mit abweichender Oberfläche zu binden, ist beim Auflösen ein harter Fehler, kein stilles Überspringen. Standard 'ask'.",
+        helpText: "Welcher Agent diese Fähigkeit nutzen kann: Ask beantwortet Fragen im Gespräch, Build erstellt und ändert die App, oder wählen Sie Beide. Standard: Ask.",
         options: {
           ask: "Ask (Konversationsoberflächen)",
           build: "Build (Erstellungsoberflächen)",
@@ -3638,6 +3638,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "source.expand.window": {
         label: "Neighbouring passages",
         helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+      },
+      "source.expand.follow": {
+        label: "Related records",
+        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
       },
       "source.where": {
         label: "Records to index",

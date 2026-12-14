@@ -582,6 +582,12 @@ const ar = {
       postalCode: "الرمز البريدي",
       country: "الدولة",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'ملء أسبوع العمل القياسي',
+      standard: 'من الاثنين إلى الجمعة، 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'اختر عملة',
@@ -2935,6 +2941,8 @@ const ar = {
       cryptoRefusalTitle: "لا يمكن لهذا النشر تشفير الأسرار",
       platformManagedTitle: "تتم إدارته بواسطة المنصة",
       platformManagedBody: "توفر منصة الاستضافة هذا الإعداد وتهيئه لهذه البيئة، لذا لا يُضبط هنا.",
+      notFoundTitle: "صفحة الإعدادات هذه غير موجودة",
+      notFoundBody: "لا توجد صفحة إعدادات باسم «{{namespace}}». تحقّق من العنوان أو افتح الصفحة من قائمة إعدادات النظام.",
       aiProviderManaged: "تتم إدارة مزوّد الذكاء الاصطناعي ونموذجه وبيانات اعتماده بواسطة المنصة.",
       cryptoRefusalSubjectSuffix: "معلن كمشفَّر، لذلك لم تتم كتابة أي شيء.",
       cryptoRefusalNoSubject: "تم رفض القيمة المعلنة كمشفَّرة، لذلك لم تتم كتابة أي شيء.",
@@ -3619,6 +3627,26 @@ const ar = {
       twoFactorUseBackupCodeText: "استخدام رمز نسخ احتياطي بدلًا من ذلك",
       twoFactorUseAuthenticatorText: "استخدام تطبيق المصادقة بدلًا من ذلك",
       twoFactorBackText: "العودة إلى تسجيل الدخول",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "يجب عليك تغيير كلمة المرور",
+      forcedPasswordChangeDescription: "عيّن لك أحد المسؤولين كلمة مرور مؤقتة. اختر كلمة مرور جديدة خاصة بك للمتابعة.",
+      forcedPasswordChangeNewPasswordLabel: "كلمة المرور الجديدة",
+      forcedPasswordChangeConfirmPasswordLabel: "تأكيد كلمة المرور الجديدة",
+      forcedPasswordChangeRuleText: "استخدم {min} أحرف على الأقل.",
+      forcedPasswordChangeSubmitButton: "تغيير كلمة المرور والمتابعة",
+      forcedPasswordChangeSubmittingButton: "جارٍ التحديث…",
+      forcedPasswordChangeMismatchError: "كلمتا المرور الجديدتان غير متطابقتين.",
+      forcedPasswordChangeSameAsTemporaryError: "اختر كلمة مرور جديدة تختلف عن كلمة المرور المؤقتة.",
+      forcedPasswordChangeTooShortError: "كلمة المرور هذه قصيرة جدًا. استخدم {min} أحرف على الأقل.",
+      forcedPasswordChangeTooLongError: "كلمة المرور هذه طويلة جدًا. استخدم {max} حرفًا كحد أقصى.",
+      forcedPasswordChangeServerTooShortError: "كلمة المرور هذه أقصر من الحد الأدنى للطول في هذا النظام. اختر كلمة مرور أطول، أو اسأل المسؤول عن الحد الأدنى.",
+      forcedPasswordChangeServerTooLongError: "كلمة المرور هذه أطول مما يسمح به هذا النظام. اختر كلمة مرور أقصر.",
+      forcedPasswordChangeWrongPasswordError: "كلمة المرور التي أدخلتها غير صحيحة. تحقق منها وحاول مرة أخرى.",
+      forcedPasswordChangeFailedError: "تعذّر تغيير كلمة المرور.",
+      forcedPasswordChangeSignOutText: "تسجيل الخروج بدلاً من ذلك",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "مرحبًا بعودتك",
@@ -5061,6 +5089,9 @@ const ar = {
       accepted: "تم قبول الدعوة",
       joinedDescription: "مرحبًا بك في {{orgName}}. انضممت بصفة {{role}}.",
       joinedWelcome: "مرحبًا بك في {{orgName}}.",
+      alreadyJoinedTitle: "تم قبول هذه الدعوة من قبل",
+      alreadyJoinedDescription: "لقد انضممت إلى {{orgName}}.",
+      openOrganization: "فتح المؤسسة",
       verifyEmailTitle: "تحقّق من عنوان بريدك الإلكتروني",
       verifyEmailDescription: "يجب أن يكون عنوان البريد الإلكتروني لهذا الحساب هو العنوان المدعو وأن يكون موثّقًا. وثّقه، ثم افتح رابط الدعوة من بريدك مرة أخرى.",
       proofInvalid: "لم يعد بالإمكان استخدام رابط الدعوة هذا. اطلب دعوة جديدة، أو سجّل الدخول إلى حساب موجود.",
@@ -5397,6 +5428,8 @@ const ar = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'إرسال الرسالة',
     scrollToBottom: 'الانتقال إلى أحدث رسالة',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: 'تمت قراءة الصفوف في {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "سيُرسل عند انتهاء الرد الحالي",
@@ -5834,6 +5867,7 @@ const ar = {
     snapshotCurrentUnreadable: 'تتعذر قراءة السجل الحالي، لذا لا تُعلَّم التغييرات التي تمت بعد الإرسال.',
     snapshotChildCurrent: 'الصفوف الحالية: لا يحفظ الإرسال الصفوف الفرعية.',
     snapshotNoFieldAccess: "ليس لديك حق الوصول إلى حقول هذا الكائن؛ اطلب من المسؤول منحك الوصول.",
+    snapshotWithheld: 'القيم المقدَّمة غير متاحة مؤقتًا؛ حاول مرة أخرى لاحقًا.',
     progressTitle: 'تقدم الموافقة',
     attachmentsTitle: 'المرفقات',
     attachmentChip: 'مرفق',
@@ -6081,6 +6115,7 @@ const ar = {
       description: 'ما الذي سيغيّره النشر. تُضاف العناصر الجديدة؛ وتستبدل التحديثات النسخة المنشورة.',
       savedToCustomization: 'محفوظ في تخصيصات {{package}}',
       customizationEnvironment: 'تُحفظ هذه التغييرات في قاعدة بيانات هذه البيئة كعناصر في {{pair}}، وليست في الشيفرة المصدرية لمشروعك. لا تنتقل إلى بيئة أخرى إلا عبر {{command}}.',
+      packageEnvironment: 'تُحفظ هذه الحزمة في قاعدة بيانات هذه البيئة، وليست في الشيفرة المصدرية لمشروعك ولا في ناتج بنائه. لا تنتقل إلى بيئة أخرى إلا عبر {{command}}.',
       loading: 'جارٍ تحميل التغييرات المعلّقة…',
       loadFailed: 'تعذّر تحميل التغييرات المعلّقة:',
       empty: 'لا شيء معلّق — نُشرت كل المسودات.',

@@ -95,7 +95,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "スナップショット",
-        help: "送信時のレコードスナップショット"
+        help: "実行開始時に取得したレコードのスナップショット：実行自身のコピーで、その実行のすべてのリクエストで同一"
+      },
+      prior_values_json: {
+        label: "変更前の値",
+        help: "承認を開始した更新の前に、承認の対象となる項目が持っていた値、このリクエストが開かれた時点のレコード、および差し戻された時点のレコード"
       },
       flow_run_id: {
         label: "Flow Run",
@@ -310,7 +314,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           revise: "差し戻し",
           resubmit: "再提出",
           ooo_substitute: "不在時代理",
-          cancel: "無効化"
+          cancel: "無効化",
+          restore: "復元"
         }
       },
       actor_id: {
@@ -339,6 +344,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       reassign_to: {
         label: "引き継ぎ先",
         help: "スロットの引き継ぎ先となった承認待ちアドレス。保存された表記（ユーザー ID、メールアドレス、またはポジションアドレス）で記録されます（引き継ぎ操作のみ）。"
+      },
+      restore_outcome: {
+        label: "復元結果",
+        help: "復元の行で：申請が提出前の値を保持していた各フィールドと、それが戻されたか、スキップされた理由（変更済み、クローズ値、反映されず）。"
       },
       attachments: {
         label: "添付ファイル",

@@ -200,23 +200,22 @@ async function persistLedgerDecisionRow(ledger: MembershipBackfillLedger, flag: 
   );
 }
 
-/** What a lost membership record costs: the sentence {@link recordLedgerDecision} says by default. */
-const MEMBERSHIP_DECIDED_AGAIN =
-  'The next boot will decide it AGAIN, re-deciding membership for users whose membership was already decided.';
+/** What a repeated membership decision costs, said when its record did not land. */
+const MEMBERSHIP_REPEAT_COST = 're-deciding membership for users whose membership was already decided';
 
 /**
  * Record decision `flag` in the ledger. Never throws. A concurrent writer that
  * landed the same id first counts as recorded; any other failure is reported
- * at `error` (nothing else looks wrong, and the next boot decides again).
- * `consequence` is the sentence that says what deciding again costs; the
- * membership decisions' by default.
+ * at `error` (nothing else looks wrong, and the next boot decides again),
+ * naming what that repeat costs (`opts.repeatCost`; by default the
+ * membership backfill's).
  */
 export async function recordLedgerDecision(
   engine: unknown,
   flag: DataMigrationFlag,
   what: string,
   logger?: LedgerLogger,
-  consequence: string = MEMBERSHIP_DECIDED_AGAIN,
+  opts: { repeatCost?: string } = {},
 ): Promise<boolean> {
   const ledger = resolveLedger(engine);
   if (!ledger) return false;
@@ -235,7 +234,8 @@ export async function recordLedgerDecision(
     const detail = e instanceof Error ? e.message : String(e);
     const message =
       `[auth] ${what} was carried out, but recording it in ${DATA_MIGRATION_FLAG_OBJECT} failed (${detail}). ` +
-      `${consequence} Fix: make ${DATA_MIGRATION_FLAG_OBJECT} writable on this deployment (it is provisioned by ` +
+      `The next boot will decide it AGAIN: ${opts.repeatCost ?? MEMBERSHIP_REPEAT_COST}. ` +
+      `Fix: make ${DATA_MIGRATION_FLAG_OBJECT} writable on this deployment (it is provisioned by ` +
       `PlatformObjectsPlugin) and verify with SELECT * FROM ${DATA_MIGRATION_FLAG_OBJECT} WHERE id = '${flag.id}'.`;
     if (logger?.error) logger.error(message, { error: detail });
     else logger?.warn?.(message, { error: detail });

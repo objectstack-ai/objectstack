@@ -53,7 +53,7 @@ import { SysMetadataRepository, actionHeldOnlyOnOtherObjects, holdsEnvironmentOw
 import { packagelessContentPackage } from './protocol-environment-rows.js';
 import { resolveItemLockLazily } from './item-lock.js';
 import { ConflictError } from '@objectstack/metadata-core';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { evaluateLockForDelete, evaluateLockForWrite } from '@objectstack/spec/kernel';
 import type { MetadataLock } from '@objectstack/spec/kernel';
 import { ephemeralStoredHashDigest, servedContentHash } from './metadata-redaction.js';
@@ -425,7 +425,7 @@ export async function readVersionToken(
 ): Promise<string | null> {
     const repo = this.getOverlayRepo();
     const ref = {
-        type: PLURAL_TO_SINGULAR[request.type] ?? request.type,
+        type: pluralToSingular(request.type),
         name: request.name,
         org: 'env',
     } as Parameters<typeof repo.headAt>[0];
@@ -442,7 +442,7 @@ export async function readVersionToken(
 export async function packagelessReadAddress(
     this: Pick<LockVersionGateHost, 'packagelessAddress' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf'>,
     type: string, name: string, member?: string): Promise<string | null | undefined> {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     // [#33904, ADR-0150 D4, ruling 6942962369] The environment's own action
     // ({@link holdsEnvironmentOwnAction}) is the package-unbound row: the
     // layered read's `effective` and `/published` serve it, as the plain read
@@ -466,7 +466,7 @@ export async function strictDraftReadAddress(
     name: string,
     member?: string,
 ): Promise<{ packageId: string | null; bestEffort: boolean }> {
-    const address = await this.packagelessDraftAddress(PLURAL_TO_SINGULAR[type] ?? type, name, member);
+    const address = await this.packagelessDraftAddress(pluralToSingular(type), name, member);
     if (address.kind === 'ambiguous') return { packageId: null, bestEffort: true };
     return { packageId: address.key, bestEffort: false };
 }

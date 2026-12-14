@@ -11,9 +11,14 @@
  *    with a lock) or 可写, from the server's writable verdict; a chip that reads
  *    使用中 or 已停用, from the row's `enabled`; the description; Export, a
  *    button of its own; and the ⋯ package menu (`StudioPackageMenu`), which
- *    holds what is left: edit info, duplicate, adopt loose items and Manage in
- *    Setup. Disable, enable and delete stay in Setup → Packages (question 1,
- *    ruled B): the menu's last row leads there.
+ *    holds what is left: edit info, duplicate, disable or enable, delete, and
+ *    Manage in Setup (ADR-0084, amended 2026-12-13, question 1 re-ruled).
+ *    After the menu disables or enables the package the page stays here and
+ *    reads its row again, so the 使用中 / 已停用 chip shows the new state.
+ *    On a deployment started from a code project, a package Studio created
+ *    (`source: 'authored'`) also says, under the description, that it lives
+ *    in this environment's database and leaves only through
+ *    `os package export` (objectstack#41119, `PackageEnvironmentNote`).
  *  - **信息 Info**: the business fields, read-only — name, description,
  *    source, version, the package's app — with the technical ones (id,
  *    namespace, type) folded away.
@@ -85,6 +90,8 @@ import { t, tFormat } from '../metadata-admin/i18n.js';
 import { formatChangedAt } from '../metadata-admin/listChangedAt.js';
 import { exportPackageFile, revertPackage } from '../metadata-admin/packageActions.js';
 import { StudioItemHeader, StudioTab } from './StudioItemHeader.js';
+import { PackageEnvironmentNote } from '../../preview/savedToCustomization.js';
+import { isCodeProjectRuntime } from '../../runtime-config.js';
 import { STUDIO_KIND_CHIP } from './studio-tokens.js';
 import { useCustomizeDoorWalled } from './customizeOverride.js';
 import { fetchListedPackageManifests, type ListedPackageManifest } from './packages-io.js';
@@ -134,10 +141,26 @@ export interface StudioPackageOverviewPageProps {
   navigate: (path: string) => void;
 }
 
+/** The announcement a changed package list makes (`packages-io.ts` forgets its held reads on it). */
+const PACKAGES_CHANGED_EVENT = 'objectui:packages-changed';
+
 type RowRead = { state: 'loading' } | { state: 'failed'; error: string } | { state: 'read'; row: ListedPackageManifest | null };
 
+/**
+ * The open package's listed row. Read on arrival, whenever `refreshKey`
+ * changes, and again each time the package list is announced changed
+ * (`objectui:packages-changed`): the ⋯ menu announces it after it disables or
+ * enables the package, and the 使用中 / 已停用 chip is drawn from this row. A
+ * row already read stays on screen during the re-read.
+ */
 function useListedRow(packageId: string, refreshKey: unknown): RowRead {
   const [read, setRead] = React.useState<RowRead>({ state: 'loading' });
+  const [announced, setAnnounced] = React.useState(0);
+  React.useEffect(() => {
+    const bump = () => setAnnounced((n) => n + 1);
+    window.addEventListener(PACKAGES_CHANGED_EVENT, bump);
+    return () => window.removeEventListener(PACKAGES_CHANGED_EVENT, bump);
+  }, []);
   React.useEffect(() => {
     let cancelled = false;
     fetchListedPackageManifests().then(
@@ -151,7 +174,7 @@ function useListedRow(packageId: string, refreshKey: unknown): RowRead {
     return () => {
       cancelled = true;
     };
-  }, [packageId, refreshKey]);
+  }, [packageId, refreshKey, announced]);
   return read;
 }
 
@@ -237,6 +260,13 @@ export function StudioPackageOverviewPage({
   const row = read.state === 'read' ? read.row : null;
   const manifest = row?.manifest ?? {};
   const description = text(manifest.description);
+  // objectstack#41119 — a package Studio created (served `source: 'authored'`)
+  // on a deployment started from a code project: its header says the package
+  // lives in this database only. A package from the project's source (`code`)
+  // or the marketplace says nothing, and neither does any package on a hosted
+  // environment. Read here too, not only inside the note, so a header with no
+  // description draws no empty note line.
+  const createdInStudio = row?.source === 'authored' && isCodeProjectRuntime();
   const notSet = t('engine.studio.overview.notSet', locale);
   const readOnly = writable === false;
   const shownPending = typeof pendingCount === 'number' && pendingCount > 0 ? pendingCount : null;
@@ -598,7 +628,20 @@ export function StudioPackageOverviewPage({
         title={packageName}
         titleProps={{ 'data-testid': 'studio-overview-title' }}
         chips={chips}
-        note={description ? <span data-testid="studio-overview-description">{description}</span> : undefined}
+        note={
+          description || createdInStudio ? (
+            <>
+              {description ? <span data-testid="studio-overview-description">{description}</span> : null}
+              {/* objectstack#41119 — a package created in Studio, on a
+                  code-project deployment, lives in this database only. */}
+              {createdInStudio ? (
+                // `whitespace-normal`: the header's note line truncates to one
+                // line, and this sentence must be read whole on a phone too.
+                <PackageEnvironmentNote testId="studio-overview-environment-note" className="block whitespace-normal" />
+              ) : null}
+            </>
+          ) : undefined
+        }
         actions={
           exportButton || menu ? (
             <>

@@ -145,6 +145,11 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: 'the other half of that partition',
   },
+  'admin-rescue-note.ts · waitsOnAdministratorsOnly · pending.every((slot) => on.has(slot))': {
+    role: 'slot-vs-slot',
+    why: '[#39801] is every pending slot one the admin_rescue slate opened on: the stored slate against the live '
+      + 'slate, both in their stored spelling; no caller identity is compared, so every reader is served the same flag',
+  },
   'approval-service.ts · issueActionTokens · pending.includes(approverId)': {
     role: 'slot-vs-slot',
     why: 'server code names the slot a token is minted for; tokens bind a slot, not a caller',
@@ -152,6 +157,19 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
   'approval-service.ts · resolveActionToken · (request.pending_approvers ?? []).includes(token.approver_id)': {
     role: 'slot-vs-slot',
     why: 'is the token\'s bound slot still on the slate (ADR-0043 invalidation)',
+  },
+  'approval-service/platform-slot-reach.ts · platformSlotReach · approver: PLATFORM_ADMIN_ADDRESS': {
+    role: 'slot-vs-slot',
+    why: 'the pending index read for the ONE fixed platform slot (ruling 7626577500): no caller identity is '
+      + 'compared; the caller is admitted to the reach only by `ActingCaller.platformAdmin`, the standing actingAddresses reads',
+  },
+  'approval-service/platform-slot-reach.ts · platformSlotReach · acted_as: PLATFORM_ADMIN_ADDRESS': {
+    role: 'slot-vs-slot',
+    why: 'the acts (decisions, comments) taken under that fixed slot, for the same reach; no caller identity is compared',
+  },
+  'approval-service/platform-slot-reach.ts · platformSlotReachesRequest · acted_as: PLATFORM_ADMIN_ADDRESS': {
+    role: 'slot-vs-slot',
+    why: 'the by-id form of the same reach: was an act on this request taken under the fixed slot',
   },
   'display-label-backfill.ts · backfillApprovalDisplayLabels · acted_as: { $null: false }': {
     role: 'slot-vs-slot',

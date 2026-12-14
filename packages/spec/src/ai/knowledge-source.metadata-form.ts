@@ -115,6 +115,13 @@ export const knowledgeSourceForm = defineMetadataForm({
                   label: 'Neighbouring passages',
                   helpText: 'Optional. How many passages on each side of a hit\'s passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage.',
                 },
+                {
+                  field: 'follow',
+                  label: 'Related records',
+                  widget: 'field-multi',
+                  dependsOn: 'object',
+                  helpText: 'Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only.',
+                },
               ],
             },
             { field: 'where', label: 'Records to index', widget: 'json', helpText: 'An ObjectQL filter on the object, for example {"status": {"$ne": "done"}}. Only the records it matches are indexed. Blank: every record.' },

@@ -1647,7 +1647,7 @@ export const HookContextSchema = lazySchema(() => z.object({
    * or the audit writer — can tell "the run / the person this write belongs
    * to" from "an unrelated caller".
    *
-   * Five marks, none authorizing, for five different questions:
+   * Marks, none authorizing, each for a different question:
    *  - `flowRunId` — WHAT produced the write (a machine origin, no person);
    *  - `attributedUserId` — WHO is CREDITED for a write the system authorized
    *    (a person, but never the subject the write was authorized as);
@@ -1656,22 +1656,28 @@ export const HookContextSchema = lazySchema(() => z.object({
    *    `on_behalf_of` half is that same `session.userId`, so it is not carried
    *    a second time here);
    *  - `performedByAgentId`, with `performedByConversationId` and
-   *    `performedByConfirmationId` — WHICH IN-PRODUCT AI performed a write for
-   *    the signed-in person in `session.userId`, in which conversation, and
-   *    under which confirmation. Rule 4's attribution from its second
+   *    `performedByConfirmationId`, or with `performedByRunId` — WHICH
+   *    IN-PRODUCT AI performed a write for the subject in `session.userId`
+   *    (the signed-in person, or for a background agent run the agent's AI
+   *    service account, ADR-0165 D5), in which conversation and under which confirmation,
+   *    or in which agent run (ADR-0164 D6). Rule 4's attribution from its second
    *    producer, the server-constructed in-product AI path, whose write runs as
-   *    that person (owner ruling on objectstack-ai/cloud#3826, 「3826 照建议
+   *    that subject (owner ruling on objectstack-ai/cloud#3826, 「3826 照建议
    *    （征询版）」, carried by #33694 and #33786); each key is copied from its
    *    `ExecutionContext.performedBy` sibling, as `performedByClientId` is from
    *    `clientId`. The record-write audit writer records the agent as
    *    `performed_by` beside `on_behalf_of`, the same key it records
    *    `performedByClientId` in; only beside the agent does it also record
-   *    the conversation as `conversation_id` and the confirmation as
-   *    `confirmation_id` (#33694). What a reader can and cannot tell from
+   *    the conversation as `conversation_id`, the confirmation as
+   *    `confirmation_id` (#33694) and the run as `agent_run_id`. What a reader can and cannot tell from
    *    such a row is stated on `ExecutionContext.performedBy`;
    *  - `impersonatedBy` — WHICH ADMINISTRATOR made a write from an
    *    impersonation session, authorized as the impersonated user in
    *    `session.userId`.
+   *  - `approvalRestoreRequestId`, with `approvalRestoreFlowName` — WHICH
+   *    APPROVAL's restore the write is, and that approval's own flow, which
+   *    the record-change trigger does not start off it (ADR-0019 amendment
+   *    R4 ▲5).
    *
    * Kept OUT of `session` on purpose. A writer can have provenance and no
    * identity at all — a schedule-triggered flow run resolves no principal — and
@@ -1685,11 +1691,14 @@ export const HookContextSchema = lazySchema(() => z.object({
   provenance: z.object({
     flowRunId: z.string().optional().describe('Id of the automation flow run performing this write, when it originates from a flow data node. Lets a hook recognize the run that OWNS state that run itself opened — the approvals record lock exempts the run holding the pending request.'),
     flowRootRunId: z.string().optional().describe('Id of the root run of the flow-run tree `flowRunId` belongs to: the run the tree was started on, above every `subflow` child and `map` item run (equal to `flowRunId` on a run with no parent). Copied from `ExecutionContext.flowRootRunId`, which only the automation engine sets, beside `flowRunId`. Provenance, not authorization: lets a hook recognize a write by any run of one tree — the approvals plugin passes the runs of an approval through the hold it keeps between two steps on an object that declares `closedStates` (ADR-0162 D5).'),
+    approvalRestoreRequestId: z.string().optional().describe('The approval request whose RESTORE this write is: the approvals plugin putting a record back to its values before the save that started an approval which ended without being approved (ADR-0019 amendment R4). Copied from `ExecutionContext.approvalRestoreRequestId`, which only the approvals plugin sets, and only from a system context: an ordinary caller\'s context naming it surfaces nothing. Provenance, not authorization: no security middleware reads it. Spent on that one write: a write a hook makes through its `ctx.api` while the restore runs does not carry it.'),
+    approvalRestoreFlowName: z.string().optional().describe('The approval\'s OWN flow, beside `approvalRestoreRequestId` and only beside it: the flow the triggering save started, read off the approval\'s root run as the restore is written. The record-change trigger does not start a run of that flow off the restore (ADR-0019 amendment R4 ▲5); every other flow, hook and audit row sees an ordinary update. Copied from `ExecutionContext.approvalRestoreFlowName`. Provenance, not authorization.'),
     attributedUserId: z.string().optional().describe('The real human credited for a write whose authorization subject was the SYSTEM — e.g. the admin whose better-auth `update-member-role` call the identity adapter executes as `isSystem`. ATTRIBUTION ONLY: the audit writer records it as `sys_audit_log.user_id`; no security middleware reads it, and it never becomes the subject the write is authorized as.'),
     performedByClientId: z.string().optional().describe('[ADR-0090 D10 rule 4] The AGENT that performed this write — the OAuth client (`azp`, the `client_id` of a registered sys_oauth_application) the access token was issued to, when an AI client acted on behalf of the human in `session.userId`. Copied from `ExecutionContext.performedBy.clientId`, which only the /mcp OAuth door sets. ATTRIBUTION ONLY, exactly like `attributedUserId`: the audit writer records it in `sys_audit_log.metadata` as `performed_by` beside `on_behalf_of`; no security middleware reads it and it never becomes the subject the write is authorized as. Absent on every non-delegated write, so a hook tells the two apart by the key being there rather than by guesswork.'),
-    performedByAgentId: z.string().optional().describe('The in-product AI agent that performed this write for the signed-in person in `session.userId`, whose write it runs as: the agent the chat runs as. Copied from `ExecutionContext.performedBy.agentId`, which only the server-constructed in-product AI path sets, after resolving it as the agent it actually ran. ATTRIBUTION ONLY, exactly like `performedByClientId`: the record-write audit writer records it in `sys_audit_log.metadata` as `performed_by` beside `on_behalf_of`, the key an OAuth client id is also recorded in (when `performedByClientId` is also present the row records the client instead). A value matching the `client_id` of an existing `sys_oauth_application` row is an OAuth client, and a row carrying `conversation_id` or `confirmation_id` names an in-product agent; a row meeting neither may name an agent or the client of a since-deleted application, which the row alone cannot tell apart, and the contract does not keep an agent name and a `client_id` from being the same string (where both tells apply the mark decides, and a matching value with no mark is the client unless an agent shares that string); no security middleware reads it and it never becomes the subject the write is authorized as. Absent on every write the person made themselves.'),
+    performedByAgentId: z.string().optional().describe('The in-product AI agent that performed this write for the subject in `session.userId`, whose write it runs as (the signed-in person, or for a background agent run the agent\'s AI service account, ADR-0165 D5, which is the subject and never this id): the agent a chat runs as, or the agent an agent run ran (ADR-0164), which is not a conversation. Copied from `ExecutionContext.performedBy.agentId`, which only the server-constructed in-product AI path sets, after resolving it as the agent it actually ran. ATTRIBUTION ONLY, exactly like `performedByClientId`: the record-write audit writer records it in `sys_audit_log.metadata` as `performed_by` beside `on_behalf_of`, the key an OAuth client id is also recorded in (when `performedByClientId` is also present the row records the client instead). A value matching the `client_id` of an existing `sys_oauth_application` row is an OAuth client, and a row carrying `conversation_id`, `confirmation_id` or `agent_run_id` names an in-product agent; a row meeting none of these tells may name an agent or the client of a since-deleted application, which the row alone cannot tell apart, and the contract does not keep an agent name and a `client_id` from being the same string (where both tells apply the mark decides, and a matching value with no mark is the client unless an agent shares that string); no security middleware reads it and it never becomes the subject the write is authorized as. Absent on every write its subject made itself, including an AI service account\'s write through one of its keys.'),
     performedByConversationId: z.string().optional().describe('The AI conversation an in-product AI write was performed in. Copied from `ExecutionContext.performedBy.conversationId`, set beside `performedByAgentId`. ATTRIBUTION ONLY: the record-write audit writer records it as `sys_audit_log.metadata.conversation_id`, only when `performed_by` names the in-product agent; no security middleware reads it.'),
     performedByConfirmationId: z.string().optional().describe('The confirmation the person gave before an AI-performed write ran: the id of the pending item their approval decided. Copied from `ExecutionContext.performedBy.confirmationId`; absent when the write needed no confirmation. ATTRIBUTION ONLY: the record-write audit writer records it as `sys_audit_log.metadata.confirmation_id`, only when `performed_by` names the in-product agent; no security middleware reads it, and it is never the authorization for the write, which runs as the person with every gate re-checked.'),
+    performedByRunId: z.string().optional().describe('The agent run an in-product AI write was performed in (ADR-0164 D6): the id of the run record the server opened for a run of the agent in `performedByAgentId` on a record: one the person in `session.userId` started, or a background run a record\'s save started, whose subject in `session.userId` is the agent\'s AI service account (ADR-0165 D5). Copied from `ExecutionContext.performedBy.runId`, set beside `performedByAgentId` for a run and never for a chat turn, so a hook tells a run write from a chat write by this key being there. ATTRIBUTION ONLY: the record-write audit writer records it as `sys_audit_log.metadata.agent_run_id`, only when `performed_by` names the in-product agent (not `run_id`, which an action-invocation row keeps for the paused flow run a `resume_run` continued); no security middleware reads it, and it never becomes the subject the write is authorized as.'),
     impersonatedBy: z.string().optional().describe('The ADMINISTRATOR (a sys_user id) who made this write from an impersonation session, while `session.userId` is the impersonated user the write is authorized as. Copied from `ExecutionContext.impersonatedBy`, which the shared request-identity resolution sets from the session read. ATTRIBUTION ONLY, exactly like `performedByClientId`: the audit writer records it as `sys_audit_log.metadata.impersonated_by` and on the sys_activity row; no security middleware reads it and it never becomes the subject the write is authorized as. Absent on every write the user made themselves.'),
   }).optional().describe('Server-stamped write provenance (never client-supplied, never an authorization input)'),
 

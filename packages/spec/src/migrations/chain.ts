@@ -15,13 +15,20 @@
 import { PROTOCOL_MAJOR } from '../kernel/protocol-version.js';
 import { ALL_CONVERSIONS } from '../conversions/registry.js';
 import type { MetadataConversion } from '../conversions/types.js';
-import { MIGRATIONS_BY_MAJOR, MIGRATION_MAJORS, MIGRATION_SUPPORT_FLOOR } from './registry.js';
+import {
+  MIGRATIONS_BY_MAJOR,
+  MIGRATION_MAJORS,
+  MIGRATION_SUPPORT_FLOOR,
+  SEMANTIC_FIRST_SHIPPED,
+} from './registry.js';
 import type {
   MigrationApplication,
   MigrationChainResult,
+  MigrationFromVersion,
   MigrationHopResult,
   MigrationStep,
   MigrationTodo,
+  MinorReplayCount,
   SemanticRelevance,
 } from './types.js';
 
@@ -29,18 +36,119 @@ const CONVERSION_BY_ID: ReadonlyMap<string, MetadataConversion> = new Map(
   ALL_CONVERSIONS.map((c) => [c.id, c]),
 );
 
+type Triple = readonly [number, number, number];
+
+function compareTriples(a: Triple, b: Triple): number {
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! < b[i]! ? -1 : 1;
+  return 0;
+}
+
+/** A stable `x.y.z` as a triple, or `undefined` when it is not one. */
+function parseRelease(version: string | undefined): Triple | undefined {
+  const m = version === undefined ? null : /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined;
+}
+
 /**
- * The ordered steps that migrate a `fromMajor` source up to `toMajor`
- * (defaults to the running protocol major). Only majors that carry a step
- * appear; a major with no break contributes nothing (a no-op hop is elided).
+ * A from-version with `patch` filled in. A part that is not a non-negative
+ * safe integer is a caller's bug, refused with a `RangeError` rather than
+ * compared as `NaN`, which would select nothing and read as "nothing owed".
+ */
+function normalizeFromVersion(from: MigrationFromVersion): Required<MigrationFromVersion> {
+  const patch = from.patch ?? 0;
+  for (const [part, value] of [['major', from.major], ['minor', from.minor], ['patch', patch]] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`A migration from-version's ${part} must be a non-negative integer; got ${String(value)}.`);
+    }
+  }
+  return { major: from.major, minor: from.minor, patch };
+}
+
+/**
+ * Whether a semantic entry first shipped after `from`, by the `firstShipped`
+ * map (default: the registry's). An id the map does not hold is unreleased and
+ * counts as after every release: a census that trails the published line
+ * replays more, never less.
+ *
+ * Exported for the chain's own tests; not part of the published entry.
+ */
+export function semanticShippedAfter(
+  id: string,
+  from: readonly [number, number, number],
+  firstShipped: Readonly<Record<string, string>> = SEMANTIC_FIRST_SHIPPED,
+): boolean {
+  const shipped = Object.prototype.hasOwnProperty.call(firstShipped, id) ? parseRelease(firstShipped[id]) : undefined;
+  return shipped === undefined || compareTriples(shipped, from) > 0;
+}
+
+/**
+ * Whether an app on `from` can still hold the old shape a conversion rewrites:
+ * the artifact door's rule (`floor ≤ retiredAfter`), since `retiredAfter` is
+ * the last release whose authoring surface accepted it. A conversion this
+ * build does not know, or one still live on the load path (no `retiredAfter`),
+ * is kept: replaying a rewrite with nothing to rewrite emits nothing.
+ */
+function conversionOwedAfter(conversionId: string, from: Triple): boolean {
+  const retiredAfter = parseRelease(CONVERSION_BY_ID.get(conversionId)?.retiredAfter);
+  return retiredAfter === undefined || compareTriples(from, retiredAfter) <= 0;
+}
+
+/**
+ * The from-major's step, filtered to what an app on `from` could still owe, or
+ * `undefined` when the major has no step, lies above `toMajor`, or nothing of
+ * it is owed (an empty hop is elided, as a major with no break is).
+ */
+function fromMajorStep(from: Required<MigrationFromVersion>, toMajor: number): MigrationStep | undefined {
+  const step = from.major <= toMajor ? MIGRATIONS_BY_MAJOR[from.major] : undefined;
+  if (!step) return undefined;
+  const at: Triple = [from.major, from.minor, from.patch];
+  const semantic = step.semantic.filter((s) => semanticShippedAfter(s.id, at));
+  const conversionIds = step.conversionIds.filter((id) => conversionOwedAfter(id, at));
+  if (semantic.length === 0 && conversionIds.length === 0) return undefined;
+  return { ...step, conversionIds, semantic };
+}
+
+/**
+ * The ordered steps that migrate a source up to `toMajor` (defaults to the
+ * running protocol major). Only majors that carry a step appear; a major with
+ * no break contributes nothing (a no-op hop is elided).
+ *
+ * Given a bare major N, the steps N+1 → `toMajor`: the line's latest minor is
+ * assumed, so step N is not replayed. Given a {@link MigrationFromVersion}
+ * `N.m.p`, those same steps, led by step N filtered to what an app on `N.m.p`
+ * could still owe: its semantic entries first shipped after `N.m.p`, and its
+ * conversions whose `retiredAfter` is at or above it (see
+ * {@link MigrationFromVersion}). The filtered step is a copy; the registry's
+ * step is never changed.
  */
 export function composeMigrationChain(
-  fromMajor: number,
+  from: number | MigrationFromVersion,
   toMajor: number = PROTOCOL_MAJOR,
 ): MigrationStep[] {
+  if (typeof from !== 'number') {
+    const version = normalizeFromVersion(from);
+    const head = fromMajorStep(version, toMajor);
+    const later = composeMigrationChain(version.major, toMajor);
+    return head ? [head, ...later] : later;
+  }
+  const fromMajor = from;
   return MIGRATION_MAJORS
     .filter((m) => m > fromMajor && m <= toMajor)
     .map((m) => MIGRATIONS_BY_MAJOR[m]!);
+}
+
+/**
+ * What a from-version replays of its major's step that a bare `--from N`
+ * leaves out — every count zero when nothing is owed, the major has no step,
+ * or it lies above `toMajor`. With `{ major: N, minor: 0 }` this is the count a
+ * bare `--from N` may have missed: the number a bare-major hint can name.
+ */
+export function countMinorReplay(
+  from: MigrationFromVersion,
+  toMajor: number = PROTOCOL_MAJOR,
+): MinorReplayCount {
+  const step = fromMajorStep(normalizeFromVersion(from), toMajor);
+  return { semantic: step?.semantic.length ?? 0, conversions: step?.conversionIds.length ?? 0 };
 }
 
 /**
@@ -270,13 +378,15 @@ export class MigrationFloorError extends Error {
 }
 
 /**
- * Apply the migration chain from `fromMajor` up to `toMajor` to a stack.
+ * Apply the migration chain from `from` up to `toMajor` to a stack: a bare
+ * major, or a {@link MigrationFromVersion} that also replays the from-major's
+ * step filtered by minor (see {@link composeMigrationChain}).
  *
  * Pure and immutable: reuses the D2 conversion transforms (copy-on-write), so
  * the input is never mutated. Mechanical rewrites are applied; semantic changes
  * are reported as {@link MigrationTodo}s, never auto-applied. Never throws on
- * stack content — only {@link MigrationFloorError} when `fromMajor` is
- * unsupported.
+ * stack content — only {@link MigrationFloorError} when the from-major is
+ * unsupported, and a `RangeError` for a from-version that is not one.
  *
  * Every semantic entry of every hop crossed is reported in `todos`, whatever
  * the stack holds. `absentTodos` additionally names — as the same objects, a
@@ -291,14 +401,16 @@ export class MigrationFloorError extends Error {
  */
 export function applyMetaMigrations(
   stack: Record<string, unknown>,
-  fromMajor: number,
+  from: number | MigrationFromVersion,
   toMajor: number = PROTOCOL_MAJOR,
 ): MigrationChainResult {
+  const fromVersion = typeof from === 'number' ? undefined : normalizeFromVersion(from);
+  const fromMajor = fromVersion ? fromVersion.major : (from as number);
   if (fromMajor < MIGRATION_SUPPORT_FLOOR) {
     throw new MigrationFloorError(fromMajor, MIGRATION_SUPPORT_FLOOR);
   }
 
-  const steps = composeMigrationChain(fromMajor, toMajor);
+  const steps = composeMigrationChain(fromVersion ?? fromMajor, toMajor);
   const applied: MigrationApplication[] = [];
   const replayed: Array<{ step: MigrationStep; stack: Record<string, unknown>; applied: MigrationApplication[] }> = [];
   let current = stack;
@@ -358,6 +470,8 @@ export function applyMetaMigrations(
 
   return {
     fromMajor,
+    // Only for a from-version: a bare major's result keeps its exact shape.
+    ...(fromVersion ? { fromVersion } : {}),
     toMajor,
     stack: current,
     applied,

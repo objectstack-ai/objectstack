@@ -156,7 +156,8 @@ and it is cut to 100 characters. A record with no display value keeps
 `<page>-<recordId>.pdf` (`invoice_document-inv_1.pdf`). A `filename` in the
 request is used exactly as given, up to 255 characters; a longer one, or one
 that is not well-formed text (it holds a lone UTF-16 surrogate), is refused
-`VALIDATION_ERROR` / 400 before anything is rendered.
+`VALIDATION_ERROR` / 400 before anything is rendered. An `app` that holds a lone
+surrogate is refused the same way, since no URL can carry it.
 
 The page is rendered as the requesting user — never as the system — through a
 short-lived session minted for that user and revoked as soon as the print ends,
@@ -188,14 +189,51 @@ the user's language saying the action needs a service this environment does
 not have, never the package name. A `SERVICE_UNAVAILABLE` / 503 keeps the
 route's own sentence, since it can clear on a retry.
 
-A declared `type: 'api'` action whose `target` is this route (the clicked
-record's id under `recordIdParam: 'recordId'`, and `app`, `object` and `page`
-in `bodyExtra`) delivers the PDF: the REST action door relays the route's
-answer byte for byte, `Content-Type` and `Content-Disposition` included, and
-the console saves it as a download under the name that header gives. A PDF
-larger than the door's 32 MiB bound is the door's `502`. The MCP action door
-does not carry a file: `run_action` on such an action answers `502`. See
+A declared `type: 'api'` action whose `target` is this route delivers the
+PDF. The clicked record's id goes in under `recordIdParam`, and `app`, `object`
+and `page` are constant fields in `bodyExtra`:
+
+```ts
+import { defineAction } from '@objectstack/spec/ui';
+
+export const GenerateInvoicePdf = defineAction({
+  name: 'generate_invoice_pdf',
+  label: 'Generate PDF',
+  icon: 'file-text',
+  objectName: 'invoice',
+  type: 'api',
+  target: '/api/v1/print/records',
+  method: 'POST',
+  execution: 'perRecord',                     // the route prints one record per call
+  recordIdParam: 'recordId',                  // the clicked record's id
+  bodyExtra: { app: 'sales', object: 'invoice', page: 'invoice_document' },
+  locations: ['record'],
+});
+```
+
+The REST action door relays the route's answer byte for byte, `Content-Type`
+and `Content-Disposition` included, and the console saves it as a download
+under the name that header gives. A print changes nothing on the record, so the
+action needs no `refreshAfter`. A PDF larger than the door's 32 MiB bound is
+the door's `502`. Only the REST door carries a file: MCP `run_action` and the
+host door `dispatchAction` answer such an action `502`, since a tool result and
+a `{ status, body }` answer cannot hold one. See
 [Call it over REST](/docs/ui/actions#call-it-over-rest).
+
+Two console roads do not save the file under its name yet:
+
+- **An api click the record page fetches itself** — one the record page does
+  not send through the action door, because no object declares the action or
+  its target is off the console's origin — reads the PDF as an empty answer and
+  reports success with no file. Declare the action on an object, with a target
+  on the console's own origin, as above.
+- **A console served from another origin than the API** cannot read
+  `Content-Disposition`: the server's CORS answer does not expose that header
+  to scripts by default. A declared action's PDF is still saved, but as
+  `download`, not under the print's file name. Serve the console from the API's origin (the
+  default, `/_console`), or add `Content-Disposition` to the server's
+  `cors.exposeHeaders` (`HonoServerPlugin`, or `createHonoApp` on a hosted
+  shape).
 
 The route refuses, before it asks the service anything: an anonymous request
 (`UNAUTHENTICATED` / 401); a sign-in held by an authentication policy (`403` with

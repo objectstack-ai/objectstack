@@ -360,6 +360,8 @@ const ActionButtonRenderer = forwardRef<
           // and, dropped, would never reach the toast — the objectstack#6837
           // shape on the copy instead of the payload.
           outcomeMessages: schema.outcomeMessages,
+          // objectstack#40960 — the toast tone per outcome, beside its copy.
+          outcomeSeverity: schema.outcomeSeverity,
           errorMessage: schema.errorMessage,
           refreshAfter: schema.refreshAfter,
           // Forward `undoable` (and the row id field) so update actions can

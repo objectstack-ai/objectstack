@@ -1115,10 +1115,11 @@ describe('validateExpression (ADR-0032)', () => {
       // A bare name a flow variable holds is not the field: no verdict.
       expect(codeOf({ faultOutcome: 'run-fails', flowVariables: ['start_date'] })).toEqual([]);
       // Control: a record-scoped site with no declared outcome (a formula
-      // field) keeps its code and sentence; a fail-closed rule is #30250's.
+      // field, or a display condition, #40734) keeps its code and its
+      // sentence names both; a fail-closed rule is #30250's.
       const field = validateExpression('value', 'record.start_date + 1', schema);
       expect(field.errors.map((e) => e.code)).toEqual(['date-arithmetic']);
-      expect(field.errors[0].message).toMatch(/this faults at runtime, so the field silently evaluates to null/);
+      expect(field.errors[0].message).toMatch(/a formula field silently evaluates to null, and a display condition/);
     });
 
     // [#30250] On a fail-closed site (an `error` validation rule, a field
@@ -1148,7 +1149,7 @@ describe('validateExpression (ADR-0032)', () => {
       ] as const) {
         const r = validateExpression(role, source, schema);
         expect(r.errors.map((e) => e.code), source).toEqual([code]);
-        expect(r.errors[0].message, source).toContain('this faults at runtime, so the field silently evaluates to null');
+        expect(r.errors[0].message, source).toContain('a formula field silently evaluates to null, and a display condition');
       }
     });
 
@@ -1180,7 +1181,7 @@ describe('validateExpression (ADR-0032)', () => {
       ] as const) {
         const r = validateExpression('predicate', source, schema);
         expect(r.errors.map((e) => e.code), source).toEqual([code]);
-        expect(r.errors[0].message, source).toContain('this faults at runtime, so the field silently evaluates to null');
+        expect(r.errors[0].message, source).toContain('a formula field silently evaluates to null, and a display condition');
       }
     });
   });
@@ -1478,5 +1479,49 @@ describe('a flow condition that orders the bare date name before date arithmetic
       'date-arithmetic-run-fails',
       { operands: 'google.protobuf.Timestamp + int', reference: 'record.due_date' },
     ]]);
+  });
+});
+
+describe('a flow condition that orders a date against a number in one spelling and adds to its text in the other answers the ordering first (#40706)', () => {
+  const fieldTypes = { due_date: 'date', amount: 'number' };
+  const CONDITION: ExprSchemaHint = { scope: 'flattened', fields: Object.keys(fieldTypes), fieldTypes, faultOutcome: 'run-fails' };
+  const verdicts = (source: string, hint: ExprSchemaHint = CONDITION) =>
+    validateExpression('predicate', source, hint).errors
+      .map((e) => ({ code: e.code, operator: (e.params as { readonly operator?: string } | undefined)?.operator }));
+  const ROW = { due_date: '2026-11-30', amount: 5 };
+  const run = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...ROW, record: ROW, previous: ROW } });
+  // The literal-first, all-root spelling: the ordering is the first fault, and the run meets it first.
+  const LITERAL_ROOT = 'record.due_date > 5 && record.due_date + 1 > 0';
+
+  it('the all-root spelling answers the ordering (the reference the other spellings are held to)', () => {
+    expect(verdicts(LITERAL_ROOT)).toEqual([{ code: 'date-number-ordering-run-fails', operator: '>' }]);
+    expect(run(LITERAL_ROOT)).toMatchObject({ ok: false });
+  });
+
+  it('a number FIELD read by its bare name beside root reads: the ordering, not the date-text arithmetic behind it', () => {
+    const source = 'record.due_date > amount && record.due_date + 1 > 0';
+    expect(verdicts(source)).toEqual(verdicts(LITERAL_ROOT));
+    expect(run(source)).toMatchObject({ ok: false });
+  });
+
+  it('the bare date name ordered against the literal, then the root read\'s arithmetic: the ordering', () => {
+    const source = 'due_date > 5 && record.due_date + 1 > 0';
+    expect(verdicts(source)).toEqual(verdicts(LITERAL_ROOT));
+    expect(verdicts(source)).toEqual(verdicts('due_date > 5 && due_date + 1 > 0'));
+    expect(run(source)).toMatchObject({ ok: false });
+  });
+
+  it('the bare date name ordered against the bare number field, then the root read\'s arithmetic: the ordering', () => {
+    const source = 'due_date > amount && record.due_date + 1 > 0';
+    expect(verdicts(source)).toEqual(verdicts(LITERAL_ROOT));
+    expect(run(source)).toMatchObject({ ok: false });
+  });
+
+  it('CONTROL: where the date-text fault comes first it still answers, in any spelling', () => {
+    for (const source of ['record.due_date + 1 > 0 && due_date > 5', 'due_date - record.due_date > 5']) {
+      expect(verdicts(source).map((v) => v.code), source).not.toContain('date-number-ordering-run-fails');
+    }
+    expect(verdicts('due_date - record.due_date > amount').map((v) => v.code))
+      .toEqual(['date-text-arithmetic-run-fails']);
   });
 });

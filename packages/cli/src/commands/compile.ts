@@ -1715,14 +1715,15 @@ export default class Compile extends Command {
       }
       console.log('');
 
-      // A Studio customization in the local dev database is left behind by
-      // this artifact (ADR-0146 D2: it lives in `<base>.custom`, in the
-      // database). Said once, on `os build` only — the command a deployment
-      // runs; `os dev` compiles through `os compile` on every boot and rebuild,
-      // where it would be noise.
+      // A package in the local dev database that this artifact does not
+      // carry is left behind by it: a Studio customization (ADR-0146 D2: it
+      // lives in `<base>.custom`, in the database) or a package built in
+      // Studio, under its own id. Said once, on `os build` only — the command
+      // a deployment runs; `os dev` compiles through `os compile` on every
+      // boot and rebuild, where it would be noise.
       if (this.reportsLocalCustomizations) {
         const notice = localCustomizationNotice(
-          await readLocalCustomizations({ projectRoot: process.cwd(), artifactPath }),
+          await readLocalCustomizations({ projectRoot: process.cwd(), artifact: finalBundle, artifactPath }),
         );
         if (notice.length > 0) {
           printWarning(notice[0]);

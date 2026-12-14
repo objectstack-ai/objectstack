@@ -77,7 +77,7 @@ const EMAIL_LINK_VARIABLE = { name: 'approvalUrl', description: text('approvalTo
 /** `approval.ooo_skipped` → `OooSkipped`: the stem of the topic's catalog ids. */
 type TopicStem =
   | 'Abandoned' | 'Approved' | 'Comment' | 'Escalated' | 'FlowNotContinued' | 'OooSkipped' | 'OooSubstituted'
-  | 'Reassigned' | 'Rejected' | 'Reminder' | 'RequestInfo' | 'Requested' | 'Returned' | 'SlaBreached'
+  | 'Reassigned' | 'Recalled' | 'Rejected' | 'Reminder' | 'RequestInfo' | 'Requested' | 'Returned' | 'SlaBreached'
   | 'StatusMirrorRefused';
 
 function topic(id: string, stem: TopicStem): ApprovalTopicDescriptor {
@@ -99,6 +99,7 @@ export const APPROVAL_NOTIFICATION_TOPICS: readonly ApprovalTopicDescriptor[] = 
   topic('approval.ooo_skipped', 'OooSkipped'),
   topic('approval.ooo_substituted', 'OooSubstituted'),
   topic('approval.reassigned', 'Reassigned'),
+  topic('approval.recalled', 'Recalled'),
   topic('approval.rejected', 'Rejected'),
   topic('approval.reminder', 'Reminder'),
   topic('approval.request_info', 'RequestInfo'),

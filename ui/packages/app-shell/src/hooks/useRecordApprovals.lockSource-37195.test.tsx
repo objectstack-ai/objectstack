@@ -192,3 +192,41 @@ describe('useRecordApprovals — the data lock off the record page payload (obje
     expect(out.hook.result.current.dataLock).toBeNull();
   });
 });
+
+describe("useRecordApprovals — a read of the hook's own beside a pending request keeps the kind (objectstack#38841)", () => {
+  it('a self-held line under a held master: `refresh()` with the request still pending keeps `master`', async () => {
+    const out = await seeded({ requests: [PENDING_ROW], lock: { locked: true, lockSource: 'master' } });
+    expect(out.hook.result.current.lockSource).toBe('master');
+    // The hook's own read lists the request (still pending) and asks no approvals lock door beside it.
+    const wire = vi.mocked(fetch);
+    const original = wire.getMockImplementation()!;
+    const asked: string[] = [];
+    wire.mockImplementation(async (input, init) => {
+      const url = String(input);
+      asked.push(url);
+      if (url.includes('/approvals/requests?')) {
+        return new Response(JSON.stringify({ data: [PENDING_ROW] }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return original(input, init);
+    });
+    try {
+      await act(async () => { await out.hook.result.current.refresh(); });
+    } finally {
+      wire.mockImplementation(original);
+    }
+    expect(asked.some((url) => url.includes('/approvals/requests?'))).toBe(true);
+    expect(asked.filter((url) => url.includes('/approvals/records/'))).toEqual([]);
+    expect(out.hook.result.current.pendingRequest?.id).toBe('req_line');
+    expect(out.hook.result.current.recordLock).toBeNull();
+    expect(out.hook.result.current.lockSource).toBe('master');
+  });
+
+  it('CONTROL: once no request is pending, the read asks the door and its answer replaces the kept kind', async () => {
+    const out = await seeded({ requests: [PENDING_ROW], lock: { locked: true, lockSource: 'master' } });
+    expect(out.hook.result.current.lockSource).toBe('master');
+    // No pending row now; the approvals lock door (not stubbed: answers `{ data: [] }`) names no kind.
+    await act(async () => { await out.hook.result.current.refresh(); });
+    expect(out.hook.result.current.pendingRequest).toBeNull();
+    expect(out.hook.result.current.lockSource).toBeNull();
+  });
+});

@@ -13,8 +13,9 @@
  * ordered list and serialized back to the input shape, so round-trips
  * are non-destructive.
  *
- * The one exception to "preserve unknown properties" is
- * {@link RETIRED_FIELD_KEYS} — see the note on that constant.
+ * Two exceptions to "preserve unknown properties", both stripped on read:
+ * {@link RETIRED_FIELD_KEYS} (see the note on that constant), and a stray
+ * `reference` on a field whose type reads none (see the strip's own note).
  */
 
 // The retired-field-key tombstone registry lives at a dedicated internal

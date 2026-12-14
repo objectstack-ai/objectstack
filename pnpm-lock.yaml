@@ -960,6 +960,12 @@ importers:
       '@objectstack/core':
         specifier: workspace:*
         version: link:../core
+      '@objectstack/lint':
+        specifier: workspace:*
+        version: link:../lint
+      '@objectstack/metadata':
+        specifier: workspace:*
+        version: link:../metadata
       '@objectstack/metadata-core':
         specifier: workspace:*
         version: link:../metadata-core
@@ -991,9 +997,6 @@ importers:
       '@objectstack/driver-sql':
         specifier: workspace:*
         version: link:../drivers/driver-sql
-      '@objectstack/lint':
-        specifier: workspace:*
-        version: link:../lint
       '@objectstack/platform-objects':
         specifier: workspace:*
         version: link:../platform-objects
@@ -1795,6 +1798,9 @@ importers:
       '@objectstack/spec':
         specifier: workspace:*
         version: link:../spec
+      '@objectstack/types':
+        specifier: workspace:*
+        version: link:../types
     devDependencies:
       '@objectstack/core':
         specifier: workspace:*
@@ -3400,6 +3406,9 @@ importers:
       '@objectstack/core':
         specifier: workspace:*
         version: link:../../core
+      '@objectstack/metadata-core':
+        specifier: workspace:*
+        version: link:../../metadata-core
       '@objectstack/platform-objects':
         specifier: workspace:*
         version: link:../../platform-objects
@@ -3413,9 +3422,6 @@ importers:
       '@objectstack/driver-sql':
         specifier: workspace:*
         version: link:../../drivers/driver-sql
-      '@objectstack/metadata-core':
-        specifier: workspace:*
-        version: link:../../metadata-core
       '@objectstack/metadata-protocol':
         specifier: workspace:*
         version: link:../../metadata-protocol
@@ -5355,6 +5361,9 @@ importers:
       '@object-ui/i18n':
         specifier: workspace:*
         version: link:../i18n
+      '@object-ui/plugin-grid':
+        specifier: workspace:*
+        version: link:../plugin-grid
       '@object-ui/react':
         specifier: workspace:*
         version: link:../react

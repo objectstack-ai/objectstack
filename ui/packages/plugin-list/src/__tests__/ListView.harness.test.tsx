@@ -110,6 +110,72 @@ function restoreAfterBlock() {
   });
 }
 
+// ── ListView.cardReadExpand-41073 ──────────────────────────────────────────────
+
+/**
+ * objectstack#41073 — the list's fetch EXPANDS the reference fields a phone
+ * card draws whether or not a column shows them: the object's
+ * `highlightFields` (the card body, objectstack#37891) and its declared name
+ * field (the title, objectstack#40742). `$select` already asked for both, so a
+ * `Field.user` assignee that a view leaves out of its columns (`sys_task`'s
+ * "Assigned to Me") arrived as its bare id and the card drew the id with the
+ * unresolved marker. `ObjectGrid`'s own fetch carries the same arm, pinned
+ * with the card's face in plugin-grid's `phoneCardLookupName-41073.test.tsx`.
+ *
+ * Controls: a column-less list still expands every relation (adding the card
+ * fields must not NARROW it), and an object with no `highlightFields` keeps
+ * the shown columns' expansion.
+ */
+describe('ListView.cardReadExpand-41073', () => {
+  restoreAfterBlock();
+
+  const OBJECT = 'task_41073';
+  const fields = {
+    id: { name: 'id', type: 'text' },
+    title: { name: 'title', type: 'text', label: 'Title' },
+    status: { name: 'status', type: 'text', label: 'Status' },
+    assignee_id: { name: 'assignee_id', type: 'user', reference: 'sys_user', label: 'Assignee' },
+    owner_id: { name: 'owner_id', type: 'user', reference: 'sys_user', label: 'Owner' },
+    project_id: { name: 'project_id', type: 'lookup', reference: 'project_41073', label: 'Project' },
+  };
+  const DEFINITION = { name: OBJECT, nameField: 'title', highlightFields: ['status', 'assignee_id'], fields };
+
+  async function expandFor(columns: string[] | undefined, def: Record<string, unknown> = DEFINITION) {
+    const dataSource = {
+      find: vi.fn(async () => ({ data: [], total: 0 })),
+      findOne: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      getObjectSchema: vi.fn(async (name: string) => (name === OBJECT ? def : null)),
+    } as any;
+    render(
+      <SchemaRendererProvider dataSource={dataSource}>
+        <ListView
+          schema={{ type: 'list-view', objectName: OBJECT, viewType: 'grid', ...(columns ? { columns } : {}) } as any}
+          dataSource={dataSource}
+        />
+      </SchemaRendererProvider>,
+    );
+    await waitFor(() => expect(dataSource.find).toHaveBeenCalled());
+    return [...((dataSource.find.mock.calls.at(-1)?.[1]?.$expand as string[] | undefined) ?? [])].sort();
+  }
+
+  it('expands a highlighted user field no column shows', async () => {
+    // "Assigned to Me": the view shows the owner, not the assignee.
+    expect(await expandFor(['title', 'status', 'owner_id'])).toEqual(['assignee_id', 'owner_id']);
+  });
+
+  it('control: a column-less list still expands every relation, not only the card fields', async () => {
+    expect(await expandFor(undefined)).toEqual(['assignee_id', 'owner_id', 'project_id']);
+  });
+
+  it('control: an object with no highlightFields expands only its shown reference columns', async () => {
+    const { highlightFields: _omit, ...plain } = DEFINITION;
+    expect(await expandFor(['title', 'status', 'owner_id'], plain)).toEqual(['owner_id']);
+  });
+});
+
 // ── ListView.dataBlockNoReread-35536 ────────────────────────────────────────────
 
 /**

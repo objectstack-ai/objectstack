@@ -65,6 +65,13 @@ export interface AdminRescueNote {
    * else, which "no approver resolved to a person" would misstate.
    */
   readonly submitter_excluded?: true;
+  /**
+   * [#39801] The administrators' slate the request opened on, as resolved
+   * (out-of-office delegates included): what {@link waitsOnAdministratorsOnly}
+   * reads to tell a request still waiting on them from one handed on. Absent
+   * on a note written before it was recorded.
+   */
+  readonly opened_on?: readonly string[];
 }
 
 /** One catalog sentence and its params. */
@@ -197,7 +204,33 @@ export function adminRescueNoteOf(snapshot: unknown): AdminRescueNote | undefine
   if (!Array.isArray(abandoned) || !abandoned.every((slot) => typeof slot === 'string')) return undefined;
   if (fallback !== undefined && fallback !== 'not_declared' && fallback !== 'resolved_to_no_one') return undefined;
   if (submitter_excluded !== undefined && submitter_excluded !== true) return undefined;
+  // A malformed slate costs only the slate: the note itself still renders.
+  const { opened_on } = note as Record<string, unknown>;
+  const slate = Array.isArray(opened_on) && opened_on.every((slot) => typeof slot === 'string')
+    ? opened_on as string[]
+    : undefined;
   return {
     action_id, abandoned, ...(fallback ? { fallback } : {}), ...(submitter_excluded ? { submitter_excluded } : {}),
+    ...(slate ? { opened_on: slate } : {}),
   };
+}
+
+/**
+ * [#39801] Whether a request waits only on the organization's administrators
+ * its `admin_rescue` opened on: it is pending, its snapshot carries the note
+ * with the slate it opened on, and every slot still pending is on that slate.
+ * A request reassigned or escalated to anyone else, and one whose note
+ * predates the recorded slate, answer `false`: the served
+ * `ApprovalRequestRow.admin_rescue` is never a guess.
+ */
+export function waitsOnAdministratorsOnly(
+  snapshot: unknown,
+  status: unknown,
+  pending: readonly string[],
+): boolean {
+  if (status !== 'pending' || !pending.length) return false;
+  const slate = adminRescueNoteOf(snapshot)?.opened_on;
+  if (!slate?.length) return false;
+  const on = new Set(slate);
+  return pending.every((slot) => on.has(slot));
 }

@@ -28,7 +28,8 @@ import {
 import { isPairOf, isSecurityCatalogType, itemDiscriminator } from '@objectstack/metadata-core';
 import { boundObjectOf, storedItemPackageId } from '@objectstack/metadata/stored-item-package';
 import type { FlowRegistration } from '@objectstack/spec/api';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { otherCollectionSpelling } from './collection-spelling-own-key.js';
+import { pluralToSingular } from '@objectstack/spec/shared';
 // [#24395] The draft row's per-key provenance, read back for the strict draft read.
 import { storedDraftChanges } from './draft-changes.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
@@ -1074,7 +1075,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // takes the same binding instead of reading it again.
     const packagelessRows = readState === 'active' && !request.packageId
         ? await host.packagelessAddress(
-            PLURAL_TO_SINGULAR[request.type] ?? request.type, request.name, member, 'active', activeRows,
+            pluralToSingular(request.type), request.name, member, 'active', activeRows,
         )
         : undefined;
     // [#33904, ADR-0150 D4, ruling 6942962369] …except that the
@@ -1526,7 +1527,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             }
             if (item === undefined) item = host.engine.registry.getItem(request.type, request.name, request.packageId, member);
             if (item === undefined) {
-                const alt = PLURAL_TO_SINGULAR[request.type] ?? SINGULAR_TO_PLURAL[request.type];
+                const alt = otherCollectionSpelling(request.type);
                 if (alt) item = host.engine.registry.getItem(alt, request.name, request.packageId, member);
             }
         }

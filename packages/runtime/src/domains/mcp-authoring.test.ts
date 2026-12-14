@@ -1540,6 +1540,9 @@ describe('done when: an OAuth author saves an app-crm flow draft with no routabl
   it('an inherited member\'s name as `type` is refused 400 as an unknown type and writes nothing', async () => {
     const protocol = await realProtocol();
     const { authoring } = await authorThroughDomain({ protocol });
+    // [#40481] The discard answers an inherited member's name as it answers an
+    // unknown word: `fieldz` at the same tool is the control.
+    const control = await call(authoring, 'delete_metadata_draft', { type: 'fieldz', name: 'crm_opportunity_followup', package: STUDIO_BASE });
     for (const type of ['constructor', 'toString']) {
       // [#35120] Refused as any unknown type is, and not written.
       const saved = await call(authoring, 'save_metadata_draft', { type, name: 'crm_opportunity_followup', item: unroutable, package: STUDIO_BASE });
@@ -1547,7 +1550,8 @@ describe('done when: an OAuth author saves an app-crm flow draft with no routabl
       expect(saved.body.error, type).toMatchObject({ code: 'INVALID_REQUEST', status: 400 });
       expect(saved.body.saved, type).toBeUndefined();
       const discarded = await call(authoring, 'delete_metadata_draft', { type, name: 'crm_opportunity_followup', package: STUDIO_BASE });
-      expect(discarded.isError, `${type}: ${JSON.stringify(discarded.body)}`).toBe(true);
+      expect(JSON.parse(JSON.stringify(discarded).split(type).join('TYPE')), type)
+        .toEqual(JSON.parse(JSON.stringify(control).split('fieldz').join('TYPE')));
     }
     expect((await call(authoring, 'list_drafts', {})).body.drafts).toEqual([]);
   });

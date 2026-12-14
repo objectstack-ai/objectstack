@@ -4724,8 +4724,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "Exception de calendrier",
-    pluralLabel: "Exceptions de calendrier",
+    label: "Jour férié ou jour ouvré déplacé",
+    pluralLabel: "Jours fériés et jours ouvrés déplacés",
     description: "Dérogations datées à un calendrier de travail : jours fériés, jours de récupération et fermetures. Un jour travaillé porte ses plages de travail complètes.",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "Tous",
         emptyState: {
-          title: "Aucune exception de calendrier pour le moment",
+          title: "Aucun jour férié ni jour ouvré déplacé pour le moment",
           message: "Ajoutez une ligne par jour férié ou jour de récupération, ou importez-en une année depuis un fichier."
         }
       }
@@ -5031,11 +5031,26 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Terminée le",
         help: "Renseigné par la plateforme quand le statut passe à Terminée, et effacé quand il ne l'est plus."
       },
+      object_name: {
+        label: "Objet associé",
+        help: "Nom technique de l’objet de l’enregistrement concerné par cette tâche. À renseigner avec « Associé à », ou aucun des deux."
+      },
+      record_id: {
+        label: "Associé à",
+        help: "L’enregistrement concerné par cette tâche. Il peut s’agir d’un enregistrement de n’importe quel objet."
+      },
       owner_id: {
         label: "Propriétaire"
       }
     },
     _views: {
+      by_due_date: {
+        label: "Par date d'échéance",
+        emptyState: {
+          title: "Aucune tâche pour l'instant",
+          message: "Les tâches que vous pouvez voir apparaissent ici, les plus proches de leur échéance en premier."
+        }
+      },
       assigned_to_me: {
         label: "Qui me sont assignées",
         emptyState: {
@@ -5069,6 +5084,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "Intitulé",
         help: "Le titre, ou la première ligne du corps quand le titre est vide. Tenu à jour par la plateforme."
+      },
+      object_name: {
+        label: "Objet associé",
+        help: "Nom technique de l’objet de l’enregistrement concerné par cette note. À renseigner avec « Associé à », ou aucun des deux."
+      },
+      record_id: {
+        label: "Associé à",
+        help: "L’enregistrement concerné par cette note. Il peut s’agir d’un enregistrement de n’importe quel objet."
       },
       owner_id: {
         label: "Propriétaire"

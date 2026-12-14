@@ -311,7 +311,7 @@ describe('[#33694] an in-product AI call is marked on the action_invocation row 
       performedBy: { agentId: 'sales_assistant', conversationId: 'conv_1', confirmationId: 'pend_1' },
     },
   };
-  const PERFORMER_KEYS = ['performed_by', 'on_behalf_of', 'conversation_id', 'confirmation_id'];
+  const PERFORMER_KEYS = ['performed_by', 'on_behalf_of', 'conversation_id', 'confirmation_id', 'agent_run_id'];
   const metaOf = (row: Record<string, unknown>) => JSON.parse(String(row.metadata));
 
   it('an AI-performed call records the agent, the person, the conversation and the confirmation', async () => {
@@ -341,6 +341,22 @@ describe('[#33694] an in-product AI call is marked on the action_invocation row 
       expect(meta).not.toHaveProperty('conversation_id');
       expect(meta).not.toHaveProperty('confirmation_id');
     }
+  });
+
+  it('[#40904] an agent run resuming a paused flow keeps the flow run in run_id and its own run in agent_run_id', () => {
+    const meta = metaOf(buildActionInvocationAuditRow({
+      ...AI_CALL,
+      branch: 'flow',
+      runId: 'flow_run_7',
+      context: { ...AI_CALL.context, performedBy: { agentId: 'ticket_triage', runId: 'agent_run_1' } },
+    }));
+    expect(meta).toMatchObject({
+      performed_by: 'ticket_triage',
+      on_behalf_of: 'usr_1',
+      run_id: 'flow_run_7',
+      agent_run_id: 'agent_run_1',
+    });
+    expect(meta).not.toHaveProperty('conversation_id');
   });
 
   it('CONTROL: a person\'s own call carries no performer key at all', () => {

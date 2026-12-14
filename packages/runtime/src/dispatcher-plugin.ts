@@ -16,7 +16,7 @@ import { callData } from './action-execution.js';
 import { createEndpointRateLimiterRegistry } from './endpoint-policy.js';
 import {
     buildSecurityHeaders,
-    createInboundRateLimitMiddleware,
+    createKernelInboundRateLimitMiddleware,
     type InboundRateLimitBudget,
     type SecurityHeadersOptions,
 } from './security/index.js';
@@ -153,28 +153,12 @@ export interface DispatcherPluginConfig {
         /** The authored `server.security.rateLimit` budget. */
         budget?: InboundRateLimitBudget;
         /**
-         * The authored `server.trustProxy`, either form, read once by
-         * `readTrustProxy` when the plugin is created: a malformed
-         * trusted-network form fails the boot instead of trusting nobody.
+         * The authored `server.trustProxy`, read once by `readTrustProxy`
+         * when the plugin is created: `true` or a malformed trusted-network
+         * form fails the boot instead of trusting nobody.
          */
         trustProxy?: ClientAddressTrust;
     };
-}
-
-/**
- * `ctx.getService(name)` without the throw.
- *
- * The kernel's accessor raises for an unregistered name, and every consumer
- * here treats absence as a legitimate composition ("no auth in this stack", "no
- * cache service yet"). Spelled once so no branch quietly turns a missing
- * OPTIONAL service into a boot failure.
- */
-function safeGetService<T>(ctx: PluginContext, name: string): T | undefined {
-    try {
-        return ctx.getService<T>(name) ?? undefined;
-    } catch {
-        return undefined;
-    }
 }
 
 /**
@@ -947,27 +931,21 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
             // SEAM at the end of its own `init()`; `use()` appends to a chain
             // that seam reads per request, so registration order stops mattering
             // (see `HonoHttpServer.installMiddlewareSeam`).
-            const rateLimitMiddleware = createInboundRateLimitMiddleware({
+            //
+            // The read goes through the request's session-read carrier, with
+            // the engine the auth service reads through: the route's own
+            // identity step is answered by this read, so a request reads its
+            // session once with the limiter armed. These are the HOST plugin
+            // context's `auth` and `objectql` on purpose: the limiter runs
+            // before any environment is resolved, and the principal it reads
+            // only keys a rate-limit bucket. It admits nobody and authorizes
+            // nothing; who is calling is judged per request off the request's
+            // kernel by the identity step and, for a declared endpoint, the
+            // step below. One composition for every door that meters a
+            // kernel: `createKernelInboundRateLimitMiddleware`.
+            const rateLimitMiddleware = createKernelInboundRateLimitMiddleware(ctx, {
                 ...(config.rateLimit?.budget ? { budget: config.rateLimit.budget } : {}),
                 trustProxy,
-                // The read goes through the request's session-read carrier, with
-                // the engine the auth service reads through: the route's own
-                // identity step is answered by this read, so a request reads
-                // its session once with the limiter armed.
-                //
-                // These are the HOST plugin context's `auth` and `objectql` on
-                // purpose: the limiter runs before any environment is resolved,
-                // and the principal it reads only keys a rate-limit bucket. It
-                // admits nobody and authorizes nothing; who is calling is
-                // judged per request off the request's kernel by the identity
-                // step and, for a declared endpoint, the step below.
-                resolvePrincipalId: (headers) =>
-                    resolveSessionPrincipalId(
-                        safeGetService<IAuthService>(ctx, 'auth'),
-                        headers as Record<string, unknown>,
-                        safeGetService<unknown>(ctx, 'objectql'),
-                    ),
-                resolveCache: () => resolveKernelCache(ctx),
                 logger: ctx.logger,
             });
             // `null` = no budget declared, or declared disabled. Nothing is
@@ -992,8 +970,10 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                     // out from a load test.
                     ctx.logger.warn(
                         '[dispatcher] `server.security.rateLimit` is enabled but this kernel has no `http.server` '
-                        + 'service, so no request can be metered. Mount a transport plugin (e.g. '
-                        + '@objectstack/plugin-hono-server), or remove the rate-limit declaration.',
+                        + 'service, so this declaration meters no request. A host that serves the kernel with '
+                        + '`createHonoApp` (@objectstack/hono) hands that door its budget: '
+                        + '`createHonoApp({ kernel, rateLimit: { budget, trustProxy } })`. Otherwise mount a transport '
+                        + 'plugin (e.g. @objectstack/plugin-hono-server), or remove the rate-limit declaration.',
                     );
                 }
             }

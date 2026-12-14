@@ -24,7 +24,10 @@ import { normalizePublicOrigin, type PublicOriginService } from '@objectstack/co
  * e-mail sends the reader somewhere that is not this deployment. With nothing
  * registered and nothing configured, or a value that is not an absolute
  * `http(s)` URL, the resolver answers no origin — links stay relative, as
- * before — and says why, for the plugin to warn once at boot.
+ * before — and says why. The plugin warns once: at boot for a value that is
+ * set but unusable, naming the variable; with nothing configured, at the
+ * first approval e-mail that carries a relative link (#40628,
+ * `ApprovalNotifier`), so a stack that sends none is not warned.
  */
 
 /** The name this plugin's `publicBaseUrl` option registers the origin under. */

@@ -137,8 +137,10 @@ import { flowDecisionModeInclusiveExplicit } from './entries/18/flow-decision-mo
 // identifier order.
 import { actionLocationsActedOn } from './entries/19/action-locations-acted-on.js';
 import { actionTypeAskAiRemoved } from './entries/19/action-type-ask-ai-removed.js';
+import { agentAccessPermissionsRemoved } from './entries/19/agent-access-permissions-removed.js';
 import { agentModelProviderRemoved } from './entries/19/agent-model-provider-removed.js';
 import { fieldInlineEditBooleanRemoved } from './entries/19/field-inline-edit-boolean-removed.js';
+import { formSharingPasswordDomainsRemoved } from './entries/19/form-sharing-password-domains-removed.js';
 import { formViewModalSizeRemoved } from './entries/19/form-view-modal-size-removed.js';
 import { formViewSubformsRemoved } from './entries/19/form-view-subforms-removed.js';
 import { knowledgeSourceContentFieldsToContent } from './entries/19/knowledge-source-content-fields-to-content.js';
@@ -362,8 +364,17 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   // `action:group` / `action:menu` members. An `ask_ai` member is deleted here
   // first, so it cannot hold a `record_header` group back as a TODO there.
   { conversion: actionTypeAskAiRemoved, order: 2.5 },
+  // It deletes two top-level agent keys no other entry of this major writes;
+  // the tie with `agentModelProviderRemoved` (the agent's `model` block) is
+  // settled by `id` and is for reading.
+  { conversion: agentAccessPermissionsRemoved, order: 2 },
   { conversion: agentModelProviderRemoved, order: 2 },
   { conversion: fieldInlineEditBooleanRemoved, order: 0.2 },
+  // AFTER `viewFormsToFormItems`, as `formViewModalSizeRemoved` is: the move
+  // hands each form to `forms[]`, where this delete reads its `sharing` block.
+  // It deletes keys no other entry of this major writes, so the tie with
+  // `formViewModalSizeRemoved` is settled by `id` and is for reading.
+  { conversion: formSharingPasswordDomainsRemoved, order: 4 },
   { conversion: formViewModalSizeRemoved, order: 4 },
   // AFTER `viewFormsToFormItems`, as `formViewModalSizeRemoved` is: the move
   // hands each form to `forms[]`, where this delete reads it. It deletes another

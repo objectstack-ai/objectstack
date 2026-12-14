@@ -94,6 +94,13 @@ export interface DeclaredCurrency {
   readonly defaultCurrency?: string;
   readonly currencyField?: string;
   readonly currencyMode?: string;
+  /**
+   * A `record`-mode amount's stored home-currency field
+   * (`currencyConfig.homeAmount.field`), relayed only beside `currencyField`.
+   * One reader: the compile-time grouping guard names it as the
+   * consolidated-total remedy (`measure-record-mode-grouping.ts`).
+   */
+  readonly homeAmountField?: string;
 }
 
 /**

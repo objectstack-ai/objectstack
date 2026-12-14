@@ -51,25 +51,22 @@ export const DEFAULT_AGENT_OUTSIDE_ROSTER_EXPLANATION: RuleExplanation = {
 
 export const AGENT_AUTHORING_WITHDRAWN_EXPLANATION: RuleExplanation = {
   rule: 'agent-authoring-withdrawn',
-  covers: 'why a stack-declared agent never runs',
+  covers: 'what an agent in a customer package may declare',
   paragraphs: [
     PLATFORM_AGENT_ROSTER,
-    'ADR-0063 §2 withdrew tenant and app-package custom agents: third parties extend the platform ' +
-      'by authoring skills. The runtime enforces it on both paths — `listAgents()` filters ' +
-      'non-platform records out of the catalog and `loadAgent()` refuses them — so a stack-authored ' +
-      'agent 404s on chat and cannot be pinned through `app.defaultAgent`: it parses, validates and ' +
-      'ships as inert metadata.',
-    'A declaration named after a platform agent — `ask`, `build`, or an alias of one — is a ' +
-      'different case: it shadows the platform\'s record, which the runtime serves for that name ' +
-      'while ignoring this one, so the declaration has no effect and drifts from the platform\'s ' +
-      'definition.',
-    'A warning, not an error: the platform\'s own packages legitimately author agent records, and ' +
-      'the rule cannot tell a platform package from an app package by reading the stack alone — the ' +
-      'runtime is what gates. Not a schema refinement either: an existing stack must keep parsing ' +
-      '(ADR-0078).',
-    SKILLS_ATTACH_BY_SURFACE,
-    'Everything an agent carries that a skill does not is persona text, so the useful parts of its ' +
-      '`instructions` move into the skills\' own instructions. The skills the agent references ' +
-      'already carry its capability, so nothing is lost by dropping the persona.',
+    'Since ADR-0164 D1 an administrator may build an agent in a package the customer writes: a fixed ' +
+      'instruction run on one record, answering into one field. It is not a chat agent, and it is ' +
+      'bounded: no platform agent name (an alias included), no `surface: \'build\'` (the authoring ' +
+      'product is the platform\'s), and only `ask`-surface skills that exist. `access` and ' +
+      '`permissions` are not this rule\'s: the agent schema retired both keys and refuses them itself.',
+    'ADR-0164 point 1 holds the bounds wherever an agent enters: at publish, at package build and at ' +
+      'install, and all three refuse them. That overturns the earlier ruling that kept this rule a ' +
+      'warning, for the declaration of an agent only; the `app.defaultAgent` rules are untouched. At ' +
+      'build, a platform package, whose manifest declares `scope: \'system\'` or `scope: \'cloud\'`, ' +
+      'is not judged: `ask` and `build` are its own. The install door judges every package, whatever ' +
+      'its scope, because a platform package loads in-process and never arrives there.',
+    'A build cannot see the skills the AI runtime registers, so it judges only the skills the stack ' +
+      'declares and leaves an unknown name to publish and install, where the environment\'s skills ' +
+      '(and, at install, the package\'s own) are read and a name none of them carries is refused.',
   ],
 };

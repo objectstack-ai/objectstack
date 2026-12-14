@@ -20,6 +20,7 @@ import {
   mapMissSentence,
 } from './map-shape.js';
 import type { IPubSub } from '@objectstack/spec/contracts';
+import { assertWriteServed } from './cloud-managed-settings.js';
 import {
   SETTINGS_CHANGE_CLUSTER_CHANNEL,
   type ClusterSettingsChangePayload,
@@ -118,7 +119,8 @@ const PLATFORM_SETTING_OBJECT = 'sys_platform_setting';
 
 /**
  * [#40808] The prefix of a namespace {@link SettingsService.recordOnce} keeps
- * its rows under. `registerManifest` refuses any namespace under it, so no
+ * its rows under. `registerManifest` refuses any namespace under it, in any
+ * letter case, so no
  * manifest can register one: the settings door answers `SETTINGS_UNKNOWN_NAMESPACE` for it,
  * and Setup neither lists nor writes it.
  */
@@ -1142,14 +1144,19 @@ export class SettingsService {
   /**
    * Refuse a write issued inside the pre-bind window.
    *
-   * Placed at the very top of the write door, BEFORE the manifest lookup and
-   * the capability gate, because it is a precondition of the SERVICE rather
+   * Placed at the top of the write door, BEFORE the manifest lookup and the
+   * capability gate, because it is a precondition of the SERVICE rather
    * than a verdict on the request: in the window there is no durable store for
    * any namespace, any key, or any caller, and answering with a
    * request-specific error first would describe the wrong problem. There is no
    * information-disclosure cost to that ordering here — the window closes at
    * `kernel:ready` and no HTTP socket is open until `kernel:listening`, so no
    * untrusted caller can reach this branch.
+   *
+   * In `setMany` only the cloud-managed refusal (`assertWriteServed`) runs
+   * ahead of it: on a hosted process a write naming a key the platform manages
+   * is refused whether or not an engine is bound, so that answer is the same
+   * in the window and after it.
    */
   private assertEngineBound(namespace: string, keys: string[]): void {
     if (!this.engineBindPending || this.engine) return;
@@ -1488,9 +1495,13 @@ export class SettingsService {
    * The one refusal is the reserved {@link INTERNAL_RECORD_NAMESPACE_PREFIX}
    * (#40808): a namespace under it holds platform records written by
    * {@link recordOnce}, and a manifest there would give those records a door.
+   * The prefix is compared in any letter case (#40923): a store whose text
+   * comparison ignores case (MySQL's default collation) would address the
+   * record's row from a manifest spelled `INTERNAL:auth` all the same.
    */
   registerManifest(manifest: SettingsManifest): void {
-    if (typeof manifest?.namespace === 'string' && manifest.namespace.startsWith(INTERNAL_RECORD_NAMESPACE_PREFIX)) {
+    if (typeof manifest?.namespace === 'string'
+      && manifest.namespace.toLowerCase().startsWith(INTERNAL_RECORD_NAMESPACE_PREFIX)) {
       throw new Error(
         `SettingsService.registerManifest: '${manifest.namespace}' is under the reserved `
           + `'${INTERNAL_RECORD_NAMESPACE_PREFIX}' prefix, which holds platform records and takes no manifest.`,
@@ -3252,6 +3263,13 @@ export class SettingsService {
    * `locked: true`. It is judged by the row locks and the write predicates
    * like any other clear.
    *
+   * On a cloud-managed process (`OS_CLOUD_MANAGED=1`), a batch that names a
+   * key the hosting platform manages (any `storage` key, a hidden `ai` key) is
+   * refused WHOLE, first, for every caller, the trusted in-process one
+   * included, with a `SettingsCloudManagedError` (`details.managedBy:
+   * 'platform'`); a clear is refused too. Nothing is stored and no history row
+   * or change event is written (see `cloud-managed-settings.ts`).
+   *
    * `display` picks the language of a write predicate's refusal and hands it
    * the request the write arrived on, and nothing else (see
    * {@link refuseByWritePredicates}).
@@ -3262,6 +3280,13 @@ export class SettingsService {
     ctx: SettingsContext = {},
     display: SettingsWriteOptions = {},
   ): Promise<Record<string, ResolvedSettingValue>> {
+    // A cloud-managed process refuses a write that names a key the hosting
+    // platform manages, for EVERY caller — the trusted in-process one
+    // included, not only the HTTP route — first, before any row, ledger row
+    // or change event exists. This is the write entry every stored settings
+    // value passes, so no new history row can name such a key on a hosted
+    // process. The census and the reason are in `cloud-managed-settings.ts`.
+    assertWriteServed(namespace, Object.keys(patch));
     // The pre-bind window: refuse rather than resolve against a store nothing
     // will ever read. See `assertEngineBound`.
     this.assertEngineBound(namespace, Object.keys(patch));

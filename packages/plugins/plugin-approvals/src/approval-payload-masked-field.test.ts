@@ -29,8 +29,8 @@
  *   4. **fail closed** — a source that cannot say which readable fields are
  *      masked for this caller (the answer is missing, `undefined`, or throws) is
  *      served no snapshot field, as the contract obliges a consumer that cannot
- *      get the answer. An unresolvable read projection still passes the
- *      snapshot through whole, exactly as before (#3807).
+ *      get the answer. An unresolvable read projection (`undefined`) serves no
+ *      snapshot at all, with the sign that the values are unavailable.
  *   5. **wiring** — the approvals plugin's bridge to the `security` service
  *      forwards the query-side answer as well as the read projection.
  *
@@ -236,10 +236,11 @@ describe('[#20964] a snapshot field served masked to the reader is not served as
     expect(row!.payload).toEqual({});
   });
 
-  it('(4) an unresolvable read projection still passes the snapshot through whole (#3807)', async () => {
+  it('(4) an unresolvable read projection serves no snapshot, and the sign', async () => {
     service.attachFieldVisibility(contractSource({ readable: 'undefined', queryable: 'absent' }));
     const row = await service.getRequest(REQUEST, asUser(MEMBER));
-    expect(row!.payload).toEqual(FULL_ROW);
+    expect(row).not.toHaveProperty('payload');
+    expect(row!.payload_withheld).toBe(true);
   });
 });
 

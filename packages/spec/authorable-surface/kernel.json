@@ -170,6 +170,8 @@
     "kernel/ExecutionContext:accessToken",
     "kernel/ExecutionContext:accessible_org_ids",
     "kernel/ExecutionContext:actor",
+    "kernel/ExecutionContext:approvalRestoreFlowName",
+    "kernel/ExecutionContext:approvalRestoreRequestId",
     "kernel/ExecutionContext:attributedUserId",
     "kernel/ExecutionContext:audience",
     "kernel/ExecutionContext:authGate",

@@ -573,6 +573,12 @@ const zh = {
       postalCode: '邮政编码',
       country: '国家 / 地区',
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: '填充标准工作周',
+      standard: '周一至周五 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: '选择币种',
@@ -2542,6 +2548,8 @@ const zh = {
       cryptoRefusalTitle: '此部署无法加密机密信息',
       platformManagedTitle: '此项由平台托管',
       platformManagedBody: '托管平台为此环境提供并配置此项，因此无需在此设置。',
+      notFoundTitle: '没有这个设置页面',
+      notFoundBody: '找不到名为「{{namespace}}」的设置页面。请检查地址，或从系统设置的菜单进入。',
       aiProviderManaged: 'AI 提供商、模型与凭据由平台托管。',
       cryptoRefusalSubjectSuffix: '被声明为加密字段，因此未写入任何内容。',
       cryptoRefusalNoSubject: '声明为加密的值被拒绝，因此未写入任何内容。',
@@ -3428,6 +3436,26 @@ const zh = {
       twoFactorUseBackupCodeText: '改用备用码',
       twoFactorUseAuthenticatorText: '改用身份验证器应用',
       twoFactorBackText: '返回登录',
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: '您必须修改密码',
+      forcedPasswordChangeDescription: '管理员为您设置了临时密码。请设置您自己的新密码后继续。',
+      forcedPasswordChangeNewPasswordLabel: '新密码',
+      forcedPasswordChangeConfirmPasswordLabel: '确认新密码',
+      forcedPasswordChangeRuleText: '至少使用 {min} 个字符。',
+      forcedPasswordChangeSubmitButton: '修改密码并继续',
+      forcedPasswordChangeSubmittingButton: '正在更新…',
+      forcedPasswordChangeMismatchError: '两次输入的新密码不一致。',
+      forcedPasswordChangeSameAsTemporaryError: '请设置一个与临时密码不同的新密码。',
+      forcedPasswordChangeTooShortError: '密码太短，请至少使用 {min} 个字符。',
+      forcedPasswordChangeTooLongError: '密码太长，最多可使用 {max} 个字符。',
+      forcedPasswordChangeServerTooShortError: '该密码短于本系统要求的最小长度。请设置更长的密码，或向管理员询问最小长度要求。',
+      forcedPasswordChangeServerTooLongError: '该密码超过了本系统允许的长度。请设置更短的密码。',
+      forcedPasswordChangeWrongPasswordError: '你输入的密码不正确，请检查后重试。',
+      forcedPasswordChangeFailedError: '无法修改密码。',
+      forcedPasswordChangeSignOutText: '改为退出登录',
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: '欢迎回来',
@@ -4454,6 +4482,7 @@ const zh = {
       description: '发布将带来以下变更。“新增”为全新内容，“更新”将覆盖线上版本。',
       savedToCustomization: '保存到 {{package}} 的定制',
       customizationEnvironment: '这些变更保存在当前环境的数据库里，是 {{pair}} 的条目，不在项目源码中；只有通过 {{command}} 才能带到其他环境。',
+      packageEnvironment: '这个软件包保存在当前环境的数据库里，不在项目源码和构建产物中；只有通过 {{command}} 才能带到其他环境。',
       loading: '正在加载待发布变更…',
       loadFailed: '无法加载待发布变更：',
       empty: '没有待发布的内容 —— 所有草稿均已发布。',
@@ -4937,6 +4966,9 @@ const zh = {
       accepted: '邀请已接受',
       joinedDescription: '欢迎加入 {{orgName}}，您的身份是 {{role}}。',
       joinedWelcome: '欢迎加入 {{orgName}}。',
+      alreadyJoinedTitle: '该邀请已接受',
+      alreadyJoinedDescription: '您已加入 {{orgName}}。',
+      openOrganization: '进入组织',
       verifyEmailTitle: '请验证您的邮箱地址',
       verifyEmailDescription: '此账号的邮箱地址须是受邀地址且已验证。请先完成验证，再从邮箱中重新打开邀请链接。',
       proofInvalid: '此邀请链接已无法使用。请索取新的邀请，或登录已有账号。',
@@ -5249,6 +5281,8 @@ const zh = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: '发送消息',
     scrollToBottom: '滚动到最新消息',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: '数据行读取于 {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: '当前回复结束后发送',
@@ -5659,6 +5693,7 @@ const zh = {
     snapshotCurrentUnreadable: '无法读取当前记录，提交后的改动无法标出。',
     snapshotChildCurrent: '当前值：提交时未保存子表数据。',
     snapshotNoFieldAccess: '你没有查看此对象字段的权限，请联系管理员。',
+    snapshotWithheld: '提交的值暂时无法查看，请稍后再试。',
     progressTitle: '审批进度',
     attachmentsTitle: '附件',
     attachmentChip: '附件',

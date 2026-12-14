@@ -254,17 +254,12 @@ export interface IOwnershipQueueService {
   hasAnyQueue?(organizationId: string | null): Promise<boolean>;
 
   /**
-   * The objects of `organizationId`, by name, on which a queue filter can find
-   * something — the union of two readings, so neither misses what the other
-   * sees:
-   *
-   * - **sitting now**: some record of the object, in the organization, has no
-   *   owner and a queue set (the list's "in a queue" filter, verbatim). An
-   *   object with no tenant column and no declared tenant field holds
-   *   environment-wide records, and is read environment-wide;
-   * - **routed**: an active assignment rule routes the object's new records
-   *   into a queue — an organization's `sys_assignment_rule` row, or a
-   *   declared rule the activation ledger leaves on.
+   * The objects of `organizationId`, by name, on which a queue filter is
+   * offered: an active assignment rule routes the object's new records into a
+   * queue — an organization's `sys_assignment_rule` row, or a declared rule
+   * the activation ledger leaves on. Rules only: no object's records are read
+   * to ask whether one sits in a queue now, so an object whose records are
+   * only moved into a queue by hand is not named (ruling 7667253987).
    *
    * Only objects that carry the platform's `queue` column with storage behind
    * it are considered. Resolved under system context; ordered by name.
@@ -273,7 +268,7 @@ export interface IOwnershipQueueService {
    * (`MePermissionsAuthenticatedResponseSchema`, `@objectstack/spec/api`),
    * narrowed there to the objects the caller may read. It discloses no queue
    * name and no count. A caller that has already learned `hasAnyQueue` is
-   * false need not ask: with no queue, nothing can sit in one.
+   * false need not ask: with no queue, no rule can route into one.
    *
    * Optional, as {@link hasAnyQueue} is: the route answers `[]` when the
    * registered service does not carry it.

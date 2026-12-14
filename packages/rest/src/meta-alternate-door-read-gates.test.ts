@@ -85,6 +85,13 @@
  * the stored dashboard, so a designer never loads — and saves back — a
  * dashboard minus a widget whose service is merely off in this deployment.
  *
+ * [#40942] And a `skill` item's `instructions` reach only a caller who may
+ * author metadata (`manage_metadata` or `studio.access`), the maintainer's
+ * decision 「只对成员藏技能指令」: every other caller is served the skill
+ * without that key on every read door, the qualified route included. That
+ * subject keeps its own caller set and its own top-level `describe` at the end
+ * of this file.
+ *
  * ## The door list is read off the route table
  *
  * `DOORS` below is checked against every `GET` route the server registers under
@@ -93,8 +100,18 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// Loaded at module top so collection, not a clocked case, pays the transform
+// of the dependency `rest-server.ts` reaches lazily (`check:test-source-alias`).
+import '@objectstack/objectql';
 // Explicit `.js` extension: NodeNext resolution (see the sibling nav-gate tests).
 import { RestServer } from './rest-server.js';
+import {
+    createMetaItemAnswer,
+    createMetaListAnswer,
+    createMetaItemReadGate,
+    createMetaListReadGate,
+    mayReadSkillInstructions,
+} from './meta-item-read-gate.js';
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -1073,5 +1090,348 @@ describe('[#20156] edges', () => {
             expect(res.statusCode, suffix).toBe(200);
             expect(protocol.getMetaItem, suffix).not.toHaveBeenCalled();
         }
+    });
+});
+
+// ── [#40942] A skill's instructions reach only a metadata author ──────────────
+//
+// The maintainer's decision 「只对成员藏技能指令」: a `skill` item's
+// `instructions` are served only to a caller who may author metadata
+// (`manage_metadata` or `studio.access`); every other key, and every other
+// type, is served as before. Driven through `RestServer`'s own route table,
+// one row per read door that serves a skill's body: the list, the plain read's
+// cached arm (the default door) and its uncached arm, the qualified route
+// (`/meta/:type/:ns/:name`, both of its arms), `?state=draft`, `/layers`,
+// `?layers=true` and `/published`. The authoring trail (`/history`, `/audit`,
+// `/diff`) is pinned as refusing a non-author before any read, which is why it
+// needs no strip. The two shared chains the runtime dispatcher calls are
+// driven directly too.
+//
+// The regression half: the strip is a projection of what a door SENDS. The
+// stored item is never mutated, and a system caller (the in-process reader) is
+// served it whole, so the runtime that loads skills is unaffected.
+
+describe('[#40942] a skill\'s instructions reach only a caller who may author metadata', () => {
+    const SKILL_SECRET = 'Never discount below 18% without the CFO; escalate any deal over 2M.';
+    const DEAL_DESK = {
+        name: 'deal_desk',
+        label: 'Deal desk',
+        description: 'Helps the sales team price a deal.',
+        instructions: SKILL_SECRET,
+        tools: ['query_records'],
+        _packageId: 'crm',
+    };
+    const SKILL_STORE: Record<string, any[]> = { skill: [DEAL_DESK] };
+    const findSkill = (type: unknown, name: unknown): any =>
+        (SKILL_STORE[singular(type)] ?? []).find((i) => i.name === name);
+
+    const SKILL_CALLERS = {
+        member: { userId: 'u_member', systemPermissions: [] as string[] },
+        // An organization administrator: `setup.access` reads drafts, but admits
+        // neither the authoring trail nor a `/meta` write.
+        'setup-admin': { userId: 'u_org_admin', systemPermissions: ['setup.access'] },
+        studio: { userId: 'u_studio', systemPermissions: ['studio.access'] },
+        author: { userId: 'u_author', systemPermissions: ['manage_metadata'] },
+    } as const;
+    type SkillCallerName = keyof typeof SKILL_CALLERS;
+    const ADMITTED: readonly SkillCallerName[] = ['studio', 'author'];
+    const WITHHELD: readonly SkillCallerName[] = ['member', 'setup-admin'];
+
+    function setupSkill(who: SkillCallerName) {
+        const ctx = SKILL_CALLERS[who];
+        const protocol: any = {
+            getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '', ui: '', auth: '/auth' } }),
+            getMetaTypes: vi.fn().mockResolvedValue([]),
+            getMetaItems: vi.fn(async ({ type }: any) => ({ type: singular(type), items: clone(SKILL_STORE[singular(type)] ?? []) })),
+            getMetaItem: vi.fn(async ({ type, name }: any) => {
+                const found = findSkill(type, name);
+                return { type: singular(type), name, item: found ? clone(found) : undefined, lock: 'none', editable: true, deletable: true, resettable: false };
+            }),
+            // The shared cache's read: it serves the UNGATED document, so a type
+            // the cached arm does not judge would ship the instructions here.
+            getMetaItemCached: vi.fn(async ({ type, name }: any) => ({
+                data: clone(findSkill(type, name)),
+                etag: { value: `etag-${singular(type)}-${name}`, weak: false },
+            })),
+            getMetaItemLayered: vi.fn(async ({ type, name }: any) => {
+                const found = findSkill(type, name);
+                const layer = () => (found ? clone(found) : null);
+                return { type: singular(type), name, code: layer(), overlay: layer(), effective: layer() };
+            }),
+            // The qualified route's address read (ADR-0150 D5): `crm` names the
+            // skill's package, `_env` the environment.
+            resolveMetaItemAddress: vi.fn(({ segment }: any) => {
+                if (segment === '_env') return { kind: 'environment' };
+                if (segment === 'crm') return { kind: 'namespace', namespace: 'crm', packageId: 'crm' };
+                return undefined;
+            }),
+            historyMetaItem: vi.fn(async () => ({ events: [] })),
+            auditMetaItem: vi.fn(async () => ({ events: [] })),
+            diffMetaItem: vi.fn(async () => ({ added: [], removed: [], changed: [] })),
+            findData: vi.fn().mockResolvedValue([]),
+        };
+        const rest: any = new RestServer(createMockServer() as any, protocol, {} as any);
+        rest.resolveExecCtx = async () => clone(ctx);
+        rest.securityServiceProvider = async () => ({ resolvePermissionSetNames: async () => [] });
+        rest.serviceExistsProvider = () => true;
+        rest.metadataServiceProvider = async () => ({
+            getPublished: async (type: string, name: string) => clone(findSkill(type, name)),
+        });
+        rest.registerRoutes();
+        return { rest, protocol };
+    }
+
+    async function driveSkillItem(rest: any, suffix: string, query: Record<string, string> = {}, headers: Record<string, string> = {}) {
+        const path = `${META}/:type/:name${suffix}`;
+        const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === path);
+        if (!route) throw new Error(`GET ${path} is not registered`);
+        const res = makeRes();
+        await route.handler({
+            method: 'GET', path: `${META}/skill/deal_desk${suffix}`,
+            params: { type: 'skill', name: 'deal_desk' }, query, body: {}, headers,
+        }, res);
+        return res;
+    }
+
+    async function driveSkillQualified(rest: any, ns: string, query: Record<string, string> = {}) {
+        const path = `${META}/:type/:ns/:name`;
+        const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === path);
+        if (!route) throw new Error(`GET ${path} is not registered`);
+        const res = makeRes();
+        await route.handler({
+            method: 'GET', path: `${META}/skill/${ns}/deal_desk`,
+            params: { type: 'skill', ns, name: 'deal_desk' }, query, body: {}, headers: {},
+        }, res);
+        return res;
+    }
+
+    async function driveSkillList(rest: any, type = 'skill') {
+        const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === `${META}/:type`);
+        if (!route) throw new Error(`GET ${META}/:type is not registered`);
+        const res = makeRes();
+        await route.handler({ method: 'GET', path: `${META}/${type}`, params: { type }, query: {}, body: {}, headers: {} }, res);
+        return res;
+    }
+
+    /** The skill bodies a door's answer carries, wherever its shape puts them. */
+    function skillBodies(body: any): any[] {
+        if (!body || typeof body !== 'object') return [];
+        if (Array.isArray(body)) return body.flatMap(skillBodies);
+        const out: any[] = [];
+        if (body.name === 'deal_desk' && 'description' in body) out.push(body);
+        for (const value of Object.values(body)) if (value && typeof value === 'object') out.push(...skillBodies(value));
+        return out;
+    }
+
+    /** What a door owes: 200, at least one skill body, every body without (or with) `instructions`, the rest intact. */
+    function expectSkillServed(res: any, instructions: 'withheld' | 'served') {
+        expect(res.statusCode).toBe(200);
+        const bodies = skillBodies(res.body);
+        expect(bodies.length).toBeGreaterThan(0);
+        for (const body of bodies) {
+            expect(body.description).toBe(DEAL_DESK.description);
+            expect(body.tools).toEqual(DEAL_DESK.tools);
+            if (instructions === 'withheld') expect(body).not.toHaveProperty('instructions');
+            else expect(body.instructions).toBe(SKILL_SECRET);
+        }
+        if (instructions === 'withheld') expect(text(res)).not.toContain(SKILL_SECRET);
+    }
+
+    interface SkillDoor { drive: (rest: any) => Promise<any> }
+    const SKILL_DOORS: Record<string, SkillDoor> = {
+        // The default door: `metadata.enableCache` is on and the protocol has a
+        // cached read, so a plain read takes the cached arm.
+        'plain (cached arm)': { drive: (rest) => driveSkillItem(rest, '') },
+        // A `?package=` read bypasses the cache: the uncached arm, THE item chain.
+        'plain (uncached arm)': { drive: (rest) => driveSkillItem(rest, '', { package: 'crm' }) },
+        // The qualified route hands off to the same item handler: a namespace
+        // sets `?package=` (the uncached arm), `_env` reads the plain way.
+        'qualified /meta/skill/crm/deal_desk': { drive: (rest) => driveSkillQualified(rest, 'crm') },
+        'qualified /meta/skill/_env/deal_desk': { drive: (rest) => driveSkillQualified(rest, '_env') },
+        '/layers': { drive: (rest) => driveSkillItem(rest, '/layers') },
+        '?layers=true': { drive: (rest) => driveSkillItem(rest, '', { layers: 'true' }) },
+        '/published': { drive: (rest) => driveSkillItem(rest, '/published') },
+    };
+
+    describe('the REST read doors', () => {
+        describe('GET /meta/skill (the list)', () => {
+            for (const who of WITHHELD) {
+                it(`withholds instructions from ${who}`, async () => {
+                    const { rest } = setupSkill(who);
+                    expectSkillServed(await driveSkillList(rest), 'withheld');
+                });
+            }
+            for (const who of ADMITTED) {
+                it(`serves instructions to ${who}`, async () => {
+                    const { rest } = setupSkill(who);
+                    expectSkillServed(await driveSkillList(rest), 'served');
+                });
+            }
+            it('withholds them under the plural spelling too', async () => {
+                const { rest } = setupSkill('member');
+                expectSkillServed(await driveSkillList(rest, 'skills'), 'withheld');
+            });
+        });
+
+        for (const [doorName, door] of Object.entries(SKILL_DOORS)) {
+            describe(`GET /meta/skill/:name — ${doorName}`, () => {
+                for (const who of WITHHELD) {
+                    it(`withholds instructions from ${who}`, async () => {
+                        const { rest } = setupSkill(who);
+                        expectSkillServed(await door.drive(rest), 'withheld');
+                    });
+                }
+                for (const who of ADMITTED) {
+                    it(`serves instructions to ${who}`, async () => {
+                        const { rest } = setupSkill(who);
+                        expectSkillServed(await door.drive(rest), 'served');
+                    });
+                }
+            });
+        }
+
+        it('the cached arm is the one the plain read took, and the uncached arm is not', async () => {
+            const cached = setupSkill('member');
+            await driveSkillItem(cached.rest, '');
+            expect(cached.protocol.getMetaItemCached).toHaveBeenCalled();
+            const uncached = setupSkill('member');
+            await driveSkillItem(uncached.rest, '', { package: 'crm' });
+            expect(uncached.protocol.getMetaItemCached).not.toHaveBeenCalled();
+        });
+
+        it('the qualified route reached the item handler on both of its arms', async () => {
+            const namespaced = setupSkill('member');
+            await driveSkillQualified(namespaced.rest, 'crm');
+            expect(namespaced.protocol.resolveMetaItemAddress).toHaveBeenCalled();
+            expect(namespaced.protocol.getMetaItem).toHaveBeenCalledWith(expect.objectContaining({ packageId: 'crm' }));
+            expect(namespaced.protocol.getMetaItemCached).not.toHaveBeenCalled();
+            const environment = setupSkill('member');
+            await driveSkillQualified(environment.rest, '_env');
+            expect(environment.protocol.resolveMetaItemAddress).toHaveBeenCalled();
+            expect(environment.protocol.getMetaItemCached).toHaveBeenCalled();
+        });
+
+        it('?state=draft withholds instructions from a draft reader who may not author (setup.access)', async () => {
+            const { rest, protocol } = setupSkill('setup-admin');
+            const res = await driveSkillItem(rest, '', { state: 'draft' });
+            // The draft switch was admitted (the uncached arm read the draft row) …
+            expect(protocol.getMetaItem).toHaveBeenCalledWith(expect.objectContaining({ state: 'draft' }));
+            // … and the row is served without its instructions.
+            expectSkillServed(res, 'withheld');
+        });
+
+        it('?state=draft serves the whole draft to an author, who saves back what it loads', async () => {
+            const { rest } = setupSkill('author');
+            expectSkillServed(await driveSkillItem(rest, '', { state: 'draft' }), 'served');
+        });
+
+        it('the cached arm answers a member and an author two different validators', async () => {
+            const member = await driveSkillItem(setupSkill('member').rest, '');
+            const author = await driveSkillItem(setupSkill('author').rest, '');
+            expect(member.headers.ETag).toBeDefined();
+            expect(author.headers.ETag).toBeDefined();
+            expect(member.headers.ETag).not.toBe(author.headers.ETag);
+            // A member revalidating with the author's validator is served a body, never a 304.
+            const revalidated = await driveSkillItem(setupSkill('member').rest, '', {}, { 'if-none-match': author.headers.ETag });
+            expect(revalidated.statusCode).toBe(200);
+            expect(text(revalidated)).not.toContain(SKILL_SECRET);
+        });
+
+        for (const suffix of ['/history', '/audit', '/diff']) {
+            it(`${suffix} refuses a non-author before any read (the authoring trail needs no strip)`, async () => {
+                for (const who of WITHHELD) {
+                    const { rest, protocol } = setupSkill(who);
+                    const res = await driveSkillItem(rest, suffix);
+                    expect(envelope(res)).toEqual({ status: 403, code: 'FORBIDDEN' });
+                    expect(text(res)).not.toContain(SKILL_SECRET);
+                    expect(protocol.historyMetaItem).not.toHaveBeenCalled();
+                    expect(protocol.auditMetaItem).not.toHaveBeenCalled();
+                    expect(protocol.diffMetaItem).not.toHaveBeenCalled();
+                }
+            });
+        }
+    });
+
+    function chainSources(caller: unknown) {
+        return {
+            resolveCaller: async () => caller,
+            resolveSecurityService: async () => undefined,
+            serviceProbe: () => undefined,
+            listMetaItems: () => undefined,
+            requestLocale: () => undefined,
+            translateList: async (_type: string, items: unknown) => items,
+            translateEnvelope: async (answer: any, document: unknown) => ({ ...answer, item: document }),
+            resolveEndpointMatcher: async () => undefined,
+            notifyMissingEndpointMatcher: () => undefined,
+            resolveObjectMasker: async () => async () => ({ kind: 'passthrough' }),
+        } as any;
+    }
+
+    describe('the shared chains the runtime dispatcher calls (both transports)', () => {
+        it('createMetaListAnswer withholds them from a member and serves them to an author', async () => {
+            const member = await createMetaListAnswer(chainSources(SKILL_CALLERS.member), { metaType: 'skill', query: {}, previewDrafts: false })(
+                { type: 'skill', items: [clone(DEAL_DESK)] },
+            );
+            expect(member.ok).toBe(true);
+            expect(JSON.stringify((member as any).data)).not.toContain(SKILL_SECRET);
+            expect((member as any).data.items[0]).toMatchObject({ name: 'deal_desk', description: DEAL_DESK.description });
+
+            const author = await createMetaListAnswer(chainSources(SKILL_CALLERS.author), { metaType: 'skill', query: {}, previewDrafts: false })(
+                { type: 'skill', items: [clone(DEAL_DESK)] },
+            );
+            expect((author as any).data.items[0].instructions).toBe(SKILL_SECRET);
+        });
+
+        it('createMetaItemAnswer withholds them from a member and serves them to a studio.access holder', async () => {
+            const request = {
+                metaType: 'skill', name: 'deal_desk',
+                policy: { arms: 'all', app: 'gate' } as const,
+                maskPosture: { kind: 'passthrough' } as any,
+            };
+            const member = await createMetaItemAnswer(chainSources(SKILL_CALLERS.member), request)({ item: clone(DEAL_DESK) });
+            expect(member.kind).toBe('serve');
+            expect(JSON.stringify((member as any).envelope)).not.toContain(SKILL_SECRET);
+            expect((member as any).envelope.item).toMatchObject({ name: 'deal_desk', tools: DEAL_DESK.tools });
+
+            const studio = await createMetaItemAnswer(chainSources(SKILL_CALLERS.studio), request)({ item: clone(DEAL_DESK) });
+            expect((studio as any).envelope.item.instructions).toBe(SKILL_SECRET);
+        });
+
+        it('only the skill type is touched: an agent item keeps its instructions for a member', async () => {
+            const agent = { name: 'helper', instructions: SKILL_SECRET };
+            const verdict = await createMetaItemReadGate(chainSources(SKILL_CALLERS.member), 'agent', 'helper', [agent], { arms: 'all', app: 'gate' })(agent);
+            expect(verdict).toEqual({ kind: 'serve', document: agent });
+            const listed = await createMetaListReadGate(chainSources(SKILL_CALLERS.member), 'agent')([agent]);
+            expect(listed[0]).toBe(agent);
+        });
+    });
+
+    describe('regression: the store and the in-process reader keep the whole skill', () => {
+        it('a member read never mutates the stored item it was handed', async () => {
+            const stored = clone(DEAL_DESK);
+            const verdict = await createMetaItemReadGate(chainSources(SKILL_CALLERS.member), 'skill', 'deal_desk', [stored], { arms: 'all', app: 'gate' })(stored);
+            expect(verdict.kind).toBe('serve');
+            expect((verdict as any).document).not.toHaveProperty('instructions');
+            expect(stored.instructions).toBe(SKILL_SECRET);
+
+            const items = [clone(DEAL_DESK)];
+            const listed = await createMetaListReadGate(chainSources(SKILL_CALLERS.member), 'skill')(items);
+            expect(listed[0]).not.toHaveProperty('instructions');
+            expect(items[0].instructions).toBe(SKILL_SECRET);
+        });
+
+        it('a system caller with no signed-in user (the in-process reader) is served the whole skill', async () => {
+            const system = { isSystem: true };
+            expect(mayReadSkillInstructions(system)).toBe(true);
+            const items = [clone(DEAL_DESK)];
+            expect(await createMetaListReadGate(chainSources(system), 'skill')(items)).toBe(items);
+        });
+
+        it('a signed-in caller is admitted only by a held capability, read as every gate arm reads it', () => {
+            expect(mayReadSkillInstructions({ userId: 'u', systemPermissions: 'manage_metadata' })).toBe(false);
+            expect(mayReadSkillInstructions({ userId: 'u', systemPermissions: ['setup.access'] })).toBe(false);
+            expect(mayReadSkillInstructions({ userId: 'u', systemPermissions: ['studio.access'] })).toBe(true);
+            expect(mayReadSkillInstructions({ userId: 'u', systemPermissions: ['manage_metadata'] })).toBe(true);
+        });
     });
 });

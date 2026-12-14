@@ -4724,8 +4724,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "Exceção de calendário",
-    pluralLabel: "Exceções de calendário",
+    label: "Feriado ou dia útil compensado",
+    pluralLabel: "Feriados e dias úteis compensados",
     description: "Exceções datadas de um calendário de trabalho: feriados, dias úteis de compensação e paralisações. Um dia útil traz seus períodos de trabalho completos.",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "Todas",
         emptyState: {
-          title: "Nenhuma exceção de calendário ainda",
+          title: "Nenhum feriado ou dia útil compensado ainda",
           message: "Adicione uma linha por feriado ou dia útil de compensação, ou importe um ano deles de um arquivo."
         }
       }
@@ -5031,11 +5031,26 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Concluída em",
         help: "Preenchido pela plataforma quando o status passa a Concluída e limpo quando deixa de ser."
       },
+      object_name: {
+        label: "Objeto relacionado",
+        help: "Nome técnico do objeto do registro a que esta tarefa se refere. Preencha junto com \"Relacionado a\", ou nenhum dos dois."
+      },
+      record_id: {
+        label: "Relacionado a",
+        help: "O registro a que esta tarefa se refere. Pode ser um registro de qualquer objeto."
+      },
       owner_id: {
         label: "Proprietário"
       }
     },
     _views: {
+      by_due_date: {
+        label: "Por data de vencimento",
+        emptyState: {
+          title: "Nenhuma tarefa ainda",
+          message: "As tarefas que você pode ver aparecem aqui, as que vencem primeiro no topo."
+        }
+      },
       assigned_to_me: {
         label: "Atribuídas a mim",
         emptyState: {
@@ -5069,6 +5084,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "Cabeçalho",
         help: "O título ou, quando ele está vazio, a primeira linha do corpo. Mantido pela plataforma."
+      },
+      object_name: {
+        label: "Objeto relacionado",
+        help: "Nome técnico do objeto do registro a que esta nota se refere. Preencha junto com \"Relacionado a\", ou nenhum dos dois."
+      },
+      record_id: {
+        label: "Relacionado a",
+        help: "O registro a que esta nota se refere. Pode ser um registro de qualquer objeto."
       },
       owner_id: {
         label: "Proprietário"

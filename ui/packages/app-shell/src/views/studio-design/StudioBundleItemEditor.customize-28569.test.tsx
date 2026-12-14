@@ -39,8 +39,11 @@
 import '@testing-library/jest-dom/vitest';
 // The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+// The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's
+// fields); it is paid at collection as well (`check:test-source-alias`).
+import '@objectstack/metadata-core';
 import * as React from 'react';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
@@ -118,6 +121,12 @@ const mockClient = vi.hoisted(() => ({
     return { success: true, version: `v${srv.version}`, state: 'draft' };
   }),
   references: vi.fn(async (_type: string, _name: string): Promise<unknown[]> => []),
+  history: vi.fn(async () => ({
+    events: [
+      { seq: 2, op: 'update', version: 2, actor: 'ada' },
+      { seq: 1, op: 'create', version: 1, actor: 'ada' },
+    ],
+  })),
   reset: vi.fn(async (type: string, name: string, opts: Record<string, unknown> = {}) => {
     srv.resets.push({ type, name, opts: clone(opts) });
     const map = opts.state === 'draft' ? srv.drafts : srv.rows;
@@ -156,6 +165,7 @@ import {
 } from '../metadata-admin/default-inspector-registry';
 import type { StudioRefusal } from './metadataError';
 import { t } from '../metadata-admin/i18n';
+import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
 
 /**
  * The dataset's designer slot: the draft it is handed, its read-only gate, one
@@ -399,6 +409,31 @@ describe('a writable package (objectstack#28569)', () => {
     expect(Object.keys(save.body).filter((key) => key.startsWith('_'))).toEqual([]);
     expect(srv.ensure).toEqual([]);
     expect(await screen.findByTestId('studio-bundle-editor-status')).toHaveTextContent('Unpublished draft');
+  });
+
+  // objectstack-ai/objectstack#41209 — the console mounts Studio with no
+  // session permission provider; the entry gate's loaded set decides History's
+  // rollback on a writable package's member.
+  it.each([
+    [['studio.access'], 0],
+    [['studio.access', 'manage_metadata'], 2],
+  ] as const)('under the Studio gate holding %j, History offers %i rollbacks', async (entrySet, rollbacks) => {
+    // The open tab is written to the window's address, which outlives a case:
+    // put it back for the cases after this one, pass or fail.
+    onTestFinished(() => window.history.replaceState(null, '', '/'));
+    render(
+      <StudioEntryPermissionsProvider value={entrySet}>
+        <MemoryRouter initialEntries={[`/studio/${WRITABLE}/metadata/email_template/welcome`]}>
+          <Host type="email_template" name="welcome" member="zh-CN" packageId={WRITABLE} />
+        </MemoryRouter>
+      </StudioEntryPermissionsProvider>,
+    );
+    await field('Subject');
+    fireEvent.click(screen.getByTestId('item-tab-history'));
+    const panel = await screen.findByTestId('item-tab-panel-history');
+    await waitFor(() => expect(mockClient.history).toHaveBeenCalled());
+    await waitFor(() => expect(within(panel).getAllByText('ada').length).toBeGreaterThan(0), { timeout: 8000 });
+    expect(within(panel).queryAllByTitle(t('engine.edit.rollback', 'en'))).toHaveLength(rollbacks);
   });
 
   it('objectstack#36901 — under the detail header the tabs share the one buffer, and × returns to the list', async () => {

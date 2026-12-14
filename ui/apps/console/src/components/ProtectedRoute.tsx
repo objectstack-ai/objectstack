@@ -20,6 +20,7 @@ import {
   RedirectWithSplash,
   withoutListStateParams,
 } from '@object-ui/app-shell';
+import { LocalizationFetchProvider } from '../LocalizationFetchProvider';
 
 /**
  * Where an unauthenticated visitor to a protected route goes.
@@ -69,15 +70,38 @@ export function LoginRedirect() {
 export function ProtectedRoute({
   children,
   requireOrganization = true,
+  readsLocalization = false,
 }: {
   children: ReactNode;
   requireOrganization?: boolean;
+  /**
+   * Mount the caller's regional defaults (`LocalizationFetchProvider`) ABOVE
+   * `ConnectedShell`, so its global action runtime sees them too.
+   *
+   * That runtime draws the `ModalForm` a modal action opens (a lookup's
+   * "Create new", say) as a SIBLING of the route element, so a provider mounted
+   * inside the route never reached it: the nested form read an empty
+   * `useLocalization()` and a required time-zone field opened blank where a
+   * direct create opened on the organization's zone (objectstack#41268). The
+   * same altitude defect, and the same fix, as the upload destination in
+   * `App.tsx`. Set on the `/home` + `/apps` layout route, the one mount for
+   * every surface under it.
+   */
+  readsLocalization?: boolean;
 }) {
+  const shell = (
+    <ConnectedShell>
+      {requireOrganization ? <RequireOrganization>{children}</RequireOrganization> : children}
+    </ConnectedShell>
+  );
   return (
     <AuthGuard fallback={<LoginRedirect />} loadingFallback={<LoadingFallback />}>
-      <ConnectedShell>
-        {requireOrganization ? <RequireOrganization>{children}</RequireOrganization> : children}
-      </ConnectedShell>
+      {readsLocalization
+        ? <LocalizationFetchProvider endpoint={ME_LOCALIZATION_ENDPOINT}>{shell}</LocalizationFetchProvider>
+        : shell}
     </AuthGuard>
   );
 }
+
+/** `GET /auth/me/localization` (ADR-0053), on the configured server. */
+const ME_LOCALIZATION_ENDPOINT = `${import.meta.env.VITE_SERVER_URL || ''}/api/v1/auth/me/localization`;

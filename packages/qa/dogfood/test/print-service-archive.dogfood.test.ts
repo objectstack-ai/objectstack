@@ -303,30 +303,27 @@ describe('print service on a real showcase boot', () => {
       expect(await storedRows(ql)).toEqual(before);
     });
 
-    it('control: the same member’s own sys_attachment insert, naming a file they own and cannot read, is refused reference_not_found', async () => {
+    it('control: the stored-row count sees a sys_file and a sys_attachment written on this boot, so each "nothing is written" above is a reading', async () => {
+      // Every print above asserts `storedRows` unchanged. That holds trivially
+      // for a count that cannot see a write, so the count is shown to move when
+      // a file and its attachment are written, as the upload doors write them.
       const ctx = await stack.contextFor(attacherToken);
-      // A file the member owns, written by the system as the upload doors write one.
-      const fileId = 'print_dogfood_attacher_file';
+      const before = await storedRows(ql);
+      const fileId = 'print_dogfood_control_file';
       await ql.insert('sys_file', {
         id: fileId, key: `attachments/${fileId}/own.pdf`, name: 'own.pdf', mime_type: 'application/pdf', size: PDF.byteLength,
         scope: 'attachments', acl: 'private', status: 'committed', owner_id: ctx.userId,
         ...(ctx.tenantId ? { organization_id: ctx.tenantId } : {}),
       }, { context: SYS });
-      let refusal: { code?: unknown; fields?: Array<{ field?: unknown; code?: unknown }> } | undefined;
-      try {
-        await ql.insert(
-          'sys_attachment',
-          { parent_object: 'showcase_invoice', parent_id: attacherInvoice, file_id: fileId, file_name: 'own.pdf' },
-          { context: ctx },
-        );
-      } catch (err) {
-        refusal = err as typeof refusal;
-      }
-      expect(refusal, 'the insert was refused').toBeDefined();
-      expect([refusal!.code, (refusal!.fields ?? []).map((f) => [f.field, f.code])]).toEqual([
-        'VALIDATION_FAILED',
-        [['file_id', 'reference_not_found']],
-      ]);
+      const attachment = await ql.insert(
+        'sys_attachment',
+        { parent_object: 'showcase_invoice', parent_id: attacherInvoice, file_id: fileId, file_name: 'own.pdf' },
+        { context: SYS },
+      );
+      expect(await storedRows(ql)).toEqual({ files: before.files + 1, attachments: before.attachments + 1 });
+      await ql.delete('sys_attachment', { where: { id: (attachment as { id: unknown }).id }, context: SYS });
+      await ql.delete('sys_file', { where: { id: fileId }, context: SYS });
+      expect(await storedRows(ql)).toEqual(before);
     });
 
     it('with the real auth mint: the render loads as the caller, and the session is gone once the print returns', async () => {

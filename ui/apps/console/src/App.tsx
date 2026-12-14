@@ -423,7 +423,7 @@ export function App() {
             <Route element={
               <>
                 <ConsolePermissionsRequest />
-                <ProtectedRoute requireOrganization={false}>
+                <ProtectedRoute requireOrganization={false} readsLocalization>
                   <Outlet />
                 </ProtectedRoute>
               </>
