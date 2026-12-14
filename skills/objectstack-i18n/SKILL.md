@@ -91,6 +91,7 @@ objects.{object}: label, pluralLabel, description
 globalActions.{action}: the _actions keys (an action with no objectName)
 apps.{app}: label, description, navigation.{id}.{label,keywords[]} (at least one)
 picklists.{picklist}: label, description, options.{value}
+  (options is required: write options: {} when no option is translated yet)
 reports, positions, datasets, permissions (as the stack's permissions[]):
   {name}.label, {name}.description
 reports.{report}.blocks.{block_name}.label
