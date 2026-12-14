@@ -1201,8 +1201,8 @@ Vary: Accept-Encoding
   stored `Vary`.
 - The `ETag` is the same on encoded and unencoded answers. A save sends it back
   as `If-Match`, and the server compares it strongly.
-- The hosted door (`createHonoApp` from `@objectstack/hono`, on edge runtimes)
-  does not compress: the platform or CDN in front of it does. See
+- The hosted door (`createHonoApp` from `@objectstack/hono`) does not
+  compress: the platform or CDN in front of it does. See
   [Production readiness](/docs/deployment/production-readiness#response-compression-on-each-door).
 
 ## Rate Limiting

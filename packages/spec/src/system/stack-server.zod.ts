@@ -223,9 +223,9 @@ export type TrustedProxyNetworks = z.input<typeof TrustedProxyNetworksSchema>;
 export type TrustedProxyNetworksParsed = z.infer<typeof TrustedProxyNetworksSchema>;
 
 /**
- * The prescription `server.trustProxy: true` meets (protocol 19: the bare form
- * is refused from this major, with the migration entry
- * `trust-proxy-true-refused`).
+ * The prescription `server.trustProxy: true` meets (refused within protocol 19,
+ * with the migration entry `trust-proxy-true-refused`).
+ * It names no release number.
  *
  * `server.trustProxy` names the trusted proxy networks. The boolean `true`
  * named none, so it leaves the vocabulary; `false` (believe no forwarded
@@ -239,7 +239,7 @@ export type TrustedProxyNetworksParsed = z.infer<typeof TrustedProxyNetworksSche
  * ⛔ Runtime text — no tracker numbers (`check:doc-authoring`).
  */
 const TRUST_PROXY_TRUE_REFUSED =
-  '`server.trustProxy: true` was removed in @objectstack/spec 19.0.0: `server.trustProxy` names the trusted proxy '
+  '`server.trustProxy: true` is refused: `server.trustProxy` names the trusted proxy '
   + 'networks. Write `{ networks: [\'10.20.0.0/28\'] }` listing the addresses or CIDR ranges of the reverse proxies '
   + 'this deployment runs (with `header: \'x-real-ip\'` when they set that header instead of X-Forwarded-For), or '
   + 'leave the key out to identify every caller by the connection\'s own peer address.';
@@ -289,13 +289,10 @@ export const StackServerConfigSchema = lazySchema(() => strictObject(
      * {@link TrustedProxyNetworksSchema} (only from the proxies it names). The
      * bare `true` is refused with {@link TRUST_PROXY_TRUE_REFUSED}.
      *
-     * This is a SECURITY declaration, not a convenience toggle. Anything a
-     * client can send, a client can forge: an attacker who can pick their own
-     * `X-Forwarded-For` gets an unlimited supply of fresh rate-limit buckets
-     * (limit bypassed) AND can spend another caller's budget by claiming their
-     * address (limit weaponised). Trusting the header therefore has to be an act
-     * of authorship — the operator naming the proxies it comes from (the
-     * trusted-network form) — and never a default.
+     * This is a SECURITY declaration, not a convenience toggle. A forwarded
+     * header is caller input unless a proxy the operator runs set it, so
+     * believing it is an act of authorship — the operator naming the proxies
+     * it comes from (the trusted-network form) — and never a default.
      *
      * Three consumers apply one rule, `resolveClientAddress` from
      * `@objectstack/plugin-auth/client-address`: the runtime's inbound rate
@@ -303,9 +300,7 @@ export const StackServerConfigSchema = lazySchema(() => strictObject(
      * every declared endpoint whose own `rateLimit` is enabled, whether or not
      * the server-level budget is; and `AuthPlugin` (passed this value by
      * `objectstack serve`), whose ADR-0069 D5 IP allow-list and D7
-     * `last_login_ip` audit use the address it establishes — so a header
-     * believed without such a proxy is an allow-list bypass as well as a
-     * rate-limit one.
+     * `last_login_ip` audit use the address it establishes.
      */
     trustProxy: z.union([z.literal(false), TrustedProxyNetworksSchema], {
       error: (issue) => (typeof issue.input === 'boolean' ? TRUST_PROXY_TRUE_REFUSED : undefined),

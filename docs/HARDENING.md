@@ -155,12 +155,11 @@ carries the CORS headers, and before every route the app registers,
 `/auth/*` included — with the same keys, the same `429` and the same
 `OPTIONS` exemption. A budget given only to the dispatcher plugin meters the
 kernel's `http.server`, never an app `createHonoApp` builds. An armed budget
-it cannot honour, or a malformed trusted-network form of `trustProxy` (armed budget or not, as
+it cannot honour, or a `trustProxy` that is `true` or a malformed trusted-network form (armed budget or not, as
 `createDispatcherPlugin` refuses it), refuses the app when it is created. On a runtime without a Node socket, also pass
 `transportPeerAddress` (the adapter README maps each runtime to its reader):
 without a peer every anonymous caller shares the one `ip:unknown` bucket,
-and the app warns once naming that option. Prefer it to `trustProxy: true`
-on an edge runtime, whose platform header your code cannot vouch for.
+and the app warns once naming that option.
 Mounting a `createHonoApp` app as a sub-app on a kernel's own metered
 `http.server` passes each request through both limiters; when both count in
 one shared `cache`, each request is charged twice, so give the budget to one
@@ -207,6 +206,14 @@ authentication plugin's IP allow-list (`allowed_ip_ranges`) and
 (`apis[].rateLimit`). Composing the kernel yourself, hand it to `AuthPlugin`
 too (`trustProxy` option); `objectstack serve` does that for you.
 
+**Upgrading a deployment that declares `server.trustProxy: true`.** The
+release that refuses `true` does not start until the key is rewritten, and
+a rewritten form that leaves out one of your proxies makes the IP allow-list
+judge that proxy's address. So, with `allowed_ip_ranges` set: clear it
+before upgrading, write the trusted-network form naming every proxy, check
+the address the server establishes for you (an admin reads it back from the
+client-address read of the auth settings), then set the allow-list again.
+
 ### Multi-node: the counters need a shared store
 
 The buckets live in the kernel `cache` service, resolved when the first
@@ -237,8 +244,8 @@ back to a per-process store. Counting is read-modify-write, so two nodes can
 both admit the last request at a window boundary — a slight over-admit, never
 a per-node limit.
 
-On a serverless or edge runtime (`createHonoApp` on Workers, Vercel and the
-like) a kernel with no shared `cache` service counts per isolate: every
+On a serverless runtime a kernel with no shared `cache` service counts per
+isolate: every
 isolate keeps its own buckets, so the effective limit is the budget times
 the isolates serving at once. Register a `cache` service every isolate
 reaches to count once.

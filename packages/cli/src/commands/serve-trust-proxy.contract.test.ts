@@ -54,5 +54,20 @@ describe('serve hands server.trustProxy to its consumers as authored', () => {
     // The dispatcher reads the value when it is created, and refuses a malformed form there.
     expect(() => createDispatcherPlugin({ rateLimit: { trustProxy: NETWORKS } })).not.toThrow();
     expect(() => createDispatcherPlugin({ rateLimit: { trustProxy: { networks: [] } as never } })).toThrow(/`networks`/);
+    expect(() => createDispatcherPlugin({ rateLimit: { trustProxy: true as never } }))
+      .toThrow(/\[server\.trustProxy\] `true` is refused/);
+  });
+
+  it('registers the dispatcher outside any catch, so its refusal fails the boot', () => {
+    const source = normalise(SERVE_SOURCE);
+    const start = source.indexOf("const{createDispatcherPlugin}=awaitimport('@objectstack/runtime');");
+    expect(start, 'serve imports createDispatcherPlugin').toBeGreaterThan(-1);
+    const end = source.indexOf("trackPlugin('Dispatcher');", start);
+    expect(end, 'serve tracks the dispatcher after registering it').toBeGreaterThan(start);
+    const after = source.slice(end + "trackPlugin('Dispatcher');".length);
+    // The registration is not the body of a try whose catch would start the
+    // server with no dispatcher.
+    expect(source.slice(Math.max(0, start - 4), start)).not.toBe('try{');
+    expect(after.startsWith('}catch')).toBe(false);
   });
 });

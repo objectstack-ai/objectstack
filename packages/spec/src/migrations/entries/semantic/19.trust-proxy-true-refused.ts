@@ -3,7 +3,7 @@
 import type { SemanticMigration } from '../../types.js';
 
 // The upgrade-guide entry of a stack declaring `server.trustProxy: true`,
-// refused from protocol 19 (accept-set narrowing; `StackServerConfigSchema`'s
+// refused within protocol 19 (accept-set narrowing; `StackServerConfigSchema`'s
 // `trustProxy` is now `false` or the trusted-network form, and the runtime's
 // `readTrustProxy` refuses `true` at boot). No conversion: the addresses of a
 // deployment's reverse proxies are the operator's to state, and no range written
@@ -14,7 +14,8 @@ export const entry: SemanticMigration = {
   id: 'trust-proxy-true-refused',
   surface:
     '`server.trustProxy: true` in a stack definition\'s `server` block, and the same value handed by a host as '
-    + 'the `trustProxy` option of `AuthPlugin` or the `rateLimit.trustProxy` option of `createDispatcherPlugin`',
+    + 'the `trustProxy` option of `AuthPlugin` or the `rateLimit.trustProxy` option of `createDispatcherPlugin` or '
+    + '`createHonoApp`',
   replacement:
     'The trusted-network form, naming the reverse proxies this deployment runs: '
     + "`server: { trustProxy: { networks: ['10.20.0.0/28', '2001:db8::10'] } }` with the proxies' own addresses or "

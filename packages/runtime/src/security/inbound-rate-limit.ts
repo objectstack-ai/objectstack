@@ -307,7 +307,6 @@ export function createInboundRateLimitMiddleware(opts: InboundRateLimitOptions):
     const logPrefix = opts.logPrefix ?? '[dispatcher]';
     const unidentifiedCallerRemedy =
         opts.unidentifiedCallerRemedy ?? 'by serving through an adapter that reports the socket address';
-    const warn = opts.logger?.warn ? (message: string) => opts.logger?.warn?.(message) : undefined;
     const resolveStore = createLazyCounterStore({
         resolveCache: opts.resolveCache,
         ...(opts.logger ? { logger: opts.logger as { info?(m: string): void; warn?(m: string): void } } : {}),

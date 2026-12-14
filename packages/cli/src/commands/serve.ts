@@ -5377,10 +5377,9 @@ export default class Serve extends Command {
         // NOTE the budget is deliberately NOT validated here. An unusable one
         // (`maxRequests: 0`) throws out of `createInboundRateLimitMiddleware`
         // during the dispatcher plugin's `init()`, which the kernel runs at
-        // BOOTSTRAP — outside the optional-plugin `catch` below, which only
-        // guards the `import`/`use` registration. So a nonsense budget fails the
-        // boot with a prescriptive message instead of silently disarming the
-        // limiter or, worse, silently dropping the whole dispatcher.
+        // BOOTSTRAP. So a nonsense budget fails the boot with a prescriptive
+        // message instead of silently disarming the limiter or, worse, silently
+        // dropping the whole dispatcher.
         const serverConfig = (config as any).server ?? {};
         const rateLimitConfig = {
             ...(serverConfig.security?.rateLimit ? { budget: serverConfig.security.rateLimit } : {}),
@@ -5389,30 +5388,33 @@ export default class Serve extends Command {
             trustProxy: serverConfig.trustProxy,
         };
 
-        // Register Dispatcher plugin (auth, graphql, analytics, packages, hub, storage, automation)
-        try {
-          const { createDispatcherPlugin } = await import('@objectstack/runtime');
-          // `observability` is the ONE block built above (#9832), reused
-          // here rather than rebuilt: a second `buildServeObservability()`
-          // call would stand up a second exporter with its own flush timer.
-          // Passing it explicitly keeps the dispatcher on step 1 of the
-          // resolution chain, so its behaviour is unchanged by the service
-          // registration above — and because `armHttpRequestCounter` latches
-          // per server object (#9835), the transport having armed the same
-          // registry in Phase 1 makes this plugin's arming a no-op instead of
-          // a second observer on the same series.
-          await kernel.use(
-            createDispatcherPlugin({
-              scoping: { enableProjectScoping, projectResolution },
-              enforceProjectMembership,
-              observability,
-              rateLimit: rateLimitConfig,
-            }),
-          );
-          trackPlugin('Dispatcher');
-        } catch (e: any) {
-          // optional
-        }
+        // Register Dispatcher plugin (auth, graphql, analytics, packages, hub, storage, automation).
+        // Not optional, so not guarded: `@objectstack/runtime` is a dependency
+        // of this package, and what `createDispatcherPlugin` throws is a
+        // refusal of the stack's own configuration (`readTrustProxy` refuses
+        // `server.trustProxy: true` and a malformed trusted-network form when
+        // the plugin is created). A catch here started the server with no
+        // dispatcher at all; the boot fails instead, and the outer boot catch
+        // prints the refusal.
+        const { createDispatcherPlugin } = await import('@objectstack/runtime');
+        // `observability` is the ONE block built above (#9832), reused
+        // here rather than rebuilt: a second `buildServeObservability()`
+        // call would stand up a second exporter with its own flush timer.
+        // Passing it explicitly keeps the dispatcher on step 1 of the
+        // resolution chain, so its behaviour is unchanged by the service
+        // registration above — and because `armHttpRequestCounter` latches
+        // per server object (#9835), the transport having armed the same
+        // registry in Phase 1 makes this plugin's arming a no-op instead of
+        // a second observer on the same series.
+        await kernel.use(
+          createDispatcherPlugin({
+            scoping: { enableProjectScoping, projectResolution },
+            enforceProjectMembership,
+            observability,
+            rateLimit: rateLimitConfig,
+          }),
+        );
+        trackPlugin('Dispatcher');
       }
 
       // 4. Auto-register AIServicePlugin if not already loaded by config plugins.
