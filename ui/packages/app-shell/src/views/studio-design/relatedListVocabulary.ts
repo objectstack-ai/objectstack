@@ -80,12 +80,19 @@ export function inboundRelationships(name: string, catalog: readonly ObjectDoc[]
 
 /**
  * How Studio spells one relationship as an entry: the child object name, or
- * `child.field` when that child points here through more than one FK — the
- * spelling the spec's refusal lists the inbound relationships in.
+ * `child.field` when the bare name would name another of `all` too (the child
+ * points here through more than one FK) or does not name this list (a record
+ * pointer's beside a lookup of the same child) — the spelling the spec's
+ * refusal lists the inbound relationships in.
  */
 export function relationshipEntry(list: DerivedRelatedList, all: readonly DerivedRelatedList[]): string {
-  const siblings = all.filter((r) => r.childObject === list.childObject).length;
-  return siblings > 1 ? `${list.childObject}.${list.referenceField}` : list.childObject;
+  // objectstack#41201 — the bare name only where it names this list alone: a
+  // record pointer's list beside a lookup of the same child (`byFieldOnly`)
+  // is named `child.field`, and the bare name keeps naming the lookup's list.
+  const bareNamesIt =
+    relatedListEntryNames(list.childObject, list)
+    && all.every((r) => (r.childObject === list.childObject && r.referenceField === list.referenceField) || !relatedListEntryNames(list.childObject, r));
+  return bareNamesIt ? list.childObject : `${list.childObject}.${list.referenceField}`;
 }
 
 /** The relationships one entry names (empty: the entry names none of them). */

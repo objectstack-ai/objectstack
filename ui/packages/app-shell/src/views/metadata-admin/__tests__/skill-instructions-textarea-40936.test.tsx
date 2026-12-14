@@ -220,3 +220,96 @@ describe('the email template subject row is a single-line input (objectstack#410
     expect(el.getAttribute('type') ?? 'text').toBe('text');
   });
 });
+
+/** The `type` values a form row may declare that the form resolves to a single-line text input. */
+const SINGLE_LINE_TYPES = new Set(['text', 'email', 'url', 'phone', 'password', 'formula', 'summary', 'autonumber']);
+
+const declaresSingleLine = (f: FormFieldSpec): boolean =>
+  f.widget === 'text' || (!f.widget && typeof f.type === 'string' && SINGLE_LINE_TYPES.has(f.type));
+
+describe('a form row that declares a single-line input is never made multi-line by its length (objectstack#41184)', () => {
+  const LONG = 'x'.repeat(81);
+
+  /** Render one string row with `fieldSpec` holding `value`, and return its control's tag. */
+  function tagFor(fieldSpec: FormFieldSpec, value: unknown, schema: Json = { type: 'string' }): string {
+    const key = fieldSpec.field;
+    const { container, unmount } = render(
+      <SchemaForm
+        schema={{ type: 'object', properties: { [key]: schema } } as never}
+        form={{ type: 'simple', sections: [{ fields: [fieldSpec] }] } as unknown as FormViewSpec}
+        value={value === undefined ? {} : { [key]: value }}
+        onChange={vi.fn()}
+      />,
+    );
+    const tag = control(container, key).tagName;
+    unmount();
+    return tag;
+  }
+
+  it.each([
+    ['type: text', { field: 'note', type: 'text' }],
+    ['widget: text', { field: 'note', widget: 'text' }],
+    ['type: url', { field: 'note', type: 'url' }],
+  ])('⭐ a row declaring %s draws an 81-character value in a one-line input', (_case, fieldSpec) => {
+    expect(tagFor(fieldSpec as FormFieldSpec, LONG)).toBe('INPUT');
+  });
+
+  it('⭐ the one-line input holds the whole 81-character value, and an edit writes it as typed', () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <SchemaForm
+        schema={{ type: 'object', properties: { note: { type: 'string' } } } as never}
+        form={{ type: 'simple', sections: [{ fields: [{ field: 'note', type: 'text' }] }] } as unknown as FormViewSpec}
+        value={{ note: LONG }}
+        onChange={onChange}
+      />,
+    );
+    const el = control(container, 'note') as HTMLInputElement;
+    expect(el.tagName).toBe('INPUT');
+    expect(el.value).toBe(LONG);
+    fireEvent.change(el, { target: { value: `${LONG}y` } });
+    expect((onChange.mock.calls[0][0] as Json).note).toBe(`${LONG}y`);
+  });
+
+  it('a declared single-line row whose stored value already holds a line break keeps a textarea, so an edit cannot drop it', () => {
+    expect(tagFor({ field: 'note', type: 'text' } as FormFieldSpec, 'line one\nline two')).toBe('TEXTAREA');
+  });
+
+  it('CONTROL: an undeclared row with the same 81-character value still draws a textarea', () => {
+    expect(tagFor({ field: 'note' } as FormFieldSpec, LONG)).toBe('TEXTAREA');
+  });
+
+  // A row may still draw a picker of its own (an icon row draws the icon picker), so the walk
+  // asserts the one thing this card owns: an 81-character value never makes the row a textarea.
+  it('no plain-string row a registered form declares single-line draws an 81-character value in a textarea', () => {
+    const rows: { path: string; fieldSpec: FormFieldSpec; schema: Json }[] = [];
+    const walk = (type: string, fields: FormFieldSpec[], parent: Json | undefined, prefix: string) => {
+      for (const f of fields) {
+        const prop = (parent?.properties as Json | undefined)?.[f.field] as Json | undefined;
+        const path = prefix ? `${prefix}.${f.field}` : `${type}.${f.field}`;
+        if (f.type === 'composite' && Array.isArray(f.fields)) {
+          walk(type, f.fields as FormFieldSpec[], objectNode(prop), path);
+          continue;
+        }
+        if (prop && prop.type === 'string' && declaresSingleLine(f)) rows.push({ path, fieldSpec: f, schema: prop });
+      }
+    };
+    for (const [type, form] of Object.entries(METADATA_FORM_REGISTRY)) {
+      if (!getMetadataTypeSchema(type)) continue;
+      const root = objectNode(servedSchema(type));
+      for (const section of (form as { sections?: { fields?: FormFieldSpec[] }[] }).sections ?? []) {
+        walk(type, section.fields ?? [], root, '');
+      }
+    }
+    // Floor: rows on several forms, so the walk cannot pass by finding nothing.
+    expect(rows.map((r) => r.path)).toEqual(expect.arrayContaining([
+      'object.label',
+      'hook.name',
+      'flow.successMessage',
+      'app.defaultAgent',
+    ]));
+    for (const row of rows) {
+      expect(tagFor(row.fieldSpec, LONG, row.schema), row.path).not.toBe('TEXTAREA');
+    }
+  });
+});

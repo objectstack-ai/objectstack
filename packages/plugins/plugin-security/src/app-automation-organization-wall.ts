@@ -124,10 +124,13 @@
  * stays unjudged after a human decision too, though the decider is then its
  * attribution user, and so does a run a write of such a segment starts; a run
  * that began for a caller goes on being judged by that caller's wall
- * (`runCallerOf`, `@objectstack/core`).
+ * (`runCallerOf`, `@objectstack/core`). A run a guest's write began is judged
+ * as the guest entry in every segment, with the guest's own organization
+ * facts, and so is a run a write of its decided segment starts: the decider
+ * is the attribution user, and never widens the boundary.
  */
 
-import { isOutsideEveryOrganization, POSTURE_LADDER, rlsOperationForVerb, runCallerOf } from '@objectstack/core';
+import { isOutsideEveryOrganization, isRunCallerGuest, POSTURE_LADDER, rlsOperationForVerb, runCallerOf } from '@objectstack/core';
 import type { TenancyPosture, TenantLayer0Verdict } from '@objectstack/spec/security';
 
 import { PermissionDeniedError } from './errors.js';
@@ -175,6 +178,30 @@ export function appAutomationWallCaller(context: unknown): AppAutomationWallCall
   // facts the segment carries are not that user's, so none of them is kept.
   const runCaller = runCallerOf(context);
   if (runCaller === null) return undefined;
+  // [ADR-0138] A segment of a run a guest's write began, which names a user
+  // (the decider, or the writer of a decided segment whose write started it):
+  // the guest is the caller, with the guest's own organization facts the mark
+  // carries, judged as the guest entry is before the decision. The segment's
+  // user is its attribution user, and none of its facts is the guest's.
+  if (isRunCallerGuest(runCaller)) {
+    const {
+      userId: _u, tenantId: _t, positions: _p, permissions: _s, permissionSetAddresses: _a,
+      accessible_org_ids: _o, posture: _r, principalKind: _k, email: _e, ...rest
+    } = context as Record<string, unknown>;
+    return {
+      source,
+      callerContext: {
+        ...rest,
+        principalKind: 'guest',
+        positions: [],
+        permissions: [],
+        ...(runCaller.tenantId !== undefined ? { tenantId: runCaller.tenantId } : {}),
+        ...(runCaller.accessible_org_ids !== undefined ? { accessible_org_ids: [...runCaller.accessible_org_ids] } : {}),
+        isSystem: false,
+      },
+      decided: true,
+    };
+  }
   if (runCaller !== undefined && runCaller !== (context as { userId?: unknown }).userId) {
     const { positions: _p, permissions: _s, permissionSetAddresses: _a, accessible_org_ids: _o, posture: _r, principalKind: _k, ...rest } =
       context as Record<string, unknown>;

@@ -227,8 +227,10 @@ export const PACKAGES_PACKAGE_PARAM = 'package';
 
 /**
  * Setup → Packages on one package's row (objectstack#37139): Studio's package
- * menu's 「Manage in Setup…」, where the package is enabled, disabled or
- * deleted.
+ * menu's 「Manage in Setup…」. Setup → Packages is the list of all packages,
+ * and where one is installed, imported, upgraded or uninstalled; a package is
+ * disabled, enabled and deleted there and from Studio's menu alike (ADR-0084,
+ * amended 2026-12-13).
  */
 export function setupPackagePath(packageId: string): string {
   return `${SETUP_PACKAGES_PATH}&${PACKAGES_PACKAGE_PARAM}=${encodeURIComponent(packageId)}`;

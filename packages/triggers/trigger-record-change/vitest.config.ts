@@ -42,6 +42,9 @@ export default defineConfig({
       // `@objectstack/spec/automation` carries `recordChangeTriggerHookEvents`, the
       // token grammar `triggerTypeToHookEvents` delegates to (#35928).
       { find: /^@objectstack\/spec\/automation$/, replacement: path.resolve(__dirname, '../../spec/src/automation/index.ts') },
+      // `@objectstack/spec/contracts` carries `RESUME_AUTHORITY_SERVICE`, the
+      // mark a human decision's resume signal carries in the guest-origin pins.
+      { find: /^@objectstack\/spec\/contracts$/, replacement: path.resolve(__dirname, '../../spec/src/contracts/index.ts') },
       // `@objectstack/core` carries `omitInternalFieldsFromWriteResponse`, the
       // ADR-0100 mask helper `record-change-trigger.ts` applies, so the mask
       // pins read it from source rather than from core's `dist/`.
