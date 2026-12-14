@@ -165,18 +165,26 @@ export type StackServerSecurityParsed = z.infer<typeof StackServerSecuritySchema
 /**
  * One `server.trustProxy.networks` entry: an IP address or a CIDR range, IPv4
  * or IPv6 — the spelling an ADR-0069 D5 `allowed_ip_ranges` entry takes — and
- * never a range wider than {@link TRUSTED_RANGE_FLOOR}. This is the
- * authoring-time SHAPE check, the floor written into it (so the published JSON
- * Schema carries it too) save for an IPv4-mapped IPv6 range, which
- * {@link trustedRangeProblem} holds to the IPv4 floor; the runtime's own reading of a
- * range (`readTrustProxy` in `@objectstack/plugin-auth/client-address`)
- * applies the same floor and refuses at boot what passes the shape but names
- * no range (an address with a port), so an entry is never silently dropped.
+ * never a range wider than {@link TRUSTED_RANGE_FLOOR}. Two authoring-time
+ * patterns, checked in order, each stopping the entry's checks when it fails:
+ * {@link TRUSTED_NETWORK_SHAPE} (an address or a CIDR range at all) and
+ * {@link TRUSTED_NETWORK_ENTRY} (the same, within the floor), so a well-formed
+ * range that is too wide meets the floor sentence, not the shape one, and the
+ * published JSON Schema carries both. An IPv4-mapped IPv6 range that passes
+ * both is held to the IPv4 floor by {@link trustedRangeProblem}. The runtime's
+ * own reading of a range (`readTrustProxy` in
+ * `@objectstack/plugin-auth/client-address`) applies the same floor and refuses
+ * at boot what passes the shape but names no range (an address with a port),
+ * so an entry is never silently dropped.
  */
 const IPV4_OCTET = '(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])';
+const IPV4_ADDRESS = `${IPV4_OCTET}(?:\\.${IPV4_OCTET}){3}`;
+const IPV6_ADDRESS = '[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*';
+const TRUSTED_NETWORK_SHAPE = new RegExp(
+  `^(?:${IPV4_ADDRESS}(?:/(?:3[0-2]|[12]?[0-9]))?|${IPV6_ADDRESS}(?:/(?:12[0-8]|1[01][0-9]|[1-9]?[0-9]))?)$`,
+);
 const TRUSTED_NETWORK_ENTRY = new RegExp(
-  `^(?:${IPV4_OCTET}(?:\\.${IPV4_OCTET}){3}(?:/(?:3[0-2]|[12][0-9]|[89]))?`
-  + '|[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*(?:/(?:12[0-8]|1[01][0-9]|[1-9][0-9]|[7-9]))?)$',
+  `^(?:${IPV4_ADDRESS}(?:/(?:3[0-2]|[12][0-9]|[89]))?|${IPV6_ADDRESS}(?:/(?:12[0-8]|1[01][0-9]|[1-9][0-9]|[7-9]))?)$`,
 );
 
 /**
@@ -187,7 +195,9 @@ const TRUSTED_NETWORK_ENTRY = new RegExp(
  * prefix length read as an IPv4 one (`readTrustProxy` reads it so), and a
  * prefix length past 32 on one names no range. A bare address is `/32` or
  * `/128`. The runtime holds the same floor (`readTrustProxy`). The prefix
- * alternatives of {@link TRUSTED_NETWORK_ENTRY} spell these two numbers.
+ * alternatives of {@link TRUSTED_NETWORK_ENTRY} spell these two numbers. The
+ * floor narrows 19.0.0's trusted-network form (any prefix length), with the
+ * migration entry `trust-proxy-range-floor`.
  */
 const TRUSTED_RANGE_FLOOR = { ipv4: 8, ipv6: 7 } as const;
 
@@ -229,7 +239,8 @@ function ipv6Groups(text: string): number[] | null {
 
 /**
  * The IPv4-mapped half of the floor, for one entry that passed
- * {@link TRUSTED_NETWORK_ENTRY} (which holds every other entry to the floor):
+ * {@link TRUSTED_NETWORK_SHAPE} and {@link TRUSTED_NETWORK_ENTRY} (which holds
+ * every other entry to the floor, and refuses a mapped `/0`–`/6` alone):
  * `undefined` when it stands, else the issue message. A mapped range's prefix
  * length is an IPv4 one. An IPv6 base this reading cannot expand is left to
  * the runtime's reading, which refuses it.
@@ -267,12 +278,12 @@ export const TrustedProxyNetworksSchema = lazySchema(() => strictObject(
   },
   {
     networks: z.array(
-      z.string().regex(TRUSTED_NETWORK_ENTRY, {
+      z.string().regex(TRUSTED_NETWORK_SHAPE, {
         message:
           'is not an IP address or a CIDR range. Each entry is an address, or an address, "/" and a prefix length '
-          + '(e.g. "10.20.0.0/28", "192.0.2.7", "2001:db8::10"); an IPv4 range is /8 or narrower, an IPv6 range /7 '
-          + 'or narrower.',
-      }).superRefine((entry, ctx) => {
+          + '(e.g. "10.20.0.0/28", "192.0.2.7", "2001:db8::10").',
+        abort: true,
+      }).regex(TRUSTED_NETWORK_ENTRY, { message: TRUSTED_RANGE_TOO_WIDE, abort: true }).superRefine((entry, ctx) => {
         const problem = trustedRangeProblem(entry);
         if (problem) ctx.addIssue({ code: 'custom', message: problem });
       }),

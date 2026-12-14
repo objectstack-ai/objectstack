@@ -21,6 +21,7 @@ import {
   TrustedProxyNetworksSchema,
 } from './stack-server.zod';
 import { ObjectStackDefinitionSchema } from '../stack.zod';
+import { composeMigrationChain } from '../migrations/chain';
 
 const manifest = {
   id: 'com.example.rate-limit',
@@ -190,7 +191,7 @@ describe('server.trustProxy accepts a trusted-network form', () => {
     const refused: string[][] = [
       ['0.0.0.0/1'], ['0.0.0.0/1', '128.0.0.0/1'], ['0.0.0.0/0'], ['10.0.0.0/7'],
       ['::/0'], ['::/1'], ['::/1', '8000::/1'], ['fc00::/6'],
-      ['::ffff:0.0.0.0/97'], ['::ffff:0.0.0.0/7'],
+      ['::ffff:0.0.0.0/97'], ['::ffff:0.0.0.0/7'], ['::ffff:0.0.0.0/4'],
     ];
     for (const networks of refused) {
       const result = TrustedProxyNetworksSchema.safeParse({ networks });
@@ -201,6 +202,19 @@ describe('server.trustProxy accepts a trusted-network form', () => {
     }
     const tooWide = TrustedProxyNetworksSchema.safeParse({ networks: ['0.0.0.0/1'] });
     expect(tooWide.error!.issues[0]!.message).toMatch(/\/8/);
+  });
+
+  it('a well-formed range wider than the floor meets the floor sentence, once; a malformed entry the shape one', () => {
+    for (const entry of ['0.0.0.0/0', '10.0.0.0/7', '::/0', 'fc00::/6', '::ffff:0.0.0.0/4', '::ffff:0.0.0.0/7']) {
+      const issues = TrustedProxyNetworksSchema.safeParse({ networks: [entry] }).error!.issues;
+      expect(issues, entry).toHaveLength(1);
+      expect(issues[0]!.message, entry).toMatch(/^is wider than a trusted range may be: .*\/8.*\/7/);
+    }
+    for (const entry of ['proxy.internal', '10.0.0.0/33', '256.0.0.1', '2001:db8::/129', '']) {
+      const issues = TrustedProxyNetworksSchema.safeParse({ networks: [entry] }).error!.issues;
+      expect(issues, entry).toHaveLength(1);
+      expect(issues[0]!.message, entry).toMatch(/^is not an IP address or a CIDR range/);
+    }
   });
 
   it('accepts the internal ranges and a bare address at the floor or narrower', () => {
@@ -234,5 +248,12 @@ describe('server.trustProxy names the trusted proxy networks; the bare `true` fo
 
   it('refuses a stack declaring `true` at defineStack', () => {
     expect(() => defineStack({ manifest, server: { trustProxy: true } } as never)).toThrow(/server\.trustProxy/);
+  });
+});
+
+describe('both narrowings of the 19.0.0 trusted-network form are listed for an app on 19.0', () => {
+  it('`os migrate meta --from 19.0` lists the `true` refusal and the range floor', () => {
+    const ids = composeMigrationChain({ major: 19, minor: 0 }, 19)[0]?.semantic.map((s) => s.id) ?? [];
+    expect(ids).toEqual(expect.arrayContaining(['trust-proxy-true-refused', 'trust-proxy-range-floor']));
   });
 });

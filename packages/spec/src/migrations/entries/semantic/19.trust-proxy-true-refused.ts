@@ -19,8 +19,7 @@ export const entry: SemanticMigration = {
   replacement:
     'The trusted-network form, naming the reverse proxies this deployment runs: '
     + "`server: { trustProxy: { networks: ['10.20.0.0/28', '2001:db8::10'] } }` with the proxies' own addresses or "
-    + "CIDR ranges, each `/8` or narrower for IPv4 and `/7` or narrower for IPv6 (add `header: 'x-real-ip'` when "
-    + 'they set that header instead of X-Forwarded-For). A deployment '
+    + "CIDR ranges (add `header: 'x-real-ip'` when they set that header instead of X-Forwarded-For). A deployment "
     + 'with no reverse proxy in front of it deletes the key: callers are then identified by the connection\'s own '
     + 'peer address.',
   reason:
