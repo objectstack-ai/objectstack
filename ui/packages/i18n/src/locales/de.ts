@@ -5425,6 +5425,7 @@ const de = {
     snapshotCurrentUnreadable: 'Der aktuelle Datensatz kann nicht gelesen werden, daher sind Änderungen nach der Einreichung nicht markiert.',
     snapshotChildCurrent: 'Aktuelle Zeilen: Die Einreichung speichert keine untergeordneten Zeilen.',
     snapshotNoFieldAccess: "Sie haben keinen Zugriff auf die Felder dieses Objekts; bitten Sie Ihren Administrator um Zugriff.",
+    snapshotWithheld: 'Die eingereichten Werte sind vorübergehend nicht verfügbar; versuchen Sie es später erneut.',
     progressTitle: 'Genehmigungsfortschritt',
     attachmentsTitle: 'Anhänge',
     attachmentChip: 'Anhang',

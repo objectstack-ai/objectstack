@@ -5684,6 +5684,7 @@ const zhHant = {
     snapshotCurrentUnreadable: '無法讀取當前記錄，提交後的改動無法標出。',
     snapshotChildCurrent: '當前值：提交時未儲存子表資料。',
     snapshotNoFieldAccess: '你沒有檢視此物件欄位的權限，請聯絡管理員。',
+    snapshotWithheld: '提交的值暫時無法檢視，請稍後再試。',
     progressTitle: '審批進度',
     attachmentsTitle: '附件',
     attachmentChip: '附件',

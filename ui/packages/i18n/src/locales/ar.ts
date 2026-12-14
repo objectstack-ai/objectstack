@@ -5859,6 +5859,7 @@ const ar = {
     snapshotCurrentUnreadable: 'تتعذر قراءة السجل الحالي، لذا لا تُعلَّم التغييرات التي تمت بعد الإرسال.',
     snapshotChildCurrent: 'الصفوف الحالية: لا يحفظ الإرسال الصفوف الفرعية.',
     snapshotNoFieldAccess: "ليس لديك حق الوصول إلى حقول هذا الكائن؛ اطلب من المسؤول منحك الوصول.",
+    snapshotWithheld: 'القيم المقدَّمة غير متاحة مؤقتًا؛ حاول مرة أخرى لاحقًا.',
     progressTitle: 'تقدم الموافقة',
     attachmentsTitle: 'المرفقات',
     attachmentChip: 'مرفق',

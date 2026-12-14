@@ -5427,6 +5427,7 @@ const ja = {
     snapshotCurrentUnreadable: '現在のレコードを読み取れないため、申請後の変更は表示されません。',
     snapshotChildCurrent: '現在の値：申請時の明細行は保存されていません。',
     snapshotNoFieldAccess: 'このオブジェクトのフィールドにアクセスする権限がありません。管理者にアクセス権を依頼してください。',
+    snapshotWithheld: '申請された値は一時的に表示できません。しばらくしてから再度お試しください。',
     progressTitle: '承認の進捗',
     attachmentsTitle: '添付ファイル',
     attachmentChip: '添付ファイル',
