@@ -65,6 +65,7 @@ import { bearerAuthHeaders } from '../utils/authToken.js';
 import type { DecisionOutputDef } from '../utils/decisionOutputParams.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import type { RecordLockReason } from '@objectstack/spec/api';
+import type { ApprovalActionRow } from '@objectstack/spec/contracts';
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -262,6 +263,17 @@ export interface ApprovalActionLite {
    * whose outcome the server could not read.
    */
   restore_unchanged?: boolean;
+  /**
+   * On a refused `restore` row: why the write was refused (`ApprovalActionRow.
+   * restore_refused_cause`), read by the server off the row's own sentence.
+   * `undefined` = not served: any other kind, or a restore not refused.
+   */
+  restore_refused_cause?: ApprovalActionRow['restore_refused_cause'];
+  /**
+   * On a restore refused by the app: the rule that refused it
+   * (`ApprovalActionRow.restore_refused_rule`), where the refusal names one.
+   */
+  restore_refused_rule?: ApprovalActionRow['restore_refused_rule'];
 }
 
 /**

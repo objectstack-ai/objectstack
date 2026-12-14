@@ -236,6 +236,8 @@ import {
   type RestoreFieldOutcomes,
   restorePriorValues,
   restorePutBackNothing,
+  restoreRefusalCauseOfNote,
+  restoreRefusedRuleOfNote,
   storedRestoreFields,
   RESTORE_OUTCOME_COLUMN,
   type RestoreAt,
@@ -4448,7 +4450,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     return { restore: restoreOutcomeNarrowedTo(outcome, kept) };
   }
 
-  /** [ADR-0019 amendment R5] Each `restore` row's fields, narrowed to the reader, as `restore`; whether it put back none, as `restore_unchanged`. */
+  /**
+   * [ADR-0019 amendment R5] Each `restore` row's fields, narrowed to the
+   * reader, as `restore`; whether it put back none, as `restore_unchanged`;
+   * a refused one's cause, as `restore_refused_cause`, and the rule an app
+   * refusal names, as `restore_refused_rule`.
+   */
   private async attachRestoreFields(
     actions: ApprovalActionRow[],
     raws: readonly any[],
@@ -4468,8 +4475,19 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       })
       : undefined;
     for (let i = 0; i < actions.length; i++) {
+      if (actions[i]?.action !== 'restore') continue;
+      // A refused one's cause, off the sentence the platform wrote for it as
+      // the row's `comment` (the stored one: the reader's copy is rendered
+      // after this). It names no field, and every reader is served the
+      // sentence it is read off, so it is not narrowed either.
+      const cause = restoreRefusalCauseOfNote(raws[i]?.comment);
+      if (cause) actions[i].restore_refused_cause = cause;
+      // The rule an app refusal names, off the same sentence: the subject an
+      // administrator acts on, served beside the cause so it can be drawn.
+      const rule = restoreRefusedRuleOfNote(raws[i]?.comment);
+      if (rule) actions[i].restore_refused_rule = rule;
       const raw = stored ? stored.get(String(raws[i]?.id)) : raws[i]?.[RESTORE_OUTCOME_COLUMN];
-      const fields = actions[i]?.action === 'restore' ? storedRestoreFields(raw) : undefined;
+      const fields = storedRestoreFields(raw);
       if (!fields) continue;
       // Whether it put back nothing, off the whole outcome: it names no field,
       // and the activity feed tells every reader as much (`unchanged`).

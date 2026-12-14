@@ -30,6 +30,7 @@ import { createAuthenticatedFetch } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useObjectTranslation } from '@object-ui/react';
 import { Loader2, Paperclip, ShieldAlert } from 'lucide-react';
+import type { ApprovalActionKind, ApprovalActionRow } from '@objectstack/spec/contracts';
 import type { ApprovalActionAttachmentLite, ApprovalActionLite } from '../../hooks/useRecordApprovals.js';
 import { isViaOverrideRow } from '../../utils/approvalOverride.js';
 import { isSystemNote } from '../../utils/approvalSystemNote.js';
@@ -48,7 +49,51 @@ const ACTION_DOT: Record<string, string> = {
   revise: 'bg-violet-500',
   resubmit: 'bg-blue-500',
   restore: 'bg-teal-500',
+  cancel: 'bg-slate-500',
+  ooo_substitute: 'bg-indigo-300',
 };
+
+/**
+ * The label of every kind the server writes (`APPROVAL_ACTION_KINDS`), as an
+ * `approvalsInbox.*` key and its English default. Exhaustive by type, so a
+ * kind added to the contract does not compile here without its label; the
+ * timeline's enumeration test renders each one. A `restore` row's refused and
+ * nothing-put-back readings, and a system note, are told apart before this.
+ */
+const ACTION_LABEL = {
+  submit: ['actSubmit', 'Submitted'],
+  approve: ['actApprove', 'Approved'],
+  reject: ['actReject', 'Rejected'],
+  recall: ['actRecall', 'Recalled'],
+  escalate: ['actEscalate', 'SLA escalated'],
+  reassign: ['actReassign', 'Reassigned'],
+  remind: ['actRemind', 'Reminder sent'],
+  request_info: ['actRequestInfo', 'Requested more info'],
+  comment: ['actComment', 'Commented'],
+  revise: ['actRevise', 'Sent back for revision'],
+  resubmit: ['actResubmit', 'Resubmitted'],
+  // The platform voided the request (nobody decided or withdrew it); the
+  // server's own activity-feed line for it, `approvalActivityCancelled`.
+  cancel: ['actCancel', 'Approval request cancelled'],
+  // An out-of-office approver's slot went to their cover; the row's note
+  // names the two.
+  ooo_substitute: ['actOooSubstitute', 'Routed to an out-of-office cover'],
+  restore: ['actRestore', 'Restored to the values before submission'],
+} as const satisfies Record<ApprovalActionKind, readonly [string, string]>;
+
+type RestoreRefusedCause = NonNullable<ApprovalActionRow['restore_refused_cause']>;
+
+/**
+ * The line naming why a restore was refused, for each cause the server serves
+ * (`restore_refused_cause`), worded as the server's own activity-feed and
+ * notice sentences for the same causes.
+ */
+const RESTORE_REFUSED_CAUSE_LABEL = {
+  app: ['restoreRefusedCauseApp', 'A rule or hook of the app refused the write'],
+  unreadable: ['restoreRefusedCauseUnreadable', 'The record could not be read'],
+  kept_changing: ['restoreRefusedCauseKeptChanging', 'The record kept changing'],
+  unguarded: ['restoreRefusedCauseUnguarded', 'A value could not be written safely'],
+} as const satisfies Record<RestoreRefusedCause, readonly [string, string]>;
 
 /** The dot of a `restore` row whose write was refused: the record kept its values. */
 const REFUSED_RESTORE_DOT = 'bg-orange-500';
@@ -61,7 +106,9 @@ const UNCHANGED_RESTORE_DOT = 'bg-teal-300';
  * row with no actor; a refused one, and only a refused one, carries the
  * server's fixed English sentence for its cause in `comment` (the same test
  * the server's own reader of that row applies). The timeline names it with
- * its own label and dot; the sentence stays below as the row's note.
+ * its own label and dot; below it, the cause in the reader's language where
+ * the server serves it (`restore_refused_cause`), else the sentence as the
+ * row's note.
  */
 export function isRefusedRestore(a: Pick<ApprovalActionLite, 'action' | 'comment'>): boolean {
   return a.action === 'restore' && typeof a.comment === 'string' && a.comment.trim() !== '';
@@ -133,23 +180,30 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
     }
   }, [authFetch, tr]);
 
+  const labelText = ([key, defaultValue]: readonly [string, string]): string => tr(key, defaultValue);
+
   const actionText = (a: ApprovalActionLite): string =>
     isSystemNote(a) ? tr('actSystemNote', 'System note')
-      : a.action === 'submit' ? tr('actSubmit', 'Submitted')
-      : a.action === 'approve' ? tr('actApprove', 'Approved')
-      : a.action === 'reject' ? tr('actReject', 'Rejected')
-      : a.action === 'recall' ? tr('actRecall', 'Recalled')
-      : a.action === 'reassign' ? tr('actReassign', 'Reassigned')
-      : a.action === 'remind' ? tr('actRemind', 'Reminder sent')
-      : a.action === 'request_info' ? tr('actRequestInfo', 'Requested more info')
-      : a.action === 'comment' ? tr('actComment', 'Commented')
-      : a.action === 'escalate' ? tr('actEscalate', 'SLA escalated')
-      : a.action === 'revise' ? tr('actRevise', 'Sent back for revision')
-      : a.action === 'resubmit' ? tr('actResubmit', 'Resubmitted')
       : isRefusedRestore(a) ? tr('actRestoreRefused', 'The values before submission were not put back')
       : isUnchangedRestore(a) ? tr('actRestoreUnchanged', 'No value was put back to before submission')
-      : a.action === 'restore' ? tr('actRestore', 'Restored to the values before submission')
-      : a.action;
+      : Object.prototype.hasOwnProperty.call(ACTION_LABEL, a.action)
+        ? labelText(ACTION_LABEL[a.action as ApprovalActionKind])
+        : a.action;
+
+  /**
+   * A refused restore's cause, in the reader's language, when the server
+   * serves it; `null` otherwise, and the row's note shows as written. A
+   * refusal by the app names its rule where the server serves one
+   * (`restore_refused_rule`): the rule is what an administrator acts on.
+   */
+  const refusedCauseText = (a: ApprovalActionLite): string | null => {
+    const cause = isRefusedRestore(a) ? a.restore_refused_cause : undefined;
+    if (!cause || !Object.prototype.hasOwnProperty.call(RESTORE_REFUSED_CAUSE_LABEL, cause)) return null;
+    const rule = cause === 'app' && typeof a.restore_refused_rule === 'string' ? a.restore_refused_rule.trim() : '';
+    return rule
+      ? tr('restoreRefusedCauseAppRule', "Rule '{{rule}}' of the app refused the write", { rule })
+      : labelText(RESTORE_REFUSED_CAUSE_LABEL[cause]);
+  };
 
   const actorName = (a: ApprovalActionLite): string =>
     a.actor_id === 'system:sla'
@@ -222,7 +276,14 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
               })}
             </div>
           )}
-          {a.comment && (
+          {refusedCauseText(a) ? (
+            // The cause line names the rule itself where one is served, so it
+            // reads on touch and to a screen reader; the server's English
+            // sentence is only an extra on hover.
+            <div className="text-muted-foreground mt-0.5" title={a.comment ?? undefined} data-testid="restore-refused-cause">
+              {refusedCauseText(a)}
+            </div>
+          ) : a.comment && (
             <div className="text-muted-foreground italic mt-0.5">"{a.comment}"</div>
           )}
           {Array.isArray(a.attachments) && a.attachments.length > 0 && (

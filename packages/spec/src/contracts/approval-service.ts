@@ -898,6 +898,33 @@ export interface ApprovalActionRow {
    * either answer (the convention of {@link ApprovalActionRow.via_override}).
    */
   restore_unchanged?: boolean;
+  /**
+   * On a refused `restore` row (ADR-0019 amendment R5): why the write was
+   * refused, so a reader can be told it in their own language. `app` — a
+   * rule or a hook of the app refused it; the platform's own three causes:
+   * `unreadable`, the record could not be read; `kept_changing`, it kept
+   * changing through every attempt; `unguarded`, a value to put back is one
+   * no write condition can name, so the record was not written unguarded.
+   *
+   * Read off the row's own `comment`, the fixed English sentence the platform
+   * writes for that cause, which every reader of the row is already served:
+   * it names no field and no value, so it is not narrowed to the reader.
+   *
+   * `undefined` on every other kind, and on a `restore` row that was not
+   * refused.
+   */
+  restore_refused_cause?: 'app' | 'unreadable' | 'kept_changing' | 'unguarded';
+  /**
+   * On a `restore` row refused by the app (`restore_refused_cause: 'app'`):
+   * the name of the rule that refused the write, where the refusal names one,
+   * so a reader can be shown which rule to look at beside the cause.
+   *
+   * Read off the same `comment` sentence, which already names it to every
+   * reader of the row, so it is not narrowed to the reader either.
+   *
+   * `undefined` on every other row, and on an app refusal that named no rule.
+   */
+  restore_refused_rule?: string;
 }
 
 /**
