@@ -459,7 +459,7 @@ export function ssoProviderDeleteSummary(impact: SsoProviderDeleteImpact, done: 
 function sessionsSentence(revoked: number, unmarked: number): string {
   const head = `It ended ${plural(revoked, 'live session')} signed in through it`;
   return unmarked > 0
-    ? `${head}, and ${plural(unmarked, 'live session')} that recorded no sign-in provider (opened by an earlier version).`
+    ? `${head}, and ${plural(unmarked, 'live session')} that recorded no sign-in provider (opened by an earlier version, or a single sign-on whose provider was never recorded).`
     : `${head}.`;
 }
 

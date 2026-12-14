@@ -178,7 +178,7 @@ export async function runSsoSignInRenewal(
   if (renewal.revokedSessions > 0) {
     logger?.info?.(
       `[auth] Single sign-on: ended ${plural(renewal.revokedSessions, 'live session')} that recorded no sign-in `
-        + '(opened by an earlier version); their owners sign in once more, so every session records how it was signed in.',
+        + '(opened by an earlier version, or a single sign-on whose provider was never recorded); their owners sign in once more, so every session records how it was signed in.',
       { revokedSessions: renewal.revokedSessions },
     );
   }
