@@ -30,6 +30,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vites
 import { fileURLToPath } from 'node:url';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/objectql';
 import { AuthManager } from './auth-manager';
+import { IMPERSONATION_SESSION_SECONDS } from './admin-impersonate-endpoint';
 import { inviteForAudienceGate } from './audience-gate-test-support';
 import {
   ADMIN_SESSION_RECOVERY_REQUEST_HEADER,
@@ -535,5 +536,112 @@ if (isEntry) {
       const tokensAfter = sessionRows(engine).map((r) => r.token);
       for (const token of adminSessionsBefore) expect(tokensAfter).toContain(token);
     });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // A session opened as another user keeps the expiry it was minted with: a
+  // read on any lane, however late, never extends it, and it ends then. The
+  // control is an ordinary session, which the same reads still renew.
+  //
+  // Not concurrent: the cases move the clock (`Date` only), and the clock is
+  // shared by every case in flight.
+  describe('a session opened as another user is not extended past its minted expiry', () => {
+    afterEach(() => vi.useRealTimers());
+
+    const MINUTE = 60_000;
+
+    /** One `get-session` through the real request seam, as a client sends it. */
+    const readSession = async (manager: AuthManager, headers: Record<string, string>) => {
+      const res = await manager.handleRequest(new Request(`${BASE}/get-session`, { method: 'GET', headers }));
+      const body: any = await res.json().catch(() => null);
+      return { status: res.status, userId: body?.user?.id ?? null, setAuthToken: res.headers.has('set-auth-token') };
+    };
+
+    const rowFor = (engine: any, userId: string, impersonated: boolean) =>
+      sessionRows(engine).find((r) => r.user_id === userId && Boolean(r.impersonated_by) === impersonated);
+    const expiresAtMs = (row: any): number => new Date(row.expires_at).getTime();
+
+    /** The `name=value` pairs a cookie client stores from a response. */
+    const cookiePairs = (res: Response): Map<string, string> =>
+      new Map(
+        (res.headers.getSetCookie?.() ?? [])
+          .map((c) => c.split(';')[0])
+          .filter((c) => c.includes('=') && !/=$/.test(c))
+          .map((c) => [c.slice(0, c.indexOf('=')), c.slice(c.indexOf('=') + 1)] as [string, string]),
+      );
+
+    const openAsTarget = async () => {
+      const arranged = await arrangeAdminAndTarget();
+      const { engine, manager, adminId, targetId, adminBearer } = arranged;
+      const entered = await impersonate(manager, adminBearer, targetId);
+      expect(entered.status).toBe(200);
+
+      const row = rowFor(engine, targetId, true);
+      expect(row?.impersonated_by, 'the opened-as session row does not name the administrator').toBe(adminId);
+      const ctx: any = await manager.getAuthContext();
+      const sessionCookieName: string = ctx.authCookies.sessionToken.name;
+      const cookies = cookiePairs(entered);
+      expect(cookies.has(sessionCookieName), 'no session cookie on the opening response').toBe(true);
+      return {
+        ...arranged,
+        mintedAt: expiresAtMs(row),
+        token: String(row.token),
+        bearer: bearerFrom(entered),
+        sessionCookieOnly: `${sessionCookieName}=${cookies.get(sessionCookieName)}`,
+        allCookies: [...cookies].map(([k, v]) => `${k}=${v}`).join('; '),
+        updateAgeMs: Number(ctx.sessionConfig.updateAge) * 1000,
+        expiresInMs: Number(ctx.sessionConfig.expiresIn) * 1000,
+      };
+    };
+
+    it('control: an ordinary session is still renewed by a read past updateAge', async () => {
+      const { engine, manager, adminId, adminBearer } = await arrangeAdminAndTarget();
+      const ctx: any = await manager.getAuthContext();
+      const ownRow = () => sessionRows(engine).find((r) => r.token === adminBearer.split('.')[0]);
+      const before = expiresAtMs(ownRow());
+
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + Number(ctx.sessionConfig.updateAge) * 1000 + MINUTE });
+      const read = await readSession(manager, { authorization: `Bearer ${adminBearer}` });
+
+      expect(read.userId).toBe(adminId);
+      expect(expiresAtMs(ownRow()), 'the fixture does not renew — the pins below would pass vacuously')
+        .toBeGreaterThan(before);
+    });
+
+    it('the minted expiry is the opening lifetime, well short of an ordinary session', async () => {
+      const { mintedAt, expiresInMs } = await openAsTarget();
+      expect(mintedAt - Date.now()).toBeLessThanOrEqual(IMPERSONATION_SESSION_SECONDS * 1000);
+      expect(mintedAt - Date.now()).toBeLessThan(expiresInMs);
+    });
+
+    const LANES = {
+      bearer: (o: Awaited<ReturnType<typeof openAsTarget>>) => ({ authorization: `Bearer ${o.bearer}` }),
+      'session cookie only': (o: Awaited<ReturnType<typeof openAsTarget>>) => ({ cookie: o.sessionCookieOnly }),
+      'every cookie the opening set': (o: Awaited<ReturnType<typeof openAsTarget>>) => ({ cookie: o.allCookies }),
+    } as const;
+
+    for (const [lane, headersOf] of Object.entries(LANES)) {
+      it(`${lane}: reads never move the expiry, and the session ends at it`, async () => {
+        const opened = await openAsTarget();
+        const { engine, manager, targetId, mintedAt } = opened;
+        const headers = headersOf(opened);
+        const start = Date.now();
+
+        // Every read is past the renewal threshold (the opening lifetime is
+        // shorter than expiresIn - updateAge), the later ones by most of it.
+        for (const offset of [0, 20 * MINUTE, 50 * MINUTE]) {
+          vi.useFakeTimers({ toFake: ['Date'], now: start + offset });
+          const read = await readSession(manager, headers);
+          expect(read.userId, `the ${lane} read did not resolve the opened-as user`).toBe(targetId);
+          expect(expiresAtMs(rowFor(engine, targetId, true)), `a ${lane} read extended the session`).toBe(mintedAt);
+          expect(read.setAuthToken, `a ${lane} read re-issued the session`).toBe(false);
+        }
+
+        vi.useFakeTimers({ toFake: ['Date'], now: mintedAt + MINUTE });
+        const late = await readSession(manager, headers);
+        expect(late.userId, `the ${lane} session outlived its minted expiry`).toBeNull();
+        expect(await principalFor(manager, opened.bearer)).toBeNull();
+      });
+    }
   });
 }
