@@ -1814,7 +1814,19 @@ export const CEILINGS = new Map([
   // 7216253348 on the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and
   // untranslated: 「后续遇到这种问题，能适当放宽token 的限制」.
   //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(18304 / 4)
-  ['skills/objectstack-data/rules/field-types.md', 4576],
+  // 4576 -> 4606 (#40707): the roll-up paragraph under § Currency teaches the rule the build
+  // holds (`refuseUnadmittedSummaryCurrency`, `collectRecordCurrencyPathErrors`): a `dynamic`
+  // roll-up reads a child `currency` field in `dynamic` mode or a child summary declared the
+  // same way, the chain ends at a `currency` field, and a cycle is refused; it had said
+  // `dynamic` is refused on every roll-up but one over a `homeAmount.field`. +139 bytes. PAID
+  // DOWN FIRST by one same-file restatement cut, 19 bytes: "the expense amount's" in the
+  // example's comment (home: the `expense.` prefix of the name it glosses). `wc -c` = 18423
+  // bytes (+120; the file stood at 18303) -> ceil(18423 / 4) = 4606 tokens, zero headroom,
+  // ceiling +30, the measured remainder, pinned AT the measurement. Raise path: ruling record
+  // 6513306068, letter B; the standing ruling (2026-10-27, verbatim and untranslated):
+  // 「A:先削重复,余额按实测提高」.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(18423 / 4)
+  ['skills/objectstack-data/rules/field-types.md', 4606],
   ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
@@ -1929,7 +1941,18 @@ export const CEILINGS = new Map([
   // section arrives on top of it, 560 bytes as before. 16714 -> 17274 bytes -> 4319 tokens,
   // pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17274 / 4)
-  ['skills/objectstack-data/rules/relationships.md', 4319],
+  // 4319 -> 4366: one bullet under § Detail-page related lists says a related tab's Add (link
+  // existing records) is one `/api/v1/batch` write, so a child declaring `enable.apiMethods`
+  // without `'bulk'` gets no Add on a parent's tab. The console withholds the button since
+  // 19.0.0 and the skills named `bulk` only for the atomic parent-and-lines save; the two
+  // other files that name the whitelist point here. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST,
+  // same file: the "(fast bulk entry)" gloss on the `inlineEdit: 'grid'` comment, which
+  // "editable line-item grid" beside it states (and which used "bulk" in a second sense two
+  // paragraphs under the `'bulk'` rule). (`main` had moved the file 17274 -> 17276 under the
+  // same token count.) 17276 -> 17461 bytes -> 4366 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17461 / 4)
+  ['skills/objectstack-data/rules/relationships.md', 4366],
   // NEW FILE (#14296 item 1 = A, condition (b)): the entry's Security & Access
   // Control block moved here whole. Pinned at its landed count — no headroom,
   // because a split that arrives with budget is a raise wearing a new path.
@@ -3131,7 +3154,16 @@ export const CEILINGS = new Map([
   // and tenant-authored metadata leaves it off. 14987 -> 15290 bytes -> 3823 tokens, pinned AT
   // the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15290 / 4)
-  ['skills/objectstack-data/references/examples-objects.md', 3823],
+  // 3823 -> 3837: the `apiMethods` row of § Object Capabilities says what leaving `bulk` out
+  // costs (no atomic parent-and-lines save, no related-tab Add) and points at
+  // `rules/relationships.md`, where both are taught; the row listed the primitives with no
+  // consequence. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B). PAID DOWN FIRST, same file: the "Record-title field:" lead of the
+  // `nameField` row, which the rest of its sentence states, and the Quick-Start template's
+  // `feeds: true` / `activities: true`, the defaults the § Object Capabilities table states.
+  // 15290 -> 15345 bytes -> 3837 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15345 / 4)
+  ['skills/objectstack-data/references/examples-objects.md', 3837],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.
@@ -3347,8 +3379,17 @@ export const CEILINGS = new Map([
   // to delete in one): the sum of ceilings rises by this row's 554 (the entry's row does not
   // move), and the pricing act is the maintainer's approval of the PR for #40967, which asks
   // for it by name, as PR #41121 did for the row above.
-  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(2214 / 4)
-  ['skills/objectstack-ai/references/agents.md', 554],
+  // RAISED 554 -> 629 (#41205): `access` and `permissions` left the `agent-authoring-withdrawn`
+  // list when PR #41161 retired both keys, so the page now says what main does: the parse refuses
+  // each with its own message, `os migrate meta --from 18 --write` deletes them, and a package
+  // whose `engines.protocol` floor is below 19.1.0 installs with both deleted from its top-level
+  // `agents`. The sentence "An agent holds no authority of its own, and no key names who may run it or a user to run as" is
+  // reworded into the new bullet, not kept beside it. Nothing else on the page restates another
+  // line (every bullet states a rule no other bullet states), so there was no restatement to cut
+  // and the whole +302 bytes is raised at the measurement under ruling 6513306068 letter B
+  // 「A:先削重复,余额按实测提高」.
+  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(2516 / 4)
+  ['skills/objectstack-ai/references/agents.md', 629],
 
   // ── 2026-10-26 the objectui bundle joins the catalog — decision C, #25832 ──
   // The maintainer ruled (decision C, 2026-10-25, recorded as item 17d of the

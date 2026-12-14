@@ -440,6 +440,13 @@ export interface RunRecord {
     triggerObject?: string;
     triggerRecordId?: string;
     /**
+     * [ADR-0138] The run's origin, the run log's `trigger.metadata.origin`:
+     * `'guest'` for a run that began for the guest principal, absent for
+     * every other run and on a row written before the column existed
+     * (`sys_automation_run.trigger_origin`).
+     */
+    triggerOrigin?: 'guest';
+    /**
      * [#10101] The triggering record SNAPSHOT (`AutomationContext.record`),
      * carried for the store's write-time subject-organization resolution — the
      * same snapshot the suspended-run row resolves from, so a run's paused row

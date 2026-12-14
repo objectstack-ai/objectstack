@@ -47,6 +47,7 @@ import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 
 import { AuditPlugin } from './audit-plugin.js';
 import { computeWithheldUpdateFilter, keptRowsOfParent } from './activity-field-redaction.js';
+import { UNNARROWED, WITHHELD as NO_ANSWER, narrowedTo } from './served-fields.js';
 import { planActivityStamp } from './activity-changed-fields.js';
 import { singlePostureTenancy } from './__tests__/single-posture-tenancy.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
@@ -502,19 +503,19 @@ describe('[ADR-0139 E6] keptRowsOfParent / computeWithheldUpdateFilter — a pre
     });
   });
 
-  it('a parent the service gives no answer for is kept whole; with no answer for any, no filter at all', async () => {
+  it('with no security service to narrow a parent it is kept whole; with none to narrow any, no filter at all', async () => {
     const engine = engineWith([{ name: 'a' }, { name: 'b' }]);
-    const servedFor = async (o: string) => (o === 'a' ? ['x'] : undefined);
+    const servedFor = async (o: string) => (o === 'a' ? narrowedTo(['x']) : UNNARROWED);
     expect(await computeWithheldUpdateFilter(engine, {}, servedFor, { warn: vi.fn() })).toEqual({
       $or: [keptRowsOfParent('a', ['x'], []), { object_name: 'b' }],
     });
-    expect(await computeWithheldUpdateFilter(engine, {}, async () => undefined, { warn: vi.fn() })).toBeNull();
+    expect(await computeWithheldUpdateFilter(engine, {}, async () => UNNARROWED, { warn: vi.fn() })).toBeNull();
     expect(engine.find).not.toHaveBeenCalled();
   });
 
   it('a read pinned to one parent object is judged against that parent alone', async () => {
     const engine = engineWith([{ name: 'a' }, { name: 'b' }]);
-    const servedFor = vi.fn(async () => ['x']);
+    const servedFor = vi.fn(async () => narrowedTo(['x']));
     const where = { $and: [{ object_name: 'b' }, { record_id: '1' }] };
     expect(await computeWithheldUpdateFilter(engine, { where }, servedFor, { warn: vi.fn() })).toEqual(
       keptRowsOfParent('b', ['x'], []),
@@ -524,7 +525,7 @@ describe('[ADR-0139 E6] keptRowsOfParent / computeWithheldUpdateFilter — a pre
 
   it('[ADR-0139 D4] a read naming its parents by $in is judged against those parents alone, as the read gate narrows its own', async () => {
     const engine = engineWith([{ name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'd' }]);
-    const servedFor = vi.fn(async () => ['x']);
+    const servedFor = vi.fn(async () => narrowedTo(['x']));
     const where = { $and: [{ object_name: { $in: ['b', 'c'] } }, { type: 'updated' }] };
     expect(await computeWithheldUpdateFilter(engine, { where }, servedFor, { warn: vi.fn() })).toEqual({
       $or: [keptRowsOfParent('b', ['x'], []), keptRowsOfParent('c', ['x'], [])],
@@ -532,9 +533,9 @@ describe('[ADR-0139 E6] keptRowsOfParent / computeWithheldUpdateFilter — a pre
     expect(servedFor).toHaveBeenCalledTimes(2);
   });
 
-  it('[ADR-0139 D4] named parents that get no answer: the full enumeration still decides whether the read is narrowed', async () => {
+  it('[ADR-0139 D4] named parents no service narrows: the full enumeration still decides whether the read is narrowed', async () => {
     const engine = engineWith([{ name: 'a' }, { name: 'b' }, { name: 'c' }]);
-    const onlyA = async (o: string) => (o === 'a' ? ['x'] : undefined);
+    const onlyA = async (o: string) => (o === 'a' ? narrowedTo(['x']) : UNNARROWED);
     const named = (names: string[]) => ({ where: { object_name: { $in: names } } });
     // Another parent is narrowed: the named ones are kept whole, as the full enumeration keeps them.
     expect(await computeWithheldUpdateFilter(engine, named(['b', 'c']), onlyA, { warn: vi.fn() })).toEqual({
@@ -545,14 +546,22 @@ describe('[ADR-0139 E6] keptRowsOfParent / computeWithheldUpdateFilter — a pre
       id: '__activity_withheld_row_denied__',
     });
     // No parent narrowed anywhere: no filter at all, as before.
-    expect(await computeWithheldUpdateFilter(engine, named(['b', 'zz']), async () => undefined, { warn: vi.fn() })).toBeNull();
+    expect(await computeWithheldUpdateFilter(engine, named(['b', 'zz']), async () => UNNARROWED, { warn: vi.fn() })).toBeNull();
   });
 
   it('the audit and activity objects themselves are not enumerated (the read gate excludes their rows)', async () => {
     const engine = engineWith([{ name: 'sys_activity' }, { name: 'sys_audit_log' }, { name: 'a' }]);
-    expect(await computeWithheldUpdateFilter(engine, {}, async () => ['x'], { warn: vi.fn() })).toEqual(
+    expect(await computeWithheldUpdateFilter(engine, {}, async () => narrowedTo(['x']), { warn: vi.fn() })).toEqual(
       keptRowsOfParent('a', ['x'], []),
     );
+  });
+
+  it('a parent an installed service has no answer for is judged as one of which the reader is served no field', async () => {
+    const engine = engineWith([{ name: 'a' }, { name: 'b' }]);
+    const servedFor = async (o: string) => (o === 'a' ? NO_ANSWER : UNNARROWED);
+    expect(await computeWithheldUpdateFilter(engine, {}, servedFor, { warn: vi.fn() })).toEqual({
+      $or: [keptRowsOfParent('a', [], []), { object_name: 'b' }],
+    });
   });
 
   it('an engine with no registry view: denied, and said once', async () => {
@@ -560,9 +569,9 @@ describe('[ADR-0139 E6] keptRowsOfParent / computeWithheldUpdateFilter — a pre
     const find = vi.fn();
     // No registry view: only a row reader, which the rule must not call.
     const engine = { find } as unknown as Parameters<typeof computeWithheldUpdateFilter>[0];
-    const filter = await computeWithheldUpdateFilter(engine, {}, async () => ['x'], logger);
+    const filter = await computeWithheldUpdateFilter(engine, {}, async () => narrowedTo(['x']), logger);
     expect(filter).toEqual({ id: '__activity_withheld_row_denied__' });
-    await computeWithheldUpdateFilter(engine, {}, async () => ['x'], logger);
+    await computeWithheldUpdateFilter(engine, {}, async () => narrowedTo(['x']), logger);
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(find).not.toHaveBeenCalled();
   });

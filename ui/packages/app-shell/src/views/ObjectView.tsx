@@ -1555,15 +1555,21 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         title: listTitleOf(objectDef),
         // objectstack#39086 — the comments icon, before ⋮, opens the view's
         // threads as a page over the list (`./objectViewComments.tsx`).
+        // objectstack#41169 — the row is drawn by the app bar, outside this
+        // page's `<ActionProvider>` below, so without this wrapper a toolbar
+        // action pressed here ran through the console's page-less runtime: no
+        // object, so Invite User's field-backed `email` param resolved against
+        // `.email` and was refused, and Confirm stayed disabled. The row's
+        // actions run through this list's runtime, as the desktop toolbar's do.
         end: (
-            <>
+            <ActionProvider {...actionRuntime.actionProviderProps}>
             {viewComments.phoneButton}
             {/* objectstack#40728 — a list with a toolbar carries it here, its
                 ⋯ ending in these entries; else the ⋮ More alone. */}
             {phoneToolbar
                 ? phoneToolbar(phoneMoreShown ? <ObjectViewMoreMenuEntries {...phoneMoreEntries} /> : null)
                 : <ObjectViewMoreMenu {...phoneMoreEntries} triggerClassName="h-11 w-11 px-0 shadow-none" />}
-            </>
+            </ActionProvider>
         ),
     } : null);
 

@@ -532,7 +532,8 @@ export function composeDatabaseHooks(
   // `getSession` alike, under secondary storage too
   // (`principal-session-mint.ts`, `holdPrincipalSessionExpiry`). A host
   // hook chains FIRST and its `false` (abort) is honoured; the guard then
-  // judges what the host left.
+  // judges what the host left. A session opened as another user is held the
+  // same way: it keeps the expiry it was minted with.
   const hostSessionUpdateBefore = (host as any)?.session?.update?.before;
   const sessionUpdateBefore = async (update: any, ctx: any) => {
     let draft = update;

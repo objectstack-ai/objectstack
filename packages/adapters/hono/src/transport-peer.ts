@@ -51,3 +51,34 @@ export function hostTransportPeerReader(
     }
   };
 }
+
+/**
+ * The request a door hands the dispatcher, carrying the peer the app's one
+ * reader reported for it.
+ *
+ * The rule: every door that hands a request to the auth service passes the
+ * same peer the `${prefix}/auth/*` mount passes to `handleRequest`. The
+ * dispatcher reads a request's peer from `IHttpRequest.remoteAddress` on the
+ * request it is given (its `/auth` domain and its identity step both read it
+ * there), and a Fetch `Request` carries none of its own, so the peer is set on
+ * that request here: own, non-enumerable, read-only.
+ *
+ * With no peer reported the request carries none — an address already on it,
+ * from anywhere but this reader, is removed — so the dispatcher reads "no
+ * peer", never a value made up or left behind by something else.
+ */
+export function carryTransportPeer(request: Request, peer: string | undefined): Request {
+  if (peer === undefined) {
+    if (Object.prototype.hasOwnProperty.call(request, 'remoteAddress')) {
+      Reflect.deleteProperty(request, 'remoteAddress');
+    }
+    return request;
+  }
+  Object.defineProperty(request, 'remoteAddress', {
+    value: peer,
+    enumerable: false,
+    writable: false,
+    configurable: true,
+  });
+  return request;
+}

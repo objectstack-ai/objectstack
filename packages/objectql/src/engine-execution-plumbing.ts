@@ -39,7 +39,7 @@
  * stays on the class, the contract, and its function keeps the placeholder.
  */
 
-import { markRunCaller, runCallerOf } from '@objectstack/core';
+import { isRunCallerGuest, markRunCaller, runCallerOf } from '@objectstack/core';
 import type { HookContext } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 
@@ -116,7 +116,13 @@ export function buildSession(execCtx?: ExecutionContext): HookContext['session']
   // the run-caller mark (`@objectstack/core`) says the run has no caller. The
   // mark rides the session so a run this write starts (the record-change
   // trigger) begins for no caller too; nothing else reads it here.
-  if (runCallerOf(execCtx) === null) return markRunCaller(session as object, null) as HookContext['session'];
+  // [ADR-0138] So does the guest the mark names for a run a guest's write
+  // began: a run this write starts began for that guest too, with the guest's
+  // organization facts the mark carries.
+  const runCaller = runCallerOf(execCtx);
+  if (runCaller === null || isRunCallerGuest(runCaller)) {
+    return markRunCaller(session as object, runCaller) as HookContext['session'];
+  }
   return session;
 }
 

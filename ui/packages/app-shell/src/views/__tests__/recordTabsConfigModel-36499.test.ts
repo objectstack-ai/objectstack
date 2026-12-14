@@ -220,7 +220,7 @@ describe("the administrator's order is the default a reader's own arrangement la
  * objectstack#41112 — the editor reads an entry as the derivation does: a
  * bare name of a child that also holds a lookup here names its FK list alone,
  * so its label never titles the pointer tab (`child.field` does). The catalog
- * holds no pointer list; the row adds the derived one by hand.
+ * offers the pointer list (objectstack#41201).
  */
 describe('a record pointer tab takes its label from its child.field entry (objectstack#41112)', () => {
   it("[{ list: 'call', label: 'Calls' }, 'x', { list: 'call.record_id', label: 'Linked' }]: each tab its own label", () => {
@@ -236,9 +236,9 @@ describe('a record pointer tab takes its label from its child.field entry (objec
       fields: { project: toProject, object_name: { type: 'text' }, record_id: { type: 'text', referenceVia: 'object_name' } },
     };
     const objects = [project, call, { name: 'x', _packageId: PKG, fields: { project: toProject } }];
-    const base = recordTabsCatalog(project, objects);
-    const list = deriveRelatedLists(project as never, objects as never[]).find((l) => l.referenceField === 'record_id')!;
-    const catalog = { ...base, candidates: [...base.candidates, { id: 'call.record_id', list }] };
+    // objectstack#41201 — the catalog offers the pointer list itself.
+    const catalog = recordTabsCatalog(project, objects);
+    expect(catalog.candidates.map((c) => c.id)).toContain('call.record_id');
     const draft = initialRecordTabsDraft(project, objects, catalog);
     expect(draft.order).toEqual(['call.project', 'x.project', 'call.record_id']);
     expect(draft.labels).toEqual({ 'call.project': 'Calls', 'call.record_id': 'Linked' });

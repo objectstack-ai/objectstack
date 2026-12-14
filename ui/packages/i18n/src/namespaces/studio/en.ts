@@ -2231,6 +2231,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.disableAccessLoading': 'Reading the positions and permission sets this package holds…',
   'engine.packages.detail.disableAccessFailed': 'Could not read whether this package holds positions or permission sets. Any it holds stop granting access while it is disabled.',
   'engine.packages.detail.disableRestricted': 'This package cannot be disabled while an active validation rule reads a field it adds. Switch off or change each rule named below first, or keep the package enabled.',
+  // Studio's package menu states the package's unpublished drafts before a disable; Setup's confirmation does not carry the line.
+  'engine.packages.detail.disableDraftsOne': 'This package has {count} unpublished draft. Disabling the package neither publishes nor discards it.',
+  'engine.packages.detail.disableDraftsOther': 'This package has {count} unpublished drafts. Disabling the package neither publishes nor discards them.',
   'engine.packages.detail.export': 'Export',
   'engine.packages.detail.exporting': 'Exporting…',
   'engine.packages.detail.deletePackage': 'Delete package',
@@ -3946,6 +3949,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.packageMenu.duplicate': 'Duplicate as a new package',
   'engine.studio.packageMenu.revert': 'Revert to last publish',
   'engine.studio.packageMenu.manageInSetup': 'Manage in Setup…',
+  'engine.studio.packageMenu.deleted': 'Package “{name}” deleted.',
   'engine.studio.packageMenu.noChanges': 'Nothing has changed since the last publish.',
   'engine.studio.packageMenu.duplicateTitle': 'Duplicate “{name}” as a new package',
   'engine.studio.packageMenu.duplicateDescription': 'The copy is a new package you can change on its own. Its objects are renamed to the new package’s namespace.',

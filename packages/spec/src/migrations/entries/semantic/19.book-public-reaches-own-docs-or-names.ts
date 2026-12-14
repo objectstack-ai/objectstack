@@ -19,11 +19,12 @@ export const entry: SemanticMigration = {
     + 'is refused (`book-public-catch-all-include`, an error from `os validate` / `lint` / `build` and from the '
     + 'runtime publish gate)',
   replacement:
-    'Pin the exact name of each doc of another package, or bound to no package, that a public book means to carry '
-    + '(a group\'s `pages`), and keep `\'...\'` in that group\'s `pages` (add it when the group first gains `pages`) '
-    + 'to keep the group\'s rule members and the docs placed in it by their own `group` (a group with `pages` keeps '
-    + 'them only through `\'...\'`); claim the book\'s own pages by name: a namespace glob '
-    + '(`include: \'<namespace>_*\'`), a tag include or pinned `pages`',
+    'Claim the book\'s own pages by name: a namespace glob (`include: \'<namespace>_*\'`), a tag include or pinned '
+    + '`pages`. A doc of another package, or bound to no package, enters a public book only where a group pins its '
+    + 'exact name (a group\'s `pages`); keep `\'...\'` in that group\'s `pages` (add it when the group first gains '
+    + '`pages`) to keep the group\'s rule members and the docs placed in it by their own `group` (a group with '
+    + '`pages` keeps them only through `\'...\'`). The pin lists such a doc and does not publish it: its governing '
+    + 'books decide who reads it (entry `doc-audience-decided-by-governing-books` names how to publish it)',
   reason:
     'What a public book carries is always its author\'s decision: a rule or a doc\'s own placement no longer adds a '
     + 'page the book does not own. A doc it stops carrying keeps the audience the other books that claim it give it, '
@@ -31,7 +32,7 @@ export const entry: SemanticMigration = {
     + 'books are not rewritten or refused at boot; the next save or publish of a public catch-all book is refused '
     + 'with the fix named.',
   acceptanceCriteria:
-    'os validate reports no `book-public-catch-all-include`; every page each public book is meant to carry from '
-    + 'outside its own package is pinned by name, and its tree lists it.',
+    'os validate reports no `book-public-catch-all-include`; every page each public book is meant to list from '
+    + 'outside its own package is pinned by name, and its tree lists it to signed-in readers.',
   relevantWhen: { kind: 'stack-declares', keys: ['books'] },
 };

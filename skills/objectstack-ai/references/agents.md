@@ -33,8 +33,13 @@ export default defineAgent({
   no skill carries is refused at publish and at install.
 - **Refused on a package's agent**, at build, publish and install
   (`agent-authoring-withdrawn`): a platform name (`ask`, `build`, their retired
-  aliases), `surface: 'build'`, `access` and `permissions`. An agent holds no authority of its own, and no
-  key names who may run it or a user to run as.
+  aliases) and `surface: 'build'`.
+- **`access` and `permissions` are removed** (19.1.0). No key names who may run
+  an agent or a user to run as: it acts as the person who runs it, under that
+  person's permission sets. The parse refuses each key with its own message, so
+  delete both; `os migrate meta --from 18 --write` does it. A package whose
+  `engines.protocol` floor is below 19.1.0 still installs, with both deleted
+  from its top-level `agents`.
 - **Never overridden.** No package or environment replaces an agent at its
   name: edit one in the package that wrote it, or build a new one under a new
   name.

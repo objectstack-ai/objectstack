@@ -32,7 +32,7 @@ import type { FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import type { AutomationContext, AutomationResult, ResumeSignal } from '@objectstack/spec/contracts';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
-import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecidedSegmentCaller, runOnBehalfOf, runOrgUserIds, runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
+import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecidedSegmentCaller, runGuestOrganization, runOnBehalfOf, runOrgUserIds, runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
 import { refuseNode } from './guard-refusal.js';
 import { boundAsDecisionDelegation, decisionDelegationOf } from './run-decision-delegation.js';
 import { carryResumedChildEnding, decidingSignalOf, journalledRunOf, withChildEndingContext } from './run-parent-delegation.js';
@@ -498,10 +498,16 @@ async function deciderSegmentContext(
         await this.seedRunGrants(run.flowName, same, 'deciding');
         return same;
     }
+    // [ADR-0138] A run a guest's write began stays the guest's: its
+    // organization facts are kept under their own key, so the organization
+    // wall judges every later segment at the guest's boundary, and the
+    // decider is the segment's attribution user only.
+    const guestOrganization = runGuestOrganization(context);
     const switched: SeededRunContext = {
         ...(context ?? {}),
         userId: decider,
         triggerUserId: runTriggerUserId(context) ?? null,
+        ...(guestOrganization ? { guestOrganization } : {}),
     };
     delete switched.positions;
     delete switched.permissions;

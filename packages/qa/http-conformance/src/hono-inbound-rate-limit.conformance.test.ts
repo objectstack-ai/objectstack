@@ -232,6 +232,12 @@ describe('createHonoApp({ rateLimit }) — the lane', () => {
             { budget: { ...BUDGET, enabled: false }, trustProxy: { networks: [] } },
             /`networks` must be a non-empty list/,
         ],
+        ['a bare `true` trust', { budget: BUDGET, trustProxy: true }, /\[server\.trustProxy\] `true` is refused/],
+        [
+            'a bare `true` trust beside a budget that is not armed',
+            { budget: { ...BUDGET, enabled: false }, trustProxy: true },
+            /\[server\.trustProxy\] `true` is refused/,
+        ],
     ])('refuses to create the app with %s', (_label, rateLimit, message) => {
         const kernel = new LiteKernel();
         expect(() => createHonoApp({ kernel: kernel as any, prefix: PREFIX, cors: false, rateLimit: rateLimit as any }))

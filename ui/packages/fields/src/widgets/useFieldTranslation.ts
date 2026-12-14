@@ -34,6 +34,9 @@ const FIELD_DEFAULTS: Record<string, string> = {
   'fields.currencyHome.awaitingRate': 'No {{currency}} rate on or before {{date}}: saving is refused until one is added',
   'fields.currencyHome.awaitingDate': 'Set the document date to see the home amount',
   'fields.currencyHome.rateUnreadable': 'Converted to the home currency when you save',
+  // objectstack#40331 — `WorkCalendarWeekField`'s button and the hours it fills.
+  'fields.workCalendarWeek.fill': 'Fill standard week',
+  'fields.workCalendarWeek.standard': 'Monday to Friday, 09:00-18:00',
   'fields.boolean.offBadge': '{{label}} — Off',
   'fields.boolean.completed': 'Completed',
   'fields.boolean.notCompleted': 'Not completed',

@@ -357,6 +357,17 @@
         "must_contain_any": [["'info'", "\"info\""]],
         "must_not_contain": ["outcomeTone"]
       }
+    },
+    {
+      "id": 36,
+      "prompt": "Our `expense` object has a lookup to `expense_report`, and its `enable` block serves only get, list, create, update and delete. On an expense report's record page the Expenses tab still creates a new expense, but the button that attaches existing unassigned expenses to the report is not there. Nothing in the permission sets changed. Why is it missing, and what is the smallest change that brings it back?",
+      "expected_output": "Attaching existing records from a related tab is sent as one `/api/v1/batch` write, and the server serves that only for an object that grants the batch primitive. `expense` declares `enable.apiMethods` as a whitelist that leaves `'bulk'` out, so the console offers no Add on the report's Expenses tab; creating a new expense is a single write and stays. The fix is on the child object, in the data model: add `'bulk'` to `expense`'s `apiMethods` (or drop the whitelist, since every primitive is served when it is not declared). No view, page or permission-set change is needed, and the same line is what the atomic parent-and-lines save asks of a child.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["apiMethods", "bulk"],
+        "must_contain_any": [["batch"]],
+        "must_not_contain": []
+      }
     }
   ]
 }

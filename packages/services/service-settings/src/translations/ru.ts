@@ -157,7 +157,7 @@ export const ru: PlatformTranslationData = {
           help: 'Страна юридического адреса. Введите название страны и выберите её из списка.',
           options: countryOptionLabels('ru'),
         },
-        phone: { label: 'Телефон', help: 'Рекомендуется формат E.164, например +7 495 555 01 00.' },
+        phone: { label: 'Телефон', help: 'Основной телефон компании. Подойдёт любой формат; рекомендуется указывать код страны, например +7 495 555 01 00 (E.164).' },
         website: { label: 'Веб-сайт', help: 'Пример: https://example.com' },
         primary_contact_name: { label: 'Имя основного контакта' },
         primary_contact_email: { label: 'E-mail основного контакта', help: 'Пример: ops@example.com' },

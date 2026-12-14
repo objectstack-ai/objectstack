@@ -2695,14 +2695,22 @@ function FieldControl({
   // (the widget, or a `type` `inferWidget` resolves to it) is honoured whatever
   // the value: an `<input>` strips the line breaks an author types, so a row
   // that starts empty must already be multi-line (objectstack#40936). A row
+  // that declares a single-line text input (`widget: 'text'`, or a `type`
+  // `inferWidget` resolves to `text`) is never made multi-line by its length
+  // (objectstack#41184): only a value that already holds a line break keeps a
+  // textarea there, because an `<input>` would drop it on the next edit. A row
   // that declares nothing keeps the value-driven choice.
   if (effectiveType === 'string') {
     const maxLength = fieldSpec?.maxLength;
+    const declaredSingleLine = inferWidget(fieldSpec, undefined) === 'text';
+    const valueReadsLong =
+      typeof value === 'string' &&
+      (declaredSingleLine ? /[\r\n]/.test(value) : value.length > 80);
     const long =
       widget === 'textarea' ||
       effective?.format === 'multiline' ||
       effective?.contentMediaType === 'text/markdown' ||
-      (typeof value === 'string' && value.length > 80);
+      valueReadsLong;
     if (long) {
       return (
         <Textarea

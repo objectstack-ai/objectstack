@@ -37,7 +37,10 @@
  *     value, the record's child tables as current rows, and its attachment
  *     fields in the rail. `./SubmittedRecord.tsx` draws it from the bound
  *     row's `payload` and `payload_display` (objectstack#10749) and one read
- *     of the record; see its header for what it reads.
+ *     of the record; see its header for what it reads. A row served with
+ *     `payload_withheld: true` (its values not served to this reader for now)
+ *     draws the same card saying the values are temporarily unavailable, in
+ *     place of the values; the decisions stay as they are.
  *  2. **Where the flow stands** (objectui#12491, objectstack#26668) — the
  *     vertical step line of this request's own route, the bound row's
  *     `flow_route` as the approvals get serves it: the steps its run passed,
@@ -201,6 +204,7 @@ import {
   SubmittedAttachmentsCard,
   SubmittedChildTables,
   SubmittedRecordCard,
+  SubmittedValuesWithheldCard,
   useSubmittedRecord,
 } from './SubmittedRecord.js';
 import { RECORD_APPROVAL_ACTION_LOCATION, SYS_APPROVAL_REQUEST_OBJECT } from '../recordApprovalActions.js';
@@ -222,7 +226,7 @@ export interface ApprovalDecisionPanelProps {
    * the declared actions run against (`{id}` resolves to it) and the `viewer`
    * block their `visible` predicates read.
    */
-  request: ApprovalRequestLite & { viewer?: unknown } & Pick<ApprovalRequestRow, 'payload' | 'payload_display'>;
+  request: ApprovalRequestLite & { viewer?: unknown } & Pick<ApprovalRequestRow, 'payload' | 'payload_display' | 'payload_withheld'>;
   className?: string;
 }
 
@@ -495,7 +499,9 @@ export function ApprovalDecisionPanel({ request, className }: ApprovalDecisionPa
       </div>
       <div className="grid grid-cols-1 gap-4 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-4" data-testid="approval-decision-record">
-          {submitted && <SubmittedRecordCard model={submitted} />}
+          {request.payload_withheld === true
+            ? <SubmittedValuesWithheldCard />
+            : submitted && <SubmittedRecordCard model={submitted} />}
           {submitted && <SubmittedChildTables model={submitted} />}
         </div>
         <aside className="min-w-0 space-y-4" data-testid="approval-decision-rail">
