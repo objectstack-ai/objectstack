@@ -23,11 +23,18 @@ import '@objectstack/formula';
 import '@objectstack/lint';
 import { describe, it, expect } from 'vitest';
 import { registerBuiltinAnchors } from './anchors';
+import { registerDefaultMetadataSchemas } from './default-schemas';
 import { listMetadataResources, type MetadataResourceConfig } from './registry';
 import { validateMetadataDraft, hasClientValidator } from './clientValidation';
 import { buildObjectSkeleton, buildFlowSkeleton, buildAppSkeleton, buildPermissionSkeleton } from '../studio-design/skeletons';
 
 registerBuiltinAnchors();
+// objectstack#41157 — the guard registers the console's default resource
+// configs itself (as the app does at boot), so the types it covers are the
+// ones the console serves, not whatever an earlier file in the same
+// `isolate: false` worker happened to register. Without this the skill case
+// existed or vanished by shard composition.
+registerDefaultMetadataSchemas();
 
 /** Placeholder value for a create-form field, mirroring what a user types.
  *  Enum-ish fields (type/kind/isProfile) fall back to the create default so we
@@ -111,7 +118,10 @@ describe('create-roundtrip conformance: default create output passes spec valida
 
   it('sanity: discovers the known authorable types', () => {
     const types = new Set(authorable.map((c) => c.type));
-    for (const t of ['dashboard', 'action', 'page', 'view', 'flow']) {
+    // `skill` and `tool` are registered by `registerDefaultMetadataSchemas`
+    // only; listing them pins that the guard reads the console's full registry
+    // (objectstack#41157), so their cases cannot drop out by worker order.
+    for (const t of ['dashboard', 'action', 'page', 'view', 'flow', 'skill', 'tool']) {
       expect(types.has(t), `authorable type '${t}' not discovered`).toBe(true);
     }
   });
