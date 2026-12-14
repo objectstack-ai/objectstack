@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { AGENT_TRIGGER_EVENTS, AgentSchema } from './agent.zod';
 import { agentForm } from './agent.metadata-form';
+import { P } from '../shared/expression.zod';
 
 /**
  * [ADR-0165 D1] An agent's record trigger: `{ on, condition? }`, a closed
@@ -29,7 +30,11 @@ describe('AgentSchema.trigger (ADR-0165 D1)', () => {
       ...minimal,
       trigger: { on: 'update', condition: "record.status == 'open' && previous.status != 'open'" },
     });
-    expect(withCondition.trigger?.condition).toBe("record.status == 'open' && previous.status != 'open'");
+    // An evaluated slot: the bare string normalises to the CEL envelope.
+    expect(withCondition.trigger?.condition).toEqual({ dialect: 'cel', source: "record.status == 'open' && previous.status != 'open'" });
+    // The envelope (what a `P` literal or `cel` helper writes) parses as itself.
+    const envelope = AgentSchema.parse({ ...minimal, trigger: { on: 'create', condition: P`record.status == 'open'` } });
+    expect(envelope.trigger?.condition).toEqual({ dialect: 'cel', source: "record.status == 'open'" });
   });
 
   it('refuses `delete`, a missing `on`, an empty condition and an undeclared key', () => {
@@ -41,6 +46,10 @@ describe('AgentSchema.trigger (ADR-0165 D1)', () => {
     expect(refusedAt({ on: 'delete' })[0]).toEqual(['invalid_value', 'trigger.on']);
     expect(refusedAt({})[0]?.[1]).toBe('trigger.on');
     expect(refusedAt({ on: 'create', condition: '' })[0]?.[1]).toBe('trigger.condition');
+    // Whitespace-only would bind a trigger that never fires: refused, as every evaluated slot refuses it.
+    expect(refusedAt({ on: 'create', condition: '   ' })[0]?.[1]).toBe('trigger.condition');
+    expect(refusedAt({ on: 'create', condition: { dialect: 'cel', source: ' \t ' } })[0]?.[1]).toBe('trigger.condition.source');
+    expect(refusedAt({ on: 'create', condition: { dialect: 'cel', ast: {} } })[0]?.[1]).toBe('trigger.condition');
     expect(refusedAt({ on: 'create', object: 'other_object' }).some(([code]) => code === 'unrecognized_keys')).toBe(true);
   });
 

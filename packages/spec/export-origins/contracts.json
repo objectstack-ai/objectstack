@@ -54,8 +54,6 @@
     "AgentRunChain": "src/contracts/agent-run-dispatcher.ts#AgentRunChain (type)",
     "AgentRunDispatch": "src/contracts/agent-run-dispatcher.ts#AgentRunDispatch (interface)",
     "AgentRunDispatchEvent": "src/contracts/agent-run-dispatcher.ts#AgentRunDispatchEvent (type)",
-    "AgentRunRefusal": "src/contracts/agent-run-dispatcher.ts#AgentRunRefusal (interface)",
-    "AgentRunRefusalBound": "src/contracts/agent-run-dispatcher.ts#AgentRunRefusalBound (type)",
     "AnalyticsDriverCapabilities": "src/contracts/analytics-service.ts#AnalyticsDriverCapabilities (interface)",
     "AnalyticsQuery": "src/data/analytics.zod.ts#AnalyticsQuery (type)",
     "AnalyticsResult": "src/contracts/analytics-service.ts#AnalyticsResult (interface)",

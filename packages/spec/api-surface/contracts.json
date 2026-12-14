@@ -54,8 +54,6 @@
     "AgentRunChain (type)",
     "AgentRunDispatch (interface)",
     "AgentRunDispatchEvent (type)",
-    "AgentRunRefusal (interface)",
-    "AgentRunRefusalBound (type)",
     "AnalyticsDriverCapabilities (interface)",
     "AnalyticsQuery (type)",
     "AnalyticsResult (interface)",

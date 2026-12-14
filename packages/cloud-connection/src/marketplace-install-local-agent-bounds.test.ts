@@ -314,6 +314,17 @@ describe('[ADR-0164 D1] install-local refuses an agent outside the customer-agen
         expectNothingWritten(h);
     });
 
+    it('[ADR-0032 1a, ADR-0165 D1] a `trigger.condition` that does not parse: refused 422 at the condition, nothing written', async () => {
+        const h = await mount(dir);
+        const res = await h.install(body([agent({
+            writeBack: { object: 'helpdesk_ticket', field: 'title' },
+            trigger: { on: 'write', condition: 'record.title ==' },
+        })]));
+        expectBoundsRefusal(res, ['agents[0].trigger.condition']);
+        expect(res.payload.error.details.refusals[0].message).toContain('`trigger.condition` is not a valid CEL predicate');
+        expectNothingWritten(h);
+    });
+
     it("on an upgrade, a skill only the installed version holds does not count: refused 422, nothing written", async () => {
         const h = await mount(dir, {
             deploymentSkills: [{ name: 'ticket_legacy', surface: 'ask', _packageId: 'com.example.helpdesk' }],
