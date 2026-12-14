@@ -5599,6 +5599,8 @@ const pt = {
     sendBackAutoRejected: 'Limite de revisões atingido — a solicitação foi rejeitada automaticamente',
     actRevise: 'Devolvido para revisão',
     actResubmit: 'Reenviado',
+    actRestore: 'Restaurado aos valores anteriores ao envio',
+    actRestoreRefused: 'Os valores anteriores ao envio não foram restaurados',
     roundChip: 'Rodada {{n}}',
     returnedHint: 'Um aprovador devolveu esta solicitação para você. O registro está desbloqueado — corrija os dados e reenvie para iniciar uma nova rodada de aprovação.',
     resubmitBtn: 'Reenviar',

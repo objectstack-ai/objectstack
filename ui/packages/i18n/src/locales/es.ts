@@ -5604,6 +5604,8 @@ const es = {
     sendBackAutoRejected: 'Límite de revisiones alcanzado: la solicitud se rechazó automáticamente',
     actRevise: 'Devuelto para revisión',
     actResubmit: 'Reenviado',
+    actRestore: 'Restablecido a los valores anteriores al envío',
+    actRestoreRefused: 'No se restablecieron los valores anteriores al envío',
     roundChip: 'Ronda {{n}}',
     returnedHint: 'Un aprobador te devolvió esta solicitud. El registro está desbloqueado: corrige los datos y vuelve a enviarla para iniciar una nueva ronda de aprobación.',
     resubmitBtn: 'Volver a enviar',

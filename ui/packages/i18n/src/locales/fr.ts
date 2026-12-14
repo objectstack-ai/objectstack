@@ -5600,6 +5600,8 @@ const fr = {
     sendBackAutoRejected: 'Limite de révisions atteinte — la demande a été rejetée automatiquement',
     actRevise: 'Renvoyé pour révision',
     actResubmit: 'Soumis à nouveau',
+    actRestore: 'Rétabli aux valeurs d’avant la soumission',
+    actRestoreRefused: 'Les valeurs d’avant la soumission n’ont pas été rétablies',
     roundChip: 'Tour {{n}}',
     returnedHint: 'Un approbateur vous a renvoyé cette demande. L\'enregistrement est déverrouillé — corrigez les données puis soumettez à nouveau pour démarrer un nouveau tour d\'approbation.',
     resubmitBtn: 'Soumettre à nouveau',

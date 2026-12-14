@@ -5754,6 +5754,8 @@ const zh = {
     sendBackAutoRejected: '已达退回次数上限——申请已被自动驳回',
     actRevise: '退回修改',
     actResubmit: '重新提交',
+    actRestore: '已恢复为提交前的值',
+    actRestoreRefused: '未能恢复为提交前的值',
     roundChip: '第 {{n}} 轮',
     returnedHint: '审批人将申请退回给你。记录已解锁——修改数据后重新提交，将开启新一轮审批。',
     resubmitBtn: '重新提交',
