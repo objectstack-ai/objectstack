@@ -277,7 +277,11 @@ describe('objectui#11817 — Invite User says it worked', () => {
 
     expect(await screen.findByText('Invitation sent', undefined, { timeout: 5000 })).toBeInTheDocument();
     const [, init] = fetchSpy.mock.calls.find(([u]) => String(u).includes(INVITE_DOOR))!;
-    expect(JSON.parse(String((init as RequestInit).body))).toEqual({ params: { email: 'ada@example.com', role: 'member' } });
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({
+      params: { email: 'ada@example.com', role: 'member' },
+      // The console sends the viewer's zone on every door click (objectstack#41301).
+      browserTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
   });
 
   it('control: a refused invite raises the server\'s message and no success toast', async () => {
