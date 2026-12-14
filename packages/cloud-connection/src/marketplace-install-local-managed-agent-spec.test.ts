@@ -301,6 +301,24 @@ describe('[#41204] install-local managed refuses an agent the save door refuses,
         }
     }
 
+    // A key retired by a forward conversion other than `access` /
+    // `permissions`, on a body the registration does not convert (no declared
+    // range): it reaches the parse and is refused, where the unmanaged copy
+    // converts each item whatever the floor and installs it (#41161 refused
+    // `access` / `permissions` on both branches instead).
+    it('managed, no declared `engines.protocol`, an agent carrying the retired `lifecycle`: refused 422 INVALID_METADATA, nothing registered', async () => {
+        const h = await boot();
+        const res = await h.install(agentPackage(undefined, agent({ lifecycle: { initial: 'open', states: { open: {} } } })));
+        expect(res.status, JSON.stringify(res.payload)).toBe(422);
+        expect(envelopeViolations(res.payload)).toEqual([]);
+        expect(res.payload.error.code).toBe('INVALID_METADATA');
+        expect(res.payload.error.details).toMatchObject({ failedItem: { type: 'agent', name: 'ticket_triage' }, path: 'agents[0]' });
+        expect(res.payload.error.message).toContain("agent 'ticket_triage' failed spec validation: lifecycle:");
+        expect(h.registerCalls()).toBe(0);
+        expect(h.registryAgent('ticket_triage')).toBeUndefined();
+        expect(readdirSync(dir)).toEqual([]);
+    });
+
     // The unmanaged branch is not judged by this step: its save door answers
     // with the same code, rolled back.
     for (const [key, extra] of KEYS) {
