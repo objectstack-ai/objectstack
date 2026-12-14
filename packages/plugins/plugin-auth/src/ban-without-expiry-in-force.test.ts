@@ -43,7 +43,7 @@ const ADMIN_EMAIL = 'ban-no-expiry-admin@example.com';
 const EMAIL = 'ban-no-expiry-person@example.com';
 const PASSWORD = 'F1rst!Password-BanNoExpiry';
 const SYS = { context: { isSystem: true } } as never;
-/** The administrator's earlier timed ban, and how far the clock moves past it. */
+/** The fixture's timed ban, in seconds, and the clock step the fixture takes after it. */
 const TIMED_BAN_SECONDS = 60;
 const PAST_EXPIRY_MS = (TIMED_BAN_SECONDS + 60) * 1000;
 
@@ -124,10 +124,10 @@ function passTime(ms: number): void {
 /**
  * One deployment: an administrator (the first account) and the person under
  * test (signed up through an invitation), both holding a password, the person
- * holding an API key, after an administrator's timed ban of the person has
- * passed. CONTROL: the key admits.
+ * holding an API key. The fixture writes a timed ban of the person through the
+ * mount and steps the clock past it; the key admits.
  */
-async function lapsedTimedBan() {
+async function bannedPersonDeployment() {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'info').mockImplementation(() => {});
   const engine = await engines.take();
@@ -202,18 +202,18 @@ async function lapsedTimedBan() {
       ban_expires?: unknown;
     } | null;
 
-  // The administrator's timed ban holds while its expiry is ahead, and not once it has passed.
+  // A timed ban through the mount, then a clock step past it.
   await ban(TIMED_BAN_SECONDS);
   expect(await keyDoor()).toBe('refused:owner_banned');
   passTime(PAST_EXPIRY_MS);
-  expect(await keyDoor(), 'CONTROL: a ban whose expiry has passed holds no door').toBe('admitted');
+  expect(await keyDoor(), 'CONTROL: the key admits after the clock step').toBe('admitted');
 
   return { manager, userId, ban, keyDoor, row, signIn };
 }
 
 describe('a ban with no expiry is in force until it is lifted', () => {
   it('the ban is written with no expiry', async () => {
-    const s = await lapsedTimedBan();
+    const s = await bannedPersonDeployment();
     await s.ban();
     const row = await s.row();
     expect(row?.banned === true || row?.banned === 1).toBe(true);
@@ -221,13 +221,13 @@ describe('a ban with no expiry is in force until it is lifted', () => {
   }, 60_000);
 
   it('the person\'s API key is refused on the owner\'s ban', async () => {
-    const s = await lapsedTimedBan();
+    const s = await bannedPersonDeployment();
     await s.ban();
     expect(await s.keyDoor()).toBe('refused:owner_banned');
   }, 60_000);
 
   it('password sign-in is refused as BANNED_USER, and the ban stays on the row', async () => {
-    const s = await lapsedTimedBan();
+    const s = await bannedPersonDeployment();
     await s.ban();
     const refused = await s.signIn(EMAIL);
     expect({ status: refused.status, code: refused.code }).toEqual({ status: 403, code: 'BANNED_USER' });
@@ -237,7 +237,7 @@ describe('a ban with no expiry is in force until it is lifted', () => {
   }, 60_000);
 
   it('no session is minted for the person', async () => {
-    const s = await lapsedTimedBan();
+    const s = await bannedPersonDeployment();
     await s.ban();
     const refusal = await s.manager
       .mintPrincipalSession({ userId: s.userId, principalKind: 'human' } as never, { ttlSeconds: 60 })
@@ -246,7 +246,7 @@ describe('a ban with no expiry is in force until it is lifted', () => {
   }, 60_000);
 
   it('CONTROL: a ban that names an expiry still lapses when it passes', async () => {
-    const s = await lapsedTimedBan();
+    const s = await bannedPersonDeployment();
     await s.ban(TIMED_BAN_SECONDS);
     expect(await s.keyDoor()).toBe('refused:owner_banned');
     passTime(PAST_EXPIRY_MS);

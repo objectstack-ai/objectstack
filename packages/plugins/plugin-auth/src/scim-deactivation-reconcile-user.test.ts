@@ -1063,7 +1063,7 @@ describe('[#14360] a SCIM update that does not change `active` touches no ban co
     expect(isBanned(await userRow(h, hana.email))).toBe(false);
   }, 60_000);
 
-  it("(d) a deactivation over an administrator's timed ban that has passed is in force until it is lifted", async () => {
+  it("(d) a directory deactivation's ban holds on every door", async () => {
     const h = await boot();
     const hana = await provision(h, 'hana');
     await adminBan(h, hana.userId, 'Policy violation', 5);
