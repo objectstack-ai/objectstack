@@ -107,7 +107,10 @@ async function materialize(type: string, source: string): Promise<Record<string,
   const file = path.join(TMP_ROOT, `${type}-${fileSeq++}.scaffold.ts`);
   fs.writeFileSync(file, source, 'utf8');
   const { mod } = await bundleRequire({ filepath: file, external: BUNDLE_REQUIRE_EXTERNALS });
-  return ((mod as { default?: unknown }).default ?? mod) as Record<string, unknown>;
+  // A scaffold exports exactly one binding, by name (`scaffoldBinding`): that one.
+  const exported = Object.keys(mod as object);
+  if (exported.length !== 1) throw new Error(`a scaffold exports one binding; this one exports: ${exported.join(', ') || 'none'}`);
+  return (mod as Record<string, unknown>)[exported[0]] as Record<string, unknown>;
 }
 
 /**

@@ -64,7 +64,6 @@ import { namespacedItemName, readProjectNamespace, type ProjectNamespace } from 
 import { reportGenerateLocaleHint } from '../utils/generate-locale-hint.js';
 import { reportObjectPermissionNote } from '../utils/scaffold-permission-note.js';
 import { findEmissionParseFailures } from '../utils/emitted-source-parses.js';
-import { findBarrelAliasRefusal } from '../utils/importable-binding.js';
 import {
   barrelExportsBinding,
   barrelSpecifier,
@@ -209,12 +208,12 @@ const GENERATORS: Record<string, {
    */
   namesObject: boolean;
   /**
-   * The scaffold `export const`s its binding, and the barrel line re-exports
-   * it by that name — `export { orderLine } from './order_line.object.js'`, the
-   * starter's barrel shape (#32153). Absent: the barrel line re-exports the
-   * file's default export under the binding's name, as it always has.
+   * What the scaffold's binding carries after the PascalCase of the name:
+   * `''` for an object (`Ticket`), `'Views'` for a view (`TicketViews`), and
+   * so on — the casing every starter and example file declares its metadata
+   * under. See {@link scaffoldBinding}.
    */
-  exportsByName?: boolean;
+  bindingSuffix: string;
   /** The references the scaffold writes, and where each is taken from (#21325). */
   binds?: ScaffoldBinds;
   /**
@@ -273,10 +272,10 @@ const GENERATORS: Record<string, {
      * evaluated, so a mistake surfaces where it was written instead of at a
      * build the author may never run. `ObjectSchema` is imported as a VALUE —
      * a type-only import is erased at compile time, and the emitted module
-     * would then throw on its first evaluation. The binding stays the file's
-     * default export because the barrel line below re-exports `default` for
-     * every generator. `scaffold-object-declaration-shape.test.ts` pins both
-     * doors to one shape, so neither can move alone.
+     * would then throw on its first evaluation. The binding is exported by
+     * name and only by name, as every generator's is ({@link scaffoldBinding}).
+     * `scaffold-object-declaration-shape.test.ts` pins both doors to one shape,
+     * so neither can move alone.
      *
      * The `name` is {@link objectNameFor}'s: in a namespaced project it carries
      * the `${namespace}_` prefix the namespace-prefix gate demands, the way
@@ -307,30 +306,24 @@ const GENERATORS: Record<string, {
      * file it read last — met two dialects in the first ten minutes. It now
      * writes the starter's: the builder, a named `export const`, a `details`
      * group whose `fields` list names the title field, and a barrel line that
-     * re-exports the name ({@link GENERATORS} `exportsByName`).
+     * re-exports the name.
      *
-     * The binding stays {@link toCamelCase} of the name, as it always was:
-     * every refusal layer in `runMetadataGeneration` — the parse check that
-     * refuses `os g object class`, the barrel-alias check — is measured against
-     * exactly that binding, so the style change moves no name's verdict.
-     *
-     * `export default` is KEPT beside the named export. The `os init` object
-     * templates still default-export their object and their starter app and
-     * list view default-import it, and `scaffold-object-declaration-shape.test.ts`
-     * holds every door that writes a `*.object.ts` to one declaration shape —
-     * the `ObjectSchema.create` factory with the declared binding as the default
-     * export. A default import of a generated object therefore keeps working,
-     * and the named export is what the barrel and an `import { … }` read.
+     * The binding is the starter's casing too: `os g object ticket` declares
+     * `export const Ticket`, the way the starter declares `Company`, and
+     * writes no default export, as no starter file does ({@link
+     * scaffoldBinding}, maintainer ruling 7690621767). It used to be the
+     * camelCase `ticket`, with a default export beside it, so the generated
+     * line was the one line of the barrel unlike its neighbours.
      */
     namesObject: true,
-    exportsByName: true,
+    bindingSuffix: '',
     itemName: (name: string, namespace?: string) => objectNameFor(name, namespace),
     generate: (name: string, namespace?: string) => `import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 /**
  * ${toTitleCase(name)} Object
  */
-export const ${toCamelCase(name)} = ObjectSchema.create({
+export const ${scaffoldBinding('object', name)} = ObjectSchema.create({
   name: '${objectNameFor(name, namespace)}',
   label: '${toTitleCase(name)}',
   pluralLabel: '${toTitleCase(name)}s',
@@ -365,14 +358,13 @@ export const ${toCamelCase(name)} = ObjectSchema.create({
   // widen access safely: https://objectstack.ai/docs/permissions/sharing-rules
   sharingModel: 'private',
 });
-
-export default ${toCamelCase(name)};
 `,
   },
 
   view: {
     description: 'List view',
     defaultDir: 'src/views',
+    bindingSuffix: 'Views',
     /**
      * A view CONTAINER — which is what a `view` artifact is (commit 79c71d29d).
      *
@@ -464,15 +456,13 @@ export default ${toCamelCase(name)};
 /**
  * ${toTitleCase(name)} Views
  */
-const ${toCamelCase(name)}Views: UI.View = {
+export const ${scaffoldBinding('view', name)}: UI.View = {
   // A views container is registered under the object it binds to: \`object\`
   // is its identity, so it declares no \`name\` or \`label\` of its own. The
   // label people see is the list view's, below.
   object: ${tsString(object.name)},
 ${slot}
 };
-
-export default ${toCamelCase(name)}Views;
 `;
     },
   },
@@ -480,6 +470,7 @@ export default ${toCamelCase(name)}Views;
   action: {
     description: 'Button or batch action',
     defaultDir: 'src/actions',
+    bindingSuffix: 'Action',
     /**
      * `type` comes from `ActionType` — `script | url | modal | flow | api |
      * form` — and the handler binding is the single `target` slot (commit 79c71d29d).
@@ -535,13 +526,11 @@ export default ${toCamelCase(name)}Views;
 /**
  * ${toTitleCase(name)} Action
  */
-const ${toCamelCase(name)}Action: UI.Action = {
+export const ${scaffoldBinding('action', name)}: UI.Action = {
   name: '${itemNameFor(toSnakeCase(name), namespace)}',
   label: '${toTitleCase(name)}',
   objectName: ${tsString(object.name)},`;
       const footer = `};
-
-export default ${toCamelCase(name)}Action;
 `;
       if (bindings?.flow === undefined) {
         // No flow to run (#32153): the stack declares none and `--flow` named
@@ -581,6 +570,7 @@ ${footer}`;
   flow: {
     description: 'Automation flow',
     defaultDir: 'src/flows',
+    bindingSuffix: 'Flow',
     /**
      * A record-change flow in the shape `FlowSchema` accepts (#14087).
      *
@@ -641,7 +631,7 @@ ${footer}`;
  * fires the flow and 'automation' runs it: without either one the config does
  * not load.
  */
-const ${toCamelCase(name)}Flow: Automation.Flow = {
+export const ${scaffoldBinding('flow', name)}: Automation.Flow = {
   name: '${itemNameFor(`${toSnakeCase(name)}_flow`, namespace)}',
   label: '${toTitleCase(name)} Flow',
   type: 'record_change',
@@ -673,8 +663,6 @@ const ${toCamelCase(name)}Flow: Automation.Flow = {
     { id: 'e1', source: 'start', target: 'end', type: 'default' },
   ],
 };
-
-export default ${toCamelCase(name)}Flow;
 `;
     },
   },
@@ -682,6 +670,7 @@ export default ${toCamelCase(name)}Flow;
   dashboard: {
     description: 'Analytics dashboard',
     defaultDir: 'src/dashboards',
+    bindingSuffix: 'Dashboard',
     /**
      * A dashboard reaches people through an app's navigation (#32153): one no
      * app lists is opened only by typing its URL. `os g` never edits an app —
@@ -712,7 +701,7 @@ export default ${toCamelCase(name)}Flow;
  *
  *   ${dashboardNavEntry(name, namespace)}
  */
-const ${toCamelCase(name)}Dashboard: UI.Dashboard = {
+export const ${scaffoldBinding('dashboard', name)}: UI.Dashboard = {
   name: '${itemNameFor(`${toSnakeCase(name)}_dashboard`, namespace)}',
   label: '${toTitleCase(name)} Dashboard',
   // The tiles it shows. While this is empty the dashboard has nothing to draw.
@@ -722,14 +711,13 @@ const ${toCamelCase(name)}Dashboard: UI.Dashboard = {
   //     dataset: 'DATASET', values: ['record_count'], layout: { x: 0, y: 0, w: 3, h: 2 } },
   widgets: [],
 };
-
-export default ${toCamelCase(name)}Dashboard;
 `,
   },
 
   app: {
     description: 'Application navigation',
     defaultDir: 'src/apps',
+    bindingSuffix: 'App',
     /**
      * `AppSchema.navigation` is an ARRAY of nav items (commit 79c71d29d).
      *
@@ -757,7 +745,7 @@ export default ${toCamelCase(name)}Dashboard;
 /**
  * ${toTitleCase(name)} App
  */
-const ${toCamelCase(name)}App: UI.App = {
+export const ${scaffoldBinding('app', name)}: UI.App = {
   name: '${itemNameFor(`${toSnakeCase(name)}_app`, namespace)}',
   label: '${toTitleCase(name)}',
   navigation: [
@@ -769,8 +757,6 @@ const ${toCamelCase(name)}App: UI.App = {
     },
   ],
 };
-
-export default ${toCamelCase(name)}App;
 `;
     },
   },
@@ -778,6 +764,7 @@ export default ${toCamelCase(name)}App;
   skill: {
     description: 'AI skill (ADR-0063 extension primitive)',
     defaultDir: 'src/skills',
+    bindingSuffix: 'Skill',
     /**
      * Written as `NAME.skill.ts` — from the registry's own pattern now, not
      * from a per-generator override.
@@ -816,7 +803,7 @@ export default ${toCamelCase(name)}App;
  * object is parsed the moment this module loads: an unknown or retired key is
  * a startup error naming the key, not a field that goes missing later.
  */
-const ${toCamelCase(name)}Skill = defineSkill({
+export const ${scaffoldBinding('skill', name)} = defineSkill({
   name: '${itemNameFor(toSnakeCase(name), namespace)}',
   label: '${toTitleCase(name)}',
   description: 'One line on what this skill is for — the model routes on it.',
@@ -849,14 +836,13 @@ const ${toCamelCase(name)}Skill = defineSkill({
   //   tools: ['action_${itemNameFor(toSnakeCase(name), namespace)}', 'query_records'],
   tools: [],
 });
-
-export default ${toCamelCase(name)}Skill;
 `,
   },
 
   picklist: {
     description: 'Shared option list that select fields reference by name',
     defaultDir: 'src/picklists',
+    bindingSuffix: 'Picklist',
     /**
      * A shared option list (`data/picklist.zod.ts`): one `options` array that
      * select fields on any object take their options from by NAMING the list,
@@ -894,7 +880,7 @@ export default ${toCamelCase(name)}Skill;
  * list — Field.select({ picklist: '${itemNameFor(toSnakeCase(name), namespace)}' }) — and declares no
  * \`options\` of its own: a field declaring both is refused.
  */
-const ${toCamelCase(name)}Picklist = definePicklist({
+export const ${scaffoldBinding('picklist', name)} = definePicklist({
   name: '${itemNameFor(toSnakeCase(name), namespace)}',
   label: '${toTitleCase(name)}',
   options: [
@@ -902,8 +888,6 @@ const ${toCamelCase(name)}Picklist = definePicklist({
     { label: 'Option B', value: 'option_b' },
   ],
 });
-
-export default ${toCamelCase(name)}Picklist;
 `,
   },
 
@@ -918,6 +902,7 @@ export default ${toCamelCase(name)}Picklist;
      * container.
      */
     defaultDir: 'src/security',
+    bindingSuffix: 'PermissionSet',
     /**
      * A permission set whose `objects` map grants nothing gives a signed-in
      * user nothing, so the scaffold grants one object: the object from
@@ -956,7 +941,7 @@ export default ${toCamelCase(name)}Picklist;
  * set itself never names users. Sets a user holds are merged: a bit granted
  * by any one of them is granted.
  */
-const ${toCamelCase(name)}PermissionSet = definePermissionSet({
+export const ${scaffoldBinding('permission', name)} = definePermissionSet({
   name: '${itemNameFor(toSnakeCase(name), namespace)}',
   label: '${toTitleCase(name)}',
 
@@ -977,8 +962,6 @@ const ${toCamelCase(name)}PermissionSet = definePermissionSet({
   // isDefault: true binds this set to every signed-in user when the app
   // boots. Leave it off unless that is what you mean.
 });
-
-export default ${toCamelCase(name)}PermissionSet;
 `;
     },
   },
@@ -986,6 +969,7 @@ export default ${toCamelCase(name)}PermissionSet;
   dataset: {
     description: 'Analytics dataset (dimensions and measures dashboards bind to)',
     defaultDir: 'src/datasets',
+    bindingSuffix: 'Dataset',
     /**
      * The analytics semantic layer (`ui/dataset.zod.ts`, ADR-0021): a
      * dashboard or report widget names a dataset and picks its dimensions and
@@ -1028,7 +1012,7 @@ export default ${toCamelCase(name)}PermissionSet;
  * A widget names this dataset and picks a dimension and a measure from it by
  * name; it declares no object, field or aggregate of its own.
  */
-const ${toCamelCase(name)}Dataset = defineDataset({
+export const ${scaffoldBinding('dataset', name)} = defineDataset({
   name: '${itemNameFor(toSnakeCase(name), namespace)}',
   label: '${toTitleCase(name)}',
   object: ${tsString(object.name)},
@@ -1048,8 +1032,6 @@ const ${toCamelCase(name)}Dataset = defineDataset({
     { name: 'record_count', label: 'Records', aggregate: 'count', synonyms: [${tsString(seeded.measure)}] },
   ],
 });
-
-export default ${toCamelCase(name)}Dataset;
 `;
     },
   },
@@ -1057,6 +1039,7 @@ export default ${toCamelCase(name)}Dataset;
   form: {
     description: 'Data-entry form that creates a record of one object (private until shared)',
     defaultDir: 'src/forms',
+    bindingSuffix: 'Form',
     /**
      * A `form` item (ADR-0159): a named form bound to one object by `object`,
      * whose body sits at the top level. Its name is `OBJECT.KEY` — the schema
@@ -1099,7 +1082,7 @@ export default ${toCamelCase(name)}Dataset;
  * rule tells nobody by itself:
  * https://objectstack.ai/docs/automation/queues-and-assignment-rules#tell-the-person-who-received-it
  */
-const ${toCamelCase(name)}Form = defineForm({
+export const ${scaffoldBinding('form', name)} = defineForm({
   // OBJECT.KEY: the part before the dot is the object the form creates.
   name: ${tsString(`${object.name}.${toSnakeCase(name)}`)},
   object: ${tsString(object.name)},
@@ -1124,8 +1107,6 @@ ${fields}
     publicLink: ${tsString(`/forms/${toSnakeCase(name).replace(/_/g, '-')}`)},
   },
 });
-
-export default ${toCamelCase(name)}Form;
 `;
     },
   },
@@ -1158,8 +1139,11 @@ export const GENERATOR_SCAFFOLD_TARGETS: readonly {
    * is measured against a stack that declares what it binds.
    */
   binds: ScaffoldBinds;
-  /** The scaffold exports its binding by name and the barrel re-exports that name (#32153). */
-  exportsByName: boolean;
+  /**
+   * The binding the scaffold for `name` declares and exports by name, and the
+   * one name its barrel line re-exports: {@link scaffoldBinding}.
+   */
+  binding: (name: string) => string;
   itemName: (name: string, namespace?: string, bindings?: ScaffoldBindings) => string;
   /** The app navigation entry `os g` prints for the scaffold, when it has one (#32153). */
   navEntry?: (name: string, namespace?: string) => string;
@@ -1172,7 +1156,7 @@ export const GENERATOR_SCAFFOLD_TARGETS: readonly {
     stackKey: singularToPlural(type),
     namesObject: gen.namesObject,
     binds: gen.binds ?? {},
-    exportsByName: gen.exportsByName ?? false,
+    binding: (name: string) => scaffoldBinding(type, name),
     itemName: gen.itemName,
     ...(gen.navEntry ? { navEntry: gen.navEntry } : {}),
     requires: gen.requires ?? [],
@@ -1180,22 +1164,37 @@ export const GENERATOR_SCAFFOLD_TARGETS: readonly {
   }));
 
 /**
+ * The binding the scaffold `os g <type> <name>` declares, and exports BY NAME:
+ * the PascalCase of the name, then the type's {@link GENERATORS}
+ * `bindingSuffix` — `Ticket`, `TicketViews`, `CloseTicketAction`,
+ * `SupportPermissionSet`. That is the casing every file of the starter, the
+ * Blank template and the examples declares its metadata under
+ * (`export const Company`, `export const CompanyViews`), and none of them
+ * default-exports, so a scaffold written beside them is one more line of the
+ * same shape (maintainer ruling 7690621767, Q1=A+).
+ *
+ * Its first character is upper-case, so no binding this writes can be a
+ * JavaScript reserved word — every reserved word is lower-case. That is why
+ * the barrel-alias refusal this command used to run (#17410: `os g view class`
+ * wrote `export { default as class }`, which no consumer can import) is gone
+ * (Q2): the name it refused now binds `ClassViews`.
+ */
+export function scaffoldBinding(type: string, name: string): string {
+  const suffix = Object.prototype.hasOwnProperty.call(GENERATORS, type) ? GENERATORS[type].bindingSuffix : '';
+  return `${toPascalCase(name)}${suffix}`;
+}
+
+/**
  * The line `os g` appends to a directory's barrel for the scaffold `name`
  * written as `moduleSpecifier`, and the binding that line publishes: the
- * file's named export when the generator `exportsByName` (#32153), its default
- * export under {@link toCamelCase} of the name otherwise. Either way the
- * published binding is `toCamelCase(name)`, which every refusal layer is
- * measured against. Exported so a pin reads the line the command appends.
+ * file's named export, {@link scaffoldBinding}, re-exported under its own name
+ * — `export { TicketViews } from './ticket.view.js'`, the shape of every line
+ * of the starter's barrels. Exported so a pin reads the line the command
+ * appends, and so `os init` writes its starter's barrel lines through it.
  */
 export function barrelExportLine(type: string, name: string, moduleSpecifier: string): { binding: string; line: string } {
-  const binding = toCamelCase(name);
-  const byName = Object.prototype.hasOwnProperty.call(GENERATORS, type) && GENERATORS[type].exportsByName === true;
-  return {
-    binding,
-    line: byName
-      ? `export { ${binding} } from '${moduleSpecifier}';`
-      : `export { default as ${binding} } from '${moduleSpecifier}';`,
-  };
+  const binding = scaffoldBinding(type, name);
+  return { binding, line: `export { ${binding} } from '${moduleSpecifier}';` };
 }
 
 /**
@@ -1359,6 +1358,12 @@ function refuseRetiredGenerator(type: string): never {
 
 function toCamelCase(str: string): string {
   return str.replace(/[-_]([a-z])/g, (_, c) => c.toUpperCase());
+}
+
+/** {@link toCamelCase} with its first character upper-cased: `order_line` → `OrderLine`. */
+function toPascalCase(str: string): string {
+  const camel = toCamelCase(str);
+  return camel.charAt(0).toUpperCase() + camel.slice(1);
 }
 
 function toTitleCase(str: string): string {
@@ -1975,7 +1980,8 @@ async function runMetadataGeneration(
     //
     // Placed here on purpose, and the position is the ruling: every derivation
     // this command performs — `toSnakeCase` for the metadata name and the
-    // filename, `toCamelCase` for the binding and the barrel alias,
+    // filename, `scaffoldBinding` for the binding the file and its barrel
+    // line export,
     // `toTitleCase` for the labels — happens BELOW this line, so a refused
     // name is never folded into a legal-looking one on the way to a
     // diagnostic. It sits after the type roster so that `os g <unknown-type>
@@ -2166,7 +2172,7 @@ async function runMetadataGeneration(
     // every emission site of every generator (14 across 7 when it landed)
     // instead of one patch per site.
     const content = generator.generate(name, namespace, bindings);
-    const { line: exportLine } = barrelExportLine(type, name, moduleSpecifier);
+    const { binding, line: exportLine } = barrelExportLine(type, name, moduleSpecifier);
 
     // ⛔ REFUSE rather than rewrite (#16541).
     //
@@ -2178,10 +2184,11 @@ async function runMetadataGeneration(
     //
     // The criterion is PARSEABILITY, not a charset. `findEmissionParseFailures`
     // asks the compiler about the bytes above and about nothing else, which is
-    // why it also covers what a rule about identifier characters would miss —
-    // a reserved word is illegal as a `const` binding and legal as an
-    // `export { default as … }` alias, and `${toCamelCase(name)}Views` parses
-    // for a name that bare `${toCamelCase(name)}` refuses.
+    // why it also covers what a rule about identifier characters would miss.
+    // Since the bindings became PascalCase (`scaffoldBinding`) a name inside
+    // the charset can no longer reach it through the binding — no reserved
+    // word starts upper-case — so it stands as the backstop for every other
+    // byte a name is interpolated into.
     //
     // Which names this command should ACCEPT — and whether it should normalise
     // the ones it does, the way `os create` derives its identifier since
@@ -2201,7 +2208,7 @@ async function runMetadataGeneration(
       printError('Refusing to generate — the TypeScript this would write does not parse');
       console.log('');
       console.log(`  ${chalk.dim('Name:')}       ${chalk.white(name)}`);
-      console.log(`  ${chalk.dim('Identifier:')} ${chalk.white(toCamelCase(name))}`);
+      console.log(`  ${chalk.dim('Identifier:')} ${chalk.white(binding)}`);
       console.log('');
       for (const failure of parseFailures) {
         console.log(`  ${chalk.white(failure.label)}`);
@@ -2234,96 +2241,7 @@ async function runMetadataGeneration(
         `  that survives as an identifier — \`${CLI_ALIAS} g ${type} order_line\` works,`,
       ));
       console.log(chalk.dim(
-        '  and binds `orderLine`.',
-      ));
-      console.log('');
-      process.exit(1);
-    }
-
-    // ⛔ REFUSE a barrel alias no consumer can IMPORT BY NAME (#17410).
-    //
-    // The two checks above are each satisfied, correctly, by a name whose
-    // emitted binding is still unusable — and the comment on the parse check
-    // says why in its own words: a reserved word "is illegal as a `const`
-    // binding and legal as an `export { default as … }` alias". `class` is
-    // inside the charset (all lowercase letters), `const classViews:` parses,
-    // `export { default as class } from './class.view.js'` parses, and
-    // `import { class } from './views'` is a syntax error at the call site.
-    // So `os g view class` exited 0 and wrote a barrel entry that can never be
-    // named — the failure deferred into the author's own file, where it reads
-    // as their mistake.
-    //
-    // The question is the CONSUMER's, which is why it is asked here and not in
-    // the check above: that one asks whether the bytes we write parse, this one
-    // asks whether the binding those bytes publish can be imported. Both ask
-    // the compiler; neither states a rule of its own. ⛔ Not a third charset
-    // (the #16726 ruling forbids one, and none is added — no character is
-    // judged), and ⛔ not a sanitiser: it refuses and rewrites nothing, so the
-    // name the author wrote stays the name that lands.
-    //
-    // Placed LAST of the three on purpose. Each layer asks a strictly narrower
-    // question than the one before — legal characters, then parseable bytes,
-    // then an importable binding — and being last means it changes the verdict
-    // of neither: every name the layers in front already refuse still meets
-    // their diagnostic, with their wording, and `os g object class` is still
-    // the compiler's "not allowed as a variable declaration name" rather than
-    // this. It only ever narrows, and only for names all three would otherwise
-    // have admitted.
-    //
-    // Ahead of the dry-run branch for the same reason the parse check is: a
-    // preview that prints an unusable barrel and exits 0 is the same defect in
-    // preview form.
-    const barrelAlias = toCamelCase(name);
-    const aliasRefusal = await findBarrelAliasRefusal(barrelAlias);
-    if (aliasRefusal) {
-      printError('Refusing to generate — the barrel line this would write could not be imported');
-      console.log('');
-      console.log(`  ${chalk.dim('Name:')}       ${chalk.white(name)}`);
-      console.log(`  ${chalk.dim('Identifier:')} ${chalk.white(barrelAlias)}`);
-      console.log(`  ${chalk.dim('Barrel:')}     ${chalk.white(exportLine)}`);
-      console.log('');
-      console.log(`  ${chalk.white(path.join(dir, 'index.ts'))}`);
-      for (const diagnostic of aliasRefusal) {
-        console.log(chalk.dim(`    ${diagnostic}`));
-      }
-      console.log('');
-      console.log(chalk.dim(
-        `  That line parses — an export clause admits a reserved word as an alias — so`,
-      ));
-      console.log(chalk.dim(
-        `  it would have been written. What cannot be written is the other half: a`,
-      ));
-      console.log(chalk.dim(
-        `  consumer has to name it, and \`import { ${barrelAlias} } from …\` is what the`,
-      ));
-      console.log(chalk.dim(
-        '  compiler refused above. Nothing was written.',
-      ));
-      console.log('');
-      console.log(chalk.dim(
-        `  \`${barrelAlias}\` is a reserved word in this position. The rule is not this`,
-      ));
-      console.log(chalk.dim(
-        '  command\'s and it is not a charset: it is the compiler, asked whether the',
-      ));
-      console.log(chalk.dim(
-        '  binding your name publishes can be imported by that name. Reserved only in',
-      ));
-      console.log(chalk.dim(
-        '  some contexts — `type`, `as`, `from`, `async`, `get`, `set` — are accepted,',
-      ));
-      console.log(chalk.dim(
-        '  because a consumer can import those.',
-      ));
-      console.log('');
-      console.log(chalk.dim(
-        // ⛔ Deliberately NOT derived from what the author typed — a suggestion
-        // built from the refused name is the sanitiser this layer declines to
-        // be, arriving one keystroke later. Same reasoning as the #16726 gate.
-        `  Pick a name that survives as an import binding — \`${CLI_ALIAS} g ${type} order_line\``,
-      ));
-      console.log(chalk.dim(
-        '  works, and binds `orderLine`.',
+        `  and binds \`${scaffoldBinding(type, 'order_line')}\`.`,
       ));
       console.log('');
       process.exit(1);
@@ -2376,7 +2294,7 @@ async function runMetadataGeneration(
         barrelBefore = fs.readFileSync(indexPath, 'utf-8');
         // Asked of the compiler, never `includes` (#20215): see
         // `barrelExportsBinding` for the names a substring test dropped.
-        if (!(await barrelExportsBinding(barrelBefore, barrelAlias))) {
+        if (!(await barrelExportsBinding(barrelBefore, binding))) {
           fs.appendFileSync(indexPath, exportLine + '\n');
           barrelWritten = true;
           written.push(`Updated ${dir}/index.ts with export`);
