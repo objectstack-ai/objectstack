@@ -133,6 +133,7 @@ import { scheduleLegacySsoSecretMigration } from './sso-client-secret.js';
 import { reportSsoProvidersWithNonBareDomainEntries } from './sso-stored-domain-entries.js';
 import { reportSsoProviderAccessSweep } from './sso-provider-lifecycle.js';
 import { retireDevSeedCredentials, type DevSeedRetirementEngine } from './dev-seed-credential-retirement.js';
+import { endOpenedAsSessionsAtUpgrade, type OpenedAsUpgradeEngine } from './opened-as-sessions-end-at-upgrade.js';
 import {
   directSignInNetworkRefusal,
   isDirectSignInDoorNavigation,
@@ -1929,6 +1930,15 @@ export class AuthPlugin implements Plugin {
         authContext: async () => (authManager ? await authManager.getAuthContext() : undefined),
         logger: ctx.logger,
       });
+    });
+
+    // Sessions opened as another user before this release end at upgrade:
+    // on `kernel:ready`, so it has settled before the socket opens. Never
+    // fails the boot (`opened-as-sessions-end-at-upgrade.ts`).
+    ctx.hook('kernel:ready', async () => {
+      let ql: OpenedAsUpgradeEngine | undefined;
+      try { ql = ctx.getService<OpenedAsUpgradeEngine>('objectql'); } catch { ql = undefined; }
+      await endOpenedAsSessionsAtUpgrade({ engine: ql, logger: ctx.logger });
     });
 
     // Dev-only: provision a known, loginable platform admin on an empty DB.

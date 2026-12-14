@@ -287,7 +287,7 @@ export function isLiveSession(row: Record<string, any>, now: number): boolean {
  * is not paging; the walk stops there and reports the read unfinished, so no
  * caller claims a completeness it did not reach.
  */
-async function walkByKey(
+export async function walkByKey(
   engine: ForcedResetRevocationEngine & { find(object: string, query?: unknown, opts?: unknown): Promise<unknown> },
   object: string,
   where: Record<string, unknown>,
@@ -355,6 +355,32 @@ function endedBefore(ended: EndedRows, id: string): boolean {
   return true;
 }
 
+/**
+ * Tombstone one `sys_session` row in place (ADR-0069 D4): `revoked_at`, the
+ * `revoke_reason` given and a past `expires_at`, so its next request is
+ * unauthenticated and the row stays as the record of why. `true` when the
+ * write landed; never throws. Every session this module ends goes through
+ * here, and so does the end of opened-as sessions past their lifetime at
+ * upgrade (`opened-as-sessions-end-at-upgrade.ts`).
+ */
+export async function tombstoneSession(
+  engine: Pick<ForcedResetRevocationEngine, 'update'>,
+  id: string,
+  now: number,
+  reason: string,
+): Promise<boolean> {
+  try {
+    await engine.update(
+      SystemObjectName.SESSION,
+      { id, expires_at: new Date(now - 1000), revoked_at: new Date(now), revoke_reason: reason },
+      { context: SYSTEM_CTX },
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** What {@link endSessionsActingFor} did. */
 export interface EndedSessions {
   /** Live sessions tombstoned. */
@@ -417,20 +443,10 @@ export async function endSessionsActingFor(
       pageSize,
       async (row, id) => {
         if (!isLiveSession(row, now) || endedBefore(ended, id)) return;
-        try {
-          await engine.update(
-            SystemObjectName.SESSION,
-            {
-              id,
-              expires_at: new Date(now - 1000),
-              revoked_at: new Date(now),
-              revoke_reason: reason,
-            },
-            { context: SYSTEM_CTX },
-          );
+        if (await tombstoneSession(engine, id, now, reason)) {
           ended.ids.add(id);
           result.ended += 1;
-        } catch {
+        } else {
           result.failed += 1;
         }
       },
