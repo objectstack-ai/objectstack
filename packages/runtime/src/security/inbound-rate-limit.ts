@@ -400,7 +400,7 @@ export type InboundRateLimitHost = Pick<PluginContext, 'getKernel' | 'getService
 export interface KernelInboundRateLimitOptions {
     /** The authored `server.security.rateLimit` budget. */
     budget?: InboundRateLimitBudget;
-    /** The authored `server.trustProxy`, either form — as {@link InboundRateLimitOptions.trustProxy}. */
+    /** The authored `server.trustProxy` (`false` or the trusted-network form) — as {@link InboundRateLimitOptions.trustProxy}. */
     trustProxy?: unknown;
     logger?: RateLimitLogger;
     /** As {@link InboundRateLimitOptions.logPrefix}. */

@@ -291,6 +291,7 @@ describe('ADR-0069 D5/D7 — under the trusted-network form the client is read f
     expect(managerWith(PROXY_NETWORKS).trustsForwardedHeaders()).toBe(true);
     expect(managerWith(false).trustsForwardedHeaders()).toBe(false);
     expect(managerWith(undefined).trustsForwardedHeaders()).toBe(false);
+    expect(() => managerWith(true)).toThrow(/`true` is refused/);
     expect(() => managerWith({ networks: ['proxy.internal'] })).toThrow(/"proxy\.internal"/);
   });
 });
