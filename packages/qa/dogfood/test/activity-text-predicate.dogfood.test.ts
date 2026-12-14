@@ -41,7 +41,8 @@
 //   before; the control filters every column of a pinned parent, as before.
 // - The platform admin, granted the fixture's two capabilities and so served
 //   every field of every object these rows can concern, filters and searches
-//   all three members with no parent named, as before.
+//   the ledger and the approval snapshot with no parent named, and the
+//   activity stream with its parent named, as before.
 //
 // Fixtures are synthetic. ⚠️ No test title states a value or a column.
 // `@objectstack/plugin-audit` resolves through its BUILT output here (a ledgered
@@ -492,14 +493,19 @@ describe('[#21154] a query over activity text or the approval snapshot, by a rea
     }
   });
 
-  it('control: the platform admin, served every field of every object, filters the activity stream, the ledger and the approval snapshot with no parent named, as before', async () => {
+  // The activity text can also name a record a parent references, by its
+  // title, and a query over it with no parent named is answered only for a
+  // reader served every such title of every registered object. This boot
+  // registers a reference whose target it does not register, a title no
+  // reader is served, so the admin names the parent here.
+  it('control: the platform admin, served every field of every object, filters the ledger and the approval snapshot with no parent named, and the activity stream of a named parent, as before', async () => {
     const answered = async (object: string, where: unknown, extra = '') => {
       const a = await list('admin', object, where, extra);
       expect(a.status, a.text).toBe(200);
       return a.rows;
     };
-    expect(await answered('sys_activity', { summary: { $contains: STORED.masked[1] } })).toBeGreaterThan(0);
-    expect(await answered('sys_activity', { summary: { $contains: NOMATCH } })).toBe(0);
+    expect(await answered('sys_activity', { object_name: OBJ, summary: { $contains: STORED.masked[1] } })).toBeGreaterThan(0);
+    expect(await answered('sys_activity', { object_name: OBJ, summary: { $contains: NOMATCH } })).toBe(0);
     expect(await answered('sys_audit_log', { new_value: { $contains: STORED.masked[1] } })).toBeGreaterThan(0);
     expect(await answered('sys_audit_log', { new_value: { $contains: NOMATCH } })).toBe(0);
     expect(await answered('sys_audit_log', {}, `&$search=${encodeURIComponent(STORED.masked[1])}`)).toBeGreaterThan(0);

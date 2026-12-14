@@ -91,6 +91,27 @@
  * calls per registered object per such query. A reader withheld any field
  * anywhere is refused an unpinned query, as before.
  *
+ * ## A referenced record's title
+ *
+ * An activity row's text can also name a record its parent REFERENCES, by
+ * that record's title: a field of another object, which the served rows carry
+ * only to a reader served that title (`referenceTitlesPerRead`, the field
+ * redaction's answer, and its object-level admission). A query that names a
+ * column which can carry such a title ({@link ParentFieldQueryGuard.titleColumns})
+ * is judged against those titles too, for every object it is judged against
+ * above: it is refused when the reader is not served the title of a record
+ * one of that object's reference fields can name, or is refused that record's
+ * object. The question is that answer itself, asked of every reference field
+ * an activity text about the object can be composed from
+ * ({@link titleSourceFieldsOf}), read from its definition and never from a
+ * row, so the verdict does not depend on the query's values. A reference into
+ * an object that is not registered serves no title to anyone, as on the
+ * served rows, so a query that can reach one is refused for every non-system
+ * reader. A reader served every such title, a reference into an object
+ * titled by its id, and a deployment with no security service query the
+ * column as before. The ledger's snapshots name a referenced record by its
+ * id, so its guard declares no such column.
+ *
  * ## Which clauses
  *
  * The clause set of the engine's predicate guard (plugin-security
@@ -129,12 +150,26 @@
 
 import { operationUserMessage, type UserMessageCaller } from '@objectstack/core';
 import { sideCopyColumnsOf } from './side-copy-columns.js';
-import { FieldReferenceSchema } from '@objectstack/spec/data';
+import { FieldReferenceSchema, resolveDisplayField } from '@objectstack/spec/data';
 import { ACTIVITY_STAMPED_COLUMNS } from './activity-changed-fields.js';
-import { resolveServedFields, type FieldRedactionLogger, type FieldVisibilitySource } from './served-fields.js';
+import {
+  resolveServedFields,
+  servedFieldsPerRead,
+  type FieldRedactionLogger,
+  type FieldVisibilitySource,
+} from './served-fields.js';
+import { milestoneTokenNames } from './activity-summary-message.js';
+import {
+  isPlatformMaintainedColumn,
+  referenceTitlesPerRead,
+  type ActivityFieldVisibilitySource,
+  type ReferenceTitlesServedFor,
+} from './activity-field-redaction.js';
 import { parseActivityParentObject, type ActivityMiddlewareEngine } from './activity-read-visibility.js';
 
 const SYSTEM_CTX = { isSystem: true } as const;
+/** Names this guard in the served-fields answer's log lines. */
+const QUERY_GUARD_SEAM = 'activity query guard';
 const READ_OPS = new Set(['find', 'findOne', 'count', 'aggregate']);
 
 /** Logical keys of the FilterCondition grammar — never field names. */
@@ -148,13 +183,18 @@ export interface ParentFieldQueryGuard {
   readonly columns: readonly string[];
   /** The sentence that follows the engine's words in a refusal. */
   readonly remedy: string;
+  /**
+   * Those of {@link columns} that can also carry the title of a record the
+   * row's parent references (see "A referenced record's title").
+   */
+  readonly titleColumns: readonly string[];
 }
 
-const remedy = (what: string) =>
+const remedy = (what: string, titles = '') =>
   ` ${what} carries field values of the record its row is about, so a query may filter, sort, search, group ` +
   'or aggregate by it only for a caller served every field of the objects it can reach: one parent object ' +
   'named by equality on object_name, or every object when it names none or when the named object\'s ' +
-  'copies in this column can carry other objects\' values.';
+  `copies in this column can carry other objects' values.${titles}`;
 
 /**
  * The activity stream: the columns the field redaction narrows (see its header
@@ -167,7 +207,15 @@ export const ACTIVITY_QUERY_GUARD: ParentFieldQueryGuard = Object.freeze({
   // [ADR-0139 E6] The two writer-stamped columns too: a membership probe on
   // `changed_fields` over a served row would count changes to a withheld field.
   columns: Object.freeze(['summary', 'record_label', 'metadata', ...ACTIVITY_STAMPED_COLUMNS]),
-  remedy: remedy('An activity column'),
+  remedy: remedy(
+    'An activity column',
+    ' It can also name, by its title, a record those objects reference, so that caller must also be served ' +
+      'the title of every record their reference fields can name.',
+  ),
+  // The columns the field redaction drops a referenced title from: the two
+  // texts, and the change code inside `metadata`. The stamped columns hold
+  // field names, never a title.
+  titleColumns: Object.freeze(['summary', 'record_label', 'metadata']),
 });
 
 /** The compliance ledger: the before/after snapshots the CRUD mirror writes. */
@@ -175,6 +223,8 @@ export const AUDIT_LOG_QUERY_GUARD: ParentFieldQueryGuard = Object.freeze({
   object: 'sys_audit_log',
   columns: Object.freeze(['old_value', 'new_value']),
   remedy: remedy('A ledger snapshot column'),
+  // A snapshot holds a reference field's stored id, never the referenced title.
+  titleColumns: Object.freeze([]),
 });
 
 /**
@@ -354,6 +404,8 @@ export type GuardSearchFieldWithholder = (request: {
 /** The engine slice the declared set is read from: its object registry. */
 export interface ParentObjectRegistryEngine extends Omit<ActivityMiddlewareEngine, 'registerMiddleware'> {
   registry?: { getAllObjects?(): ReadonlyArray<{ name?: unknown }> };
+  /** An object's registered definition: the reference fields a title is judged by. */
+  getSchema?(object: string): unknown;
   registerMiddleware?(
     fn: Parameters<NonNullable<ActivityMiddlewareEngine['registerMiddleware']>>[0],
     options?: { object?: string; withholdSearchFields?: GuardSearchFieldWithholder },
@@ -380,21 +432,86 @@ export function declaredParentObjects(engine: ParentObjectRegistryEngine): strin
 /**
  * Is `context` withheld a field of ANY object of the declared set? `true` too
  * when the engine cannot say which objects are registered. One per-object
- * question, the pinned query's own ({@link readerWithholdsParentField}), asked
- * in turn and stopped at the first object that withholds.
+ * question, the pinned query's own ({@link readerWithholdsParentField}) and,
+ * when given, `alsoWithholds` (the referenced-title question,
+ * {@link readerWithheldReferencedTitle}), asked in turn and stopped at the
+ * first object that withholds.
  */
 export async function readerWithholdsAnyDeclaredParentField(
   engine: ParentObjectRegistryEngine,
   security: FieldVisibilitySource,
   context: unknown,
   logger?: FieldRedactionLogger,
+  alsoWithholds?: (object: string) => Promise<boolean>,
 ): Promise<boolean> {
   const declared = declaredParentObjects(engine);
   if (declared === null) return true;
   for (const object of declared) {
     if (await readerWithholdsParentField(security, object, context, logger)) return true;
+    if (alsoWithholds && (await alsoWithholds(object))) return true;
   }
   return false;
+}
+
+/**
+ * The fields of the object `def` declares that an activity text about its
+ * records can be composed from, and so can name a referenced record by its
+ * title: every field but the columns the platform maintains itself
+ * ({@link isPlatformMaintainedColumn}, which an activity row never carries as
+ * a change), plus the object's title field (ADR-0079 `resolveDisplayField`,
+ * the record label's source) and every `{token}` of its current
+ * `activityMilestones` summaries, whatever their kind. A milestone row written
+ * under an earlier declaration is withheld as a row from a narrowed reader
+ * (`keptRowsOfParent`), so the current declaration is the one asked. A title
+ * field that cannot be resolved adds every field (fail closed).
+ */
+export function titleSourceFieldsOf(def: unknown): string[] {
+  const fields = isRecord(def) ? def.fields : undefined;
+  if (!isRecord(fields)) return [];
+  const out = new Set<string>();
+  for (const [key, field] of Object.entries(fields)) {
+    if (!isPlatformMaintainedColumn(key, field)) out.add(key);
+  }
+  let title: string | undefined;
+  try {
+    title = resolveDisplayField(def as Parameters<typeof resolveDisplayField>[0]);
+  } catch {
+    return Object.keys(fields);
+  }
+  if (title && title in fields) out.add(title);
+  const milestones = (def as { activityMilestones?: unknown }).activityMilestones;
+  if (Array.isArray(milestones)) {
+    for (const milestone of milestones) {
+      if (!isRecord(milestone) || typeof milestone.summary !== 'string') continue;
+      for (const token of milestoneTokenNames(milestone.summary)) if (token in fields) out.add(token);
+    }
+  }
+  return [...out];
+}
+
+/**
+ * Is the reader `titles` answers for withheld the title of a record one of
+ * `object`'s reference fields can name in its activity text
+ * ({@link titleSourceFieldsOf}), or refused that record's object? The
+ * question is the field redaction's own ({@link referenceTitlesPerRead}),
+ * which answers `true` for a field that is not a reference. An object whose
+ * definition cannot be read declares no reference here, as it declares none
+ * to the redaction: its rows' titles are served as the redaction serves them.
+ */
+export async function readerWithheldReferencedTitle(
+  engine: ParentObjectRegistryEngine,
+  titles: ReferenceTitlesServedFor,
+  object: string,
+): Promise<boolean> {
+  let def: unknown;
+  try {
+    def = engine.getSchema?.(object);
+  } catch {
+    def = undefined;
+  }
+  const sources = titleSourceFieldsOf(def);
+  if (sources.length === 0) return false;
+  return !(await titles(object, sources));
 }
 
 /** The refusal's shape — the engine's `PermissionDeniedError` envelope. */
@@ -449,7 +566,7 @@ export function parentFieldQueryRefusal(
 async function guardRefuses(
   engine: ParentObjectRegistryEngine,
   guard: ParentFieldQueryGuard,
-  security: FieldVisibilitySource,
+  security: ActivityFieldVisibilitySource,
   where: unknown,
   named: NamedValueBearingColumns,
   context: unknown,
@@ -457,11 +574,25 @@ async function guardRefuses(
 ): Promise<boolean> {
   const parent = pinnedParentObject(where, guard.object);
   const askEveryObject = parent === null || reachesSideCopy(guard.object, parent, named);
+  // A column that can carry a referenced title is judged against those titles
+  // too, by the redaction's own answer, one per target object per query.
+  const titled = [...named.aggregate, ...named.predicate].some((c) => guard.titleColumns.includes(c));
+  const titles = titled
+    ? referenceTitlesPerRead(
+        (object) => engine.getSchema?.(object),
+        security,
+        context,
+        servedFieldsPerRead(security, context, logger, QUERY_GUARD_SEAM),
+        logger,
+      )
+    : null;
+  const titleWithheld = titles ? (object: string) => readerWithheldReferencedTitle(engine, titles, object) : undefined;
   try {
     if (!askEveryObject && parent !== null) {
-      return await readerWithholdsParentField(security, parent, context, logger);
+      if (await readerWithholdsParentField(security, parent, context, logger)) return true;
+      return titleWithheld ? await titleWithheld(parent) : false;
     }
-    return await readerWithholdsAnyDeclaredParentField(engine, security, context, logger);
+    return await readerWithholdsAnyDeclaredParentField(engine, security, context, logger, titleWithheld);
   } catch (err) {
     logger.warn(
       `[audit] ${guard.object} query guard: could not tell whether the caller is served every field of ` +
