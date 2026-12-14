@@ -6,7 +6,9 @@
  * Every door is driven for real: a real `AuthManager` (admin plugin on) over a
  * real `ObjectQL` engine (better-sqlite3, this plugin's own manifest), behind
  * `AuthPlugin.registerAuthRoutes` mounted on a Hono app, so the ban is written
- * by the `/admin/ban-user` mount a platform administrator calls. The doors read:
+ * by the doors a platform administrator calls: the `/admin/ban-user` mount, and
+ * the general user update (`/admin/update-user`), which writes the same ban
+ * fields and holds the same rule. The doors read:
  *
  *  - the API key, judged by the key-admission seam (`resolveApiKeyAdmission`);
  *  - password sign-in (`/sign-in/email`), the vendor's `BANNED_USER`;
