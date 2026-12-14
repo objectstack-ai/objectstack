@@ -62,6 +62,7 @@
 import { ACCEPT_INVITATION_ONE_STEP_PATH } from './invitation-mailbox-proof.js';
 import { isCloudManaged } from '@objectstack/core';
 import { VENDOR_ROLE_SCALAR_ADMIN_PATHS } from './admin-impersonate-endpoint.js';
+import { completeAdminUpdateUserBanExpiry } from './admin-update-user-ban-expiry.js';
 import { setAuthActorResolver } from './auth-actor-attribution.js';
 import { AuthManager } from './auth-manager.js';
 import { passwordSignInDoorOf, recordLockoutRequest } from './auth-manager-sign-in-lockout.js';
@@ -547,6 +548,12 @@ export async function globalBeforeHook(
     if (actor?.userId) await this.assertActorNotHeld(actor);
     // fall through — the vendor still authorizes everything it owns
   }
+
+  // ── a ban the administrator's user update writes carries its expiry ──
+  // The same rule the `/admin/ban-user` mount holds (`applyUserBan`): a ban
+  // that names no expiry is in force until it is lifted.
+  // `admin-update-user-ban-expiry.ts` carries the contract.
+  completeAdminUpdateUserBanExpiry(ctx);
 
   // ── #10069: the ADMIN revoke that identifies NO record must not ──
   // report success either. better-auth 1.7.1's `admin/revoke-user-
