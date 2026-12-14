@@ -7,7 +7,7 @@ description: The two platform chat agents (ask and build), how skills extend the
 Part of the [AI module](/docs/ai). In the **open edition**, agents, tools, and
 skills are **typed metadata**. You author **skills** (`defineSkill`) to extend
 the two chat agents, which stay the platform's, and tool records are optional
-(see below). A package may also declare [an agent of its own](#you-extend-the-platform-with-skills-not-agents)
+(see below). A package may also declare [an agent of its own](#you-extend-the-platform-with-skills-and-with-agents-of-your-own)
 with `defineAgent`: a job on one record, not a chat agent. All of it comes from
 the open `@objectstack/spec/ai` package, and an
 external AI client (Claude, Cursor, a local model — any MCP client) reaches your
@@ -195,7 +195,7 @@ On a plain-HTTP non-localhost deployment the OAuth track stays dark and the
 endpoint is API-key-only, fail-closed.
 </Callout>
 
-## You extend the platform with **skills**, not agents
+## You extend the platform with **skills**, and with agents of your own
 
 <Callout type="warn">
 **"Agent skill" ≠ "authoring skill."** The `*.skill.ts` / `defineSkill` files
@@ -394,9 +394,15 @@ own `ask` / `build` records use exactly these fields):
 
 There is no `type` field and no fixed agent "type" taxonomy — behaviour comes from
 persona, instructions, skills, and tools. There are no `triggers` / `schedule`
-fields on an agent; drive agents from [Flows/Workflows](/docs/automation), or — on
-the **ObjectOS** runtime — via the in-product chat endpoint
-(`/api/v1/ai/*`). On the open-source framework, invoke the underlying Actions/Flows through
+fields on an agent. The platform's chat agents (`ask`, `build`) are reached
+through their chat surface — on the **ObjectOS** runtime, the in-product chat
+endpoint (`/api/v1/ai/*`). A package's own agent is not a chat agent and is not
+offered in chat: its one entry is the test panel on its page in Studio, where an
+administrator runs it synchronously on one record
+([ADR-0164](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0164-customer-agents.md)
+D4). Running an agent from a record trigger or a schedule, picking one in chat,
+and an AI step in a flow are not decided yet (ADR-0164, *Not decided here*). On
+the open-source framework, invoke the underlying Actions/Flows through
 `@objectstack/mcp`.
 
 <Callout type="warn">
@@ -418,7 +424,7 @@ record is shaped (that schema and the `defineAgent` factory are part of the open
 `@objectstack/spec/ai` package). The `agent` metadata type is
 `allowRuntimeCreate: true` / `allowEnvironmentOverlay: false` (ADR-0164 D1 and D2): a
 package may declare its own agent within the bounds
-[above](#you-extend-the-platform-with-skills-not-agents), and no agent is overridden.
+[above](#you-extend-the-platform-with-skills-and-with-agents-of-your-own), and no agent is overridden.
 Such an agent is a job on one record, not a chat agent. The **cloud / Enterprise**
 in-product chat runtime still offers only the two platform agents `ask` and `build`,
 so you extend chat by authoring a **skill** (open metadata) that attaches to `ask`.
