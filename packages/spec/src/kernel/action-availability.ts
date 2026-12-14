@@ -49,7 +49,11 @@ export type ActionAvailability =
       feature: PublicAuthFeatureName;
       /** That flag's semantics, which decided the verdict. */
       semantics: PublicAuthFeatureSemantics;
-      /** One sentence naming the gate, for a door to serve as its refusal or mark. */
+      /**
+       * The refusal a door serves as its refusal or mark: names the gate and, where the
+       * flag has guidance of its own, says where the change is made instead. One
+       * sentence or more; read it whole, never split it.
+       */
       reason: string;
     };
 
@@ -65,18 +69,63 @@ const WITHHOLDS: Record<PublicAuthFeatureSemantics, (value: boolean) => boolean>
 };
 
 /**
- * The sentence a flag withholds with when the flag has its own guidance: what
- * the deployment mode is and where the change is made instead. The hosting
- * organisation owns a cloud-managed environment's people, memberships and
- * roles, the guidance plugin-auth's own cloud-managed refusals give
- * (`CLOUD_MANAGED_REFUSAL_MESSAGES`), so the sentence sends the reader there.
+ * What a cloud-managed environment is, the opening of every `cloudManaged`
+ * refusal: the deployment mode, and that the hosting organisation owns the
+ * environment's people, memberships and roles (cloud ADR-0024 D5.2, mirrored
+ * here as ADR-0135 D5.2).
  */
-const FEATURE_REASONS: Partial<Record<PublicAuthFeatureName, string>> = {
-  cloudManaged:
-    "This action is not available on this deployment: the environment is cloud-managed (deployment feature 'cloudManaged'), "
-    + 'so its people, their memberships and their roles are managed in the organisation that hosts it, and everyone signs '
-    + "in through that organisation's identity provider. Make this change in the hosting organisation's console instead; "
-    + 'a person is added to this environment in Setup → Users.',
+const CLOUD_MANAGED_OPENING =
+  "This action is not available on this deployment: the environment is cloud-managed (deployment feature 'cloudManaged'), "
+  + 'so its people, their memberships and their roles are managed in the organisation that hosts it, and everyone signs '
+  + "in through that organisation's identity provider.";
+
+/**
+ * Where a person is added on a cloud-managed environment instead of by an
+ * invitation or a local account: the one home of the Setup → Users wording
+ * here, as `CLOUD_MANAGED_REFUSAL_MESSAGES` keeps plugin-auth's in one place.
+ */
+const CLOUD_MANAGED_ADD_PERSON = 'Add the person in Setup → Users instead; they sign in through that identity provider.';
+
+/**
+ * The closing sentence of a `cloudManaged` refusal, per action: where the
+ * change is made instead, or, where nothing in the environment makes it, what
+ * is not done here. Each says what plugin-auth's own refusal of the door the
+ * action calls says (`CLOUD_MANAGED_REFUSAL_MESSAGES`), so the mark and the
+ * door's answer send the reader to the same place. Keyed by the action's
+ * `<object>.actions.<action>` path, one entry per action booked under
+ * `cloudManaged` in {@link PUBLIC_AUTH_FEATURES}: the unit test refuses a booked
+ * action that falls through to {@link CLOUD_MANAGED_DEFAULT_CLOSING}, so a
+ * newly booked action arrives with its own sentence.
+ */
+const CLOUD_MANAGED_CLOSINGS: Readonly<Record<string, string>> = {
+  'sys_user.actions.invite_user': CLOUD_MANAGED_ADD_PERSON,
+  'sys_member.actions.invite_user': CLOUD_MANAGED_ADD_PERSON,
+  'sys_invitation.actions.invite_user': CLOUD_MANAGED_ADD_PERSON,
+  'sys_organization.actions.invite_user': CLOUD_MANAGED_ADD_PERSON,
+  'sys_invitation.actions.resend_invitation': CLOUD_MANAGED_ADD_PERSON,
+  'sys_invitation.actions.copy_invitation_link': CLOUD_MANAGED_ADD_PERSON,
+  'sys_invitation.actions.admit_invitation': CLOUD_MANAGED_ADD_PERSON,
+  'sys_user.actions.create_user': CLOUD_MANAGED_ADD_PERSON,
+  'sys_user.actions.set_user_password': 'No local password is set here for anyone, an administrator included.',
+  'sys_member.actions.remove_member': "Remove the member in the hosting organisation's console instead.",
+  'sys_member.actions.update_member_role': "Change the member's role in the hosting organisation's console instead.",
+  'sys_member.actions.transfer_ownership': "Change the member's role in the hosting organisation's console instead.",
+  'sys_organization.actions.leave_organization': 'Ask the hosting organisation to remove you instead.',
+  'sys_invitation.actions.accept_invitation': 'Ask the hosting organisation to add you instead.',
+  'sys_organization.actions.create_organization': 'An organization, which would make you its owner, is not created here.',
+  'sys_organization.actions.delete_organization': 'An organization, and every membership in it, is not deleted here.',
+};
+
+/** The closing for a `cloudManaged`-booked action {@link CLOUD_MANAGED_CLOSINGS} has no entry for. */
+const CLOUD_MANAGED_DEFAULT_CLOSING = "Make this change in the hosting organisation's console instead.";
+
+/**
+ * The refusal a flag withholds with when the flag has its own guidance: what
+ * the deployment mode is and, per action, where the change is made instead.
+ * `undefined` for a flag with none, which takes its semantics' sentence.
+ */
+const FEATURE_REASONS: Partial<Record<PublicAuthFeatureName, (path: string) => string>> = {
+  cloudManaged: (path) => `${CLOUD_MANAGED_OPENING} ${CLOUD_MANAGED_CLOSINGS[path] ?? CLOUD_MANAGED_DEFAULT_CLOSING}`,
 };
 
 /** The sentence each semantics withholds with, for a flag with no guidance of its own. */
@@ -127,12 +176,14 @@ export function actionFeatureGates(subject: ActionAvailabilitySubject): readonly
  * Not a predicate: the answer is an object either way, so test `.available`.
  */
 export function resolveActionAvailability(subject: ActionAvailabilitySubject, features: DeploymentFeatures): ActionAvailability {
+  const path = `${subject.object}.actions.${subject.action}`;
   for (const feature of actionFeatureGates(subject)) {
     const value = features[feature];
     if (typeof value !== 'boolean') continue;
     const { semantics } = PUBLIC_AUTH_FEATURES[feature];
     if (WITHHOLDS[semantics](value)) {
-      return { available: false, feature, semantics, reason: FEATURE_REASONS[feature] ?? REASONS[semantics](feature) };
+      const reason = FEATURE_REASONS[feature]?.(path) ?? REASONS[semantics](feature);
+      return { available: false, feature, semantics, reason };
     }
   }
   return { available: true };
