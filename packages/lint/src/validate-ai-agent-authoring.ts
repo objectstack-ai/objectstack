@@ -29,6 +29,8 @@
  *  - a skill that is not an `ask`-surface skill (`surface: 'build'`), or,
  *    where the judge holds every skill the deployment has, one that does not
  *    exist.
+ *  - a `trigger` on an agent with no `writeBack` (ADR-0165 D1): the trigger
+ *    watches the write-back object, so without one it has nothing to watch.
  *
  * `access` and `permissions` are not judged here. They were bounds of this
  * rule until the keys themselves were retired (#40906, ADR-0049; ruled void on
@@ -237,6 +239,17 @@ export function customerAgentBoundViolations(
       key: 'surface',
       message: "`surface: 'build'` is the platform's authoring product; a package's agent is an `ask` agent",
       hint: "Remove `surface` (it defaults to 'ask') or write `surface: 'ask'`.",
+    });
+  }
+  // [ADR-0165 D1] A trigger watches the agent's write-back object: the
+  // object is not a key of its own. With no `writeBack` there is nothing to
+  // watch and nowhere to write the answer, so the trigger is refused here, the
+  // one judgement the build, the publish gate and the install door share.
+  if (a.trigger !== undefined && a.trigger !== null && (a.writeBack === undefined || a.writeBack === null)) {
+    out.push({
+      key: 'trigger',
+      message: '`trigger` needs a `writeBack` target: a trigger watches the object the agent writes its answer back to, and this agent has none',
+      hint: 'Add `writeBack: { object, field }` naming the object to watch and the text field the answer goes into, or remove `trigger`.',
     });
   }
   const bySkillName = new Map<string, AnyRec>();

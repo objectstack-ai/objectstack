@@ -306,6 +306,14 @@ describe('[ADR-0164 D1] install-local refuses an agent outside the customer-agen
         expectNothingWritten(h);
     });
 
+    it('[ADR-0165 D1] a `trigger` on an agent with no `writeBack`: refused 422 at the trigger, nothing written', async () => {
+        const h = await mount(dir);
+        const res = await h.install(body([agent({ trigger: { on: 'create' } })]));
+        expectBoundsRefusal(res, ['agents[0].trigger']);
+        expect(res.payload.error.details.refusals[0].message).toContain('`trigger` needs a `writeBack` target');
+        expectNothingWritten(h);
+    });
+
     it("on an upgrade, a skill only the installed version holds does not count: refused 422, nothing written", async () => {
         const h = await mount(dir, {
             deploymentSkills: [{ name: 'ticket_legacy', surface: 'ask', _packageId: 'com.example.helpdesk' }],
@@ -317,6 +325,15 @@ describe('[ADR-0164 D1] install-local refuses an agent outside the customer-agen
 });
 
 describe('[ADR-0164 D1] install-local installs an agent within the bounds', () => {
+    it('[ADR-0165 D1] a `trigger` beside a `writeBack` on the package\'s own object installs', async () => {
+        const h = await mount(dir);
+        const res = await h.install(body([agent({
+            writeBack: { object: 'helpdesk_ticket', field: 'title' },
+            trigger: { on: 'write', condition: "record.title != ''" },
+        })]));
+        expectInstalled(res, h);
+    });
+
     it('lit control — an agent naming an `ask` skill the deployment holds installs', async () => {
         const h = await mount(dir, { deploymentSkills: [{ name: 'summarize', surface: 'ask' }] });
         expectInstalled(await h.install(body([agent({ skills: ['summarize'] })])), h);

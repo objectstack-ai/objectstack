@@ -122,6 +122,25 @@ describe('[ADR-0164 point 1] the declaration limb — a customer agent within it
     }
   });
 
+  it('[ADR-0165 D1] refuses a `trigger` on an agent with no `writeBack`, and accepts one with it', () => {
+    const trigger = { on: 'create', condition: "record.status == 'open'" };
+    const findings = validateAgentDeclarations({ agents: [{ name: 'ticket_triage', trigger }] });
+    expect(findings.map((f) => [f.severity, f.rule, f.path])).toEqual([
+      ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].trigger'],
+    ]);
+    expect(findings[0]!.message).toContain('`trigger` needs a `writeBack` target');
+    expect(
+      validateAgentDeclarations({
+        agents: [{ name: 'ticket_triage', trigger, writeBack: { object: 'ticket', field: 'summary' } }],
+      }),
+    ).toEqual([]);
+    // A `writeBack` alone is not judged here (its target is `validateAgentWriteBack`'s).
+    expect(validateAgentDeclarations({ agents: [{ name: 'a', writeBack: { object: 'ticket', field: 'summary' } }] })).toEqual([]);
+    // The shared predicate answers the same, for the install door.
+    expect(customerAgentBoundViolations({ name: 'a', trigger }, { skills: [], complete: true }).map((v) => v.key))
+      .toEqual(['trigger']);
+  });
+
   it('reports every agent with stable paths and tolerates junk shapes', () => {
     const stack = { agents: [{ name: 'a', surface: 'build' }, { name: 'b' }, { name: 'ask' }] };
     expect(validateAgentDeclarations(stack).map((f) => f.path)).toEqual(['agents[0].surface', 'agents[2].name']);
@@ -379,5 +398,31 @@ describe('[ADR-0164 point 1] the build and the publish door refuse the same agen
     expect(atPublish(within, { skills: [{ name: 'triage_rules', surface: 'build' }], complete: true }))
       .toEqual(['agents[0].skills[0]']);
     expect(atPublish(within, { skills: [{ name: 'triage_rules', surface: 'ask' }], complete: true })).toEqual([]);
+  });
+});
+
+// [ADR-0165 D1] A trigger with no write-back target is refused at the three
+// doors ADR-0164 point 1 holds a definition's bounds at: the package build,
+// the runtime publish door (here) and install (the install-local door's own
+// suite, `marketplace-install-local-agent-bounds.test.ts`).
+describe('[ADR-0165 D1] the build and the publish door refuse a trigger without writeBack', () => {
+  const bare = { name: 'ticket_triage', label: 'Triage', instructions: 'Summarise.', trigger: { on: 'write' } };
+  const bound = { ...bare, writeBack: { object: 'ticket', field: 'summary' } };
+
+  it.each(['validate', 'build', 'lint'] as const)('`os %s` refuses the trigger and passes it beside a writeBack', (command) => {
+    const paths = (stack: Record<string, unknown>) =>
+      runAuthoringRules(command, { parsed: stack, normalized: stack })
+        .filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN)
+        .map((f) => [f.severity, f.path]);
+    expect(paths({ agents: [bare] })).toEqual([['error', 'agents[0].trigger']]);
+    expect(paths({ agents: [bound] })).toEqual([]);
+  });
+
+  it('the runtime agent door refuses the trigger and passes it beside a writeBack', () => {
+    const atPublish = (item: Record<string, unknown>) =>
+      runRuntimeAuthoringRules({ type: 'agent', item, context: {} })
+        .errors.filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN).map((f) => f.path);
+    expect(atPublish(bare)).toEqual(['agents[0].trigger']);
+    expect(atPublish(bound)).toEqual([]);
   });
 });

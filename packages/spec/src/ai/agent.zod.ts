@@ -379,6 +379,15 @@ export const AGENT_DEFAULT_ROLE = 'A helpful assistant.';
 export const AGENT_WRITE_BACK_FIELD_TYPES = ['text', 'textarea', 'markdown'] as const;
 
 /**
+ * [ADR-0165 D1] The saves an agent's `trigger.on` may name: `create` after an
+ * insert, `update` after an update, `write` after either. The record-change
+ * trigger's own words without the phase: an agent trigger is after-phase only,
+ * so a model call never sits in front of a save, and there is no `delete`,
+ * because a deleted record has no field to write an answer back to.
+ */
+export const AGENT_TRIGGER_EVENTS = ['create', 'update', 'write'] as const;
+
+/**
  * AI Agent Schema
  * Definition of an autonomous agent specialized for a domain.
  *
@@ -545,6 +554,42 @@ export const AgentSchema = lazySchema(() => strictObject({
     field: z.string().min(1).describe('The text, textarea or markdown field of that object the answer is written into'),
   }).optional().describe(
     "Write-back target of a run's answer: one text, textarea or markdown field of one object, checked at publish",
+  ),
+
+  /**
+   * [ADR-0165 D1] When the agent runs by itself, in the background: after a
+   * record of its write-back object is created (`create`), updated
+   * (`update`) or either (`write`), when `condition` holds. The object is not
+   * a key: it is `writeBack.object`, so a trigger on an agent with no
+   * `writeBack` is refused at publish, package build and install
+   * (`customerAgentBoundViolations`, `@objectstack/lint`).
+   *
+   * `condition` is CEL over `record` and `previous`, the two roots a
+   * record-change flow's start condition reads, with the same meaning; a
+   * condition that cannot be evaluated starts nothing and is logged. An update
+   * that changed nothing but the write-back field never starts a run.
+   *
+   * Read by `@objectstack/trigger-record-change` (`AgentRecordTrigger`), which
+   * binds a published, active agent's trigger only where a host registered an
+   * agent-run dispatcher (`AGENT_RUN_DISPATCHER_SERVICE`) and hands the host
+   * the agent, the object, the record id and the event once the save commits.
+   * With no dispatcher — the open edition — nothing is bound, and the server
+   * says so once. A trigger grants nothing: what a run may read and write is
+   * the host's to decide.
+   */
+  trigger: strictObject({
+    surface: 'this agent trigger',
+    history: AGENT_HISTORY,
+    aliases: { event: 'on', when: 'condition' },
+  }, {
+    on: z.enum(AGENT_TRIGGER_EVENTS).describe(
+      "The saves that start a run: 'create' (after an insert), 'update' (after an update) or 'write' (after either)",
+    ),
+    condition: z.string().min(1).optional().describe(
+      'CEL over `record` and `previous` that must hold for the save to start a run (e.g. "record.status == \'open\'")',
+    ),
+  }).optional().describe(
+    "Background trigger: start a run after a record of the write-back object is created or updated, when the condition holds; needs writeBack",
   ),
 
   /** Capabilities — Skill-based (primary) */
