@@ -50,9 +50,10 @@ describe('AgentSchema.trigger (ADR-0165 D1)', () => {
   });
 
   it('the Studio agent form offers it, after the write-back section', () => {
-    const names = agentForm.sections.map((s) => s.name);
+    const sections = agentForm.sections ?? [];
+    const names = sections.map((s) => s.name);
     expect(names.indexOf('trigger')).toBe(names.indexOf('write_back') + 1);
-    const section = agentForm.sections.find((s) => s.name === 'trigger')!;
-    expect(section.fields.map((f) => (typeof f === 'string' ? f : f.field))).toEqual(['trigger']);
+    const section = sections.find((s) => s.name === 'trigger');
+    expect((section?.fields ?? []).map((f) => (typeof f === 'string' ? f : f.field))).toEqual(['trigger']);
   });
 });
