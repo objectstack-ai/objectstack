@@ -3063,16 +3063,18 @@ as well, rename it to match its type's pattern.
 </Callout>
 
 <Callout type="warn" title="`os g agent` is retired">
-There is no `agent` type. Running `os g agent <name>` fails with a message
-naming [ADR-0063](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0063-two-kernel-agents-skills-are-the-extension-primitive.md)
-and pointing at skills, rather than the generic "unknown type" listing.
+`os g` has no `agent` type. Running `os g agent <name>` fails and writes
+nothing, with a message naming
+[ADR-0164](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0164-customer-agents.md)
+rather than the generic "unknown type" listing.
 
-Agents are **platform-internal**: the kernel ships exactly two (`ask` and
-`build`), and the runtime catalog filters out every other agent record. A
-scaffolded `src/agents/*.ts` therefore passed `os validate`, published without
-complaint, and never appeared — silently. Skills (plus tools / MCP) are the
-third-party extension primitive, authored as `src/skills/<name>.skill.ts` with
-`defineSkill`; see [AI Agents](/docs/ai/agents). Scaffold one with
+A package may declare its own agent: a job that runs its `instructions` on one
+record and writes the answer to the field `writeBack` names. No scaffold is
+maintained for that shape, so write the file by hand with `defineAgent` and
+list it under `agents` in your stack; see [AI Agents](/docs/ai/agents) for the
+keys and for what `os validate` refuses. The chat agents `ask` and `build` stay
+the platform's. To extend chat, author a skill as
+`src/skills/<name>.skill.ts` with `defineSkill`, or scaffold one with
 `os g skill <name>`, which writes exactly that path.
 </Callout>
 

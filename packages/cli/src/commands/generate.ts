@@ -805,9 +805,9 @@ export default ${toCamelCase(name)}App;
 /**
  * ${toTitleCase(name)} Skill
  *
- * Skills are the third-party AI extension primitive (ADR-0063 §2) — agents are
- * platform-internal, so a skill, plus the declarative actions your app already
- * ships, is how you give the assistant a new capability.
+ * Skills are how a third party extends the platform's two chat agents, \`ask\`
+ * and \`build\` (ADR-0063 §2). A skill, plus the declarative actions your app
+ * already ships, is how you give the assistant a new capability.
  *
  * Authored through \`defineSkill\` rather than as a bare typed literal so the
  * object is parsed the moment this module loads: an unknown or retired key is
@@ -1240,16 +1240,19 @@ export function barrelModuleSpecifier(fileName: string): string {
  * routed sub-commands, and it never took a name, so a lookup placed after
  * either one answered `os generate schema` with something other than this.
  *
- * `agent` (ADR-0063 §2, which reversed ADR-0040 §3): the kernel ships exactly
- * two agents, `ask` and `build`, bound by surface and never picked from a
- * roster. Tenant / app-package agents were withdrawn, and the runtime catalog
- * filters out every non-platform agent record. The file this generator wrote
- * into `src/agents/` therefore passed `os validate`, published without
- * complaint, and was then dropped on the floor: no error at any step, the
- * agent simply never appeared. Retiring the command silently would have moved
- * that silence one step earlier instead of ending it, which is why each entry
- * owes both halves — the decision that withdrew the surface, and the surface
- * to author instead.
+ * `agent` (retired under ADR-0063 §2, kept retired after ADR-0164 D1): when
+ * the command was withdrawn, every agent was the platform's. The runtime
+ * catalog filtered out any other agent record, so the file this generator
+ * wrote into `src/agents/` passed `os validate`, published without complaint
+ * and never appeared, with no error at any step. ADR-0164 D1 has since opened
+ * the type: a package may declare its own agent (a job run on one record, its
+ * answer written to one field), judged at build, publish and install by
+ * `customerAgentBoundViolations` in `@objectstack/lint`. So the old reason no
+ * longer holds, and the refusal no longer gives it. The command stays retired
+ * for a different one: no scaffold is maintained for that shape. Each entry
+ * still owes both halves, why the command is gone and what to author instead,
+ * because a bare removal answers `Unknown type` and sends the author hunting
+ * for a spelling that does not exist.
  *
  * `schema` (maintainer ruling on #19098, comment 5856790152, letter C —
  * retired, not repaired): `os generate schema` wrote a JSON Schema of the
@@ -1274,17 +1277,24 @@ const RETIRED_GENERATORS: Record<string, {
   detail: string[];
 }> = {
   agent: {
-    reason: 'agents are platform-internal (ADR-0063 §2).',
+    reason: 'no scaffold is maintained for a package agent (ADR-0164).',
     detail: [
-      'The kernel ships exactly two agents, `ask` and `build`, bound by surface.',
-      'An agent you author still parses and still publishes — and the runtime',
-      'catalog then filters it out, so it never appears and nothing tells you.',
-      'This command scaffolded exactly that file, so it is retired, not repaired.',
+      'A package may declare its own agent: a job, not a chat persona. It runs',
+      'its `instructions` on one record and the platform writes the answer to',
+      'the one field `writeBack` names. This command has no template for that',
+      'shape, so it writes nothing. Write one by hand with `defineAgent` from',
+      '@objectstack/spec and list it under `agents` in your stack, for example:',
       '',
-      'Author a SKILL instead. Skills (plus tools / MCP) are the third-party',
-      'extension primitive ADR-0063 names — the live surface this one was not.',
+      '    src/agents/<name>.agent.ts',
       '',
-      'Scaffold one — the file lands where the loader looks for it:',
+      'It needs `name`, `label` and `instructions`. `os validate` refuses an',
+      'agent that takes a platform name (`ask`, `build`, `data_chat`,',
+      "`metadata_assistant`), declares `surface: 'build'`, sets `access` or",
+      '`permissions`, or names a `build`-surface skill your stack declares.',
+      'A run needs the AI service: an edition without it answers 501.',
+      '',
+      'The chat agents `ask` and `build` stay the platform\'s. To extend chat,',
+      'author a SKILL, which does have a scaffold:',
       '',
       '    os g skill <name>    ->  src/skills/<name>.skill.ts',
       '',

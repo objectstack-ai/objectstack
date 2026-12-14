@@ -1,18 +1,20 @@
 ---
 title: AI agents — declare tools, model and prompt
 navTitle: AI Agents
-description: The two platform agents (ask and build), how skills extend them, and the shape of an AgentSchema record
+description: The two platform chat agents (ask and build), how skills extend them, the agent a package may declare for itself, and the shape of an AgentSchema record
 ---
 
 Part of the [AI module](/docs/ai). In the **open edition**, agents, tools, and
-skills are **typed metadata**. You author **skills** (`defineSkill`) — agents are
-platform-owned and tool records are optional (see below) — from the open
-`@objectstack/spec/ai` package, and an
+skills are **typed metadata**. You author **skills** (`defineSkill`) to extend
+the two chat agents, which stay the platform's, and tool records are optional
+(see below). A package may also declare [an agent of its own](#you-extend-the-platform-with-skills-not-agents)
+with `defineAgent`: a job on one record, not a chat agent. All of it comes from
+the open `@objectstack/spec/ai` package, and an
 external AI client (Claude, Cursor, a local model — any MCP client) reaches your
 objects, queries, and business **Actions** through `@objectstack/mcp` (BYO-AI),
 all governed by RLS. This page describes that metadata and the `AgentSchema` it
-validates against. Like the rest of your metadata, you don't hand-write agents —
-Claude Code authors them from the `objectstack-ai` [skill](/docs/ai/skills); you
+validates against. Like the rest of your metadata, you rarely type it yourself:
+Claude Code authors it from the `objectstack-ai` [skill](/docs/ai/skills); you
 `os validate` and test the tools in the Console
 ([the loop](/docs/getting-started/build-with-claude-code)).
 
@@ -414,11 +416,14 @@ LLM-callable.
 <Callout type="warning">
 The agent definitions below illustrate agent **anatomy** — how an `AgentSchema`
 record is shaped (that schema and the `defineAgent` factory are part of the open
-`@objectstack/spec/ai` package). Note that the `agent` metadata type is
-`allowRuntimeCreate:false` / `allowEnvironmentOverlay:false` (ADR-0063 §2): the **cloud /
-Enterprise** in-product runtime honors only the two platform agents `ask` and
-`build`, so you do not ship a custom agent *to that runtime* — you extend it by
-authoring a **skill** (open metadata) that attaches to `ask`. In the open edition,
+`@objectstack/spec/ai` package). The `agent` metadata type is
+`allowRuntimeCreate: true` / `allowEnvironmentOverlay: false` (ADR-0164 D1 and D2): a
+package may declare its own agent within the bounds
+[above](#you-extend-the-platform-with-skills-not-agents), and no agent is overridden.
+Such an agent is a job on one record, not a chat agent. The **cloud / Enterprise**
+in-product chat runtime still offers only the two platform agents `ask` and `build`,
+so you extend chat by authoring a **skill** (open metadata) that attaches to `ask`.
+A run needs the AI service, and the open edition answers `501` without it: there,
 express the same capability as Actions / Flows plus the skills/tools its references
 point at, and reach it through `@objectstack/mcp` (BYO-AI).
 </Callout>
