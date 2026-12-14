@@ -35,12 +35,12 @@
           "icon"
         ],
         "must_not_contain": [
+          "  navigation: { mode: 'page'", "\tnavigation: { mode: 'page'", "  navigation: {mode: 'page'", "\tnavigation: {mode: 'page'",
           "mode: 'page' },",
           "  mode: 'page'", "\tmode: 'page'", "\n mode: 'page'",
           "{ mode: 'page',", "{mode: 'page',",
           ", mode: 'page'", ",mode: 'page'",
           "\nmode: 'page',", "\nmode: 'page'\n", "\nmode: 'page'\r", "\nmode: 'page' }", "\nmode: 'page'}", "\nmode: 'page' //", "\nmode: 'page' as const",
-          "  navigation: { mode: 'page'", "\tnavigation: { mode: 'page'", "  navigation: {mode: 'page'", "\tnavigation: {mode: 'page'",
           "mode: 'split'",
           "mode: 'modal'",
           "mode: 'popover'",
