@@ -1,0 +1,18 @@
+---
+'@object-ui/app-shell': patch
+---
+
+feat(app-shell): Setup has its own positions list and a page for each position
+
+Clause-②: no
+Metadata-protocol: none
+
+Setup → Positions and permissions → Positions used to show the generic metadata list, and opening a position left Setup for Studio. It is now Setup's own page:
+
+- **The list.** Every position in one searchable table: 全体成员 and 访客 first, then the positions apps ship, the organization's own and the platform's. Each row shows where the position comes from, how many people hold it, and the permission sets it uses. The search reads names, apps and permission sets, so there is no package switcher. The people count is the server's own count: each person counted once, expired assignments left out. When the server does not give a count, the row shows "—" instead of 0.
+- **A position's page.** A frame of tabs, each at its own address: 权限集, 成员 and 能做什么. 成员 shows the existing holder list for now, and 能做什么 is a placeholder.
+- **Permission sets on a position.** An app's position is read-only: it has no 移除 or 添加权限集, and it cannot be edited or deleted. A position the organization owns can add and remove sets, be edited and be deleted.
+- **全体成员.** An app's suggestion to give a set to everyone is accepted or declined right on 全体成员's page, and the decision is stored on the suggestion record. An accepted set can be removed again. Declined suggestions sit in a folded section where each can be reconsidered.
+- **Without the authoring capability.** An admin can see the same pages, with every write control absent and one line saying they can view but not change.
+
+A save the server refuses shows the server's reason, and an edit that loses a race with another person's says so and reads the position again. Studio's position pages are unchanged. The words are in Chinese and English.

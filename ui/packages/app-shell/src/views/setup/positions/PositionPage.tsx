@@ -1,0 +1,211 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * Setup → positions: one position's page (objectstack#41277; mockup
+ * `pos:NAME:sets`): the header — back to the list, the label, its source and
+ * people count, a line saying who maintains what — and the tab frame
+ * (`positionTabs.tsx`), each tab at its own address below the position.
+ *
+ * An own position, for a caller who may author, carries Edit and, under More,
+ * Delete (which confirms with the head count). Nothing on this page opens
+ * Studio (epic ruling of 2026-12-14).
+ */
+
+import * as React from 'react';
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Skeleton,
+  cn,
+} from '@object-ui/components';
+import { ChevronDown } from 'lucide-react';
+import { toast } from 'sonner';
+import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
+import { usePositionsCopy } from './positionsCopy.js';
+import { holderCountOf, isEditableSource, isEveryone, isGuest, type PositionSource, type ServedPosition } from './positionsModel.js';
+import { SourceBadge, positionLabelOf, usePositionSourceOf, usePositionsContext } from './positionsUi.js';
+import { tabsFor } from './positionTabs.js';
+import { PositionFormDialog } from './PositionFormDialog.js';
+import { ConfirmWriteDialog } from './ConfirmWriteDialog.js';
+import { deletePosition, refusalSentence } from './positionWrites.js';
+
+function introOf(
+  position: ServedPosition,
+  source: PositionSource,
+  c: ReturnType<typeof usePositionsCopy>['c'],
+): string {
+  if (isEveryone(position.name)) return c('page.intro.everyone');
+  if (isGuest(position.name)) return c('page.intro.guest');
+  const intro =
+    source.kind === 'app'
+      ? c('page.intro.app', { app: source.app })
+      : source.kind === 'platform'
+        ? c('page.intro.platform')
+        : c('page.intro.own');
+  // A description's closing full stop is dropped: the intro follows it after a dot.
+  const description = typeof position.description === 'string' ? position.description.trim().replace(/[。.]+$/u, '') : '';
+  return description ? `${description} · ${intro}` : intro;
+}
+
+/**
+ * The page's own addresses, absolute, read off the location: the position's
+ * (`…/position/NAME`) and the list's (`…/position`). Relative links resolve
+ * against a splat route's whole match, so they are not used here.
+ */
+export function positionPaths(pathname: string, rest: string): { position: string; list: string } {
+  const trimmed = pathname.replace(/\/+$/, '');
+  const position = rest ? trimmed.slice(0, trimmed.length - rest.replace(/\/+$/, '').length).replace(/\/+$/, '') : trimmed;
+  return { position, list: position.slice(0, position.lastIndexOf('/')) };
+}
+
+export function PositionPage(): React.ReactElement {
+  const { name = '', '*': rest = '' } = useParams();
+  const { pathname } = useLocation();
+  const paths = positionPaths(pathname, rest);
+  const { data, canWrite } = usePositionsContext();
+  const { c } = usePositionsCopy();
+  const navigate = useNavigate();
+  const client = useMetadataClient();
+  const sourceOf = usePositionSourceOf();
+  const [editing, setEditing] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
+
+  const position = data.positions.find((p) => p.name === name);
+
+  if (data.loading) {
+    return (
+      <div className="space-y-3 p-4 sm:p-6" role="status" aria-label={c('list.loading')} data-testid="position-page-loading">
+        <Skeleton className="h-6 w-48" />
+        <Skeleton className="h-4 w-96 max-w-full" />
+        <Skeleton className="h-24 w-full" />
+      </div>
+    );
+  }
+  if (!position) {
+    return (
+      <div className="space-y-3 p-4 sm:p-6" data-testid="position-page-not-found">
+        <p className="text-sm">{data.error ?? c('page.notFound', { name })}</p>
+        <Button asChild variant="outline" size="sm">
+          <Link to={paths.list}>{c('page.back')}</Link>
+        </Button>
+      </div>
+    );
+  }
+
+  const source = sourceOf.position(position);
+  const editable = canWrite && isEditableSource(source);
+  const count = holderCountOf(position);
+  const tabs = tabsFor(position);
+  const label = positionLabelOf(position);
+
+  return (
+    <div className="flex h-full flex-col overflow-auto" data-testid="position-page" data-position={position.name}>
+      <div className="border-b px-4 pt-4 sm:px-6">
+        <nav className="text-xs">
+          <Link to={paths.list} className="text-primary hover:underline" data-testid="position-page-crumb">
+            {c('page.crumb')}
+          </Link>
+          <span className="text-muted-foreground"> /</span>
+        </nav>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <h1 className="text-lg font-semibold" data-testid="position-page-title">
+            {label}
+          </h1>
+          <SourceBadge source={source} />
+          {count !== null && (
+            <span className="text-sm text-muted-foreground" data-testid="position-page-people">
+              {c('page.people', { n: count })}
+            </span>
+          )}
+          {editable && (
+            <div className="ml-auto flex items-center gap-1.5">
+              <Button size="sm" variant="outline" onClick={() => setEditing(true)} data-testid="position-edit">
+                {c('page.edit')}
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" variant="outline" data-testid="position-more">
+                    {c('page.more')}
+                    <ChevronDown className="ml-1 h-3.5 w-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    className="text-destructive focus:text-destructive"
+                    onSelect={() => setDeleting(true)}
+                    data-testid="position-delete"
+                  >
+                    {c('page.delete')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )}
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground" data-testid="position-page-intro">
+          {introOf(position, source, c)}
+        </p>
+        <nav className="mt-3 flex gap-5 overflow-x-auto text-sm" data-testid="position-tabs">
+          {tabs.map((tab) => (
+            <NavLink
+              key={tab.id}
+              to={`${paths.position}/${tab.id}`}
+              data-testid={`position-tab-link-${tab.id}`}
+              className={({ isActive }) =>
+                cn(
+                  'whitespace-nowrap border-b-2 pb-2',
+                  isActive ? 'border-foreground font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+                )
+              }
+            >
+              {tab.label(c, position)}
+            </NavLink>
+          ))}
+        </nav>
+      </div>
+      <div className="p-4 sm:p-6">
+        <Routes>
+          <Route index element={<Navigate to={`${paths.position}/${tabs[0].id}`} replace />} />
+          {tabs.map((tab) => (
+            <Route
+              key={tab.id}
+              path={tab.id}
+              element={<tab.component position={position} source={source} editable={editable} />}
+            />
+          ))}
+          <Route path="*" element={<Navigate to={`${paths.position}/${tabs[0].id}`} replace />} />
+        </Routes>
+      </div>
+      {editing && (
+        <PositionFormDialog mode="edit" position={position} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} />
+      )}
+      {deleting && (
+        <ConfirmWriteDialog
+          testId="position-delete-confirm"
+          title={c('delete.title', { position: label })}
+          body={c('delete.body', {
+            who: count === null ? c('delete.whoUnknown') : c('delete.whoCount', { n: count }),
+          })}
+          confirm={c('delete.confirm')}
+          onClose={() => setDeleting(false)}
+          onConfirm={async () => {
+            const outcome = await deletePosition(
+              client,
+              position.name,
+              typeof position._packageId === 'string' ? position._packageId : null,
+            );
+            if (outcome.kind === 'refused') return c('write.failed', { reason: refusalSentence(outcome.error) });
+            toast.success(c('delete.done', { position: label }));
+            await data.refresh();
+            navigate(paths.list);
+            return null;
+          }}
+        />
+      )}
+    </div>
+  );
+}
