@@ -166,15 +166,17 @@ export type StackServerSecurityParsed = z.infer<typeof StackServerSecuritySchema
  * One `server.trustProxy.networks` entry: an IP address or a CIDR range, IPv4
  * or IPv6 — the spelling an ADR-0069 D5 `allowed_ip_ranges` entry takes — and
  * never a range wider than {@link TRUSTED_RANGE_FLOOR}. This is the
- * authoring-time SHAPE check plus that floor; the runtime's own reading of a
+ * authoring-time SHAPE check, the floor written into it (so the published JSON
+ * Schema carries it too) save for an IPv4-mapped IPv6 range, which
+ * {@link trustedRangeProblem} holds to the IPv4 floor; the runtime's own reading of a
  * range (`readTrustProxy` in `@objectstack/plugin-auth/client-address`)
  * applies the same floor and refuses at boot what passes the shape but names
  * no range (an address with a port), so an entry is never silently dropped.
  */
 const IPV4_OCTET = '(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])';
 const TRUSTED_NETWORK_ENTRY = new RegExp(
-  `^(?:${IPV4_OCTET}(?:\\.${IPV4_OCTET}){3}(?:/(?:3[0-2]|[12]?[0-9]))?`
-  + '|[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*(?:/(?:12[0-8]|1[01][0-9]|[1-9]?[0-9]))?)$',
+  `^(?:${IPV4_OCTET}(?:\\.${IPV4_OCTET}){3}(?:/(?:3[0-2]|[12][0-9]|[89]))?`
+  + '|[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*(?:/(?:12[0-8]|1[01][0-9]|[1-9][0-9]|[7-9]))?)$',
 );
 
 /**
@@ -184,7 +186,8 @@ const TRUSTED_NETWORK_ENTRY = new RegExp(
  * IPv4-mapped IPv6 entry (`::ffff:10.0.0.0/8`) is the IPv4 range it maps, its
  * prefix length read as an IPv4 one (`readTrustProxy` reads it so), and a
  * prefix length past 32 on one names no range. A bare address is `/32` or
- * `/128`. The runtime holds the same floor (`readTrustProxy`).
+ * `/128`. The runtime holds the same floor (`readTrustProxy`). The prefix
+ * alternatives of {@link TRUSTED_NETWORK_ENTRY} spell these two numbers.
  */
 const TRUSTED_RANGE_FLOOR = { ipv4: 8, ipv6: 7 } as const;
 
@@ -225,24 +228,20 @@ function ipv6Groups(text: string): number[] | null {
 }
 
 /**
- * The floor check of one entry that passed {@link TRUSTED_NETWORK_ENTRY}:
- * `undefined` when it stands, else the issue message. An IPv6 base this
- * reading cannot expand is left to the runtime's reading, which refuses it.
+ * The IPv4-mapped half of the floor, for one entry that passed
+ * {@link TRUSTED_NETWORK_ENTRY} (which holds every other entry to the floor):
+ * `undefined` when it stands, else the issue message. A mapped range's prefix
+ * length is an IPv4 one. An IPv6 base this reading cannot expand is left to
+ * the runtime's reading, which refuses it.
  */
 function trustedRangeProblem(entry: string): string | undefined {
   const slash = entry.indexOf('/');
-  const base = slash === -1 ? entry : entry.slice(0, slash);
-  const prefix = slash === -1 ? undefined : Number(entry.slice(slash + 1));
-  if (!base.includes(':')) {
-    return prefix !== undefined && prefix < TRUSTED_RANGE_FLOOR.ipv4 ? TRUSTED_RANGE_TOO_WIDE : undefined;
-  }
-  const groups = ipv6Groups(base);
-  if (!groups) return undefined;
-  const mapped = groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff;
-  if (prefix === undefined) return undefined;
-  if (!mapped) return prefix < TRUSTED_RANGE_FLOOR.ipv6 ? TRUSTED_RANGE_TOO_WIDE : undefined;
+  if (slash === -1 || !entry.includes(':')) return undefined;
+  const groups = ipv6Groups(entry.slice(0, slash));
+  if (!groups || !(groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff)) return undefined;
+  const prefix = Number(entry.slice(slash + 1));
   if (prefix > 32) {
-    return 'is not an IP address or a CIDR range: an IPv4-mapped IPv6 range takes an IPv4 prefix length, 0 to 32.';
+    return 'is not an IP address or a CIDR range: an IPv4-mapped IPv6 range takes an IPv4 prefix length, at most 32.';
   }
   return prefix < TRUSTED_RANGE_FLOOR.ipv4 ? TRUSTED_RANGE_TOO_WIDE : undefined;
 }

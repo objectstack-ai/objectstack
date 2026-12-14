@@ -184,7 +184,8 @@ entry an address or a CIDR range, IPv4 or IPv6). **Every address inside
 `networks` is taken for one of your proxies**, so list the proxies' own
 addresses or the narrow range they sit in, never a range your clients
 connect from (a whole `10.0.0.0/8` that also holds office clients makes
-those clients proxy hops). A prefix length of 0 is refused. The header is believed only
+those clients proxy hops). A range wider than `/8` (IPv4) or `/7` (IPv6) is refused,
+an IPv4-mapped IPv6 range taking the IPv4 rule. The header is believed only
 on a connection from one of those proxies, and it is read from the right,
 past them, so it holds behind a proxy that *appends* to `X-Forwarded-For`
 (`$proxy_add_x_forwarded_for`, most load balancers) as well as one that

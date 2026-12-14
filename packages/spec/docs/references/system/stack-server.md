@@ -107,7 +107,7 @@ const result = ServerRateLimitConfigSchema.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **networks** | `string[]` | ✅ | The addresses or CIDR ranges (IPv4 or IPv6) of the reverse proxies this deployment runs, and nothing else. A forwarded header is believed only when the connection comes from inside these networks, and the walk of `X-Forwarded-For` skips every hop inside them: EVERY address inside them is taken for a proxy, so a range clients connect from does not belong here. A prefix length of 0 is refused. |
+| **networks** | `string[]` | ✅ | The addresses or CIDR ranges (IPv4 or IPv6) of the reverse proxies this deployment runs, and nothing else. A forwarded header is believed only when the connection comes from inside these networks, and the walk of `X-Forwarded-For` skips every hop inside them: EVERY address inside them is taken for a proxy, so a range clients connect from does not belong here. A range wider than /8 (IPv4) or /7 (IPv6) is refused; an IPv4-mapped IPv6 range takes the IPv4 rule. |
 | **header** | `Enum<'x-forwarded-for' \| 'x-real-ip'>` | optional (default: `"x-forwarded-for"`) | The one header those proxies set. `x-forwarded-for` (the default) is read right to left past the trusted hops; `x-real-ip` is read only when named here. The other header is never believed under this form. |
 
 
@@ -138,7 +138,7 @@ const result = ServerRateLimitConfigSchema.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **networks** | `string[]` | ✅ | The addresses or CIDR ranges (IPv4 or IPv6) of the reverse proxies this deployment runs, and nothing else. A forwarded header is believed only when the connection comes from inside these networks, and the walk of `X-Forwarded-For` skips every hop inside them: EVERY address inside them is taken for a proxy, so a range clients connect from does not belong here. A prefix length of 0 is refused. |
+| **networks** | `string[]` | ✅ | The addresses or CIDR ranges (IPv4 or IPv6) of the reverse proxies this deployment runs, and nothing else. A forwarded header is believed only when the connection comes from inside these networks, and the walk of `X-Forwarded-For` skips every hop inside them: EVERY address inside them is taken for a proxy, so a range clients connect from does not belong here. A range wider than /8 (IPv4) or /7 (IPv6) is refused; an IPv4-mapped IPv6 range takes the IPv4 rule. |
 | **header** | `Enum<'x-forwarded-for' \| 'x-real-ip'>` | optional (default: `"x-forwarded-for"`) | The one header those proxies set. `x-forwarded-for` (the default) is read right to left past the trusted hops; `x-real-ip` is read only when named here. The other header is never believed under this form. |
 
 

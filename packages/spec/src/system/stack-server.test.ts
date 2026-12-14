@@ -200,7 +200,6 @@ describe('server.trustProxy accepts a trusted-network form', () => {
       expect(StackServerConfigSchema.safeParse({ trustProxy: { networks } }).success, JSON.stringify(networks)).toBe(false);
     }
     const tooWide = TrustedProxyNetworksSchema.safeParse({ networks: ['0.0.0.0/1'] });
-    expect(tooWide.error!.issues[0]!.code).toBe('custom');
     expect(tooWide.error!.issues[0]!.message).toMatch(/\/8/);
   });
 

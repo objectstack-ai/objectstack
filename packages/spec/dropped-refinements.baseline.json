@@ -1867,7 +1867,8 @@
     },
     "system/StackServerConfig": {
       "sites": [
-        "security.rateLimit"
+        "security.rateLimit",
+        "trustProxy.options[1].networks.element"
       ]
     },
     "system/StackServerSecurity": {
@@ -1907,6 +1908,11 @@
         "flows.valueType.successMessage",
         "flows.valueType.notices.valueType.message",
         "flows.valueType.records.valueType.fields.valueType"
+      ]
+    },
+    "system/TrustedProxyNetworks": {
+      "sites": [
+        "networks.element"
       ]
     },
     "ui/Action": {

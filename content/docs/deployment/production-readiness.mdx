@@ -126,7 +126,7 @@ declared. Its trusted-network form, `{ networks: [...] }`, believes
 and reads it from the right: every entry inside `networks` is a hop of yours,
 and the first entry outside them is the client. Every address inside
 `networks` is taken for a proxy, so list only your proxies' addresses, never
-a range your clients connect from; a prefix length of 0 is refused. `header: 'x-real-ip'` reads
+a range your clients connect from; a range wider than `/8` (IPv4) or `/7` (IPv6) is refused, an IPv4-mapped IPv6 range taking the IPv4 rule. `header: 'x-real-ip'` reads
 `X-Real-IP` instead, for a proxy that sets that header. `server.trustProxy`
 names the trusted proxy networks: the bare `true` is refused at boot and by
 `os validate`, and `os migrate meta --from N.m`, given the release the app is
