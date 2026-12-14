@@ -5,15 +5,21 @@
 // the full-width forms, so both packs are held to them. Only punctuation that
 // sits against a Han character is judged, and a bracket pair only when it
 // encloses Han text or follows it: examples, codes and option labels such as
-// `(UTC+08) 上海` keep their ASCII.
+// `(UTC+08) 上海` keep their ASCII. The country pickers' option labels are
+// not authored in the pack: `countryOptionLabels` builds `Name (CODE)` for
+// every language alike, so they are left out.
 import { describe, it, expect } from 'vitest';
 import { zhCN } from './zh-CN.js';
 import { zhHant } from './zh-Hant.js';
 
 const HAN = /[㐀-鿿]/u;
 
-/** Every string in a pack, with the key path that reaches it. */
+/** The option maps `countryOptionLabels` builds rather than the pack's author. */
+const GENERATED = /\.(country|default_country)\.options$/u;
+
+/** Every authored string in a pack, with the key path that reaches it. */
 function strings(node: unknown, path: string[] = []): Array<[string, string]> {
+  if (GENERATED.test(`.${path.join('.')}`)) return [];
   if (typeof node === 'string') return [[path.join('.'), node]];
   if (!node || typeof node !== 'object') return [];
   return Object.entries(node).flatMap(([k, v]) => strings(v, [...path, k]));
