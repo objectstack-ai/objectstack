@@ -53,14 +53,14 @@ function makeRawApp() {
     };
 }
 
-function makeC(body: unknown) {
+function makeC(body: unknown, manifestId?: string) {
     const json = vi.fn((payload: any, status?: number) => ({ payload, status: status ?? 200 }));
     return {
         req: {
             url: `http://localhost:3000${ROUTE}`,
             raw: new Request(`http://localhost:3000${ROUTE}`),
             json: async () => body,
-            param: () => undefined,
+            param: (k: string) => (k === 'manifestId' ? manifestId : undefined),
         },
         json,
     };
@@ -489,6 +489,8 @@ async function mountReal(storageDir: string) {
     return {
         kernel,
         install: (b: unknown) => rawApp.routes.get(`POST ${ROUTE}`)!(makeC(b)),
+        /** The sample-data count door, which reads the installed ledger entry. */
+        count: (id: string) => rawApp.routes.get(`GET ${ROUTE}/:manifestId/sample-data`)!(makeC({}, id)),
         /** The helpdesk agent the managed registration handed the engine. */
         registeredAgent: (): Bag | undefined => {
             const call = register.mock.calls.find(([b]) => b?.id === 'com.example.helpdesk');
@@ -629,6 +631,31 @@ describe('[#40906] the retired agent `access` / `permissions` at install-local: 
             expect(rest).toEqual([]);
             expect(registered).toMatchObject({ name: 'ticket_triage', instructions: 'Classify the ticket.' });
             for (const key of RETIRED_KEYS) expect(registered).not.toHaveProperty(key);
+
+            // The ledger keeps the body as posted; the sample-data door reads
+            // it converted, as the reseed does, so the installed entry answers.
+            const counted = await h.count('com.example.helpdesk');
+            expect(counted.status, JSON.stringify(counted.payload)).toBe(200);
+            expect(counted.payload.data).toEqual({ manifestId: 'com.example.helpdesk', count: 0, unidentified: 0 });
+        });
+
+        // [#41203] The same artifact asked for an unmanaged install: the
+        // copy-once import refuses every composed artifact, whatever the floor.
+        it(`floor ${range}, the composed artifact unmanaged: refused 422 UNMANAGED_INSTALL_UNCOPYABLE, nothing copied`, async () => {
+            const h = await boot();
+            const entry = retiredKeysPackage(range).manifest;
+            const res = await h.install({
+                installMode: 'unmanaged',
+                manifest: {
+                    ...meta({ engines: { protocol: range }, installModes: ['managed', 'unmanaged'] }),
+                    packages: [{ manifest: entry }],
+                },
+            });
+            expect(res.status, JSON.stringify(res.payload)).toBe(422);
+            expect(envelopeViolations(res.payload)).toEqual([]);
+            expect(res.payload.error.code).toBe('UNMANAGED_INSTALL_UNCOPYABLE');
+            expect(res.payload.error.details?.findings?.map((f: Bag) => f.key)).toEqual(['packages']);
+            expect(h.storedAgents()).toEqual([]);
         });
 
         // [#41203] Control: the conversion is no amnesty for a malformed entry.
@@ -647,6 +674,9 @@ describe('[#40906] the retired agent `access` / `permissions` at install-local: 
             expect(envelopeViolations(res.payload)).toEqual([]);
             expect(res.payload.error.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
             expect(res.payload.error.message).toContain('`packages[0]` is not a package entry');
+            // Refused for its `objects`, never for the keys the conversion deleted.
+            expect(res.payload.error.message).toContain('objects');
+            expect(res.payload.error.message).not.toContain('access');
             expect(h.registerCalls()).toBe(0);
         });
 

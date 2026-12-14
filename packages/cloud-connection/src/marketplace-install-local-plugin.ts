@@ -4569,7 +4569,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const seeded = entries
             .map((entry) => {
                 try {
-                    return { entry, datasets: seedDatasetsOf(entry.manifest) };
+                    // [#41203] Converted as the reseed converts it: the ledger
+                    // keeps the body as installed (ADR-0087 D2).
+                    return { entry, datasets: seedDatasetsOf(this.convertPackageBodyForward(ctx, entry.manifest)) };
                 } catch (err: any) {
                     unreadBodies.push({ manifestId: entry.manifestId, why: `its seed datasets could not be read: ${err?.message ?? err}` });
                     return { entry, datasets: [] as PurgeSeedDataset[] };
@@ -7169,7 +7171,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         attempted: string,
     ): { datasets: PurgeSeedDataset[] } | { response: Response } => {
         try {
-            return { datasets: seedDatasetsOf(entry.manifest) };
+            // [#41203] Converted as the reseed converts it: the ledger keeps
+            // the body as installed (ADR-0087 D2).
+            return { datasets: seedDatasetsOf(this.convertPackageBodyForward(ctx, entry.manifest)) };
         } catch (cause) {
             return {
                 response: this.unreadableLedgerEntry(c, ctx, manifestId, { file: this.ledger.fileNameOf(manifestId), cause }, attempted),
