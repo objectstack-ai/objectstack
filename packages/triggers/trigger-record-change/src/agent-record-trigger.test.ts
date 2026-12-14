@@ -427,9 +427,10 @@ describe('[ADR-0165 D2 line 2] what is bound', () => {
   it('changedBeyondWriteBack: compares only the fields the write named; a value hydrated onto the after-row alone, and a computed field, are not changes', () => {
     const declared = { is_open: { type: 'formula' }, total: { type: 'summary' }, title: { type: 'text' } };
     // The after-row carries a formula the pre-image does not: the write named only the write-back field.
+    // Judged with no declared fields, so the payload-keys rule alone answers it.
     expect(changedBeyondWriteBack({
       input: { data: { summary: 'x' } }, result: { id: 't1', summary: 'x', is_open: true, title: 'A' }, previous: { id: 't1', summary: null, title: 'A' },
-    } as any, 'summary', declared)).toBe(false);
+    } as any, 'summary')).toBe(false);
     // A computed field named in the payload is not counted either.
     expect(changedBeyondWriteBack({ input: { data: { summary: 'x', total: 3 } }, previous: { total: 1 } } as any, 'summary', declared)).toBe(false);
     // A named field whose stored value moved is a change, judged by the after-row's value.
