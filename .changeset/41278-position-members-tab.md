@@ -16,6 +16,6 @@ A position's page in Setup gets a Members tab (成员) that lists who holds the 
   - their department: their own, or a pinned one;
   - an optional note.
 - **Removing.** A current holder can be removed (移除), which deletes the row as before. A delegation row can only be ended early (提前结束). Ended rows have no action.
-- **Who can write.** Add and remove appear only when the signed-in user may create or delete position rows. A delegated admin sees them only for positions and departments in their scope. Everyone else reads the tab with no write controls.
+- **Who can write.** Add and remove appear only when the signed-in user may create or delete position rows. A delegated admin sees them only for positions and departments in their scope. This does not depend on whether the user may edit positions themselves. Everyone else reads the tab with no write controls and one line saying they can view the members but not add or remove them.
 
-The old Position holders address, and its `?position=` deep link, open the position's Members tab. On a phone the list is drawn as cards. The holder rows are read and written through the existing data routes: no server route, schema or authorization rule changes.
+For an admin who can open Studio (`studio.access`), the old Position holders address and its `?position=` deep link open the position's Members tab. A Setup admin without `studio.access` keeps the old Position holders page and still manages holders there, because the position page asks for that capability. On a phone the list is drawn as cards. The holder rows are read and written through the existing data routes: no server route, schema or authorization rule changes.
