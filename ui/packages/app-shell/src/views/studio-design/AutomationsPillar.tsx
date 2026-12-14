@@ -1262,7 +1262,7 @@ export function AutomationsPillar({
                       </span>
                     </span>
                   </TooltipTrigger>
-                  <TooltipContent>{switchLockedReason}</TooltipContent>
+                  <TooltipContent className="max-w-xs">{switchLockedReason}</TooltipContent>
                 </Tooltip>
               </TooltipProvider>
               {defaultOffLine}
