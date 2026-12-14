@@ -73,8 +73,8 @@ import {
  * namespace the pair declares), or a package the declarer meets under the ONE
  * predicate the install gate and the save door's name rule ask
  * (`permissionSetHoldersMeet`), the declarer itself included. The metadata protocol's seal judges the same
- * three relations for the same write (`overridesShippedPermissionSet`,
- * `protocol-packaged-base-refusal.ts`).
+ * three relations for the same write (`overridesShippedItem`,
+ * `protocol-own-package-item-write.ts`).
  */
 function overridesDeclaredSet(ql: any, writer: string, declarer: string, name: string): boolean {
   const installed = installedManifestsOf(ql?.registry as InstalledPackageSource | undefined);
