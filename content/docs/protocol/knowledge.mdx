@@ -230,7 +230,8 @@ and neither credential-class nor `internal`. Any other field is refused at a
 save (`VALIDATION_ERROR`, 400, naming the field and the fix), and by
 `os validate` and the publish gate
 (`knowledge-source-document-by-not-parent-link`), which judge a source a
-package ships or code registers.
+package ships. A source registered in code is in no stack collection and
+meets neither, so no rule judges it.
 
 **What mounts the service.** A stack that ships a `knowledge_source` — any
 item in its `knowledgeSources`, at the top level or in a package — is served
