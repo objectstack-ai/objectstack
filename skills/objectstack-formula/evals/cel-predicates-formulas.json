@@ -78,7 +78,15 @@
       "files": [],
       "assertions": {
         "must_contain": ["currency:@"],
-        "must_not_contain": ["currency:currency_code", "| currency:USD", "|currency:USD", "| currency:CNY", "|currency:CNY", "| currency }}"]
+        "must_not_contain": [
+          "currency:currency_code",
+          "| currency:USD", "|currency:USD", "|  currency:USD", "|\tcurrency:USD",
+          "currency:USD }}", "currency:USD}}",
+          "| currency:CNY", "|currency:CNY", "|  currency:CNY", "|\tcurrency:CNY",
+          "currency:CNY }}", "currency:CNY}}",
+          "| currency }}", "|currency }}", "|  currency }}", "|\tcurrency }}",
+          "| currency}}", "|currency}}", "|  currency}}", "|\tcurrency}}"
+        ]
       }
     },
     {

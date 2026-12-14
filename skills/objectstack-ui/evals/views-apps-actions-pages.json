@@ -169,7 +169,12 @@
       "files": [],
       "assertions": {
         "must_contain": ["tabPermissions", "'hidden'", "'default_on'", "requiredPermissions", "systemPermissions"],
-        "must_not_contain": ["hidden: true,", "hidden: true }"]
+        "must_not_contain": [
+          "  hidden: true", "\thidden: true", "\n hidden: true",
+          "{ hidden: true", "{hidden: true",
+          ", hidden: true", ",hidden: true",
+          "\nhidden: true,", "\nhidden: true\n", "\nhidden: true\r", "\nhidden: true }", "\nhidden: true}", "\nhidden: true //", "\nhidden: true as const"
+        ]
       }
     },
     {
