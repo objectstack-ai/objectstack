@@ -47,7 +47,7 @@ import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 
 import { AuditPlugin } from './audit-plugin.js';
 import { computeWithheldUpdateFilter, keptRowsOfParent } from './activity-field-redaction.js';
-import { UNNARROWED, WITHHELD, narrowedTo } from './served-fields.js';
+import { UNNARROWED, WITHHELD as NO_ANSWER, narrowedTo } from './served-fields.js';
 import { planActivityStamp } from './activity-changed-fields.js';
 import { singlePostureTenancy } from './__tests__/single-posture-tenancy.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
@@ -558,7 +558,7 @@ describe('[ADR-0139 E6] keptRowsOfParent / computeWithheldUpdateFilter — a pre
 
   it('a parent an installed service has no answer for is judged as one of which the reader is served no field', async () => {
     const engine = engineWith([{ name: 'a' }, { name: 'b' }]);
-    const servedFor = async (o: string) => (o === 'a' ? WITHHELD : UNNARROWED);
+    const servedFor = async (o: string) => (o === 'a' ? NO_ANSWER : UNNARROWED);
     expect(await computeWithheldUpdateFilter(engine, {}, servedFor, { warn: vi.fn() })).toEqual({
       $or: [keptRowsOfParent('a', [], []), { object_name: 'b' }],
     });
