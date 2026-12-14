@@ -411,8 +411,8 @@ the resolved groups and entries. Two behaviours follow from that:
   environment's doc (a group scoped to the package, by rule or by pin, or a package book's
   own scope), the doc is also read under the book's gate, and that reading only restricts: a
   caller is admitted only where the doc's other claims admit them too. A doc the corpus does
-  not hold, asked by its package and name, is admitted only where the books' trees alone, or
-  the books placed with that rule off, admit it as well. A list narrowed by
+  not hold, asked by its package and name, is admitted only where the books' trees alone
+  admit both its name and that doc as well. A list narrowed by
   `?package=` or `?names=` lists exactly the docs its by-name reads serve.
 - **A doc's readers are decided by its governing books.** A doc's governing books are the
   books of the package that ships it and the environment's own books (bound to no package).

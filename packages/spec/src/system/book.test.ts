@@ -1383,7 +1383,7 @@ describe('a gated book\'s namesake claim joins the doc\'s other gates as a union
 });
 
 // ── A doc the corpus does not hold ──────────────────────────────────────────
-describe('a doc identity absent from the corpus is admitted only where the trees or the prefer-local-off placement admit it too (§6.7)', () => {
+describe('a doc identity absent from the corpus is never admitted wider than the books\' trees alone admit it (§6.7)', () => {
   type AudienceBook = Book & { packageId?: string };
   const books: AudienceBook[] = [
     { name: 'b0', audience: { permissionSet: 's2' }, packageId: 'p2', groups: [
@@ -1395,7 +1395,7 @@ describe('a doc identity absent from the corpus is admitted only where the trees
   const corpus: ResolverDoc[] = [{ name: 'x_a', group: 'g1' }, { name: 'x_a', packageId: 'p1' }];
   const s2 = { authenticated: true, permissionSets: ['s2'], systemPermissions: [] };
 
-  it('refuses the absent identity to a caller neither the trees alone nor the prefer-local-off placement admit', () => {
+  it('refuses the absent identity to a caller the trees alone do not admit', () => {
     expect(resolveDocAudienceReader(books, corpus, s2).doc({ name: 'x_a', packageId: 'p2' })).toBe(false);
   });
 
@@ -1404,16 +1404,31 @@ describe('a doc identity absent from the corpus is admitted only where the trees
     expect(resolveDocAudienceReader(books, held, s2).doc({ name: 'x_a', packageId: 'p2' })).toBe(true);
   });
 
-  it('CONTROL: an absent identity the prefer-local-off placement admits is admitted under the gated book\'s kept claim', () => {
+  it('CONTROL: an absent identity a gated book claims with the prefer-local rule off reads as the trees alone say', () => {
     const gated: AudienceBook[] = [
       { name: 'b1', audience: { permissionSet: 's1' }, packageId: 'p1', groups: [{ key: 'all', label: 'All', include: 'x_*', package: 'p2' }] },
       { name: 'b9', audience: { permissionSet: 's9' }, packageId: 'p1', groups: [{ key: 'k', label: 'K', include: 'x_b' }] },
     ];
     const held: ResolverDoc[] = [{ name: 'x_b' }, { name: 'x_b', packageId: 'p1' }];
-    const s1 = { authenticated: true, permissionSets: ['s1'], systemPermissions: [] };
-    const none = { authenticated: true, permissionSets: [], systemPermissions: [] };
-    expect(resolveDocAudienceReader(gated, held, s1).doc({ name: 'x_b', packageId: 'p2' })).toBe(true);
-    expect(resolveDocAudienceReader(gated, held, none).doc({ name: 'x_b', packageId: 'p2' })).toBe(false);
+    const caller = (sets: string[]) => ({ authenticated: true, permissionSets: sets, systemPermissions: [] });
+    // The trees alone read the name as the s9 gate and the identity as the s1 gate.
+    expect([['s1'], ['s9'], ['s1', 's9'], []].map((sets) => resolveDocAudienceReader(gated, held, caller(sets)).doc({ name: 'x_b', packageId: 'p2' })))
+      .toEqual([false, false, true, false]);
+  });
+
+  it('a restored claim never lifts the trees\' cap on the name for an identity the corpus lacks', () => {
+    const capped: AudienceBook[] = [
+      { name: 'b1', audience: { systemPermission: 'c1' }, packageId: 'p2', groups: [
+        { key: 'g1', label: 'G1', include: 'guide*' },
+        { key: 'g2', label: 'G2', include: 'none_*', package: 'p1' },
+      ] },
+      { name: 'b2', audience: { permissionSet: 's2' }, packageId: 'p1', groups: [{ key: 'g1', label: 'G1', include: 'none_*' }] },
+    ];
+    const held: ResolverDoc[] = [{ name: 'guide' }, { name: 'guide', packageId: 'p1', group: 'g1' }];
+    const c1 = resolveDocAudienceReader(capped, held, { authenticated: true, permissionSets: [], systemPermissions: ['c1'] });
+    expect(c1.doc({ name: 'guide', packageId: 'p2' })).toBe(false);
+    // CONTROL: the environment's own doc, which the corpus holds, keeps the restored claim.
+    expect(c1.doc({ name: 'guide' })).toBe(true);
   });
 });
 

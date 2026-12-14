@@ -925,15 +925,6 @@ function claimPasses(
   return { trees, restored, kept };
 }
 
-/**
- * Each book with the docs it claims, the prefer-local rule off for every doc
- * of every book: the pass {@link resolveDocAudienceReader} reads beside
- * `trees` for a doc identity the corpus does not hold.
- */
-function preferLocalOffClaims(books: readonly AudienceBook[], docs: ResolverDoc[]): ClaimPass {
-  return books.map((book) => [book, new Set(placedDocs(placeBook(book, docs, book.packageId, undefined, false)))]);
-}
-
 /** The docs a placement claims. */
 function placedDocs(placement: BookPlacement): ResolverDoc[] {
   return [...placement.pages.values()].flat();
@@ -1077,9 +1068,10 @@ export interface DocIdentity {
  * the `kept` claim passes ({@link claimPasses}) and admits a caller only where
  * both do. A gated book's claim over the environment's own doc of a name its
  * packages ship is counted as a claim: where the doc's other claims are gates
- * too, the verdict is the union of the gates, as it was in 19.0.0. For a name
- * and for a doc the corpus holds, wherever a verdict is wider than the one the
- * books' trees alone give, it is the 19.0.0 verdict.
+ * too, the verdict is the union of the gates, as it was in 19.0.0. Wherever a
+ * verdict is wider than the one the books' trees alone give, it is the 19.0.0
+ * verdict; a doc the corpus does not hold is never read wider than the trees
+ * alone give, so no verdict is wider than both.
  */
 export interface DocAudienceReader {
   /**
@@ -1099,8 +1091,7 @@ export interface DocAudienceReader {
    * name the corpus does not hold reads `'org'`; otherwise the doc is judged
    * as a doc of that package and name carrying no placement keys, listed
    * after the corpus — never wider than the name's union, and admitted only
-   * where the books' trees alone, or the books placed with the prefer-local
-   * rule off, admit it as well.
+   * where the books' trees alone admit both the name and that doc as well.
    */
   doc(doc: DocIdentity): boolean;
   /**
@@ -1135,15 +1126,13 @@ export function resolveDocAudienceReader(
   const absent = new Map<string, boolean>();
   const name = (n: string): boolean => real.both.every((a) => allows(a.byName, n));
   // An identity the corpus does not hold, judged in `corpus` (the corpus plus
-  // it as `added`): admitted where both passes admit it and, beside them, the
-  // books' trees alone or the books placed with the prefer-local rule off.
-  const absentVerdict = (target: string, corpus: ResolverDoc[], added: ResolverDoc, withAdded: Read): boolean => {
-    if (!withAdded.both.every((a) => allows(a.byDoc, added))) return false;
-    const reads = (inDocs: ClaimPass, inCorpus: ClaimPass): boolean =>
-      allows(audiencesOf(inDocs, docs).byName, target) && allows(audiencesOf(inCorpus, corpus).byDoc, added);
-    return reads(real.trees, withAdded.trees)
-      || reads(preferLocalOffClaims(books, docs), preferLocalOffClaims(books, corpus));
-  };
+  // it as `added`): admitted only where both passes admit it AND the books'
+  // trees alone admit the name, over `docs`, and the identity, over `corpus`.
+  // No claim `restored` or `kept` adds ever lifts that cap.
+  const absentVerdict = (target: string, corpus: ResolverDoc[], added: ResolverDoc, withAdded: Read): boolean =>
+    withAdded.both.every((a) => allows(a.byDoc, added))
+    && allows(audiencesOf(real.trees, docs).byName, target)
+    && allows(audiencesOf(withAdded.trees, corpus).byDoc, added);
   const doc = (target: DocIdentity): boolean => {
     const packageId = target.packageId || undefined;
     if (!name(target.name)) return false;
