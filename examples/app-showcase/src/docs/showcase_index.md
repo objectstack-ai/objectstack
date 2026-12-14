@@ -36,7 +36,9 @@ One walkthrough per protocol domain, mirroring the `src/` layout:
   profile, sharing, row-level security
 
 **AI (agent / tool / skill)** is the sixth protocol domain and is
-deliberately absent here: agents are platform-owned (ADR-0063) and the
-open framework exposes AI via MCP only. The coverage manifest records the
+deliberately absent here: skills are the primary way to extend the chat
+agents, and a package may also declare its own agents (ADR-0164), but
+running one needs the AI service and the open framework exposes AI via
+MCP only. The coverage manifest records the
 waiver — see
 [framework#2610](https://github.com/objectstack-ai/objectstack/issues/2610).
