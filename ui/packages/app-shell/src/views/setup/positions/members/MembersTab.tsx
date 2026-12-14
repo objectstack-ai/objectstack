@@ -22,9 +22,13 @@
  *    The server decides every write regardless, and its refusal is shown in
  *    its own words, never swallowed.
  *  - A caller offered neither sees the same tab with every write control
- *    absent and one line saying they can view but not change — unless the
- *    page above already says it (a caller who may not author: the position
- *    page's own line).
+ *    absent and one line saying they can view the members but not add or
+ *    remove them. The line is the tab's own and speaks of members only: who
+ *    may manage members is these grants, never the metadata-authoring
+ *    capability the position page's read-only line is about, so an
+ *    administrator who may not author but may manage members gets Add and
+ *    Remove and no line, and one who may author but not manage members gets
+ *    this line and no claim that they cannot edit the position.
  *
  * Phase 1 boundary: a member row is never edited in place. Remove deletes the
  * row, as Setup did before; a delegation row (`delegated_from`) is labelled a
@@ -64,7 +68,6 @@ import { usePermissions } from '@object-ui/permissions';
 import { extractWriteErrorMessage, useAdapter, useMetadata } from '@object-ui/react';
 import { AlertCircle, Info, Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { useCanAuthorMetadata } from '../../../../hooks/useCanAuthorMetadata.js';
 import { useDelegableScope } from '../../../metadata-admin/AssignedUsersSection.js';
 import { membershipOrganization } from '../../../metadata-admin/organization-members.js';
 import { AddMembersDialog, type AddMembersChoice } from './AddMembersDialog.js';
@@ -203,7 +206,6 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   const delegable = useDelegableScope(auth.describeDelegableScope, activeOrganizationId);
   const { objects } = useMetadata();
   const perms = usePermissions();
-  const canAuthor = useCanAuthorMetadata();
   const name = position.name;
   const label = positionLabelOf(position);
 
@@ -343,7 +345,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
 
   return (
     <div className="space-y-3" data-testid="position-members-tab" data-position={name}>
-      {readOnly && canAuthor && (
+      {readOnly && (
         <div
           className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
           data-testid="position-members-read-only"

@@ -43,7 +43,9 @@ vi.mock('@object-ui/permissions', async (importOriginal) => ({
   usePermissions: () => ({ can: () => grants.write, hasCapabilities: () => true }),
 }));
 
-vi.mock('../../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => true }));
+/** Whether the caller may author metadata (`manage_metadata`): the position page's line, never the tab's. */
+const authoring = { value: true };
+vi.mock('../../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => authoring.value }));
 
 const locale = { value: 'en' };
 vi.mock('../../../metadata-admin/i18n.js', async (importOriginal) => ({
@@ -169,6 +171,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   seed();
   grants.write = true;
+  authoring.value = true;
   locale.value = 'en';
   delegableRead = async () => null;
   readRefusal = null;
@@ -404,7 +407,26 @@ describe('a caller who may not change the members', () => {
     expect(screen.queryByTestId('position-members-add')).toBeNull();
     expect(screen.queryByTestId('position-members-remove')).toBeNull();
     expect(screen.queryByTestId('position-members-end-early')).toBeNull();
-    expect(screen.getByTestId('position-members-read-only')).toHaveTextContent('You can view but not change anything.');
+    expect(screen.getByTestId('position-members-read-only')).toHaveTextContent(
+      'You can view the members but not add or remove them: managing members needs the matching admin permission.',
+    );
+  });
+
+  it('who may author but not manage members: the line speaks of members only, never of editing the position', async () => {
+    grants.write = false;
+    authoring.value = true;
+    await mount();
+    const line = screen.getByTestId('position-members-read-only');
+    expect(line).toHaveTextContent('members');
+    expect(line.textContent).not.toMatch(/position|permission set/i);
+  });
+
+  it('without the row grant and without authoring: the tab still says so, the page line being about the position only', async () => {
+    grants.write = false;
+    authoring.value = false;
+    await mount();
+    expect(screen.queryByTestId('position-members-add')).toBeNull();
+    expect(screen.getByTestId('position-members-read-only')).toBeInTheDocument();
   });
 
   it('outside a delegated scope: the same', async () => {
@@ -423,6 +445,28 @@ describe('a caller who may not change the members', () => {
   it('with the grant: no read-only line', async () => {
     await mount();
     expect(screen.queryByTestId('position-members-read-only')).toBeNull();
+  });
+});
+
+describe('an org admin who may manage members but not author metadata (no manage_metadata)', () => {
+  it('gets Add and Remove and no line saying they cannot manage members', async () => {
+    authoring.value = false;
+    grants.write = true;
+    await mount();
+    expect(screen.getByTestId('position-members-add')).toBeEnabled();
+    expect(within(rowOf('u_1')).getByTestId('position-members-remove')).toBeInTheDocument();
+    expect(within(rowOf('u_3')).getByTestId('position-members-end-early')).toBeInTheDocument();
+    expect(screen.queryByTestId('position-members-read-only')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/managing members needs|管理成员需要/);
+  });
+
+  it('in Chinese too: 添加成员 and 移除, and no 「管理成员」 refusal', async () => {
+    authoring.value = false;
+    locale.value = 'zh-CN';
+    await mount();
+    expect(screen.getByTestId('position-members-add')).toHaveTextContent('添加成员');
+    expect(within(rowOf('u_1')).getByTestId('position-members-remove')).toHaveTextContent('移除');
+    expect(document.body.textContent).not.toContain('管理成员需要');
   });
 });
 

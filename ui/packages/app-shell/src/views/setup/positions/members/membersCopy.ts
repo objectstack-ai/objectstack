@@ -53,8 +53,7 @@ const EN = {
   'footer.delegatable':
     'This position allows delegation: a holder can hand it to someone else for a while, and it ends by itself on the end date; here it can only be ended early.',
   'footer.notDelegatable': 'This position does not allow delegation.',
-  readOnly:
-    'You can view but not change anything. Changing positions and permission sets, and managing members, needs the matching admin permission.',
+  readOnly: 'You can view the members but not add or remove them: managing members needs the matching admin permission.',
   loading: 'Loading…',
   loadFailed: 'Could not read the members of this position.',
   retry: 'Try again',
@@ -136,7 +135,7 @@ const ZH: Record<MembersCopyKey, string> = {
   'empty.noMatch': '没有符合条件的成员。',
   'footer.delegatable': '这个岗位允许代理：担任者可以把它临时交给别人，到期自动结束；这里只能提前结束。',
   'footer.notDelegatable': '这个岗位不允许代理。',
-  readOnly: '你可以查看，但不能修改。修改岗位和权限集、管理成员都需要相应的管理权限。',
+  readOnly: '你可以查看成员，但不能添加或移除：管理成员需要相应的管理权限。',
   loading: '正在读取…',
   loadFailed: '没有读到这个岗位的成员。',
   retry: '重试',
