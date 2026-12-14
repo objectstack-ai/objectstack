@@ -187,10 +187,18 @@ const SCAFFOLD_ADVISORIES: Record<string, { rule: string; collection: string; ke
       'and measures only the author can choose, so the generator cannot fill it',
   },
 };
-/** `rule@path` of a generator's advisory, on the item it wrote after the bare starter's. */
+/**
+ * `rule@path` of a generator's advisory, on the item it wrote, found by its
+ * name in the leg's own built stack. Not "after the bare starter's": the
+ * config hands each barrel's exports to the stack in the order of their NAMES
+ * (`Object.values` of a module namespace is sorted), and a scaffold's
+ * PascalCase binding sorts among the starter's, not after them.
+ */
 const advisoryFinding = (kind: string): string => {
   const { rule, collection, key } = SCAFFOLD_ADVISORIES[kind];
-  return `${rule}@${collection}[${itemsOf(builtStack(legs[BARE].dir)[collection]).length}].${key}`;
+  const at = itemsOf(builtStack(legs[kind].dir)[collection]).findIndex((item) => item.name === target(kind).itemName(ITEM, NS));
+  if (at < 0) throw new Error(`\`os g ${kind}\` wrote no ${collection} item named ${target(kind).itemName(ITEM, NS)}`);
+  return `${rule}@${collection}[${at}].${key}`;
 };
 const scaffoldAdvisory = (kind: string, finding: string) => kind in SCAFFOLD_ADVISORIES && advisoryFinding(kind) === finding;
 
