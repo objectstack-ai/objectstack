@@ -411,28 +411,34 @@ describe('[#21081] sys_activity value-bearing columns are served through the sec
 describe('[#21081] resolveServedFields — the security service answer, as the reader', () => {
   const ctx = { userId: 'u' };
 
-  it('no security service: no answer, so nothing is narrowed', async () => {
-    expect(await resolveServedFields(undefined, 'o', ctx)).toBeUndefined();
+  it('no security service: nothing is narrowed', async () => {
+    expect(await resolveServedFields(undefined, 'o', ctx)).toEqual({ kind: 'unnarrowed' });
+    expect(await resolveServedFields({}, 'o', ctx)).toEqual({ kind: 'unnarrowed' });
   });
 
-  it('an unresolvable read projection: no answer', async () => {
-    const svc = { getReadableFields: async () => undefined, getQueryableFields: async () => ['a'] };
-    expect(await resolveServedFields(svc, 'o', ctx)).toBeUndefined();
+  it('an installed service with no answer for the reader: the values are withheld', async () => {
+    const none = { getReadableFields: async () => undefined, getQueryableFields: async () => ['a'] };
+    expect(await resolveServedFields(none, 'o', ctx)).toEqual({ kind: 'withheld' });
+    const throws = { getReadableFields: async (): Promise<string[]> => { throw new Error('boom'); } };
+    expect(await resolveServedFields(throws, 'o', ctx)).toEqual({ kind: 'withheld' });
+    const nameless = { getReadableFields: async () => ['a'] };
+    expect(await resolveServedFields(nameless, '  ', ctx)).toEqual({ kind: 'withheld' });
   });
 
   it('the read projection intersected with the query-side answer', async () => {
     const svc = { getReadableFields: async () => ['a', 'b', 'c'], getQueryableFields: async () => ['a', 'c'] };
-    expect(await resolveServedFields(svc, 'o', ctx)).toEqual(['a', 'c']);
+    expect(await resolveServedFields(svc, 'o', ctx)).toEqual({ kind: 'narrowed', fields: ['a', 'c'] });
   });
 
   it('fail closed: no query-side member, an undefined answer, or a throw serves no field', async () => {
     const readable = async () => ['a', 'b'];
-    expect(await resolveServedFields({ getReadableFields: readable }, 'o', ctx)).toEqual([]);
-    expect(await resolveServedFields({ getReadableFields: readable, getQueryableFields: async () => undefined }, 'o', ctx)).toEqual([]);
+    const none = { kind: 'narrowed', fields: [] };
+    expect(await resolveServedFields({ getReadableFields: readable }, 'o', ctx)).toEqual(none);
+    expect(await resolveServedFields({ getReadableFields: readable, getQueryableFields: async () => undefined }, 'o', ctx)).toEqual(none);
     expect(await resolveServedFields({
       getReadableFields: readable,
       getQueryableFields: async () => { throw new Error('boom'); },
-    }, 'o', ctx)).toEqual([]);
+    }, 'o', ctx)).toEqual(none);
   });
 });
 

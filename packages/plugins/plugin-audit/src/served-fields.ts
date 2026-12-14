@@ -35,17 +35,53 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
- * The fields of `object` this reader is served UNMASKED, or `undefined` when
- * the seam must not narrow.
+ * The reader's field answer for one parent object, as both redactions and the
+ * query guard serve its copies by: a CLOSED three-way result, so no consumer
+ * can read "nothing narrows here" and "no answer could be had" as one value.
  *
- *  - no service, no object, or a read projection that answers `undefined` or
- *    throws → `undefined`: the contract's "no answer", the data plane's own
- *    fallback, and so not a reason to blank the rows;
+ *  - `narrowed`: serve only `fields` (readable, and not masked for this
+ *    reader). `[]` is a real answer: no field.
+ *  - `unnarrowed`: no field-visibility service is installed. Nothing narrows a
+ *    direct read of the record either, so its copies are served whole.
+ *  - `withheld`: a service is installed, but it has no answer for this reader
+ *    (no object to ask about, an answer of `undefined`, or a throw). A direct
+ *    non-system read of the record is refused then, so its copies, and
+ *    everything derived from them, are not served to a non-system reader.
+ *
+ * The approval request's values of its record follow the same rule
+ * (`plugin-approvals/src/payload-redaction.ts`, `SnapshotFieldAnswer`).
+ */
+export type ServedFieldAnswer =
+  | { readonly kind: 'narrowed'; readonly fields: readonly string[] }
+  | { readonly kind: 'unnarrowed' }
+  | { readonly kind: 'withheld' };
+
+/** The answer when no field-visibility service is installed. */
+export const UNNARROWED: ServedFieldAnswer = Object.freeze({ kind: 'unnarrowed' });
+
+/** The answer when an installed service has none for this reader. */
+export const WITHHELD: ServedFieldAnswer = Object.freeze({ kind: 'withheld' });
+
+/** A `narrowed` answer serving `fields`. */
+export function narrowedTo(fields: readonly string[]): ServedFieldAnswer {
+  return { kind: 'narrowed', fields };
+}
+
+/**
+ * The fields of `object` this reader is served UNMASKED, as a
+ * {@link ServedFieldAnswer}.
+ *
+ *  - no service (or one without `getReadableFields`) → `unnarrowed`;
+ *  - a service installed, but no object name, a read projection that answers
+ *    `undefined`, or one that throws → `withheld`, logged at `warn`;
  *  - otherwise the read projection intersected with `getQueryableFields`.
  *    When THAT answer cannot be had (absent member, `undefined`, a throw) the
  *    contract obliges the consumer not to read its absence as "nothing is
  *    masked": the read projection reports every masked field readable. So the
- *    answer is `[]` — no field is served.
+ *    answer is `narrowed` to `[]` — no field is served.
+ *
+ * A system reader never reaches a consumer of this answer: every middleware
+ * that asks it serves a system read whole.
  *
  * `seam` names the redaction in the log line, so an operator can tell which
  * read surface degraded.
@@ -56,21 +92,30 @@ export async function resolveServedFields(
   context: unknown,
   logger?: FieldRedactionLogger,
   seam = 'field redaction',
-): Promise<string[] | undefined> {
-  if (!security || typeof security.getReadableFields !== 'function') return undefined;
+): Promise<ServedFieldAnswer> {
+  if (!security || typeof security.getReadableFields !== 'function') return UNNARROWED;
   const name = String(object ?? '').trim();
-  if (!name) return undefined;
+  if (!name) {
+    logger?.warn(`[audit] ${seam}: a row names no parent object — its values are withheld (fail closed)`);
+    return WITHHELD;
+  }
   let readable: string[] | undefined;
   try {
     readable = await security.getReadableFields(name, context as never);
   } catch (err) {
     logger?.warn(
       `[audit] ${seam}: readable fields of '${name}' could not be resolved — ` +
-        `serving the rows about it unnarrowed (${(err as Error)?.message ?? err})`,
+        `the values of the rows about it are withheld (fail closed) (${(err as Error)?.message ?? err})`,
     );
-    return undefined;
+    return WITHHELD;
   }
-  if (readable === undefined) return undefined;
+  if (readable === undefined) {
+    logger?.warn(
+      `[audit] ${seam}: the security service has no field answer for '${name}' — ` +
+        'the values of the rows about it are withheld (fail closed)',
+    );
+    return WITHHELD;
+  }
 
   let unmasked: string[] | undefined;
   let reason = 'the security service has no masked-for-this-caller answer (getQueryableFields)';
@@ -87,10 +132,10 @@ export async function resolveServedFields(
       `[audit] ${seam}: cannot tell which fields of '${name}' are masked for this caller — ` +
         `serving no field value of it (fail closed): ${reason}`,
     );
-    return [];
+    return narrowedTo([]);
   }
   const keep = new Set(unmasked.map(String));
-  return readable.filter((f) => keep.has(String(f)));
+  return narrowedTo(readable.filter((f) => keep.has(String(f))));
 }
 
 /**
@@ -102,8 +147,8 @@ export function servedFieldsPerRead(
   context: unknown,
   logger: FieldRedactionLogger | undefined,
   seam: string,
-): (object: string) => Promise<string[] | undefined> {
-  const served = new Map<string, Promise<string[] | undefined>>();
+): (object: string) => Promise<ServedFieldAnswer> {
+  const served = new Map<string, Promise<ServedFieldAnswer>>();
   return (object) => {
     let p = served.get(object);
     if (!p) served.set(object, (p = resolveServedFields(security, object, context, logger, seam)));
