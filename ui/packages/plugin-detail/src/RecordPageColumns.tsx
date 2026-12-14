@@ -748,16 +748,20 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   // many related tabs as precede it there, less those the reader hid. The
   // reader's arrangement moves and hides related tabs only. Unlisted or
   // undeclared, the built-ins follow every related tab, 动态 last
-  // (objectstack#34590): the partition does not carry the stream's place.
-  const builtinAt = (node: any) => {
-    const index = columns.related.indexOf(node);
+  // (objectstack#34590); the stream's place is the partition's `timelineAt`.
+  const builtinAt = (index: number) => {
     const ahead = new Set(columns.related.slice(0, index).map(relatedNodeId));
     return { index, at: resolved.order.filter((id) => ahead.has(id)).length };
   };
   const builtins: Array<{ index: number; at: number; tab: RecordTab }> = [];
-  if (attachmentsNode) builtins.push({ ...builtinAt(attachmentsNode), tab: { id: RECORD_TAB_ATTACHMENTS, label: attachmentsTitle, count: attachmentCount } });
-  if (approvalsNode) builtins.push({ ...builtinAt(approvalsNode), tab: { id: RECORD_TAB_APPROVALS, label: approvalsTitle, dot: approvalPending } });
-  if (hasTimeline) builtins.push({ index: Infinity, at: Infinity, tab: { id: RECORD_PAGE_TIMELINE_PANEL, label: timelineTitle, count: streamCount } });
+  if (attachmentsNode) builtins.push({ ...builtinAt(columns.related.indexOf(attachmentsNode)), tab: { id: RECORD_TAB_ATTACHMENTS, label: attachmentsTitle, count: attachmentCount } });
+  if (approvalsNode) builtins.push({ ...builtinAt(columns.related.indexOf(approvalsNode)), tab: { id: RECORD_TAB_APPROVALS, label: approvalsTitle, dot: approvalPending } });
+  // The stream sits before the related node at `timelineAt`: half a place
+  // ahead of a built-in the strip puts right after it.
+  const timelineSlot = columns.timelineAt === undefined
+    ? { index: Infinity, at: Infinity }
+    : { ...builtinAt(columns.timelineAt), index: columns.timelineAt - 0.5 };
+  if (hasTimeline) builtins.push({ ...timelineSlot, tab: { id: RECORD_PAGE_TIMELINE_PANEL, label: timelineTitle, count: streamCount } });
   builtins.sort((a, b) => a.at - b.at || a.index - b.index);
   const builtinsAt = (slot: number) => builtins.filter((b) => b.at === slot).map((b) => b.tab);
   resolved.order.forEach((id, index) => otherTabs.push(...builtinsAt(index), arrangedTab(id, index)));
