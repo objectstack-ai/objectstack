@@ -5756,6 +5756,7 @@ const zhHant = {
     actResubmit: '重新提交',
     actRestore: '已恢復為提交前的值',
     actRestoreRefused: '未能恢復為提交前的值',
+    actRestoreUnchanged: '沒有欄位恢復為提交前的值',
     roundChip: '第 {{n}} 輪',
     returnedHint: '審批人將申請退回給你。記錄已解鎖——修改資料後重新提交，將開啟新一輪審批。',
     resubmitBtn: '重新提交',

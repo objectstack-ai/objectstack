@@ -5496,6 +5496,7 @@ const de = {
     actResubmit: 'Erneut eingereicht',
     actRestore: 'Auf die Werte vor der Einreichung zurückgesetzt',
     actRestoreRefused: 'Die Werte vor der Einreichung wurden nicht wiederhergestellt',
+    actRestoreUnchanged: 'Kein Wert wurde auf den Stand vor der Einreichung zurückgesetzt',
     roundChip: 'Runde {{n}}',
     returnedHint: 'Ein Genehmiger hat dies an Sie zurückgegeben. Der Datensatz ist entsperrt — korrigieren Sie die Daten und reichen Sie erneut ein, um eine neue Genehmigungsrunde zu starten.',
     resubmitBtn: 'Erneut einreichen',

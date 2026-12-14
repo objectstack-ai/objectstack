@@ -5495,6 +5495,7 @@ const ko = {
     actResubmit: '재제출',
     actRestore: '제출 전 값으로 복원됨',
     actRestoreRefused: '제출 전 값으로 복원하지 못함',
+    actRestoreUnchanged: '제출 전 값으로 복원된 필드가 없음',
     roundChip: '{{n}}라운드',
     returnedHint: '승인자가 이 요청을 반려했습니다. 레코드 잠금이 해제되었습니다 — 데이터를 수정한 후 다시 제출하면 새로운 승인 라운드가 시작됩니다.',
     resubmitBtn: '재제출',

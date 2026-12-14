@@ -5602,6 +5602,7 @@ const fr = {
     actResubmit: 'Soumis à nouveau',
     actRestore: 'Rétabli aux valeurs d’avant la soumission',
     actRestoreRefused: 'Les valeurs d’avant la soumission n’ont pas été rétablies',
+    actRestoreUnchanged: 'Aucune valeur d’avant la soumission n’a été rétablie',
     roundChip: 'Tour {{n}}',
     returnedHint: 'Un approbateur vous a renvoyé cette demande. L\'enregistrement est déverrouillé — corrigez les données puis soumettez à nouveau pour démarrer un nouveau tour d\'approbation.',
     resubmitBtn: 'Soumettre à nouveau',

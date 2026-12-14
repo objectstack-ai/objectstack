@@ -511,7 +511,7 @@ describe('#40399 the restore at every transition that ends a request without its
       const req = await pending();
       editRecord({ amount: 950 });
       await service.recall(req.id, {} as any, asUser('submitter'));
-      const row = await servedRestore(req.id);
+      const row = await servedRestore(req.id, asUser('submitter'));
       expect(row.restore).toEqual({ amount: 'moved' });
       expect(row.restore_unchanged).toBe(true);
       expect(row.comment).toBeUndefined();

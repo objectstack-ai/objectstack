@@ -6487,6 +6487,7 @@ const en = {
     actResubmit: 'Resubmitted',
     actRestore: 'Restored to the values before submission',
     actRestoreRefused: 'The values before submission were not put back',
+    actRestoreUnchanged: 'No value was put back to before submission',
     roundChip: 'Round {{n}}',
     returnedHint: 'An approver sent this back to you. The record is unlocked — fix the data, then resubmit to start a new approval round.',
     resubmitBtn: 'Resubmit',

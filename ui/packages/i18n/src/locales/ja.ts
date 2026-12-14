@@ -5498,6 +5498,7 @@ const ja = {
     actResubmit: '再提出',
     actRestore: '提出前の値に戻しました',
     actRestoreRefused: '提出前の値に戻せませんでした',
+    actRestoreUnchanged: '提出前の値に戻した項目はありません',
     roundChip: '第{{n}}ラウンド',
     returnedHint: '承認者がこのリクエストを差し戻しました。レコードのロックは解除されています。データを修正して再提出すると、新しい承認ラウンドが開始されます。',
     resubmitBtn: '再提出',
