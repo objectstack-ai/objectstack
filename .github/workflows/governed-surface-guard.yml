@@ -150,7 +150,9 @@ jobs:
       # checkout (`--judged-tree`). An instrument edit therefore governs the
       # changes queued after it lands, never its own landing. `scripts` and
       # `.github` are the whole set: the self-test reads its own workflow, the
-      # CODEOWNERS mirror and the PR template there. Commits and trees only —
+      # CODEOWNERS mirror and the PR template there. The two steps that run the
+      # copy name it by `working-directory`, so their command is the same
+      # repository path the pull_request leg runs. Commits and trees only —
       # the worktree shares this checkout's object store, so nothing is fetched.
       # ⛔ No `continue-on-error`: a queue build that cannot materialise the base's
       # instruments judges nothing and goes red. The script checks the other
@@ -178,7 +180,8 @@ jobs:
 
       - name: Guard predicate self-test (the base's instruments)
         if: github.event_name != 'pull_request'
-        run: node "$RUNNER_TEMP/governed-guard-base/scripts/pm/check-governed-queue-guard.mjs" --self-test
+        working-directory: ${{ runner.temp }}/governed-guard-base
+        run: node scripts/pm/check-governed-queue-guard.mjs --self-test
 
       # ── the generator toolchain — the #11705 rows can now actually recompute ─
       #
@@ -304,4 +307,5 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node "$RUNNER_TEMP/governed-guard-base/scripts/pm/check-governed-queue-guard.mjs" --judged-tree="$GITHUB_WORKSPACE"
+        working-directory: ${{ runner.temp }}/governed-guard-base
+        run: node scripts/pm/check-governed-queue-guard.mjs --judged-tree="$GITHUB_WORKSPACE"

@@ -11,8 +11,8 @@
  *   - head: one commit on top that drops register rows from `GOVERNED_SURFACES` and edits the surface one of them
  *     governs (or, for the control, edits an ungoverned file only);
  *   - the queue leg's own `run:` steps, read out of `.github/workflows/governed-surface-guard.yml` — every step that
- *     runs on `merge_group` before the self-test, and the judgment — executed by `bash -e` in the head checkout with
- *     the runner's variables and a merge_group event payload;
+ *     runs on `merge_group` before the self-test, and the judgment — executed by `bash -e` in the head checkout (or
+ *     the step's `working-directory`) with the runner's variables and a merge_group event payload;
  *   - a local HTTP server standing in for the GitHub API: one pull request, no reviews, no timeline, no comments.
  *
  * The verdict is the judgment step's exit code and output. The workflow text is the subject under test, so a queue
@@ -51,7 +51,7 @@ export function admitsMergeGroup(condition) {
 /**
  * The workflow's steps as data: `{ name, condition, env, run }` per step, read off the TEXT (the job runs with no YAML
  * parser, and neither does its self-test). `run` is the step's shell, a block scalar un-indented; `env` maps a key to
- * its raw value; `condition` is the raw `if:` or null.
+ * its raw value; `condition` is the raw `if:` or null; `workingDirectory` the raw `working-directory:` or null.
  */
 export function workflowSteps(text) {
   const at = String(text ?? '').indexOf('\n    steps:\n');
@@ -62,6 +62,7 @@ export function workflowSteps(text) {
     const name = (/^- name: (.*)$/m.exec(lines.join('\n'))?.[1] ?? '(unnamed)').trim();
     const condition = /^(?:- | {8})if: (.*)$/m.exec(lines.join('\n'))?.[1]?.trim() ?? null;
     const env = {};
+    const workingDirectory = /^ {8}working-directory: (.*)$/m.exec(lines.join('\n'))?.[1]?.trim() ?? null;
     let run = null;
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i];
@@ -82,7 +83,7 @@ export function workflowSteps(text) {
         }
       }
     }
-    return { name, condition, env, run };
+    return { name, condition, env, workingDirectory, run };
   });
 }
 
@@ -98,7 +99,7 @@ export function queueLegCommands(text) {
     if (admitsMergeGroup(s.condition) === null) throw new Error(`step "${s.name}" has an if: this fixture cannot judge: ${s.condition}`);
   }
   const queue = steps.filter((s) => admitsMergeGroup(s.condition) && s.run !== null);
-  const selfTest = queue.findIndex((s) => /check-governed-queue-guard\.mjs"? --self-test/.test(s.run));
+  const selfTest = queue.findIndex((s) => /check-governed-queue-guard\.mjs --self-test/.test(s.run));
   if (selfTest === -1) throw new Error('the queue leg runs no guard self-test');
   const judgments = queue.filter((s) => /check-governed-queue-guard\.mjs/.test(s.run) && !/--self-test|--toolchain-needed/.test(s.run));
   if (judgments.length !== 1) throw new Error(`the queue leg runs ${judgments.length} judgment step(s), not one`);
@@ -213,7 +214,7 @@ export async function runQueueLegFixture({ instrumentRoot, workflowText, head = 
       event,
       JSON.stringify({ merge_group: { base_sha: baseSha, head_sha: headSha, base_ref: 'refs/heads/main', head_ref: `refs/heads/gh-readonly-queue/main/pr-${FIXTURE_PULL}-${baseSha}` } }),
     );
-    const known = { 'github.event.merge_group.base_sha': baseSha, 'secrets.GITHUB_TOKEN': 'fixture-token' };
+    const known = { 'github.event.merge_group.base_sha': baseSha, 'secrets.GITHUB_TOKEN': 'fixture-token', 'runner.temp': runner };
     const baseEnv = {
       ...gitFreeEnv(),
       GITHUB_EVENT_NAME: 'merge_group',
@@ -230,7 +231,8 @@ export async function runQueueLegFixture({ instrumentRoot, workflowText, head = 
     for (const step of commands) {
       const env = { ...baseEnv };
       for (const [k, v] of Object.entries(step.env)) env[k] = expandExpressions(v, known);
-      last = await runBash(step.run, { cwd: root, env });
+      const cwd = step.workingDirectory === null ? root : expandExpressions(step.workingDirectory, known);
+      last = await runBash(step.run, { cwd, env });
       outs.push(`$ ${step.name}\n${last.out}`);
       if (last.code !== 0 && step !== commands[commands.length - 1]) {
         return { code: null, error: `step "${step.name}" exited ${last.code}`, out: outs.join('\n'), steps: commands.map((s) => s.name) };

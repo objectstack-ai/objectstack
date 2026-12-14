@@ -3866,7 +3866,7 @@ export function installStepAudit(source) {
   const nameOf = (b) => (/^- name: (.*)$/m.exec(b)?.[1] ?? /^- uses: (.*)$/m.exec(b)?.[1] ?? '(unnamed)').trim();
   // The LAST self-test step: each leg self-tests the copy it judges with, so there is one per leg, and the toolchain
   // block starts after both.
-  const selfTestIndex = blocks.findLastIndex((b) => /check-governed-queue-guard\.mjs"? --self-test/.test(b));
+  const selfTestIndex = blocks.findLastIndex((b) => /check-governed-queue-guard\.mjs --self-test/.test(b));
   const judgmentIndex = blocks.findIndex((b) => /run: node scripts\/pm\/check-governed-queue-guard\.mjs\s*$/m.test(b));
   const installIndex = blocks.findIndex((b) => /(?:^|[\s;&|])pnpm install\b/.test(b));
   const installCommand = installIndex === -1 ? '' : (/pnpm install[^\n]*/.exec(blocks[installIndex])?.[0] ?? '').trim();
@@ -6153,7 +6153,7 @@ export async function selfTest() {
     const { stepBodies } = installStepAudit(wf);
     const QUEUE_IF = /^\s*if:\s*github\.event_name != 'pull_request'\s*$/m;
     const PR_IF = /^\s*if:\s*github\.event_name == 'pull_request'\s*$/m;
-    const BASE_COPY = `"$RUNNER_TEMP/${QUEUE_INSTRUMENTS_DIR}/scripts/pm/check-governed-queue-guard.mjs"`;
+    const BASE_DIR = new RegExp(`^\\s*working-directory: \\$\\{\\{ runner\\.temp \\}\\}/${QUEUE_INSTRUMENTS_DIR}\\s*$`, 'm');
     const materialise = stepBodies.findIndex((s) => /git worktree add\b/.test(s.body));
     const m = stepBodies[materialise]?.body ?? '';
     assert(
@@ -6166,23 +6166,23 @@ export async function selfTest() {
         !/continue-on-error/.test(m),
       m || '(no materialise step)',
     );
-    const selfTests = stepBodies.map((s, i) => ({ ...s, i })).filter((s) => /check-governed-queue-guard\.mjs"? --self-test/.test(s.body));
+    const selfTests = stepBodies.map((s, i) => ({ ...s, i })).filter((s) => /check-governed-queue-guard\.mjs --self-test/.test(s.body));
     const judgments = stepBodies.map((s, i) => ({ ...s, i })).filter((s) => /check-governed-queue-guard\.mjs/.test(s.body) && !/--self-test|--toolchain-needed/.test(s.body));
     const queueSelfTest = selfTests.find((s) => QUEUE_IF.test(s.body));
     const queueJudgment = judgments.find((s) => QUEUE_IF.test(s.body));
     assert(
-      'one self-test and one judgment per leg, each leg spelled by its own `if:`',
-      selfTests.length === 2 && judgments.length === 2 && selfTests.some((s) => PR_IF.test(s.body)) && judgments.some((s) => PR_IF.test(s.body)) && queueSelfTest !== undefined && queueJudgment !== undefined,
+      'one self-test and one judgment per leg, each leg spelled by its own `if:`, and only the queue leg\'s run from the base\'s copy',
+      selfTests.length === 2 && judgments.length === 2 && [...selfTests, ...judgments].every((s) => PR_IF.test(s.body) === !BASE_DIR.test(s.body)) && queueSelfTest !== undefined && queueJudgment !== undefined,
       JSON.stringify([...selfTests, ...judgments].map((s) => s.name)),
     );
     assert(
       '⭐ the queue leg self-tests the BASE\'s copy, after it is materialised',
-      queueSelfTest !== undefined && queueSelfTest.body.includes(`run: node ${BASE_COPY} --self-test`) && queueSelfTest.i > materialise,
+      queueSelfTest !== undefined && BASE_DIR.test(queueSelfTest.body) && queueSelfTest.body.includes('run: node scripts/pm/check-governed-queue-guard.mjs --self-test') && queueSelfTest.i > materialise,
       queueSelfTest?.body ?? '(no queue-leg self-test)',
     );
     assert(
       '⭐ the queue leg judges with the BASE\'s copy, on the queued checkout named by --judged-tree',
-      queueJudgment !== undefined && queueJudgment.body.includes(`run: node ${BASE_COPY} ${JUDGED_TREE_FLAG}="$GITHUB_WORKSPACE"`) && /GITHUB_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/.test(queueJudgment.body),
+      queueJudgment !== undefined && BASE_DIR.test(queueJudgment.body) && queueJudgment.body.includes(`run: node scripts/pm/check-governed-queue-guard.mjs ${JUDGED_TREE_FLAG}="$GITHUB_WORKSPACE"`) && /GITHUB_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/.test(queueJudgment.body),
       queueJudgment?.body ?? '(no queue-leg judgment)',
     );
 
