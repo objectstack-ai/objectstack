@@ -1432,6 +1432,52 @@ describe('a doc identity absent from the corpus is never admitted wider than the
   });
 });
 
+// ── The name-keyed map reads both claim passes, as the reader does ─────────
+describe('resolveDocAudiences never admits a caller the reader\'s name verdict refuses (§6.7)', () => {
+  type AudienceBook = Book & { packageId?: string };
+  const books: AudienceBook[] = [
+    { name: 'b0', audience: { permissionSet: 's2' }, packageId: 'p1', groups: [
+      { key: 'more', label: 'More', include: '*', order: 0 },
+      { key: 'main', label: 'Main', include: '*a*', package: 'p1' },
+    ] },
+    { name: 'b1', audience: { permissionSet: 's2' }, packageId: 'p1', groups: [
+      { key: 'main', label: 'Main', include: 'g*e' },
+      { key: 'extra', label: 'Extra', include: 'guide*', pages: ['...', 'intro'] },
+      { key: 'more', label: 'More', include: 'intro', package: 'p2' },
+    ] },
+    { name: 'b2', audience: { systemPermission: 'c1' }, packageId: 'p1', groups: [
+      { key: 'uncategorized', label: 'Other', include: { tag: 't1' } },
+      { key: 'extra', label: 'Extra', include: 'guide*' },
+    ] },
+  ];
+  const corpus: ResolverDoc[] = [
+    { name: 'guides', packageId: 'p3' }, { name: 'guide', packageId: 'p2' }, { name: 'guides' },
+    { name: 'faq', packageId: 'p1' }, { name: 'guides', packageId: 'p1', tags: ['t1'] },
+  ];
+  const callers = [
+    { authenticated: false },
+    { authenticated: true, permissionSets: [], systemPermissions: [] },
+    { authenticated: true, permissionSets: ['s2'], systemPermissions: [] },
+    { authenticated: true, permissionSets: [], systemPermissions: ['c1'] },
+  ];
+
+  it('answers every name as the reader\'s name verdict does, for every caller', () => {
+    const audiences = resolveDocAudiences(books, corpus);
+    for (const caller of callers) {
+      const reader = resolveDocAudienceReader(books, corpus, caller);
+      for (const name of ['guides', 'guide', 'faq']) {
+        expect([name, docAudienceAllows(audiences.get(name), caller)]).toEqual([name, reader.name(name)]);
+      }
+    }
+  });
+
+  it('CONTROL: a holder of the gate both passes read admits the name', () => {
+    const s2 = callers[2]!;
+    expect(docAudienceAllows(resolveDocAudiences(books, corpus).get('guides'), s2)).toBe(true);
+    expect(resolveDocAudienceReader(books, corpus, s2).name('guides')).toBe(true);
+  });
+});
+
 // ── `?` is not part of the doc-name pattern grammar (ADR-0046 §6.2.1) ───────
 describe('`?` in an include pattern is refused at publish and loaded at rest', () => {
   const book = (include: unknown) => ({

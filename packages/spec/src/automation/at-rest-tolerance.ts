@@ -25,9 +25,9 @@
  *
  * {@link AT_REST_TOLERATED_RULES} holds exactly the rules the ruling's
  * implementing order named: the sequential and the concurrent durable-pause
- * rules of `flow-concurrent-pause.ts`; and the book `include` pattern rule
- * (`?` is not part of the doc-name pattern grammar), which its ruling refuses
- * at publish, not at load (#41264). Each id is the id of the rule's D3
+ * rules of `flow-concurrent-pause.ts`; and, added by #41264, the book
+ * `include` pattern rule (`?` is not part of the doc-name pattern grammar),
+ * refused at publish, not at load. Each id is the id of the rule's D3
  * semantic migration entry, so a finding, the upgrade guide and the stored
  * preview's TODO line share one name. A later rule joins by reporting through
  * {@link reportAtRestToleratedRule} under its own entry's id and adding that id

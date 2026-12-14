@@ -967,15 +967,44 @@ function claimedByBooks(books: readonly AudienceBook[], docs: ResolverDoc[]): Se
  * permission-set-gated except through a book that explicitly claims it.
  *
  * Keyed by name, so where several docs share a name it is the union over all
- * of them — the cap on every per-doc verdict. A door that serves or lists one
- * doc — a read, a tree entry, a book's page — judges that doc by its identity
- * ({@link resolveDocAudienceReader}).
+ * of them. Read like {@link DocAudienceReader.name}: over the `restored` and
+ * the `kept` claim passes ({@link claimPasses}), admitting a caller only
+ * where both do. Where one pass's list admits no caller the other's refuses,
+ * that list is the answer; otherwise each pair of audiences, one from each
+ * pass, enters as the narrower of the two, and a pair of two different gates,
+ * which no single audience expresses, is left out (it can only narrow the
+ * answer); where every pair is such a pair, no list expresses the answer and
+ * the call throws rather than widen it. So `docAudienceAllows` over a name's
+ * list never admits a caller `resolveDocAudienceReader(...).name()` refuses.
+ * A door that serves or lists one doc — a read, a tree entry, a book's page —
+ * judges that doc by its identity ({@link resolveDocAudienceReader}).
  */
 export function resolveDocAudiences(
   books: readonly AudienceBook[],
   docs: ResolverDoc[],
 ): Map<string, BookAudience[]> {
-  return audiencesOf(claimPasses(books, docs).kept, docs).byName;
+  const { restored, kept } = claimPasses(books, docs);
+  const [first, second] = [audiencesOf(restored, docs).byName, audiencesOf(kept, docs).byName];
+  const key = (a: BookAudience): string => JSON.stringify(a);
+  // Whether `list` admits every caller `a` admits.
+  const within = (a: BookAudience, list: BookAudience[]): boolean =>
+    list.some((b) => isPublicAudience(b) || key(b) === key(a) || (b === 'org' && !isPublicAudience(a)));
+  const byName = new Map<string, BookAudience[]>();
+  for (const [name, one] of first) {
+    const other = second.get(name) ?? ['org'];
+    if (one.every((a) => within(a, other))) { byName.set(name, one); continue; }
+    if (other.every((b) => within(b, one))) { byName.set(name, other); continue; }
+    const pairs = new Map<string, BookAudience>();
+    for (const a of one) for (const b of other) {
+      const narrower = within(a, [b]) ? a : within(b, [a]) ? b : undefined;
+      if (narrower !== undefined) pairs.set(key(narrower), narrower);
+    }
+    // Every pair two different gates: no list expresses the answer, and an
+    // empty one reads as `'org'`, so refuse to answer rather than widen.
+    if (pairs.size === 0) throw new Error(`resolveDocAudiences: no audience list expresses the verdict for doc '${name}'`);
+    byName.set(name, [...pairs.values()]);
+  }
+  return byName;
 }
 
 /**
@@ -1063,8 +1092,8 @@ export interface DocIdentity {
  * THE per-doc audience verdicts of one caller over one doc corpus
  * (ADR-0046 §6.7). Every verdict is the union over the books that claim the
  * doc, judged by its governing books wherever one claims it ({@link audiencesOf}),
- * unclaimed → `'org'`, and none ever admits a caller the name's union
- * ({@link resolveDocAudiences}) refuses. Each is read over the `restored` and
+ * unclaimed → `'org'`, and none ever admits a caller the name's verdict
+ * ({@link DocAudienceReader.name}) refuses. Each is read over the `restored` and
  * the `kept` claim passes ({@link claimPasses}) and admits a caller only where
  * both do. A gated book's claim over the environment's own doc of a name its
  * packages ship is counted as a claim: where the doc's other claims are gates
@@ -1075,8 +1104,10 @@ export interface DocIdentity {
  */
 export interface DocAudienceReader {
   /**
-   * A name, by the union over the docs of that name ({@link resolveDocAudiences})
-   * — the cap on every other verdict. A name the corpus does not hold reads
+   * A name, by the union over the docs of that name, read over both claim
+   * passes ({@link claimPasses}) and admitting a caller only where both do —
+   * the cap on every other verdict. {@link resolveDocAudiences} lists it as
+   * audiences, never wider. A name the corpus does not hold reads
    * `'org'`: what a page a book pins but the corpus lacks is asked. A doc
    * the book placed is asked by {@link DocAudienceReader.doc}.
    */
@@ -1086,11 +1117,11 @@ export interface DocAudienceReader {
    * envelope it is served under. A package book's claim reaches its own
    * package's doc, never a namesake: the environment's own doc of the name
    * keeps `'org'` unless a book claims IT, and no verdict admits a caller the
-   * name's union refuses. A tree entry and a book's page are asked here, by
+   * name's verdict refuses. A tree entry and a book's page are asked here, by
    * the doc the book resolved them to ({@link BookPlacement.docOf}). A doc absent from the corpus: a
    * name the corpus does not hold reads `'org'`; otherwise the doc is judged
    * as a doc of that package and name carrying no placement keys, listed
-   * after the corpus — never wider than the name's union, and admitted only
+   * after the corpus — never wider than the name's verdict, and admitted only
    * where the books' trees alone admit both the name and that doc as well.
    */
   doc(doc: DocIdentity): boolean;
