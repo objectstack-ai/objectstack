@@ -54,13 +54,13 @@ definition as code.
    `defineObjectExtension`, relabelling the owner's fields through
    `fieldPatches` (redeclared in `fields`, a field is taken over and cut off
    from the owner's upgrades). An installed package's object is extended from
-   its paired `.custom` package, each added field and validation rule ending in `__c`; a kernel object (scope `system`/`cloud`: `sys_user`) is not, `400` at `extend` on save, publish and restore: look it up from your object ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
+   its paired `.custom` package, each added field and validation rule ending in `__c`; a kernel object (scope `system`/`cloud`: `sys_user`) is not, `400` at `extend` on save, publish, restore and pair install: look it up from your object ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
 
 ## Where to go
 
 | Authoring | Open first |
 |:--|:--|
-| A starter object, field groups, `protection`, an extension | [examples-objects.md](./references/examples-objects.md) |
+| A starter object, field groups, `protection` | [examples-objects.md](./references/examples-objects.md) |
 | A field's type and config, a default, exchange rates (`sys_exchange_rate`), a unit of measure or `uom` (`unitConfig`, never free text), changing a field that has data | [Field Types](./rules/field-types.md) |
 | Names; labels in the request's language | [Naming](./rules/naming.md) |
 | `lookup` or `master_detail`, junctions, delete behaviour, roll-ups, line items | [Relationships](./rules/relationships.md) |
