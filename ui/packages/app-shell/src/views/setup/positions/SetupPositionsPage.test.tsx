@@ -155,12 +155,20 @@ function render_(path: string) {
   );
 }
 
-/** Mount at `path` and wait until the page's reads have answered. */
-async function mount(path = '') {
+/**
+ * Mount at `path` and wait until the page's reads have answered AND the address
+ * has settled at `landsAt` (by default `path` itself). A position's page sends
+ * its bare address on to its first tab with a `<Navigate>`, which navigates from
+ * an effect, a commit after the one that clears the loading placeholders: a
+ * mount that waited on the placeholders alone handed the test an address the
+ * redirect had not reached yet.
+ */
+async function mount(path = '', landsAt = path) {
   const view = render_(path);
   await waitFor(() => {
     expect(screen.queryByTestId('setup-positions-loading')).toBeNull();
     expect(screen.queryByTestId('position-page-loading')).toBeNull();
+    expect(screen.getByTestId('where').textContent).toBe(`${BASE}${landsAt}`);
   });
   return view;
 }
@@ -294,8 +302,7 @@ describe('the positions list', () => {
 
 describe('a position\'s page is a tab frame', () => {
   it('an own position shows 权限集 / 成员（n） / 能做什么, each at its absolute address', async () => {
-    await mount('/region_mgr');
-    expect(where()).toBe(`${BASE}/region_mgr/sets`);
+    await mount('/region_mgr', '/region_mgr/sets');
     const tabs = within(screen.getByTestId('position-tabs')).getAllByRole('link');
     expect(tabs.map((t) => t.textContent)).toEqual([ZH['tab.sets'], '成员（3）', ZH['tab.what']]);
     expect(tabs.map((t) => t.getAttribute('href'))).toEqual([
