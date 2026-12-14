@@ -2,18 +2,19 @@
 '@objectstack/metadata-protocol': patch
 '@objectstack/metadata-core': patch
 '@objectstack/objectql': patch
-'@objectstack/plugin-security': patch
 ---
 
-fix(metadata-protocol): a package's save of its own flow, page, app and other sealed package-scoped items lands beside another namespace's same-named item
+fix(metadata-protocol): a package saves, publishes, rolls back and deletes its own flow, page, app and other sealed items beside an unrelated package's same-named item
 
-Clause-②: yes
+Clause-②: yes (widening)
 Metadata-protocol: none
 
-A package that saves its own item of a sealed package-scoped type (a flow, action, hook, webhook, mapping, connector, app, page, dataset, analytics cube, book, tool, skill, context pack or knowledge source) under a name a package of another namespace also ships was refused `403 NOT_OVERRIDABLE`, "provided by a managed package and is sealed", as if it were editing the other package's item. Install already lets both namespaces ship the name (ADR-0150 D2). The save, the draft save and the draft's publish now land as the writing package's own item, and the other package's item is unchanged. Rolling that item back, undoing it when a batch publish is refused, and deleting it judge it the same way: a delete removes it and says so, never "reset to artifact default".
+A package `hr` that saves its own item `X` of a sealed package-scoped type (a flow, action, hook, webhook, mapping, connector, app, page, dataset, analytics cube, book, tool, skill, agent, context pack or knowledge source) while a package `crm` it has no claim on ships `X` was refused `403 NOT_OVERRIDABLE`, "provided by a managed package and is sealed", as if it edited `crm`'s item. The reads already serve `hr`'s item at its own address (see the changeset `34402-own-package-item-reads`). Now the save, the draft save and the draft's publish land as `hr`'s own `X`, and `crm`'s `X` is unchanged and still sealed. Rolling it back, undoing it when a batch publish is refused, deleting it and uninstalling `hr` judge it the same way: a delete removes it and says so, never "reset to artifact default", and an uninstall no longer leaves it behind with `PACKAGE_DELETE_PARTIAL` on a type with no overlay channel (flow, action, hook, webhook, mapping, connector, analytics cube, agent). An item read at `hr`'s address no longer reports itself locked: its `editable` and `deletable` are the verdicts a save and a delete addressed to `hr` get, a permission set's included (its save already landed, #34226).
 
-The seven code-only types (`job`, `sharing_rule`, `queue`, `assignment_rule`, `picklist`, `api`, `agent`), which allow no runtime create, now answer such a save as they answer a name no package ships: `403 NOT_CREATABLE`.
+One verdict judges every door: the reads', the registry slot's and now the writes'. A write is `hr`'s own item when `hr` ships none of the name, is no shipper's customization pair, does not meet a shipper under the type's holders-meet rule (a package of the shipper's namespace, a package with no namespace), and, on a type a declared override applies to, does not depend on a shipper (ADR-0146 D2). A stored row whose body declares `overrides` is never an item of its own, so its removal keeps the seal. Every package that ships the name is judged.
 
-Every write that does override a shipped item is still refused as before: one naming no package, one addressed to the shipping package, one addressed to its customization pair, and one addressed to a package of the shipper's namespace. Only permission sets were judged this way before.
+Kept as before: every write that reaches a shipped item (one naming no package, one addressed to a shipper, to its customization pair, to a package of its namespace, to a package with no namespace or one the registry does not list, or a dependent's write on a type a declared override applies to), and the code-only types (`job`, `sharing_rule`, `queue`, `assignment_rule`, `picklist`, `api`), which keep refusing such a save `NOT_OVERRIDABLE`.
 
-`bareNameHoldersMeet` moved from `@objectstack/objectql` to `@objectstack/metadata-core` so the metadata protocol asks the same predicate the install gate does; objectql still exports it under the same name.
+The platform's own agents (`ask`, `build`, and the retired `data_chat` and `metadata_assistant`) keep one holder of their name, as the platform's requested permission set and auth mail templates do: a package's stored row of one of those names is not a second holder, so a read of the platform agent naming no package serves it instead of refusing as ambiguous.
+
+`@objectstack/objectql`: `SchemaRegistry#packagelessActionsAsideOf(name)` reads the package-less actions of a name kept on other owner keys, which the stored-row heal now asks instead of listing every action.
