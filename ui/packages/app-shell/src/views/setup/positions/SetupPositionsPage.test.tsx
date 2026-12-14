@@ -378,10 +378,47 @@ describe('the read-only admin', () => {
     expect(intro).not.toHaveTextContent(copy['page.intro.own']);
   });
 
+  it.each([
+    ['zh-CN', positionsCopy('zh-CN'), '谁担任由你决定'],
+    ['en', positionsCopy('en'), 'you decide who holds it'],
+  ])('an app or platform position does not say they decide who holds it (%s)', (locale, copy, clause) => {
+    held.locale = locale;
+    mount('/sales_rep/sets');
+    const appIntro = screen.getByTestId('position-page-intro');
+    expect(appIntro).not.toHaveTextContent(clause);
+    for (const part of copy['page.intro.appReadOnly'].split('{app}')) expect(appIntro).toHaveTextContent(part.trim());
+    cleanup();
+    mount('/org_admin/sets');
+    const platformIntro = screen.getByTestId('position-page-intro');
+    expect(platformIntro).not.toHaveTextContent(clause);
+    expect(platformIntro).toHaveTextContent(copy['page.intro.platformReadOnly']);
+  });
+
+  it.each([
+    ['zh-CN', positionsCopy('zh-CN'), '管理成员'],
+    ['en', positionsCopy('en'), 'managing members'],
+  ])('the read-only line speaks of positions and permission sets, not members (%s)', (locale, copy, members) => {
+    held.locale = locale;
+    mount();
+    const line = screen.getByTestId('setup-positions-read-only');
+    expect(line).toHaveTextContent(copy['page.readOnly']);
+    expect(line).not.toHaveTextContent(members);
+  });
+
   it('the create address shows the list, no form', () => {
     mount('/new');
     expect(screen.getByTestId('setup-positions-list')).toBeInTheDocument();
     expect(screen.queryByTestId('position-form-dialog')).toBeNull();
+  });
+});
+
+describe('the writer\'s intro (the control for the read-only cases above)', () => {
+  it.each([
+    ['/sales_rep/sets', '谁担任由你决定'],
+    ['/org_admin/sets', '谁担任由你决定'],
+  ])('%s says they decide who holds it', (path, clause) => {
+    mount(path);
+    expect(screen.getByTestId('position-page-intro')).toHaveTextContent(clause);
   });
 });
 

@@ -53,10 +53,13 @@ const EN = {
     'Its name, description and permission sets are maintained by {app} and are read-only; you decide who holds it. To give more, let its holders also hold a position you created.',
   'page.intro.platform':
     'Its name, description and permission sets come with the platform and are read-only; you decide who holds it.',
+  'page.intro.appReadOnly':
+    'Its name, description and permission sets are maintained by {app} and are read-only. To give more, let its holders also hold a position you created.',
+  'page.intro.platformReadOnly': 'Its name, description and permission sets come with the platform and are read-only.',
   'page.intro.own': 'A position you created: you can change all of it.',
   'page.intro.ownReadOnly': 'A position you created.',
   'page.readOnly':
-    'You can view but not change anything. Changing positions and permission sets, and managing members, needs the matching admin permission.',
+    'You can view positions and permission sets but not change them: that needs the matching admin permission.',
   'page.notFound': 'Position “{name}” was not found.',
   'page.back': 'Back to positions',
   'page.edit': 'Edit',
@@ -192,9 +195,11 @@ const ZH: Record<PositionsCopyKey, string> = {
   'page.intro.app':
     '名称、说明和权限集由 {app} 维护，只读；谁担任由你决定。要多给权限，可以让担任者同时担任你创建的岗位。',
   'page.intro.platform': '名称、说明和权限集由平台提供，只读；谁担任由你决定。',
+  'page.intro.appReadOnly': '名称、说明和权限集由 {app} 维护，只读。要多给权限，可以让担任者同时担任你创建的岗位。',
+  'page.intro.platformReadOnly': '名称、说明和权限集由平台提供，只读。',
   'page.intro.own': '你创建的岗位，可以修改全部内容。',
   'page.intro.ownReadOnly': '你创建的岗位。',
-  'page.readOnly': '你可以查看，但不能修改。修改岗位和权限集、管理成员都需要相应的管理权限。',
+  'page.readOnly': '你可以查看岗位和权限集，但不能修改：修改需要相应的管理权限。',
   'page.notFound': '没有找到岗位「{name}」。',
   'page.back': '返回岗位',
   'page.edit': '编辑',
