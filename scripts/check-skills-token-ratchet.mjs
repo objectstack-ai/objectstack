@@ -2562,7 +2562,19 @@ export const CEILINGS = new Map([
   // template reads" folds into the new one's subject; nothing else in the file states the read. 17050 -> 17182 bytes (+132), ceiling +33, the measured remainder only, pinned AT the
   // measurement. Same ruling, record 6513306068, letter B.
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(17182 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4296],
+  // 4296 -> 4470 (#41168): a bullet teaches `outcomeSeverity` beside `outcomeMessages`, which
+  // the file named only in passing: the toast's sentence and tone per handler outcome, the four
+  // tones, the undeclared default (`success`), the refusal of any other value or of an entry
+  // naming no `outcomeMessages` entry, and that the tone is style only. Its example is the
+  // webhook Send Test action's three outcomes. PAID DOWN FIRST in this file: the `resultDialog`
+  // bullet's "`outcomeMessages` is refused beside it" and the copy-holes bullet's
+  // `resent: 'Invitation resent to {{ result.email }}'` example, both now said once by the new
+  // bullet (the refusal for both keys, the `{{ result.* }}` hole in its own example). Nothing
+  // else in the file states an outcome. 17182 -> 17880 bytes (+698), ceiling +174, the measured
+  // remainder only, pinned AT the measurement. Ruling (2026-10-27, tap A):
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B).
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(17880 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4470],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling
