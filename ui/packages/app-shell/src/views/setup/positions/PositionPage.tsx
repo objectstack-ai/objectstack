@@ -41,14 +41,14 @@ function introOf(
 ): string {
   if (isEveryone(position.name)) return c('page.intro.everyone');
   if (isGuest(position.name)) return c('page.intro.guest');
+  // A caller who cannot write is not told it decides who holds a position, nor
+  // that it can change all of it: the read-only banner above says the opposite.
   const intro =
     source.kind === 'app'
-      ? c('page.intro.app', { app: source.app })
+      ? c(canWrite ? 'page.intro.app' : 'page.intro.appReadOnly', { app: source.app })
       : source.kind === 'platform'
-        ? c('page.intro.platform')
-        : // A caller who cannot write is not told it can change all of it: the
-          // read-only banner above says the opposite.
-          c(canWrite ? 'page.intro.own' : 'page.intro.ownReadOnly');
+        ? c(canWrite ? 'page.intro.platform' : 'page.intro.platformReadOnly')
+        : c(canWrite ? 'page.intro.own' : 'page.intro.ownReadOnly');
   // A description's closing full stop is dropped: the intro follows it after a dot.
   const description = typeof position.description === 'string' ? position.description.trim().replace(/[。.]+$/u, '') : '';
   return description ? `${description} · ${intro}` : intro;

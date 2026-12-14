@@ -192,7 +192,7 @@ PM 的工作是循环:选卡 → 认领 → 派发 → 收集 → L1 审核 → 
 - **ACCEPT 之后的路径分叉**:翻 ready/挂 auto-merge/入队前 `get_files` 取路径面,⛔ 不看报告自述。
 - governed 面(定 Tier,非车道):`docs/adr/**`+`.claude/**`+`skills/**`+`docs/NORTH-STAR.md`+`.github/workflows/**`+`AGENTS.md`+`CLAUDE.md`+`ui/docs/adr/**`+`ui/.claude/**`+`ui/skills/**`+`ui/AGENTS.md`+`ui/CLAUDE.md`+`ui/.github/workflows/**`。
 - `GOVERNED_REPOS` 同治理、行可限仓,执行席恒随落地仓车道。
-- 恒 H:守卫仪器 `scripts/pm/check-governed-merges.mjs`+`scripts/pm/check-governed-queue-guard.mjs`+`scripts/pm/record-recognisers.mjs`+`scripts/pm/dispatch-gates.mjs`+守卫 workflow+settings+hooks。
+- 恒 H:守卫仪器 `scripts/pm/check-governed-merges.mjs`+`scripts/pm/check-governed-queue-guard.mjs`+`scripts/pm/record-recognisers.mjs`+`scripts/pm/dispatch-gates.mjs`+`scripts/pm/governed-instruments.mjs`+`scripts/pm/clause2-line.mjs`+`scripts/pm/git-history.mjs`+`scripts/git-env.mjs`+`scripts/invoked-as.mjs`+`scripts/import-prerequisite.mjs`+`scripts/cli-build-prerequisite.mjs`+守卫 workflow+settings+hooks。
 - 定档 Tier H ⇒ ACCEPT 换终局四件套,混合 diff ⛔ 不按比例判,拆则 dev 另开 PR。
 - 单 PR >3000 行(`landing-operations.md`)⛔ 不拆;它与申报收窄同交人审:换四件套含③,⛔ 无 Tier S 例外。
 - ① 席位记录落 PR 先于 `pr_ready`/入队且钉 head:速读四行+席位意见,其下 `## 席位核对`。

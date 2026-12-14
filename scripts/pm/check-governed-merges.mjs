@@ -1487,6 +1487,13 @@ export const GOVERNED_SURFACES = Object.freeze([
   Object.freeze({ id: 'guard-queue', exact: 'scripts/pm/check-governed-queue-guard.mjs', glob: 'scripts/pm/check-governed-queue-guard.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the merge-queue guard that enforces the register' }),
   Object.freeze({ id: 'guard-records', exact: 'scripts/pm/record-recognisers.mjs', glob: 'scripts/pm/record-recognisers.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the recognisers of the review of record a Tier S landing stands on' }),
   Object.freeze({ id: 'guard-tiers', exact: 'scripts/pm/dispatch-gates.mjs', glob: 'scripts/pm/dispatch-gates.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the dispatch gates and the contract-review tier they declare' }),
+  Object.freeze({ id: 'guard-instruments', exact: 'scripts/pm/governed-instruments.mjs', glob: 'scripts/pm/governed-instruments.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: "the helpers the queue leg's base instruments and the sweep share" }),
+  Object.freeze({ id: 'guard-clause2', exact: 'scripts/pm/clause2-line.mjs', glob: 'scripts/pm/clause2-line.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the Clause-② and Metadata-protocol line readers the guard and the register import' }),
+  Object.freeze({ id: 'guard-git-history', exact: 'scripts/pm/git-history.mjs', glob: 'scripts/pm/git-history.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: "the history horizon the register's sweep imports" }),
+  Object.freeze({ id: 'guard-git-env', exact: 'scripts/git-env.mjs', glob: 'scripts/git-env.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the git environment helpers the guard, the register and the instruments import' }),
+  Object.freeze({ id: 'guard-invoked-as', exact: 'scripts/invoked-as.mjs', glob: 'scripts/invoked-as.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the entrypoint test the guard and the register import' }),
+  Object.freeze({ id: 'guard-import-prereq', exact: 'scripts/import-prerequisite.mjs', glob: 'scripts/import-prerequisite.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the import-prerequisite report the register imports' }),
+  Object.freeze({ id: 'guard-cli-build-prereq', exact: 'scripts/cli-build-prerequisite.mjs', glob: 'scripts/cli-build-prerequisite.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the build-prerequisite frame the import-prerequisite report imports' }),
   Object.freeze({ id: 'ui-adr', prefix: 'ui/docs/adr/', glob: 'ui/docs/adr/**', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: "the ui workspace's architecture decision records" }),
   Object.freeze({ id: 'ui-claude-tree', prefix: 'ui/.claude/', glob: 'ui/.claude/**', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: "the ui workspace's agent instruction tree" }),
   Object.freeze({ id: 'ui-skills-catalog', prefix: 'ui/skills/', glob: 'ui/skills/**', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), lowRisk: Object.freeze({ repos: Object.freeze(['objectstack']) }), what: "the ui workspace's published skills catalog" }),
@@ -7798,7 +7805,7 @@ async function selfTest() {
   // ── the governed predicate: the 2026-08-18 unified list, exactly ──────────
   battery('the governed predicate: the 2026-08-18 unified list, exactly');
   const ids = (paths) => governedPathsIn(paths, REPO).map((s) => s.id);
-  assert('all-seventeen-surfaces-declared-in-order', GOVERNED_SURFACES.map((s) => s.id).join(',') === 'adr,claude-tree,skills-catalog,agents-md,claude-md,north-star,workflows,guard-register,guard-queue,guard-records,guard-tiers,ui-adr,ui-claude-tree,ui-skills-catalog,ui-agents-md,ui-claude-md,ui-workflows', GOVERNED_SURFACES.map((s) => s.id).join(','));
+  assert('all-twenty-four-surfaces-declared-in-order', GOVERNED_SURFACES.map((s) => s.id).join(',') === 'adr,claude-tree,skills-catalog,agents-md,claude-md,north-star,workflows,guard-register,guard-queue,guard-records,guard-tiers,guard-instruments,guard-clause2,guard-git-history,guard-git-env,guard-invoked-as,guard-import-prereq,guard-cli-build-prereq,ui-adr,ui-claude-tree,ui-skills-catalog,ui-agents-md,ui-claude-md,ui-workflows', GOVERNED_SURFACES.map((s) => s.id).join(','));
   assert('adr-prefix', ids(['docs/adr/0001-x.md']).join() === 'adr');
   assert('whole-claude-tree-not-only-skills', ids(['.claude/hooks/guard-main-checkout.sh', '.claude/agents/os-dev.md', '.claude/settings.json']).join() === 'claude-tree');
   assert('published-skills-catalog-is-governed', ids(['skills/objectstack-ui/SKILL.md']).join() === 'skills-catalog');
@@ -7834,7 +7841,7 @@ async function selfTest() {
   assert('control-the-row-still-leaves-objectos-and-mobile-out-and-no-reading-moves-a-hotcrm-workflow-to-S', ['objectos', 'mobile'].every((r) => governedPathsIn([wf], r).length === 0) && !workflowsRow.split.repos.includes('hotcrm'));
   assert('the-default-rows-still-govern-objectos-and-hotcrm-the-scope-narrows-one-row-not-the-register', ['objectos', 'hotcrm'].every((r) => governedPathsIn(['AGENTS.md', 'docs/adr/0001-x.md', '.claude/agents/os-dev.md'], r).map((s) => s.id).join() === 'adr,claude-tree,agents-md'));
   assert('the-near-misses-for-the-workflows-row-stay-out', ids(['.github/ISSUE_TEMPLATE/bug.md', '.github/workflows.bak/x.yml', '.github/workflowsx/y.yml', 'github/workflows/z.yml', '.github/CODEOWNERS', 'packages/x/.github/workflows/w.yml']).length === 0);
-  assert('surfacesChecked-counts-the-rows-that-govern-the-repository-not-the-table', testVerdict(['README.md'], { repo: 'objectstack' }).surfacesChecked === 17 && testVerdict(['README.md'], { repo: 'objectos' }).surfacesChecked === 6 && governedSurfacesFor('cloud').length === 7 && governedSurfacesFor('hotcrm').map((s) => s.id).join() === 'adr,claude-tree,skills-catalog,agents-md,claude-md,north-star,workflows');
+  assert('surfacesChecked-counts-the-rows-that-govern-the-repository-not-the-table', testVerdict(['README.md'], { repo: 'objectstack' }).surfacesChecked === 24 && testVerdict(['README.md'], { repo: 'objectos' }).surfacesChecked === 6 && governedSurfacesFor('cloud').length === 7 && governedSurfacesFor('hotcrm').map((s) => s.id).join() === 'adr,claude-tree,skills-catalog,agents-md,claude-md,north-star,workflows');
   assert('the-verdict-carries-the-repository-it-answered-for', testVerdict([wf], { repo: 'cloud' }).repo === 'cloud' && JSON.parse(JSON.stringify(testVerdict([wf], { repo: 'objectui' }))).repo === 'objectui');
   const refuses = (fn) => { try { fn(); return null; } catch (error) { return error; } };
   const noRepo = refuses(() => governedPathsIn([wf]));
@@ -8510,7 +8517,7 @@ async function selfTest() {
   assert('the-root-rows-do-not-reach-into-ui-and-the-ui-rows-do-not-reach-the-root', ids(['ui/.github/workflows/ci.yml', '.github/workflows/lint.yml', 'ui/AGENTS.md', 'AGENTS.md']).join() === 'agents-md,workflows,ui-agents-md,ui-workflows');
   assert('the-ui-rows-govern-objectstack-alone', ['objectui', 'cloud', 'objectos', 'hotcrm'].every((r) => governedPathsIn(Object.values(UI_SPECIMENS), r).length === 0) && governedSurfacesFor('objectui').length === 7);
   assert('a-register-handed-in-is-counted-by-the-same-reader', governedSurfacesFor(REPO, ROOT_ROWS).length === governedSurfacesFor(REPO).length - UI_ROWS.length && governedPathsIn(Object.values(UI_SPECIMENS), REPO, ROOT_ROWS).length === 0);
-  assert('the-register-knows-ui-the-rows-are-live', ids(Object.values(UI_SPECIMENS)).length === UI_ROWS.length && governedSurfacesFor(REPO).length === 17);
+  assert('the-register-knows-ui-the-rows-are-live', ids(Object.values(UI_SPECIMENS)).length === UI_ROWS.length && governedSurfacesFor(REPO).length === 24);
 
   // ── the dispatch-gates declaration (#9979) ───────────────────────────────
   //
@@ -8549,7 +8556,7 @@ async function selfTest() {
   assert('every-row-carries-a-tier-and-it-is-H-or-S', GOVERNED_SURFACES.every((s) => s.tier === GOVERNED_TIER_H || s.tier === GOVERNED_TIER_S), JSON.stringify(GOVERNED_SURFACES.map((s) => [s.id, s.tier])));
   assert('the-tier-values-are-distinct-single-letters-a-reader-greps', GOVERNED_TIER_H === 'H' && GOVERNED_TIER_S === 'S' && Object.keys(GOVERNED_TIERS).join() === 'H,S');
   assert('Tier-S-is-exactly-the-whole-claude-tree-row', GOVERNED_SURFACES.filter((s) => s.tier === GOVERNED_TIER_S).map((s) => s.id).join() === 'claude-tree');
-  assert('Tier-H-is-the-law-adr-north-star-skills-catalog-agents-md-claude-md-the-workflows-row-the-four-guard-instruments-and-the-six-ui-rows', GOVERNED_SURFACES.filter((s) => s.tier === GOVERNED_TIER_H).map((s) => s.id).join() === 'adr,skills-catalog,agents-md,claude-md,north-star,workflows,guard-register,guard-queue,guard-records,guard-tiers,ui-adr,ui-claude-tree,ui-skills-catalog,ui-agents-md,ui-claude-md,ui-workflows');
+  assert('Tier-H-is-the-law-adr-north-star-skills-catalog-agents-md-claude-md-the-workflows-row-the-eleven-guard-instruments-and-the-six-ui-rows', GOVERNED_SURFACES.filter((s) => s.tier === GOVERNED_TIER_H).map((s) => s.id).join() === 'adr,skills-catalog,agents-md,claude-md,north-star,workflows,guard-register,guard-queue,guard-records,guard-tiers,guard-instruments,guard-clause2,guard-git-history,guard-git-env,guard-invoked-as,guard-import-prereq,guard-cli-build-prereq,ui-adr,ui-claude-tree,ui-skills-catalog,ui-agents-md,ui-claude-md,ui-workflows');
   assert('settings-and-hooks-are-Tier-H-by-path-the-amendment-is-taken-back', ['.claude/settings.json', '.claude/settings.local.json', '.claude/hooks/guard-main-checkout.sh'].every((p) => governedTierFor([p], REPO, GOVERNED_SURFACES, null, RULE_NONE) === GOVERNED_TIER_H && governedTierFor([p, '.claude/agents/os-dev.md'], REPO, GOVERNED_SURFACES, null, RULE_NONE) === GOVERNED_TIER_H));
   assert('skills-agents-and-the-fact-layer-are-Tier-S-on-a-declared-and-verified-reading-and-H-on-the-path-list-alone', ((paths) => governedTierFor(paths, REPO, GOVERNED_SURFACES, null, RULE_NONE) === GOVERNED_TIER_S && governedTierFor(paths, REPO) === GOVERNED_TIER_H)(['.claude/skills/pm-dispatch/SKILL.md', '.claude/agents/os-dev.md', '.claude/skills/pm-dispatch/references/contract-review.md']));
   assert('each-Tier-H-surface-answers-H-alone', ['docs/adr/0001-x.md', 'docs/NORTH-STAR.md', 'skills/objectstack-ui/SKILL.md', 'AGENTS.md', 'CLAUDE.md'].every((p) => governedTierFor([p], REPO) === GOVERNED_TIER_H));
@@ -8618,16 +8625,21 @@ async function selfTest() {
     const split = (paths, reading = null) => applyRuleChangeSplit(governedPathsIn(paths, REPO), REPO, reading).find((s) => s.ruleChangeVerdict)?.ruleChangeVerdict;
     const why = (paths, reading = null) => (split(paths, reading)?.reasons ?? []).join(' | ');
     const WORDING = '.claude/skills/pm-dispatch/SKILL.md';
-    const GUARDS = ['scripts/pm/check-governed-merges.mjs', 'scripts/pm/check-governed-queue-guard.mjs', 'scripts/pm/record-recognisers.mjs', 'scripts/pm/dispatch-gates.mjs'];
+    const GUARDS = [
+      'scripts/pm/check-governed-merges.mjs', 'scripts/pm/check-governed-queue-guard.mjs', 'scripts/pm/record-recognisers.mjs', 'scripts/pm/dispatch-gates.mjs',
+      // 2026-12-14: every module the guard, the register and the instruments import statically.
+      'scripts/pm/governed-instruments.mjs', 'scripts/pm/clause2-line.mjs', 'scripts/pm/git-history.mjs', 'scripts/git-env.mjs', 'scripts/invoked-as.mjs',
+      'scripts/import-prerequisite.mjs', 'scripts/cli-build-prerequisite.mjs',
+    ];
 
-    // Item 1: the four instruments, Tier H, objectstack alone.
-    assert('⛔ guard-file-is-Tier-H-each-of-the-four-alone-and-beside-a-verified-claude-path',
+    // Item 1: the guard instruments, Tier H, objectstack alone.
+    assert('⛔ guard-file-is-Tier-H-each-of-the-eleven-alone-and-beside-a-verified-claude-path',
       GUARDS.every((p) => tier([p]) === GOVERNED_TIER_H && tier([p], RULE_NONE) === GOVERNED_TIER_H && tier([p, WORDING], RULE_NONE) === GOVERNED_TIER_H && testVerdict([p], { repo: REPO }).governed === true),
       GUARDS.map((p) => `${p}:${tier([p])}`).join());
-    assert('control-a-sibling-script-is-not-governed-and-the-four-rows-govern-objectstack-alone',
+    assert('control-a-sibling-script-is-not-governed-and-the-eleven-rows-govern-objectstack-alone',
       ['scripts/pm/check-governed-prose.mjs', 'scripts/pm/check-half-states.mjs', 'scripts/pm/dispatch-gates.self-test.mjs', 'ui/scripts/check-governed-queue-guard.mjs', 'scripts/pm/check-governed-merges.mjs.bak'].every((p) => governedPathsIn([p], REPO).length === 0) &&
         GOVERNED_REPOS.filter((r) => r.id !== REPO).every((r) => governedPathsIn(GUARDS, r.id).length === 0));
-    assert('the-four-rows-are-exact-rows-whose-path-is-this-repositorys-own-file',
+    assert('the-eleven-rows-are-exact-rows-whose-path-is-this-repositorys-own-file',
       GOVERNED_SURFACES.filter((s) => s.id.startsWith('guard-')).map((s) => s.exact).join() === GUARDS.join() &&
         GOVERNED_SURFACES.filter((s) => s.id.startsWith('guard-')).every((s) => s.glob === s.exact && s.prefix === undefined && s.tier === GOVERNED_TIER_H && s.repos.join() === REPO && s.tierRepos === undefined && s.lowRisk === undefined && existsSync(resolve(scriptDir, '..', '..', s.exact))));
 
@@ -10168,13 +10180,13 @@ async function selfTest() {
   const liftedHead = renderTestVerdict(liftedTest).split('\n')[0];
   assert(
     '⭐ the-test-head-no-longer-reports-a-post-lift-zero-as-if-nothing-had-hit-the-register',
-    liftedHead === 'governed-surface predicate: 0 of 4 path(s) hit the register after 1 generated-artifact lift(s) (17 surfaces govern objectstack).',
+    liftedHead === 'governed-surface predicate: 0 of 4 path(s) hit the register after 1 generated-artifact lift(s) (24 surfaces govern objectstack).',
     liftedHead,
   );
   const plainHead = renderTestVerdict(testVerdict(['packages/spec/src/ui/view.zod.ts'], { repo: REPO })).split('\n')[0];
   assert(
     'and-a-verdict-with-no-lift-keeps-its-head-line-byte-for-byte',
-    plainHead === 'governed-surface predicate: 0 of 1 path(s) hit the register (17 surfaces govern objectstack).',
+    plainHead === 'governed-surface predicate: 0 of 1 path(s) hit the register (24 surfaces govern objectstack).',
     plainHead,
   );
 

@@ -24,7 +24,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gitFreeEnv } from '../git-env.mjs';
 
@@ -325,6 +325,36 @@ export function writeStepOutputs(env, outputs) {
   } catch {
     return false;
   }
+}
+
+/** The guard, the register and the instruments: the roots of the core set every one of whose static imports is a row. */
+export const GUARD_CORE_ROOTS = Object.freeze(['scripts/pm/check-governed-queue-guard.mjs', 'scripts/pm/check-governed-merges.mjs', 'scripts/pm/governed-instruments.mjs']);
+
+/**
+ * The relative specifiers a module imports STATICALLY: `import … from`, `export … from` and a bare `import '…'`, each
+ * opening its line. A dynamic `import(…)` is not one, and neither is an indented line (a comment or a string).
+ */
+export function staticImportsIn(text) {
+  const found = [];
+  const pattern = /^(?:(?:import|export)\b[^;'"`]*?\bfrom\s*|\}\s*from\s*|import\s*)'(\.{1,2}\/[^']+)'/gm;
+  for (const m of String(text ?? '').matchAll(pattern)) found.push(m[1]);
+  return found;
+}
+
+/**
+ * The repository paths `roots` reach through static imports, the roots included, sorted. `readText(rel)` answers a
+ * module's source; a module it cannot read THROWS, so an import that resolves nowhere is never a quiet gap.
+ */
+export function staticImportClosure(roots, readText) {
+  const seen = new Set();
+  const queue = [...roots];
+  while (queue.length > 0) {
+    const rel = queue.shift();
+    if (seen.has(rel)) continue;
+    seen.add(rel);
+    for (const spec of staticImportsIn(readText(rel))) queue.push(posix.normalize(posix.join(posix.dirname(rel), spec)));
+  }
+  return [...seen].sort();
 }
 
 /**

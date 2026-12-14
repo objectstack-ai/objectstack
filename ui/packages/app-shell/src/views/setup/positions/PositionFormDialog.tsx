@@ -68,9 +68,10 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
   const [keyTouched, setKeyTouched] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const randomStem = React.useRef(Math.random());
+  // Lazy initialiser: drawn once per dialog, never during a later render.
+  const [randomStem] = React.useState(() => Math.random());
 
-  const generatedKey = generatedPositionName(label, () => randomStem.current);
+  const generatedKey = generatedPositionName(label, () => randomStem);
   const effectiveKey = keyTouched ? key : generatedKey;
   const orgPackage = data.packages?.get(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID);
   const landsInOrgPackage = !!orgPackage?.writable;
