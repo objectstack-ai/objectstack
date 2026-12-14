@@ -45,8 +45,7 @@
  * at `/setup`, objectstack#40859), with the sign-in form below it. Only on the
  * server's own answer: a probe that failed keeps the returning-user copy. Never
  * under a walled tenancy posture, where the first registrant is not promoted:
- * there, as on any deployment with no account whose page offers no owner path,
- * the card asks to sign in and welcomes nobody back.
+ * there the card asks to sign in and welcomes nobody back.
  *
  * A wrong password names the administrator instead of promising a reset when
  * the server reports that no mail leaves this deployment
@@ -454,9 +453,10 @@ export function LoginPage() {
     && !invitationRedirect
     && ownerProbe.noOwner
     && !postureHasOrgWall(authConfig?.features?.tenancyPosture);
-  // objectstack#40859 — nobody has an account here yet but the page offers no
-  // owner path (a walled posture, or no sign-up form): nobody is welcomed back,
-  // and nothing promises ownership; the card just asks to sign in.
+  // objectstack#40859 — nobody has an account here yet under a walled tenancy
+  // posture, so the page offers no owner path: nobody is welcomed back, and
+  // nothing promises ownership; the card just asks to sign in. (With sign-up
+  // turned off the owner probe does not run, so this is false there.)
   const unownedSignIn = !firstOwner && !invitationRedirect && ownerProbe.noOwner;
   const emailDelivery = authConfig?.features?.emailDelivery;
   // A refused origin names the served address to open instead (objectstack#40296).
