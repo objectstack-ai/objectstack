@@ -423,7 +423,7 @@ describe('a password change ends the texted reset code outstanding before it', (
  * The cache arm of {@link endOutstandingResetTokens}, called directly. The
  * composition hands better-auth no `secondaryStorage`, so only a host-built
  * `authInstance` can carry one into the adapter; the arm stays for it. The
- * store fakes the engine's `internal` strip: a find answers ids without the
+ * store fakes the engine's `internal` strip: a find answers rows without the
  * identifier, and only the privileged readback names it.
  */
 function fakeTokenStore(userId: string, phone: string) {
@@ -433,10 +433,17 @@ function fakeTokenStore(userId: string, phone: string) {
       assertEngineFindOnePredicate(object, query);
       return object === 'sys_user' && query.where.id === userId ? { id: userId, phone_number: phone } : null;
     },
-    find: async (_object: string, query: any) =>
-      [...rows.values()]
-        .filter((r) => r.value === query.where.value && r.identifier.startsWith('reset-password:'))
-        .map((r) => ({ id: r.id })),
+    find: async (_object: string, query: any) => {
+      const matched = [...rows.values()].filter((r: Record<string, unknown>) =>
+        Object.entries(query.where).every(([key, want]: [string, any]) =>
+          want !== null && typeof want === 'object' && '$startsWith' in want
+            ? typeof r[key] === 'string' && (r[key] as string).startsWith(want.$startsWith)
+            : r[key] === want,
+        ),
+      );
+      const page = typeof query.limit === 'number' ? matched.slice(0, query.limit) : matched;
+      return page.map(({ identifier: _internal, ...visible }) => visible);
+    },
     delete: async (_object: string, query: any) => {
       assertEngineDeleteDispatch(query);
       for (const r of [...rows.values()]) {

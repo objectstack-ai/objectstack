@@ -394,12 +394,9 @@ describe('ADR-0069 D4 — concurrent-session cap really revokes the oldest sessi
 
 // ───────────────────────────────────────────────────────────────────────────
 describe('#4785 — why cache is NOT the session store (the rejected architecture)', () => {
-  // The host session store (`secondaryStorage`) moved the session of record
-  // into a cache: `createSession` wrote no `sys_session` row, `findSession`
-  // answered from the cached snapshot, and every D4 control above had nothing
-  // to find. It is retired, and a host that still passes it is refused at
-  // boot by ObjectStack itself (`host-session-cache-retired.ts`), not by a
-  // vendor check that held only while the OIDC provider happened to be on.
+  // The session of record is the `sys_session` row. A host session store
+  // (`secondaryStorage`) is refused at boot by ObjectStack itself
+  // (`host-session-cache-retired.ts`).
   const kv = () => {
     const store = new Map<string, string>();
     return {
