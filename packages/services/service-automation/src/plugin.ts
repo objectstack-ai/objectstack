@@ -32,6 +32,7 @@ import { describeThrownForLog, thrownMessageText } from './thrown-cause-diagnost
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 import { registerFlowCredentialRedactor } from './flow-credential-projection.js';
 import { resolveFlowPrecedence, renderFlowContender, type FlowPrecedenceWinner } from './flow-precedence.js';
+import { flowOwnItemReader } from './flow-own-item-holder.js';
 import { installBuiltinNodes, rearmSuspendedWaitTimers } from './builtin/index.js';
 import { resolveRunDataContext } from './runtime-identity.js';
 import { SysAutomationRun } from './sys-automation-run.object.js';
@@ -6162,6 +6163,9 @@ export class AutomationServicePlugin implements Plugin {
                 const resolution = resolver(name, null);
                 return resolution?.status === 'refused' ? resolution.message : undefined;
             },
+            // [#34402 ruling A, #41306] A package's own stored flow of a name
+            // another package ships: its own slot, beside the shipper's.
+            flowOwnItemReader(ctx, resolver, engine ? (name, packageId) => engine.packagedFlowSlotOwner(name, packageId) : undefined),
         );
     }
 
