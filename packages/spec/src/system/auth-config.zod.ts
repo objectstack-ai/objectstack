@@ -297,6 +297,14 @@ export const OidcProviderConfigSchema = lazySchema(() => z.object({
   clientSecret: z.string().describe('OAuth2 client secret'),
   scopes: z.array(z.string()).optional().describe('Requested scopes (default: openid email profile)'),
   pkce: z.boolean().optional().describe('Enable PKCE (recommended for public clients)'),
+  // Same value shape as `iconUrl` on the marketplace package schemas
+  // (`marketplace/package.zod.ts`): an absolute image URL, never a Lucide icon
+  // name — an identity provider's mark is a vendor logo no icon set carries.
+  iconUrl: z.string().url().optional().describe(
+    'Absolute URL of the image drawn on this provider\'s sign-in button (e.g. an https: or data: URL of an SVG or ' +
+    'square raster; drawn at 16 px). Served unchanged in the public auth config; when absent the button draws ' +
+    'its default mark.'
+  ),
 }).describe('OIDC / Generic OAuth2 provider configuration for enterprise SSO'));
 
 export const OidcProvidersConfigSchema = lazySchema(() => z.array(OidcProviderConfigSchema).optional().describe(
