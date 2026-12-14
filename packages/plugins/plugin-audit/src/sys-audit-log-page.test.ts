@@ -14,13 +14,17 @@
  *      only what it authors), and the same-record list is the ledger keyed on
  *      `record_id` on both sides, with no "New" on an append-only object;
  *   4. its label is translated in every shipped locale, `en` byte-equal to
- *      the page literal.
+ *      the page literal;
+ *   5. a record-write row served with neither snapshot column (the values
+ *      withheld for an object not available here) draws one info banner
+ *      saying so, and no other row does.
  *
  * What the list SELECTS on a real engine and driver, the mirror's rows about
  * a settings write included, is `sys-audit-log-same-record.integration.test.ts`.
  */
 
 import { describe, it, expect } from 'vitest';
+import { celEngine } from '@objectstack/formula';
 import { PageSchema, ComponentPropsMap } from '@objectstack/spec/ui';
 import { AuditPlugin } from './audit-plugin.js';
 import { SysAuditLogDetailPage } from './sys-audit-log.page.js';
@@ -84,9 +88,9 @@ describe('sys_audit_log record page — served through the manifest', () => {
 });
 
 describe('sys_audit_log record page — the body', () => {
-  it('authors the header, the strip, the details, the same-record list and the discussion, in that order', () => {
+  it('authors the header, the withheld-values banner, the strip, the details, the same-record list and the discussion, in that order', () => {
     expect(COMPONENTS.map((c) => c.type)).toEqual([
-      'page:header', 'record:highlights', 'record:details', 'record:related_list', 'record:discussion',
+      'page:header', 'record:alert', 'record:highlights', 'record:details', 'record:related_list', 'record:discussion',
     ]);
     expect(nodeOf('page:header')).toEqual({ type: 'page:header', properties: { placedActions: true } });
   });
@@ -135,6 +139,7 @@ describe('sys_audit_log record page — the body', () => {
     const labels: AnyRec[] = [
       ...(nodeOf('record:details').properties.sections as AnyRec[]).map((s) => s.label),
       nodeOf('record:related_list').properties.title,
+      nodeOf('record:alert').properties.body,
     ];
     for (const label of labels) expect(Object.keys(label).sort(), String(label.en)).toEqual(locales);
   });
@@ -150,6 +155,68 @@ describe('sys_audit_log record page — its label is translated', () => {
       const served = (bundle as AnyRec).pages?.sys_audit_log_detail?.label;
       expect(served, locale).toBe((auditPageTranslations as AnyRec)[locale].sys_audit_log_detail.label);
       expect(served, locale).toBe((bundle as AnyRec).objects?.sys_audit_log?.label);
+    }
+  });
+});
+
+/**
+ * The banner over a row whose values are held back. The node's predicate is
+ * evaluated with `@objectstack/formula`'s `celEngine` on the row as the read
+ * gate serves it: a withheld row has neither snapshot KEY, every served row
+ * keeps both, `null` included (a create row's `old_value`). Measured against
+ * a real boot as well (PR body): REST serves those exact shapes, and the
+ * console hands them to the node predicate unchanged.
+ */
+describe('sys_audit_log record page — the banner over a row whose values are not shown', () => {
+  const alert = nodeOf('record:alert');
+  const gate = alert.visibleWhen as { dialect: string; source: string };
+
+  function shows(record: AnyRec): boolean | string {
+    const r = celEngine.evaluate(gate as never, { record });
+    if (!r.ok) return `FAULT ${r.error.message.split('\n')[0]}`;
+    return r.value as boolean;
+  }
+
+  const row = (fields: AnyRec): AnyRec => ({ id: 'al1', object_name: 'showcase_retired_widget', record_id: 'r1', ...fields });
+
+  it('is an info banner, not dismissible, gated on the component node by a CEL envelope, with no legacy `visible`', () => {
+    expect(alert.properties).toMatchObject({ severity: 'info', dismissible: false });
+    expect(alert.properties).not.toHaveProperty('visible');
+    expect(alert.properties).not.toHaveProperty('action');
+    expect(gate.dialect).toBe('cel');
+  });
+
+  it('shows on a create, update or delete row served with neither snapshot key', () => {
+    for (const action of ['create', 'update', 'delete']) expect(shows(row({ action })), action).toBe(true);
+  });
+
+  it('does not show on a row served with its values (CONTROL), a create row\'s null `old_value` included', () => {
+    expect(shows(row({ action: 'update', old_value: '{"name":"A"}', new_value: '{"name":"B"}' }))).toBe(false);
+    expect(shows(row({ action: 'create', old_value: null, new_value: '{"name":"A"}' }))).toBe(false);
+    expect(shows(row({ action: 'delete', old_value: '{"name":"A"}', new_value: null }))).toBe(false);
+  });
+
+  it('does not show on a narrowed row, nor on a write row that recorded nothing', () => {
+    // Narrowed to no served field: both columns kept, as empty objects.
+    expect(shows(row({ action: 'update', old_value: '{}', new_value: '{}' }))).toBe(false);
+    // Both columns stored empty: present as `null`, so `has()` answers true.
+    expect(shows(row({ action: 'delete', old_value: null, new_value: null }))).toBe(false);
+  });
+
+  it('does not show on a row that is not a record write, nor before the row has loaded, and never faults', () => {
+    for (const action of ['login', 'logout', 'config_change', 'import', 'action_invocation']) {
+      expect(shows(row({ action })), action).toBe(false);
+    }
+    expect(shows({})).toBe(false);
+    expect(shows({ id: 'al1' })).toBe(false);
+  });
+
+  it('names no value of the row: one fixed sentence, translated in every shipped locale', () => {
+    const body = alert.properties.body as Record<string, string>;
+    expect(Object.keys(body).sort()).toEqual(Object.keys(auditPageTranslations).sort());
+    for (const [locale, text] of Object.entries(body)) {
+      expect(text, locale).not.toMatch(/\{|\$/);
+      if (locale !== 'en') expect(text, locale).not.toBe(body.en);
     }
   });
 });
