@@ -9,16 +9,17 @@
  *      the way `index.ts` does;
  *   2. each addresses `component/security/<name>`, the URL its entry opens,
  *      built from the ref by the same helper;
- *   3. each page mounts through that route.
+ *   3. each page mounts through that route (the Position Members page now
+ *      redirects to the position page's Members tab, objectstack#41278).
  *
  * ⛔ No bespoke `<Route>`: the Setup nav contribution is the one way in.
  */
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 // builtinComponents reaches dynamic `import('@objectstack/lint')` and
 // `import('@objectstack/metadata-core')`: paid at collection, never inside a
@@ -41,12 +42,18 @@ import {
 
 afterEach(cleanup);
 
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{location.pathname}</output>;
+}
+
 function mount(path: string) {
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/apps/:appName/component/:ns/:name/*" element={<ComponentNavView />} />
       </Routes>
+      <LocationProbe />
     </MemoryRouter>,
   );
 }
@@ -67,10 +74,11 @@ describe('the People & organization assignment pages as Setup nav contributions'
     expect(permissionSetAssignmentPagePath()).toBe('/apps/setup/component/security/permission-set-assignment');
   });
 
-  it('mounts the Position Members page through the component route its ref builds', async () => {
+  it('mounts the Position Members page through the component route its ref builds, which lands on the positions list (objectstack#41278)', async () => {
     mount(positionHoldersPagePath());
-    expect(await screen.findByRole('heading', { name: 'Position Members' })).toBeInTheDocument();
-    expect(await screen.findByTestId('setup-position-holders-empty')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('/apps/setup/component/security/access-directory/position'),
+    );
     expect(screen.queryByText('Component not registered')).toBeNull();
   });
 

@@ -1,45 +1,21 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Setup → People & organization → Position Members (ADR-0146 D7): pick a
- * position, then list, add and remove its holders. The list is the registry's
- * `position` catalog; the holders are `PositionHoldersSection`, the section
- * the position's own item page renders, so the reads, the writes, the grant
- * gate on Add / Remove and every server refusal are that section's.
+ * Setup → People & organization → Position Members, retired into the position
+ * page (objectstack#41278, epic objectstack#41276 phase 1): who holds a
+ * position is that position's Members tab now. The ref, its Setup navigation
+ * entry and every saved link stay, and land on the tab: `?position=NAME` opens
+ * NAME's Members tab, and no position opens the positions list, where the old
+ * page's picker was. The redirect replaces the history entry, so Back does
+ * not bounce through it.
  */
 
-import { UserCheck } from 'lucide-react';
-import { useObjectTranslation } from '@object-ui/i18n';
-import { PositionHoldersSection } from '../metadata-admin/PositionHoldersSection.js';
-import { CatalogAssignmentPage } from './CatalogAssignmentPage.js';
+import { Navigate, useLocation } from 'react-router-dom';
+import { positionMembersAddress } from './positions/members/membersAddress.js';
 import { POSITION_PARAM } from './peopleAssignments.js';
 
 export function PositionHoldersPage() {
-  const { t } = useObjectTranslation();
-  return (
-    <CatalogAssignmentPage
-      type="position"
-      param={POSITION_PARAM}
-      testId="setup-position-holders"
-      icon={<UserCheck className="h-4 w-4" />}
-      copy={{
-        title: t('setupAssignments.positionsTitle', { defaultValue: 'Position Members' }),
-        subtitle: t('setupAssignments.positionsSubtitle', {
-          defaultValue:
-            'Pick a position to see who holds it, and add or remove holders. What a position grants is defined on the position itself.',
-        }),
-        listLabel: t('setupAssignments.positionsList', { defaultValue: 'Positions' }),
-        filterPlaceholder: t('setupAssignments.positionsFilter', { defaultValue: 'Filter positions' }),
-        emptyTitle: t('setupAssignments.positionsEmptyTitle', { defaultValue: 'No positions' }),
-        emptyBody: t('setupAssignments.positionsEmptyBody', { defaultValue: 'No position is defined in this environment yet.' }),
-        pick: t('setupAssignments.positionsPick', { defaultValue: 'Pick a position to see its holders.' }),
-        loadFailed: t('setupAssignments.positionsLoadFailed', { defaultValue: 'Could not read the positions.' }),
-        noMatch: t('setupAssignments.noMatch', { defaultValue: 'Nothing matches the filter.' }),
-        notFound: (name) => t('setupAssignments.notFound', { defaultValue: '"{{name}}" is not in this list.', name }),
-        retry: t('setupAssignments.retry', { defaultValue: 'Try again' }),
-        refresh: t('setupAssignments.refresh', { defaultValue: 'Refresh' }),
-      }}
-      renderSection={(name) => <PositionHoldersSection name={name} />}
-    />
-  );
+  const { search } = useLocation();
+  const position = new URLSearchParams(search).get(POSITION_PARAM);
+  return <Navigate to={positionMembersAddress(position)} replace />;
 }
