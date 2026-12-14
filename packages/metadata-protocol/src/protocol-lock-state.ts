@@ -98,11 +98,19 @@ export function servedLockState(
     artifactBacked: boolean,
     itemLock: ItemLock,
     storedRowServed = false,
+    readPackageId?: string | null,
 ): ReturnType<typeof resolveLockState> {
     const { provenance, packageId, packageVersion } = extractProtection(document);
+    // [ADR-0150 D2, #34402 ruling A] The write doors judge a write by the
+    // package it is addressed to: a package's own item of a name a package it
+    // has no claim on ships is saved and removed at that package's address.
+    // So the face of a read at a package's address reports the verdicts a
+    // save and a delete addressed to that package get; a read naming no
+    // package reports the name-wide verdicts, as before.
+    const address = typeof readPackageId === 'string' && readPackageId !== '' ? { packageId: readPackageId } : {};
     const editable = evaluateLockForWrite(itemLock.lock) === null
-        && this.packagedBaseRefusal({ type, name, operation: 'save' }) === null;
-    const removalRefusal = this.packagedBaseRefusal({ type, name, operation: 'delete' });
+        && this.packagedBaseRefusal({ type, name, operation: 'save', ...address }) === null;
+    const removalRefusal = this.packagedBaseRefusal({ type, name, operation: 'delete', ...address });
     const deletable = evaluateLockForDelete(itemLock.lock) === null
         && (removalRefusal === null || (storedRowServed && isOriginGatedType(type)));
     const lock = MetadataLockSchema.options.find((state) =>

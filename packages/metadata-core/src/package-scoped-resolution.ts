@@ -332,9 +332,20 @@ export function isPackageScopedResolvableType(type: unknown): type is PackageSco
  *    namespace (ADR-0150 D9, #31699): two would leave every password reset
  *    refused as ambiguous. The CLI's prefix rule judges no email template, so
  *    its list carries none.
+ *  - `agent` — the platform's own agents (ADR-0063 §1: `ask`, `build`) and the
+ *    retired spellings that resolve to them (§2: `data_chat`,
+ *    `metadata_assistant`), which the shell and the AI service request by name
+ *    with no package. ADR-0164 D1 reserves the four names, so a customer
+ *    package ships none of them; a stored row of one is never a second holder
+ *    (ADR-0150 D2, #34402 ruling A), or a bare read of the platform agent
+ *    would be refused as ambiguous. Restated, not imported: the same roster is
+ *    `PLATFORM_AGENT_NAMES` in `@objectstack/core` (`ai/agent-activation.ts`),
+ *    a package this one must not depend on. The CLI's prefix rule carries none
+ *    of them: no customer authors one.
  */
 export const PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE: Readonly<Partial<Record<PackageScopedType, readonly string[]>>> = Object.freeze({
   permission: Object.freeze(['guest_portal']),
+  agent: Object.freeze(['ask', 'build', 'data_chat', 'metadata_assistant']),
   email_template: Object.freeze([
     'auth.password_reset',
     'auth.verify_email',

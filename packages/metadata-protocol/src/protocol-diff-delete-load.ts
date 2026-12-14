@@ -1032,12 +1032,18 @@ export class ProtocolDiffDeleteLoadFacet {
                     // ({@link isPairRowRemoval}; [#30062] every open type)
                     // is removed as the declared save wrote it: runtime-only.
                     // Every other removal keeps the intent main gave it.
-                    // [ADR-0150 D2, #34402] A package's own item beside items
-                    // of the name other namespaces' packages ship removes no
-                    // shipped item ({@link isOwnPackageItem}, the verdict
-                    // its save reads), so the store judges a runtime removal.
+                    // [ADR-0150 D2, #34402 ruling A] A package's own item
+                    // beside items of the name packages it has no claim on
+                    // ship removes no shipped item, so the store judges a
+                    // runtime removal. Judged on the row this delete removes
+                    // ({@link isOwnPackageItemRow}, the verdict the reads and
+                    // the registry slot give that row): a row whose body
+                    // declares `overrides` is a customization of a shipped
+                    // item, never an item of its own, and keeps the sealed
+                    // removal (#32552).
                     intent: artifactBacked && !pairRowRemoval
-                        && !isOwnPackageItem(host.engine, singularTypeForRepo, request.name, packageId)
+                        && !isOwnPackageItemRow(host.engine, singularTypeForRepo, request.name,
+                            { package_id: packageId, metadata: current.body })
                         ? 'override-artifact'
                         : 'runtime-only',
                     state: targetState,

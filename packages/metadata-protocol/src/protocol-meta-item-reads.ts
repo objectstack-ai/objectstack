@@ -1722,8 +1722,9 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // [#21738] The lock is the one item-lock resolution's (above), over the
     // layers this read resolved — never the served document's `_lock`.
     const artifactBacked = host.isArtifactBacked(request.type, request.name);
+    // [#34402] …at the address this read names ({@link servedLockState}).
     const lockState = host.servedLockState(
-        request.type, request.name, decorated, artifactBacked, itemLock, storedRowServed,
+        request.type, request.name, decorated, artifactBacked, itemLock, storedRowServed, request.packageId,
     );
     // [#23316] Beside `lock`, never inside `item`: the automation engine's
     // verdict on this flow ({@link resolveFlowRegistrationReader}), for an
