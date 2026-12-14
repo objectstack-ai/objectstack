@@ -51,8 +51,9 @@ export type ActionAvailability =
       semantics: PublicAuthFeatureSemantics;
       /**
        * The refusal a door serves as its refusal or mark: names the gate and, where the
-       * flag has guidance of its own, says where the change is made instead. One
-       * sentence or more; read it whole, never split it.
+       * flag has guidance of its own, says where the change is made instead or, where
+       * nothing makes it, that it is not done here. One sentence or more; read it
+       * whole, never split it.
        */
       reason: string;
     };
@@ -90,8 +91,9 @@ const CLOUD_MANAGED_ADD_PERSON = 'Add the person in Setup → Users instead; the
  * The closing sentence of a `cloudManaged` refusal, per action: where the
  * change is made instead, or, where nothing in the environment makes it, what
  * is not done here. Each says what plugin-auth's own refusal of the door the
- * action calls says (`CLOUD_MANAGED_REFUSAL_MESSAGES`), so the mark and the
- * door's answer send the reader to the same place. Keyed by the action's
+ * action calls says (`CLOUD_MANAGED_REFUSAL_MESSAGES`; `admit_invitation`'s
+ * door keeps its own, `ADMIT_INVITATION_MESSAGES`), so the mark and the door's
+ * answer send the reader to the same place. Keyed by the action's
  * `<object>.actions.<action>` path, one entry per action booked under
  * `cloudManaged` in {@link PUBLIC_AUTH_FEATURES}: the unit test refuses a booked
  * action that falls through to {@link CLOUD_MANAGED_DEFAULT_CLOSING}, so a
@@ -104,7 +106,7 @@ const CLOUD_MANAGED_CLOSINGS: Readonly<Record<string, string>> = {
   'sys_organization.actions.invite_user': CLOUD_MANAGED_ADD_PERSON,
   'sys_invitation.actions.resend_invitation': CLOUD_MANAGED_ADD_PERSON,
   'sys_invitation.actions.copy_invitation_link': CLOUD_MANAGED_ADD_PERSON,
-  'sys_invitation.actions.admit_invitation': CLOUD_MANAGED_ADD_PERSON,
+  'sys_invitation.actions.admit_invitation': 'Add the person in the hosting organisation instead.',
   'sys_user.actions.create_user': CLOUD_MANAGED_ADD_PERSON,
   'sys_user.actions.set_user_password': 'No local password is set here for anyone, an administrator included.',
   'sys_member.actions.remove_member': "Remove the member in the hosting organisation's console instead.",
@@ -171,7 +173,7 @@ export function actionFeatureGates(subject: ActionAvailabilitySubject): readonly
  * This action's availability on a deployment serving these `features`. Reads
  * every flag that books the action in {@link PUBLIC_AUTH_FEATURES}; the first
  * one, in registry order, whose value its semantics withholds on answers
- * `available: false` with that flag and a reason sentence.
+ * `available: false` with that flag and its reason ({@link ActionAvailability}).
  *
  * Not a predicate: the answer is an object either way, so test `.available`.
  */

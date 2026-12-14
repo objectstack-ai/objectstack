@@ -986,9 +986,10 @@ without a `surface`.
 The MCP `run_action` tool runs this same sequence under `'ai'`, so its
 refusals carry the REST door's status and code: a name nothing declares is
 **404** `RESOURCE_NOT_FOUND`, a flow action with no automation service is
-**503**, a caller without the action's capability is **403**, an object
-whose package is disabled is **404** `OBJECT_PACKAGE_DISABLED`, and an action
-the deployment withholds is **409** `RESOURCE_CONFLICT`.
+**503**, a caller without the action's capability is **403**, and an object
+whose package is disabled is **404** `OBJECT_PACKAGE_DISABLED`. It also refuses
+an action the deployment withholds **409** `RESOURCE_CONFLICT`, the `'ai'`
+posture's fourth rule, which the REST door does not run.
 
 ### Resume a handed-off run as the person who approved it
 

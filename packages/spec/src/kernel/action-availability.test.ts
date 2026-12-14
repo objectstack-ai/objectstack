@@ -97,7 +97,6 @@ describe('resolveActionAvailability — the deployment feature gate, read from t
       return reasonOf(object, action).includes('Setup → Users');
     });
     expect(pointsToSetupUsers.sort()).toEqual([
-      'sys_invitation.actions.admit_invitation',
       'sys_invitation.actions.copy_invitation_link',
       'sys_invitation.actions.invite_user',
       'sys_invitation.actions.resend_invitation',
