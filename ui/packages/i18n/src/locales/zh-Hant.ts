@@ -576,7 +576,7 @@ const zhHant = {
     // objectstack#40331 — the working calendar create form's button under
     // Monday (`WorkCalendarWeekField`), and the hours it fills.
     workCalendarWeek: {
-      fill: '填入標準工作週',
+      fill: '填充標準工作周',
       standard: '週一至週五 09:00-18:00',
     },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
