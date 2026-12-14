@@ -37,7 +37,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 import { memoryBackedTmpEnv } from '../../scripts/vitest-memory-tmp.mjs';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { parseCLI } from 'vitest/node';
+import { parseCLI, type TestUserConfig } from 'vitest/node';
 import {
   exactAndGlobPopulations,
   runFilterPreflight,
@@ -97,6 +97,25 @@ runProjectCliOverridePreflight({
   packageName: '@objectstack/runtime',
   parse: parseCLI,
 });
+
+// #36646 (ruling record 7511834794) — THE FILE-LEVEL SLICE ARRIVES AS AN ENV VAR.
+// `scripts/partition-test-shards.mjs` slices this package (`FILE_SHARDED_PACKAGES`),
+// and Test Core runs each slice as `OS_TEST_SHARD=k/n turbo run test` — the
+// carrier `packages/cli/vitest.config.ts` documents (#19278): vitest reads no
+// shard variable of its own, and the value reaches this process only because
+// `turbo.json` declares `OS_TEST_SHARD` on `@objectstack/runtime#test`, which
+// also puts the slice in that task's hash. Unset (every local run, the
+// whole-package leg) it is `undefined`, and the run is unsharded as before.
+//
+// Only the `local` project is sliced. `test:repo` runs the `repo` project, and
+// its turbo task declares no `OS_TEST_SHARD`, so strict env mode strips the
+// variable there and that task runs whole; ci.yml's slice leg runs `test:repo`
+// on exactly one slice (`SLICE_REPO_TASK_INDEX` in the partitioner, whose
+// `--self-test` reads it back), so the repo project runs once per run, not
+// once per slice and not never. Spread and typed against `TestUserConfig` for
+// the reason the CLI's config gives (`shard` is a CLI option, not an
+// `InlineConfig` key); the partitioner's `--self-test` looks for the read in
+// code position, at its use site in the `test` block below.
 
 export default defineConfig({
   resolve: {
@@ -273,6 +292,9 @@ export default defineConfig({
     ],
   },
   test: {
+    // The file-level slice, when Test Core runs one — see the section above
+    // `export default` for why it is spread and typed this way.
+    ...({ shard: process.env.OS_TEST_SHARD } satisfies Pick<TestUserConfig, 'shard'>),
     // Each project re-declares the root block's test options: a ROOT-level
     // value is inert for a project run (measured on vitest 4.1.10, see
     // check-registry-log-declared / check-console-intercept-disarm).

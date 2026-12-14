@@ -1311,10 +1311,11 @@ jobs:
       # shards at their wall before a test ran.
       #
       # What this job reads, and why each is here:
-      #   - HEAD's whole ancestry. The PR's merge base, the queue's `base_sha`
-      #     and the push's `before` sha are all in it, and `git merge-base`,
-      #     `git diff` and `turbo ls --affected` need the path from HEAD to
-      #     them. Without it turbo does not fail: measured on turbo 2.11.10 in
+      #   - HEAD's whole ancestry, as commits and trees (#40432: blobless).
+      #     The PR's merge base, the queue's `base_sha` and the push's `before`
+      #     sha are all in it, and `git merge-base`, `git diff` and `turbo ls
+      #     --affected` need the path from HEAD to them; a file's content at an
+      #     older commit is fetched on demand when something reads it. Without it turbo does not fail: measured on turbo 2.11.10 in
       #     a depth-1 clone with the base fetched, it printed "unable to detect
       #     git range, assuming all files have changed" and selected all 131
       #     packages. select-shard-packages.sh now deepens or fails on a shallow
@@ -1326,8 +1327,10 @@ jobs:
       #     anchor when it does not. A PR into another branch fetches that
       #     branch too.
       #   - No tags. The one tag spec's build reads it fetches itself at depth 1.
-      # `--unshallow` with HEAD's sha as the want deepens the checked-out
-      # commit, not a branch tip. Three attempts, like the checkout's own fetch,
+      # `--unshallow --filter=blob:none` with HEAD's sha as the want deepens
+      # the checked-out commit, not a branch tip, without older blobs (lever F,
+      # #40432: the script's header has the probe and the accepted lazy-read
+      # risk). Three attempts, like the checkout's own fetch,
       # then a red step: a selection read from a shallow clone is the silent
       # all-packages answer above, never a fallback this job may take quietly.
       #
@@ -1352,14 +1355,17 @@ jobs:
       # `test-ui` 14 (wall 30, body 15:29), `test` 20 (wall 60, body 24:00),
       # `type-check-ui` 20 (wall 40, body 14:23). lint.yml's CHECKOUT BUDGET
       # (25) is the same reading for its full-history checkouts.
-      #   - Healthy, over the 22 runs after this step landed: 277 fetches, all
-      #     green, p50 50 s, p99 72 s, max 85 s.
-      #     The smallest budget, 480 s, still holds max x 5.6 and p99 x 6.5
-      #     (the 2026-11-03 incident's slowdown of the full-ref fetch at the
-      #     median) and three attempts plus the two sleeps (300 s).
+      #   - Healthy, over the 22 runs after this step landed and before it went
+      #     blobless (#40432): 277 fetches, all green, p50 50 s, p99 72 s, max
+      #     85 s. The smallest budget, 480 s, held max x 5.6 and p99 x 6.5 of
+      #     that full-blob fetch (the 2026-11-03 incident's slowdown of the
+      #     full-ref fetch at the median) and three attempts plus the two
+      #     sleeps (300 s); the blobless pack is about a seventh of that size
+      #     (#40432's probe), and the budgets were not lowered with it.
       #   - The 2026-11-03 tail: full-history checkouts of 1063-1799 s
       #     cancelled 19 Test UI shards at their wall. This step pulls the
-      #     whole ancestry, so its tail is assumed no shorter. 20 minutes holds
+      #     whole ancestry, blobless, and its tail is still assumed no shorter
+      #     (no tail reading since #40432). 20 minutes holds
       #     the tail's low end (1063 s), not its top. In `test-ui` neither end
       #     fits beside the body inside the 30-minute wall, so its budget only
       #     ends the red sooner and names the step. A red `test-plan` falls
@@ -1671,11 +1677,12 @@ jobs:
       # its own `--stall-minutes` and its own headroom row.
       #
       # A shard with no slice runs zero iterations here. Since #22075 a run
-      # whose own list makes `@objectstack/cli` its serial floor cuts it into 3
-      # slices on 3 shards (partition-test-shards.mjs planShards(), which
-      # prints its decision in "Compute this shard's package set"), so those
-      # three shards run one iteration each. Every shard still reaches the
-      # step, so its name is a stable site for those two gates.
+      # whose own list makes a configured package its serial floor cuts it
+      # into slices on distinct shards (the CLI in 3 and, since #36646,
+      # `@objectstack/runtime` in 2; partition-test-shards.mjs planShards(),
+      # which prints its decision in "Compute this shard's package set"), so
+      # each shard carrying a slice runs one iteration. Every shard still
+      # reaches the step, so its name is a stable site for those two gates.
       # ── A SEED-ONLY LEG (#31519 Q1 = A) ──────────────────────────────────
       # On a push whose every commit the queue ran green (`queue-verdict`), this
       # shard keeps its seed and runs no test: the plan and the closure build
@@ -1861,13 +1868,24 @@ jobs:
           # and is a no-op for every package without a `test:repo` script. The
           # per-shard Turbo cache restored above (main-seeded) is what carries
           # an unmoved `PKG#test` across a change outside the package; the
-          # completeness guard below reads both tasks' summaries. A slice leg
-          # stays `test`-only: the CLI, the one package whose slice wiring is
-          # in the tree, is not split. Since #22075 the CLI is cut into 3
-          # slices whenever a run's own list makes it the serial floor, so the
-          # three shards carrying one run the whole-package leg and then the
-          # slice leg, in that order; each slice is placed at its plain weight,
-          # so those shards carry correspondingly fewer whole packages.
+          # completeness guard below reads both tasks' summaries. A sliced
+          # package is cut whenever a run's own list makes it the serial floor
+          # (FILE_SHARDED_PACKAGES and planShards() in the partitioner: the CLI
+          # in 3, `@objectstack/runtime` in 2 since #36646), so a shard carrying
+          # a slice runs the whole-package leg and then the slice leg, in that
+          # order; each slice is placed at its plain weight.
+          #
+          # ⛔ `test:repo` RIDES ON EXACTLY ONE SLICE (#36646, ruling record
+          # 7511834794): slice SLICE_REPO_TASK_INDEX of each sliced package runs
+          # `test test:repo`, every other slice `test` alone. A sliced package
+          # is in no whole leg, so a slice leg that ran `test` only would drop a
+          # split package's repo-scanning tests from every run that slices it,
+          # green; one that ran `test:repo` on every slice would run them n
+          # times, since that task declares no `OS_TEST_SHARD` and strict env
+          # mode strips it, so it runs whole wherever it runs. A package with no
+          # `test:repo` script (the CLI) makes it a no-op. The partitioner's
+          # `--self-test` reads this index and the command below back.
+          SLICE_REPO_TASK_INDEX=1
           STATUS=0
           LOGS=""
           for LEG in __whole__ $SLICES; do
@@ -1945,7 +1963,9 @@ jobs:
               # is empty); measure-test-shard-timings.mjs resolves that digest
               # against the k/n the partitioner can emit and refuses one it
               # cannot, so a slice is never timed as the whole package.
-              set -- env "OS_TEST_SHARD=$SLICE" pnpm turbo run test "--filter=$PKG" --concurrency=4 --continue=dependencies-successful --summarize --log-order=stream
+              SLICE_TASKS=test
+              if [ "${SLICE%%/*}" = "$SLICE_REPO_TASK_INDEX" ]; then SLICE_TASKS='test test:repo'; fi
+              set -- env "OS_TEST_SHARD=$SLICE" pnpm turbo run $SLICE_TASKS "--filter=$PKG" --concurrency=4 --continue=dependencies-successful --summarize --log-order=stream
             fi
             LOGS="$LOGS $LOG"
             node scripts/run-with-stall-guard.mjs --log "$LOG" --stall-minutes 10 \
