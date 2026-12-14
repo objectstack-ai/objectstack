@@ -1192,7 +1192,7 @@ export function sliceCountProblems(
     } else if (pathAt(n - 1) <= lowerAtOrBelow) {
       const fewer =
         n - 1 === 1
-          ? `run whole its heaviest task (${pathAt(1).toFixed(2)}s)`
+          ? `run whole (${pathAt(1).toFixed(2)}s on its serial path)`
           : `at ${n - 1} one slice (${pathAt(n - 1).toFixed(2)}s)`;
       problems.push(
         `${name}: sliced ${n} ways at ${weight}s, but ${fewer} ` +
@@ -2797,7 +2797,7 @@ function selfTest() {
     const own = { ...mk('big', 120), tasks: 2, taskSeconds: { test: 100, 'test:repo': 20 } };
     const withRow = sliceCountProblems(fixture(120).map((p) => (p.name === 'big' ? own : p)), { big: 2 });
     const evenSplit = sliceCountProblems(fixture(120).map((p) => (p.name === 'big' ? { ...mk('big', 120), tasks: 2 } : p)), { big: 2 });
-    if (withRow.problems.length > 0 || !evenSplit.problems.some((m) => m.includes('Retire the entry') && m.includes('run whole its heaviest task (60.00s)'))) {
+    if (withRow.problems.length > 0 || !evenSplit.problems.some((m) => m.includes('Retire the entry') && m.includes('run whole (60.00s on its serial path)'))) {
       throw new Error(
         `slice derivation: a sliced package's own per-task row was not read at n - 1 = 1 ` +
           `(row: ${withRow.problems.join(' | ') || 'ok'}; even split: ${evenSplit.problems.join(' | ') || 'ok'})`
