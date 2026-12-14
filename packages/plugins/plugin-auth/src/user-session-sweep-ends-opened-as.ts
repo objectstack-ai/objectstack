@@ -92,17 +92,18 @@ export const OPENED_AS_DOOR_REASON: Readonly<Record<string, OpenedAsRevokeReason
 };
 
 /**
- * Endpoint paths that sweep an account's sessions by `user_id` and are not
- * doors here, each with the reason. A sweep under one of them ends only what
+ * Vendor sweeps of an account's sessions by `user_id` that are not doors
+ * here, each with the reason: an endpoint path, or `helper:NAME` for a vendor
+ * function no endpoint path reaches. A sweep under one of them ends only what
  * the vendor ends.
  */
 export const OPENED_AS_SWEEP_EXCLUSIONS: Readonly<Record<string, string>> = {
   '/delete-anonymous-user':
-    'the anonymous plugin is not mounted by the platform, and an anonymous account holds no administrator standing to open a session as another account',
-  '/scim/v2/Users':
-    'the directory deactivation ends them itself, in AuthManager#reconcileScimUserLifecycle, before the vendor sweep',
-  '/scim/v2/Users/:userId':
-    'the directory deactivation ends them itself, in AuthManager#reconcileScimUserLifecycle, before the vendor sweep',
+    'every sweep of the anonymous plugin: the platform does not mount it, and an anonymous account holds no '
+    + 'administrator standing to open a session as another account',
+  'helper:createSCIMIdentityCoordinator':
+    'the directory deactivation ends them itself (AuthManager#reconcileScimUserLifecycle), before the vendor sweep',
+  'helper:createDeleteUser': "the vendor's test helper; no endpoint reaches it",
 };
 
 /** The engine surface the arm reads and writes through. */
