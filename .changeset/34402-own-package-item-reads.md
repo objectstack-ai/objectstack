@@ -23,7 +23,7 @@ FROM → TO, for a row of such a package (it ships none of the name, is no shipp
 - The read naming no package: the shipper's item (or, for a type whose registry slot the row shadows, the row) → `409` naming both.
 - The boot census: names the row for deletion → silent.
 
-Kept as before (the controls): a shipper's own row, its pair's row, a row of a package sharing the shipper's namespace, a row of a package that declares no namespace or that the registry does not list (or beside a shipper that declares none), a package-less row, a row declaring `overrides`, and a dependent's row of a type a declared override applies to are judged exactly as before. `permission` was already read per package (#34224).
+Kept as before (the controls): a shipper's own row, its pair's row, a row of a package sharing the shipper's namespace, a row of a package that declares no namespace or that the registry does not list (or beside a shipper that declares none), a package-less row, a row declaring `overrides`, and a dependent's row of a type a declared override applies to are judged exactly as before by the reads; the registry no longer holds the ones they decline (see the changeset `34402-own-package-item-slot`). `permission` was already read per package (#34224).
 
 The registry slot is judged the same way: see the changeset `34402-own-package-item-slot`. Not in this change: the save, publish and delete doors still refuse `hr`'s write of `X`, and the item's face still reports it locked, until the write side lands.
 

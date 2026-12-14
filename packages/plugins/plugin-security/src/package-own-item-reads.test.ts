@@ -255,8 +255,24 @@ async function readsOf(protocol: Protocol, type: string) {
       (registryAt(protocol).getPackageScopedItem(type, X, HR) ?? {}) as Row,
     ),
     holders: [...registryAt(protocol).packageScopedHoldersOf(type, X)].sort().join(','),
+    legacyAtCrm: answerOf(registryAt(protocol).getItem(type, X, CRM)),
+    entries: registryAt(protocol).listItems<Row>(type, undefined, { includeDisabledPackages: true }).filter((item) => item?.name === X).map(answerOf).sort().join(' '),
   };
 }
+
+/**
+ * [#34402 R2, seat L2 7701777582 S3] The types an own item does not register
+ * as, as on `main` (`BORROWED_ENVELOPE_DECLINED_TYPES`): their reads answer
+ * hr's row from the store (R1), and the registry keeps crm's item alone.
+ */
+const UNREGISTERED_OWN_ITEM = new Set(['mapping', 'app', 'page', 'dataset', 'book']);
+/**
+ * The legacy lookup naming crm, `getItem(type, X, crm)`, answers what it
+ * answered on `main` d312da972 (measured, every type): crm's item where hr's
+ * row is not registered; hr's body otherwise, because that lookup reads the
+ * overlay tier before the caller's composite (#41194, not this change).
+ */
+const LEGACY_AT_CRM = (type: string) => (UNREGISTERED_OWN_ITEM.has(type) ? 'CRM-SHIPPED' : 'HR-OWN');
 
 type Scenario = 'crm first, row after' | 'hr first, row after' | 'row saved first, crm installed after';
 const SCENARIOS: readonly Scenario[] = ['crm first, row after', 'hr first, row after', 'row saved first, crm installed after'];
@@ -292,8 +308,10 @@ describe("a package's own item of a name an unrelated package ships is read at i
           await live.loadMetaFromDb();
         }
         const booted = await reboot(type, steps, engine);
+        const entries: string[] = [];
         for (const [when, protocol] of [['live', live], ['after a reboot', booted.protocol]] as const) {
           const got = await readsOf(protocol, type);
+          entries.push(got.entries);
           // FROM (main dc4a3087): `null` at hr's address and in hr's list.
           expect(got.atHr, `${when}: ?package=hr`).toBe('HR-OWN');
           expect(got.hrList, `${when}: ?package=hr list`).toBe(`HR-OWN@${HR}`);
@@ -310,11 +328,20 @@ describe("a package's own item of a name an unrelated package ships is read at i
           expect(got.atCrm, `${when}: ?package=crm`).toBe('CRM-SHIPPED');
           expect(got.list, `${when}: the list naming no package`).toBe(`CRM-SHIPPED@${CRM} HR-OWN@${HR}`);
           expect(got.slotAtCrm, `${when}: registry slot at crm`).toBe('CRM-SHIPPED');
-          expect(got.slotAtHr, `${when}: registry slot at hr`).toBe('HR-OWN');
-          expect(got.holders, `${when}: registry holders`).toBe([CRM, HR].sort().join(','));
-          // The slot's copy keeps the row's tenant provenance, under hr, never a package's envelope.
-          expect(got.slotEnvelope, `${when}: registry slot envelope at hr`).toBe(`org@${HR}`);
+          if (UNREGISTERED_OWN_ITEM.has(type)) {
+            // As on `main`: hr's row is not registered, so the registry holds crm's item alone.
+            expect(got.slotAtHr, `${when}: registry slot at hr`).toBe('null');
+            expect(got.holders, `${when}: registry holders`).toBe(CRM);
+          } else {
+            expect(got.slotAtHr, `${when}: registry slot at hr`).toBe('HR-OWN');
+            expect(got.holders, `${when}: registry holders`).toBe([CRM, HR].sort().join(','));
+            // The slot's copy keeps the row's tenant provenance, under hr, never a package's envelope.
+            expect(got.slotEnvelope, `${when}: registry slot envelope at hr`).toBe(`org@${HR}`);
+          }
+          expect(got.legacyAtCrm, `${when}: the legacy lookup naming crm`).toBe(LEGACY_AT_CRM(type));
         }
+        // [#34402 R2, seat L2 7701777582 S4] The live registry keeps as many entries of X as a restart's.
+        expect(entries[0], 'registry entries of X, live vs after a reboot').toBe(entries[1]);
         // FROM: the census named hr's row "served by no read" and prescribed deleting it.
         expect(booted.censusNamed, 'boot census').toBe(false);
       }, 60_000);
@@ -342,6 +369,8 @@ describe("uninstalling either package answers what a restart answers (#34402 R2)
       slotAtCrm: answerOf(registry.getPackageScopedItem(type, X, CRM)),
       slotAtHr: answerOf(registry.getPackageScopedItem(type, X, HR)),
       holders: [...registry.packageScopedHoldersOf(type, X)].sort().join(','),
+      // [seat L2 7701777582 S4] One registry entry per stored row, as a restart registers.
+      entries: registry.listItems<Row>(type, undefined, { includeDisabledPackages: true }).filter((item) => item?.name === X).map(answerOf).sort().join(' '),
     };
   }
   for (const type of READ_TYPES) {
@@ -360,6 +389,60 @@ describe("uninstalling either package answers what a restart answers (#34402 R2)
         const restarted = await reboot(type, gone === HR ? ['crm', 'ship'] : ['hr'], engine);
         expect(await snapshot(live, type)).toEqual(await snapshot(restarted.protocol, type));
       }, 60_000);
+    }
+  }
+});
+
+/**
+ * [#34402 R2, seat L2 7701777582 M1] A declined row of the same name beside
+ * hr's own item: the environment's package-less leftover (#32568, named by
+ * the census), or a stranger's row (a package that declares no namespace).
+ * FROM (R2 at e813175e): with the package-less row, the hydrator's
+ * package-less arm asked `getItem`, which answers the overlay tier first, so
+ * it met hr's own item (tenant-authored), walked the package-less restore,
+ * which re-registers hr's row, and met it again: the boot load (hr's row read
+ * first) or the type's next list read never returned. TO: the arm asks for
+ * its own row's copy only (the environment-scoped entry), so it stops, and
+ * the readings, the entry count included, equal a restart's.
+ */
+describe("a declined row beside hr's own item of the same name answers what a restart answers (#34402 R2)", () => {
+  async function snapshot(protocol: Protocol, type: string) {
+    const registry = registryAt(protocol);
+    return {
+      atCrm: await read(protocol, { type, name: X, packageId: CRM }),
+      atHr: await read(protocol, { type, name: X, packageId: HR }),
+      bare: await read(protocol, { type, name: X }),
+      slotAtCrm: answerOf(registry.getPackageScopedItem(type, X, CRM)),
+      slotAtHr: answerOf(registry.getPackageScopedItem(type, X, HR)),
+      holders: [...registry.packageScopedHoldersOf(type, X)].sort().join(','),
+      entries: registry.listItems<Row>(type, undefined, { includeDisabledPackages: true }).filter((item) => item?.name === X).map(answerOf).sort().join(' '),
+    };
+  }
+  const OWN_ROW = (type: string) => ({
+    type, name: X, organization_id: null, package_id: HR, metadata: JSON.stringify(bodyOf(type, X, 'HR-OWN')), state: 'active', version: 1,
+  });
+  // A `permission` row is read per package (#34224) and never declined, so it has no declined row to stand beside.
+  for (const type of READ_TYPES.filter((t) => t !== 'permission')) {
+    for (const beside of [null, NO_NS] as const) {
+      for (const order of ['own row first', 'declined row first'] as const) {
+        it(`${type}: ${beside === null ? 'a package-less row' : 'a stranger\'s row'}, ${order}`, async () => {
+          const steps = ['crm', 'ship', 'hr', 'others'] as const;
+          const declined = {
+            type, name: X, organization_id: null, package_id: beside, metadata: JSON.stringify(bodyOf(type, X, 'CONTROL')), state: 'active', version: 1,
+          };
+          const engine = makeFakeEngine(registryOf(type, steps));
+          for (const row of order === 'own row first' ? [OWN_ROW(type), declined] : [declined, OWN_ROW(type)]) await engine.insert('sys_metadata', row);
+          const live = protocolOf(engine);
+          // The boot load, then the type's next list read: FROM, one of the two never returned.
+          await live.loadMetaFromDb();
+          await live.getMetaItems({ type });
+          const restarted = await reboot(type, steps, engine);
+          const got = await snapshot(live, type);
+          expect(got.atHr, '?package=hr').toBe('HR-OWN');
+          expect(got.atCrm, '?package=crm').toBe('CRM-SHIPPED');
+          expect(got).toEqual(await snapshot(restarted.protocol, type));
+        }, 60_000);
+      }
     }
   }
 });

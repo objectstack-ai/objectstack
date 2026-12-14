@@ -106,11 +106,19 @@ const otherStack = () =>
  * Whether, and before or after the shipping package, OTHER is registered: as code packages in `init()`, or
  * [M2] installed, at `kernel:ready` as the install-local rehydrate does (`installed-both`: BASE too, in that order).
  */
-type Second = 'none' | 'before' | 'after' | 'installed-after' | 'installed-both' | 'installed-both-reversed';
+type Second = 'none' | 'before' | 'after' | 'installed-after' | 'installed-both' | 'installed-both-reversed' | 'hr';
 
-type Row = 'override' | 'legacy' | 'other-override';
+/** [#34402 R2] A package of its own namespace that ships no flow and has no claim on BASE: its FLOW row is its own item. */
+const HR = 'com.acme.hr';
+const hrStack = () =>
+    defineStack({ manifest: { ...pluginManifest(HR), namespace: 'hr', name: 'hr' } } as never, { strict: false }) as Record<string, unknown>;
+
+type Row = 'override' | 'legacy' | 'other-override' | 'hr-own';
 
 const storedRow = (row: Row) =>
+    row === 'hr-own'
+        ? { id: 'meta_hr_own', name: FLOW, type: 'flow', state: 'active', package_id: HR, metadata: JSON.stringify(ticketFlow('HR-OWN')) }
+        :
     // [#32613] OTHER's declared override, in OTHER's own pair.
     row === 'other-override'
         ? {
@@ -210,6 +218,7 @@ async function boot(
             if (ledger) ctx.getService<ObjectQL>('objectql').registry.registerObject(SysMetadataActivation as never, 'qa-31696-ledger', 'qa-31696-ledger');
             const manifests = ctx.getService<{ register(m: unknown): Promise<void> }>('manifest');
             const registerStack = (stack: Record<string, unknown>) => manifests.register({ ...(stack.manifest as object), ...stack });
+            if (second === 'hr') await registerStack(hrStack());
             if (second === 'before') await registerStack(otherStack());
             if (!second.startsWith('installed-both')) await registerStack(shippingStack(base));
             if (second === 'after') await registerStack(otherStack());
@@ -246,7 +255,7 @@ async function measuredBoot(
     const file = join(dir, 'store.db');
     const first = await boot(file, async (ql) => {
         for (const row of rows) await ql.insert('sys_metadata', storedRow(row), { context: SYS } as never);
-    }, 'none', false, base);
+    }, second === 'hr' ? 'hr' : 'none', false, base);
     await first.kernel.shutdown();
     kernels.splice(kernels.indexOf(first.kernel), 1);
     const warn = vi.spyOn(ObjectLogger.prototype, 'warn');
@@ -522,5 +531,33 @@ describe('[#31696] a name a second package also ships: each package\'s flow is a
                 `an override in '${PAIR}' (overrides: { package: '${BASE}', basedOn }), or save it under a new name.`,
         ]);
         expect(collisionMeta).toEqual([{ flow: FLOW, armed: { source: 'package', packageId: BASE }, shadowed: [{ source: 'runtime' }] }]);
+    });
+});
+
+/**
+ * [#34402 R2, seat L2 7701777582 flow arming] hr, a package of its own
+ * namespace with no claim on BASE, stores its own FLOW: its own item (ruling
+ * A 7666203447), so two packages hold the name. R2 registers the row in hr's
+ * overlay slot rather than letting it contest the bare slot. The boot pull
+ * and the `kernel:ready` re-sync each name both holders and arm NEITHER: the
+ * engine refuses the bare name for a caller with no package (ADR-0150 D3), so
+ * no definition dispatches and hr's row is never armed. Measured the same on
+ * `main` d312da972 (R1's two holders): R2 moves no arming.
+ */
+describe("[#34402 R2] an unrelated package's own flow of a shipped name: the boot pull arms neither and names both", () => {
+    it('no definition is armed or dispatched, and the collision names BASE and hr', async () => {
+        let armedAtPull: string | undefined;
+        const { fired, automation, collisions } = await measuredBoot(['hr-own'], async (ql, engine) => {
+            armedAtPull = ((await engine.getFlow(FLOW)) as { label?: string } | null)?.label;
+            await insertTicket(ql, 'hr own row');
+        }, 'hr');
+        expect(automation.packagedFlowOwner(FLOW), "control: the loader's set holds the name").toBe(BASE);
+        expect(armedAtPull).toBeUndefined();
+        expect(fired).toEqual([]);
+        expect(((await automation.getFlow(FLOW)) as { label?: string } | null)?.label).toBeUndefined();
+        expect(automation.getShadowedFlows()).toEqual([]);
+        expect(collisions.length).toBeGreaterThan(0);
+        expect(collisions.every((line) => line.includes('arming neither'))).toBe(true);
+        expect(collisions.some((line) => line.includes(`package '${BASE}', package '${HR}'`))).toBe(true);
     });
 });
