@@ -2,8 +2,6 @@
 
 ## Object-level permissions (RBAC)
 
-Grant CRUD access per object with boolean bits on a permission set:
-
 <!-- os:check -->
 ```typescript
 import { definePermissionSet } from '@objectstack/spec';
@@ -40,6 +38,8 @@ export const salesUser = definePermissionSet({
   (`security-anchor-high-privilege`) and the binding refuse it. With none, invited
   members get nothing until an admin assigns each; no gate counts them. Its
   `systemPermissions` may name only app capabilities declared under `capabilities:`.
+- ⛔ No app set grants `sys_business_unit`: internal members read their
+  organization's business units by default, read only.
 - **Export** is hidden without `allowExport` beside `allowRead`: no built-in set
   grants it, admins included. Grant it in a set a position names, ⛔ never the
   `isDefault` one.
@@ -349,7 +349,7 @@ none:
   platform-exclusive capability (`manage_metadata`, `manage_platform_settings`,
   `studio.access`, `manage_users`) on one of those postures.
 
-**Recipe — env-global, admin-only object that admins can fully see:**
+**Recipe:**
 
 ```typescript
 tenancy: { enabled: false },
