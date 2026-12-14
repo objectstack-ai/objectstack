@@ -765,7 +765,7 @@ export interface McpActionSummary {
 export interface McpActionUnavailable {
   /** The standard error code `run_action` answers with. */
   code: string;
-  /** The refusal sentence `run_action` carries: why, and what would let the action run. */
+  /** The refusal sentence `run_action` carries: why, and what would let the action run or where the change is made instead. */
   reason: string;
 }
 
