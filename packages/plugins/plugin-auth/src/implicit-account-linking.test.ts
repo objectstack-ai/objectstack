@@ -52,6 +52,8 @@ import 'better-auth/plugins/generic-oauth';
 import 'better-auth/plugins/organization';
 import 'better-auth/plugins/organization/access';
 import '@better-auth/oauth-provider';
+// Paid at collection, not inside a clocked case: SSO discovery reaches it through a dynamic import.
+import '@objectstack/core/egress';
 
 // ── In-memory IDataEngine (the audience-posture harness shape) ───────────────
 

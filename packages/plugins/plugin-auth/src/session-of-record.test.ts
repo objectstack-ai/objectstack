@@ -27,6 +27,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineFindOnePredicate } from '@objectstack/objectql';
 import { AuthManager } from './auth-manager';
+// Paid at collection, not inside a clocked case: SSO discovery reaches it through a dynamic import.
+import '@objectstack/core/egress';
 
 /**
  * In-memory IDataEngine, same shape as the #3585 harness.
