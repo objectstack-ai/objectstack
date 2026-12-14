@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { Plugin, PluginContext, PublicOriginService } from '@objectstack/core';
-import { publicOriginService } from '@objectstack/core';
+import { publicOriginService, resolveEnvPublicOrigin } from '@objectstack/core';
 import type {
   IHttpServer,
   II18nService,
@@ -55,6 +55,14 @@ import { backfillProcessPackages, logProcessPackageBackfill, type FlowHolderSour
 import { APPROVAL_EMAIL_TEMPLATES } from './approval-email-templates.js';
 import { registerApprovalNotificationTopics } from './approval-notification-topics.js';
 import { consolePageLink, registerPublicBaseUrlOption } from './public-base-url.js';
+
+/**
+ * [#40628] The resolver's answer when no address is configured at all — taken
+ * from the resolver itself with an empty environment, never restated — as
+ * against an address that is set but unusable, which it answers naming the
+ * variable.
+ */
+const NOTHING_CONFIGURED = resolveEnvPublicOrigin({}).problem;
 
 export interface ApprovalsPluginOptions {
   /** Disable runtime registration (schemas still register). */
@@ -343,7 +351,12 @@ export class ApprovalsServicePlugin implements Plugin {
         `ApprovalsServicePlugin: ${this.publicBaseUrlOptionProblem}. Approval links are built under ${publicBase.origin ? `${publicBase.origin} (from ${publicBase.source})` : 'no origin'} instead.`,
       );
     }
-    if (!publicBase.origin) {
+    // [#40628] An address that is set but unusable is a misconfiguration, said
+    // at boot. With nothing configured at all, the warning waits for the first
+    // approval e-mail (`ApprovalNotifier`): a stack that opens no approval
+    // request (every new project's dev boot and test run) sends none, and a
+    // boot warning there names a problem the deployment does not have.
+    if (!publicBase.origin && publicBase.problem !== NOTHING_CONFIGURED) {
       ctx.logger.warn(
         `ApprovalsServicePlugin: no public base URL (${publicBase.problem}) — approval e-mails link to the request with a relative URL, which a mail client cannot open. Set OS_BASE_URL (or OS_AUTH_URL) to this deployment's address, or pass the publicBaseUrl option.`,
       );
