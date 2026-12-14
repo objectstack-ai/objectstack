@@ -560,6 +560,12 @@ const de = {
       postalCode: "Postleitzahl",
       country: "Land",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'Standardwoche ausfüllen',
+      standard: 'Montag bis Freitag, 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'Währung auswählen',

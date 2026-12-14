@@ -4726,6 +4726,11 @@ const fieldWidgetMap = {
   // deployment's languages from `GET /api/settings/localization`, the
   // organization's first, and any tag the field accepts typed.
   'locale-tag': () => import('./widgets/LocaleTagField.js').then(m => ({ default: m.LocaleTagField })),
+  // A working calendar's create form (objectstack#40331): the code filled
+  // from the name, and "Fill standard week" under Monday. Both draw the text
+  // box on every other host.
+  'work-calendar-code': () => import('./widgets/WorkCalendarCodeField.js').then(m => ({ default: m.WorkCalendarCodeField })),
+  'work-calendar-week': () => import('./widgets/WorkCalendarWeekField.js').then(m => ({ default: m.WorkCalendarWeekField })),
 } satisfies Record<string, FieldWidgetLoader>;
 
 /** The registered field widget keys, as a literal union (objectui#4857). */
@@ -4917,6 +4922,8 @@ const FIELD_TYPES_SKIP_FALLBACK = new Set([
   'notification-channel',
   'quiet-hours',
   'locale-tag',
+  'work-calendar-code',
+  'work-calendar-week',
   // ── Retired bare node keys (objectui#10859 batch 8) ───────────────────────
   // Each was registered bare only as this loop's fallback: no other package
   // owns the name, no form path reads it, and no document authors it as a
@@ -5071,6 +5078,8 @@ export const FIELD_WIDGET_LABELLING: Record<
   'notification-channel': 'control',
   'quiet-hours': 'group',
   'locale-tag': 'control',
+  'work-calendar-code': 'control',
+  'work-calendar-week': 'control',
 };
 
 export function registerField(fieldType: string): void {

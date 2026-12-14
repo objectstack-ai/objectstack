@@ -582,6 +582,12 @@ const ar = {
       postalCode: "الرمز البريدي",
       country: "الدولة",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'ملء أسبوع العمل القياسي',
+      standard: 'من الاثنين إلى الجمعة، 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'اختر عملة',

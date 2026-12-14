@@ -4724,8 +4724,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "日历例外",
-    pluralLabel: "日历例外",
+    label: "节假日与调休",
+    pluralLabel: "节假日与调休",
     description: "工作日历的按日期覆盖：法定节假日、调休工作日和停工日。工作日须带上当天完整的工作时段。",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "全部",
         emptyState: {
-          title: "还没有日历例外",
+          title: "还没有节假日与调休",
           message: "每个节假日或调休工作日录一行，或从文件导入一整年的数据。"
         }
       }

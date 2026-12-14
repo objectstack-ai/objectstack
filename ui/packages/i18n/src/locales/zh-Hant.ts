@@ -573,6 +573,12 @@ const zhHant = {
       postalCode: '郵政編碼',
       country: '國家 / 地區',
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: '填入標準工作週',
+      standard: '週一至週五 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: '選擇幣種',

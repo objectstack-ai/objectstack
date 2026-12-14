@@ -11,8 +11,14 @@ export const WORK_CALENDAR_PERIODS_HELP =
   'Working periods that day in the calendar\'s time zone, HH:mm-HH:mm separated by commas, such as 09:00-12:00, 13:00-18:00. ' +
   'A period ends later than it starts on the same day; 24:00 is the latest end. Leave blank for a day off.';
 
-const weekday = (label: string) =>
-  Field.text({ label, maxLength: 255, description: WORK_CALENDAR_PERIODS_HELP, group: 'Weekly Hours' });
+const weekday = (label: string, widget?: string) =>
+  Field.text({
+    label,
+    maxLength: 255,
+    description: WORK_CALENDAR_PERIODS_HELP,
+    group: 'Weekly Hours',
+    ...(widget ? { widget } : {}),
+  });
 
 /**
  * sys_work_calendar — Working Calendar (ADR-0157 D1)
@@ -74,6 +80,10 @@ export const SysWorkCalendar = ObjectSchema.create({
       trackHistory: true,
       description:
         'Machine code formulas, approval escalations and packages name this calendar by, such as cn_standard: lowercase letters, digits and underscores.',
+      // The create form fills it from the name while nobody has typed a code
+      // of their own, and only with a name that yields a legal code; an edit
+      // form and every other host draw the plain text box (objectstack#40331).
+      widget: 'work-calendar-code',
       group: 'Calendar',
     }),
 
@@ -123,7 +133,10 @@ export const SysWorkCalendar = ObjectSchema.create({
       group: 'Maintenance',
     }),
 
-    monday_periods: weekday('Monday'),
+    // The create form offers "Fill standard week" under Monday: Monday to
+    // Friday 09:00-18:00 on a click, never pre-filled, so a create that leaves
+    // the weekdays out still means days off (objectstack#40331).
+    monday_periods: weekday('Monday', 'work-calendar-week'),
     tuesday_periods: weekday('Tuesday'),
     wednesday_periods: weekday('Wednesday'),
     thursday_periods: weekday('Thursday'),

@@ -560,6 +560,12 @@ const ko = {
       postalCode: "우편번호",
       country: "국가",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: '표준 근무 주 채우기',
+      standard: '월요일~금요일 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: '통화 선택',
