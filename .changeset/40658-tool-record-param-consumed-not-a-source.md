@@ -1,5 +1,6 @@
 ---
 '@objectstack/lint': minor
+'@objectstack/spec': minor
 ---
 
 fix(lint)!: `ai-tool-binding-input-unsourced` no longer counts a parameter a `{ param }` entry consumes as the source of its same-named input
@@ -7,7 +8,7 @@ fix(lint)!: `ai-tool-binding-input-unsourced` no longer counts a parameter a `{ 
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 
-<!-- adr-0087: not-required (already-registered tool-record-binding-target-checked tool-record-binding-judged-at-publish) those entries register a required action input with no source in a tool record as refused under ai-tool-binding-input-unsourced, at os validate, os lint and os build and at publish; this change serves that same finding where the only candidate source is a same-named parameter a { param } entry already consumes, which the door never passes under its own name, so the entries' surface, replacement and acceptance criteria are this change's -->
+<!-- adr-0087: registered tool-record-binding-param-consumed-not-a-source -->
 
 **BREAKING** accept-set narrowing of `ai-tool-binding-input-unsourced` (`os validate`, `os lint`, `os build` and the publish door), for one binding shape only. No switch restores the old behaviour.
 
@@ -21,3 +22,5 @@ binding: { type: 'action', objectName: 'crm_case', name: 'close_case', input: { 
 on an action that requires `note` validated clean, and every call reached the action with no `note` and was refused by the action's param contract. The rule now reports it at `error`, naming `note`, as it reports any other unsourced required input. The door is unchanged.
 
 To keep such a record valid, give the input its own entry: `input: { reason: { param: 'note' }, note: { param: 'note' } }`, or declare a separate parameter for it. A record that already runs is unaffected: one that hits this finding never got the input at call time.
+
+`os migrate meta --from 19.0` lists the new entry `tool-record-binding-param-consumed-not-a-source`. The `replacement` text of the entries `tool-record-binding-target-checked` and `tool-record-binding-judged-at-publish` now says the same-named parameter is a source only when no `{ param }` entry maps it.

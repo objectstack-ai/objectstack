@@ -153,6 +153,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:tool-record-binding-required': ['tools'],
   '19:tool-record-binding-judged-at-publish': ['tools'],
+  '19:tool-record-binding-param-consumed-not-a-source': ['tools'],
   '19:tool-record-binding-input-key-checked': ['tools'],
   '19:tool-record-object-less-action-record-key-refused': ['tools'],
   '19:tool-record-binding-target-checked': ['tools'],

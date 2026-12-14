@@ -77,7 +77,7 @@ export const AI_TOOL_BINDING_INPUT_UNSOURCED_EXPLANATION: RuleExplanation = {
       'declared required. A param\'s `defaultValue` prefills the action\'s dialog only and is not a source.',
     'An input with no source reaches the action as no value, and the action\'s param contract refuses every ' +
       'such call, so the binding is refused at error, naming the inputs. Map each in `binding.input`, or declare ' +
-      'the parameter on the record.',
+      'the parameter on the record under a name no `{ param }` entry maps.',
     DOORS,
   ],
 };
