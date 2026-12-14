@@ -142,15 +142,43 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      # ⭐ THE QUEUE LEG JUDGES A CHANGE WITH THE BASE'S INSTRUMENTS (maintainer
+      # ruling 2026-11-21, option A). The guard script, the register and its
+      # recognisers, the approver set and every helper they import are written
+      # from the merge group's BASE sha into a worktree of their own, and the
+      # self-test and the judgment below run that copy against the queued
+      # checkout (`--judged-tree`). An instrument edit therefore governs the
+      # changes queued after it lands, never its own landing. `scripts` and
+      # `.github` are the whole set: the self-test reads its own workflow, the
+      # CODEOWNERS mirror and the PR template there. Commits and trees only —
+      # the worktree shares this checkout's object store, so nothing is fetched.
+      # ⛔ No `continue-on-error`: a queue build that cannot materialise the base's
+      # instruments judges nothing and goes red. The script checks the other
+      # half itself on this leg — it refuses unless it runs at the base sha,
+      # unedited, apart from the tree it judges.
+      - name: Materialise the guard's instruments from the merge group's base
+        if: github.event_name != 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          git worktree add --detach --no-checkout "$RUNNER_TEMP/governed-guard-base" "$BASE_SHA"
+          git -C "$RUNNER_TEMP/governed-guard-base" checkout "$BASE_SHA" -- scripts .github
+
       # The self-test runs FIRST and in its own step, because it is the
       # precondition for trusting the run after it: this guard's predicates
       # decide whether a merge lands, so a rotted predicate must redden here
       # rather than quietly wave a governed diff through. `bash -e` aborting the
       # step on the first failure is the correct semantics for a
       # precondition — the collector idiom next door in lint.yml is for
-      # INDEPENDENT self-tests, which these are not.
+      # INDEPENDENT self-tests, which these are not. Each leg self-tests the copy
+      # that leg judges with.
       - name: Guard predicate self-test
+        if: github.event_name == 'pull_request'
         run: node scripts/pm/check-governed-queue-guard.mjs --self-test
+
+      - name: Guard predicate self-test (the base's instruments)
+        if: github.event_name != 'pull_request'
+        run: node "$RUNNER_TEMP/governed-guard-base/scripts/pm/check-governed-queue-guard.mjs" --self-test
 
       # ── the generator toolchain — the #11705 rows can now actually recompute ─
       #
@@ -262,7 +290,18 @@ jobs:
       # an unreadable review list is a REFUSAL with its own exit code, never a
       # pass. ⛔ Fail-open is wrong in this file specifically — it exists
       # because every other layer in this chain failed open.
+      #
+      # One step per leg: the pull_request leg's early warning runs the copy it
+      # checked out; the queue leg runs the base's copy, materialised above, on
+      # the queued checkout.
       - name: Governed surfaces may not enter the merge queue unreviewed
+        if: github.event_name == 'pull_request'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/pm/check-governed-queue-guard.mjs
+
+      - name: Governed surfaces may not enter the merge queue unreviewed (judged with the base's instruments)
+        if: github.event_name != 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node "$RUNNER_TEMP/governed-guard-base/scripts/pm/check-governed-queue-guard.mjs" --judged-tree="$GITHUB_WORKSPACE"

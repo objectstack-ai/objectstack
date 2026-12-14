@@ -749,6 +749,7 @@ import {
 import { CLAUSE2_ARMS, CLAUSE2_VALUES, METADATA_PROTOCOL_KINDS, readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
 import { gitFreeEnv } from '../git-env.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
+import { JUDGED_TREE_FLAG, QUEUE_INSTRUMENTS_DIR, judgedTreeFrom, queueInstrumentReasons, renderQueueInstrumentRefusal } from './governed-instruments.mjs';
 
 // ── The self-test's own battery roster and floor (#13489) ──────────────────
 //
@@ -819,6 +820,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⚖️ #35321 at the queue: guard instruments are Tier H, `.claude/**` splits by declaration': 26,
   // The narrowed leg (same ruling): a declared narrowing needs BOTH halves; `added`, `semantic`, `none` are untouched.
   '⚖️ #35321: a declared narrowing lands like Tier H — an authorized approval AND a PASS record': 24,
+  // The queue leg's instruments come from the base (maintainer ruling 2026-11-21, option A): the readers, the YAML,
+  // and the regression fixture with its control.
+  '⚖️ the queue leg judges a change with the base\'s instruments': 18,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -834,7 +838,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // Raised 30 → 31 with the low-risk skills arm battery (#33501): one battery, one row.
 // Raised 31 → 32 with its ADR leg battery (#33539): one battery, one row.
 // Raised 32 → 34 with the two #35321 batteries (the declaration split at the queue, the narrowed leg): two rows.
-const SELF_TEST_BATTERY_FLOOR = 34;
+// Raised 34 → 35 with the base-instruments battery (maintainer ruling 2026-11-21): one battery, one row.
+const SELF_TEST_BATTERY_FLOOR = 35;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -3859,7 +3864,9 @@ export function installStepAudit(source) {
     .slice(1)
     .map((b) => `- ${b}`);
   const nameOf = (b) => (/^- name: (.*)$/m.exec(b)?.[1] ?? /^- uses: (.*)$/m.exec(b)?.[1] ?? '(unnamed)').trim();
-  const selfTestIndex = blocks.findIndex((b) => /check-governed-queue-guard\.mjs --self-test/.test(b));
+  // The LAST self-test step: each leg self-tests the copy it judges with, so there is one per leg, and the toolchain
+  // block starts after both.
+  const selfTestIndex = blocks.findLastIndex((b) => /check-governed-queue-guard\.mjs"? --self-test/.test(b));
   const judgmentIndex = blocks.findIndex((b) => /run: node scripts\/pm\/check-governed-queue-guard\.mjs\s*$/m.test(b));
   const installIndex = blocks.findIndex((b) => /(?:^|[\s;&|])pnpm install\b/.test(b));
   const installCommand = installIndex === -1 ? '' : (/pnpm install[^\n]*/.exec(blocks[installIndex])?.[0] ?? '').trim();
@@ -4081,7 +4088,7 @@ export function makeLabelReader({ apiUrl, slug, token, fetchImpl = fetch, perPag
  * `{ ok: true, context, where, mergeBase, rows }`, or `{ ok: false, message }`
  * carrying the full ⛔ text the caller prints.
  */
-function readEventDiff(env) {
+function readEventDiff(env, judgedRoot = repoRoot) {
   const eventName = env.GITHUB_EVENT_NAME;
   let payload;
   try {
@@ -4100,7 +4107,7 @@ function readEventDiff(env) {
   if (!context.ok) return { ok: false, message: `⛔ ${CHECK_CONTEXT_NAME}: ${context.reason}.` };
 
   for (const rev of [context.baseSha, context.headSha]) {
-    if (!hasRev(repoRoot, rev)) {
+    if (!hasRev(judgedRoot, rev)) {
       return {
         ok: false,
         message:
@@ -4118,8 +4125,8 @@ function readEventDiff(env) {
   if (where.error) return { ok: false, message: `⛔ ${CHECK_CONTEXT_NAME}: ${where.error}` };
 
   try {
-    const mergeBase = git(repoRoot, ['merge-base', context.baseSha, context.headSha]).trim();
-    const rows = enumerateRows(repoRoot, mergeBase, context.headSha, context.namedPull, { event: context.event });
+    const mergeBase = git(judgedRoot, ['merge-base', context.baseSha, context.headSha]).trim();
+    const rows = enumerateRows(judgedRoot, mergeBase, context.headSha, context.namedPull, { event: context.event });
     return { ok: true, context, where, mergeBase, rows };
   } catch (error) {
     return { ok: false, message: `⛔ ${CHECK_CONTEXT_NAME}: could not read the diff (${String(error?.message ?? error).split('\n')[0]}).` };
@@ -4163,12 +4170,30 @@ async function main() {
     return EXIT_CLEAR;
   }
 
-  const read = readEventDiff(env);
+  // The checkout being judged: the one named by `--judged-tree` (the queue leg, which runs the base's copy of this
+  // file from elsewhere), otherwise the one this file runs from (the pull_request leg, a seat's local run).
+  let judgedRoot;
+  try {
+    judgedRoot = resolve(judgedTreeFrom(process.argv.slice(2)) ?? repoRoot);
+  } catch (error) {
+    console.error(`⛔ ${CHECK_CONTEXT_NAME}: ${String(error?.message ?? error)}.`);
+    return EXIT_CANNOT_RUN;
+  }
+  const read = readEventDiff(env, judgedRoot);
   if (!read.ok) {
     console.error(read.message);
     return EXIT_CANNOT_RUN;
   }
   const { context, where, mergeBase } = read;
+  // The queue leg judges a change with the base's instruments (maintainer ruling 2026-11-21, option A): this copy
+  // judges nothing on `merge_group` unless it is the one the workflow materialised from the group's base.
+  if (context.event === EVENT_MERGE_GROUP) {
+    const reasons = queueInstrumentReasons({ instrumentRoot: repoRoot, judgedRoot, baseSha: context.baseSha, readGit: (root, args) => git(root, args) });
+    if (reasons.length > 0) {
+      console.error(renderQueueInstrumentRefusal(CHECK_CONTEXT_NAME, reasons));
+      return EXIT_CANNOT_RUN;
+    }
+  }
   const repo = where.repo;
 
   const notes = [];
@@ -4176,9 +4201,9 @@ async function main() {
   let lifted = [];
   try {
     const beforeLift = rows;
-    rows = await liftGeneratedExceptions(repoRoot, mergeBase, rows, notes, recomputeProvenanceFor, repo);
+    rows = await liftGeneratedExceptions(judgedRoot, mergeBase, rows, notes, recomputeProvenanceFor, repo);
     lifted = liftedPathsBetween(beforeLift, rows);
-    rows = attachWorkflowReadings(rows, { event: context.event, mergeBase, runGit: (args) => git(repoRoot, args) });
+    rows = attachWorkflowReadings(rows, { event: context.event, mergeBase, runGit: (args) => git(judgedRoot, args) });
   } catch (error) {
     console.error(`⛔ ${CHECK_CONTEXT_NAME}: could not read the diff (${String(error?.message ?? error).split('\n')[0]}).`);
     return EXIT_CANNOT_RUN;
@@ -4197,7 +4222,7 @@ async function main() {
   const fetchTimeline = makeTimelineReader(reader);
   const fetchLabels = makeLabelReader(reader);
 
-  const runGit = (args, input) => git(repoRoot, args, input);
+  const runGit = (args, input) => git(judgedRoot, args, input);
   const verdict = await runGuard({ event: context.event, repo, rows, fetchReviews, fetchPull, fetchComments, fetchTimeline, fetchLabels, lifted, runGit, baseRef: context.baseSha ?? null, pullBody: context.body ?? null });
   // The SIZE leg (#19036): every queued pull request, through the same pull
   // reader the governed leg reads heads with. `merge_group` only, '' on the
@@ -6060,7 +6085,123 @@ export async function selfTest() {
       restore?.body ?? '(no restore step)',
     );
     const judgment = stepBodies.find((s) => /run: node scripts\/pm\/check-governed-queue-guard\.mjs\s*$/m.test(s.body));
-    assert('the-live-judgment-runs-on-both-legs-unconditionally', judgment !== undefined && !/^\s*if:/m.test(judgment.body), judgment?.body ?? '(no judgment step)');
+    assert(
+      'the-pull_request-leg-judgment-runs-the-copy-it-checked-out-on-that-leg-only',
+      judgment !== undefined && /^\s*if:\s*github\.event_name == 'pull_request'\s*$/m.test(judgment.body),
+      judgment?.body ?? '(no judgment step)',
+    );
+  }
+
+  // ── ⚖️ the queue leg judges a change with the base's instruments (maintainer ruling 2026-11-21, option A) ──
+  //
+  // Three layers, each able to fail alone: the readers (`--judged-tree`, the provenance precondition), the YAML that
+  // materialises the base's copy and runs it on both queue-leg steps, and the REGRESSION FIXTURE — the queue leg run
+  // as the workflow spells it, on a repository whose queued commit drops register rows and edits the surface one of
+  // them governs. Its control is the same leg on an ungoverned edit, which must clear: a fixture that refused
+  // everything would prove nothing.
+  battery('⚖️ the queue leg judges a change with the base\'s instruments');
+  {
+    assert('no flag: the guard judges the checkout it runs from', judgedTreeFrom(['--x']) === null && judgedTreeFrom([]) === null && judgedTreeFrom(undefined) === null);
+    assert('both spellings of the flag are read', judgedTreeFrom([`${JUDGED_TREE_FLAG}=/w`]) === '/w' && judgedTreeFrom([JUDGED_TREE_FLAG, '/w']) === '/w');
+    const throwsOn = (argv) => {
+      try {
+        judgedTreeFrom(argv);
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    assert('⛔ a flag that names no directory throws rather than judging the running checkout', throwsOn([`${JUDGED_TREE_FLAG}=`]) && throwsOn([JUDGED_TREE_FLAG]) && throwsOn([JUDGED_TREE_FLAG, '--self-test']));
+
+    const BASE = 'b'.repeat(40);
+    const fakeGit = ({ head = BASE, status = '', headThrows = false, statusThrows = false } = {}) => (_root, args) => {
+      if (args[0] === 'rev-parse') {
+        if (headThrows) throw Object.assign(new Error('x'), { stderr: 'fatal: not a git repository' });
+        return `${head}\n`;
+      }
+      if (args[0] === 'status') {
+        if (statusThrows) throw new Error('status failed');
+        return status;
+      }
+      throw new Error(`unexpected git ${args.join(' ')}`);
+    };
+    const at = (over = {}, git = fakeGit()) => queueInstrumentReasons({ instrumentRoot: '/runner/base', judgedRoot: '/work/repo', baseSha: BASE, readGit: git, ...over });
+    assert('the base\'s copy, unedited and apart from the judged tree, has no reason against it', at().length === 0, JSON.stringify(at()));
+    assert('⛔ a copy loaded from the judged tree itself is refused', at({ instrumentRoot: '/work/repo' }).some((r) => /running from the queued checkout/.test(r)));
+    assert('⛔ a copy at another commit is refused, naming both shas', at({}, fakeGit({ head: 'c'.repeat(40) })).some((r) => r.includes('c'.repeat(12)) && r.includes(BASE.slice(0, 12))));
+    assert('⛔ a copy with an edit on disk is refused', at({}, fakeGit({ status: ' M scripts/pm/check-governed-merges.mjs\n' })).some((r) => /differs from its HEAD in 1 path/.test(r)));
+    assert('⛔ an unreadable HEAD or status is a reason, never a pass', at({}, fakeGit({ headThrows: true })).some((r) => /no readable HEAD/.test(r)) && at({}, fakeGit({ statusThrows: true })).some((r) => /could not be compared/.test(r)));
+    assert('⛔ an unreadable base sha is a reason', at({ baseSha: undefined }).length === 1 && at({ baseSha: 'main' }).length === 1);
+    assert('the refusal says nothing was judged', /Nothing was judged; this is not a clear\./.test(renderQueueInstrumentRefusal(CHECK_CONTEXT_NAME, ['x'])));
+
+    const own = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+    assert(
+      '⭐ WIRING (source): on merge_group the judgment refuses unless queueInstrumentReasons answers none, and the diff, the lift and every git read take the judged tree',
+      /if \(context\.event === EVENT_MERGE_GROUP\) \{\n\s+const reasons = queueInstrumentReasons\(\{ instrumentRoot: repoRoot, judgedRoot,/.test(own) &&
+        /return EXIT_CANNOT_RUN;\n\s+\}\n\s+\}/.test(own) &&
+        /readEventDiff\(env, judgedRoot\)/.test(own) &&
+        /liftGeneratedExceptions\(judgedRoot, mergeBase/.test(own) &&
+        /const runGit = \(args, input\) => git\(judgedRoot, args, input\);/.test(own),
+    );
+
+    let wf = '';
+    try {
+      wf = readFileSync(join(repoRoot, '.github', 'workflows', CHECK_WORKFLOW), 'utf8');
+    } catch (error) {
+      assert('the-workflow-file-is-readable-for-the-base-instrument-pins', false, String(error?.message ?? error).split('\n')[0]);
+    }
+    const { stepBodies } = installStepAudit(wf);
+    const QUEUE_IF = /^\s*if:\s*github\.event_name != 'pull_request'\s*$/m;
+    const PR_IF = /^\s*if:\s*github\.event_name == 'pull_request'\s*$/m;
+    const BASE_COPY = `"$RUNNER_TEMP/${QUEUE_INSTRUMENTS_DIR}/scripts/pm/check-governed-queue-guard.mjs"`;
+    const materialise = stepBodies.findIndex((s) => /git worktree add\b/.test(s.body));
+    const m = stepBodies[materialise]?.body ?? '';
+    assert(
+      '⭐ the queue leg materialises scripts and .github from the merge group\'s BASE sha, and that step cannot degrade',
+      materialise !== -1 &&
+        QUEUE_IF.test(m) &&
+        /^\s*BASE_SHA: \$\{\{ github\.event\.merge_group\.base_sha \}\}\s*$/m.test(m) &&
+        m.includes(`git worktree add --detach --no-checkout "$RUNNER_TEMP/${QUEUE_INSTRUMENTS_DIR}" "$BASE_SHA"`) &&
+        m.includes(`git -C "$RUNNER_TEMP/${QUEUE_INSTRUMENTS_DIR}" checkout "$BASE_SHA" -- scripts .github`) &&
+        !/continue-on-error/.test(m),
+      m || '(no materialise step)',
+    );
+    const selfTests = stepBodies.map((s, i) => ({ ...s, i })).filter((s) => /check-governed-queue-guard\.mjs"? --self-test/.test(s.body));
+    const judgments = stepBodies.map((s, i) => ({ ...s, i })).filter((s) => /check-governed-queue-guard\.mjs/.test(s.body) && !/--self-test|--toolchain-needed/.test(s.body));
+    const queueSelfTest = selfTests.find((s) => QUEUE_IF.test(s.body));
+    const queueJudgment = judgments.find((s) => QUEUE_IF.test(s.body));
+    assert(
+      'one self-test and one judgment per leg, each leg spelled by its own `if:`',
+      selfTests.length === 2 && judgments.length === 2 && selfTests.some((s) => PR_IF.test(s.body)) && judgments.some((s) => PR_IF.test(s.body)) && queueSelfTest !== undefined && queueJudgment !== undefined,
+      JSON.stringify([...selfTests, ...judgments].map((s) => s.name)),
+    );
+    assert(
+      '⭐ the queue leg self-tests the BASE\'s copy, after it is materialised',
+      queueSelfTest !== undefined && queueSelfTest.body.includes(`run: node ${BASE_COPY} --self-test`) && queueSelfTest.i > materialise,
+      queueSelfTest?.body ?? '(no queue-leg self-test)',
+    );
+    assert(
+      '⭐ the queue leg judges with the BASE\'s copy, on the queued checkout named by --judged-tree',
+      queueJudgment !== undefined && queueJudgment.body.includes(`run: node ${BASE_COPY} ${JUDGED_TREE_FLAG}="$GITHUB_WORKSPACE"`) && /GITHUB_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/.test(queueJudgment.body),
+      queueJudgment?.body ?? '(no queue-leg judgment)',
+    );
+
+    // The regression fixture: the queue leg, run as THIS workflow spells it. Lazily imported, so production never
+    // loads it.
+    const { runQueueLegFixture, FIXTURE_ADR } = await import('./queue-leg-fixture.mjs');
+    const governed = await runQueueLegFixture({ instrumentRoot: repoRoot, workflowText: wf, head: 'governed' });
+    assert(
+      '⭐ REGRESSION: a queued change that drops register rows and edits the surface one of them governs is REFUSED (exit 3) by the leg as spelled',
+      governed.code === EXIT_REFUSED_UNAPPROVED && governed.out.includes(FIXTURE_ADR),
+      `${governed.error ?? `exit ${governed.code}`} :: ${String(governed.out).slice(-600)}`,
+    );
+    assert('and the leg that refused it ran the materialise step first', Array.isArray(governed.steps) && governed.steps.length >= 2 && /base/i.test(governed.steps[0]), JSON.stringify(governed.steps));
+    const clear = await runQueueLegFixture({ instrumentRoot: repoRoot, workflowText: wf, head: 'clear' });
+    assert(
+      'control: the same leg CLEARS an ungoverned queued change (exit 0), so the refusal above is the register\'s, not the fixture\'s',
+      clear.code === EXIT_CLEAR,
+      `${clear.error ?? `exit ${clear.code}`} :: ${String(clear.out).slice(-600)}`,
+    );
   }
 
 
