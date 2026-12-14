@@ -89,6 +89,12 @@ vi.mock('./customizeOverride', async (importOriginal) => ({
   useCustomizeDoorWalled: () => walledFixture,
 }));
 vi.mock('../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
+// objectstack#41119 — whether the runtime config reported a code-project deployment; off unless a case says so.
+let codeProjectFixture = false;
+vi.mock('../../runtime-config', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isCodeProjectRuntime: () => codeProjectFixture,
+}));
 
 /** Each mounted panel's latest props: the top bar's sheet, and the Pending tab's (`embedded`). */
 const panels: { sheet: Record<string, unknown> | null; embedded: Record<string, unknown> | null } = { sheet: null, embedded: null };
@@ -182,6 +188,7 @@ let doors: string[] = [];
 beforeEach(() => {
   localeFixture = 'en-US';
   walledFixture = false;
+  codeProjectFixture = false;
   adapterFixture = {};
   panels.sheet = null;
   panels.embedded = null;
@@ -1106,5 +1113,53 @@ describe('under the console’s Studio gate the overview asks the entry gate’s
     await overviewRead('Sales');
     expect(await within(overviewHeader()).findByTestId('studio-package-menu', undefined, { timeout: 8000 })).toBeInTheDocument();
     expect(exportButton()).toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// objectstack#41119 — a package Studio created, on a code-project deployment
+// ---------------------------------------------------------------------------
+
+describe('a package Studio created says it lives in this database, on a code-project deployment (objectstack#41119)', () => {
+  const CODE = 'com.example.fromsource';
+  const CODE_ROW = {
+    manifest: { id: CODE, name: 'From source', namespace: 'fromsource', version: '1.0.0', type: 'app' },
+    writable: false,
+    enabled: true,
+    source: 'code',
+  };
+  const note = () => within(overviewHeader()).queryByTestId('studio-overview-environment-note');
+
+  it('signal on: the header of a Studio-created package draws the line, naming the export command', async () => {
+    codeProjectFixture = true;
+    renderAt(`/studio/${OWN}/overview`);
+    await overviewRead('Sales');
+    expect(note()).not.toBeNull();
+    expect(note()).toHaveTextContent('os package export');
+    // The description stays beside it.
+    expect(within(overviewHeader()).getByTestId('studio-overview-description')).toHaveTextContent('Pipeline and orders');
+  });
+
+  it('signal on: a package from the project’s source draws no line; CONTROL: its header is read', async () => {
+    codeProjectFixture = true;
+    listed = [...PACKAGE_LIST.data, CODE_ROW];
+    renderAt(`/studio/${CODE}/overview`);
+    await overviewRead('From source');
+    expect(note()).toBeNull();
+  });
+
+  it('signal on: a marketplace package draws no line', async () => {
+    codeProjectFixture = true;
+    renderAt(`/studio/${INSTALLED}/overview`);
+    await overviewRead('Vendor CRM');
+    expect(note()).toBeNull();
+  });
+
+  it('signal off (a hosted environment): a Studio-created package draws no line', async () => {
+    codeProjectFixture = false;
+    renderAt(`/studio/${OWN}/overview`);
+    await overviewRead('Sales');
+    expect(note()).toBeNull();
+    expect(within(overviewHeader()).getByTestId('studio-overview-description')).toHaveTextContent('Pipeline and orders');
   });
 });

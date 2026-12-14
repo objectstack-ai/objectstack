@@ -39,9 +39,11 @@
  * - {@link AI_TOOL_BINDING_INPUT_UNSOURCED} (`error`): an input the target
  *   action requires that has no source. A source is an entry of
  *   `binding.input`, or the record's own parameter of the same name, which the
- *   door passes through ("What `input` does not name"). Without either, the
- *   door forwards no value and the action's param contract (ADR-0104 D2)
- *   refuses every call.
+ *   door passes through ("What `input` does not name"), unless a `{ param }`
+ *   entry already consumes that parameter: the door (`mapToolRecordInput`)
+ *   never passes a mapped parameter a second time under its own name. Without
+ *   a source, the door forwards no value and the action's param contract
+ *   (ADR-0104 D2) refuses every call.
  * - {@link AI_TOOL_BINDING_INPUT_UNKNOWN} (`error`): a `binding.input` key the
  *   target never takes. On an `action` target the key names no declared param
  *   and no dispatcher built-in (`ACTION_PARAM_BUILTIN_KEYS`), so the action
@@ -478,6 +480,20 @@ function declaredParameters(tool: AnyRec): Set<string> {
   return new Set(properties ? Object.keys(properties) : []);
 }
 
+/**
+ * The record's parameters the door passes through under their own name: the
+ * declared ones that no `{ param }` entry of `input` consumes. The door
+ * (`mapToolRecordInput`, `@objectstack/runtime`) forwards a parameter a
+ * `{ param }` entry maps only under that entry's key, never a second time under
+ * its own, so a consumed parameter sources no same-named input.
+ */
+function passThroughParameters(tool: AnyRec, input: AnyRec): Set<string> {
+  const consumed = new Set(Object.values(input)
+    .filter((value): value is AnyRec => isRec(value) && typeof value.param === 'string')
+    .map((value) => value.param as string));
+  return new Set([...declaredParameters(tool)].filter((name) => !consumed.has(name)));
+}
+
 /** The `input` keys a record FIXES: a scalar constant, or the current-user reference. */
 function fixedInputs(input: AnyRec): string[] {
   return Object.entries(input)
@@ -794,7 +810,7 @@ export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReac
     }
 
     const input = isRec(binding.input) ? binding.input : {};
-    const parameters = declaredParameters(tool);
+    const parameters = passThroughParameters(tool, input);
     const unsourcedPer = resolved.map((r) =>
       requiredInputs(r.target, r.pkg).filter((key) => !(key in input) && !parameters.has(key)));
     if (unsourcedPer.every((u) => u.length > 0)) {
@@ -807,10 +823,12 @@ export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReac
         message:
           `${targetLabel(name, objectName)} requires ${listNames(unsourced)}, and the record gives ` +
           `${unsourced.length === 1 ? 'it' : 'them'} no source: no \`binding.input\` entry and no parameter of ` +
-          'that name, so the action refuses every call for the missing input.',
+          'that name the door passes through (a parameter a `{ param }` entry maps is passed only under that ' +
+          'entry\'s key), so the action refuses every call for the missing input.',
         hint:
           `Map ${unsourced.length === 1 ? 'it' : 'each'} in \`binding.input\` (a constant, \`{ param: 'NAME' }\` or ` +
-          '`{ context: \'current_user\' }`), or declare a parameter of the same name under `parameters.properties`',
+          '`{ context: \'current_user\' }`), or declare a parameter of the same name under `parameters.properties` ' +
+          'that no `{ param }` entry maps',
       });
     }
 

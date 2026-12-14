@@ -289,7 +289,9 @@ const CALLERS: Record<string, Classification> = {
       'authored target this pin holds (its header names fixed-object reads as outside it); the reads serve nothing to ' +
       'the caller but an order among hits that each passed their own re-check. What keeps the reads to those two ' +
       "objects for every source, saved through the door or not, is the reader itself: it never follows an entry's " +
-      "field; the target refusal only keeps a source saved through this door from naming another object. Pinned by " +
+      "field. The target refusal keeps a source saved through this door from naming another object, and the lint rule " +
+      '`knowledge-source-affinity-field-not-caller-target` keeps a source a package ships from it, in `os validate` and ' +
+      'the publish gate; a source registered in code meets neither. Pinned by ' +
       '`packages/services/service-knowledge/src/__tests__/affinity-38503.test.ts` (a refused save makes no engine call; ' +
       'a `user`-only source reads no row; a `business_unit` source reads its user row and units alone, as the caller)',
   },

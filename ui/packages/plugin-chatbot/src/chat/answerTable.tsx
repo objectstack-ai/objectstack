@@ -36,6 +36,43 @@ import type { ChatTable } from './types';
 /** The rows a live table shows per page. */
 export const CHAT_TABLE_PAGE_SIZE = 10;
 
+/**
+ * objectstack#41200 — below this width of the table's OWN box the answer draws
+ * the grid's card rows, the layout the grid gives a window under the app's
+ * 768 px phone breakpoint. The chat docks as a narrow panel beside a wide
+ * window, so the window's width says nothing about the room the table has.
+ */
+export const CHAT_TABLE_CARD_BELOW_PX = 768;
+
+/**
+ * Whether a box of this width draws the card rows. A width of 0 is a box not
+ * laid out (or not measured), which keeps the grid's own window rule.
+ */
+export function tableDrawsCards(width: number): boolean {
+  return width > 0 && width < CHAT_TABLE_CARD_BELOW_PX;
+}
+
+/**
+ * The width of the element `ref` holds, read before the first paint and on
+ * every resize of that element (not of the window).
+ */
+function useBoxWidth(ref: React.RefObject<HTMLElement | null>): number {
+  const [width, setWidth] = React.useState(0);
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setWidth(el.getBoundingClientRect().width);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (entry) setWidth(entry.contentRect.width);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return width;
+}
+
 /** What the last read of a table's own object answered. */
 export type ChatTableRead =
   | { ok: true; at: Date; total?: number }
@@ -147,16 +184,21 @@ export function AnswerTable({ table }: { table: ChatTable }) {
   const dataSource = useReportingDataSource(viewerSource, table.object, setRead);
   const schema = useTableGridSchema(table);
 
+  const boxRef = React.useRef<HTMLDivElement>(null);
+  const cards = tableDrawsCards(useBoxWidth(boxRef));
+
   const count = read?.ok && typeof read.total === 'number' ? read.total : table.total;
   const state = !dataSource ? 'no-source' : !read ? 'loading' : read.ok ? 'read' : 'refused';
 
   return (
     <div
+      ref={boxRef}
       className="w-full overflow-hidden rounded-lg border bg-background"
       data-answer-table=""
       data-testid="chat-table"
       data-object={table.object}
       data-state={state}
+      data-layout={cards ? 'cards' : 'table'}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-xs text-muted-foreground">
         {read ? (
@@ -190,7 +232,16 @@ export function AnswerTable({ table }: { table: ChatTable }) {
       </div>
       {dataSource ? (
         <div className="max-h-[480px] overflow-auto">
-          <ObjectGrid schema={schema} dataSource={dataSource} />
+          {/* objectstack#41200 — the layout follows the table's own box, and a
+              card keeps every column the answer asked for: the columns are
+              the card's fields, none cut. */}
+          <ObjectGrid
+            schema={schema}
+            dataSource={dataSource}
+            {...(cards ? { cardFace: true } : {})}
+            cardFields={table.columns}
+            cardShowsEveryField
+          />
         </div>
       ) : (
         <p role="alert" className="px-3 py-2 text-sm text-destructive" data-testid="chat-table-no-source">

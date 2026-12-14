@@ -331,7 +331,7 @@ export const jaJP: PlatformTranslationData = {
           help: '登記住所の国。国名を入力してリストから選択します。',
           options: countryOptionLabels('ja-JP'),
         },
-        phone: { label: '電話', help: '主要な業務用電話（E.164 推奨。例:+1 415 555 0100）。' },
+        phone: { label: '電話', help: '会社の代表電話番号です。形式は問いませんが、国番号から書くことをお勧めします（例:+1 415 555 0100、E.164 形式）。' },
         website: { label: 'ウェブサイト', help: '例:https://example.com' },
         primary_contact_name: { label: '主担当者名' },
         primary_contact_email: { label: '主担当者メール', help: '例:ops@example.com' },

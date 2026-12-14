@@ -7,7 +7,7 @@
  */
 
 import React from 'react';
-import { Check, ChevronsUpDown } from 'lucide-react';
+import { Check, ChevronsUpDown, X } from 'lucide-react';
 import {
   Button,
   Command,
@@ -51,7 +51,11 @@ import { useFieldTranslation } from './useFieldTranslation.js';
  *    the list does not hold, after every listed option (the
  *    `free-text-combobox-census-39560` order);
  *  - a stored tag the list does not hold is kept and shown as written: a tag
- *    outside the list is a value the field accepts, not a mistake to flag.
+ *    outside the list is a value the field accepts, not a mistake to flag;
+ *  - a field that is not required and holds a tag offers Clear below the
+ *    list, which commits `null`, so the value can go back to unset (a user's
+ *    language then follows the deployment default again; objectstack#40303).
+ *    A required field, or an empty one, never offers it.
  */
 
 type LocaleCatalog =
@@ -116,6 +120,7 @@ export function LocaleTagField({
   // The field's declared ceiling (`maxLength`, 16 on a notification template),
   // put on whichever element takes the typed text, as `TextField` does.
   const maxLength = (props.field as TextFieldMetadata | undefined)?.maxLength;
+  const required = (props.field as TextFieldMetadata | undefined)?.required === true;
 
   const listed = catalog.status === 'loaded' ? catalog.items : null;
   const entry = listed?.find((item) => item.value === current);
@@ -174,11 +179,15 @@ export function LocaleTagField({
   const filtered = rankedMatches(options, typed);
   // The typed tag is offered as written whenever it is not already a value.
   const offerTyped = typed !== '' && !options.some((option) => option.value === typed);
-  const commit = (next: string) => {
-    onChange(next);
+  const commit = (next: string | null) => {
+    // `null` (Clear) is a real write here: the shared widget contract types
+    // `onChange` as `(val: T)`, and other widgets send `null` the same way.
+    onChange(next as string);
     setOpen(false);
     setSearch('');
   };
+  // Back to unset: only for an optional field that holds a value.
+  const offerClear = !required && current !== '';
 
   // DOM pass-through onto the trigger, the widget's focusable control
   // (objectui#3318). `name` is withheld: the trigger is a button, not a
@@ -245,6 +254,19 @@ export function LocaleTagField({
               </CommandGroup>
             ) : null}
           </CommandList>
+          {/* Below the list, not a row of it, as the lookup picker's footer
+              Clear: the typed row stays the list's last. */}
+          {offerClear ? (
+            <button
+              type="button"
+              className="flex w-full items-center justify-center gap-1.5 border-t px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-destructive"
+              onClick={() => commit(null)}
+              data-testid={`${testId}-clear`}
+            >
+              <X className="size-3.5" />
+              {t('lookup.clear', { defaultValue: 'Clear' })}
+            </button>
+          ) : null}
         </Command>
       </PopoverContent>
     </Popover>

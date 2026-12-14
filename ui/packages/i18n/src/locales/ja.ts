@@ -560,6 +560,12 @@ const ja = {
       postalCode: "郵便番号",
       country: "国",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: '標準の週を入力',
+      standard: '月曜〜金曜 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: '通貨を選択',
@@ -2649,6 +2655,8 @@ const ja = {
       cryptoRefusalTitle: "このデプロイメントはシークレットを暗号化できません",
       platformManagedTitle: "プラットフォームが管理しています",
       platformManagedBody: "ホスティングプラットフォームがこの環境向けに提供・設定しているため、ここでは設定しません。",
+      notFoundTitle: "この設定ページはありません",
+      notFoundBody: "「{{namespace}}」という設定ページはありません。アドレスを確認するか、システム設定のメニューから開いてください。",
       aiProviderManaged: "AI プロバイダー、モデル、認証情報はプラットフォームが管理しています。",
       cryptoRefusalSubjectSuffix: "は暗号化対象として宣言されているため、何も書き込まれませんでした。",
       cryptoRefusalNoSubject: "暗号化対象として宣言された値は拒否され、何も書き込まれませんでした。",
@@ -5427,6 +5435,7 @@ const ja = {
     snapshotCurrentUnreadable: '現在のレコードを読み取れないため、申請後の変更は表示されません。',
     snapshotChildCurrent: '現在の値：申請時の明細行は保存されていません。',
     snapshotNoFieldAccess: 'このオブジェクトのフィールドにアクセスする権限がありません。管理者にアクセス権を依頼してください。',
+    snapshotWithheld: '申請された値は一時的に表示できません。しばらくしてから再度お試しください。',
     progressTitle: '承認の進捗',
     attachmentsTitle: '添付ファイル',
     attachmentChip: '添付ファイル',
@@ -5630,6 +5639,7 @@ const ja = {
       description: '公開で何が変わるか。新規項目は追加され、更新は公開中のバージョンを上書きします。',
       savedToCustomization: '{{package}} のカスタマイズに保存',
       customizationEnvironment: 'これらの変更はこの環境のデータベースに {{pair}} の項目として保存され、プロジェクトのソースには含まれません。別の環境へは {{command}} でのみ移せます。',
+      packageEnvironment: 'このパッケージはこの環境のデータベースに保存され、プロジェクトのソースにもビルドにも含まれません。別の環境へは {{command}} でのみ移せます。',
       loading: '保留中の変更を読み込み中…',
       loadFailed: '保留中の変更を読み込めませんでした:',
       empty: '保留中の変更はありません — すべてのドラフトが公開済みです。',

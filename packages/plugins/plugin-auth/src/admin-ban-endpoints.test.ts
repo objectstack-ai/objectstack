@@ -113,7 +113,8 @@ describe('#9652 runAdminBanUser', () => {
     const { ctx, rec } = fakeContext({ credentialHolders: ['usr_target', 'usr_admin'] });
     await runAdminBanUser(depsFor(ctx), ADMIN, post({ userId: 'usr_target' }));
     expect(rec.updates[0].data.banReason).toBe('No reason');
-    expect(rec.updates[0].data.banExpires).toBeUndefined();
+    // A ban with no expiry writes the expiry as null: in force until it is lifted.
+    expect(rec.updates[0].data).toHaveProperty('banExpires', null);
   });
 
   it('converts banExpiresIn seconds into an expiry date', async () => {

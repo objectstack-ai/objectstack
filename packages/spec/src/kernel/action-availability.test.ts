@@ -77,6 +77,40 @@ describe('resolveActionAvailability — the deployment feature gate, read from t
     expect(optIn.reason).not.toContain('hosting organisation');
   });
 
+  it('cloudManaged closes each booked action with its own sentence, never the fallback', () => {
+    const booked = PUBLIC_AUTH_FEATURES.cloudManaged.gatedInputs.filter((p) => p.split('.')[1] === 'actions');
+    const reasonOf = (object: string, action: string): string => {
+      const answer = resolveActionAvailability({ object, action }, { cloudManaged: true });
+      if (answer.available) throw new Error(`${object}.${action} is not withheld`);
+      return answer.reason;
+    };
+    for (const path of booked) {
+      const [object, , action] = path.split('.');
+      const reason = reasonOf(object, action);
+      // Every refusal names the flag, and closes with the action's own sentence: a newly booked action owes one.
+      expect(reason, path).toContain("'cloudManaged'");
+      expect(reason, path).not.toContain("Make this change in the hosting organisation's console instead.");
+    }
+    // Setup → Users is where a person is added, so only the invitation and local-account actions point there.
+    const pointsToSetupUsers = booked.filter((p) => {
+      const [object, , action] = p.split('.');
+      return reasonOf(object, action).includes('Setup → Users');
+    });
+    expect(pointsToSetupUsers.sort()).toEqual([
+      'sys_invitation.actions.copy_invitation_link',
+      'sys_invitation.actions.invite_user',
+      'sys_invitation.actions.resend_invitation',
+      'sys_member.actions.invite_user',
+      'sys_organization.actions.invite_user',
+      'sys_user.actions.create_user',
+      'sys_user.actions.invite_user',
+    ]);
+    // Creating an organization has no alternative here: the sentence says what is not done, and offers none.
+    const create = reasonOf('sys_organization', 'create_organization');
+    expect(create).toContain('is not created here');
+    expect(create).not.toContain('instead');
+  });
+
   it('names the first withholding flag in registry order when two gate one action', () => {
     expect(actionFeatureGates({ object: 'sys_member', action: 'remove_member' })).toEqual(['organization', 'cloudManaged']);
     expect(resolveActionAvailability({ object: 'sys_member', action: 'remove_member' }, { organization: false, cloudManaged: true }))

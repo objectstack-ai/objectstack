@@ -10,8 +10,10 @@ import * as React from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { Badge, Button, Empty, EmptyTitle, EmptyDescription } from '@object-ui/components';
 import type { MetadataReference } from '@object-ui/data-objectstack';
-import { t } from '../metadata-admin/i18n.js';
+import { useAdapter } from '@object-ui/react';
+import { t, tFormat } from '../metadata-admin/i18n.js';
 import type { useMetadataClient } from '../metadata-admin/useMetadata.js';
+import { holderReaderFor, isHeld, type HolderReadAdapter, type HolderReading } from './holder-reading.js';
 
 /**
  * References panel data — one discriminated union, not a `refs` / `refsLoading`
@@ -40,11 +42,27 @@ import type { useMetadataClient } from '../metadata-admin/useMetadata.js';
  * `useReferencesScan`'s re-entry guard).
  *
  * ADR-0110 D3 — a miss and a fault are different facts.
+ *
+ * ## `holders` — what the metadata graph does not see (objectstack#41198)
+ *
+ * For a type whose real dependents are holders rather than metadata edges (a
+ * permission set, a position — `holder-reading.ts`'s explicit table), the
+ * loaded arm also carries who holds the item, so an empty scan is never read
+ * as "safe to delete" for a set every member holds:
+ *
+ *  - absent: the type's dependents are its references; the generic copy holds;
+ *  - `'unchecked'`: the type has holders but this host has no data adapter to
+ *    read them, so the panel says they were not checked and asserts nothing;
+ *  - a {@link HolderReading}: what was measured, named on the panel.
+ *
+ * A failed holder read is the `error` arm, like a failed scan.
  */
+export type ReferencesHolders = HolderReading | 'unchecked';
+
 export type ReferencesState =
   | { status: 'idle' }
   | { status: 'loading' }
-  | { status: 'loaded'; items: MetadataReference[] }
+  | { status: 'loaded'; items: MetadataReference[]; holders?: ReferencesHolders }
   | { status: 'error'; message: string };
 
 /**
@@ -55,6 +73,9 @@ export type ReferencesState =
  * completed scan is not re-run when the sheet is reopened. `idle` and
  * `error` both fall through — which is what makes the panel's Retry work
  * without a second code path: it calls this same loader (objectui#5110).
+ *
+ * For a type `holder-reading.ts` lists, the holders are read beside the
+ * references (objectstack#41198): either read failing fails the whole scan.
  */
 export function useReferencesScan(
   client: ReturnType<typeof useMetadataClient>,
@@ -62,12 +83,21 @@ export function useReferencesScan(
   name: string,
 ): { state: ReferencesState; load: () => Promise<void> } {
   const [state, setState] = React.useState<ReferencesState>({ status: 'idle' });
+  const adapter = useAdapter() as HolderReadAdapter | null;
   async function load() {
     if (state.status === 'loading' || state.status === 'loaded') return;
     setState({ status: 'loading' });
     try {
-      const r = await client.references(type, name);
-      setState({ status: 'loaded', items: r });
+      const reader = holderReaderFor(type);
+      const [r, holders] = await Promise.all([
+        client.references(type, name),
+        !reader
+          ? Promise.resolve(undefined)
+          : adapter && typeof adapter.find === 'function'
+            ? reader(client, adapter, name)
+            : Promise.resolve('unchecked' as const),
+      ]);
+      setState(holders === undefined ? { status: 'loaded', items: r } : { status: 'loaded', items: r, holders });
     } catch (err: any) {
       // NOT `{ status: 'loaded', items: [] }`: an unanswered question is not
       // an answer of "nothing". The panel renders this arm as a failed check
@@ -133,42 +163,89 @@ export function ReferencesPanel({
     );
   }
   const refs = state.items;
+  const holders = state.holders;
+  const held = holders !== undefined && holders !== 'unchecked' && isHeld(holders) ? holders : null;
   if (refs.length === 0) {
+    // objectstack#41198 — "Safe to delete" only where the scan covers every
+    // dependent: a type with no holders. A held item names its holders; an
+    // unheld one says the holders were checked; an unchecked one says not.
+    const desc =
+      holders === undefined
+        ? 'engine.edit.refsEmptyDesc'
+        : holders === 'unchecked'
+          ? 'engine.edit.refsEmptyDescUnchecked'
+          : held
+            ? 'engine.edit.refsEmptyDescHeld'
+            : 'engine.edit.refsEmptyDescUnheld';
     return (
       <Empty data-testid="refs-empty">
         <EmptyTitle>{t('engine.edit.refsEmptyTitle', locale)}</EmptyTitle>
-        <EmptyDescription>
-          {t('engine.edit.refsEmptyDesc', locale)}
-        </EmptyDescription>
+        <EmptyDescription>{t(desc, locale)}</EmptyDescription>
+        {held ? <HoldersList holders={held} locale={locale} /> : null}
       </Empty>
     );
   }
   return (
-    <div className="border rounded-lg overflow-hidden">
-      <table className="w-full text-sm">
-        <thead className="bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
-          <tr>
-            <th className="px-3 py-2 text-left">{t('engine.edit.refsColFromType', locale)}</th>
-            <th className="px-3 py-2 text-left">{t('engine.edit.refsColFromName', locale)}</th>
-            <th className="px-3 py-2 text-left">{t('engine.edit.refsColPath', locale)}</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y">
-          {refs.map((r, i) => (
-            <tr key={i} className="hover:bg-accent/50">
-              <td className="px-3 py-2">
-                <Badge variant="outline" className="text-[10px] font-mono">
-                  {r.fromType}
-                </Badge>
-              </td>
-              <td className="px-3 py-2 font-mono text-xs">{r.fromName}</td>
-              <td className="px-3 py-2 font-mono text-xs text-muted-foreground">
-                {r.path}
-              </td>
+    <div className="space-y-3">
+      {held ? <HoldersList holders={held} locale={locale} /> : null}
+      <div className="border rounded-lg overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
+            <tr>
+              <th className="px-3 py-2 text-left">{t('engine.edit.refsColFromType', locale)}</th>
+              <th className="px-3 py-2 text-left">{t('engine.edit.refsColFromName', locale)}</th>
+              <th className="px-3 py-2 text-left">{t('engine.edit.refsColPath', locale)}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y">
+            {refs.map((r, i) => (
+              <tr key={i} className="hover:bg-accent/50">
+                <td className="px-3 py-2">
+                  <Badge variant="outline" className="text-[10px] font-mono">
+                    {r.fromType}
+                  </Badge>
+                </td>
+                <td className="px-3 py-2 font-mono text-xs">{r.fromName}</td>
+                <td className="px-3 py-2 font-mono text-xs text-muted-foreground">
+                  {r.path}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
+  );
+}
+
+/** The holders a reading measured, one line each, in its own section (objectstack#41198). */
+function HoldersList({ holders, locale }: { holders: HolderReading; locale?: string }) {
+  const count = holders.capped ? `${holders.people}+` : String(holders.people);
+  return (
+    <section data-testid="refs-holders" className="mt-3 w-full max-w-xl rounded-lg border bg-muted/30 p-3 text-left text-sm">
+      <h4 className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+        {t('engine.edit.refsHeldTitle', locale)}
+      </h4>
+      <ul className="space-y-1.5">
+        {holders.anchors.map((anchor) => (
+          <li key={anchor} data-testid={`refs-holders-anchor-${anchor}`}>
+            {t(anchor === 'guest' ? 'engine.edit.refsHeldGuest' : 'engine.edit.refsHeldEveryone', locale)}
+          </li>
+        ))}
+        {holders.positions.length > 0 ? (
+          <li data-testid="refs-holders-positions" className="flex flex-wrap items-center gap-1.5">
+            <span>{t('engine.edit.refsHeldPositions', locale)}</span>
+            {holders.positions.map((p) => (
+              <Badge key={p.name} variant="outline" className="font-normal">
+                {p.label ?? p.name}
+              </Badge>
+            ))}
+          </li>
+        ) : null}
+        {holders.people > 0 ? (
+          <li data-testid="refs-holders-people">{tFormat('engine.edit.refsHeldPeople', locale, { count })}</li>
+        ) : null}
+      </ul>
+    </section>
   );
 }

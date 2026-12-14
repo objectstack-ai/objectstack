@@ -42,8 +42,10 @@
  * `useDisplayLocale` ranks it above the active UI language, so every date and
  * number renderer formats with whatever this provider last read. The language
  * switch changes the UI language first and writes the column second
- * (`useLanguageSelection`), and the switch remounts this provider through the
- * console shell's `key={language}`. The remount's read can reach the server
+ * (`useLanguageSelection`), and the switch reads again because the stated
+ * language is part of the request (below; this provider sits above the console
+ * shell's `key={language}` since objectstack#41268, so the switch no longer
+ * remounts it). That read can reach the server
  * before the column write commits; it then answers the OLD language (on a user
  * with no column yet, the browser's `Accept-Language`), and nothing read again,
  * so under 中文 the grid's date cells said `Oct 11` until a full page load.

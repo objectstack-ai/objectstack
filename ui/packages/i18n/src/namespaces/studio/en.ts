@@ -1702,6 +1702,21 @@ const STUDIO_EN: Record<string, string> = {
   'engine.edit.refsScanning': 'Scanning references…',
   'engine.edit.refsEmptyTitle': 'No references found',
   'engine.edit.refsEmptyDesc': 'Nothing in the metadata graph points at this item. Safe to delete.',
+  // objectstack#41198 — a permission set or a position is held by people the
+  // metadata graph does not see, so its empty scan says only what was measured:
+  // who holds it, that no one does, or that holders were not checked. None of
+  // these says "safe to delete".
+  'engine.edit.refsEmptyDescHeld':
+    'Nothing in the metadata graph points at this item, but it is held. Deleting it takes away what it grants from:',
+  'engine.edit.refsEmptyDescUnheld':
+    'Nothing in the metadata graph points at this item, and no one holds it: no person, no position and no default audience.',
+  'engine.edit.refsEmptyDescUnchecked':
+    'Nothing in the metadata graph points at this item. Who holds it is not checked here.',
+  'engine.edit.refsHeldEveryone': 'Every signed-in member (through Everyone)',
+  'engine.edit.refsHeldGuest': 'Every visitor who is not signed in (through Guest)',
+  'engine.edit.refsHeldTitle': 'Held by',
+  'engine.edit.refsHeldPositions': 'The holders of these positions:',
+  'engine.edit.refsHeldPeople': '{count} people, directly or through a position',
   // #25916 — the references table's column headers.
   'engine.edit.refsColFromType': 'From type',
   'engine.edit.refsColFromName': 'From name',

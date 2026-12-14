@@ -4724,8 +4724,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "캘린더 예외",
-    pluralLabel: "캘린더 예외",
+    label: "공휴일 및 대체 근무일",
+    pluralLabel: "공휴일 및 대체 근무일",
     description: "근무 캘린더의 날짜별 재정의: 공휴일, 대체 근무일, 휴업일. 근무일에는 그날의 전체 근무 시간대를 입력합니다.",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "전체",
         emptyState: {
-          title: "아직 캘린더 예외 없음",
+          title: "아직 공휴일 및 대체 근무일 없음",
           message: "공휴일이나 대체 근무일마다 한 행을 추가하거나, 파일에서 1년 치를 가져오세요."
         }
       }

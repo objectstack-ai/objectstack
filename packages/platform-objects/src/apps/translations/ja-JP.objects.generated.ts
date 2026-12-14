@@ -4724,8 +4724,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "カレンダー例外",
-    pluralLabel: "カレンダー例外",
+    label: "祝日と振替出勤",
+    pluralLabel: "祝日と振替出勤",
     description: "稼働カレンダーの日付ごとの上書き：祝日、振替出勤日、休業日。稼働日にはその日の稼働時間帯をすべて入力します。",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "すべて",
         emptyState: {
-          title: "カレンダー例外はまだありません",
+          title: "祝日と振替出勤はまだありません",
           message: "祝日または振替出勤日ごとに 1 行追加するか、ファイルから 1 年分をインポートします。"
         }
       }

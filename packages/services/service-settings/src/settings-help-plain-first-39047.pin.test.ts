@@ -11,6 +11,7 @@ import type { SettingsManifest } from '@objectstack/spec/system';
 import { authSettingsManifest } from './manifests/auth.manifest.js';
 import { accessPolicySettingsManifest } from './manifests/access-policy.manifest.js';
 import { localizationSettingsManifest } from './manifests/localization.manifest.js';
+import { companySettingsManifest } from './manifests/company.manifest.js';
 import { settingsBuiltinTranslations } from './translations/index.js';
 
 const FIELDS: Array<[SettingsManifest, string, RegExp]> = [
@@ -51,6 +52,27 @@ describe('settings help leads with a plain sentence (#39047 item 10)', () => {
         expect(help, `${locale} ${manifest.namespace}.${key}`).toMatch(std);
         expect(firstSentence(help), `${locale} ${manifest.namespace}.${key}`).not.toMatch(std);
       }
+    });
+  }
+});
+
+// objectstack#39802: the Company page's phone help led with "E.164" while the
+// field takes any text. It now says what the field is, that any format is
+// accepted, and names the standard after the first sentence, the same order
+// as the five helps above.
+describe('the company phone help leads with a plain sentence (#39802)', () => {
+  it('manifest: E.164 after the first sentence, still named', () => {
+    const help = manifestHelp(companySettingsManifest, 'phone');
+    expect(help).toMatch(/E\.164/);
+    expect(firstSentence(help)).not.toMatch(/E\.164/);
+  });
+
+  for (const [locale, bundle] of Object.entries(settingsBuiltinTranslations)) {
+    it(`${locale}: the translated phone help leads with a plain sentence`, () => {
+      const help = (bundle as any)?.settings?.company?.keys?.phone?.help as string | undefined;
+      if (help === undefined) return; // falls back to the manifest, pinned above
+      expect(help).toMatch(/E\.164/);
+      expect(firstSentence(help)).not.toMatch(/E\.164/);
     });
   }
 });

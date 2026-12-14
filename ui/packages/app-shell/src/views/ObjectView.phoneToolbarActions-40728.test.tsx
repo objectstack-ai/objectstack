@@ -23,7 +23,7 @@
  */
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen, fireEvent, within } from '@testing-library/react';
+import { render, cleanup, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 // The page's draft bar reaches `import('@objectstack/lint')` inside a function;
 // its first load is paid here, at collection, not in a clocked case.
@@ -108,6 +108,7 @@ vi.mock('./RecordDetailView', () => ({ RecordDetailView: () => null }));
 import { ObjectView } from './ObjectView';
 import { PhonePageBarProvider, PhonePageBarEnd } from '../layout/PhonePageBar';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
+import { ConsoleActionRuntimeProvider } from '../hooks/useConsoleActionRuntime';
 import { usePublishListSelectable } from '../../../plugin-grid/src/listPageScope';
 
 const USER = { id: 'u1', name: 'Ada', profile: 'admin' };
@@ -143,20 +144,30 @@ function makeDataSource() {
   } as any;
 }
 
-async function renderList(def: any) {
+/**
+ * `consoleRuntime` mounts the console's page-less action runtime around the
+ * whole tree, as `ConsoleShell`'s `GlobalActionRuntimeProvider` does in the
+ * app: the phone row is drawn outside the page, so that runtime is the one it
+ * would reach if the page did not hand the row its own (objectstack#41169).
+ */
+async function renderList(def: any, { consoleRuntime = false }: { consoleRuntime?: boolean } = {}) {
+  const dataSource = makeDataSource();
+  const tree = (
+    <PhonePageBarProvider>
+      <PhonePageBarEnd />
+      <Routes>
+        <Route
+          path="/apps/:appName/:objectName"
+          element={<ObjectView dataSource={dataSource} objects={[def]} onEdit={() => {}} />}
+        />
+      </Routes>
+    </PhonePageBarProvider>
+  );
   render(
     <ExpressionProvider user={USER}>
-      <PhonePageBarProvider>
-        <PhonePageBarEnd />
-        <MemoryRouter initialEntries={[`/apps/setup/${def.name}`]}>
-          <Routes>
-            <Route
-              path="/apps/:appName/:objectName"
-              element={<ObjectView dataSource={makeDataSource()} objects={[def]} onEdit={() => {}} />}
-            />
-          </Routes>
-        </MemoryRouter>
-      </PhonePageBarProvider>
+      <MemoryRouter initialEntries={[`/apps/setup/${def.name}`]}>
+        {consoleRuntime ? <ConsoleActionRuntimeProvider dataSource={dataSource}>{tree}</ConsoleActionRuntimeProvider> : tree}
+      </MemoryRouter>
     </ExpressionProvider>,
   );
   await screen.findByTestId('card-scroller-stand-in');
@@ -218,5 +229,37 @@ describe('the phone row carries the list toolbar (objectstack#40728)', () => {
     expect(within(end).getByTestId('object-view-more-actions'), 'the ⋮ More').toBeTruthy();
     const items = await openRowMenu(end);
     expect(items).toContain('Select');
+  });
+});
+
+/**
+ * objectstack#41169 — the row's actions run through the LIST's runtime. The app
+ * bar draws the row outside the page's `ActionProvider`, so before the page
+ * wrapped the row in it, Invite User pressed on a phone ran through the
+ * console's page-less runtime: its field-backed `email` param resolved against
+ * no object (`.email`), the dialog refused it, and Confirm stayed disabled. The
+ * desktop toolbar, inside the page, always drew the email input.
+ */
+describe('the phone row runs its actions through the list (objectstack#41169)', () => {
+  /** Invite User as `sys_user` authors it: an api action with a field-backed `email` param. */
+  const INVITE_WITH_PARAMS = {
+    ...INVITE,
+    type: 'api',
+    target: '/api/v1/auth/organization/invite-member',
+    params: [{ field: 'email', required: true }],
+  };
+
+  it('sys_user: Invite User on the phone row draws the email input, not a refusal', async () => {
+    const def = objectDef('sys_user', [INVITE_WITH_PARAMS], false);
+    (def.fields as Record<string, unknown>).email = { type: 'email', label: 'Email' };
+    const end = await renderList(def, { consoleRuntime: true });
+    fireEvent.click(within(end).getByRole('button', { name: /Invite User/ }));
+
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByTestId('action-param-body');
+    expect(within(dialog).queryByTestId('param-unresolved-email'), 'email is not refused').toBeNull();
+    expect(within(dialog).getByText('Email'), 'the field\'s label, resolved off sys_user').toBeTruthy();
+    // The field's widget loads lazily: a skeleton first, then the input.
+    await waitFor(() => expect(dialog.querySelector('input'), 'an input to type the address in').not.toBeNull());
   });
 });

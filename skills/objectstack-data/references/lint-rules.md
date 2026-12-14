@@ -22,20 +22,16 @@ Data-model rules (in addition to naming/label/i18n):
 | `security-owd-unset` | error | an object published with no authored `sharingModel` (422 lint envelope; absence is not a decision) |
 | `security-owd-alias` | error | a legacy OWD spelling instead of the canonical four (ADR-0090 D4) |
 | `security-master-detail-ungranted` | warning | a `master_detail` child whose master carries no matching grant |
+| `action-caller-write-ungranted` | warning | an action writing as its caller (`operation: 'update'`, or a `type: 'flow'` action whose flow runs `runAs: 'user'`, the default) on an object where no permission set that can invoke it grants the verb; grant it, or write elevated (a script action, `runAs: 'system'` flow); not judged: `os explain action-caller-write-ungranted` |
 
-> **`code` counts for R9, but is NOT a title-derivation key.** R9's name-like
-> list above is the *looser* of two "name-like" sets, and the difference is
-> deliberate. R9 asks **"will records be anonymous?"** — is there any readable
-> face at all — and a `code` clears that bar. ADR-0079's title derivation
-> (`resolveDisplayField`) asks the narrower **"what IS the title?"**, and its
-> name-ish set is `name`/`title`/`subject`/`label`/`full_name`/`display_name`
-> **without `code`** — an identifier is not a title. So an object whose only
-> name-ish field is `code` is R9-clean, yet its title is derived by the
-> lower-priority "first title-eligible field by declaration order" tier rather
-> than by name. Nothing user-visible turns on this (R9 is `suggestion`, and the
-> `Record #<id>` floor guarantees a title regardless), but do not read the R9
-> list as the derivation contract — set `nameField` explicitly when the title
-> matters.
+> **`code` counts for R9, but is NOT a title-derivation key.** R9 asks **"will
+> records be anonymous?"**, and a `code` clears that bar. ADR-0079's title
+> derivation (`resolveDisplayField`) asks the narrower **"what IS the title?"**,
+> and its name-ish set is the list above **without `code`**. So an object whose
+> only name-ish field is `code` is R9-clean, yet its title is derived by the
+> lower-priority "first title-eligible field by declaration order" tier (the
+> `Record #<id>` floor guarantees a title regardless) — set `nameField` when the
+> title matters.
 
 These same rules are the **rubric for AI-generated metadata** — a generation is
 "good" exactly when it is schema-valid and lint-clean:

@@ -155,12 +155,11 @@ carries the CORS headers, and before every route the app registers,
 `/auth/*` included — with the same keys, the same `429` and the same
 `OPTIONS` exemption. A budget given only to the dispatcher plugin meters the
 kernel's `http.server`, never an app `createHonoApp` builds. An armed budget
-it cannot honour, or a malformed trusted-network form of `trustProxy` (armed budget or not, as
+it cannot honour, or a `trustProxy` that is `true` or a malformed trusted-network form (armed budget or not, as
 `createDispatcherPlugin` refuses it), refuses the app when it is created. On a runtime without a Node socket, also pass
 `transportPeerAddress` (the adapter README maps each runtime to its reader):
 without a peer every anonymous caller shares the one `ip:unknown` bucket,
-and the app warns once naming that option. Prefer it to `trustProxy: true`
-on an edge runtime, whose platform header your code cannot vouch for.
+and the app warns once naming that option.
 Mounting a `createHonoApp` app as a sub-app on a kernel's own metered
 `http.server` passes each request through both limiters; when both count in
 one shared `cache`, each request is charged twice, so give the budget to one
@@ -174,9 +173,9 @@ no who:
 | Request | Bucket key |
 | --- | --- |
 | Carries a valid session | `principal:<user id>` — one abusive session cannot spend another user's budget, and users behind one NAT do not throttle each other |
-| Anonymous, `server.trustProxy` unset (the default) | `ip:<transport peer address>` — the socket's own address, which a client cannot forge |
+| Anonymous, `server.trustProxy` unset or `false` (the default) | `ip:<transport peer address>` — the socket's own address, which a client cannot forge |
 | Anonymous, `server.trustProxy: { networks, header }` | `ip:<address>` — on a connection from inside `networks`, the first `X-Forwarded-For` entry **from the right** that is outside `networks` (every entry inside them is a hop of yours); `X-Real-IP` instead when `header: 'x-real-ip'`; the peer address on a connection from outside `networks`, or when the header is absent |
-| Anonymous, `server.trustProxy: true` | `ip:<address>` — the **leftmost** `X-Forwarded-For` entry, else `X-Real-IP`, else the peer address when neither header is present |
+| `server.trustProxy: true` | no key — `true` is refused at boot (and by `os validate`), so the server does not start until it is replaced with the trusted-network form or deleted |
 | Anonymous, no address can be established | one shared `ip:unknown` bucket, with a warning logged once — it over-throttles rather than failing open |
 
 Behind reverse proxies, declare the **trusted-network form**, naming them:
@@ -185,8 +184,8 @@ entry an address or a CIDR range, IPv4 or IPv6). **Every address inside
 `networks` is taken for one of your proxies**, so list the proxies' own
 addresses or the narrow range they sit in, never a range your clients
 connect from (a whole `10.0.0.0/8` that also holds office clients makes
-those clients proxy hops). A prefix length of 0 is refused: it would stand
-in for `true`. The header is believed only
+those clients proxy hops). A range wider than `/8` (IPv4) or `/7` (IPv6) is refused,
+an IPv4-mapped IPv6 range taking the IPv4 rule. The header is believed only
 on a connection from one of those proxies, and it is read from the right,
 past them, so it holds behind a proxy that *appends* to `X-Forwarded-For`
 (`$proxy_add_x_forwarded_for`, most load balancers) as well as one that
@@ -195,26 +194,26 @@ your proxies set; `X-Real-IP` is read only when it is `'x-real-ip'`. Several
 `X-Forwarded-For` lines are read as one list. A malformed form fails the
 boot, naming the entry.
 
-Set `server.trustProxy: true` **only** when a reverse proxy you control
-**overwrites** `X-Forwarded-For` on every inbound request (nginx:
-`proxy_set_header X-Forwarded-For $remote_addr;`). A proxy that *appends*
-(`$proxy_add_x_forwarded_for`) leaves the leftmost entry — the one read —
-whatever the client sent. Under `true` the server logs one warning per
-process the first time an `X-Forwarded-For` with more than one entry
-arrives; `true` is refused at boot from the next major. Getting it wrong
-costs in either direction:
-
-- **Behind a proxy, left unset:** every anonymous caller has the proxy's
-  address, so all anonymous traffic shares one bucket.
-- **Set without such a proxy:** `X-Forwarded-For` is caller input. A client
-  mints a fresh bucket per request (limit bypassed) or claims a victim's
-  address and spends their budget (limit weaponised).
+With no reverse proxy in front of the server, leave `server.trustProxy`
+out or write `false`: no forwarded header is believed. `server.trustProxy:
+true` is refused at boot and by `os validate`; replace it with the
+trusted-network form naming your proxies, or delete it. Behind a proxy with
+`server.trustProxy` left unset, every anonymous caller has the proxy's
+address, so all anonymous traffic shares one bucket.
 
 The same value drives every consumer of the client address: the
 authentication plugin's IP allow-list (`allowed_ip_ranges`) and
 `last_login_ip` audit, and the budget of every declared endpoint
 (`apis[].rateLimit`). Composing the kernel yourself, hand it to `AuthPlugin`
 too (`trustProxy` option); `objectstack serve` does that for you.
+
+**Upgrading a deployment that declares `server.trustProxy: true`.** The
+release that refuses `true` does not start until the key is rewritten, and
+a rewritten form that leaves out one of your proxies makes the IP allow-list
+judge that proxy's address. So, with `allowed_ip_ranges` set: clear it
+before upgrading, write the trusted-network form naming every proxy, check
+the address the server establishes for you (an admin reads it back from the
+client-address read of the auth settings), then set the allow-list again.
 
 ### Multi-node: the counters need a shared store
 
@@ -246,8 +245,8 @@ back to a per-process store. Counting is read-modify-write, so two nodes can
 both admit the last request at a window boundary — a slight over-admit, never
 a per-node limit.
 
-On a serverless or edge runtime (`createHonoApp` on Workers, Vercel and the
-like) a kernel with no shared `cache` service counts per isolate: every
+On a serverless runtime a kernel with no shared `cache` service counts per
+isolate: every
 isolate keeps its own buckets, so the effective limit is the budget times
 the isolates serving at once. Register a `cache` service every isolate
 reaches to count once.
@@ -438,8 +437,9 @@ Run the production hardening checklist before each release:
 - [ ] `securityHeaders` enabled (curl any endpoint, confirm CSP/XCTO/HSTS)
 - [ ] HSTS turned on after TLS is verified
 - [ ] `server.security.rateLimit` enabled with a sized budget; `server.trustProxy`
-      matches the topology (`true` only behind a proxy that overwrites
-      `X-Forwarded-For`); multi-node: the `cache` service is shared
+      matches the topology (unset or `false` with no reverse proxy; behind
+      one, `{ networks: [...] }` naming only the proxies' own addresses —
+      `true` is refused at boot); multi-node: the `cache` service is shared
 - [ ] CORS origin list is explicit, not `*`
 - [ ] `enforceProjectMembership: true` on scoped routes
 - [ ] `osv-scanner --lockfile=pnpm-lock.yaml` clean (npm retired the

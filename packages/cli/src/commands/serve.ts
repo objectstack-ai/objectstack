@@ -4358,6 +4358,14 @@ export default class Serve extends Command {
         (p: any) => p?.name === 'com.objectstack.runtime.objectos-environment'
           || p?.constructor?.name === 'ObjectOSEnvironmentPlugin'
       );
+      // [#41119] A boot the cwd config takes part in, outside the cloud host
+      // kernel, is a code project: the runtime config serves `codeProject`
+      // from this registration, and Studio says where a package it creates
+      // lives (`utils/code-project-signal.ts`).
+      {
+        const { registerCodeProjectDeclaration } = await import('../utils/code-project-signal.js');
+        await registerCodeProjectDeclaration(kernel, { configJoins, configPath: absolutePath, isRuntimeHostKernel });
+      }
       if (!isRuntimeHostKernel) {
         try {
           const ccPkg = '@objectstack/cloud-connection';
@@ -4765,9 +4773,9 @@ export default class Serve extends Command {
               // ADR-0069 D5 IP allow-list and the D7 login audit may believe
               // X-Forwarded-For / X-Real-IP when establishing a client address.
               // Undeclared, both judge the transport's peer address. Handed over
-              // as authored, either form: AuthPlugin reads it with the
-              // client-address rule's own `readTrustProxy`, which refuses a
-              // malformed trusted-network form at boot.
+              // as authored (`false` or the trusted-network form): AuthPlugin
+              // reads it with the client-address rule's own `readTrustProxy`,
+              // which refuses `true` and a malformed trusted-network form at boot.
               trustProxy: (config as any).server?.trustProxy,
               // The stack's `demoStaff`, read off the definition this process
               // loaded — the authored config, since `os build` writes the key
@@ -5377,42 +5385,44 @@ export default class Serve extends Command {
         // NOTE the budget is deliberately NOT validated here. An unusable one
         // (`maxRequests: 0`) throws out of `createInboundRateLimitMiddleware`
         // during the dispatcher plugin's `init()`, which the kernel runs at
-        // BOOTSTRAP — outside the optional-plugin `catch` below, which only
-        // guards the `import`/`use` registration. So a nonsense budget fails the
-        // boot with a prescriptive message instead of silently disarming the
-        // limiter or, worse, silently dropping the whole dispatcher.
+        // BOOTSTRAP. So a nonsense budget fails the boot with a prescriptive
+        // message instead of silently disarming the limiter or, worse, silently
+        // dropping the whole dispatcher.
         const serverConfig = (config as any).server ?? {};
         const rateLimitConfig = {
             ...(serverConfig.security?.rateLimit ? { budget: serverConfig.security.rateLimit } : {}),
-            // As authored, either form; the dispatcher reads it with
-            // `readTrustProxy`, the same reading AuthPlugin applies above.
+            // As authored (`false` or the trusted-network form); the dispatcher
+            // reads it with `readTrustProxy`, the same reading AuthPlugin applies above.
             trustProxy: serverConfig.trustProxy,
         };
 
-        // Register Dispatcher plugin (auth, graphql, analytics, packages, hub, storage, automation)
-        try {
-          const { createDispatcherPlugin } = await import('@objectstack/runtime');
-          // `observability` is the ONE block built above (#9832), reused
-          // here rather than rebuilt: a second `buildServeObservability()`
-          // call would stand up a second exporter with its own flush timer.
-          // Passing it explicitly keeps the dispatcher on step 1 of the
-          // resolution chain, so its behaviour is unchanged by the service
-          // registration above — and because `armHttpRequestCounter` latches
-          // per server object (#9835), the transport having armed the same
-          // registry in Phase 1 makes this plugin's arming a no-op instead of
-          // a second observer on the same series.
-          await kernel.use(
-            createDispatcherPlugin({
-              scoping: { enableProjectScoping, projectResolution },
-              enforceProjectMembership,
-              observability,
-              rateLimit: rateLimitConfig,
-            }),
-          );
-          trackPlugin('Dispatcher');
-        } catch (e: any) {
-          // optional
-        }
+        // Register Dispatcher plugin (auth, graphql, analytics, packages, hub, storage, automation).
+        // Not optional, so not guarded: `@objectstack/runtime` is a dependency
+        // of this package, and what `createDispatcherPlugin` throws is a
+        // refusal of the stack's own configuration (`readTrustProxy` refuses
+        // `server.trustProxy: true` and a malformed trusted-network form when
+        // the plugin is created). A catch here started the server with no
+        // dispatcher at all; the boot fails instead, and the outer boot catch
+        // prints the refusal.
+        const { createDispatcherPlugin } = await import('@objectstack/runtime');
+        // `observability` is the ONE block built above (#9832), reused
+        // here rather than rebuilt: a second `buildServeObservability()`
+        // call would stand up a second exporter with its own flush timer.
+        // Passing it explicitly keeps the dispatcher on step 1 of the
+        // resolution chain, so its behaviour is unchanged by the service
+        // registration above — and because `armHttpRequestCounter` latches
+        // per server object (#9835), the transport having armed the same
+        // registry in Phase 1 makes this plugin's arming a no-op instead of
+        // a second observer on the same series.
+        await kernel.use(
+          createDispatcherPlugin({
+            scoping: { enableProjectScoping, projectResolution },
+            enforceProjectMembership,
+            observability,
+            rateLimit: rateLimitConfig,
+          }),
+        );
+        trackPlugin('Dispatcher');
       }
 
       // 4. Auto-register AIServicePlugin if not already loaded by config plugins.

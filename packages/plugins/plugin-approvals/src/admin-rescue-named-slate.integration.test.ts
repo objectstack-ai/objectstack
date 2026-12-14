@@ -34,6 +34,8 @@
  * - [#23556] the log names the empty slot once and the routing once, and no
  *   line says the request cannot advance;
  * - an administrator out of office is covered by their delegate;
+ * - [#39801] the served request flags the rescue while it waits only on the
+ *   administrators it opened on, and stops once it is handed on or decided;
  * - CONTROLS: a staffed slate is unchanged; `fallback`, `auto_approve` and
  *   `fail` are unchanged; an organization with no administrator still gets
  *   the request that names no one, which the override decides.
@@ -402,6 +404,76 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
     });
   });
 
+  // [#39801] The served request says, to every reader, that it waits only on
+  // the administrators an empty slate opened on: the submitter's record header
+  // otherwise reads as if the step's own approver had it. The out-of-office
+  // delegation above still stands, so `u_admin`'s slot is `u_cover`'s here.
+  describe('[#39801] the served request flags a rescue while it waits only on the administrators', () => {
+    const SUBMITTER = as('u_sub', ORG);
+
+    it('the opened row, the submitter\'s read, an administrator\'s read and the inbox all carry the flag', async () => {
+      const row = await open('flag_pending', UNSTAFFED);
+      expect([...row.pending_approvers].sort()).toEqual(['u_cover', 'u_owner']);
+      expect(row.admin_rescue).toBe(true);
+      expect((await svc.getRequest(row.id, SUBMITTER))?.admin_rescue).toBe(true);
+      expect((await svc.getRequest(row.id, OWNER))?.admin_rescue).toBe(true);
+      const inbox = await svc.listRequests({ status: 'pending', approverId: ['u_owner'] }, OWNER);
+      expect(inbox.find((r) => r.id === row.id)?.admin_rescue).toBe(true);
+      // The slate it opened on is what the flag is judged against.
+      expect((await snapshotOf(row.id)).__adminRescueNote.opened_on.sort()).toEqual(['u_cover', 'u_owner']);
+    });
+
+    it('a fallback that found no one degrades to the administrators, flagged the same', async () => {
+      const row = await open('flag_fallback', UNSTAFFED, {
+        onEmptyApprovers: 'fallback', fallbackApprovers: [{ type: 'position', value: 'treasury' }],
+      });
+      expect((await svc.getRequest(row.id, SUBMITTER))?.admin_rescue).toBe(true);
+    });
+
+    it('still flagged while one administrator of several has yet to decide', async () => {
+      const row = await open('flag_unanimous', UNSTAFFED, { behavior: 'unanimous' });
+      const out = await svc.decide(row.id, { decision: 'approve', actorId: 'u_owner' } as any, OWNER);
+      // The scene: the request is still pending, on the remaining administrator.
+      expect([out.finalized, out.request.status, out.request.pending_approvers]).toEqual([false, 'pending', ['u_cover']]);
+      expect((await svc.getRequest(row.id, SUBMITTER))?.admin_rescue).toBe(true);
+    });
+
+    it('gone once an administrator hands their slot to someone else, and once decided', async () => {
+      const handed = await open('flag_handed', UNSTAFFED);
+      const { request } = await svc.reassign(handed.id, { actorId: 'u_owner', to: 'u_member' }, OWNER);
+      // The scene: still pending, now with a slot that is not an administrator's.
+      expect([request.status, [...request.pending_approvers!].sort()]).toEqual(['pending', ['u_cover', 'u_member']]);
+      expect(request.admin_rescue).toBeUndefined();
+      expect((await svc.getRequest(handed.id, SUBMITTER))?.admin_rescue).toBeUndefined();
+
+      const decided = await open('flag_decided', UNSTAFFED);
+      const out = await svc.decide(decided.id, { decision: 'approve', actorId: 'u_owner' } as any, OWNER);
+      expect(out.request.status).toBe('approved');
+      expect(out.request.admin_rescue).toBeUndefined();
+      expect((await svc.getRequest(decided.id, SUBMITTER))?.admin_rescue).toBeUndefined();
+    });
+
+    it('CONTROL: a staffed slate, the request that names no one, and a note written before the slate was recorded are not flagged', async () => {
+      const staffed = await open('flag_staffed', [{ type: 'user', value: 'u_alice' }]);
+      expect((await svc.getRequest(staffed.id, SUBMITTER))?.admin_rescue).toBeUndefined();
+
+      const leaderless = await open('flag_leaderless', UNSTAFFED, {}, LEADERLESS_ORG);
+      expect(leaderless.pending_approvers).toEqual(['position:sales_manager']);
+      expect(leaderless.admin_rescue).toBeUndefined();
+
+      // A request opened before the slate was recorded: the note without it.
+      const old = await open('flag_old', UNSTAFFED);
+      const cfg = await snapshotOf(old.id);
+      delete cfg.__adminRescueNote.opened_on;
+      await engine.update('sys_approval_request', { id: old.id, node_config_json: JSON.stringify(cfg) },
+        { context: SYSTEM } as any);
+      const read = await svc.getRequest(old.id, SUBMITTER);
+      // The scene: still pending on the administrators, with its note.
+      expect([read?.status, [...read!.pending_approvers!].sort()]).toEqual(['pending', ['u_cover', 'u_owner']]);
+      expect(read?.admin_rescue).toBeUndefined();
+    });
+  });
+
   // [#25576] The note is stored as a code and its parameters, and the
   // approvals door renders it in the reader's language through the plugin's
   // own `messages` catalog, loaded into a real in-memory `i18n` service the
@@ -433,9 +505,12 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
       const row = await open('note_data', UNSTAFFED);
       const [note] = (await actionsOf(row.id)).filter((a) => a.action === 'comment');
       expect(note.comment).toBe(ENGLISH);
-      expect((await snapshotOf(row.id)).__adminRescueNote).toEqual({
-        action_id: note.id, abandoned: ['position:sales_manager'],
+      const stored = (await snapshotOf(row.id)).__adminRescueNote;
+      expect(stored).toEqual({
+        action_id: note.id, abandoned: ['position:sales_manager'], opened_on: expect.any(Array),
       });
+      // [#39801] The slate it opened on, which is the request's slate.
+      expect([...stored.opened_on].sort()).toEqual([...row.pending_approvers].sort());
     });
 
     it('a zh-CN reader of the timeline reads the note in Chinese', async () => {

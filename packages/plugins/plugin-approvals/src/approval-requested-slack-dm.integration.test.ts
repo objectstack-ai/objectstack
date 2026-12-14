@@ -104,7 +104,7 @@ afterEach(async () => {
  */
 async function boot(
   setup: Setup,
-  origin: { publicBaseUrl?: string; env?: string | null; startOnly?: boolean; plugin?: ApprovalsServicePlugin } = {},
+  origin: { publicBaseUrl?: string; env?: string | null; startOnly?: boolean; plugin?: ApprovalsServicePlugin; request?: false } = {},
 ) {
   vi.stubEnv('OS_AUTH_URL', undefined);
   vi.stubEnv('BETTER_AUTH_URL', undefined);
@@ -182,15 +182,25 @@ async function boot(
   slack.requests.length = 0;
 
   await approvalsPlugin.start(ctx);
-  const opened: any = await (services.approvals as any).openNodeRequest({
+  // `origin.request: false` boots and opens nothing: no approval e-mail is sent.
+  const opened: any = origin.request === false ? null : await (services.approvals as any).openNodeRequest({
     object: OBJECT, recordId: 'inv_1', runId: 'run_1', nodeId: 'signoff', flowName: 'slack_signoff',
     config: { approvers: [{ type: 'user', value: APPROVER }], behavior: 'first_response' } as any,
     submitterId: SUBMITTER, record: { id: 'inv_1', title: 'March invoice' },
   }, asUser(SUBMITTER));
 
   const deliveries = async () => (await driver.getKnex()('sys_notification_delivery').where({ topic: 'approval.requested' }).select('*')) as any[];
-  const page = `/system/approvals?request=${encodeURIComponent(String(opened.id))}`;
-  return { slack, sent, deliveries, link: `${ORIGIN}${page}`, page, warnings };
+  const page = opened ? `/system/approvals?request=${encodeURIComponent(String(opened.id))}` : '';
+  // A further request on the same service, for a second record, as a later run opens one.
+  const openAnother = async () => {
+    await engine.insert(OBJECT, { id: 'inv_2', title: 'April invoice' }, { context: SYSTEM } as any);
+    return (services.approvals as any).openNodeRequest({
+      object: OBJECT, recordId: 'inv_2', runId: 'run_2', nodeId: 'signoff', flowName: 'slack_signoff',
+      config: { approvers: [{ type: 'user', value: APPROVER }], behavior: 'first_response' } as any,
+      submitterId: SUBMITTER, record: { id: 'inv_2', title: 'April invoice' },
+    }, asUser(SUBMITTER));
+  };
+  return { slack, sent, deliveries, link: `${ORIGIN}${page}`, page, warnings, openAnother };
 }
 
 /** The deliveries once none is waiting in the outbox. */
@@ -312,5 +322,26 @@ describe('the approval e-mail and the Slack DM link the request under one origin
     expect(got.mail).toBe(t.page);
     expect(got.dm).toBe('no link: *Approval requested*');
     expect(t.warnings.filter((w) => w.includes('no public base URL'))).toHaveLength(1);
+  });
+
+  it('[#40628] nothing configured and no request opened: no warning, since no approval e-mail is sent', async () => {
+    const t = await boot('none', { env: null, request: false });
+    expect(t.warnings.filter((w) => w.includes('public base URL') || w.includes('publicBaseUrl'))).toEqual([]);
+  });
+
+  it('[#40628] nothing configured: the one warning comes with the first approval e-mail, not before it', async () => {
+    const t = await boot('none', { env: null });
+    // A second request on the same service: still one warning.
+    await t.openAnother();
+    expect(t.warnings.filter((w) => w.includes('no public base URL'))).toEqual([
+      expect.stringContaining('this approval e-mail'),
+    ]);
+  });
+
+  it('[#40628] an address set but unusable is still warned of at boot, naming the variable, before any request', async () => {
+    const t = await boot('none', { env: 'not-a-url', request: false });
+    expect(t.warnings.filter((w) => w.includes('no public base URL'))).toEqual([
+      expect.stringContaining('OS_BASE_URL is set, but not to an absolute http(s) URL'),
+    ]);
   });
 });

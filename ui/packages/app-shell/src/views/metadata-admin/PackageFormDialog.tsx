@@ -74,6 +74,7 @@ import { romanizeHan, romanizerPending, useHanRomanizer } from './romanizeHan.js
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import type { NewAppStep } from '../studio-design/newAppDoor.js';
 import { withExpectedAdvisory } from '../../providers/saveAdvisoryToast.js';
+import { PackageEnvironmentNote } from '../../preview/savedToCustomization.js';
 
 /**
  * The one finding the app step's publish causes: the runtime authoring gate's
@@ -828,9 +829,17 @@ export function PackageFormDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {mode === 'create' ? (
-            <DialogDescription>
-              {t('engine.packages.create.description', locale)}
-            </DialogDescription>
+            <>
+              <DialogDescription>
+                {t('engine.packages.create.description', locale)}
+              </DialogDescription>
+              {/* objectstack#41119 — on a code-project deployment, where the
+                  package it creates will live; nothing on a hosted one. */}
+              <PackageEnvironmentNote
+                testId="package-form-environment-note"
+                className="block text-xs text-muted-foreground"
+              />
+            </>
           ) : (
             <DialogDescription className="font-mono text-xs">
               {String(manifest?.id ?? draft.id ?? '')}
