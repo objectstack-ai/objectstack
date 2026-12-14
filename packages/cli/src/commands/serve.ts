@@ -4358,6 +4358,14 @@ export default class Serve extends Command {
         (p: any) => p?.name === 'com.objectstack.runtime.objectos-environment'
           || p?.constructor?.name === 'ObjectOSEnvironmentPlugin'
       );
+      // [#41119] A boot the cwd config takes part in, outside the cloud host
+      // kernel, is a code project: the runtime config serves `codeProject`
+      // from this registration, and Studio says where a package it creates
+      // lives (`utils/code-project-signal.ts`).
+      {
+        const { registerCodeProjectDeclaration } = await import('../utils/code-project-signal.js');
+        await registerCodeProjectDeclaration(kernel, { configJoins, configPath: absolutePath, isRuntimeHostKernel });
+      }
       if (!isRuntimeHostKernel) {
         try {
           const ccPkg = '@objectstack/cloud-connection';

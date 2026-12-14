@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { initRuntimeConfig, getRuntimeConfig, getPlatformStage, getProductName, isDefaultProductName, isAiStudioEnabled, isMarketplaceEnabled, isStorageUsageServed, isSingleAppSwitcherHidden, getClientErrorReporting, getUpgradeUrl, getCloudHomeUrl, resetRuntimeConfigForTesting } from './runtime-config.js';
+import { initRuntimeConfig, getRuntimeConfig, getPlatformStage, getProductName, isDefaultProductName, isAiStudioEnabled, isMarketplaceEnabled, isStorageUsageServed, isSingleAppSwitcherHidden, isCodeProjectRuntime, getClientErrorReporting, getUpgradeUrl, getCloudHomeUrl, resetRuntimeConfigForTesting } from './runtime-config.js';
 
 function mockConfig(features: Record<string, unknown>) {
     vi.stubGlobal('fetch', vi.fn(async () => ({
@@ -277,6 +277,49 @@ describe('runtime-config hideSingleAppSwitcher (objectui#12913)', () => {
         mockPayload({ singleEnvironment: false });
         await initRuntimeConfig();
         expect(isSingleAppSwitcherHidden()).toBe(false);
+    });
+});
+
+describe('runtime-config codeProject (objectstack#41119)', () => {
+    it('is OFF before init', () => {
+        resetRuntimeConfigForTesting();
+        expect(getRuntimeConfig().codeProject).toBe(false);
+        expect(isCodeProjectRuntime()).toBe(false);
+    });
+
+    it('is ON when the server observed a code-project boot', async () => {
+        mockPayload({ codeProject: true });
+        await initRuntimeConfig();
+        expect(getRuntimeConfig().codeProject).toBe(true);
+        expect(isCodeProjectRuntime()).toBe(true);
+    });
+
+    it.each([
+        ['absent (a runtime predating the key)', { singleEnvironment: true }],
+        ['false (a hosted environment)', { codeProject: false }],
+        ["the string 'true'", { codeProject: 'true' }],
+        ['nested under features, where it is not read', { features: { codeProject: true } }],
+    ])('is OFF when the key is %s', async (_label, payload) => {
+        mockPayload(payload);
+        await initRuntimeConfig();
+        expect(isCodeProjectRuntime()).toBe(false);
+    });
+
+    it('is OFF when the config fetch itself fails', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => {
+            throw new Error('network down');
+        }));
+        await initRuntimeConfig();
+        expect(isCodeProjectRuntime()).toBe(false);
+    });
+
+    it('withdraws it when a later fetch no longer serves it', async () => {
+        mockPayload({ codeProject: true });
+        await initRuntimeConfig();
+        expect(isCodeProjectRuntime()).toBe(true);
+        mockPayload({ codeProject: false });
+        await initRuntimeConfig();
+        expect(isCodeProjectRuntime()).toBe(false);
     });
 });
 

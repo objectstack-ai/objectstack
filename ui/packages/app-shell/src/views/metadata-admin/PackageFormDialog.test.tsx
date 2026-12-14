@@ -26,6 +26,12 @@ vi.mock('./i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useMetadataLocale: () => localeFixture,
 }));
+// objectstack#41119 — whether the runtime config reported a code-project deployment; off unless a case says so.
+let codeProjectFixture = false;
+vi.mock('../../runtime-config', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isCodeProjectRuntime: () => codeProjectFixture,
+}));
 
 // PackageFormDialog renders the manifest form from the spec (package-schema)
 // via SchemaForm and talks to `/api/v1/packages`. apiJson uses the raw global
@@ -52,6 +58,7 @@ function stubOk() {
 beforeEach(() => {
   calls = [];
   localeFixture = 'en-US';
+  codeProjectFixture = false;
   stubOk();
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -277,5 +284,36 @@ describe('PackageFormDialog — a create answers with a toast naming the package
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(calls[0].init.method).toBe('PATCH');
     expect(success).not.toHaveBeenCalled();
+  });
+});
+
+describe('PackageFormDialog — where a new package lives on a code-project deployment (objectstack#41119)', () => {
+  it('signal on: the create dialog draws the line, naming the export command', async () => {
+    codeProjectFixture = true;
+    render(<PackageFormDialog mode="create" open onOpenChange={vi.fn()} />);
+    await screen.findByTestId('package-form');
+    const note = screen.getByTestId('package-form-environment-note');
+    expect(note.textContent).toContain('os package export');
+  });
+
+  it('signal off (a hosted environment): the create dialog draws no line; CONTROL: the form is drawn', async () => {
+    codeProjectFixture = false;
+    render(<PackageFormDialog mode="create" open onOpenChange={vi.fn()} />);
+    await screen.findByTestId('package-form');
+    expect(screen.queryByTestId('package-form-environment-note')).toBeNull();
+  });
+
+  it('signal on: the edit dialog draws no line — it is said where a package is created', async () => {
+    codeProjectFixture = true;
+    render(
+      <PackageFormDialog
+        mode="edit"
+        open
+        onOpenChange={vi.fn()}
+        manifest={{ id: 'com.acme.crm', name: 'CRM', namespace: 'crm', version: '1.0.0', type: 'app' } as any}
+      />,
+    );
+    await screen.findByTestId('package-form');
+    expect(screen.queryByTestId('package-form-environment-note')).toBeNull();
   });
 });

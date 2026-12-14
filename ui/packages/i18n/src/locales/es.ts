@@ -5748,6 +5748,7 @@ const es = {
       description: 'Lo que cambiará al publicar. Los elementos nuevos se añaden; las actualizaciones sobrescriben la versión publicada.',
       savedToCustomization: 'Guardado en las personalizaciones de {{package}}',
       customizationEnvironment: 'Estos cambios se guardan en la base de datos de este entorno, como elementos de {{pair}}, no en el código fuente de su proyecto. Solo llegan a otro entorno mediante {{command}}.',
+      packageEnvironment: 'Este paquete se guarda en la base de datos de este entorno, no en el código fuente ni en la compilación de su proyecto. Solo llega a otro entorno mediante {{command}}.',
       loading: 'Cargando cambios pendientes…',
       loadFailed: 'No se pudieron cargar los cambios pendientes:',
       empty: 'Nada pendiente — todos los borradores se han publicado.',
