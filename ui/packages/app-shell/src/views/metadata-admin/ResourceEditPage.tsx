@@ -128,6 +128,7 @@ import {
   readDraftForSave,
   useDraftSaveGuard,
 } from './DraftConflictDialog.js';
+import { isDraftReadUnresolved } from './draftVersionGuard.js';
 import { usePackageCreateAsk } from './PackageCreateAsk.js';
 // objectstack#36902 — Save takes effect at once; the AI draft's notice is the designers'.
 import { isAiDraft, publishDetailSave } from './detailSaveAtOnce.js';
@@ -1565,6 +1566,23 @@ function MetadataResourceEditPageImpl({
           setDraftRefused({
             message: t('engine.studio.refusal.draftUnreadable', locale),
             detail: formatMetadataError(draftRead.refused),
+          });
+          setLoadFailed(true);
+          setLoading(false);
+          return;
+        }
+        // objectstack#41277 — a draft read that failed, where the layers serve
+        // no `draft` to tell a pending draft from none, installs nothing too: a
+        // buffer seeded from the published layer would be saved unpinned over a
+        // draft this page never read.
+        if (isDraftReadUnresolved(draftRead, lay)) {
+          setLayered(lay);
+          setDraftRefused({
+            message: tFormat('engine.edit.loadFailed', locale, {
+              type,
+              name: name ?? '',
+              message: formatMetadataError(draftRead.failed),
+            }),
           });
           setLoadFailed(true);
           setLoading(false);

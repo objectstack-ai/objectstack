@@ -116,6 +116,33 @@ describe('an edit reads the position as authored (readPositionForWrite)', () => 
     expect((await readPositionForWrite(client(door), NAME, PKG)).kind).toBe('pending-draft');
   });
 
+  it('a draft read that fails, where the layers serve no `draft`, is unreadable and nothing is written; CONTROL — layers that serve `draft: null` read the position, pinned If-None-Match', async () => {
+    const { door } = doorWithPosition();
+    const theirs = { ...AUTHORED, label: 'Drafted in Studio' };
+    await pendingDraftOf(door, theirs);
+    const failure = Object.assign(new Error('upstream unavailable'), { status: 502 });
+    door.client.getDraft = async () => {
+      throw failure;
+    };
+    const layered = door.client.layered;
+    door.client.layered = async (...args) => {
+      const { draft: _draft, ...rest } = (await layered(...args)) as Record<string, unknown>;
+      return rest;
+    };
+    expect(await readPositionForWrite(client(door), NAME, PKG)).toEqual({ kind: 'draft-unreadable', error: failure });
+    expect(await deletePosition(client(door), NAME, PKG)).toEqual({ kind: 'draft-unreadable', error: failure });
+    expect(doorsCalled(door).filter((d) => d !== 'getDraft' && d !== 'layered')).toEqual([]);
+    expect(door.draftOf(TYPE, NAME, PKG)).toEqual(theirs);
+    expect(door.liveOf(TYPE, NAME, PKG)).toEqual(AUTHORED);
+    // CONTROL: with no draft pending, layers that serve `draft: null` say so, and the edit goes out pinned.
+    const { door: clean } = doorWithPosition();
+    clean.client.getDraft = async () => {
+      throw failure;
+    };
+    const read = await readPositionForWrite(client(clean), NAME, PKG);
+    expect(read).toMatchObject({ kind: 'read', body: AUTHORED, draftPin: { ifNoneMatch: '*' } });
+  });
+
   it('a position with no layer at all is not found', async () => {
     const door = draftPublishDoor();
     expect(await readPositionForWrite(client(door), 'no_such', PKG)).toEqual({ kind: 'not-found' });

@@ -36,6 +36,7 @@ import { authoredBuffer, extractDraftBody, type AuthoredLayers, type MetadataCli
 import { publishDetailSave } from '../../metadata-admin/detailSaveAtOnce.js';
 import {
   draftReceiptVersion,
+  isDraftReadUnresolved,
   isDraftVersionConflict,
   readDraftForSave,
   type DraftPin,
@@ -68,9 +69,11 @@ export type PositionForWrite =
    */
   | { kind: 'pending-draft' }
   /**
-   * A draft is pending and its stored row was not served to this caller (the
-   * draft read refused `403`, or the layers carry no `draft`): nothing is
-   * written over a draft the edit never read. `error` is the refusal, if any.
+   * Whether a draft is pending cannot be told, or one is and its stored row
+   * was not served to this caller: the draft read was refused `403`, the read
+   * failed and the layers serve no `draft` key, or the layers carry no `draft`
+   * beside a served one. Nothing is written over a draft the edit never read.
+   * `error` is the refusal or the failure, if any.
    */
   | { kind: 'draft-unreadable'; error: unknown };
 
@@ -92,13 +95,18 @@ export async function readPositionForWrite(
   const draft = await readDraftForSave<unknown>(client, TYPE, name, packageId);
   if (draft.refused) return { kind: 'draft-unreadable', error: draft.refused };
   const layered = await client.layered(TYPE, name, scope(packageId));
+  // A failed draft read says nothing about the row: only layers that serve
+  // `draft` can say none is pending (`null`) or one is (a document).
+  if (isDraftReadUnresolved(draft, layered)) return { kind: 'draft-unreadable', error: draft.failed };
   const pin = publishedPinOfLayers(layered);
   const authored = authoredBuffer(TYPE, layered as AuthoredLayers, extractDraftBody(draft.answer));
   if (authored.kind === 'unserved') return { kind: 'draft-unreadable', error: null };
   if (authored.fromDraft) return { kind: 'pending-draft' };
   const body = definitionOf(authored.body);
   if (Object.keys(body).length === 0) return { kind: 'not-found' };
-  return { kind: 'read', body, pin, draftPin: draft.pin };
+  // The layers said no draft is pending where the draft read failed: the save
+  // carries the first-write pin all the same.
+  return { kind: 'read', body, pin, draftPin: 'failed' in draft ? { ifNoneMatch: '*' } : draft.pin };
 }
 
 /** Write a position's definition and make it live at once (module doc). */
@@ -178,8 +186,9 @@ export function refusalSentence(error: unknown): string {
 
 /**
  * What an edit refused before writing says ({@link PositionForWrite}
- * `draft-unreadable`): the server's sentence when the draft read was refused,
- * else that a pending change could not be read and nothing was written over it.
+ * `draft-unreadable`): the server's sentence when the draft read was refused
+ * or failed, else that a pending change could not be read and nothing was
+ * written over it.
  */
 export function draftUnreadableSentence(
   error: unknown,
