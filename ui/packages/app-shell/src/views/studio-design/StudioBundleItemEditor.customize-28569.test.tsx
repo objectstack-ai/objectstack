@@ -40,7 +40,7 @@ import '@testing-library/jest-dom/vitest';
 // The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
 import * as React from 'react';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
@@ -415,6 +415,9 @@ describe('a writable package (objectstack#28569)', () => {
     [['studio.access'], 0],
     [['studio.access', 'manage_metadata'], 2],
   ] as const)('under the Studio gate holding %j, History offers %i rollbacks', async (entrySet, rollbacks) => {
+    // The open tab is written to the window's address, which outlives a case:
+    // put it back for the cases after this one, pass or fail.
+    onTestFinished(() => window.history.replaceState(null, '', '/'));
     render(
       <StudioEntryPermissionsProvider value={entrySet}>
         <MemoryRouter initialEntries={[`/studio/${WRITABLE}/metadata/email_template/welcome`]}>
@@ -428,10 +431,6 @@ describe('a writable package (objectstack#28569)', () => {
     await waitFor(() => expect(mockClient.history).toHaveBeenCalled());
     await waitFor(() => expect(within(panel).getAllByText('ada').length).toBeGreaterThan(0), { timeout: 8000 });
     expect(within(panel).queryAllByTitle(t('engine.edit.rollback', 'en'))).toHaveLength(rollbacks);
-    // The open tab is written to the window's address, which outlives this
-    // case: put it back on the details tab for the cases after it.
-    fireEvent.click(screen.getByTestId('item-tab-details'));
-    await field('Subject');
   });
 
   it('objectstack#36901 — under the detail header the tabs share the one buffer, and × returns to the list', async () => {
