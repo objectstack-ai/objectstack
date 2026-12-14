@@ -6492,6 +6492,7 @@ const en = {
     actCancel: 'Approval request cancelled',
     actOooSubstitute: 'Routed to an out-of-office cover',
     restoreRefusedCauseApp: 'A rule or hook of the app refused the write',
+    restoreRefusedCauseAppRule: 'Rule \'{{rule}}\' of the app refused the write',
     restoreRefusedCauseUnreadable: 'The record could not be read',
     restoreRefusedCauseKeptChanging: 'The record kept changing',
     restoreRefusedCauseUnguarded: 'A value could not be written safely',

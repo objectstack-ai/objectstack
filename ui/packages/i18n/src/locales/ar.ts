@@ -5939,6 +5939,7 @@ const ar = {
     actCancel: 'أُلغي طلب الموافقة',
     actOooSubstitute: 'وُجِّهت إلى نائب عن غائب',
     restoreRefusedCauseApp: 'رفضت قاعدة أو خطّاف في التطبيق الكتابة',
+    restoreRefusedCauseAppRule: 'رفضت قاعدة التطبيق \'{{rule}}\' الكتابة',
     restoreRefusedCauseUnreadable: 'تعذّرت قراءة السجل',
     restoreRefusedCauseKeptChanging: 'ظل السجل يتغيّر',
     restoreRefusedCauseUnguarded: 'تعذّرت كتابة قيمة بأمان',

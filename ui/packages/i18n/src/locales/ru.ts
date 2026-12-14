@@ -5730,6 +5730,7 @@ const ru = {
     actCancel: 'Запрос на согласование отменён',
     actOooSubstitute: 'Передано замещающему на время отсутствия',
     restoreRefusedCauseApp: 'Правило или хук приложения отклонили запись',
+    restoreRefusedCauseAppRule: 'Правило приложения «{{rule}}» отклонило запись',
     restoreRefusedCauseUnreadable: 'Запись не удалось прочитать',
     restoreRefusedCauseKeptChanging: 'Запись продолжала меняться',
     restoreRefusedCauseUnguarded: 'Значение нельзя было безопасно записать',

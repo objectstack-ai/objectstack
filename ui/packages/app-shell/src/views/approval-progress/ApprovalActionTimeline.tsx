@@ -192,13 +192,17 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
 
   /**
    * A refused restore's cause, in the reader's language, when the server
-   * serves it; `null` otherwise, and the row's note shows as written.
+   * serves it; `null` otherwise, and the row's note shows as written. A
+   * refusal by the app names its rule where the server serves one
+   * (`restore_refused_rule`): the rule is what an administrator acts on.
    */
   const refusedCauseText = (a: ApprovalActionLite): string | null => {
     const cause = isRefusedRestore(a) ? a.restore_refused_cause : undefined;
-    return cause && Object.prototype.hasOwnProperty.call(RESTORE_REFUSED_CAUSE_LABEL, cause)
-      ? labelText(RESTORE_REFUSED_CAUSE_LABEL[cause])
-      : null;
+    if (!cause || !Object.prototype.hasOwnProperty.call(RESTORE_REFUSED_CAUSE_LABEL, cause)) return null;
+    const rule = cause === 'app' && typeof a.restore_refused_rule === 'string' ? a.restore_refused_rule.trim() : '';
+    return rule
+      ? tr('restoreRefusedCauseAppRule', "Rule '{{rule}}' of the app refused the write", { rule })
+      : labelText(RESTORE_REFUSED_CAUSE_LABEL[cause]);
   };
 
   const actorName = (a: ApprovalActionLite): string =>
@@ -273,8 +277,9 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
             </div>
           )}
           {refusedCauseText(a) ? (
-            // The server's English sentence stays reachable on hover: for a
-            // rule of the app it names the rule.
+            // The cause line names the rule itself where one is served, so it
+            // reads on touch and to a screen reader; the server's English
+            // sentence is only an extra on hover.
             <div className="text-muted-foreground mt-0.5" title={a.comment ?? undefined} data-testid="restore-refused-cause">
               {refusedCauseText(a)}
             </div>

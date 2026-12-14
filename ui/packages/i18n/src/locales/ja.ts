@@ -5503,6 +5503,7 @@ const ja = {
     actCancel: '承認申請がキャンセルされました',
     actOooSubstitute: '不在時の代理に割り当てられました',
     restoreRefusedCauseApp: 'アプリのルールまたはフックが書き込みを拒否しました',
+    restoreRefusedCauseAppRule: 'アプリのルール「{{rule}}」が書き込みを拒否しました',
     restoreRefusedCauseUnreadable: 'レコードを読み取れませんでした',
     restoreRefusedCauseKeptChanging: 'レコードが変更され続けました',
     restoreRefusedCauseUnguarded: '安全に書き込めない値がありました',

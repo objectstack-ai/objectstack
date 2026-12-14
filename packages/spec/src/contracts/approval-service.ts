@@ -914,6 +914,17 @@ export interface ApprovalActionRow {
    * refused.
    */
   restore_refused_cause?: 'app' | 'unreadable' | 'kept_changing' | 'unguarded';
+  /**
+   * On a `restore` row refused by the app (`restore_refused_cause: 'app'`):
+   * the name of the rule that refused the write, where the refusal names one,
+   * so a reader can be shown which rule to look at beside the cause.
+   *
+   * Read off the same `comment` sentence, which already names it to every
+   * reader of the row, so it is not narrowed to the reader either.
+   *
+   * `undefined` on every other row, and on an app refusal that named no rule.
+   */
+  restore_refused_rule?: string;
 }
 
 /**

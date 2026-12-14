@@ -5607,6 +5607,7 @@ const fr = {
     actCancel: 'Demande d’approbation annulée',
     actOooSubstitute: 'Confiée à un remplaçant pour absence',
     restoreRefusedCauseApp: 'Une règle ou un hook de l’application a refusé l’écriture',
+    restoreRefusedCauseAppRule: 'La règle « {{rule}} » de l’application a refusé l’écriture',
     restoreRefusedCauseUnreadable: 'L’enregistrement n’a pas pu être lu',
     restoreRefusedCauseKeptChanging: 'L’enregistrement a continué de changer',
     restoreRefusedCauseUnguarded: 'Une valeur n’a pas pu être écrite en sécurité',

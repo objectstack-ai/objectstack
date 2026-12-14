@@ -5606,6 +5606,7 @@ const pt = {
     actCancel: 'Solicitação de aprovação cancelada',
     actOooSubstitute: 'Encaminhada a um substituto por ausência',
     restoreRefusedCauseApp: 'Uma regra ou um hook do aplicativo recusou a gravação',
+    restoreRefusedCauseAppRule: 'A regra \'{{rule}}\' do aplicativo recusou a gravação',
     restoreRefusedCauseUnreadable: 'Não foi possível ler o registro',
     restoreRefusedCauseKeptChanging: 'O registro continuou mudando',
     restoreRefusedCauseUnguarded: 'Um valor não pôde ser gravado com segurança',

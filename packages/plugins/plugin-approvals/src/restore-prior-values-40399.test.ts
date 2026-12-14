@@ -64,6 +64,8 @@ function makeFakeEngine() {
     dropped: new Set<string>(),
     /** A refusal the subject's next write meets, as a validation rule's. */
     refuse: undefined as string | undefined,
+    /** The rule that refusal names (`constraint.rule`), as a named validation rule's does. */
+    refuseRule: undefined as string | undefined,
     getSchema: (object: string) => (object === OBJECT ? SCHEMA : undefined),
     async find(object: string, opts: any = {}) {
       let out = rows(object).filter((r) => matches(r, opts.where ?? opts.filter ?? {}));
@@ -79,7 +81,9 @@ function makeFakeEngine() {
       const dispatch = assertEngineUpdateDispatch(data, options);
       if (object === OBJECT) {
         writes.push({ object, data: { ...data }, options });
-        if (fake.refuse) throw new Error(fake.refuse);
+        if (fake.refuse) {
+          throw Object.assign(new Error(fake.refuse), fake.refuseRule ? { constraint: { rule: fake.refuseRule } } : {});
+        }
       }
       const targets = dispatch.kind === 'by-id'
         ? rows(object).filter((r) => r.id === dispatch.id)
@@ -608,7 +612,64 @@ describe('#40399 the restore at every transition that ends a request without its
       await service.decide(req.id, { decision: 'reject', actorId: 'u1', comment: 'no' } as any, asUser('u1'));
       const rows = await service.listActions(req.id, asUser('u1'));
       expect(rows.some((a) => a.action === 'restore')).toBe(true);
-      for (const a of rows) expect(a).not.toHaveProperty('restore_refused_cause');
+      for (const a of rows) {
+        expect(a).not.toHaveProperty('restore_refused_cause');
+        expect(a).not.toHaveProperty('restore_refused_rule');
+      }
+    });
+
+    describe('and the rule an app refusal names (restore_refused_rule)', () => {
+      const refuseByRule = async (rule: string | undefined, afterSubmit?: () => void) => {
+        await start();
+        const req = await pending();
+        afterSubmit?.();
+        fake.refuse = 'Amount may not go down';
+        fake.refuseRule = rule;
+        await service.decide(req.id, { decision: 'reject', actorId: 'u1', comment: 'no' } as any, asUser('u1'));
+        fake.refuse = undefined;
+        fake.refuseRule = undefined;
+        return servedRestore(req.id);
+      };
+
+      it('an app refusal that names a rule serves that rule beside cause app', async () => {
+        const row = await refuseByRule('lock_amount');
+        expect(row.comment).toBe('The values before submission were not put back: the write was refused by rule \'lock_amount\'.');
+        expect(row.restore_refused_cause).toBe('app');
+        expect(row.restore_refused_rule).toBe('lock_amount');
+      });
+
+      it('an app refusal that names no rule serves cause app and no rule', async () => {
+        const row = await refuseByRule(undefined);
+        expect(row.comment).toBe('The values before submission were not put back: the write was refused.');
+        expect(row.restore_refused_cause).toBe('app');
+        expect(row).not.toHaveProperty('restore_refused_rule');
+      });
+
+      it('a platform cause serves no rule', async () => {
+        await start();
+        const req = await pending();
+        fake.tables.set(OBJECT, []);
+        await service.decide(req.id, { decision: 'reject', actorId: 'u1', comment: 'no' } as any, asUser('u1'));
+        const row = await servedRestore(req.id);
+        expect(row.restore_refused_cause).toBe('unreadable');
+        expect(row).not.toHaveProperty('restore_refused_rule');
+      });
+
+      it('is not narrowed: a reader who may read no field still reads the rule', async () => {
+        const row = await refuseByRule('lock_amount', () => service.attachFieldVisibility({
+          async getReadableFields(object: string, context?: any) {
+            if (object !== OBJECT) return undefined;
+            return context?.isSystem ? Object.keys(SCHEMA.fields) : ['id', 'name'];
+          },
+          async getQueryableFields(object: string, context?: any) {
+            if (object !== OBJECT) return undefined;
+            return context?.isSystem ? Object.keys(SCHEMA.fields) : ['id', 'name'];
+          },
+        } as any));
+        expect(row.restore).toEqual({});
+        expect(row.restore_refused_cause).toBe('app');
+        expect(row.restore_refused_rule).toBe('lock_amount');
+      });
     });
   });
 

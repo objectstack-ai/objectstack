@@ -5501,6 +5501,7 @@ const de = {
     actCancel: 'Genehmigungsanfrage storniert',
     actOooSubstitute: 'An die Abwesenheitsvertretung weitergeleitet',
     restoreRefusedCauseApp: 'Eine Regel oder ein Hook der App hat den Schreibvorgang abgelehnt',
+    restoreRefusedCauseAppRule: 'Die Regel \'{{rule}}\' der App hat den Schreibvorgang abgelehnt',
     restoreRefusedCauseUnreadable: 'Der Datensatz konnte nicht gelesen werden',
     restoreRefusedCauseKeptChanging: 'Der Datensatz hat sich weiter geändert',
     restoreRefusedCauseUnguarded: 'Ein Wert konnte nicht sicher geschrieben werden',

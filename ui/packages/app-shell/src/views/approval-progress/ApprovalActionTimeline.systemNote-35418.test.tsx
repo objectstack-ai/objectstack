@@ -273,6 +273,41 @@ describe('every approval action kind on the timeline', () => {
     expect(labels().every((l) => l === pack.actRestoreRefused)).toBe(true);
   });
 
+  it.each(LOCALES)('%s: an app refusal that names its rule draws the rule on the cause line itself; one that names none reads the plain cause', (locale) => {
+    const pack = inbox(locale);
+    const template = pack.restoreRefusedCauseAppRule;
+    expect(template, 'restoreRefusedCauseAppRule').toBeTruthy();
+    expect(template).toContain('{{rule}}');
+    if (locale !== 'en') expect(template).not.toBe(inbox('en').restoreRefusedCauseAppRule);
+    renderRows(locale, [
+      {
+        id: 'r0', request_id: 'r1', action: 'restore', actor_id: null, comment: REFUSED_CAUSES[0][2],
+        restore_unchanged: true, restore_refused_cause: 'app', restore_refused_rule: 'lock_amount',
+        created_at: '2026-12-14T08:00:00Z',
+      },
+      {
+        id: 'r1', request_id: 'r1', action: 'restore', actor_id: null,
+        comment: 'The values before submission were not put back: the write was refused.',
+        restore_unchanged: true, restore_refused_cause: 'app', created_at: '2026-12-14T08:00:00Z',
+      },
+    ]);
+    const [withRule, withoutRule] = screen.getAllByTestId('restore-refused-cause');
+    // Visible text, not only a title: it reads on touch and to a screen reader.
+    expect(withRule.textContent).toBe(template.replace('{{rule}}', 'lock_amount'));
+    expect(withRule.textContent).toContain('lock_amount');
+    expect(withoutRule.textContent).toBe(pack.restoreRefusedCauseApp);
+    expect(withoutRule.textContent).not.toContain('{{rule}}');
+  });
+
+  it('a served rule on a platform cause is not drawn: the rule belongs to an app refusal only', () => {
+    renderRows('en', [{
+      id: 'p0', request_id: 'r1', action: 'restore', actor_id: null, comment: REFUSED_CAUSES[1][2],
+      restore_unchanged: true, restore_refused_cause: 'unreadable', restore_refused_rule: 'lock_amount',
+      created_at: '2026-12-14T08:00:00Z',
+    }]);
+    expect(screen.getByTestId('restore-refused-cause').textContent).toBe(inbox('en').restoreRefusedCauseUnreadable);
+  });
+
   it('a refused restore with no cause served keeps the server\'s sentence as its note', () => {
     const note = REFUSED_CAUSES[0][2];
     renderRows('zh', [{ id: 'c0', request_id: 'r1', action: 'restore', actor_id: null, comment: note, restore_unchanged: true }]);

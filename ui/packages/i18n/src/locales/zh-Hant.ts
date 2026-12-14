@@ -5761,6 +5761,7 @@ const zhHant = {
     actCancel: '審批請求已取消',
     actOooSubstitute: '已轉交外出代理',
     restoreRefusedCauseApp: '應用自己的規則或鉤子不允許這次寫入',
+    restoreRefusedCauseAppRule: '應用自己的規則「{{rule}}」不允許這次寫入',
     restoreRefusedCauseUnreadable: '無法讀取記錄',
     restoreRefusedCauseKeptChanging: '記錄一直在變化',
     restoreRefusedCauseUnguarded: '有值無法安全寫入',

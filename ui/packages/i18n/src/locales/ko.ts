@@ -5500,6 +5500,7 @@ const ko = {
     actCancel: '승인 요청 취소됨',
     actOooSubstitute: '부재 대리에게 넘어감',
     restoreRefusedCauseApp: '앱의 규칙 또는 훅이 쓰기를 거부함',
+    restoreRefusedCauseAppRule: '앱의 규칙 \'{{rule}}\'이(가) 쓰기를 거부함',
     restoreRefusedCauseUnreadable: '레코드를 읽을 수 없음',
     restoreRefusedCauseKeptChanging: '레코드가 계속 변경됨',
     restoreRefusedCauseUnguarded: '안전하게 쓸 수 없는 값이 있음',

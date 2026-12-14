@@ -237,6 +237,7 @@ import {
   restorePriorValues,
   restorePutBackNothing,
   restoreRefusalCauseOfNote,
+  restoreRefusedRuleOfNote,
   storedRestoreFields,
   RESTORE_OUTCOME_COLUMN,
   type RestoreAt,
@@ -4452,7 +4453,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /**
    * [ADR-0019 amendment R5] Each `restore` row's fields, narrowed to the
    * reader, as `restore`; whether it put back none, as `restore_unchanged`;
-   * a refused one's cause, as `restore_refused_cause`.
+   * a refused one's cause, as `restore_refused_cause`, and the rule an app
+   * refusal names, as `restore_refused_rule`.
    */
   private async attachRestoreFields(
     actions: ApprovalActionRow[],
@@ -4480,6 +4482,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // sentence it is read off, so it is not narrowed either.
       const cause = restoreRefusalCauseOfNote(raws[i]?.comment);
       if (cause) actions[i].restore_refused_cause = cause;
+      // The rule an app refusal names, off the same sentence: the subject an
+      // administrator acts on, served beside the cause so it can be drawn.
+      const rule = restoreRefusedRuleOfNote(raws[i]?.comment);
+      if (rule) actions[i].restore_refused_rule = rule;
       const raw = stored ? stored.get(String(raws[i]?.id)) : raws[i]?.[RESTORE_OUTCOME_COLUMN];
       const fields = storedRestoreFields(raw);
       if (!fields) continue;

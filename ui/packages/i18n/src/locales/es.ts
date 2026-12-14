@@ -5611,6 +5611,7 @@ const es = {
     actCancel: 'Solicitud de aprobación cancelada',
     actOooSubstitute: 'Asignada a una suplencia por ausencia',
     restoreRefusedCauseApp: 'Una regla o un hook de la aplicación rechazó la escritura',
+    restoreRefusedCauseAppRule: 'La regla \'{{rule}}\' de la aplicación rechazó la escritura',
     restoreRefusedCauseUnreadable: 'No se pudo leer el registro',
     restoreRefusedCauseKeptChanging: 'El registro siguió cambiando',
     restoreRefusedCauseUnguarded: 'Un valor no se pudo escribir de forma segura',

@@ -269,6 +269,11 @@ export interface ApprovalActionLite {
    * `undefined` = not served: any other kind, or a restore not refused.
    */
   restore_refused_cause?: ApprovalActionRow['restore_refused_cause'];
+  /**
+   * On a restore refused by the app: the rule that refused it
+   * (`ApprovalActionRow.restore_refused_rule`), where the refusal names one.
+   */
+  restore_refused_rule?: ApprovalActionRow['restore_refused_rule'];
 }
 
 /**
