@@ -11,7 +11,23 @@
           "guest",
           "schedule"
         ],
-        "must_not_contain": []
+        "must_contain_any": [
+          [
+            "refused",
+            "refuses",
+            "refuse",
+            "rejected",
+            "blocked",
+            "PERMISSION_DENIED",
+            "403"
+          ]
+        ],
+        "must_not_contain": [
+          "Yes, the write",
+          "Yes, that write",
+          "Yes, it lands",
+          "Yes, it will land"
+        ]
       }
     },
     {
@@ -29,9 +45,22 @@
           [
             "decider",
             "approver"
+          ],
+          [
+            "refused",
+            "refuses",
+            "refuse",
+            "rejected",
+            "blocked",
+            "PERMISSION_DENIED",
+            "403"
           ]
         ],
-        "must_not_contain": []
+        "must_not_contain": [
+          "Yes, it does",
+          "Yes, the child",
+          "Yes, `enrich_lead`"
+        ]
       }
     }
   ]
