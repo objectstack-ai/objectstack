@@ -12,7 +12,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { AuthProvider } from '../AuthProvider';
 import { SocialSignInButtons } from '../SocialSignInButtons';
-import type { AuthClient, AuthPublicConfig } from '../types';
+import type { AuthProviderInfo } from '@objectstack/spec/api';
+import type { AuthClient, AuthPublicConfig, AuthSocialProvider } from '../types';
 
 const PROVIDER_CONFIG: AuthPublicConfig = {
   socialProviders: [
@@ -87,5 +88,46 @@ describe('SocialSignInButtons — pending state + failure surfacing', () => {
     expect(alert.textContent).toMatch(/did not return a redirect URL/);
     expect(button).not.toBeDisabled();
     expect(button).toHaveAttribute('aria-busy', 'false');
+  });
+});
+
+describe('SocialSignInButtons — per-provider icon (AuthProviderInfo.iconUrl)', () => {
+  const ICON_URL = 'https://idp.example.com/mark.svg';
+
+  function configWith(provider: AuthSocialProvider & Pick<AuthProviderInfo, 'iconUrl'>): AuthPublicConfig {
+    return { socialProviders: [provider] };
+  }
+
+  it('draws the configured image on the button when the provider carries an iconUrl', async () => {
+    const provider = { id: 'corp_sso', name: 'Corp SSO', enabled: true, type: 'oidc' as const, iconUrl: ICON_URL };
+    const { container } = renderButtons(createMockClient({ getConfig: vi.fn().mockResolvedValue(configWith(provider)) }));
+
+    const button = await screen.findByRole('button', { name: /Continue with Corp SSO/ });
+    const img = button.querySelector('img');
+    expect(img).not.toBeNull();
+    expect(img).toHaveAttribute('src', ICON_URL);
+    // Decorative: the button's accessible name stays the provider label.
+    expect(img).toHaveAttribute('alt', '');
+    expect(container.querySelectorAll('img')).toHaveLength(1);
+  });
+
+  it('draws today\'s default mark, no image, when the provider carries no iconUrl', async () => {
+    const provider = { id: 'corp_sso', name: 'Corp SSO', enabled: true, type: 'oidc' as const };
+    renderButtons(createMockClient({ getConfig: vi.fn().mockResolvedValue(configWith(provider)) }));
+
+    const button = await screen.findByRole('button', { name: /Continue with Corp SSO/ });
+    expect(button.querySelector('img')).toBeNull();
+    // The letter tile an unknown provider id has always drawn.
+    expect(button.querySelector('span.uppercase')?.textContent).toBe('c');
+  });
+
+  it('falls back to the default mark when the configured image fails to load', async () => {
+    const provider = { id: 'corp_sso', name: 'Corp SSO', enabled: true, type: 'oidc' as const, iconUrl: ICON_URL };
+    renderButtons(createMockClient({ getConfig: vi.fn().mockResolvedValue(configWith(provider)) }));
+
+    const button = await screen.findByRole('button', { name: /Continue with Corp SSO/ });
+    fireEvent.error(button.querySelector('img')!);
+    await waitFor(() => expect(button.querySelector('img')).toBeNull());
+    expect(button.querySelector('span.uppercase')?.textContent).toBe('c');
   });
 });
