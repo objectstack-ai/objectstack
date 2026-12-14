@@ -39,7 +39,7 @@ export default defineAgent({
   person's permission sets. The parse refuses each key with its own message, so
   delete both; `os migrate meta --from 18 --write` does it. A package whose
   `engines.protocol` floor is below 19.1.0 still installs, with both deleted
-  from its `agents`.
+  from its top-level `agents`.
 - **Never overridden.** No package or environment replaces an agent at its
   name: edit one in the package that wrote it, or build a new one under a new
   name.
