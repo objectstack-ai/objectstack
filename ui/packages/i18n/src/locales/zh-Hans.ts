@@ -5692,6 +5692,7 @@ const zh = {
     snapshotCurrentUnreadable: '无法读取当前记录，提交后的改动无法标出。',
     snapshotChildCurrent: '当前值：提交时未保存子表数据。',
     snapshotNoFieldAccess: '你没有查看此对象字段的权限，请联系管理员。',
+    snapshotWithheld: '提交的值暂时无法查看，请稍后再试。',
     progressTitle: '审批进度',
     attachmentsTitle: '附件',
     attachmentChip: '附件',

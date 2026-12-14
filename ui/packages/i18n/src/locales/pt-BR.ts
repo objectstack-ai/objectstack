@@ -5537,6 +5537,7 @@ const pt = {
     snapshotCurrentUnreadable: 'Não é possível ler o registro atual, então as alterações após o envio não são marcadas.',
     snapshotChildCurrent: 'Linhas atuais: o envio não guarda as linhas filhas.',
     snapshotNoFieldAccess: "Você não tem acesso aos campos deste objeto; peça acesso ao seu administrador.",
+    snapshotWithheld: 'Os valores enviados estão temporariamente indisponíveis; tente novamente mais tarde.',
     progressTitle: 'Progresso da aprovação',
     attachmentsTitle: 'Anexos',
     attachmentChip: 'Anexo',
