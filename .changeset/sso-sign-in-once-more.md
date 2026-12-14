@@ -3,15 +3,17 @@
 '@objectstack/platform-objects': patch
 ---
 
-fix(auth): every session a single sign-on provider vouched for ends when the provider is deleted, including sessions opened before this release
+fix(auth): sessions a deleted sign-in provider vouched for end, including those opened during an upgrade
 
-Clause-②: no
+Clause-②: no (narrowing)
 Metadata-protocol: none
 
-**Upgrade note.** After upgrading, on a deployment that uses single sign-on, everyone whose session was opened before sign-ins recorded their provider signs in once more. A session that already records its provider is left to the delete rule. This happens once, at the first start of the new version; nothing needs to be configured. From then on, deleting a single sign-on provider ends every session a sign-in through it opened.
+Every session this version opens records how it was signed in: its single sign-on provider, or none for a password or any other sign-in (`sys_session.sso_provider_recorded`, an internal column no read path serves). On a deployment that uses single sign-on, a live session that records neither, because an earlier version opened it, is ended (`revoke_reason` `sso_sign_in_renewal`) at every start and whenever an SSO provider is deleted, beside the sessions that record that provider. Deleting a provider therefore ends every session it vouched for, including sessions opened before this release and sessions an earlier version's node opens during a rolling upgrade.
 
-A deployment counts as using single sign-on when it stores an SSO provider, a session that recorded a provider, a group mapping of an SSO provider, or an audit log entry about an SSO provider. Deployments without single sign-on are not affected. If you removed every single sign-on provider before this release, end all sessions (have everyone sign in again) after upgrading.
+**Upgrade note.** After upgrading, on a deployment that uses single sign-on, everyone whose session was opened by an earlier version signs in once more, at the first start of the new version. A user who signs in on a node still running the earlier version during a rolling upgrade signs in once more at the next start or provider delete. Nothing needs to be configured, and nothing is recorded: once every session records how it was signed in, a start ends nothing. Deployments without single sign-on are not affected.
+
+A deployment counts as using single sign-on when it stores an SSO provider, a session that recorded a provider, a group mapping of an SSO provider, or an audit log entry about an SSO provider. If you removed every single sign-on provider before this release, end all sessions (have everyone sign in again) after upgrading.
 
 This rule ends a session by writing its `sys_session` row. A deployment that keeps sessions in its own session store (a host-supplied better-auth `secondaryStorage`) ends them through that store: after upgrading, and whenever it deletes a provider.
 
-The sessions ended this way record `revoke_reason` `sso_sign_in_renewal`, and the start logs at `info` how many it ended. The step is recorded in the deployment ledger (`sys_migration`, id `sso-sign-in-renewal`), so later starts do not repeat it; if it cannot finish, it is logged at `error` and runs again at the next start. A deployment without the ledger (no `PlatformObjectsPlugin`) skips it, with a warning where it uses single sign-on.
+The start logs at `info` how many sessions it ended; a start that cannot finish logs at `error` and tries again at the next start. A single sign-on sign-in whose provider cannot be recorded (said at `error`) keeps no record of how it was signed in, so it too is ended at the next start or provider delete.

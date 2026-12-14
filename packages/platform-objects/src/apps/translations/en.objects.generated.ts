@@ -520,6 +520,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "SSO Provider",
         help: "The SSO provider this session was signed in through, if any. Deleting that provider ends the session. System-managed."
       },
+      sso_provider_recorded: {
+        label: "Sign-in Recorded",
+        help: "Whether this session records how it was signed in (its SSO provider, or none). System-managed; never served."
+      },
       active_organization_id: {
         label: "Active Organization"
       },
