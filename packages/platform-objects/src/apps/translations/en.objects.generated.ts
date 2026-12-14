@@ -4724,8 +4724,8 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "Calendar Exception",
-    pluralLabel: "Calendar Exceptions",
+    label: "Holiday or Workday Swap",
+    pluralLabel: "Holidays & Workday Swaps",
     description: "Dated overrides of a working calendar: public holidays, make-up workdays and shutdowns. A working day carries its full working periods.",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "All",
         emptyState: {
-          title: "No calendar exceptions yet",
+          title: "No holidays or workday swaps yet",
           message: "Add one row per holiday or make-up workday, or import a year of them from a file."
         }
       }

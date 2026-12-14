@@ -571,6 +571,12 @@ const ru = {
       postalCode: "Почтовый индекс",
       country: "Страна",
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'Заполнить стандартную неделю',
+      standard: 'С понедельника по пятницу, 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'Выберите валюту',
@@ -2797,6 +2803,8 @@ const ru = {
       cryptoRefusalTitle: "Эта установка не может шифровать секреты",
       platformManagedTitle: "Управляется платформой",
       platformManagedBody: "Хостинг-платформа предоставляет и настраивает это для данной среды, поэтому здесь это не настраивается.",
+      notFoundTitle: "Такой страницы настроек нет",
+      notFoundBody: "Страницы настроек с именем «{{namespace}}» нет. Проверьте адрес или откройте страницу из меню «Системные настройки».",
       aiProviderManaged: "Поставщик ИИ, его модель и учётные данные управляются платформой.",
       cryptoRefusalSubjectSuffix: "объявлен зашифрованным, поэтому ничего не было записано.",
       cryptoRefusalNoSubject: "Значение, объявленное зашифрованным, было отклонено, поэтому ничего не было записано.",
@@ -5652,6 +5660,7 @@ const ru = {
     snapshotCurrentUnreadable: 'Не удаётся прочитать текущую запись, поэтому изменения после подачи не отмечены.',
     snapshotChildCurrent: 'Текущие строки: при подаче дочерние строки не сохраняются.',
     snapshotNoFieldAccess: "У вас нет доступа к полям этого объекта; запросите доступ у администратора.",
+    snapshotWithheld: 'Отправленные значения временно недоступны; повторите попытку позже.',
     progressTitle: 'Ход согласования',
     attachmentsTitle: 'Вложения',
     attachmentChip: 'Вложение',

@@ -153,9 +153,9 @@ export interface DispatcherPluginConfig {
         /** The authored `server.security.rateLimit` budget. */
         budget?: InboundRateLimitBudget;
         /**
-         * The authored `server.trustProxy`, either form, read once by
-         * `readTrustProxy` when the plugin is created: a malformed
-         * trusted-network form fails the boot instead of trusting nobody.
+         * The authored `server.trustProxy`, read once by `readTrustProxy`
+         * when the plugin is created: `true` or a malformed trusted-network
+         * form fails the boot instead of trusting nobody.
          */
         trustProxy?: ClientAddressTrust;
     };

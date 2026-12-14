@@ -62,6 +62,7 @@ import {
   isInvitationRedirect,
   needsOwnerProbe,
   useBootstrapProbe,
+  postureHasOrgWall,
   InvitationGoneNotice,
   invitationArrivalCopy,
   invitationIdOf,
@@ -224,8 +225,14 @@ export function RegisterPage() {
   const bootstrap = ownerProbe.status;
   const signUpOffer = decideSignUpOffer(authConfig, { invitationRedirect, bootstrap });
   // The server answered that nobody has an account here yet: this sign-up
-  // creates the deployment's owner.
-  const firstOwner = ownerProbe.noOwner && !invitationRedirect;
+  // creates the deployment's owner. objectstack#40859 — never under a walled
+  // tenancy posture (`group`, `isolated`), where the first registrant is not
+  // promoted (ruling 7618467217 item 12); there the card keeps its ordinary
+  // sign-up copy.
+  const firstOwner =
+    ownerProbe.noOwner
+    && !invitationRedirect
+    && !postureHasOrgWall(authConfig?.features?.tenancyPosture);
   // #26473 — who invited this visitor, and to what; `null` keeps the generic
   // copy. #27509 — `gone` when the server no longer knows the invitation.
   const invitationArrival = useInvitationArrival(redirect);

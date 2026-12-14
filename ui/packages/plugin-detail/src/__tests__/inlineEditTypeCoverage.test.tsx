@@ -248,6 +248,9 @@ describe('inline-edit type coverage — every type has exactly one decision (#42
         // objectstack#31217: the sharing-rule object picker, an `object-ref` arm.
         'shareable-object-ref',
         'summary', 'vector',
+        // objectstack#40331: a working calendar's create-form helpers, widget
+        // hints over `text`.
+        'work-calendar-code', 'work-calendar-week',
       ],
       // `owner` stood between `number` and `percent` until objectui#4814
       // retired the spelling. It is NOT re-bucketed here: it left `ALL_TYPES`

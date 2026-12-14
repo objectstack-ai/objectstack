@@ -42,3 +42,14 @@ describe('sys_user.locale help — it sets the interface language (#27869)', () 
     });
   }
 });
+
+// [#40303] Editing a user offered a free-text box that expected a tag such as
+// `zh-CN`; the field now declares the console's pick-or-type language input.
+describe('sys_user.locale declares the language picker (#40303)', () => {
+  it('the field declares the locale-tag widget and stays a bounded text field', () => {
+    const locale = SysUser.fields?.locale as { type?: string; widget?: string; maxLength?: number } | undefined;
+    expect(locale?.widget).toBe('locale-tag');
+    expect(locale?.type).toBe('text');
+    expect(locale?.maxLength).toBe(35);
+  });
+});

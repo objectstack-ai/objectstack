@@ -1453,6 +1453,10 @@ Below, two columns (one on a narrow page):
   `relatedList: 'primary'` tables), read-only, with their CURRENT rows and a
   note saying so: the snapshot keeps the record's own row only. Without the
   target object's definition, or with no snapshot, the record is not drawn.
+  A request served with `payload_withheld: true` (its values not served to
+  this reader for now) draws the card with a notice that the submitted values
+  are temporarily unavailable (`approvalsInbox.snapshotWithheld`) in place of
+  the values; the decisions stay.
 - **The right rail**, in this order: approval progress (the vertical step line
   of the request's own route, `flow_route`, when it has more than one step;
   the server-computed decision tally when the request is pending and

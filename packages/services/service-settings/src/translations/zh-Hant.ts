@@ -118,7 +118,7 @@ export const zhHant: PlatformTranslationData = {
           help: '登記地址所在的國家／地區。輸入國家／地區名稱並從清單中選擇。',
           options: countryOptionLabels('zh-Hant'),
         },
-        phone: { label: '電話', help: '建議使用 E.164 格式，例如 +886 2 5555 0100。' },
+        phone: { label: '電話', help: '公司的主要聯絡電話。格式不限，建議加上國碼，例如 +886 2 5555 0100（E.164 格式）。' },
         website: { label: '網站', help: '範例：https://example.com' },
         primary_contact_name: { label: '主要聯絡人' },
         primary_contact_email: { label: '主要聯絡人電子郵件', help: '範例：ops@example.com' },
@@ -291,7 +291,7 @@ export const zhHant: PlatformTranslationData = {
       groups: {
         network: { title: '網路', description: '本組織成員可以從哪裡登入。' },
         sessions: { title: '工作階段', description: '成員工作階段的有效時長。每項限制只能比部署的更短。' },
-        multi_factor: { title: '多因素驗證', description: '本組織中哪些人必須以驗證器應用程式(TOTP)保護帳戶。' },
+        multi_factor: { title: '多因素驗證', description: '本組織中哪些人必須以驗證器應用程式（TOTP）保護帳戶。' },
       },
       keys: {
         allowed_ip_ranges: {
@@ -299,11 +299,11 @@ export const zhHant: PlatformTranslationData = {
           help: '只允許成員從這些位址使用本組織。設定後，成員從這些範圍以外無法開啟本組織的工作階段，之後來自範圍以外的工作階段會被登出；伺服器無法確定用戶端位址的請求也一樣。部署有設定允許的 IP 範圍時，每個範圍都必須落在其內，且清單必須包含你儲存時所用的位址。留空 = 只適用部署的範圍。平台管理員只受部署範圍的約束。格式：CIDR 範圍或精確 IP（每行一個，或以逗號分隔），例如 203.0.113.0/24。',
         },
         session_idle_timeout_minutes: {
-          label: '閒置逾時(分鐘)',
+          label: '閒置逾時（分鐘）',
           help: '成員閒置這麼多分鐘後將其登出。部署有設定閒置逾時時，不得長於部署的值。0 = 沿用部署的閒置逾時。',
         },
         session_absolute_max_hours: {
-          label: '工作階段最長有效期(小時)',
+          label: '工作階段最長有效期（小時）',
           help: '登入後經過這麼多小時強制重新驗證，不論是否有活動。部署有設定有效期時，不得長於部署的值。0 = 沿用部署的有效期。',
         },
         max_concurrent_sessions_per_user: {
@@ -379,7 +379,7 @@ export const zhHant: PlatformTranslationData = {
         titles: { title: '對話標題', description: '為新對話自動產生簡短的摘要標題。' },
         defaults: { title: '生成預設值', description: '當 Agent 或聊天請求未指定自己的值時套用。' },
         observability: { title: '可觀測性' },
-        embedder: { title: 'Embedder', description: '知識來源與 RAG 使用的文字→向量提供者。與上方的聊天提供者彼此獨立。儲存提供者並重新啟動伺服器後,每個知識來源列出的內容欄位會按該知識來源符合的每一列傳送給此提供者,並由提供者計費。' },
+        embedder: { title: 'Embedder', description: '知識來源與 RAG 使用的文字→向量提供者。與上方的聊天提供者彼此獨立。儲存提供者並重新啟動伺服器後，每個知識來源列出的內容欄位會按該知識來源符合的每一列傳送給此提供者，並由提供者計費。' },
       },
       keys: {
         provider: {
@@ -477,7 +477,7 @@ export const zhHant: PlatformTranslationData = {
         embedder_api_key: { label: 'Embedder API 金鑰', help: '以 Authorization 標頭傳送的 Bearer 權杖。Ollama 可填任何非空值。' },
         embedder_model: {
           label: '模型',
-          help: '範例——OpenAI: text-embedding-3-small · 阿里通義: text-embedding-v3 · 智譜: embedding-3 · 矽基流動: BAAI/bge-m3 · Ollama: bge-m3',
+          help: '範例——OpenAI：text-embedding-3-small · 阿里通義：text-embedding-v3 · 智譜：embedding-3 · 矽基流動：BAAI/bge-m3 · Ollama：bge-m3',
         },
         embedder_base_url: { label: 'Base URL', help: '端點根路徑（不含 /embeddings）。依預設組合自動填入；使用代理或自架閘道時可覆寫。' },
         embedder_dimensions: { label: '維度', help: '覆寫輸出維度（僅限 Matryoshka 模型）。留空則使用模型預設值。' },
