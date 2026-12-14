@@ -5,6 +5,8 @@
 // leaves it in place — so the door refuses it by name — when none was sent.
 // The REST door end to end is pinned in `domains/api-action-forward.test.ts`.
 
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { describe, it, expect } from 'vitest';
 import { buildApiActionRequest } from './action-execution.js';
 
