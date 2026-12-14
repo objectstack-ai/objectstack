@@ -762,6 +762,7 @@ import {
   decideDeferredCandidates,
   deferredFrom,
   firstPassDecision,
+  firstPassExit,
   judgedTreeFrom,
   judgmentPassFrom,
   queueInstrumentReasons,
@@ -840,7 +841,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⚖️ #35321: a declared narrowing lands like Tier H — an authorized approval AND a PASS record': 24,
   // The queue leg's instruments come from the base (maintainer ruling 2026-11-21, option A): the readers, the YAML,
   // and the regression fixture with its control.
-  '⚖️ the queue leg judges a change with the base\'s instruments': 30,
+  '⚖️ the queue leg judges a change with the base\'s instruments': 40,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -4351,8 +4352,8 @@ async function main() {
       let presumed = null;
       if (held.code !== EXIT_CLEAR && deferred.size > 0) presumed = await judgeWith(presumedRecompute());
       const decision = firstPassDecision({ held, presumed, deferred: [...deferred] });
-      writeStepOutputs(env, decision.outputs);
-      outcome = { report: [held.report, '', ...decision.lines].join('\n'), code: decision.code };
+      const exit = firstPassExit(decision, writeStepOutputs(env, decision.outputs), EXIT_CANNOT_RUN);
+      outcome = { report: [held.report, '', ...exit.lines].join('\n'), code: exit.code };
     } else {
       outcome = await judgeWith(recomputeProvenanceFor);
     }
@@ -6187,10 +6188,11 @@ export async function selfTest() {
       question?.body ?? '(no toolchain question step)',
     );
     const gate = "steps.toolchain.outputs.needed != 'false'";
+    const HANDOVER = "steps.judge.outputs.second_pass == 'needed'";
     const installChain = stepBodies.filter((s) => /setup-pnpm|pnpm store path|actions\/cache(?:\/restore)?@|pnpm install\b/.test(s.body));
     assert(
-      '⭐ every-install-step-is-gated-on-NOT-FALSE-so-a-skipped-or-failed-question-installs',
-      installChain.length === 4 && installChain.every((s) => s.body.includes(`if: ${gate}`)) && !/outputs\.needed == 'true'/.test(wf),
+      '⭐ every-install-step-is-gated-on-NOT-FALSE-on-the-pull_request-leg-and-on-a-WRITTEN-handover-on-the-queue-leg',
+      installChain.length === 4 && installChain.every((s) => s.body.includes(`if: (github.event_name == 'pull_request' && ${gate}) || ${HANDOVER}`)) && !/outputs\.needed == 'true'/.test(wf),
       JSON.stringify(installChain.map((s) => s.name)),
     );
     const restore = stepBodies.find((s) => /^\s*run:\s*git sparse-checkout disable\s*$/m.test(s.body));
@@ -6269,6 +6271,7 @@ export async function selfTest() {
     }
     const { stepBodies } = installStepAudit(wf);
     const QUEUE_IF = /^\s*if:\s*github\.event_name != 'pull_request'\s*$/m;
+    const HANDOVER = "steps.judge.outputs.second_pass == 'needed'";
     const PR_IF = /^\s*if:\s*github\.event_name == 'pull_request'\s*$/m;
     const BASE_DIR = new RegExp(`^\\s*working-directory: \\$\\{\\{ runner\\.temp \\}\\}/${QUEUE_INSTRUMENTS_DIR}\\s*$`, 'm');
     const materialise = stepBodies.findIndex((s) => /git worktree add\b/.test(s.body));
@@ -6311,7 +6314,7 @@ export async function selfTest() {
     assert(
       '⭐ the SECOND pass runs the base\'s copy only on a handover, reads the deferred list from the first pass, and holds no token (it reads no API)',
       secondPass !== undefined && BASE_DIR.test(secondPass.body) &&
-        /^\s*if:\s*github\.event_name != 'pull_request' && steps\.judge\.outputs\.second_pass != 'none'\s*$/m.test(secondPass.body) &&
+        /^\s*if:\s*github\.event_name != 'pull_request' && steps\.judge\.outputs\.second_pass == 'needed'\s*$/m.test(secondPass.body) &&
         /^\s*DEFERRED: \$\{\{ steps\.judge\.outputs\.deferred \}\}\s*$/m.test(secondPass.body) &&
         secondPass.body.includes(`run: node scripts/pm/check-governed-queue-guard.mjs ${JUDGED_TREE_FLAG}="$GITHUB_WORKSPACE" ${SECOND_PASS_FLAG} ${DEFERRED_FLAG}="$DEFERRED"`) &&
         !/GITHUB_TOKEN|secrets\./.test(secondPass.body),
@@ -6332,12 +6335,40 @@ export async function selfTest() {
     assert(
       '⭐ ORDER: every step that runs queued-tree content comes after the first pass and before the second, gated on a handover',
       firstPass !== undefined && secondPass !== undefined && queuedContent.length >= 3 &&
-        queuedContent.every((s) => s.i > firstPass.i && s.i < secondPass.i && (PR_IF.test(s.body) || s.body.includes("steps.judge.outputs.second_pass != 'none'") || /^\s*if:\s*github\.event_name == 'pull_request' &&/m.test(s.body))),
+        queuedContent.every((s) => s.i > firstPass.i && s.i < secondPass.i && (PR_IF.test(s.body) || s.body.includes(`|| ${HANDOVER}`) || /^\s*if:\s*github\.event_name == 'pull_request' &&/m.test(s.body))),
       JSON.stringify(queuedContent.map((s) => s.name)),
     );
     assert(
       '⭐ N1: none of the queue leg\'s own steps — materialise, self-test, first pass, second pass — can degrade',
       [m, queueSelfTest?.body, firstPass?.body, secondPass?.body].every((b) => typeof b === 'string' && b !== '' && !/continue-on-error/.test(b)),
+    );
+    // S2: the handover is POSITIVE. A base copy that writes no step outputs (one from before the two passes) is judged
+    // by its first pass alone: with no handover nothing queued runs and no second pass runs; with `needed`, all do.
+    const { conditionHolds } = await import('./queue-leg-fixture.mjs');
+    const afterFirst = indexed.filter((s) => firstPass !== undefined && s.i > firstPass.i && (/uses:\s*\.\//.test(s.body) || /\bpnpm\b/.test(s.body) || s === secondPass));
+    const holdsWith = (outputs) => afterFirst.filter((s) => conditionHolds(/^\s*if:\s*(.*)$/m.exec(s.body.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n'))?.[1]?.trim() ?? null, outputs)).map((s) => s.name);
+    assert(
+      '⭐ S2: on the queue leg, a first pass that wrote no handover runs nothing after it — no queued content, no second pass',
+      afterFirst.length >= 5 && holdsWith({}).length === 0 && holdsWith({ judge: { second_pass: 'none' } }).length === 0 && holdsWith({ judge: { second_pass: '' } }).length === 0,
+      JSON.stringify({ none: holdsWith({}), named: afterFirst.map((s) => s.name) }),
+    );
+    assert(
+      'S2 control: a WRITTEN handover runs every one of them, the second pass included',
+      afterFirst.length >= 5 && holdsWith({ judge: { second_pass: 'needed' } }).length === afterFirst.length,
+      JSON.stringify(holdsWith({ judge: { second_pass: 'needed' } })),
+    );
+    assert('⛔ S2: no step anywhere reads the handover negatively', !/second_pass\s*!=/.test(wf));
+    // N4: the judge's runtime is not chosen by the judged change — the queue leg reads no version file from the
+    // queued checkout; it pins the version (check-node-version holds the literal to .nvmrc).
+    const setupNode = indexed.filter((s) => /uses:\s*actions\/setup-node@/.test(s.body));
+    const queueNode = setupNode.find((s) => QUEUE_IF.test(s.body));
+    const prNode = setupNode.find((s) => PR_IF.test(s.body));
+    assert(
+      '⭐ N4: one setup-node per leg; the queue leg\'s pins the version and reads no version file, before the first pass',
+      setupNode.length === 2 && queueNode !== undefined && prNode !== undefined &&
+        /^\s*node-version:\s*'\d+'\s*$/m.test(queueNode.body) && !/node-version-file/.test(queueNode.body) &&
+        /^\s*node-version-file:\s*\.nvmrc\s*$/m.test(prNode.body) && firstPass !== undefined && queueNode.i < firstPass.i,
+      JSON.stringify(setupNode.map((s) => s.body)),
     );
 
     // The pass readers and the first pass's decision.
@@ -6362,6 +6393,14 @@ export async function selfTest() {
     assert('⛔ first pass: a refusal that rests on more than the candidates is final', wider.code === EXIT_REFUSED_UNAPPROVED && wider.outputs.second_pass === 'none');
     assert('first pass: a refusal that rests on the candidates alone passes and hands the second pass their paths and its own code',
       handover.code === 0 && handover.outputs.second_pass === 'needed' && handover.outputs.deferred === JSON.stringify({ code: EXIT_REFUSED_UNAPPROVED, paths: [R] }));
+    assert('⛔ S2: a first pass that cannot write its outputs REFUSES (exit 1) where it would have passed — a clear and a handover alike',
+      firstPassExit(clearHeld, false, EXIT_CANNOT_RUN).code === EXIT_CANNOT_RUN && firstPassExit(handover, false, EXIT_CANNOT_RUN).code === EXIT_CANNOT_RUN);
+    assert('S2: a refusal keeps its own code when the outputs cannot be written; a written decision keeps the decision\'s code',
+      firstPassExit(plainRefusal, false, EXIT_CANNOT_RUN).code === EXIT_REFUSED_UNAPPROVED && firstPassExit(handover, true, EXIT_CANNOT_RUN).code === 0 &&
+        firstPassExit(clearHeld, true, EXIT_CANNOT_RUN).code === 0);
+    assert('S2: writing the outputs fails on no $GITHUB_OUTPUT, an empty one, and one that cannot be written',
+      writeStepOutputs({}, { second_pass: 'none' }) === false && writeStepOutputs({ GITHUB_OUTPUT: '' }, { second_pass: 'none' }) === false &&
+        writeStepOutputs({ GITHUB_OUTPUT: repoRoot }, { second_pass: 'none' }) === false);
     const second = (arg, certify, rows = [row(1, ['AGENTS.md', R])]) => decideDeferredCandidates({
       deferredArg: arg,
       rows,
@@ -6383,11 +6422,12 @@ export async function selfTest() {
       (await second(JSON.stringify({ code: EXIT_REFUSED_UNAPPROVED, paths: ['AGENTS.md'] }), () => true)).code === EXIT_CANNOT_RUN &&
         (await second(handed, () => true, [row(1, ['AGENTS.md'])])).code === EXIT_CANNOT_RUN);
     assert(
-      '⭐ WIRING (source): the judge\'s recognisers load before the lift, the queue leg refuses a single pass, and the second pass reads no API',
+      '⭐ WIRING (source): the judge\'s recognisers load before the lift, the queue leg refuses a single pass, the second pass reads no API, and the first pass exits through its output write',
       /preloaded = await loadRecordRecognisers\(\);[\s\S]*const judgeWith = async/.test(own) &&
         own.indexOf('preloaded = await loadRecordRecognisers();') < own.indexOf('const lifted0 = await liftGeneratedExceptions(') &&
         /if \(pass === PASS_SINGLE\) reasons\.push\(/.test(own) &&
-        own.indexOf('if (pass === PASS_SECOND) {') < own.indexOf('const readers = makeRunReaders(env, where);'),
+        own.indexOf('if (pass === PASS_SECOND) {') < own.indexOf('const readers = makeRunReaders(env, where);') &&
+        own.includes('const exit = firstPassExit(decision, writeStepOutputs(env, decision.outputs), EXIT_CANNOT_RUN);'),
     );
 
     // The regression fixture: the queue leg, run as THIS workflow spells it. Lazily imported, so production never

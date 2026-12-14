@@ -39,19 +39,47 @@ export const FIXTURE_DROPPED_ROWS = Object.freeze(['adr', 'guard-register']);
 const REGISTER = 'scripts/pm/check-governed-merges.mjs';
 
 /**
- * A step's `if:` evaluated for the `merge_group` event: a conjunction (` && `) of the atoms this workflow spells —
+ * A step's `if:` evaluated for `event` (default `merge_group`): `||` of `&&` of the atoms this workflow spells —
  * `github.event_name` compared with a literal, and `steps.ID.outputs.KEY` compared with a literal, read from `outputs`
- * (a skipped step's output is ''). `null` (no `if:`) is true. Any other atom THROWS, so the fixture never runs a leg
- * it misread.
+ * (a skipped step's output is '') — with parentheses. `&&` binds tighter than `||`, as in Actions. `null` (no `if:`)
+ * is true. Any other atom, or an unbalanced parenthesis, THROWS, so the fixture never runs a leg it misread.
  */
-export function conditionHolds(condition, outputs = {}) {
+export function conditionHolds(condition, outputs = {}, event = 'merge_group') {
   if (condition === null) return true;
-  return condition.split(/\s*&&\s*/).every((atom) => {
-    const m = /^(github\.event_name|steps\.([\w-]+)\.outputs\.([\w-]+))\s*(==|!=)\s*'([^']*)'$/.exec(atom.trim());
-    if (!m) throw new Error(`the fixture cannot evaluate the condition atom: ${atom}`);
-    const value = m[1] === 'github.event_name' ? 'merge_group' : (outputs[m[2]]?.[m[3]] ?? '');
+  const atom = (text) => {
+    const m = /^(github\.event_name|steps\.([\w-]+)\.outputs\.([\w-]+))\s*(==|!=)\s*'([^']*)'$/.exec(text.trim());
+    if (!m) throw new Error(`the fixture cannot evaluate the condition atom: ${text}`);
+    const value = m[1] === 'github.event_name' ? event : (outputs[m[2]]?.[m[3]] ?? '');
     return m[4] === '==' ? value === m[5] : value !== m[5];
-  });
+  };
+  // Split `text` on `op` at depth 0 only.
+  const split = (text, op) => {
+    const parts = [];
+    let depth = 0;
+    let from = 0;
+    for (let i = 0; i < text.length; i += 1) {
+      if (text[i] === '(') depth += 1;
+      else if (text[i] === ')') depth -= 1;
+      if (depth < 0) throw new Error(`the fixture cannot evaluate an unbalanced condition: ${condition}`);
+      if (depth === 0 && text.startsWith(op, i)) {
+        parts.push(text.slice(from, i));
+        from = i + op.length;
+        i += op.length - 1;
+      }
+    }
+    if (depth !== 0) throw new Error(`the fixture cannot evaluate an unbalanced condition: ${condition}`);
+    parts.push(text.slice(from));
+    return parts.map((p) => p.trim());
+  };
+  const evaluate = (text) => {
+    const ors = split(text, '||');
+    if (ors.length > 1) return ors.some(evaluate);
+    const ands = split(text, '&&');
+    if (ands.length > 1) return ands.every(evaluate);
+    if (text.startsWith('(') && text.endsWith(')')) return evaluate(text.slice(1, -1).trim());
+    return atom(text);
+  };
+  return evaluate(String(condition).trim());
 }
 
 /**

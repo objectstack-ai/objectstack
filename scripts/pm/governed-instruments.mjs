@@ -328,6 +328,19 @@ export function writeStepOutputs(env, outputs) {
 }
 
 /**
+ * The first pass's exit once it has tried to write its outputs. A first pass that cannot write them refuses with
+ * `cannotRun`: the steps after it read only a handover it WROTE, so an unwritten one would end the job on a pass
+ * that judged nothing past this step. A refusal keeps its own code.
+ */
+export function firstPassExit(decision, wrote, cannotRun) {
+  if (wrote === true) return { code: decision.code, lines: decision.lines };
+  return {
+    code: decision.code === 0 ? cannotRun : decision.code,
+    lines: [...decision.lines, '⛔ FIRST PASS: its step outputs could not be written ($GITHUB_OUTPUT), so the steps after it cannot read its handover. Refused; this is not a clear.'],
+  };
+}
+
+/**
  * The SECOND pass: decide the candidates the first pass deferred, and nothing else. `deferredArg` is the first pass's
  * `deferred` output; `rows` the diff as read; `recompute(hitsByEntry, options)` the generator recompute on the judged
  * tree; `groupHits` and `isCandidate` the register's own readers; `refusalCodes` the codes a first pass may hand over.

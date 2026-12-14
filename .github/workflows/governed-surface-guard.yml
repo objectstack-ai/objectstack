@@ -137,10 +137,21 @@ jobs:
       # That guard runs this same v7 with `node-version-file` and no pnpm at
       # all, green. This job DOES acquire pnpm, but strictly after this step,
       # so nothing here may start depending on pnpm existing yet.
+      #
+      # The queue leg pins the version instead: the judge's runtime is not chosen
+      # by the change it judges, so that leg reads no version file from the
+      # queued checkout. `check-node-version` holds the literal to `.nvmrc`.
       - name: Setup Node.js
+        if: github.event_name == 'pull_request'
         uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+
+      - name: Setup Node.js (queue leg, pinned)
+        if: github.event_name != 'pull_request'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
 
       # ⭐ THE QUEUE LEG JUDGES A CHANGE WITH THE BASE'S INSTRUMENTS (maintainer
       # ruling 2026-11-21, option A). The guard script, the register and its
@@ -253,8 +264,10 @@ jobs:
       # is asked first (`--toolchain-needed`, the same predicate the lift
       # consults) and the toolchain is acquired only on `true`; a question that
       # fails leaves its output empty, which also installs. The queue leg never
-      # asks that question: it installs only when its first pass deferred
-      # candidates (`second_pass` not `none`), and an empty output installs too.
+      # asks that question: it installs only when its first pass WROTE a
+      # handover (`second_pass` is `needed`). An empty output installs nothing
+      # there, so a base copy that writes no handover is judged by its first
+      # pass alone, and a first pass that cannot write one refuses.
       - name: Does this diff need the generator toolchain?
         id: toolchain
         if: github.event_name == 'pull_request'
@@ -269,12 +282,12 @@ jobs:
         run: git sparse-checkout disable
 
       - name: Setup pnpm
-        if: steps.toolchain.outputs.needed != 'false' && steps.judge.outputs.second_pass != 'none'
+        if: (github.event_name == 'pull_request' && steps.toolchain.outputs.needed != 'false') || steps.judge.outputs.second_pass == 'needed'
         uses: ./.github/actions/setup-pnpm
         continue-on-error: true
 
       - name: Get pnpm store directory
-        if: steps.toolchain.outputs.needed != 'false' && steps.judge.outputs.second_pass != 'none'
+        if: (github.event_name == 'pull_request' && steps.toolchain.outputs.needed != 'false') || steps.judge.outputs.second_pass == 'needed'
         shell: bash
         continue-on-error: true
         run: |
@@ -288,7 +301,7 @@ jobs:
       # one by one, each gated on the question above and each degrading on
       # its own.
       - name: Restore pnpm cache
-        if: steps.toolchain.outputs.needed != 'false' && steps.judge.outputs.second_pass != 'none'
+        if: (github.event_name == 'pull_request' && steps.toolchain.outputs.needed != 'false') || steps.judge.outputs.second_pass == 'needed'
         uses: actions/cache/restore@v6
         continue-on-error: true
         with:
@@ -298,7 +311,7 @@ jobs:
             ${{ runner.os }}-pnpm-store-v3-
 
       - name: Install dependencies
-        if: steps.toolchain.outputs.needed != 'false' && steps.judge.outputs.second_pass != 'none'
+        if: (github.event_name == 'pull_request' && steps.toolchain.outputs.needed != 'false') || steps.judge.outputs.second_pass == 'needed'
         continue-on-error: true
         run: pnpm install --frozen-lockfile
 
@@ -323,7 +336,7 @@ jobs:
         run: node scripts/pm/check-governed-queue-guard.mjs
 
       - name: Governed surfaces may not enter the merge queue unreviewed (second pass, the deferred candidates)
-        if: github.event_name != 'pull_request' && steps.judge.outputs.second_pass != 'none'
+        if: github.event_name != 'pull_request' && steps.judge.outputs.second_pass == 'needed'
         env:
           DEFERRED: ${{ steps.judge.outputs.deferred }}
         working-directory: ${{ runner.temp }}/governed-guard-base
