@@ -147,16 +147,20 @@ describe('a stored webhook row at boot: loadMetaFromDb registers it in its own h
     });
 
     for (const order of [[A, B], [B, A]]) {
-        it(`[#32692] two holders (${order[0] === A ? 'alpha' : 'beta'} first): a row naming a package that holds no webhook of the name lands in no slot, and the boot census reports it`, async () => {
+        it(`[#32692, #34402] two holders (${order[0] === A ? 'alpha' : 'beta'} first): a row of an unrelated package that holds no webhook of the name lands in no holder's slot, and the boot census does not name it`, async () => {
             // FROM: the row took the first-registered holder's slot (alpha's,
             // or beta's in the other order), so that holder's events went to
-            // the row's URL. TO: no slot takes it.
+            // the row's URL. TO: no holder's slot takes it.
             const got = await hydrate(order, [{ packageId: S, url: 'https://stored.example/stray' }]);
             expect([got.holders, got.environment, got.stray]).toEqual([[A, B], undefined, undefined]);
             expect(got.slots).toEqual({ [A]: shipped(A), [B]: shipped(B) });
-            // A webhook is sealed (ADR-0131 D6): the census names the row.
+            // [#34402 ruling A 7666203447] FROM: a webhook is sealed (ADR-0131
+            // D6), so the census named the row "served by no read". TO: the row
+            // is its own package's item (`stray` is no holder, no holder's pair,
+            // meets neither namespace and depends on neither), served at its
+            // own address, so the census does not name it.
             const lines: string[] = warn.mock.calls.map((call: unknown[]) => String(call[0]));
-            expect(lines.some((line) => line.includes('metadata_sealed_overlay_unserved') && line.includes(T))).toBe(true);
+            expect(lines.filter((line) => line.includes('metadata_sealed_overlay_unserved') && line.includes(T))).toEqual([]);
         });
     }
 });
