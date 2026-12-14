@@ -35,6 +35,7 @@ import { endResetTokensOnCredentialWrite, type ResetTokenCache } from './credent
 import { insertOrVetoResetLink } from './reset-request-duplicate-refusal.js';
 import { createSessionUserPrefetch } from './session-user-prefetch.js';
 import { sessionUserJoinOf, type SessionUserJoin } from './session-user-join.js';
+import { endOpenedAsOnUserSessionSweep } from './user-session-sweep-ends-opened-as.js';
 
 /**
  * Mapping from better-auth model names to ObjectStack protocol object names.
@@ -1303,6 +1304,10 @@ export function createObjectQLAdapterFactory(
         const objectName = resolveProtocolName(model);
         const bridged = objectName !== model;
         const filter = convertWhere(model, bridged ? remapWhere(where) : where);
+
+        // A door that ends every session an account holds also ends the ones
+        // it opened as others — see `user-session-sweep-ends-opened-as.ts`.
+        await endOpenedAsOnUserSessionSweep(dataEngine as never, objectName, where);
 
         const found = await dataEngine.find(objectName, { where: filter });
         // [#7732] Same rule, per row: a matched session the platform has
