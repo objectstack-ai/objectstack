@@ -10,12 +10,13 @@
  *   - base: a copy of the instruments' `scripts/` and `.github/` (the tree the self-test runs from) plus an ADR;
  *   - head: one commit on top that drops register rows from `GOVERNED_SURFACES` and edits the surface one of them
  *     governs (or, for the control, edits an ungoverned file only);
- *   - the queue leg's own `run:` steps, read out of `.github/workflows/governed-surface-guard.yml` — every step that
- *     runs on `merge_group` before the self-test, and the judgment — executed by `bash -e` in the head checkout (or
- *     the step's `working-directory`) with the runner's variables and a merge_group event payload;
+ *   - the queue leg's own `run:` steps, read out of `.github/workflows/governed-surface-guard.yml` — every one but the
+ *     self-tests, each run when its `if:` holds over the outputs written so far, the first failure ending the job —
+ *     executed by `bash -e` in the head checkout (or the step's `working-directory`) with the runner's variables and
+ *     a merge_group event payload;
  *   - a local HTTP server standing in for the GitHub API: one pull request, no reviews, no timeline, no comments.
  *
- * The verdict is the judgment step's exit code and output. The workflow text is the subject under test: the leg is
+ * The verdict is the job's: the first failing step's exit code, or 0, with every step's output. The workflow text is the subject under test: the leg is
  * run as it is spelled, never as it is described.
  */
 
@@ -37,15 +38,20 @@ export const FIXTURE_DROPPED_ROWS = Object.freeze(['adr', 'guard-register']);
 
 const REGISTER = 'scripts/pm/check-governed-merges.mjs';
 
-/** Does a step's `if:` admit the `merge_group` event? `null` for a condition this reader cannot judge. */
-export function admitsMergeGroup(condition) {
+/**
+ * A step's `if:` evaluated for the `merge_group` event: a conjunction (` && `) of the atoms this workflow spells —
+ * `github.event_name` compared with a literal, and `steps.ID.outputs.KEY` compared with a literal, read from `outputs`
+ * (a skipped step's output is ''). `null` (no `if:`) is true. Any other atom THROWS, so the fixture never runs a leg
+ * it misread.
+ */
+export function conditionHolds(condition, outputs = {}) {
   if (condition === null) return true;
-  const c = condition.trim();
-  if (c === "github.event_name != 'pull_request'" || c === "github.event_name == 'merge_group'") return true;
-  // The toolchain question is asked on the pull_request leg only, so on the queue leg its output is empty.
-  if (c === "steps.toolchain.outputs.needed != 'false'") return true;
-  if (c === "github.event_name == 'pull_request'" || c.startsWith("github.event_name == 'pull_request' &&")) return false;
-  return null;
+  return condition.split(/\s*&&\s*/).every((atom) => {
+    const m = /^(github\.event_name|steps\.([\w-]+)\.outputs\.([\w-]+))\s*(==|!=)\s*'([^']*)'$/.exec(atom.trim());
+    if (!m) throw new Error(`the fixture cannot evaluate the condition atom: ${atom}`);
+    const value = m[1] === 'github.event_name' ? 'merge_group' : (outputs[m[2]]?.[m[3]] ?? '');
+    return m[4] === '==' ? value === m[5] : value !== m[5];
+  });
 }
 
 /**
@@ -60,6 +66,7 @@ export function workflowSteps(text) {
   return blocks.map((block) => {
     const lines = block.split('\n').filter((l) => !/^\s*#/.test(l));
     const name = (/^- name: (.*)$/m.exec(lines.join('\n'))?.[1] ?? '(unnamed)').trim();
+    const id = /^ {8}id: (.*)$/m.exec(lines.join('\n'))?.[1]?.trim() ?? null;
     const condition = /^(?:- | {8})if: (.*)$/m.exec(lines.join('\n'))?.[1]?.trim() ?? null;
     const env = {};
     const workingDirectory = /^ {8}working-directory: (.*)$/m.exec(lines.join('\n'))?.[1]?.trim() ?? null;
@@ -83,27 +90,21 @@ export function workflowSteps(text) {
         }
       }
     }
-    return { name, condition, env, workingDirectory, run };
+    return { name, id, condition, env, workingDirectory, run };
   });
 }
 
 /**
- * The queue leg's steps this fixture executes, in order: every `run:` step admitting `merge_group` before the
- * self-test, then the judgment — the step admitting `merge_group` that runs the guard script with neither
- * `--self-test` nor `--toolchain-needed`. Throws on a condition `admitsMergeGroup` cannot judge, or when no
- * judgment step is found, so the fixture never runs a leg it misread.
+ * The steps this fixture may execute: every `run:` step but the self-tests (the self-test is what runs this fixture).
+ * Whether each one runs is decided as the job goes, by `conditionHolds` over the outputs written so far. Throws when
+ * the workflow names no judgment step for the queue leg.
  */
 export function queueLegCommands(text) {
-  const steps = workflowSteps(text);
-  for (const s of steps) {
-    if (admitsMergeGroup(s.condition) === null) throw new Error(`step "${s.name}" has an if: this fixture cannot judge: ${s.condition}`);
+  const steps = workflowSteps(text).filter((s) => s.run !== null && !/check-governed-queue-guard\.mjs --self-test/.test(s.run));
+  if (!steps.some((s) => /check-governed-queue-guard\.mjs/.test(s.run) && !/--toolchain-needed/.test(s.run) && conditionHolds(s.condition, {}))) {
+    throw new Error('the workflow runs no guard judgment on the queue leg');
   }
-  const queue = steps.filter((s) => admitsMergeGroup(s.condition) && s.run !== null);
-  const selfTest = queue.findIndex((s) => /check-governed-queue-guard\.mjs --self-test/.test(s.run));
-  if (selfTest === -1) throw new Error('the queue leg runs no guard self-test');
-  const judgments = queue.filter((s) => /check-governed-queue-guard\.mjs/.test(s.run) && !/--self-test|--toolchain-needed/.test(s.run));
-  if (judgments.length !== 1) throw new Error(`the queue leg runs ${judgments.length} judgment step(s), not one`);
-  return [...queue.slice(0, selfTest), judgments[0]];
+  return steps;
 }
 
 /** `${{ expr }}` in a step's env value, replaced from `known`; an expression it does not know throws. */
@@ -112,6 +113,13 @@ export function expandExpressions(value, known) {
     if (!(expr in known)) throw new Error(`the fixture does not know the expression \${{ ${expr} }}`);
     return known[expr];
   });
+}
+
+/** `steps.ID.outputs.KEY` expressions for every output written so far. */
+function stepOutputExpressions(outputs) {
+  const known = {};
+  for (const [id, values] of Object.entries(outputs)) for (const [k, v] of Object.entries(values)) known[`steps.${id}.outputs.${k}`] = v;
+  return known;
 }
 
 function startApi(headSha) {
@@ -163,7 +171,8 @@ function runBash(script, { cwd, env }) {
 /**
  * Build the fixture repository from `instrumentRoot` and run the queue leg of `workflowText` on it.
  * `head: 'governed'` drops `FIXTURE_DROPPED_ROWS` and edits `FIXTURE_ADR`; `head: 'clear'` edits `README.md` only.
- * Resolves `{ code, out, steps }` — the judgment's exit code and the combined output of every step run — or
+ * Resolves `{ code, out, steps, outputs }` — the job's exit code, the output and names of every step run, and the
+ * step outputs written — or
  * `{ code: null, error }` when the fixture itself could not be built or read.
  */
 export async function runQueueLegFixture({ instrumentRoot, workflowText, head = 'governed' }) {
@@ -226,19 +235,29 @@ export async function runQueueLegFixture({ instrumentRoot, workflowText, head = 
     };
     delete baseEnv.GITHUB_STEP_SUMMARY;
     delete baseEnv.GH_TOKEN;
-    let last = { code: null, out: '' };
+    // The job as Actions runs it: a step whose `if:` holds runs; the first failure ends the job with its code.
+    const outputs = {};
     const outs = [];
+    const ran = [];
     for (const step of commands) {
+      if (!conditionHolds(step.condition, outputs)) continue;
       const env = { ...baseEnv };
-      for (const [k, v] of Object.entries(step.env)) env[k] = expandExpressions(v, known);
+      for (const [k, v] of Object.entries(step.env)) env[k] = expandExpressions(v, { ...known, ...stepOutputExpressions(outputs) });
+      const outFile = join(dir, `output-${ran.length}`);
+      writeFileSync(outFile, '');
+      env.GITHUB_OUTPUT = outFile;
       const cwd = step.workingDirectory === null ? root : expandExpressions(step.workingDirectory, known);
-      last = await runBash(step.run, { cwd, env });
-      outs.push(`$ ${step.name}\n${last.out}`);
-      if (last.code !== 0 && step !== commands[commands.length - 1]) {
-        return { code: null, error: `step "${step.name}" exited ${last.code}`, out: outs.join('\n'), steps: commands.map((s) => s.name) };
+      const result = await runBash(step.run, { cwd, env });
+      ran.push(step.name);
+      outs.push(`$ ${step.name}\n${result.out}`);
+      if (step.id) {
+        outputs[step.id] = Object.fromEntries(
+          readFileSync(outFile, 'utf8').split('\n').filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
+        );
       }
+      if (result.code !== 0) return { code: result.code, out: outs.join('\n'), steps: ran, outputs };
     }
-    return { code: last.code, out: outs.join('\n'), steps: commands.map((s) => s.name) };
+    return { code: 0, out: outs.join('\n'), steps: ran, outputs };
   } catch (error) {
     return { code: null, error: String(error?.message ?? error).split('\n')[0], out: '', steps: [] };
   } finally {

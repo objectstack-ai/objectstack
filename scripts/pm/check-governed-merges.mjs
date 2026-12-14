@@ -1288,7 +1288,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⭐ the git reader handed to the guard\'s readers carries STDIN (`check-attr --stdin`)': 6,
   // The register a merge landed under (maintainer ruling 2026-11-21, option A): the sweep judges each of this
   // repository's merges with its first parent's register as well as the running one.
-  '⚖️ the sweep judges each merge with the register its parent carried': 13,
+  '⚖️ the sweep judges each merge with the register its parent carried': 14,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -12411,7 +12411,11 @@ async function selfTest() {
       const entry = entryUnderBothRegisters((register) => classify(register ?? current), reading);
       assert('⭐ the merge is LISTED, by the register its parent carried', entry !== null && entry.registerAt === fx.base, JSON.stringify(entry));
       assert('and its surfaces are the dropped rows', entry !== null && dropped.every((id) => entry.surfaces.some((s) => s.id === id)), JSON.stringify(entry?.surfaces?.map((s) => s.id)));
-      assert('the report says which register listed it', /register at its parent [0-9a-f]{9}, the register it landed under/.test(parentRegisterCell(entry ?? {})), parentRegisterCell(entry ?? {}));
+      assert('the report says which register listed it', /register at its parent [0-9a-f]{9}, the one it landed under, lists surfaces the running register does not/.test(parentRegisterCell(entry ?? {})), parentRegisterCell(entry ?? {}));
+      const both = entryUnderBothRegisters((register) => classifyCommit(commit, [...paths, 'AGENTS.md'], self, null, register ?? current), reading);
+      assert('when both registers list a merge, the entry JOINS their surfaces and still names the parent\'s register',
+        both !== null && ['adr', 'guard-register', 'agents-md'].every((id) => both.surfaces.filter((s) => s.id === id).length === 1) && both.registerAt === fx.base,
+        JSON.stringify(both?.surfaces?.map((s) => s.id)));
       const again = await reader(fx.merge);
       assert('one load per register blob, however many merges share it', again.ok && loads === 1, String(loads));
       const sameBlob = makeParentRegisterReader({ root: fx.root, currentRegister: current, currentBlob: fx.baseBlob, load: async () => { throw new Error('must not load'); } });

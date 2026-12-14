@@ -22,7 +22,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -237,11 +237,124 @@ export function entryUnderBothRegisters(classify, reading) {
   if (!reading?.ok || reading.current) return now;
   const then = classify(reading.register);
   if (then === null) return now;
-  return now === null ? { ...then, registerAt: reading.parent } : then;
+  // Both registers' surfaces, the parent's first; `registerAt` marks an entry the parent's register adds to.
+  const nowSurfaces = now?.surfaces ?? [];
+  const added = (then.surfaces ?? []).filter((s) => !nowSurfaces.some((n) => n?.id === s?.id));
+  const surfaces = [...(then.surfaces ?? []), ...nowSurfaces.filter((n) => !(then.surfaces ?? []).some((s) => s?.id === n?.id))];
+  return { ...(now ?? {}), ...then, surfaces, humanMerge: Boolean(then.humanMerge || now?.humanMerge), ...(added.length > 0 ? { registerAt: reading.parent } : {}) };
 }
 
-/** The report line for an entry only its parent's register lists; '' for every other entry. */
+/** The report line for an entry whose parent's register lists surfaces the running one does not; '' otherwise. */
 export function parentRegisterCell(entry) {
   if (typeof entry?.registerAt !== 'string' || entry.registerAt === '') return '';
-  return `      register: listed by the register at its parent ${entry.registerAt.slice(0, 9)}, the register it landed under\n`;
+  return `      register: the register at its parent ${entry.registerAt.slice(0, 9)}, the one it landed under, lists surfaces the running register does not\n`;
+}
+
+// ── the queue leg's two passes ──────────────────────────────────────────────
+//
+// The FIRST pass runs before any workflow step that runs content from the queued tree (the toolchain install runs its
+// lifecycle scripts and a local action), so its verdict and its proof of its own copy rest on nothing that tree wrote.
+// It judges with the generated-surface candidates DEFERRED (governed), and passes only when the change clears, or when
+// every refusal rests on those candidates alone. The SECOND pass, after the install, runs the generator and decides
+// exactly the candidates the first pass handed it — and nothing else: it reads no API and judges no other path.
+
+/** The guard's pass arguments. Neither names the single judgment the pull_request leg and a seat's run make. */
+export const FIRST_PASS_FLAG = '--first-pass';
+export const SECOND_PASS_FLAG = '--second-pass';
+/** The second pass's input: the first pass's `deferred` step output. */
+export const DEFERRED_FLAG = '--deferred';
+export const PASS_SINGLE = 'single';
+export const PASS_FIRST = 'first';
+export const PASS_SECOND = 'second';
+
+/** Which pass an argv names; both at once throws. */
+export function judgmentPassFrom(argv) {
+  const list = Array.isArray(argv) ? argv.map(String) : [];
+  const first = list.includes(FIRST_PASS_FLAG);
+  const second = list.includes(SECOND_PASS_FLAG);
+  if (first && second) throw new Error(`${FIRST_PASS_FLAG} and ${SECOND_PASS_FLAG} name two passes at once`);
+  return first ? PASS_FIRST : second ? PASS_SECOND : PASS_SINGLE;
+}
+
+/** The `--deferred` value in an argv (`--deferred=VALUE` or `--deferred VALUE`), or null. */
+export function deferredFrom(argv) {
+  const list = Array.isArray(argv) ? argv.map(String) : [];
+  for (let i = 0; i < list.length; i += 1) {
+    if (list[i].startsWith(`${DEFERRED_FLAG}=`)) return list[i].slice(DEFERRED_FLAG.length + 1);
+    if (list[i] === DEFERRED_FLAG) return list[i + 1] ?? null;
+  }
+  return null;
+}
+
+/**
+ * The first pass's decision from its two judgments: `held` (candidates deferred, governed) and `presumed` (the same
+ * change with every unfenced candidate lifted, or null when it was not asked). Answers `{ code, outputs, lines }`:
+ *
+ *   - `held` clears                         → exit 0, `second_pass=none`;
+ *   - `held` refuses, no candidate deferred → `held`'s code, `second_pass=none`;
+ *   - `held` refuses, `presumed` clears     → exit 0, `second_pass=needed` and `deferred` = `{ code, paths }`, so the
+ *                                             second pass refuses on `held`'s code unless it certifies every path;
+ *   - anything else                         → `held`'s code, `second_pass=none`.
+ */
+export function firstPassDecision({ held, presumed = null, deferred = [] }) {
+  const paths = [...new Set((Array.isArray(deferred) ? deferred : []).filter((p) => typeof p === 'string' && p !== ''))].sort();
+  if (held?.code === 0) return { code: 0, outputs: { second_pass: 'none' }, lines: ['FIRST PASS: clear — no second pass.'] };
+  if (paths.length === 0) return { code: held.code, outputs: { second_pass: 'none' }, lines: ['FIRST PASS: refused — no generated-surface candidate was deferred, so no second pass.'] };
+  if (presumed?.code === 0) {
+    return {
+      code: 0,
+      outputs: { second_pass: 'needed', deferred: JSON.stringify({ code: held.code, paths }) },
+      lines: [
+        `FIRST PASS: every refusal above rests on ${paths.length} generated-surface candidate(s) alone: ${paths.join(', ')}.`,
+        '   The second pass decides them with the generator after the toolchain install; this step passes so that it',
+        `   can run, and the job refuses on exit ${held.code} unless the second pass certifies every one of them.`,
+      ],
+    };
+  }
+  return { code: held.code, outputs: { second_pass: 'none' }, lines: ['FIRST PASS: refused on more than the deferred generated-surface candidates — no second pass.'] };
+}
+
+/** Append `key=value` lines to `$GITHUB_OUTPUT`; false when there is no such file or it cannot be written. */
+export function writeStepOutputs(env, outputs) {
+  const file = env?.GITHUB_OUTPUT;
+  if (typeof file !== 'string' || file === '') return false;
+  const lines = Object.entries(outputs ?? {}).map(([k, v]) => `${k}=${String(v).replace(/[\r\n]+/g, ' ')}`);
+  try {
+    appendFileSync(file, `${lines.join('\n')}\n`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The SECOND pass: decide the candidates the first pass deferred, and nothing else. `deferredArg` is the first pass's
+ * `deferred` output; `rows` the diff as read; `recompute(hitsByEntry, options)` the generator recompute on the judged
+ * tree; `groupHits` and `isCandidate` the register's own readers; `refusalCodes` the codes a first pass may hand over.
+ * Answers `{ code, lines }`: 0 when every deferred path is certified, the handed code when any one is not, `cannotRun`
+ * when the handover itself does not read.
+ */
+export async function decideDeferredCandidates({ deferredArg, rows, mergeBase, recompute, groupHits, isCandidate, refusalCodes, cannotRun }) {
+  const refuse = (why) => ({ code: cannotRun, lines: [`⛔ the first pass's handover does not read: ${why}. Nothing was decided; this is not a clear.`] });
+  let handed;
+  try {
+    handed = JSON.parse(String(deferredArg ?? ''));
+  } catch {
+    return refuse(`${DEFERRED_FLAG} is ${deferredArg === null || deferredArg === '' ? 'absent' : 'not JSON'}`);
+  }
+  const diffPaths = new Set((Array.isArray(rows) ? rows : []).flatMap((r) => r?.paths ?? []));
+  const paths = Array.isArray(handed?.paths) ? handed.paths : null;
+  if (!Number.isInteger(handed?.code) || !refusalCodes.includes(handed.code)) return refuse(`code ${JSON.stringify(handed?.code ?? null)} is not a refusal code`);
+  if (paths === null || paths.length === 0 || !paths.every((p) => typeof p === 'string' && p !== '')) return refuse('it names no paths');
+  const strays = paths.filter((p) => !isCandidate(p) || !diffPaths.has(p));
+  if (strays.length > 0) return refuse(`${strays.length} path(s) are not generated-surface candidates in this diff: ${strays.slice(0, 3).join(', ')}`);
+  const provenance = await recompute(groupHits(paths), { allPaths: [...diffPaths], baseRef: mergeBase, cache: new Map() });
+  const lines = paths.map((p) => {
+    const reading = provenance.get(p);
+    return reading?.pureRegeneration === true ? `  ℹ️  certified ${p}: ${reading.reason}` : `  ⛔  NOT certified ${p}: ${reading?.reason ?? 'no reading'}`;
+  });
+  const uncertified = paths.filter((p) => provenance.get(p)?.pureRegeneration !== true);
+  return uncertified.length === 0
+    ? { code: 0, lines: [...lines, `SECOND PASS: all ${paths.length} deferred candidate(s) certified — the first pass's verdict stands as clear.`] }
+    : { code: handed.code, lines: [...lines, `SECOND PASS: ${uncertified.length} of ${paths.length} deferred candidate(s) not certified — refused on the first pass's exit ${handed.code}.`] };
 }
