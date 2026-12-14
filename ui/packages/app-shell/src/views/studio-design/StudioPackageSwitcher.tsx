@@ -117,7 +117,7 @@ export function studioPairLabel(packageId: string, rows: readonly StudioSwitcher
   const base = customizationBasePackageId(packageId);
   if (!base) return null;
   const row = rows.find((r) => r.id === base);
-  return row ? tFormat('engine.studio.pkg.pairLabel', locale, { base: row.label }) : null;
+  return row ? tFormat('engine.studio.pkg.pairLabel', locale, { app: row.label }) : null;
 }
 
 /** The first active app the server says `packageId` ships, or `null`. */

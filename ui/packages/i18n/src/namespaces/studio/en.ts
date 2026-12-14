@@ -3961,7 +3961,7 @@ const STUDIO_EN: Record<string, string> = {
   // 2026-11-26): the way back, then the package switcher. Studio's row reads
   // `engine.studio.mark` for its name.
   // objectstack#41215 — an open `<base>.custom` pair, named by its base app.
-  'engine.studio.pkg.pairLabel': '{base} (customization)',
+  'engine.studio.pkg.pairLabel': '{app} (customization)',
   'engine.studio.pkg.switcher': 'Switch package',
   'engine.studio.pkg.search': 'Search packages',
   'engine.studio.pkg.noMatches': 'No package matches',

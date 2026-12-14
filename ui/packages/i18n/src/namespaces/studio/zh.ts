@@ -3510,7 +3510,7 @@ const STUDIO_ZH: Record<string, string> = {
   // 2026-11-26): the way back, then the package switcher. Studio's row reads
   // `engine.studio.mark` for its name.
   // objectstack#41215 — 打开的 `<base>.custom` 配对包，以其基础应用命名。
-  'engine.studio.pkg.pairLabel': '{base}（定制）',
+  'engine.studio.pkg.pairLabel': '{app}（定制）',
   'engine.studio.pkg.switcher': '切换软件包',
   'engine.studio.pkg.search': '搜索软件包',
   'engine.studio.pkg.noMatches': '没有匹配的软件包',
