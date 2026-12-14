@@ -389,12 +389,12 @@ lines, project + tasks) and save them **atomically**, prefer, in order:
    relatedList: 'invoice_line' }]`. Its standard New/Edit forms (modal,
    drawer, full-page) then draw the children there and save them in one
    `/api/v1/batch`. A parent or child declaring `enable.apiMethods` must list
-   `'bulk'`, or that save is refused; a child without it also gets no Add on
-   its related tab, a batch write too. `inlineEdit` only picks how rows are
+   `'bulk'`, or that save is refused; a child without it also gets no Add and no
+   bulk delete on its related tab, batch writes too. `inlineEdit` only picks how rows are
    edited, `'grid'` / `'form'` or left out:
    **objectstack-data → Relationships → Inline Editing**.
 
-2. **`object-master-detail-form` page block (bespoke layout).** Use a page only
+2. **`object-master-detail-form` page block.** Use a page only
    for free-form layouts: `details: [{ childObject }]`.
 
 **Line-item grid behaviors (`grid` mode).** Every behaviour of the editable
