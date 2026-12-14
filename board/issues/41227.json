@@ -1,0 +1,35 @@
+{
+  "number": 41227,
+  "kind": "pull_request",
+  "title": "docs(skills): objectstack-data trap 3 names the doors that refuse a kernel-object extension",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "documentation",
+    "domain:skills",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T06:02:44Z",
+  "updated_at": "2026-12-14T08:13:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41227",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsAPPAWCxH6dr4xdwxh3u2zq)_\n\nFixes #41218\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 数据建模技能的入口页里有一句话说「平台内核对象(比如用户表)不能扩展,会被拒绝」,但没说是在哪一步被拒绝。只读入口页的 AI 会以为任何对内核对象的扩展都会被拒。实际上只有把扩展作为一条元数据去保存、发布、恢复,或者安装配对的定制包时才会被拒;随代码发布的包在启动时登记的扩展不经过这道检查。\n- 现在这句话写明了「保存、发布、恢复和安装配对包时」被拒,完整说明仍在它链接的参考页里。\n- 只改了说明文字,平台行为不变,可以直接撤回。入口页字数上限没有动:同一页里删掉了两处别处已经写明的重复话,正好抵掉新增的字。\n- 请审批并合并。\n\n## What changes\n\n`skills/objectstack-data/SKILL.md` trap 3 said a kernel object (scope `system`/`cloud`: `sys_user`) is not extended, \"`400` at `extend`\", naming no door. It now reads \"`400` at `extend` on save, publish, restore and pair install\". The link to § Object Extension Model of `references/examples-objects.md`, which carries the full qualifier, stays.\n\nRead from `origin/main` 4b50c2e0, not from the card:\n\n- `packages/metadata-protocol/src/protocol-object-extension-item.ts`, step 5a of `objectExtensionItemRefusal`: the kernel-owner refusal, with the docblock's own words \"Only these doors ask it: a code package's `objectExtensions` (plugin-auth on `sys_sso_provider`) are registered by the engine at boot and never come here\".\n- The three callers of `objectExtensionItemRefusal`: `protocol-save.ts` (save), `protocol-history-and-publish.ts` (the publish gate, door word `'publish'`) and `protocol-authoring-gate.ts` `restoredBodyWriter` (restore).\n- `packages/qa/dogfood/test/kernel-object-extension-refused.dogfood.test.ts`: the refusal as a draft and as a direct save, and the control that a code package still extends a kernel object at boot.\n\n- A pair's install (contract review 7689560819, N1): `packages/cloud-connection/src/marketplace-install-local-plugin.ts` step 4 writes every item of the pair through `saveMetaItem` with `mode: 'publish'`, which reaches step 5a through the save caller. The entry names it as the fourth door, as the reference page does.\n\nThe trap does not name Studio's Add field, on purpose: it stops earlier with a `409` and never reaches step 5a.\n\nFiles:\n\n- `skills/objectstack-data/SKILL.md`: trap 3, plus the paying cut below.\n- `.changeset/41218-data-skill-kernel-extension-doors.md`: `@objectstack/skills` patch.\n\n### Budget\n\nThe entry was 8998 bytes against its 9 KB budget. The new words cost 43 bytes. Paid in the same file by two cuts, 41 bytes: \", inherited from its master\" in the `sharingModel` bullet (the value's own name says it, and `rules/relationships.md` states \"Inherits parent\" in the `master_detail` row), and \", an extension\" in the first row of § Where to go (trap 3 links the same page's § Object Extension Model by anchor). The entry is 9000 bytes. Its ratchet row stays 2245 (`ceil(8980 / 4)`), so `scripts/check-skills-token-ratchet.mjs` is not touched and no ruling is invoked.\n\nNo eval is changed. No `expected_output` under `skills/objectstack-data/evals/` quotes the old clause or the cut one (grep, no hit).\n\n## Tests\n\nNo runtime code changes, so no unit test is added and nothing is ablated. The full derived set ran at the first commit's tree (head `4db29e53`); after the contract-review delta the ratchet, `check:skill-identifier-liveness`, `check:doc-authoring`, `check:skill-links`, `check:skill-served-sections` and `check:closed-ceremony-text` ran again at `d9e67cf3`, each exit 0. At `4db29e53`:\n\n- `node scripts/check-skills-token-ratchet.mjs`: exit 0, \"63 authored bundle file(s) within their ceilings\".\n- `pnpm check:skill-identifier-liveness`: exit 0.\n- Derived gates (`dispatch-gates.mjs --commands`, 54 families): 52 exit 0, after building spec, formula and lint.\n- 2 NOT MEASURED, left to CI: `check:dual-build-cjs-loads` and `check:lean-entry-closure` each exit 3, prerequisite not met (they read `dist/` of every package).\n- `--ran` reconciliation: 54 derived, 52 run, 2 NOT-MEASURED, 0 unrun.\n\n## Live check\n\nNOT MEASURED: the claude CLI is not signed in in this container, so `skill-evals` cannot start. The eval seat runs it.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcSYWHe2UXRWVpbNo6W\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcSYWHe2UXRWVpbNo6W -->\n"
+}

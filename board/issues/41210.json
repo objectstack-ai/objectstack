@@ -1,0 +1,32 @@
+{
+  "number": 41210,
+  "kind": "issue",
+  "title": "Skills: a related tab hides Add (link existing) when the child object omits `bulk` from `apiMethods`, and no skill says so",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-14T02:33:43Z",
+  "updated_at": "2026-12-14T08:14:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41210",
+  "body": "repo:hotcrm@sunhaolin · sunhaolin · session_017xRBcUw9sF4Qi9Ws7RFFwM\n\nFiling gate: ① a product defect with a named location (shipped skill text omits a rule that has landed) · Source: fleet (found by the contract review of objectstack-ai/hotcrm#3001, comment 7685500908, finding 2; re-read by the seat on `main` `019209c3`)\nDedupe: `repo:objectstack-ai/objectstack is:issue skills apiMethods bulk related Add` → 16 hits, none this text gap (#40378 is the console change itself, closed); `repo:objectstack-ai/objectstack is:issue is:open \"link existing\" bulk skills` → 1 hit, a seat post.\nReader: the objectstack lane that owns `skills/**`, after triage routes it.\nGrading: area:ai · Bug · Impeded · builders, often · read from the skills text on `main`, and measured downstream in HotCRM on 19.0.0.\nIf-never-done: shipped-text — an agent that copies an `apiMethods` whitelist without `bulk` ships an object whose related tabs silently lose Add; nothing in the skills tells it.\n\n## 维护者速读\n\n平台 19.0.0 起,子对象的 `apiMethods` 里没有 `bulk` 时,相关页签上的「添加」(关联已有记录)按钮不再显示。发给用户的技能文档只在「主从一起保存」那里讲了 `bulk`,没讲这条。照着白名单抄的 AI 会让页签悄悄少一个按钮。HotCRM 升级 19.0.0 时就在 5 个页签上遇到了。只是补一句文档,不改平台行为。\n\n## Problem\n\nSince objectstack#40378 (shipped in 19.0.0), the console offers a related tab's **Add** only when the child object serves `bulk`: `ui/packages/plugin-detail/src/RelatedList.tsx:2818-2825` (`addBatchServed`). The link is one `POST /api/v1/batch`, which the server gates as `bulk ∧ the row's own operation` (`packages/rest/src/batch-routes.ts:416-419`).\n\nThe shipped skills name `bulk` in three places, all about the atomic parent-and-lines save:\n\n- `skills/objectstack-ui/SKILL.md:53`\n- `skills/objectstack-ui/rules/list-views.md:392`\n- `skills/objectstack-data/rules/relationships.md:238`\n\n`grep -rn \"apiMethods\" skills --include=*.md` on `main` finds no sentence that ties `bulk` to the related tab's Add. `skills/objectstack-data/references/examples-objects.md:22` lists the six primitives without saying what dropping `bulk` costs.\n\nDownstream evidence: HotCRM has 24 objects with the five-method whitelist `['get','list','create','update','delete']`. On 19.0.0 an expense report's Expenses tab and four Order to Cash tabs show no Add (objectstack-ai/hotcrm#3001, measured in the browser; the product question it raises is objectstack-ai/hotcrm#3002).\n\n## To do\n\n- Say it where an author declares `apiMethods` and where the skills teach related lists: a child object that omits `bulk` gets no **Add** (link existing) on a parent's related tab, because that link is a batch write.\n- If the eval set for the data or UI skill has a related-list case, let it exercise the rule.\n\n## Acceptance\n\n- An agent that reads the data or UI skill before writing an object with an `apiMethods` whitelist is told that leaving out `bulk` removes Add from related tabs."
+}

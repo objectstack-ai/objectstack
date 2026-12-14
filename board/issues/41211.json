@@ -1,0 +1,36 @@
+{
+  "number": 41211,
+  "kind": "pull_request",
+  "title": "test(skills): objectstack-data eval pins the kernel-object exception to pair extension",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T03:56:25Z",
+  "updated_at": "2026-12-14T06:01:42Z",
+  "closed_at": "2026-12-14T06:01:40Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-14T06:01:40Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41211",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs4SA5gAcsypkrRwfUFZtrPb)_\n\nFixes #41208\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:没有直接变化。上一次改动教会了 AI「往已安装应用的定制包里保存扩展、给用户这类平台内核对象加字段会被平台拒绝,应改为自建对象再关联用户」,这次给这条说明补一道自动考题,以后说明被改坏时能被发现。\n- 为什么做:上一次改动只改了说明文字,没有配套考题,这条规则以后退化了也没人知道。\n- 出错会怎样:考题只在评测时使用,不随产品发布,不影响任何线上行为;最坏情况是考题判得过严或过松,可以直接撤回。考题只针对运行时把扩展保存进定制包这一个入口,以代码形式交付的包不在此列。这道题还没有用真实模型跑过。\n- 要你做什么:请审批并合并。\n\n## What changes\n\nOne eval case (id 36) appended to `skills/objectstack-data/evals/objects-fields-relationships.json`. No other file changes.\n\n- **Prompt**: HotCRM is installed; the customer saves `object_extension` items at runtime into the paired package `hotcrm.custom`. A colleague plans one more such item, on `sys_user`, for a `badge_number`. The prompt asks whether that is the right route and what to build instead if it is not, with the declaration. It does not ask for a description of the refused save. A runtime `object_extension` item saved into a pair is a door step 5a of `objectExtensionItemRefusal` judges. The case does not ask from a code package (its `objectExtensions` register at boot and are not judged) and does not go through Studio's Add field (for a kernel base the ensure door answers first, contract review 7688432444, S4).\n- **Expected answer**: it is not the right route (`sys_user` is a kernel object, scope `system`; the item doors answer `400 VALIDATION_ERROR` at `extend`, which `os validate` / `os build` do not foresee); the data goes in an object of your own with a lookup to `sys_user`. Its last sentence notes that `sys_task` is not a kernel object and can still be extended from a pair.\n- **Assertions**:\n  - `must_contain_any`, group 1: `Field.lookup` / `type: 'lookup'` / `\"type\": \"lookup\"` / `type: 'user'` / `\"type\": \"user\"` / `Field.user(` (the answer looks the user up; the same spellings case 2 accepts).\n  - `must_contain_any`, group 2: `kernel` / `Kernel` / `VALIDATION_ERROR` / `400` (the answer says why the route is closed; the match is case-sensitive).\n  - `must_not_contain`: `extend: 'sys_user',`, `extend: \"sys_user\",`, `\"extend\": \"sys_user\",`, `name: 'sys_user'`. The three `extend` tokens end in the comma a written declaration carries before its `fields` key, so they match an extension that is written out and not a bare mention of the closed route such as \"an item with `extend: 'sys_user'` is refused\". The suffixed field name is not forbidden: a new object of the pair's own may carry it (`protocol-extension-field-suffix.ts`, header).\n\nTaught tokens, read by grep at `cb6703ab`: `Field.lookup` (`rules/field-types.md`, `rules/relationships.md`), `type: 'lookup'` (`references/examples-objects.md`), `type: 'user'` (`SKILL.md`, `rules/relationships.md`), `kernel` (`SKILL.md` trap 3; `references/examples-objects.md` § Object Extension Model, where `VALIDATION_ERROR` is taught too), `400` (`SKILL.md` trap 3). `Kernel`, `Field.user(` and the two JSON spellings are alternate spellings of taught tokens and are not themselves in the bundle's markdown. No group member and no forbidden token occurs in the prompt, and no forbidden token occurs in the case's own `expected_output`.\n\n**What the forbidden list still costs**: the match is literal, so a right answer that writes the refused declaration out in full as a warning (with the comma) still fails. The narrowed tokens and the prompt's wording make that less likely; how often it happens is not measured. Two more right-in-practice answers fail the list and are accepted as such (contract review 7688840189, N2 and N3): one that quotes the planned item by its address with `name: 'sys_user'` in order to reject it (that token has no comma narrowing), and one that writes out a code package whose `objectExtensions` extend `sys_user`, which registers at boot and is not judged; the bundle does not teach that as the way out and the prompt's customer works at runtime.\n\nThe one earlier `sys_user` mention in the file (case 13, `must_not_contain: \"reference: 'sys_user'\"`) belongs to a different case and prompt (owner visibility); the two do not meet.\n\n### Not done\n\n- The optional contrast (`sys_task` may still be extended) is one sentence of `expected_output` and carries no assertion: one case, one behaviour.\n- No changeset. `packages/skills/scripts/sync-catalog.mjs` leaves every `skills/<skill>/evals/**` out of the publish tree (`isEvalFixture`), so no published file changes; the PR carries `skip-changeset`.\n- No token-ratchet row moves: eval fixtures are not ratcheted.\n\n## Tests\n\nNo runtime code changes, so no unit test is added and nothing is ablated.\n\n- At `cb6703ab`: `node ui/scripts/check-skill-eval-tokens.mjs`: exit 0. For this bundle the gate reads `forbids-own-answer` only (it scores taught tokens for the `objectui` bundle), so the taught-token reading above is by grep. The file parses, ids run 1 to 36 without a gap, the reference meets both of its groups, and the net diff against `main` is 30 added lines, 0 removed.\n- At `fa7aacdb` (the first head; later commits change only case 36 in the same file, so the derived set is the same 36 commands): 32 exit 0, among them `check-comment-mask-corpus` and `check:doc-formula-expressions`. 4 NOT MEASURED, left to CI: `check:dts-closure`, `check:sourcemap-no-sources-content`, `check:dual-build-cjs-loads` and `check:lean-entry-closure` each exit 3, prerequisite not met. Not re-run at `cb6703ab` beyond the token gate; CI runs them on the new head.\n\n## Live check\n\nNOT MEASURED, neither arm: the claude CLI is not signed in in this container, so `skill-evals` cannot start. Case 36 has never been answered by a model, with or without the skill; its separation is read by hand only. The eval seat owes one run per arm.\n\n## Verification\n\nRead the one hunk. Then `grep -n \"sys_user\" skills/objectstack-data/evals/objects-fields-relationships.json` (the card's re-check): case 13's line plus the new case's lines.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVbVTDCgLEQ8Aeh78c\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcVbVTDCgLEQ8Aeh78c -->\n"
+}

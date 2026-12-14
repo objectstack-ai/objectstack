@@ -1,0 +1,33 @@
+{
+  "number": 41218,
+  "kind": "issue",
+  "title": "objectstack-data SKILL.md trap 3 says a kernel-object extension is refused without naming which doors refuse it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-14T04:54:30Z",
+  "updated_at": "2026-12-14T08:13:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41218",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcTVWF9UDQcb6CXxvcp\n\nFiling gate: ① (shipped text overclaims shipped behaviour) · Source: fleet — follow-up found by the L2 review of PR #41211 (card #41208, record 7688021179) in merged PR #41207 (card #41206).\nIf-never-done: shipped-text\nDedupe: open search `kernel object trap SKILL.md` → none (only the unrelated sweep #31112).\nReader: the s8-ai zone of seat repo:objectstack#8, one os-dev dispatch (Tier H, `skills/**`, fable tier).\n\nGrading: `area:ai` · Task · p2 · evidence: `skills/objectstack-data/SKILL.md` L57 on main, read at filing.\n\n## Today\n`skills/objectstack-data/SKILL.md` L57 (trap 3) says a kernel object (scope `system`/`cloud`: `sys_user`) cannot be extended, \"`400` at `extend`\". Only the judged doors refuse that extension: save, publish, restore, and a pair's install. A code package's `objectExtensions` register at boot, and nothing judges them there. `references/examples-objects.md` (about L305, Object Extension Model) carries that nuance; trap 3 does not, so an AI reading only SKILL.md learns a broader rule than the platform enforces.\n\n## Asked\n- Reword trap 3 so it names the judged doors (or points to the reference's qualifier), without growing the claim. Stay inside SKILL.md's token budget: cut elsewhere if needed, or follow standing ruling 6513306068 B (cut duplicates first, then raise by measurement).\n- No behaviour change, and no eval change unless the reword changes what eval 36 (#41208) asserts.\n\nRe-check: `grep -n \"400\\` at \\`extend\\`\" skills/objectstack-data/SKILL.md`"
+}

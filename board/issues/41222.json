@@ -1,0 +1,31 @@
+{
+  "number": 41222,
+  "kind": "issue",
+  "title": "Skills: a related tab hides bulk delete when the child object omits `bulk` from `apiMethods`, and no skill teaches it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-14T05:15:39Z",
+  "updated_at": "2026-12-14T06:14:06Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41222",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcTVWF9UDQcb6CXxvcp\n\nFiling gate: ① (shipped behaviour the skills do not teach) · Source: fleet — follow-up from the L2 review of PR #41216 (card #41210, record 7688379044).\nIf-never-done: customer-visible — an AI that writes `apiMethods` without `bulk` on a child object silently removes the related tab's bulk delete, and nothing in the skills tells it.\nDedupe: open search `related bulk delete apiMethods` → #41210 only (Add / link-existing, in flight in PR #41216; this is the delete half).\nReader: the s8-ai zone of seat repo:objectstack#8, one os-dev dispatch (Tier H, `skills/**`, fable tier).\nSerial: PR #41216 is editing the same skill text for Add. Start from main after it merges.\n\nGrading: `area:ai` · Task · p2 · evidence: `ui/packages/plugin-detail/src/RelatedList.tsx` L3855 on main, read at filing.\n\n## Today\n`RelatedList.tsx` L3855: `tabBulkDeleteServed = !Array.isArray(tabDeleteOps) || tabDeleteOps.includes('bulk')`. When the child object declares `apiMethods` without `bulk`, the related tab offers no bulk delete. That is the fix of #40447 (closed completed 2026-12-11; before it, the action was offered and failed with a 405). The reviewer's \"wait until #40447 resolves\" is therefore already met. #41210 teaches the same gate for Add. Nothing in `skills/**` teaches the delete half.\n\n## Asked\n- Next to #41210's Add sentence, teach that omitting `bulk` from a child object's `apiMethods` also removes the related tab's bulk delete. Name the gate's real condition: no `apiMethods` array at all keeps bulk on.\n- Keep within the skill's token budget (cut duplicates first, standing ruling 6513306068 B). Add an eval assertion only if it fits the existing #41210 case.\n\nRe-check: `git grep -n \"tabBulkDeleteServed\" ui/packages/plugin-detail/src/RelatedList.tsx`"
+}

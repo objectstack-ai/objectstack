@@ -1,0 +1,33 @@
+{
+  "number": 41238,
+  "kind": "pull_request",
+  "title": "fix(lint): a parameter a {param} entry consumes sources no same-named required input",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T08:24:56Z",
+  "updated_at": "2026-12-14T08:26:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41238",
+  "body": "Fixes #40658\n\nClause-②: no\nMetadata-protocol: narrowed\nSkills-docs: none — no file under skills/ teaches a tool record's binding.input or its parameter pass-through (objectstack-ai's SKILL.md says to write no tool record); the author-facing teaching is content/docs/ai/tools.mdx and the rule's os explain text, both updated here\n\n## 维护者速读\n- 用户能看到什么变化：写 AI 工具记录的作者，在本地校验时就会被告知某个必填输入其实没有来源，而不是等到调用时才失败。\n- 为什么做：本地校验和调用时的检查对同一种写法判断不一致，这次让校验跟调用时的真实行为对齐。\n- 出错会怎样：只多报一条错误，不改调用行为；被报出的记录在调用时本来就拿不到这个输入，补一条映射即可通过。\n- 要你做什么：无。\n\n## What changes\n\n`ai-tool-binding-input-unsourced` (`packages/lint/src/validate-ai-tool-records.ts`) counted the record's same-named parameter as the source of a required action input even when a `{ param }` entry of `binding.input` already consumes that parameter under another key. The call-time door (`mapToolRecordInput`, `packages/runtime/src/tool-record-binding.ts`) never passes a mapped parameter a second time under its own name, so such a record validated clean and every call reached the action without the input.\n\nThe lint side now reads the door's rule: a parameter consumed by a `{ param }` entry is not a pass-through source (`passThroughParameters`). The door is unchanged. Both sides are pinned on the agreed shape:\n\n- lint: `input: { note: { param: 'subject' } }` on an action requiring `subject` is refused naming `subject`; controls pass with an explicit `subject` entry, or with a same-named parameter no entry consumes.\n- door: `mapToolRecordInput` with `input: { reason: { param: 'note' } }` and `note` supplied answers `{ reason }` only; adding `note: { param: 'note' }` answers both.\n\nProse follows the rule: the finding's message and hint, the `os explain` text (`rule-explanations/ai-tool-records.ts`) and `content/docs/ai/tools.mdx` (the binding paragraph and the rule table row).\n\nThe changeset is `minor` on `@objectstack/lint` with ADR-0087 disposition `already-registered tool-record-binding-target-checked tool-record-binding-judged-at-publish`: those entries register the unsourced-input refusal at `os validate` / `os lint` / `os build` and at publish, and this serves the same finding on a shape it missed.\n\nRead first, by risk:\n1. `packages/lint/src/validate-ai-tool-records.ts`, the `passThroughParameters` hunk and its one call site: the narrowing itself.\n2. `packages/lint/src/validate-ai-tool-records.test.ts`, the new `ai-tool-binding-input-unsourced` case and its two controls.\n3. `content/docs/ai/tools.mdx`, the binding paragraph: what authors are now told.\n\n## Tests\n\nRun at head `e667a083` unless noted.\n\n<details><summary>Targeted tests and typecheck</summary>\n\n- `pnpm --filter @objectstack/lint test` (at 7e61c18d, before the test-only typing fix): `Test Files 276 passed (276)`, `Tests 10840 passed (10840)`.\n- `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-ai-tool-records.test.ts`: `Tests 57 passed (57)`.\n- `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/tool-record-door.test.ts`: `Tests 47 passed (47)`.\n- `pnpm --filter @objectstack/lint typecheck`: exit 0, `check:test-typecheck: OK`.\n- `pnpm --filter @objectstack/runtime typecheck`: exit 0, `check:test-typecheck: OK`.\n\n</details>\n\n<details><summary>Ablation</summary>\n\nOn-disk mutation of the call site back to `declaredParameters(tool)` (the pre-fix reading), then the lint test file: `Tests 1 failed | 56 passed (57)`, the failing case being the new `{ param }`-consumed case. Restored with `git checkout`, tree clean.\n\n</details>\n\n<details><summary>Derived gate families (dispatch-gates --commands, head e667a083)</summary>\n\n`dispatch-gates --ran`: 99 derived families accounted for, 94 run green, 5 NOT MEASURED. `node scripts/check-adr-0087-registration.mjs --base origin/main` first answered exit 1 (no disposition marker); the marker was added and it re-ran exit 0 (`not-required (already-registered)`).\n\nNOT MEASURED, left to CI:\n- `node scripts/check-plugin-teardown-shape.mjs --self-test` (exit 3): the positive control is pinned to a commit this shallow clone cannot reach.\n- `pnpm --filter @objectstack/spec run check:skill-examples` (exit 3): refused before reading, the spec declarations were not built.\n- `pnpm check:dual-build-cjs-loads` (exit 3): prerequisite not met, refused before measuring.\n- `pnpm check:query-options-erasure`, `pnpm check:type-check-debt` (exit 124): killed at the 200s per-gate cap on the shared box, no verdict.\n\n</details>\n\n## Acceptance notes\n\n- The door already failed safe (a mapped parameter is not passed twice), so only the author-time verdict changes. A record this newly refuses never received the input at call time.\n- The ADR-0087 entry `tool-record-binding-target-checked` still says, in its `replacement`, that a source may be \"a parameter of the same name under parameters.properties\" without the consumed-parameter exception. It lives in `packages/spec` (outside this card's file surface) and is noted, not edited here.\n\n## Verification\n\n`pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-ai-tool-records.test.ts -t \"consumes\"`: expect 1 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DncPgr4MGeYXgH4MnJ\n"
+}

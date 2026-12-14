@@ -1,0 +1,31 @@
+{
+  "number": 41223,
+  "kind": "issue",
+  "title": "Object extensions docs: the kernel-object door table names Studio's Add field as judged at publish, but Studio refuses earlier with a 409",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "documentation",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-14T05:19:06Z",
+  "updated_at": "2026-12-14T06:14:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41223",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcTVWF9UDQcb6CXxvcp\n\nFiling gate: ① (shipped docs misstate shipped behaviour) · Source: fleet — finding from L1-a's review on PR #41213 (card #41188), reported to the seat 2026-12-14; related to trap 3 (#41218).\nIf-never-done: shipped-text\nDedupe: open search `kernel object door table Studio Add field 409` → none; #41218 covers the skill's trap 3, not this docs table.\nReader: the s8-ai zone of seat repo:objectstack#8, one os-dev dispatch (docs only, not Tier H). It can ride together with #41218 if the same dev takes both.\n\nGrading: `area:ai` · Task · p2 · evidence: `content/docs/data-modeling/object-extensions.mdx` \"Kernel objects\" table (~L413) on main, read at filing.\n\n## Today\nThe table's second row lists Studio's **Add field** among the runtime doors that refuse a kernel-object extension with `400` at save/publish/restore (step 5a). Per the reviewer, Studio never reaches that judge for a kernel object. It stops earlier, when it ensures the customization pair, with a `409` from `customizationPairEnsureRefusal` (`packages/metadata-protocol`). So the row names the wrong refusal for that door.\n\n## Asked\n- Verify the Studio path on main (which door returns what), then correct the table: either move Studio's Add field to its own row with the `409` it actually gets, or drop it from the `400` row, whichever matches the code.\n- Keep the wording consistent with #41218's trap 3 qualifier.\n\nRe-check: `grep -n \"Add field\" content/docs/data-modeling/object-extensions.mdx`"
+}

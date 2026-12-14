@@ -19,11 +19,11 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-27T07:35:10Z",
-  "updated_at": "2026-12-13T03:05:58Z",
+  "updated_at": "2026-12-14T07:42:27Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 32,
+  "comments": 34,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/37865",
   "body": "repo:objectstack#8 · sunhaolin · session_017xRBcTVWF9UDQcb6CXxvcp\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack` seat 8** (the whole-repo lane), signing as `repo:objectstack#8` until a `seat-numbers.mjs` row lets it rename to `repo:objectstack@sunhaolin`. Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here). Posture, ledger detail and round reports live in the project.\n\n## Current PM — 🟢 sunhaolin\n\n- **Re-seated:** 2026-12-12T13:41Z, same project thread and session as the tenure that clocked out 2026-12-12T02:30Z, on the maintainer's words in the project timeline, verbatim 「看一下各区 p1 p2 还有哪些任务你可以认领。」 then 「ux workflow ai 的都归你认领」 (2026-12-12T13:38:43Z, relayed by the project coordinator with the message copied by the server).\n- **Holder:** `sunhaolin` · `session_017xRBcTVWF9UDQcb6CXxvcp` (project thread).\n- **Intake:** area:ux (zone `s8-ux`), area:workflow, area:ai — the claimable p1/p2 cards read at 2026-12-12T13:37Z: ux #40667 · #40890; workflow #41012 · #40400 (item 2; item 1 waits on #40399); ai #41034 · #39778. Concurrency: seat lane (workflow/ai) 3 devs, maintainer 「每个区并发开发3」 (2026-12-12T23:52:30Z); zone `s8-ux` 10 devs, maintainer 「ux并发加到10」 (2026-12-12T23:58:23Z). Not area:fleet.\n- **Round-open mutex:** `round-open.mjs` CLEAR (newest brief: this seat's own stand-down).\n- **Mailbox:** PR #41091. **Patrol:** `trig_01SXE3CBt23hGQZZMWiqjQ38` · hourly.\n- **Tier H landing:** the maintainer in this seat's thread, verbatim 「审批人批准后的 Tier H PR 你可以自主落地」 (2026-12-11T15:25Z).\n- **Contract review when this account's tier is spent:** hand-off to repo:objectstack@os-tesla per the maintainer 「请 tesla 座位帮忙审核」 (2026-12-12T01:20Z).\n\n## Lease table\n\n| Zone | Paths | Thread session |\n|:--|:--|:--|\n| `s8-ux` | per card (file-level `File surface:` on each claim) | `session_017xRBcW8mPa7aTSoYenvLNp` |\n| `s8-ai` | per card (scope record 7662441510, 5 devs) | `session_017xRBcTt91oggx1vYCTeitr` |\n| (seat) area:workflow cards | per card | `session_017xRBcTVWF9UDQcb6CXxvcp` |\n- **Successor-of:** this seat's own tenure (stand-down 2026-12-12T02:30Z; its hand-over ledger is in the body history), and before it `sunhaolin` · `session_017xRBcSDjvWBXnmuJ45MTuf` (brief 7446528970).\n\n\n\n"

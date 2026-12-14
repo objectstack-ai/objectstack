@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-13T00:23:25Z",
-  "updated_at": "2026-12-13T01:16:22Z",
+  "updated_at": "2026-12-14T08:11:31Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41119",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Filing gate / Source\n\nDesign discussed with the maintainer before filing (rule: 「定稿之前你不要随便立卡」). Of three options (a: refuse to create packages in Studio on a code project; b: say where the package lives; c: write Studio changes back to `src/` as TS), the maintainer ruled on 2026-12-13: 「按收窄版 (b)」. The narrowed (b) is what this card describes. **TS write-back is explicitly out of scope.** It would contradict ADR-0146 D2 (code and Studio share one mechanism, the package is the unit of delivery) and would need its own ADR.\n\nFound in a fresh-database walkthrough on `main` `63416b1309`: `create-objectstack` project → `os dev` → new package in Studio → object, fields, records, app.\n\n## Dedupe\n\n- #30119 (closed) and its PRs #30336 and #30435, plus #30436, cover **`.custom` override packages**:\n  - the `os build` notice;\n  - the publish review sheet line in `DraftChangesPanel.tsx`, `savedToCustomization.tsx`;\n  - the item-header note.\n- None of them covers a package **created from scratch** in Studio.\n- #41098 is the `os build` half for those packages, which today counts `.custom` only. This card is the Studio half.\n\n## What happens\n\nA developer on `os dev` creates a package in Studio and builds an object and an app in it. Nothing in the new-package dialog or the Studio package header says where this work lives:\n- it is stored in `sys_metadata` in this deployment's database;\n- it is not in `src/`;\n- it is not in the `os build` artifact;\n- it moves only through `os package export`.\n\nThe developer learns this when the deploy comes up without the package.\n\nOn a hosted environment (no code project) this is correct as-is: there the package is the deliverable, and no notice is wanted.\n\n## Fix\n\n1. **Runtime signal.** The deployment exposes to the console whether it was started from a code project (`os dev` / `os start` with an `objectstack.config.ts`). None exists today. Hosted and cloud deployments do not set it.\n2. **When the signal is set, show one persistent line in two places:**\n   - the **new-package dialog** (`PackageFormDialog.tsx`);\n   - the **Studio package header**, for packages that are not part of the project's built artifact.\n\n   Suggested wording: \"This package is stored in this environment's database, not in your project's source or build. Move it with `os package export`.\"\n\n   Reuse `PACKAGE_EXPORT_COMMAND` from `savedToCustomization.tsx`. Keep the wording consistent with the `.custom` line from #30435.\n3. When the signal is unset, nothing changes.\n\n## Acceptance\n\n- [ ] On `os dev` from a scaffolded project:\n  - [ ] the new-package dialog shows the line;\n  - [ ] the header of a Studio-created package shows the line;\n  - [ ] a package that comes from `src/` does not show it.\n- [ ] On a deployment without the signal, neither line appears.\n- [ ] i18n keys exist for all shipped locales.\n- [ ] Tests pin both the signal-on and signal-off branches.\n\n## If never done\n\nNew developers keep building real work in Studio on a code project and lose it at the first deploy, with no warning at the point of creation.\n\n## Grading\n\np2. Data is not destroyed, and the work stays recoverable through `os package export` while the dev database lives. But it is silent and hits the first-customer path."

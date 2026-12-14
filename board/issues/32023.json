@@ -2,8 +2,8 @@
   "number": 32023,
   "kind": "issue",
   "title": "[PM seat] qa · seat 2 — ⏳ vacant",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -11,17 +11,22 @@
     "type": "Bot"
   },
   "labels": [
+    "lean-close",
     "pm:seat"
   ],
   "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-11-10T00:48:22Z",
-  "updated_at": "2026-12-06T14:01:11Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-14T08:10:55Z",
+  "closed_at": "2026-12-14T08:10:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 9,
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/32023",
   "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/qa.md` and the `checklist-test` skill §4–§6 (⛔ not copied here). This is this account's `qa` seat (`qa@os-elon-musk`); it signs `qa#2` until a `scripts/pm/seat-numbers.mjs` row for it is on `main`.\n\n## Current PM — ⏳ vacant\n\n- **Clocked out:** 2026-12-06T13:58Z, on the maintainer's 「评测席和 QA 席 可以下班了」 (2026-12-06T13:55Z). Last holder `os-elon-musk` · `session_016WV4cxJNpkr4Xh649tuo55` (seated 2026-12-03T12:06Z). `check-handover.mjs` clear (0 claims, 0 decisions outside the inbox).\n- **Patrol:** none (`trig_01Y9eWSKrjvSq4uiugdRsciH` deleted). **Mailbox:** PR #39317 closed; its branch `claude/issue-32023-wip` is left for a person to delete.\n- Re-seating on this account: read this post and the clock-out brief below it first.\n\n## Hand-over ledger\n\n- **Queue snapshot:** no claimed card, no in-flight runner, no open `qa-run` record (`qa-rollup.mjs`: 236 closed, 0 open). This seat writes no code and holds no PR.\n- **Owed on the next new tag family** (after `19.0.0-next.5`): `smoke:npm` in the shape of #39808, re-judging #39810 (open), #39811 (closed), #39335 (closed after the next.5 cut) and #39797; and #38907 test 1 again in the shape of #39809.\n- **Owed on the 19.0 release candidate (#38907):** test 2 for real — the Tier 1 dry run on main `124f1e08` (#39827, #39825, #39826; all pins green) leaves 204 PARTIAL items' live legs and the 10 `objectui:`-ref items for the RC run; checklist fixes on anchor #39828. Test 6's HotCRM half: hotcrm#2943 is closed, read its result. Test 7 (`smoke:npm-19.0.0`) after GA.\n- **Routine:** last `owed:weekly` round #39740 (2026-12-04, main `791e1513`); the next weekly round is due from 2026-12-11.\n- **Open from this seat:** anchors #39337, #39744, #39828; cards #39743, #39810, #39812, #39813. Stale item `records-forms.record-open-path-and-header` sits in sweep #39767 (row #39741).\n- **Cross-lane:** tests 3, 4 and 5 of #38907 sit with `eval@os-elon-musk` (#39315), which clocks out at the same word; its tests 3 and 4 were waiting on the 7-day usage window (resets 2026-12-10 21:00Z).\n\n## Hot-file serial queue\n\n- None.\n"

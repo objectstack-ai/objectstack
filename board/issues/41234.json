@@ -1,0 +1,37 @@
+{
+  "number": 41234,
+  "kind": "pull_request",
+  "title": "fix(console): skill create defaults carry an empty tools list",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T07:17:46Z",
+  "updated_at": "2026-12-14T08:03:03Z",
+  "closed_at": "2026-12-14T08:03:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-14T08:03:01Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41234",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoPAr5UVM3CghxCmTVSUREeP)_\n\nFixes #41157\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 管理员在元数据管理里新建技能时,即使服务端的类型清单还没送达,保存也不再因缺少工具列表被拒。\n- 为平台控制台的元数据管理新建页收尾,同时让每个界面改动的持续集成不再因测试顺序偶发变红。\n- 出错时只影响新建技能那一次保存,改动可直接撤回,已有技能不受影响。\n- 无\n\n## What changes\n- `default-schemas.ts`: the skill resource registers `createDefaults: { tools: [] }`. Its `createFields` list `tools`, and `SkillSchema` requires the array; the console's local fallback create body (used when `/meta/types` has not served the spec create seed) had no `tools`, so it was refused with `tools: expected array, received undefined`. The value is the spec seed's own (`packages/spec/src/kernel/metadata-create-seeds.ts`, `skill.tools: []`), so the two create paths now agree.\n- `createConformance.test.ts`: the guard calls `registerDefaultMetadataSchemas()` itself, as the console does at boot, so the types it covers no longer depend on which earlier file in the same `isolate: false` unit worker registered them. The sanity case now also requires `skill` and `tool` to be discovered, so their cases cannot drop out silently.\n- A patch changeset for `@object-ui/app-shell`.\n\nMeasured premise: with the live server, the create draft is seeded from `/meta/types` `createSeed`, which already carries `tools: []` (it survives `seedStructuralDefaults`), so the refusal reached only the fallback path. The flake was real: alone the guard covered `hook, page, view, flow, permission, action, dashboard` (no skill); after another file registered the defaults it covered skill and failed.\n\n## Tests\n<details><summary>Repro, fix, and ablation</summary>\n\n- Base e942e087, card repro (`--project unit --maxWorkers=1 --no-file-parallelism createBody.seedPlaceholders-12810.test.ts createConformance.test.ts`): `Tests 1 failed | 48 passed (49)`, `skill create output rejected by spec: [{\"path\":\"tools\",\"message\":\"Invalid input: expected array, received undefined\"}]`. Same file alone: `14 passed`, covered list without `skill`.\n- Test change only (fix absent): file alone now `1 failed | 17 passed (18)`, same `tools` refusal; covered list `hook, page, view, flow, permission, action, dashboard, position, tool, skill, doc`.\n- With the fix: file alone `18 passed (18)`; card order `49 passed (49)`; `vitest run --project unit packages/app-shell/src/views/metadata-admin/` `152 files, 2689 passed | 1 skipped`.\n- Skill dom tests (`ResourceEditPage.skillCreate-40935`, `skill-instructions-textarea-40936`, `ResourceDetailHeader`, `ResourceEditPage.positionCreate-13337`): `27 passed`.\n- `pnpm --filter @object-ui/app-shell type-check`: exit 0.\n</details>\n\n## Acceptance notes\n- Files to read first: `default-schemas.ts` (the skill registration hunk), then `createConformance.test.ts` (registration call and sanity list).\n- No other type's create output changed; the guard now covering `position`, `tool`, `doc` on every shard found them already green.\n\n## Verification\nTwo-minute check: `cd ui && npx vitest run --project unit createConformance.test.ts` — expect `18 passed`, and the log line `name-first types covered:` lists `skill`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibvbT1LeaHGaqNuQuT1\n"
+}

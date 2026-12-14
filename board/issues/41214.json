@@ -1,0 +1,34 @@
+{
+  "number": 41214,
+  "kind": "pull_request",
+  "title": "fix(hono): every door into the auth service carries the transport peer",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T04:18:29Z",
+  "updated_at": "2026-12-14T04:44:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41214",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs515uzxGLcS15aBsCS4EzKJ)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:用 `createHonoApp` 自建服务的部署,登录服务现在从每一个入口都拿到同一个连接方地址,此前只有一个入口拿得到。\n- 为什么做:落实维护者已定的规则(每个通往登录服务的入口都带上应用唯一读取器读到的连接方地址),补齐上一轮传输层地址读取器的收尾。\n- 出错会怎样:影响的是登录服务对客户端地址的判断;改动不新增选项、不改契约,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nThe rule: in `createHonoApp`, every door that hands a request to the auth service passes the transport peer read by the app's one reader (`readPeer`: the host's `transportPeerAddress`, else the Node socket) — the same value the auth mount already passes to `handleRequest`. With no peer reported, none is passed.\n\nMeasured on `origin/main` at `4b50c2e0ff` before the change — the doors in `createHonoApp` that reach the auth service:\n\n| Door | Reaches the auth service via | Peer before | After |\n|:---|:---|:---|:---|\n| auth mount, `handleRequest` | direct call with `{ remoteAddress }` | yes | unchanged |\n| auth mount, dispatcher fallback | `dispatcher.handleAuth` → `/auth` domain → `handleRequest` | no | yes |\n| `${prefix}/*` catch-all | `dispatcher.dispatch` → identity step and `/auth` domain | no | yes |\n\nThe dispatcher reads a request's peer from `IHttpRequest.remoteAddress` on the request it is given; this adapter handed it the bare Fetch `Request`, which carries none. Measured on a real boot (real `LiteKernel`, real `HttpDispatcher`): the catch-all's call into the auth service received `{}` where the mount's received `{ remoteAddress }`.\n\n- `src/transport-peer.ts`: new `carryTransportPeer(request, peer)` sets the peer on the request handed to the dispatcher (own, non-enumerable, read-only); with no peer it leaves none on it. Lives in the sibling module because `index.ts` is over 1,000 lines; `index.ts` only gains the two calls.\n- `src/index.ts`: the catch-all and the auth mount's dispatcher fallback pass `carryTransportPeer(c.req.raw, readPeer(c))`.\n- README: one rule line under \"Transport peer\".\n- No new option, no contract change, no header read.\n\nFiles to read first, by risk:\n1. `packages/adapters/hono/src/transport-peer.ts` — `carryTransportPeer`.\n2. `packages/adapters/hono/src/index.ts` — the two call sites (auth mount fallback, catch-all).\n3. `packages/qa/http-conformance/src/hono-auth-door-peer.conformance.test.ts` — the real-boot pin.\n\n## Tests\n\n<details><summary>New pins and results, at HEAD 83c86aa61a</summary>\n\n- `packages/adapters/hono/src/hono-auth-owned-404.test.ts`, new top-level describe in the existing peer harness: catch-all and mount fallback each hand the dispatcher the Node socket peer, and the host reader's peer once supplied; with no reader and no socket neither carries one; a reader reporting none leaves no peer on the request.\n- `packages/qa/http-conformance/src/hono-auth-door-peer.conformance.test.ts` (real boot): the mount (control) and the catch-all each hand the auth service the Node socket peer / the host reader's peer; no reader and no socket ⇒ neither passes one; a reader reporting none ⇒ neither passes one. Call count asserted first in each row.\n- Before the fix, the conformance file: `Tests 2 failed | 3 passed (5)` — both catch-all rows received `{}`.\n- After: `pnpm --filter @objectstack/hono test` → `Test Files 14 passed (14)`, `Tests 283 passed (283)`; conformance (this file + `hono-dispatcher-result-response` + `hono-inbound-rate-limit`) → `Tests 28 passed (28)`.\n- `pnpm --filter @objectstack/hono typecheck` → exit 0; `pnpm --filter @objectstack/http-conformance typecheck` → exit 0 (after building its closure).\n\n</details>\n\n<details><summary>Ablation, one per door (each restored; `git diff HEAD` empty after)</summary>\n\n- Catch-all pass removed → 3 adapter pins red (the catch-all rows and the \"reports none\" row) and 2 conformance rows red.\n- Mount fallback pass removed → the 2 fallback rows red.\n- Removal of a value already on the request disabled → the \"reports none\" row red.\n\n</details>\n\n## Acceptance notes\n\n- The mount's dispatcher fallback is reached when the mount's kernel has no usable auth service but the dispatcher's request kernel does; no real-boot composition in the conformance suite reaches it, so it is pinned adapter-locally only, against the stub dispatcher.\n- Inside `dispatch()`, the readers of the request's peer are the `/auth` domain and the identity step, both handing it to the auth service. No other dispatcher domain reads it.\n- `carryTransportPeer` sets the property on `c.req.raw` itself, since the `/auth` domain must receive the real Fetch `Request`.\n\n## Verification\n\n`pnpm --filter @objectstack/http-conformance exec vitest run src/hono-auth-door-peer.conformance.test.ts` — expect `Tests 5 passed (5)`; revert the catch-all call in `index.ts` and the two catch-all rows show `{}` where `{ remoteAddress }` was expected.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTWKMCHrDC8M1FKZte\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcTWKMCHrDC8M1FKZte -->\n"
+}

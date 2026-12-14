@@ -1,0 +1,37 @@
+{
+  "number": 41213,
+  "kind": "pull_request",
+  "title": "docs(ai): sweep \"skills are the only third-party extension\" wording to ADR-0164",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ai",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T04:05:01Z",
+  "updated_at": "2026-12-14T05:47:49Z",
+  "closed_at": "2026-12-14T05:47:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-14T05:47:47Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41213",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs2jBGZuvyktskFSsbFVKT5Z)_\n\nFixes #41188\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:开发者读到的生成模板注释、技能 schema 注释、MCP 相关注释、示例覆盖说明,以及 AI 智能体文档页,不再说「技能是第三方唯一的 AI 扩展方式、智能体只有平台能建」,改成:技能仍是扩展 ask / build 的主要方式,客户包也可以在规定范围内声明自己的智能体。文档页的小标题改名(相关链接同步更新),「怎么运行智能体」一段改为:客户包的智能体只在 Studio 智能体页的测试面板里对一条记录运行,记录触发、聊天里选智能体、流程 AI 步骤尚未决定。\n- 为什么做:客户自建智能体(ADR-0164)已经上线,这几处旧文字还在劝作者别去做平台已经支持的事。\n- 出错会怎样:只改文字和注释,平台行为不变;有问题直接撤回即可。\n- 要你做什么:请审核并合并。\n\n## What changes\n\nText and comments only; the behaviour at every site already follows ADR-0164 (the `agent` registry row is `allowRuntimeCreate: true`, `customerAgentBoundViolations` judges a package agent at build, publish and install, and Studio's `AgentTestPanel` is on main at d312da97).\n\n- `packages/cli/src/commands/generate.ts`, the docblock `os g skill` writes into the new file: skills stay the primary extension of `ask` / `build`, and a package may also declare its own agent within ADR-0164 D1's bounds. The `RETIRED_GENERATORS.agent` text (~L1243) is untouched; it is already correct.\n- `packages/spec/src/ai/skill.zod.ts`, `SkillSchema` docblock (\"Where each half of a skill runs\"): \"the only third-party extension primitive\" becomes \"the primary third-party AI extension\", plus the ADR-0164 D1 sentence.\n- `packages/mcp/src/skill-prompts.ts` (module docblock) and `packages/runtime/src/domains/mcp.ts` (comment above the skill-prompt projection): the same rewording.\n- `examples/app-showcase/src/coverage.ts`: the `agent` waiver no longer says third parties never author `*.agent.ts`; it says a package may declare one within the bounds, run from the Studio test panel, and that the run executor is cloud-only (501 without an AI service), so the open showcase cannot run one. The `tool` and `skill` waivers say \"primary\" instead of \"the\" extension primitive.\n- `content/docs/ai/agents.mdx`: the heading \"You extend the platform with **skills**, not agents\" becomes \"…with **skills**, and with agents of your own\"; the page's two self-links and the links in `connect-mcp.mdx` and `skills.mdx` follow the new anchor (`check:doc-anchors` green). The \"drive agents from Flows/Workflows … chat endpoint\" passage now says: the chat agents are reached through their chat surface; a package's agent is not offered in chat and its one entry is the Studio test panel (ADR-0164 D4); record triggers or a schedule, picking an agent in chat and an AI step in a flow are not decided (ADR-0164, Not decided here). There is no flow node that runs an agent on main, so the old \"drive agents from Flows\" line was not true either.\n- Patch changeset for `@objectstack/cli`, `@objectstack/spec`, `@objectstack/mcp`, `@objectstack/runtime` (shipped template text and docblocks).\n\n## Tests\n\n- `node scripts/pm/dispatch-gates.mjs --ran` at 196282ad (tree identical to 5ac5ff56, where the gates ran; only the commit message was reworded): \"120 derived famil(ies) accounted for — 116 run, 4 NOT-MEASURED\". All 116 exit 0, including `check:doc-anchors`, `check:docs`, `check:skill-examples`, `check:lean-entry-closure`, `check:dts-closure`, `check-comment-mask-corpus.mjs`.\n- NOT MEASURED, left to CI: `check:dual-build-cjs-loads`, `check:i18n`, `check:i18n-coverage`, `check:i18n-walk-parity` (exit 3, PREREQUISITE NOT MET: they need every package built, or the built CLI plus every extract-config package).\n\n## Verification\n\nRead first: ADR-0164 D1, D4 and \"Not decided here\" (`docs/adr/0164-customer-agents.md`), against the rewritten passage of `content/docs/ai/agents.mdx` near \"There are no `triggers` / `schedule` fields on an agent\".\n\nTwo-minute check: `git grep -n \"only third-party extension\\|skills-not-agents\\|platform-owned — the kernel\"` on this branch answers nothing.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVbBMFS6cC5tLJCNPo\n"
+}

@@ -2,8 +2,8 @@
   "number": 33115,
   "kind": "issue",
   "title": "[PM seat] review — ⏳ vacant",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -11,17 +11,22 @@
     "type": "Bot"
   },
   "labels": [
+    "lean-close",
     "pm:seat"
   ],
   "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-11-13T14:23:05Z",
-  "updated_at": "2026-11-17T12:40:04Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-14T08:10:19Z",
+  "closed_at": "2026-12-14T08:10:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 6,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/33115",
   "body": "review#1 · os-lizheng · session_012MmDsQXGTKdVFCNv3GTimg\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/l2-review.md` and `references/contract-review.md` (⛔ not copied here). This is **`review` seat 1**.\n\n## Current PM — ⏳ vacant\n\n- **Last holder:** `os-lizheng` · `session_012MmDsQXGTKdVFCNv3GTimg`, seated 2026-11-17T12:31Z, signed off 2026-11-17T12:38Z on the maintainer's word (不用管，你直接下班). `check-handover.mjs` exit 0: no unreleased claim.\n- **Mailbox:** #34832 closed at sign-off. **Patrol:** `trig_01Q7G7yjhkekLUPfdV6etNiR` deleted.\n- Online sibling L2 seats: `review#2` (mailbox #34385), `l2-review#3` (mailbox #34476), `l2-review#4`.\n- Successor: `/pm-dispatch review`, read this post first, open a fresh mailbox.\n\n## Hand-over ledger\n\n- **In flight:** none. This shift took no head, posted no claim and wrote no record (the maintainer held the seat on standby throughout).\n- **Knocks received and NOT taken** (they stay with the sender's routing — lane seat or a sibling L2 seat):\n  - #34793 head `1074c040`, delta over PASS 6947617913 (knock 6948172841).\n  - #34347 head `1572520e`, delta from PASS 6943305789, a review#2 record (knock 6948206624).\n  - #34784 knock 6948173017 was withdrawn (6948199684): PASS 6948153780 by l2-review#4 on that head.\n- ⛔ Never the Version Packages PR.\n\n## Hot-file serial queue\n\n- None: this seat writes no code.\n\n## Notes\n\n- Write path: the relay. ⛔ No GitHub MCP writes.\n- Mailbox head was the session branch `claude/nice-einstein-6x4d5t`, so `--close` leaves that branch behind for a person to delete.\n"

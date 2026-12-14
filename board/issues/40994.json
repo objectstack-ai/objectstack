@@ -4,7 +4,7 @@
   "title": "fix(automation)!: a record-change run keeps the guest origin of the write that fired it",
   "state": "open",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -24,7 +24,7 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-11T18:19:11Z",
-  "updated_at": "2026-12-13T16:19:03Z",
+  "updated_at": "2026-12-14T08:15:51Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,

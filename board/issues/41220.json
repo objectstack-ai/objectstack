@@ -1,0 +1,36 @@
+{
+  "number": 41220,
+  "kind": "issue",
+  "title": "ADR-0164 follow-up: CLI README, quick-start and the showcase still say agents are platform-internal/platform-owned",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "documentation",
+    "priority:p2"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-14T05:03:58Z",
+  "updated_at": "2026-12-14T06:52:32Z",
+  "closed_at": "2026-12-14T06:51:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41220",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcTVWF9UDQcb6CXxvcp\n\nFiling gate: ① (shipped text contradicts shipped behaviour) · Source: fleet — S1 of the L2 review of PR #41213 (card #41188, record 7688161671), outside that card's claimed surface.\nIf-never-done: shipped-text\nDedupe: open search `platform-internal agents` → only #41188 (being closed by PR #41213; these files are outside its surface).\nReader: the s8-ai zone of seat repo:objectstack#8, one os-dev dispatch (no `skills/**`, so not Tier H).\n\nGrading: `area:ai` · Task · p2 · evidence: lines below on main, read at filing.\n\n## Today\nCustomer-authored agents shipped (ADR-0164), but these places still say agents are platform-internal or platform-owned (ADR-0063):\n- `packages/cli/README.md` L74–78: \"`agent` is **retired** … agents are platform-internal … skills — the third-party extension primitive\" (ships in the npm package).\n- `content/docs/getting-started/quick-start.mdx` L225: \"AI agents — platform-internal; third parties extend through `skills`\".\n- `examples/app-showcase/README.md` L114: \"Agents are platform-owned (ADR-0063 …\".\n- `examples/app-showcase/src/docs/showcase_index.md` L39: \"agents are platform-owned (ADR-0063)\".\n- `examples/app-showcase/src/ui/pages/capability-map.page.ts` L16 (comment) and L84 (served card text): \"agents are platform-owned (ADR-0063)\".\n- Softer residue, per the review: `packages/cli/src/commands/generate.ts` ~L779, `content/docs/ai/index.mdx` ~L32, `content/docs/ai/tools.mdx` ~L367. Reword only where the text still implies agents can't be authored by a package.\n\n## Asked\n- Align each line with ADR-0164, using the wording PR #41213 settled on: skills are the main way to extend the two chat agents, and a package can also declare its own agents (tasks run against one record). For the CLI README, say that `os g agent` still refuses but points to hand-written `defineAgent`, as PR #41186 made it.\n- Text only, no behaviour change.\n\nRe-check: `git grep -n -i -E \"platform-internal|platform-owned\" -- packages/cli/README.md content/docs examples/app-showcase`"
+}

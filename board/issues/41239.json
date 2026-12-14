@@ -1,0 +1,33 @@
+{
+  "number": 41239,
+  "kind": "pull_request",
+  "title": "docs(knowledge): say no rule judges a knowledge source registered in code",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T08:26:24Z",
+  "updated_at": "2026-12-14T08:27:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41239",
+  "body": "Fixes #39380\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改了校验器源码的说明注释、知识库协议文档里的一句话和一条安全清单测试的说明文字,行为不变。\n- 属于知识库检索的收尾,替读文档写知识源的作者纠正一句错话:代码里注册的知识源其实没有任何校验会检查。\n- 出错只会让说明文字不准,不影响任何运行行为,可直接撤回。\n- 无\n\n## What changes\n\nThe governing text is the `documentBy` TSDoc in `packages/spec/src/ai/knowledge-source.zod.ts` as PR #39362 left it: a source a package ships is judged by `os validate` and the publish gate (`knowledge-source-document-by-not-parent-link`); a source registered in code is in no stack collection and meets neither.\n\n- `packages/lint/src/validate-knowledge-source.ts`, file header (the `knowledge-source-document-by-not-parent-link` bullet): \"this verdict is what judges one a package ships or code registers\" now reads that the verdict judges a source a package ships (an item of a stack's `knowledgeSources`), in `os validate` and the publish gate, and that a source registered in code is in no stack collection, meets neither, so no rule judges it. `validateKnowledgeSource` reads `collectionEntries(stack.knowledgeSources, ...)` only (line 514). Comment only; no rule logic moves.\n- `content/docs/protocol/knowledge.mdx` (the `documentBy` section): \"which judge a source a package ships or code registers\" now ends at \"a package ships\", followed by the same sentence about a source registered in code.\n- `packages/core/src/security/second-object-read-exposure.pin.test.ts`, the `knowledge-source-admission.ts` row's `reason` (the row contract review 7382786931 on PR #39362 flagged): it said the save door's target refusal is what keeps a saved source from naming another object, and left out the lint rule `knowledge-source-affinity-field-not-caller-target`, which judges a packaged source. The row now names that rule (in `os validate` and the publish gate) and says a source registered in code meets neither. The row's kind and its pins are unchanged.\n\nLeft alone on purpose: `knowledge.mdx:178` (\"An adapter application code registers ...\") is about an adapter, not a knowledge source, and makes no claim about validation. `knowledge.mdx:172` already says a source registered in code is not judged at the save door. The lint header lines about a package that registers a platform object (lines 35-37) are a different subject.\n\nNo changeset, `skip-changeset`: `@objectstack/lint` ships `files: [dist, README.md, CHANGELOG.md]`. After a build, a grep for the edited header sentence in `packages/lint/dist` finds nothing (0 files). The positive control `knowledge-source-document-by-not-parent-link` is found (`dist/index.cjs`, `dist/index.d.cts`). The docs page and the core test file are not published either.\n\n## Tests\n\n<details><summary>Run on 07d884f3; the pushed head d41041aa has the same tree, only the commit trailer changed</summary>\n\n- `pnpm --filter '@objectstack/lint...' build`: exit 0\n- `pnpm --filter @objectstack/lint typecheck`: exit 0\n- `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-knowledge-source`: 5 files, 111 tests passed\n- `pnpm --filter @objectstack/core exec vitest run --project repo --maxWorkers=2 src/security/second-object-read-exposure.pin.test.ts`: 1 file, 4 tests passed\n- `node scripts/pm/dispatch-gates.mjs --commands`: 89 families derived, 89 run. 88 exit 0. On the first pass 10 exited non-zero; 9 of them exited 0 when rerun on their own. The tenth, `node scripts/check-plugin-teardown-shape.mjs --self-test`, is NOT MEASURED: it exits 3 because the shallow clone cannot read its pinned positive-control commit. CI runs it.\n- `node scripts/pm/dispatch-gates.mjs --ran`: 89 derived, 89 run, 0 NOT-MEASURED, 0 UNRUN (by the runner's own record)\n- `node scripts/pm/overlap-check.mjs`: VERDICT clean exit 0\n\n</details>\n\n## Acceptance notes\n\n- Re-check from the card: `grep -rn \"code registers\\|code-registered\" packages/lint/src/validate-knowledge-source.ts content/docs/protocol/knowledge.mdx` now finds only `knowledge.mdx:178`, which is about an adapter.\n\n## Verification\n\nRead first: `content/docs/protocol/knowledge.mdx` around line 231, then the lint header around line 86, and check both against the `documentBy` TSDoc at `packages/spec/src/ai/knowledge-source.zod.ts:617-624`.\nTwo-minute check: run `grep -n \"code registers\" content/docs/protocol/knowledge.mdx packages/lint/src/validate-knowledge-source.ts`. You should see one hit, line 178 of the docs page, about an adapter.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DntVZUD9s3n37kAk5x\n"
+}

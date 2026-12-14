@@ -2,8 +2,8 @@
   "number": 41157,
   "kind": "issue",
   "title": "CI: createConformance's skill case fails by shard order, because #41047's skill create omits `tools`",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ux",
     "finding",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-13T06:10:56Z",
-  "updated_at": "2026-12-13T07:15:44Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-14T08:05:10Z",
+  "closed_at": "2026-12-14T08:03:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41157",
   "body": "repo:objectstack#8 · sunhaolin · session_017xRBcW8mPa7aTSoYenvLNp\n\nFiling gate: ② out-of-scope finding from a dispatched PR, class a (named producer #41047). Source: os-dev report 7665775820 on #41099 (PR #41138), confirmed by the L1 review of PR #41141. ⛔ Not a claim.\nDedupe: `createConformance skill tools`, `skill createFields tools default`, `isolate false order-dependent registry` → none open.\nIf-never-done: CI gate red on unrelated PRs — Test UI's unit shard fails by shard order on any UI PR, so every UI PR may need a re-run or wait.\n\n## What happens\n- Since 65705a2c2d (#41047), `default-schemas.ts` registers the skill's `createFields` including `tools`, with no create default. The create output lacks `tools` and `SkillSchema` rejects it: `tools: expected array, received undefined`.\n- `ui/packages/app-shell/src/views/metadata-admin/createConformance.test.ts` \"skill: default create output is spec-valid\" only sees the skill resource when an earlier file in the same isolate:false unit worker called `registerDefaultMetadataSchemas`. So it fails or passes by shard composition.\n- Local repro: `vitest run --project unit --maxWorkers=1 --no-file-parallelism createBody.seedPlaceholders-12810.test.ts createConformance.test.ts` gives 1 failed | 48 passed.\n- Seen red: runs 49062961942 and 49058479492 (PR #41138), and 49059482504 (PR #41141).\n\n## Fix direction\n- Give the skill create a `tools: []` default, or check whether the real create form sends `tools`.\n- Make `createConformance.test.ts` register the default schemas itself, so it no longer depends on order.\n\nRe-check: `git grep -n \"tools\" -- ui/packages/app-shell/src/views/metadata-admin/default-schemas.ts`\nResponsibility: platform console code in objectstack-ai/objectstack (#41047's create page) | none | every UI PR's CI, today\n"
