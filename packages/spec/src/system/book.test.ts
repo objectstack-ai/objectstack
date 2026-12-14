@@ -1382,6 +1382,36 @@ describe('a gated book\'s namesake claim joins the doc\'s other gates as a union
   });
 });
 
+// ── A name whose verdict is the AND of two different gates ─────────────────
+describe('resolveDocAudiences refuses a name no single audience list expresses; the reader answers it (§6.7)', () => {
+  type AudienceBook = Book & { packageId?: string };
+  const books: AudienceBook[] = [
+    { name: 'b1', audience: { systemPermission: 'c1' }, groups: [
+      { key: 'uncategorized', label: 'U' },
+      { key: 'extra', label: 'E', package: 'p2' },
+    ] },
+    { name: 'b2', audience: { permissionSet: 's2' }, packageId: 'p2', groups: [{ key: 'extra', label: 'E' }] },
+  ];
+  const corpus: ResolverDoc[] = [{ name: 'intro', group: 'extra' }, { name: 'intro', packageId: 'p2', group: 'uncategorized' }];
+  const caller = (sets: string[], caps: string[]) => ({ authenticated: true, permissionSets: sets, systemPermissions: caps });
+
+  it('throws, fail closed, rather than list a wider verdict', () => {
+    expect(() => resolveDocAudiences(books, corpus)).toThrow(
+      "resolveDocAudiences: doc 'intro' is claimed only by differently gated books whose combined verdict "
+      + 'no single audience list expresses; read it with resolveDocAudienceReader',
+    );
+  });
+
+  it.each([
+    ['neither gate', [], [], false],
+    ['c1 alone', [], ['c1'], false],
+    ['s2 alone', ['s2'], [], false],
+    ['s2 and c1', ['s2'], ['c1'], true],
+  ] as const)('the reader answers the name: a caller holding %s', (_, sets, caps, allowed) => {
+    expect(resolveDocAudienceReader(books, corpus, caller([...sets], [...caps])).name('intro')).toBe(allowed);
+  });
+});
+
 // ── A doc the corpus does not hold ──────────────────────────────────────────
 describe('a doc identity absent from the corpus is never admitted wider than the books\' trees alone admit it (§6.7)', () => {
   type AudienceBook = Book & { packageId?: string };

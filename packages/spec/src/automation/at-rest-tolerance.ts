@@ -83,8 +83,9 @@ export const BOOK_INCLUDE_QUESTION_MARK_RULE_ID = 'book-include-question-mark-re
 
 /**
  * The tightening rules a body at rest is loaded past with a finding — exactly
- * these, by ruling (see the module header). Each is a D3 semantic migration
- * entry's id.
+ * these: the two flow rules the ruling's implementing order named, and the
+ * book `include` pattern rule (see the module header). Each is a D3 semantic
+ * migration entry's id.
  */
 export const AT_REST_TOLERATED_RULES = Object.freeze([
   FLOW_SEQUENTIAL_PAUSE_RULE_ID,

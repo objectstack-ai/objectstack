@@ -1001,7 +1001,12 @@ export function resolveDocAudiences(
     }
     // Every pair two different gates: no list expresses the answer, and an
     // empty one reads as `'org'`, so refuse to answer rather than widen.
-    if (pairs.size === 0) throw new Error(`resolveDocAudiences: no audience list expresses the verdict for doc '${name}'`);
+    if (pairs.size === 0) {
+      throw new Error(
+        `resolveDocAudiences: doc '${name}' is claimed only by differently gated books whose combined verdict `
+        + 'no single audience list expresses; read it with resolveDocAudienceReader',
+      );
+    }
     byName.set(name, [...pairs.values()]);
   }
   return byName;
