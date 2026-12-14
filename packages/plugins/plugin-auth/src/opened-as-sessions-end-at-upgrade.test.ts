@@ -76,7 +76,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('sessions opened as another user before this release end at upgrade', () => {
   it('a session opened as another user holding an expiry past its lifetime stops resolving, and its row says why', async () => {
     const x = await arrange();
-    // The stored state a session renewed under an earlier release holds.
+    // A stored expiry past the session's one-hour lifetime.
     x.row().expires_at = new Date(Date.now() + 7 * DAY);
     const outcome = await endOpenedAsSessionsAtUpgrade({ engine: x.engine });
     expect(outcome).toEqual({ ended: 1, failed: 0, read: true });
@@ -154,7 +154,7 @@ describe('sessions opened as another user before this release end at upgrade', (
     const engine: any = createMemoryEngine();
     const now = Date.now();
     await engine.insert('sys_session', {
-      id: 'renewed', user_id: 'u_t', impersonated_by: 'u_a', token: 'tok',
+      id: 'past_lifetime', user_id: 'u_t', impersonated_by: 'u_a', token: 'tok',
       created_at: new Date(now - 3 * DAY), expires_at: new Date(now + 4 * DAY),
     });
     const handlers: Array<() => Promise<void>> = [];
@@ -177,7 +177,7 @@ describe('sessions opened as another user before this release end at upgrade', (
     await plugin.start(ctx);
     // Other boot steps read services this bare context does not hold.
     for (const h of handlers) await h().catch(() => {});
-    const row = sessions(engine).find((r) => r.id === 'renewed');
+    const row = sessions(engine).find((r) => r.id === 'past_lifetime');
     expect(row.revoke_reason).toBe(OPENED_AS_PAST_LIFETIME_REVOKE_REASON);
     expect(row.revoked_at).toBeInstanceOf(Date);
   });
