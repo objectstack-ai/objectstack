@@ -511,6 +511,16 @@ export function storedRestoreFields(raw: unknown): RestoreFieldOutcomes | undefi
   return isPlainObject(parsed) ? (parsed as RestoreFieldOutcomes) : undefined;
 }
 
+/**
+ * [ADR-0019 amendment R5] Whether a restore whose stored record is `fields`
+ * put back no field: none of its members is `restored`. The one reading of
+ * "nothing was put back", for the activity feed's `unchanged` entry and the
+ * actions route's `restore_unchanged` alike.
+ */
+export function restorePutBackNothing(fields: RestoreFieldOutcomes): boolean {
+  return !Object.values(fields).includes('restored');
+}
+
 /** The field-keyed record of an outcome: each field it names, with what became of it. */
 export function restoreFieldsOfOutcome(outcome: ApprovalRestoreOutcome): RestoreFieldOutcomes {
   const fields: RestoreFieldOutcomes = {};

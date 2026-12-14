@@ -493,6 +493,70 @@ describe('#40399 the restore at every transition that ends a request without its
     expect(whole.restore).toEqual({ amount: 'restored', note: 'restored' });
   });
 
+  describe('the actions route tells a restore that put back nothing (restore_unchanged)', () => {
+    const servedRestore = async (requestId: string, context: any = asUser('u1')) =>
+      (await service.listActions(requestId, context)).find((a) => a.action === 'restore')!;
+
+    it('a restore that put a field back serves false, and no comment', async () => {
+      await start();
+      const req = await pending();
+      await service.decide(req.id, { decision: 'reject', actorId: 'u1', comment: 'no' } as any, asUser('u1'));
+      const row = await servedRestore(req.id);
+      expect(row.restore_unchanged).toBe(false);
+      expect(row.comment).toBeUndefined();
+    });
+
+    it('a restore that put back no field (every field moved) serves true, and no comment', async () => {
+      await start();
+      const req = await pending();
+      editRecord({ amount: 950 });
+      await service.recall(req.id, {} as any, asUser('submitter'));
+      const row = await servedRestore(req.id, asUser('submitter'));
+      expect(row.restore).toEqual({ amount: 'moved' });
+      expect(row.restore_unchanged).toBe(true);
+      expect(row.comment).toBeUndefined();
+    });
+
+    it('a refused restore serves true and carries its sentence in comment', async () => {
+      await start();
+      const req = await pending();
+      fake.refuse = 'Amount may not go down';
+      await service.decide(req.id, { decision: 'reject', actorId: 'u1', comment: 'no' } as any, asUser('u1'));
+      fake.refuse = undefined;
+      const row = await servedRestore(req.id);
+      expect(row.restore_unchanged).toBe(true);
+      expect(row.comment).toBe('The values before submission were not put back: the write was refused.');
+    });
+
+    it('is read off the whole outcome: a reader who may read no field put back still reads false', async () => {
+      await start();
+      const req = await pending();
+      service.attachFieldVisibility({
+        async getReadableFields(object: string, context?: any) {
+          if (object !== OBJECT) return undefined;
+          return context?.isSystem ? Object.keys(SCHEMA.fields) : ['id', 'name'];
+        },
+        async getQueryableFields(object: string, context?: any) {
+          if (object !== OBJECT) return undefined;
+          return context?.isSystem ? Object.keys(SCHEMA.fields) : ['id', 'name'];
+        },
+      } as any);
+      await service.decide(req.id, { decision: 'reject', actorId: 'u1', comment: 'no' } as any, asUser('u1'));
+      const row = await servedRestore(req.id);
+      expect(row.restore).toEqual({});
+      expect(row.restore_unchanged).toBe(false);
+    });
+
+    it('a row of any other kind does not carry the member', async () => {
+      await start();
+      const req = await pending();
+      await service.decide(req.id, { decision: 'reject', actorId: 'u1', comment: 'no' } as any, asUser('u1'));
+      const others = (await service.listActions(req.id, asUser('u1'))).filter((a) => a.action !== 'restore');
+      expect(others.length).toBeGreaterThan(0);
+      for (const a of others) expect(a).not.toHaveProperty('restore_unchanged');
+    });
+  });
+
   it('no-source precondition: a request with no recorded set serves the approver no prior value from any other source', async () => {
     await start();
     const req = await pending();

@@ -254,6 +254,14 @@ export interface ApprovalActionLite {
    * `true` — "not recorded" is not the same claim as "not an override".
    */
   via_override?: boolean;
+  /**
+   * On a `restore` row: whether the restore put back no field (every field was
+   * skipped, or the write was refused); `false` = at least one was put back.
+   * The server derives it from the whole stored outcome (`ApprovalActionRow.
+   * restore_unchanged`). `undefined` = not served: any other kind, or a restore
+   * whose outcome the server could not read.
+   */
+  restore_unchanged?: boolean;
 }
 
 /**

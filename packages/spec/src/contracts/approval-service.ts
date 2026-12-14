@@ -881,6 +881,23 @@ export interface ApprovalActionRow {
    * on every other kind.
    */
   restore?: Record<string, 'restored' | ApprovalRestoreSkipReason>;
+  /**
+   * On a `restore` row (ADR-0019 amendment R5): whether the restore put back
+   * no field — every field it held a prior value for was skipped, or the
+   * write was refused. `false` means checked: at least one field was put back.
+   *
+   * Derived from the whole stored outcome, never narrowed to the reader as
+   * {@link ApprovalActionRow.restore} is: it names no field, and it is the
+   * fact the record's activity feed already tells every approval reader as
+   * the restore's `unchanged` entry. So a reader who may read none of the
+   * fields put back still learns that something was. A refused restore is
+   * told apart by its `comment` (the platform writes one only on a refusal).
+   *
+   * `undefined` on every other kind, and on a `restore` row whose outcome
+   * could not be read — "not recorded", which is not the same claim as
+   * either answer (the convention of {@link ApprovalActionRow.via_override}).
+   */
+  restore_unchanged?: boolean;
 }
 
 /**

@@ -47,7 +47,36 @@ const ACTION_DOT: Record<string, string> = {
   escalate: 'bg-red-500',
   revise: 'bg-violet-500',
   resubmit: 'bg-blue-500',
+  restore: 'bg-teal-500',
 };
+
+/** The dot of a `restore` row whose write was refused: the record kept its values. */
+const REFUSED_RESTORE_DOT = 'bg-orange-500';
+
+/** The dot of a `restore` row that put back no field: the restore's own hue, lighter, as nothing changed. */
+const UNCHANGED_RESTORE_DOT = 'bg-teal-300';
+
+/**
+ * A `restore` row whose write was refused. The platform writes the restore
+ * row with no actor; a refused one, and only a refused one, carries the
+ * server's fixed English sentence for its cause in `comment` (the same test
+ * the server's own reader of that row applies). The timeline names it with
+ * its own label and dot; the sentence stays below as the row's note.
+ */
+export function isRefusedRestore(a: Pick<ApprovalActionLite, 'action' | 'comment'>): boolean {
+  return a.action === 'restore' && typeof a.comment === 'string' && a.comment.trim() !== '';
+}
+
+/**
+ * A `restore` row that ran and put back no field: every field it held a prior
+ * value for was skipped (moved, closed or not landed). The server writes it
+ * with no note, as it writes one that put fields back; only its
+ * `restore_unchanged` tells the two apart. Read {@link isRefusedRestore}
+ * first: a refused restore puts back nothing too, and says why.
+ */
+export function isUnchangedRestore(a: Pick<ApprovalActionLite, 'action' | 'comment' | 'restore_unchanged'>): boolean {
+  return a.action === 'restore' && !isRefusedRestore(a) && a.restore_unchanged === true;
+}
 
 /**
  * An action's time in the record page's one datetime face: core's compact
@@ -117,6 +146,9 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
       : a.action === 'escalate' ? tr('actEscalate', 'SLA escalated')
       : a.action === 'revise' ? tr('actRevise', 'Sent back for revision')
       : a.action === 'resubmit' ? tr('actResubmit', 'Resubmitted')
+      : isRefusedRestore(a) ? tr('actRestoreRefused', 'The values before submission were not put back')
+      : isUnchangedRestore(a) ? tr('actRestoreUnchanged', 'No value was put back to before submission')
+      : a.action === 'restore' ? tr('actRestore', 'Restored to the values before submission')
       : a.action;
 
   const actorName = (a: ApprovalActionLite): string =>
@@ -146,8 +178,12 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
               so the distinction survives a glance down the timeline. */}
           <span
             className={`absolute -left-[18px] top-1 h-3 w-3 rounded-full ring-2 ring-background ${
-              isViaOverrideRow(a) ? 'bg-amber-500' : ACTION_DOT[a.action] ?? 'bg-muted-foreground'
+              isViaOverrideRow(a) ? 'bg-amber-500'
+                : isRefusedRestore(a) ? REFUSED_RESTORE_DOT
+                : isUnchangedRestore(a) ? UNCHANGED_RESTORE_DOT
+                : ACTION_DOT[a.action] ?? 'bg-muted-foreground'
             }`}
+            data-testid="approval-action-dot"
             aria-hidden
           />
           <div className="flex items-baseline gap-1.5 flex-wrap">
