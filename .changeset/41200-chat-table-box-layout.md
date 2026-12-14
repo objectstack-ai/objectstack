@@ -8,7 +8,7 @@ fix(plugin-chatbot): a result table in a chat answer lays out by the room it has
 Clause-②: yes
 Metadata-protocol: none
 
-A result table inside a chat answer now picks its layout from the width of its own box, not the window. In the chat panel docked beside a wide window it used to draw the wide table, showing two of five columns with the rest behind a sideways scroll and a pager whose labels wrapped; below 768 px of its own width it now draws the card rows, with the compact card pager. A wide chat (the full-page conversation) keeps the table.
+A result table inside a chat answer now picks its layout from the width of its own box, not the window: below 768 px of its own width it draws the card rows, with the compact card pager. Measured at a 1440 px window: in the chat panel docked beside the page the table's box is 367 px; it used to draw the wide table there, showing two of five columns with the rest behind a sideways scroll and a pager whose labels wrapped, and now draws cards. In the chat filling the window the box is 638 px; it used to draw the table with the fifth column cut off at the right edge, and now draws cards too. No chat layout measured gives the table 768 px, so in the chat the table layout is drawn only by a box at least that wide.
 
 Each card of such a table shows every column the answer asked for: the record's title, then the other columns on the card's summary line, which wraps. Before, a card showed only the first two other columns, so on a phone the fifth column of a five-column answer was dropped.
 
