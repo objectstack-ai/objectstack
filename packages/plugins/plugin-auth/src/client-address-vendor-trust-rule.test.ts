@@ -83,7 +83,7 @@ interface Observed {
 }
 
 /** One deployment, served through the REAL mount chain. */
-async function serve(deployment: { trustProxy?: boolean }) {
+async function serve(deployment: { trustProxy?: { networks: string[] } }) {
   const engine = createMemoryEngine();
   const events: Array<{ action: string; ipAddress?: string }> = [];
   const consumedKeys: string[] = [];
@@ -176,7 +176,7 @@ afterEach(() => {
 
 describe('the vendored auth library keys on the client address the server established, and no other', () => {
   it('behind a declared trusted proxy, it records and keys on the forwarded client address', async () => {
-    const d = await serve({ trustProxy: true });
+    const d = await serve({ trustProxy: { networks: [`${PROXY_HOP}/32`] } });
 
     const seen = await d.observe(PROXY_HOP, {
       'x-forwarded-for': `${CLIENT}, ${PROXY_HOP}`,
@@ -210,7 +210,7 @@ describe('the vendored auth library keys on the client address the server establ
     // environment-dependent behaviour (nothing in production, a loopback
     // placeholder in development and test) — so each deployment's answer to a
     // request carrying no header at all is the control, never a literal.
-    for (const deployment of [{}, { trustProxy: true }]) {
+    for (const deployment of [{}, { trustProxy: { networks: [`${PROXY_HOP}/32`] } }]) {
       const d = await serve(deployment);
       const control = await d.observe(undefined, {});
       const seen = await d.observe(undefined, {

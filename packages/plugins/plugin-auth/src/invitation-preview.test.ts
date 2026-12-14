@@ -44,6 +44,8 @@ const BASE = '/api/v1/auth';
 const ROUTE = '/organization/invitation-preview';
 const DEFAULT_ORG = 'org_default';
 const ACME_ORG = 'org_acme';
+/** The trusted reverse proxy a `trustProxy` stage's requests connect from (RFC 1918). */
+const PROXY_HOP = '10.0.0.2';
 
 type MemoryEngine = ReturnType<typeof createMemoryEngine>;
 
@@ -91,6 +93,8 @@ async function answerOf(res: Response): Promise<{ status: number; json: any; tex
  * client addresses through `x-forwarded-for`.
  */
 async function stage(opts: { trustProxy?: boolean } = {}) {
+  // Declared, the trusted proxy is the transport peer every request below connects from.
+  const peer = opts.trustProxy ? { incoming: { socket: { remoteAddress: PROXY_HOP } } } : undefined;
   const engine: MemoryEngine = createMemoryEngine();
   engine.tables.set('sys_organization', [
     { id: DEFAULT_ORG, name: 'Default', slug: 'default' },
@@ -102,7 +106,7 @@ async function stage(opts: { trustProxy?: boolean } = {}) {
     dataEngine: engine as any,
     membershipPolicy: 'auto',
     getTenancy: () => singleOrgTenancy(),
-    ...(opts.trustProxy ? { trustProxy: true } : {}),
+    ...(opts.trustProxy ? { trustProxy: { networks: [`${PROXY_HOP}/32`] } } : {}),
   } as any);
 
   const direct = (method: 'GET' | 'POST', path: string, body?: unknown, cookie?: string) =>
@@ -157,12 +161,12 @@ async function stage(opts: { trustProxy?: boolean } = {}) {
   (plugin as any).registerAuthRoutes({ getRawApp: () => app, getPort: () => 0 }, ctx);
 
   const preview = async (query: string, headers: Record<string, string> = {}) =>
-    answerOf(await app.request(`${ORIGIN}${BASE}${ROUTE}${query}`, { method: 'GET', headers }));
+    answerOf(await app.request(`${ORIGIN}${BASE}${ROUTE}${query}`, { method: 'GET', headers }, peer));
 
   const invitationRow = (id: string) =>
     (engine.tables.get('sys_invitation') ?? []).find((r: any) => r.id === id) as Record<string, any>;
 
-  return { engine, manager, app, direct, signUp, invite, owner, preview, invitationRow };
+  return { engine, manager, app, peer, direct, signUp, invite, owner, preview, invitationRow };
 }
 
 beforeEach(() => {
@@ -297,10 +301,10 @@ describe('#26020 — the signed-out invitation preview', () => {
   });
 
   it('the 429 carries Retry-After within the window', async () => {
-    const { invite, app } = await stage({ trustProxy: true });
+    const { invite, app, peer } = await stage({ trustProxy: true });
     const id = await invite('bob.builder@acme.test');
     const fire = () =>
-      app.request(`${ORIGIN}${BASE}${ROUTE}?id=${id}`, { method: 'GET', headers: { 'x-forwarded-for': '192.0.2.44' } });
+      app.request(`${ORIGIN}${BASE}${ROUTE}?id=${id}`, { method: 'GET', headers: { 'x-forwarded-for': '192.0.2.44' } }, peer);
     for (let i = 0; i < INVITATION_PREVIEW_RATE_LIMIT.max; i++) expect((await fire()).status).toBe(200);
     const res = await fire();
     expect(res.status).toBe(429);
