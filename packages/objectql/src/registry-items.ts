@@ -41,7 +41,7 @@ import { declaredSecurityCatalogNames } from './security-catalog-namespace.js';
 import { declaredBareNames, isBareNameRegistryType } from './bare-name-one-holder.js';
 import {
   collectBundle, entriesOfMember, isStoredActionRow, overlaySlotEntriesOf, packageBodySlot, packagelessActionOwnerKey,
-  packagelessActionSlotEntriesOf, packagelessActionSlotKey,
+  packagelessActionSlotEntriesOf, packagelessActionSlotKey, parseOverlaySlotKey,
 } from './registry-top-level.js';
 import type { ObjectContributor } from './registry-top-level.js';
 import type { SchemaRegistry } from './registry.js';
@@ -184,10 +184,18 @@ export class ItemsFacet {
       // is legal but reads as a trap, and the bare-slot probe below wants the
       // collection in its post-removal state to be truthful.
       const owned = [...collection.keys()].filter(key => key.startsWith(prefix));
-      for (const key of owned) {
+      // [#41195, ADR-0150 D4] …and the package overlay slots of its stored
+      // rows: a slot's key names the package its row is bound to, so the row
+      // leaves with that package, as its code items do. Left behind, an
+      // uninstalled package's row stayed a holder of the name and was read
+      // at another package's address until a restart re-hydrated the store.
+      // The bare slot is not taken (the ADR-0005 ruling below).
+      const ownRows = [...collection.keys()].filter(key => parseOverlaySlotKey(key)?.packageId === packageId);
+      for (const key of [...owned, ...ownRows]) {
         collection.delete(key);
         removed.push(`${type}/${key}`);
-        this.log(`[Registry] Unregistered ${type}: ${key} (package ${packageId} uninstalled)`);
+        const shown = parseOverlaySlotKey(key)?.bareKey ?? key;
+        this.log(`[Registry] Unregistered ${type}: ${shown} (package ${packageId} uninstalled)`);
       }
       for (const key of owned) {
         // The bare (overlay) slot for this item is its key without the package
