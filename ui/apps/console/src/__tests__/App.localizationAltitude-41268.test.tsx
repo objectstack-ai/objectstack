@@ -34,8 +34,8 @@
  */
 
 import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
-import { render, cleanup, waitFor } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { render, cleanup, waitFor, fireEvent, screen } from '@testing-library/react';
+import { useState, type ReactNode } from 'react';
 
 const { passthrough, stub, ORG_ZONE } = vi.hoisted(() => {
   const ORG_ZONE = 'Asia/Shanghai';
@@ -60,7 +60,11 @@ const CALENDAR = {
 };
 const calendarSource = { getObjectSchema: async () => CALENDAR, create: async (_o: string, d: unknown) => d };
 
+// Opened by a click, as the picker's "Create new" is: the form reads the
+// defaults when it opens, long after the console's boot read has landed.
 function NestedCreate() {
+  const [open, setOpen] = useState(false);
+  if (!open) return <button type="button" data-testid="create-new" onClick={() => setOpen(true)}>Create new</button>;
   return (
     <ModalForm
       schema={{ type: 'object-form', objectName: 'sys_work_calendar', mode: 'create', formType: 'modal', open: true } as never}
@@ -180,6 +184,10 @@ function timeZoneInput(): HTMLInputElement {
 describe('console regional defaults — altitude (objectstack#41268)', () => {
   it('reach a create form the global action runtime opens beside the route element', async () => {
     render(<App />);
+    // The console's one read of the caller's defaults has landed.
+    await waitFor(() => expect(localizationReads).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 0));
+    fireEvent.click(screen.getByTestId('create-new'));
     await waitFor(() => expect(timeZoneInput().value).toBe(ORG_ZONE), { timeout: 5000 });
     // One read serves the route and the dialogs alike.
     expect(localizationReads).toHaveLength(1);
@@ -193,6 +201,7 @@ describe('console regional defaults — altitude (objectstack#41268)', () => {
         </ProtectedRoute>
       </MemoryRouter>,
     );
+    fireEvent.click(screen.getByTestId('create-new'));
     await waitFor(() => timeZoneInput(), { timeout: 5000 });
     // Let the schema read and the defaults settle before reading the value.
     await new Promise((r) => setTimeout(r, 50));
