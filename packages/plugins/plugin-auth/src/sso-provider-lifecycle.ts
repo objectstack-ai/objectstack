@@ -36,8 +36,12 @@
  *     `sys_user_permission_set` grants whose `reason` is exactly the
  *     provider's projection marker (`ssoGroupProjectionReason`) are removed,
  *     never a grant by permission-set name, so a grant made by hand or by SCIM
- *     is never touched; then it adds the counts to the answer
- *     ({@link settleSsoProviderDelete}).
+ *     is never touched; then the live sessions that record neither how they
+ *     were signed in nor a provider are ended too
+ *     ({@link revokeUnmarkedSessions}, `sso-sign-in-renewal.ts`): any of them
+ *     may have been opened through this provider by an earlier version, a
+ *     rolling upgrade's old nodes included; then it adds the counts to the
+ *     answer ({@link settleSsoProviderDelete}).
  *   - **at every boot**, what a provider that no longer exists left behind is
  *     removed the same way ({@link sweepDeletedSsoProviderAccess}): a projected
  *     grant or a live session naming a provider with no row. That covers a
@@ -113,7 +117,7 @@ import {
   ssoGroupProjectionReason,
 } from './scim-group-projection.js';
 import { SSO_PROVIDER_OBJECT } from './sso-client-secret.js';
-import { SESSION_SSO_PROVIDER_FIELD } from './sso-session-provider.js';
+import { SESSION_PROVIDER_RECORDED_FIELD, SESSION_SSO_PROVIDER_FIELD } from './sso-session-provider.js';
 
 /** The better-auth endpoints whose bodies carry a provider's `domain`. */
 export const SSO_PROVIDER_REGISTER_PATH = '/sso/register';
@@ -125,6 +129,13 @@ const SESSION_OBJECT = 'sys_session';
 
 /** The `sys_session.revoke_reason` of a session ended because the provider it was signed in through was deleted. */
 export const SSO_PROVIDER_DELETED_REVOKE_REASON = 'sso_provider_deleted';
+
+/**
+ * The `sys_session.revoke_reason` of a session ended on a deployment that uses
+ * single sign-on because it records neither how it was signed in nor a
+ * provider (`sso-sign-in-renewal.ts`): its owner signs in once more.
+ */
+export const SSO_SIGN_IN_RENEWAL_REVOKE_REASON = 'sso_sign_in_renewal';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : String(v));
 
@@ -440,9 +451,16 @@ export function ssoProviderDeleteSummary(impact: SsoProviderDeleteImpact, done: 
     + `and the ${plural(impact.projectedGrants, 'permission-set grant')} they gave.`;
 }
 
-/** The sessions half of a delete's answer: how many live sessions signed in through the provider it ended. */
-function sessionsSentence(revoked: number): string {
-  return `It ended ${plural(revoked, 'live session')} signed in through it.`;
+/**
+ * The sessions half of a delete's answer: how many live sessions signed in
+ * through the provider it ended, and, when there were any, how many that
+ * record no sign-in.
+ */
+function sessionsSentence(revoked: number, unmarked: number): string {
+  const head = `It ended ${plural(revoked, 'live session')} signed in through it`;
+  return unmarked > 0
+    ? `${head}, and ${plural(unmarked, 'live session')} that recorded no sign-in provider (opened by an earlier version).`
+    : `${head}.`;
 }
 
 /** Where the before-hook leaves the count for the after-hook, on the request's better-auth context. */
@@ -485,6 +503,8 @@ export async function stageSsoProviderDeleteImpact(
 export interface SsoProviderDependentsRemoved {
   /** Live sessions signed in through the provider, revoked. */
   revokedSessions: number;
+  /** Live sessions that record neither how they were signed in nor a provider, revoked ({@link revokeUnmarkedSessions}). */
+  revokedUnmarkedSessions: number;
   removedGroupMappings: number;
   removedGrants: number;
 }
@@ -572,6 +592,38 @@ export async function revokeSessions(
 }
 
 /**
+ * The live-session filters of a session that records neither how it was
+ * signed in nor a provider: no `sso_provider_id`, and the marker
+ * (`sso-session-provider.ts`, "The marker") unset or `false`. Two filters,
+ * not one: a `$ne: true` leaves out the unset rows on a SQL store.
+ */
+const UNMARKED_SESSION_FILTERS: ReadonlyArray<Record<string, unknown>> = [
+  { [SESSION_SSO_PROVIDER_FIELD]: { $null: true }, [SESSION_PROVIDER_RECORDED_FIELD]: { $null: true }, revoked_at: { $null: true } },
+  { [SESSION_SSO_PROVIDER_FIELD]: { $null: true }, [SESSION_PROVIDER_RECORDED_FIELD]: false, revoked_at: { $null: true } },
+];
+
+/**
+ * End every live session that records neither how it was signed in nor a
+ * provider, whoever owns it, with `revoke_reason`
+ * {@link SSO_SIGN_IN_RENEWAL_REVOKE_REASON}; read and written in pages. The
+ * marker is filtered on under the system context only (it is `internal`).
+ * Answers how many rows the writes matched, 0 when the session object is not
+ * registered. Throws on a failed read or write. The caller decides that the
+ * deployment uses single sign-on.
+ */
+export async function revokeUnmarkedSessions(engine: IDataEngine, now: number = Date.now()): Promise<number> {
+  if (!registered(engine, SESSION_OBJECT)) return 0;
+  const reader: IDataEngine = withSystemContext(engine);
+  let revoked = 0;
+  for (const where of UNMARKED_SESSION_FILTERS) {
+    await eachPage(reader, SESSION_OBJECT, where, ['id', 'expires_at', 'revoked_at'], async (page) => {
+      revoked += await revokeSessions(engine, page, now, SSO_SIGN_IN_RENEWAL_REVOKE_REASON);
+    });
+  }
+  return revoked;
+}
+
+/**
  * Delete `grants` by predicate, one write per organization with that
  * organization as the write's tenant, as the sign-in that projected them wrote
  * them. A row another writer removed first (a second sweep on another node) is
@@ -603,7 +655,10 @@ async function deleteGrants(engine: IDataEngine, grants: Record<string, unknown>
  * End the sessions a deleted provider's sign-ins opened and remove what it leaves behind:
  * first the live sessions signed in through it are revoked, then its group
  * mapping rows and the grants whose `reason` is exactly its projection marker
- * are deleted. Throws on the first failed write.
+ * are deleted, then the live sessions that record neither how they were signed
+ * in nor a provider are revoked ({@link revokeUnmarkedSessions}), last so a
+ * failure there leaves nothing of the rest undone. Throws on the first failed
+ * write.
  */
 export async function removeSsoProviderDependents(
   engine: IDataEngine,
@@ -634,7 +689,8 @@ export async function removeSsoProviderDependents(
       removedGroupMappings++;
     }
   }
-  return { revokedSessions, removedGroupMappings, removedGrants };
+  const revokedUnmarkedSessions = await revokeUnmarkedSessions(engine, now);
+  return { revokedSessions, revokedUnmarkedSessions, removedGroupMappings, removedGrants };
 }
 
 /** The answer a successful delete carries under `data`. */
@@ -678,7 +734,7 @@ export async function settleSsoProviderDelete(
   if (!returned || typeof returned !== 'object' || Array.isArray(returned) || isVendorError(returned)) return;
   if ((returned as { success?: unknown }).success !== true) return;
 
-  let removed: SsoProviderDependentsRemoved = { revokedSessions: 0, removedGroupMappings: 0, removedGrants: 0 };
+  let removed: SsoProviderDependentsRemoved = { revokedSessions: 0, revokedUnmarkedSessions: 0, removedGroupMappings: 0, removedGrants: 0 };
   let dependentsRemoved = true;
   let failure = '';
   try {
@@ -689,7 +745,8 @@ export async function settleSsoProviderDelete(
     logError(
       `[auth] SSO provider '${impact.providerId}' was DELETED, but ending the sessions signed in through it and removing `
         + 'its IdP group mappings and the permission-set grants they projected FAILED; what was not done is still in place. '
-        + 'Remedy: restart the server; its boot sweep ends the live sessions recording this provider and removes the grants '
+        + 'Remedy: restart the server; its boot sweep ends the live sessions recording this provider, and those recording no '
+        + 'sign-in, and removes the grants '
         + `whose reason is "${ssoGroupProjectionReason(impact.providerId)}". The sweep does NOT remove the provider's IdP group `
         + `mappings: delete each sys_idp_group_mapping row of source_id '${impact.providerId}' with `
         + 'POST /api/v1/auth/admin/scim/delete-group-mapping { "mappingId": "…" } (Setup: Delete Mapping on the row). '
@@ -702,7 +759,7 @@ export async function settleSsoProviderDelete(
     projectedGrants: removed.removedGrants,
   };
   const message = dependentsRemoved
-    ? `${ssoProviderDeleteSummary(done, true)} ${sessionsSentence(removed.revokedSessions)}`
+    ? `${ssoProviderDeleteSummary(done, true)} ${sessionsSentence(removed.revokedSessions, removed.revokedUnmarkedSessions)}`
     : `${unlinkSentence(impact, true)} The sessions signed in through it could NOT all be ended, or its `
       + `${plural(impact.groupMappings, 'IdP group mapping')} and ${plural(impact.projectedGrants, 'projected grant')} `
       + `could NOT be removed; what was not done is still in place: ${failure}`;
