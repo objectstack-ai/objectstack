@@ -218,26 +218,34 @@ export function ReferencesPanel({
   );
 }
 
-/** The holders a reading measured, one line each (objectstack#41198). */
+/** The holders a reading measured, one line each, in its own section (objectstack#41198). */
 function HoldersList({ holders, locale }: { holders: HolderReading; locale?: string }) {
   const count = holders.capped ? `${holders.people}+` : String(holders.people);
   return (
-    <ul data-testid="refs-holders" className="mt-2 space-y-1 text-left text-sm">
-      {holders.anchors.map((anchor) => (
-        <li key={anchor} data-testid={`refs-holders-anchor-${anchor}`}>
-          {t(anchor === 'guest' ? 'engine.edit.refsHeldGuest' : 'engine.edit.refsHeldEveryone', locale)}
-        </li>
-      ))}
-      {holders.positions.length > 0 ? (
-        <li data-testid="refs-holders-positions">
-          {tFormat('engine.edit.refsHeldPositions', locale, {
-            positions: holders.positions.map((p) => p.label ?? p.name).join(', '),
-          })}
-        </li>
-      ) : null}
-      {holders.people > 0 ? (
-        <li data-testid="refs-holders-people">{tFormat('engine.edit.refsHeldPeople', locale, { count })}</li>
-      ) : null}
-    </ul>
+    <section data-testid="refs-holders" className="mt-3 w-full max-w-xl rounded-lg border bg-muted/30 p-3 text-left text-sm">
+      <h4 className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+        {t('engine.edit.refsHeldTitle', locale)}
+      </h4>
+      <ul className="space-y-1.5">
+        {holders.anchors.map((anchor) => (
+          <li key={anchor} data-testid={`refs-holders-anchor-${anchor}`}>
+            {t(anchor === 'guest' ? 'engine.edit.refsHeldGuest' : 'engine.edit.refsHeldEveryone', locale)}
+          </li>
+        ))}
+        {holders.positions.length > 0 ? (
+          <li data-testid="refs-holders-positions" className="flex flex-wrap items-center gap-1.5">
+            <span>{t('engine.edit.refsHeldPositions', locale)}</span>
+            {holders.positions.map((p) => (
+              <Badge key={p.name} variant="outline" className="font-normal">
+                {p.label ?? p.name}
+              </Badge>
+            ))}
+          </li>
+        ) : null}
+        {holders.people > 0 ? (
+          <li data-testid="refs-holders-people">{tFormat('engine.edit.refsHeldPeople', locale, { count })}</li>
+        ) : null}
+      </ul>
+    </section>
   );
 }

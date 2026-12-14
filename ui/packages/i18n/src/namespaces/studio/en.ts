@@ -1714,7 +1714,8 @@ const STUDIO_EN: Record<string, string> = {
     'Nothing in the metadata graph points at this item. Who holds it is not checked here.',
   'engine.edit.refsHeldEveryone': 'Every signed-in member (through Everyone)',
   'engine.edit.refsHeldGuest': 'Every visitor who is not signed in (through Guest)',
-  'engine.edit.refsHeldPositions': 'The holders of these positions: {positions}',
+  'engine.edit.refsHeldTitle': 'Held by',
+  'engine.edit.refsHeldPositions': 'The holders of these positions:',
   'engine.edit.refsHeldPeople': '{count} people, directly or through a position',
   // #25916 — the references table's column headers.
   'engine.edit.refsColFromType': 'From type',
