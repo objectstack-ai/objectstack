@@ -54,7 +54,6 @@ import { sqliteEnginePool } from './__tests__/sqlite-engine-pool.testkit';
 import 'better-auth';
 import 'better-auth/api';
 import 'better-auth/plugins';
-import { phoneResetCodeIdentifier } from './vendor-phone-code-identifiers';
 // Paid at collection, not inside a clocked case: the source reaches it through a dynamic import.
 import '@objectstack/core/egress';
 

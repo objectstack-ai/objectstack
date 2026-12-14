@@ -205,7 +205,7 @@ async function isStamped(server: Server, userId: string): Promise<boolean> {
  * `beforeStop` runs on the development database before the server stops.
  */
 async function seedInDevelopment(options: { beforeStop?: (dev: Server, ids: Record<Who, string>) => Promise<void> } = {}) {
-  const dev = await boot('development', options);
+  const dev = await boot('development');
   const api: any = await dev.manager.getApi();
   // The administrator's create-user, as the `/admin/create-user` route drives it.
   await api.createUser({ body: { email: CONTROL_EMAIL, name: 'Admin Created', password: CONTROL_PASSWORD } });
