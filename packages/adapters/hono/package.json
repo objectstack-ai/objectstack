@@ -38,12 +38,12 @@
     "typescript": "^6.0.3",
     "vitest": "^4.1.11"
   },
-  "description": "Hono adapter for ObjectStack — edge-compatible REST API server for Cloudflare Workers, Deno, Bun, and Node.",
+  "description": "Hono adapter for ObjectStack — a ready-to-serve REST API app for a host you compose yourself, supported on Node.",
   "keywords": [
     "objectstack",
     "hono",
     "adapter",
-    "edge",
+    "node",
     "rest"
   ],
   "author": "ObjectStack",

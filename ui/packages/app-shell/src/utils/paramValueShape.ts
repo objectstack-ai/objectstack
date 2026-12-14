@@ -185,6 +185,8 @@ export const PARAM_VALUE_SHAPES: Readonly<Record<string, ParamValueShapeSpec>> =
   'notification-channel': { base: 'string', cardinality: 'scalar', widgetHintOnly: true, note: 'Notification channel string. Widget-hint only — not a declarable param type.' },
   'quiet-hours': { base: 'object', cardinality: 'scalar', widgetHintOnly: true, note: 'Quiet-hours window { tz?, start, end } object (null when empty). Widget-hint only — not a declarable param type.' },
   'locale-tag': { base: 'string', cardinality: 'scalar', widgetHintOnly: true, note: 'Language tag (BCP-47) string. Widget-hint only — not a declarable param type.' },
+  'work-calendar-code': { base: 'string', cardinality: 'scalar', widgetHintOnly: true, note: 'Working calendar code string. Widget-hint only — not a declarable param type.' },
+  'work-calendar-week': { base: 'string', cardinality: 'scalar', widgetHintOnly: true, note: 'Weekday working periods string. Widget-hint only — not a declarable param type.' },
 });
 
 /** Concrete `base[]` tag for a base shape. */

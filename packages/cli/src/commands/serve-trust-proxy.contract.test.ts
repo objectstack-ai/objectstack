@@ -1,11 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // ADR-0069 D5/D7 — `objectstack serve` hands the stack's `server.trustProxy`,
-// as authored and in either form (`true` or the trusted-network form), to both
-// consumers of the client-address rule it composes: `AuthPlugin` (the IP
-// allow-list, the login audit, the vendored library's limiter) and the
-// dispatcher's inbound rate limiter. Each reads the value with the rule's own
-// `readTrustProxy` (`@objectstack/plugin-auth/client-address`). A reader here
+// as authored, to both consumers of the client-address rule it composes:
+// `AuthPlugin` (the IP allow-list, the login audit, the vendored library's
+// limiter) and the dispatcher's inbound rate limiter. Each reads the value with
+// the rule's own `readTrustProxy` (`@objectstack/plugin-auth/client-address`),
+// which refuses the bare `true` and a malformed form at boot. A reader here
 // that narrows the value to a boolean drops the trusted-network form on the
 // floor, and the consumer then trusts no proxy at all.
 //
@@ -54,5 +54,20 @@ describe('serve hands server.trustProxy to its consumers as authored', () => {
     // The dispatcher reads the value when it is created, and refuses a malformed form there.
     expect(() => createDispatcherPlugin({ rateLimit: { trustProxy: NETWORKS } })).not.toThrow();
     expect(() => createDispatcherPlugin({ rateLimit: { trustProxy: { networks: [] } as never } })).toThrow(/`networks`/);
+    expect(() => createDispatcherPlugin({ rateLimit: { trustProxy: true as never } }))
+      .toThrow(/\[server\.trustProxy\] `true` is refused/);
+  });
+
+  it('registers the dispatcher outside any catch, so its refusal fails the boot', () => {
+    const source = normalise(SERVE_SOURCE);
+    const start = source.indexOf("const{createDispatcherPlugin}=awaitimport('@objectstack/runtime');");
+    expect(start, 'serve imports createDispatcherPlugin').toBeGreaterThan(-1);
+    const end = source.indexOf("trackPlugin('Dispatcher');", start);
+    expect(end, 'serve tracks the dispatcher after registering it').toBeGreaterThan(start);
+    const after = source.slice(end + "trackPlugin('Dispatcher');".length);
+    // The registration is not the body of a try whose catch would start the
+    // server with no dispatcher.
+    expect(source.slice(Math.max(0, start - 4), start)).not.toBe('try{');
+    expect(after.startsWith('}catch')).toBe(false);
   });
 });

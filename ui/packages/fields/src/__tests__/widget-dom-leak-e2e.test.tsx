@@ -154,6 +154,8 @@ import {
 } from '../widgets/RegistryRefField';
 import { QuietHoursField } from '../widgets/QuietHoursField';
 import { LocaleTagField } from '../widgets/LocaleTagField';
+import { WorkCalendarCodeField } from '../widgets/WorkCalendarCodeField';
+import { WorkCalendarWeekField } from '../widgets/WorkCalendarWeekField';
 
 /* ════════════════════════════════════════════════════════════════════════════
  * Every registered field widget, both hosts
@@ -222,6 +224,8 @@ const WIDGETS: Record<string, ComponentType<any>> = {
   'notification-channel': NotificationChannelField,
   'quiet-hours': QuietHoursField,
   'locale-tag': LocaleTagField,
+  'work-calendar-code': WorkCalendarCodeField,
+  'work-calendar-week': WorkCalendarWeekField,
 };
 
 /** Option widgets render an "unfillable" placeholder unless offered a list. */

@@ -248,7 +248,7 @@ describe('rateLimit — #5006 primitives, an endpoint-scoped keyspace', () => {
         expect(untrusted.keys()).toEqual([endpointBucketKey('showcase_tasks', 'ip:203.0.113.9')]);
 
         const trusted = harness({ headers: forged, remoteAddress: '203.0.113.9' });
-        trusted.context.trustProxy = true;
+        trusted.context.trustProxy = { networks: ['203.0.113.9/32'] };
         await run(endpoint, trusted);
         expect(trusted.keys()).toEqual([endpointBucketKey('showcase_tasks', 'ip:198.51.100.1')]);
     });

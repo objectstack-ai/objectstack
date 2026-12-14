@@ -4724,8 +4724,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "Exceção de calendário",
-    pluralLabel: "Exceções de calendário",
+    label: "Feriado ou dia útil compensado",
+    pluralLabel: "Feriados e dias úteis compensados",
     description: "Exceções datadas de um calendário de trabalho: feriados, dias úteis de compensação e paralisações. Um dia útil traz seus períodos de trabalho completos.",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "Todas",
         emptyState: {
-          title: "Nenhuma exceção de calendário ainda",
+          title: "Nenhum feriado ou dia útil compensado ainda",
           message: "Adicione uma linha por feriado ou dia útil de compensação, ou importe um ano deles de um arquivo."
         }
       }

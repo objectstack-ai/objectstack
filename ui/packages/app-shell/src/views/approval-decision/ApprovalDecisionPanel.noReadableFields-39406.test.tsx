@@ -64,6 +64,8 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 // tables load this package lazily.
 import '@object-ui/plugin-detail';
 import { AdapterCtx, MetadataCtx, RecordContextProvider } from '@object-ui/react';
+import { I18nProvider } from '@object-ui/i18n';
+import { builtInLocales } from '@object-ui/i18n/locales';
 import { ApprovalDecisionRenderer } from './ApprovalDecisionPanel';
 import { resetApproverDirectoryCache } from '../../hooks/useApproverDirectory';
 
@@ -86,10 +88,15 @@ const NOTICE = "You don't have access to this object's fields; ask an administra
 function mount(opts: {
   /** The object definition the metadata read answers; null = withheld. */
   definition: Record<string, unknown> | null;
-  /** The snapshot as the service serves it to this reader. */
-  payload: Record<string, unknown>;
+  /** The snapshot as the service serves it to this reader; absent = not served. */
+  payload?: Record<string, unknown>;
   /** What the service serves beside the snapshot. */
-  served?: { payload_labels?: Record<string, string>; payload_display?: Record<string, string>; object_label?: string };
+  served?: {
+    payload_labels?: Record<string, string>;
+    payload_display?: Record<string, string>;
+    object_label?: string;
+    payload_withheld?: true;
+  };
   /** The record as the data API serves it now; absent = the read is refused. */
   currentRow?: Record<string, unknown>;
 }) {
@@ -116,7 +123,7 @@ function mount(opts: {
     pending_approvers: ['u1'],
     pending_approver_names: { u1: 'Zhang Manager' },
     viewer: { can_act: true, is_submitter: false, can_override: false },
-    payload: opts.payload,
+    ...(opts.payload ? { payload: opts.payload } : {}),
     ...opts.served,
   };
   render(
@@ -326,5 +333,71 @@ describe('the request page draws the served snapshot to an approver whose read c
     expect(fieldKeys(card)).toEqual(['name', 'device', 'estimate']);
     expect(panel.textContent).not.toContain('Seal leaks');
     expect(within(panel).queryByTestId('submitted-record-no-access')).toBeNull();
+  });
+});
+
+/**
+ * The values are withheld for now (objectstack#41159): the approvals read
+ * serves `payload_withheld: true`, with no snapshot and nothing derived from
+ * it, when the service cannot say which of the record's fields the reader may
+ * see. The request page says the values are temporarily unavailable, in the
+ * "As submitted" card, in place of the values; the decisions stay. The inbox's
+ * detail pane and list drawer embed this same request page, so this pins both
+ * places the Console draws a request's submitted values.
+ */
+describe('a request whose submitted values are withheld for now says so (objectstack#41159)', () => {
+  const WITHHELD_KEY = 'approvalsInbox.snapshotWithheld';
+  const packValue = (language: string): unknown =>
+    WITHHELD_KEY.split('.').reduce<unknown>(
+      (node, part) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined),
+      (builtInLocales as Record<string, unknown>)[language],
+    );
+
+  it('payload_withheld: the notice in the "As submitted" card, no value, no field, and the decisions stay', async () => {
+    const panel = mount({ definition: REPAIR_ORDER, served: { payload_withheld: true } });
+    const card = within(panel).getByTestId('submitted-record-withheld');
+    expect(card.querySelector('[data-submitted-heading]')?.textContent).toBe('As submitted');
+    expect(within(card).getByTestId('submitted-record-withheld-notice').textContent).toBe(packValue('en'));
+    expect(within(panel).getByTestId('declared-actions-probe')).toBeTruthy();
+    // Let the definition read settle before asserting absences.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(within(panel).queryByTestId('submitted-record')).toBeNull();
+    expect(within(panel).queryByTestId('submitted-record-no-access')).toBeNull();
+    expect(panel.querySelectorAll('[data-submitted-field]')).toHaveLength(0);
+    expectNoValueLeaks(panel);
+  });
+
+  it('the notice text is a key in every language pack, and a zh-Hans reader reads the zh-Hans value', () => {
+    for (const language of Object.keys(builtInLocales)) {
+      const value = packValue(language);
+      expect(typeof value, `${language} defines ${WITHHELD_KEY}`).toBe('string');
+      expect((value as string).trim(), `${language} defines ${WITHHELD_KEY}`).not.toBe('');
+    }
+    expect(packValue('zh-Hans')).not.toBe(packValue('en'));
+    const request = { id: 'areq_1', object_name: 'repair_order', record_id: 'ro_1', status: 'pending', payload_withheld: true };
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh-Hans', detectBrowserLanguage: false }} persistLanguage={false}>
+        <RecordContextProvider objectName="sys_approval_request" recordId="areq_1" data={request}>
+          <ApprovalDecisionRenderer />
+        </RecordContextProvider>
+      </I18nProvider>,
+    );
+    expect(screen.getByTestId('submitted-record-withheld-notice').textContent).toBe(packValue('zh-Hans'));
+  });
+
+  it('CONTROL: a row without the member draws the values as before, and no withheld notice', async () => {
+    const panel = mount({ definition: REPAIR_ORDER, payload: SUBMITTED });
+    const card = await within(panel).findByTestId('submitted-record');
+    expect(fieldKeys(card)).toEqual(['name', 'device', 'estimate', 'fault']);
+    expect(card.querySelector('[data-submitted-field="device"] dd')?.textContent).toBe('Pump 3');
+    expect(within(panel).queryByTestId('submitted-record-withheld')).toBeNull();
+  });
+
+  it('CONTROL: a served snapshot with no field left for the reader keeps its own notice, never the withheld one', async () => {
+    access.readableFields = new Set();
+    const panel = mount({ definition: { ...REPAIR_ORDER, fields: {} }, payload: {} });
+    const notice = await within(panel).findByTestId('submitted-record-no-access');
+    expect(notice.textContent).toBe(NOTICE);
+    expect(within(panel).queryByTestId('submitted-record-withheld')).toBeNull();
   });
 });
