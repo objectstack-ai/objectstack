@@ -260,7 +260,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
     void load();
   }, [load]);
 
-  const rows = data?.rows ?? [];
+  const rows = React.useMemo(() => data?.rows ?? [], [data]);
   const counts = filterCounts(rows, nowMs, zone);
   const views = data
     ? rows
@@ -338,8 +338,8 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   );
 
   const holding = React.useMemo(
-    () => new Set(rows.filter((r) => isHolding(r, Date.now())).map((r) => r.userId)),
-    [rows],
+    () => new Set(rows.filter((r) => isHolding(r, nowMs)).map((r) => r.userId)),
+    [rows, nowMs],
   );
   const readOnly = !canAdd && !canRemove;
 
@@ -383,7 +383,16 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
           data-testid="position-members-search"
         />
         {canAdd && (
-          <Button size="sm" className="ml-auto gap-1" onClick={() => setAdding(true)} data-testid="position-members-add">
+          <Button
+            size="sm"
+            className="ml-auto gap-1"
+            onClick={() => {
+              // The dialog's day arithmetic reads the clock as of opening it, never during a render.
+              setNowMs(Date.now());
+              setAdding(true);
+            }}
+            data-testid="position-members-add"
+          >
             <Plus className="h-3.5 w-3.5" />
             {c('add')}
           </Button>
@@ -516,7 +525,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         <AddMembersDialog
           positionLabel={label}
           zone={zone}
-          nowMs={Date.now()}
+          nowMs={nowMs}
           organizationMembersOnly={memberOrganization !== null}
           loadCandidates={() => readCandidates(adapter, { organizationId: memberOrganization, holding, unitsRegistered })}
           loadUnits={unitsRegistered ? () => readAnchorUnits(adapter, placeable) : undefined}
