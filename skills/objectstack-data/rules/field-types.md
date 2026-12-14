@@ -187,15 +187,16 @@ platform's `sys_exchange_rate`, which an administrator keeps in Setup: never
 an app rate object or a conversion hook. A foreign amount with no rate on or
 before `rateDate` is refused (`ERR_EXCHANGE_RATE_MISSING`).
 
-**A roll-up of the home field.** A `sum` / `min` / `max` / `avg` `summary` over a
-child's `homeAmount.field` declares `currencyMode: 'dynamic'`, no `defaultCurrency`
-(ADR-0144: metadata never names the home currency, so never `'fixed'` with it).
-`defineStack`
-(`os validate`, the build) refuses `'dynamic'` on any other roll-up, and any
-`currencyConfig` on a `count`.
+**A roll-up of home amounts.** A `sum` / `min` / `max` / `avg` `summary` over a
+child's `'dynamic'` `currency` field, or over a child summary declared the same
+way, declares `currencyMode: 'dynamic'`, no `defaultCurrency` (ADR-0144:
+metadata never names the home currency, so never `'fixed'` with it). Such a
+chain ends at a `currency` field: `defineStack` (`os validate`, the build)
+refuses a cycle (a summary over itself included), `'dynamic'` on any other
+roll-up, and any `currencyConfig` on a `count`.
 
 ```typescript
-// on project; expense.amount_home is the expense amount's homeAmount.field
+// on project; expense.amount_home is a homeAmount.field
 actual_cost: Field.summary({ summaryOperations: { object: 'expense', field: 'amount_home', function: 'sum' },
   currencyConfig: { currencyMode: 'dynamic' } }),
 ```

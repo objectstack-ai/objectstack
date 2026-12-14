@@ -1814,7 +1814,19 @@ export const CEILINGS = new Map([
   // 7216253348 on the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and
   // untranslated: 「后续遇到这种问题，能适当放宽token 的限制」.
   //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(18304 / 4)
-  ['skills/objectstack-data/rules/field-types.md', 4576],
+  // 4576 -> 4606 (#40707): the roll-up paragraph under § Currency teaches the rule the build
+  // holds (`refuseUnadmittedSummaryCurrency`, `collectRecordCurrencyPathErrors`): a `dynamic`
+  // roll-up reads a child `currency` field in `dynamic` mode or a child summary declared the
+  // same way, the chain ends at a `currency` field, and a cycle is refused; it had said
+  // `dynamic` is refused on every roll-up but one over a `homeAmount.field`. +139 bytes. PAID
+  // DOWN FIRST by one same-file restatement cut, 19 bytes: "the expense amount's" in the
+  // example's comment (home: the `expense.` prefix of the name it glosses). `wc -c` = 18423
+  // bytes (+120; the file stood at 18303) -> ceil(18423 / 4) = 4606 tokens, zero headroom,
+  // ceiling +30, the measured remainder, pinned AT the measurement. Raise path: ruling record
+  // 6513306068, letter B; the standing ruling (2026-10-27, verbatim and untranslated):
+  // 「A:先削重复,余额按实测提高」.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(18423 / 4)
+  ['skills/objectstack-data/rules/field-types.md', 4606],
   ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
