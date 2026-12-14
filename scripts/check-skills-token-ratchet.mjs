@@ -1929,7 +1929,18 @@ export const CEILINGS = new Map([
   // section arrives on top of it, 560 bytes as before. 16714 -> 17274 bytes -> 4319 tokens,
   // pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17274 / 4)
-  ['skills/objectstack-data/rules/relationships.md', 4319],
+  // 4319 -> 4366: one bullet under § Detail-page related lists says a related tab's Add (link
+  // existing records) is one `/api/v1/batch` write, so a child declaring `enable.apiMethods`
+  // without `'bulk'` gets no Add on a parent's tab. The console withholds the button since
+  // 19.0.0 and the skills named `bulk` only for the atomic parent-and-lines save; the two
+  // other files that name the whitelist point here. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST,
+  // same file: the "(fast bulk entry)" gloss on the `inlineEdit: 'grid'` comment, which
+  // "editable line-item grid" beside it states (and which used "bulk" in a second sense two
+  // paragraphs under the `'bulk'` rule). (`main` had moved the file 17274 -> 17276 under the
+  // same token count.) 17276 -> 17461 bytes -> 4366 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17461 / 4)
+  ['skills/objectstack-data/rules/relationships.md', 4366],
   // NEW FILE (#14296 item 1 = A, condition (b)): the entry's Security & Access
   // Control block moved here whole. Pinned at its landed count — no headroom,
   // because a split that arrives with budget is a raise wearing a new path.
@@ -2681,7 +2692,14 @@ export const CEILINGS = new Map([
   // 7216253348 on the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and
   // untranslated: 「后续遇到这种问题，能适当放宽token 的限制」.
   //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18065 / 4)
-  ['skills/objectstack-ui/rules/list-views.md', 4517],
+  // 4517 -> 4515: LOWERED. § Master-Detail Forms item 1 now says what a declared
+  // `enable.apiMethods` without `'bulk'` costs beyond the refused save: the child's related
+  // tab offers no Add (taught in objectstack-data `rules/relationships.md`, which the item
+  // already points at). Paid in the same sentence pair: "parent + children in one atomic"
+  // (the section's lead says both) and the `405 OBJECT_API_METHOD_NOT_ALLOWED` code, which
+  // that data page keeps. 18065 -> 18060 bytes -> 4515 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18060 / 4)
+  ['skills/objectstack-ui/rules/list-views.md', 4515],
   // 2273 -> 2196 (#27059): LOWERED. The Surface bullet points at `rules/record-page.md`,
   // says create / edit is a modal or the `editMode: 'page'` route, and the Overlay-width
   // bullet moved there whole (the `size` bucket, the deprecated pixel keys); the ceiling
@@ -3131,7 +3149,16 @@ export const CEILINGS = new Map([
   // and tenant-authored metadata leaves it off. 14987 -> 15290 bytes -> 3823 tokens, pinned AT
   // the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15290 / 4)
-  ['skills/objectstack-data/references/examples-objects.md', 3823],
+  // 3823 -> 3837: the `apiMethods` row of § Object Capabilities says what leaving `bulk` out
+  // costs (no atomic parent-and-lines save, no related-tab Add) and points at
+  // `rules/relationships.md`, where both are taught; the row listed the primitives with no
+  // consequence. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B). PAID DOWN FIRST, same file: the "Record-title field:" lead of the
+  // `nameField` row, which the rest of its sentence states, and the Quick-Start template's
+  // `feeds: true` / `activities: true`, the defaults the § Object Capabilities table states.
+  // 15290 -> 15345 bytes -> 3837 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15345 / 4)
+  ['skills/objectstack-data/references/examples-objects.md', 3837],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.

@@ -387,11 +387,11 @@ lines, project + tasks) and save them **atomically**, prefer, in order:
 1. **A parent field group naming the child (zero view config).** In the DATA
    MODEL, the parent declares `fieldGroups: [{ key: 'lines', label: 'Lines',
    relatedList: 'invoice_line' }]`. Its standard New/Edit forms (modal,
-   drawer, full-page) then draw the children there and save parent + children
-   in one atomic `/api/v1/batch`. A parent or child
-   declaring `enable.apiMethods` must list `'bulk'`, or that save is refused
-   `405 OBJECT_API_METHOD_NOT_ALLOWED`. `inlineEdit` only picks how rows are
-   edited, `'grid'` / `'form'` or left out:
+   drawer, full-page) then draw the children there and save them in one
+   `/api/v1/batch`. A parent or child declaring `enable.apiMethods` must list
+   `'bulk'`: without it that save is refused, and the child's related tab
+   offers no Add. `inlineEdit` only picks how rows are edited, `'grid'` /
+   `'form'` or left out:
    **objectstack-data → Relationships → Inline Editing**.
 
 2. **`object-master-detail-form` page block (bespoke layout).** Use a page only
