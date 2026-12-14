@@ -9,8 +9,8 @@
  * before/after copies (`old_value`, `new_value`) carry values of the record
  * each row is about. Where the installed security service cannot give a
  * reader its field answer about that record's object, a direct non-system
- * read of the record is refused, and so its copies are not served to that
- * reader either, and a query over them is refused. A system read is served
+ * read of the record is refused, and so those columns are not served to that
+ * reader either, and a filter over one is refused. A system read is served
  * them whole. (With no security service installed nothing narrows either
  * door: `plugin-audit`'s `audit-copies-field-answer.integration.test.ts`.)
  *
@@ -27,15 +27,11 @@
  *
  * ## What is staged, and what is measured
  *
- * The rule's two no-answer states are reached by the plugin's real mechanisms
- * only in narrow windows (a permission resolution failing between the read's
- * own admission and the field question; an object without a field universe
- * whose rows are still served). So the door pins stage exactly ONE member,
- * the plugin's field answer about the app object for a non-system reader, to
- * answer `undefined` or throw; every other decision (object admission, row
- * scope, the audit gates) is the real plugin's. The block "the record's own
- * door" measures, with nothing staged, that the plugin's real mechanisms for
- * those two answers refuse a direct read of the record.
+ * The door pins stage exactly ONE member: the plugin's field answer about the
+ * record's object for a non-system reader, answering `undefined` or throwing.
+ * Every other decision (object admission, row scope, the audit gates) is the
+ * real plugin's. The block "the record's own door" stages nothing: it pins
+ * that a direct read is refused where the plugin has no field answer.
  *
  * Disclosure discipline: no test title states a value.
  */
@@ -268,7 +264,7 @@ describe('the audit copies of a record follow its door at the data door, with th
       const gone = 'acf_not_registered';
       expect(await security.getReadableFields(gone, alice)).toBeUndefined();
       const answer = await refusalOf(gone, () => listed(gone, alice, {}));
-      expect(answer?.status).toBeGreaterThanOrEqual(400);
+      expect(answer).toEqual({ status: 404, code: 'OBJECT_NOT_FOUND' });
     });
 
     it('a permission resolution that fails: the field answer throws, and a direct read of the record is refused', async () => {

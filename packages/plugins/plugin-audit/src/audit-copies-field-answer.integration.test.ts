@@ -10,11 +10,13 @@
  * (`served-fields.ts`). The rule, per reader of those copies:
  *
  *  - no field-visibility service installed: nothing narrows a direct read of
- *    the record either, so the copies are served whole, as before;
- *  - a service installed that cannot answer for this reader (its field answer
- *    is `undefined`, or it throws): the copies, and everything derived from
- *    them, are not served to a non-system reader, and a query over a
- *    value-bearing column is refused;
+ *    the record either, so the copies are served whole;
+ *  - a service installed with no field answer for this reader (`undefined`,
+ *    or a throw): a non-system reader is served none of those columns, the
+ *    activity rows the redaction withholds as rows (an update, a fired
+ *    milestone, an unstamped row) are not served, a filter, sort or grouping
+ *    over one of the columns is refused, and a server-chosen search leaves
+ *    them out of its set;
  *  - a system read is served them whole.
  *
  * ## The rig
@@ -22,7 +24,8 @@
  * A real `ObjectQL` over the real SQLite driver, the real `AuditPlugin` (its
  * CRUD mirror writes every row below, and its middleware chain serves them),
  * and one stand-in: the security service, answering the contract members the
- * audit plugin asks. The stand-in is switched per case. A real security plugin
+ * audit plugin asks. The stand-in's field answer about the record's object for
+ * a non-system reader is switched per case. A real security plugin
  * behind the generic data door is pinned in `plugin-security`
  * (`audit-copies-field-answer.integration.test.ts` there).
  *
@@ -33,7 +36,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
-import type { EngineQueryOptions } from '@objectstack/spec/data';
+import type { EngineAggregateOptions, EngineQueryOptions } from '@objectstack/spec/data';
 
 import { AuditPlugin } from './audit-plugin.js';
 import { ACTIVITY_QUERY_GUARD, AUDIT_LOG_QUERY_GUARD, withheldSearchColumns } from './parent-field-query-guard.js';
@@ -183,6 +186,11 @@ describe('the audit copies of a record are served only where the reader\'s field
     expect(JSON.stringify(await ledger(MEMBER))).toContain(V.secret2);
     expect(await refusalOf(() => engine.find(ACTIVITY, { where: { ...scoped(), summary: { $contains: 'x' } }, context: MEMBER })))
       .toBeUndefined();
+    expect(await refusalOf(() => engine.find(LEDGER, { where: { new_value: { $contains: 'x' } }, context: MEMBER })))
+      .toBeUndefined();
+    expect(await refusalOf(() =>
+      engine.find(ACTIVITY, { where: scoped(), orderBy: [{ field: 'summary', order: 'asc' }], context: MEMBER })))
+      .toBeUndefined();
   });
 
   describe.each(['undefined', 'throw'] as const)('a service installed whose field answer is %s', (noAnswer) => {
@@ -231,6 +239,62 @@ describe('the audit copies of a record are served only where the reader\'s field
       const refusal = await refusalOf(() =>
         engine.find(LEDGER, { where: { ...scoped(), new_value: { $contains: 'x' } }, context: MEMBER }));
       expect(refusal).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
+    });
+
+    it('a sort over an activity value-bearing column is refused', async () => {
+      mode = noAnswer;
+      const refusal = await refusalOf(() =>
+        engine.find(ACTIVITY, { where: scoped(), orderBy: [{ field: 'summary', order: 'asc' }], context: MEMBER }));
+      expect(refusal).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
+    });
+
+    it('a grouping by a value-bearing column is refused at both objects', async () => {
+      mode = noAnswer;
+      for (const [object, column] of [[ACTIVITY, 'summary'], [LEDGER, 'new_value']] as const) {
+        const options: EngineAggregateOptions = {
+          where: scoped(),
+          groupBy: [column],
+          aggregations: [{ function: 'count', alias: 'n' }],
+          context: MEMBER,
+        };
+        expect(await refusalOf(() => engine.aggregate(object, options)), object)
+          .toEqual({ code: 'PERMISSION_DENIED', status: 403 });
+      }
+    });
+
+    it('a query naming no parent object over a value-bearing column is refused', async () => {
+      mode = noAnswer;
+      for (const [object, column] of [[ACTIVITY, 'summary'], [LEDGER, 'new_value']] as const) {
+        expect(await refusalOf(() =>
+          engine.find(object, { where: { [column]: { $contains: 'x' } }, context: MEMBER })), object)
+          .toEqual({ code: 'PERMISSION_DENIED', status: 403 });
+      }
+    });
+
+    it('a projection naming the value-bearing columns is served without them', async () => {
+      mode = noAnswer;
+      const activityRows = (await engine.find(ACTIVITY, {
+        where: scoped(),
+        fields: ['id', 'type', ...ACTIVITY_VALUE_COLUMNS],
+        context: MEMBER,
+      })) as Row[];
+      expect(activityRows.map((r) => r.type)).toEqual(['created']);
+      for (const row of activityRows) for (const col of ACTIVITY_VALUE_COLUMNS) expect(row, col).not.toHaveProperty(col);
+      const ledgerRows = (await engine.find(LEDGER, {
+        where: scoped(),
+        fields: ['id', 'action', ...LEDGER_VALUE_COLUMNS],
+        context: MEMBER,
+      })) as Row[];
+      expect(ledgerRows.map((r) => r.action).sort()).toEqual(['create', 'update']);
+      for (const row of ledgerRows) for (const col of LEDGER_VALUE_COLUMNS) expect(row, col).not.toHaveProperty(col);
+      for (const v of VALUES) expect(JSON.stringify([...activityRows, ...ledgerRows])).not.toContain(v);
+    });
+
+    it('the by-id read of the update row serves nothing', async () => {
+      mode = noAnswer;
+      const [updated] = (await activity(SYS)).filter((r) => r.type === 'updated');
+      expect(updated?.id).toBeTruthy();
+      expect(await engine.findOne(ACTIVITY, { where: { id: updated.id }, context: MEMBER })).toBeFalsy();
     });
 
     it('a server-chosen search leaves the value-bearing columns out of its set', async () => {
