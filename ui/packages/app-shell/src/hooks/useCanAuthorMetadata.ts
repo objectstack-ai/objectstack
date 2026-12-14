@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { usePermissions } from '@object-ui/permissions';
+import { useStudioEntryPermissions } from '../views/studio-design/studioEntryPermissions.js';
 
 /**
  * [ADR-0066] The system capability every metadata-authoring surface ultimately
@@ -41,10 +42,27 @@ export const AUTHORING_CAPABILITY = 'manage_metadata';
  * set is non-empty (`manage_org_users`, `setup.access`, `setup.write`), so it
  * gates closed. Hosts with no permission provider at all already fail open
  * inside `usePermissions`.
+ *
+ * **Inside Studio the answer is the entry gate's LOADED set**
+ * (objectstack-ai/objectstack#41209). The console draws `/studio/*` outside
+ * the session's permission provider on purpose (`components/studioEntry.ts`
+ * says why it must stay so), so there `usePermissions` has nothing to read
+ * and would fail open for every caller. The set Studio's entry gate read
+ * (`useStudioEntryPermissions`) is the loaded answer in that place: the gate
+ * provides it only around a principal it let in, after the answer arrived,
+ * so there is no loading window to fail either way. A set that does not list
+ * the capability answers `false`, so a `studio.access`-only reader is offered
+ * no write the server refuses. Where no entry gate provides a set (every
+ * screen outside Studio), the session's answer stands alone and the fail-open
+ * doctrine above is unchanged.
  */
 export function useCanAuthorMetadata(): boolean {
   const { hasCapabilities } = usePermissions();
-  return hasCapabilities([AUTHORING_CAPABILITY]);
+  const studioEntrySet = useStudioEntryPermissions();
+  return (
+    hasCapabilities([AUTHORING_CAPABILITY]) &&
+    (studioEntrySet === undefined || studioEntrySet.includes(AUTHORING_CAPABILITY))
+  );
 }
 
 /**
