@@ -110,12 +110,15 @@ describe('LoginPage — the empty instance leads to the first-run owner wizard (
   });
 
   it.each([['group' as const], ['isolated' as const]])(
-    'under walled tenancy %s, zero users still offers no first-owner path',
+    'under walled tenancy %s, zero users still offers no first-owner path, and nobody is welcomed back',
     async (tenancy) => {
       renderLogin(configFor(tenancy), false);
       await settled();
 
-      expect(screen.getByRole('heading', { name: en.login.welcomeTitle })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: en.login.title })).toBeInTheDocument();
+      expect(screen.getByText(en.login.description)).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: en.login.welcomeTitle })).toBeNull();
+      expect(screen.queryByText(en.login.firstOwner.description)).toBeNull();
       expect(screen.queryByRole('heading', { name: en.login.firstOwner.title })).toBeNull();
       expect(screen.queryByTestId('first-owner-sign-up')).toBeNull();
       expect(screen.queryByRole('link', FIRST_OWNER_LINK)).toBeNull();

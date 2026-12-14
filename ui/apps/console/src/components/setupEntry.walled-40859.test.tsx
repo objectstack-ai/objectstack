@@ -85,4 +85,12 @@ describe('useSetupEntryMode reads the posture from the public auth config (objec
     const { result } = renderHook(() => useSetupEntryMode());
     await waitFor(() => expect(result.current).toBe('first-run'));
   });
+
+  it('a provider with no getAuthConfig decides at once and keeps the wizard, reading nothing', () => {
+    configRead = 'none';
+    posture = 'group';
+    const { result } = renderHook(() => useSetupEntryMode());
+    expect(result.current).toBe('first-run');
+    expect(getAuthConfig).not.toHaveBeenCalled();
+  });
 });

@@ -44,7 +44,9 @@
  * says so and leads with Create the owner account (the first-run owner wizard
  * at `/setup`, objectstack#40859), with the sign-in form below it. Only on the
  * server's own answer: a probe that failed keeps the returning-user copy. Never
- * under a walled tenancy posture, where the first registrant is not promoted.
+ * under a walled tenancy posture, where the first registrant is not promoted:
+ * there, as on any deployment with no account whose page offers no owner path,
+ * the card asks to sign in and welcomes nobody back.
  *
  * A wrong password names the administrator instead of promising a reset when
  * the server reports that no mail leaves this deployment
@@ -446,12 +448,16 @@ export function LoginPage() {
   // this visitor's sign-up: lead with creating the owner account.
   // objectstack#40859 — never under a walled tenancy posture (`group`,
   // `isolated`), where the first registrant is not promoted (ruling 7618467217
-  // item 12); there the page keeps its returning-user copy.
+  // item 12); there the card asks to sign in (`unownedSignIn` below).
   const firstOwner =
     offerSignUp
     && !invitationRedirect
     && ownerProbe.noOwner
     && !postureHasOrgWall(authConfig?.features?.tenancyPosture);
+  // objectstack#40859 — nobody has an account here yet but the page offers no
+  // owner path (a walled posture, or no sign-up form): nobody is welcomed back,
+  // and nothing promises ownership; the card just asks to sign in.
+  const unownedSignIn = !firstOwner && !invitationRedirect && ownerProbe.noOwner;
   const emailDelivery = authConfig?.features?.emailDelivery;
   // A refused origin names the served address to open instead (objectstack#40296).
   const publicBaseUrl = authConfig?.features?.publicBaseUrl;
@@ -538,7 +544,9 @@ export function LoginPage() {
                     ? invitationCopy.title
                     : firstOwner
                       ? t('auth.login.firstOwner.title', { defaultValue: 'Set up this deployment' })
-                      : t('auth.login.welcomeTitle', { defaultValue: 'Welcome back' })}
+                      : unownedSignIn
+                        ? t('auth.login.title', { defaultValue: 'Sign in to your account' })
+                        : t('auth.login.welcomeTitle', { defaultValue: 'Welcome back' })}
                 </h1>
                 {/* The step draws its own line under this title. */}
                 {changingPassword ? null : (
@@ -550,9 +558,13 @@ export function LoginPage() {
                           defaultValue:
                             'Nobody has an account here yet. The first account you create owns this deployment.',
                         })
-                      : t('auth.login.welcomeDescription', {
-                          defaultValue: 'Sign in to continue your work',
-                        })}
+                      : unownedSignIn
+                        ? t('auth.login.description', {
+                            defaultValue: 'Enter your email and password to continue',
+                          })
+                        : t('auth.login.welcomeDescription', {
+                            defaultValue: 'Sign in to continue your work',
+                          })}
                 </p>
                 )}
               </div>
