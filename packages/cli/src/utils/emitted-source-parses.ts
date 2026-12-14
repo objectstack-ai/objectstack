@@ -68,7 +68,10 @@ export interface EmittedSource {
 /** An emission the compiler cannot parse, with the compiler's own reasons. */
 export interface EmissionParseFailure {
   label: string;
-  /** TypeScript's syntactic diagnostics, flattened to text, in source order. */
+  /**
+   * TypeScript's syntactic diagnostics, flattened to text, in source order,
+   * then each name the module declares twice ({@link redeclaredModuleBindings}).
+   */
   diagnostics: string[];
 }
 
@@ -109,6 +112,62 @@ export function syntacticDiagnostics(ts: typeof TS, source: string): string[] {
 }
 
 /**
+ * The names `source` declares twice at the top of the module — once as an
+ * import binding and again as a `const`, `let`, `class` or `function`, or
+ * twice as either — one message per name, in source order.
+ *
+ * TypeScript's parser does not report this: it is an early error, which the
+ * compiler raises from its binder, beside every unresolved import of a
+ * scaffold this check reads with `noResolve`. But a module that declares one
+ * name twice does not parse as a module — the engine refuses it with a
+ * `SyntaxError` before it runs a line — so it belongs to this check's one
+ * question. It became reachable when the scaffold bindings became PascalCase
+ * (`scaffoldBinding` in `commands/generate.ts`): `os g object field` binds
+ * `Field`, the name of the builder the object scaffold imports.
+ *
+ * Read off the syntax tree the parser built, so no word is judged here: only
+ * which names this source declares, and where. `var` is left out, because a
+ * `var` may be declared again; type-only declarations (`interface`, `type`,
+ * `enum`, `namespace`) are left out, because TypeScript merges them.
+ */
+export function redeclaredModuleBindings(ts: typeof TS, source: string): string[] {
+  const sourceFile = ts.createSourceFile('emitted.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const seen = new Set<string>();
+  const reported = new Set<string>();
+  const messages: string[] = [];
+  const declare = (name: string) => {
+    if (seen.has(name) && !reported.has(name)) {
+      reported.add(name);
+      messages.push(`Identifier '${name}' has already been declared`);
+    }
+    seen.add(name);
+  };
+  for (const statement of sourceFile.statements) {
+    if (ts.isImportDeclaration(statement)) {
+      const clause = statement.importClause;
+      if (!clause) continue;
+      if (clause.name) declare(clause.name.text);
+      const bindings = clause.namedBindings;
+      if (bindings && ts.isNamespaceImport(bindings)) declare(bindings.name.text);
+      if (bindings && ts.isNamedImports(bindings)) for (const element of bindings.elements) declare(element.name.text);
+    } else if (ts.isVariableStatement(statement)) {
+      const list = statement.declarationList;
+      if (!(list.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let))) continue;
+      for (const declaration of list.declarations) {
+        if (ts.isIdentifier(declaration.name)) declare(declaration.name.text);
+      }
+    } else if (ts.isClassDeclaration(statement) && statement.name) {
+      declare(statement.name.text);
+    } else if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
+      // Only an implementation: TypeScript's overload signatures repeat the
+      // name with no body, legally.
+      declare(statement.name.text);
+    }
+  }
+  return messages;
+}
+
+/**
  * Every emission in `emissions` the compiler refuses to parse, in the order
  * given. An empty array means all of them parse — ⛔ never that the check was
  * skipped: `emissions` is built from the same values the command writes.
@@ -119,7 +178,7 @@ export async function findEmissionParseFailures(
   const { default: ts } = await import('typescript');
   const failures: EmissionParseFailure[] = [];
   for (const { label, source } of emissions) {
-    const diagnostics = syntacticDiagnostics(ts, source);
+    const diagnostics = [...syntacticDiagnostics(ts, source), ...redeclaredModuleBindings(ts, source)];
     if (diagnostics.length > 0) failures.push({ label, diagnostics });
   }
   return failures;
