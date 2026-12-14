@@ -589,7 +589,7 @@ export interface PermissionStudioHeaderParts {
   meta?: string;
   /** The page's own actions: the save status, the environment's Save, the artifact tier's Clone. */
   actions: React.ReactNode;
-  /** The page's own ⋯ items (`DropdownMenuItem`s): the name and label editor. */
+  /** The page's own ⋯ items (`DropdownMenuItem`s): the name and label editor; `null` where the set cannot be saved. */
   menuItems: React.ReactNode;
   /** The five section tabs (`StudioTab`s), none active while {@link PermissionStudioFrame.toolOpen}. */
   sectionTabs: React.ReactNode;
@@ -2600,7 +2600,10 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
                 {lockedByArtifactTier && cloneButton}
               </>
             ),
-            menuItems: basicsItemEl,
+            // objectstack-ai/objectstack#41230 — the name and label editor
+            // only where they can be saved: `writable` holds the author
+            // answer, so a Studio reader is offered no edit the door refuses.
+            menuItems: writable ? basicsItemEl : null,
             sectionTabs: sectionTabsEl,
           })
         ) : (
