@@ -518,7 +518,8 @@ describe('deleting an SSO provider ends the live sessions signed in through it',
     await link(s, mia, PROVIDER, 'idp-sub-mia');
     const later = new Date(Date.now() + 3_600_000);
     const session = (id: string, provider: string | null, extra: Record<string, unknown> = {}) =>
-      residue(s.engine, 'sys_session', { id, user_id: mia, token: `tok_${id}`, expires_at: later, sso_provider_id: provider, ...extra });
+      // Rows as this version writes them: each records how it was signed in (the marker).
+      residue(s.engine, 'sys_session', { id, user_id: mia, token: `tok_${id}`, expires_at: later, sso_provider_id: provider, sso_provider_recorded: true, ...extra });
     await session('ses_acme_1', PROVIDER);
     await session('ses_acme_2', PROVIDER);
     await session('ses_acme_ended', PROVIDER, { revoked_at: new Date(0), revoke_reason: 'user_revoked' });
@@ -567,7 +568,8 @@ describe('a projected grant whose provider no longer exists is removed at boot',
     const mia = await ssoOnlyUser(s, 'mia@acme.example');
     const later = new Date(Date.now() + 3_600_000);
     const session = (id: string, provider: string | null, extra: Record<string, unknown> = {}) =>
-      residue(s.engine, 'sys_session', { id, user_id: mia, token: `tok_${id}`, expires_at: later, sso_provider_id: provider, ...extra });
+      // Rows as this version writes them: each records how it was signed in (the marker).
+      residue(s.engine, 'sys_session', { id, user_id: mia, token: `tok_${id}`, expires_at: later, sso_provider_id: provider, sso_provider_recorded: true, ...extra });
     await session('ses_gone', PROVIDER);
     await session('ses_live_globex', OTHER);
     await session('ses_password', null);
