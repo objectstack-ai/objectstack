@@ -70,7 +70,9 @@ export const AI_TOOL_BINDING_INPUT_UNSOURCED_EXPLANATION: RuleExplanation = {
     'Every input the bound action requires needs a source in the record. A source is an entry of ' +
       '`binding.input` (a scalar constant, `{ param: \'NAME\' }` naming one of the record\'s own parameters, or ' +
       '`{ context: \'current_user\' }` for the caller the turn runs as), or a parameter of the same name under ' +
-      'the record\'s `parameters.properties`, which the door passes through unchanged. A required param is one ' +
+      'the record\'s `parameters.properties`, which the door passes through unchanged. A parameter a ' +
+      '`{ param }` entry already maps is passed only under that entry\'s key, never a second time under its own ' +
+      'name, so it sources no input of its own name: give that input its own entry. A required param is one ' +
       'the action declares `required: true`, or a field-backed param that leaves `required` unset on a field ' +
       'declared required. A param\'s `defaultValue` prefills the action\'s dialog only and is not a source.',
     'An input with no source reaches the action as no value, and the action\'s param contract refuses every ' +

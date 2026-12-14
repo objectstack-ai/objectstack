@@ -588,4 +588,16 @@ describe('the binding and the input mapping, read as stored', () => {
             .toEqual({ ok: true, values: { origin: 'ai', who: 'u1' } });
         expect(mapToolRecordInput({ binding, declared: [], supplied: {}, currentUserId: undefined })).toMatchObject({ ok: false, field: 'who' });
     });
+
+    it('a parameter a `{ param }` entry consumes is passed only under that entry\'s key, never under its own name', () => {
+        // The shape the lint rule `ai-tool-binding-input-unsourced` reads the same way: the consumed
+        // parameter sources no target input of its own name, so an action requiring `note` gets no value.
+        const binding = { type: 'action' as const, name: 'a', input: { reason: { param: 'note' } } };
+        const mapped = mapToolRecordInput({ binding, declared: ['note'], supplied: { note: 'from the model' }, currentUserId: undefined });
+        expect(mapped).toEqual({ ok: true, values: { reason: 'from the model' } });
+        // Sourcing the same-named input takes its own entry.
+        const both = { ...binding, input: { reason: { param: 'note' }, note: { param: 'note' } } };
+        expect(mapToolRecordInput({ binding: both, declared: ['note'], supplied: { note: 'from the model' }, currentUserId: undefined }))
+            .toEqual({ ok: true, values: { reason: 'from the model', note: 'from the model' } });
+    });
 });
