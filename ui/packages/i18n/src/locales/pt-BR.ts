@@ -2716,6 +2716,8 @@ const pt = {
       cryptoRefusalTitle: "Esta implantação não consegue criptografar segredos",
       platformManagedTitle: "Gerenciado pela plataforma",
       platformManagedBody: "A plataforma de hospedagem fornece e configura isso para este ambiente, por isso não é definido aqui.",
+      notFoundTitle: "Esta página de configurações não existe",
+      notFoundBody: "Não há nenhuma página de configurações chamada “{{namespace}}”. Confira o endereço ou abra a página pelo menu Configurações do sistema.",
       aiProviderManaged: "O provedor de IA, seu modelo e suas credenciais são gerenciados pela plataforma.",
       cryptoRefusalSubjectSuffix: "está declarado como criptografado, portanto nada foi gravado.",
       cryptoRefusalNoSubject: "O valor declarado como criptografado foi recusado, portanto nada foi gravado.",

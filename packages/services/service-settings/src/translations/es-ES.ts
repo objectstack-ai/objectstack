@@ -331,7 +331,7 @@ export const esES: PlatformTranslationData = {
           help: 'País de la dirección registrada. Escribe el nombre de un país y elígelo de la lista.',
           options: countryOptionLabels('es-ES'),
         },
-        phone: { label: 'Teléfono', help: 'Teléfono principal de la empresa (se recomienda E.164, p. ej. +1 415 555 0100).' },
+        phone: { label: 'Teléfono', help: 'Teléfono principal de la empresa. Se acepta cualquier formato; se recomienda incluir el prefijo del país, p. ej. +1 415 555 0100 (E.164).' },
         website: { label: 'Sitio web', help: 'Ejemplo: https://example.com' },
         primary_contact_name: { label: 'Nombre del contacto principal' },
         primary_contact_email: { label: 'Correo del contacto principal', help: 'Ejemplo: ops@example.com' },

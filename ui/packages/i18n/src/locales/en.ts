@@ -2960,6 +2960,8 @@ const en = {
       cryptoRefusalTitle: 'This deployment cannot encrypt secrets',
       platformManagedTitle: 'Managed by the platform',
       platformManagedBody: 'The hosting platform provides and configures this for this environment, so it is not set here.',
+      notFoundTitle: 'This settings page does not exist',
+      notFoundBody: 'No settings page is named “{{namespace}}”. Check the address, or open the page from the System Settings menu.',
       aiProviderManaged: 'The AI provider, its model and credentials are managed by the platform.',
       // `{{subject}}` is rendered as a `< code >` element by the view, so the
       // sentence is split around it rather than interpolated.
