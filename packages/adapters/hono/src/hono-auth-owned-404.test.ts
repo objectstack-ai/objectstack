@@ -321,3 +321,72 @@ describe('a host on a runtime without a Node socket supplies the transport peer'
     }
   });
 });
+
+describe('every door into the auth service carries the transport peer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockDispatcher.dispatch.mockResolvedValue(DISPATCH_ANSWERED);
+    mockDispatcher.handleAuth.mockResolvedValue({ handled: true, response: { status: 200, body: {} } });
+  });
+
+  const SOCKET_PEER = { incoming: { socket: { remoteAddress: '203.0.113.7' } } };
+  /** The request the dispatcher was handed on its last call of `method`. */
+  const handedRequest = (method: 'dispatch' | 'handleAuth') => {
+    const calls = mockDispatcher[method].mock.calls;
+    expect(calls).toHaveLength(1);
+    const context = calls[0][method === 'dispatch' ? 4 : 3] as { request: Request & { remoteAddress?: string } };
+    return context.request;
+  };
+  /** No auth service on the mount's kernel: the mount falls back to `dispatcher.handleAuth`. */
+  const noAuthKernel = kernelWith(undefined);
+
+  it('the dispatcher catch-all hands the dispatcher the Node socket peer', async () => {
+    const app: Hono = createHonoApp({ kernel: noAuthKernel, prefix: PREFIX });
+    await app.request(`http://localhost${PREFIX}/data/account`, {}, SOCKET_PEER);
+
+    const request = handedRequest('dispatch');
+    expect(request.remoteAddress).toBe('203.0.113.7');
+    expect(new URL(request.url).pathname).toBe(`${PREFIX}/data/account`);
+  });
+
+  it('the dispatcher catch-all hands the dispatcher the host reader\'s peer, and only it', async () => {
+    const app: Hono = createHonoApp({ kernel: noAuthKernel, prefix: PREFIX, transportPeerAddress: () => '198.51.100.23' });
+    await app.request(`http://localhost${PREFIX}/data/account`, {}, SOCKET_PEER);
+
+    expect(handedRequest('dispatch').remoteAddress).toBe('198.51.100.23');
+  });
+
+  it('the auth mount\'s dispatcher fallback hands the dispatcher the Node socket peer', async () => {
+    const app: Hono = createHonoApp({ kernel: noAuthKernel, prefix: PREFIX });
+    await app.request(`http://localhost${PREFIX}/auth/get-session`, {}, SOCKET_PEER);
+
+    const request = handedRequest('handleAuth');
+    expect(request.remoteAddress).toBe('203.0.113.7');
+    expect(new URL(request.url).pathname).toBe(`${PREFIX}/auth/get-session`);
+  });
+
+  it('the auth mount\'s dispatcher fallback hands the dispatcher the host reader\'s peer, and only it', async () => {
+    const app: Hono = createHonoApp({ kernel: noAuthKernel, prefix: PREFIX, transportPeerAddress: () => '198.51.100.24' });
+    await app.request(`http://localhost${PREFIX}/auth/get-session`, {}, SOCKET_PEER);
+
+    expect(handedRequest('handleAuth').remoteAddress).toBe('198.51.100.24');
+  });
+
+  it('with no reader and no socket, neither dispatcher door carries a peer', async () => {
+    const app: Hono = createHonoApp({ kernel: noAuthKernel, prefix: PREFIX });
+    await app.request(`http://localhost${PREFIX}/data/account`);
+    await app.request(`http://localhost${PREFIX}/auth/get-session`);
+
+    expect('remoteAddress' in handedRequest('dispatch')).toBe(false);
+    expect('remoteAddress' in handedRequest('handleAuth')).toBe(false);
+  });
+
+  it('a host reader that reports none leaves the request without a peer, whatever it carried before', async () => {
+    const app: Hono = createHonoApp({ kernel: noAuthKernel, prefix: PREFIX, transportPeerAddress: () => undefined });
+    const req = new Request(`http://localhost${PREFIX}/data/account`);
+    (req as Request & { remoteAddress?: string }).remoteAddress = '192.0.2.99';
+    await app.request(req, undefined, SOCKET_PEER);
+
+    expect('remoteAddress' in handedRequest('dispatch')).toBe(false);
+  });
+});

@@ -131,6 +131,8 @@ The rules that keep it right:
   "no peer", never as an address. A value that is not a function makes `createHonoApp`
   throw.
 - **Once supplied, it is the only source.** The Node socket is not read beside it.
+- **Every door into the auth service carries it.** The `/auth/*` mount and the dispatcher
+  catch-all hand the auth service the same peer.
 
 A host behind its own reverse proxy still declares that proxy with `server.trustProxy`;
 `transportPeerAddress` reports the hop that connected to the app, which is the proxy.

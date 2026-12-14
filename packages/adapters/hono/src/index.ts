@@ -55,7 +55,7 @@ import {
   resolveMaxRequestBodyBytes,
   RequestBodyTooLarge,
 } from '@objectstack/plugin-hono-server';
-import { hostTransportPeerReader, type TransportPeerAddressReader } from './transport-peer.js';
+import { carryTransportPeer, hostTransportPeerReader, type TransportPeerAddressReader } from './transport-peer.js';
 import { installInboundRateLimit, type ObjectStackHonoRateLimitOptions } from './inbound-rate-limit.js';
 
 export type { TransportPeerAddressReader } from './transport-peer.js';
@@ -1210,7 +1210,9 @@ export function createHonoApp(options: ObjectStackHonoOptions): Hono {
       // Fallback to legacy dispatcher
       if (method !== 'GET' && method !== 'HEAD') read = await readDispatchBody(c);
       const body = read ? read.value : {};
-      const result = await dispatcher.handleAuth(path, method, body, { request: c.req.raw });
+      // The same peer the `handleRequest` call above passes: the dispatcher's
+      // `/auth` domain hands it to the auth service (`carryTransportPeer`).
+      const result = await dispatcher.handleAuth(path, method, body, { request: carryTransportPeer(c.req.raw, readPeer(c)) });
       // [#23914] A body this adapter could not parse, READ by the domain: the
       // refusal is the answer, whatever the domain answered (see `readDispatchBody`).
       const refusal = read?.refusalRead();
@@ -1273,7 +1275,10 @@ export function createHonoApp(options: ObjectStackHonoOptions): Hono {
       const queryParams = readDispatchQuery(c);
 
       // [#24245] A `HEAD` is dispatched as the `GET` it is answered from (`dispatchedMethod`).
-      const result = await dispatcher.dispatch(dispatchedMethod(method), subPath, read?.value, queryParams, { request: c.req.raw }, prefix);
+      // The same peer the auth mount passes: the dispatcher's identity step and
+      // its `/auth` domain hand it to the auth service (`carryTransportPeer`).
+      const request = carryTransportPeer(c.req.raw, readPeer(c));
+      const result = await dispatcher.dispatch(dispatchedMethod(method), subPath, read?.value, queryParams, { request }, prefix);
       // [#23914] A body this adapter could not parse, READ by the domain: the
       // refusal is the answer, whatever the domain answered (see `readDispatchBody`).
       const refusal = read?.refusalRead();
