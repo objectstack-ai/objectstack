@@ -47,9 +47,10 @@ export function workCalendarCodeFromName(name: unknown, maxLength = 64): string 
  * (`sys_work_calendar.code`), filled from its name on a create form
  * (objectstack#40331).
  *
- * The box is `TextField`'s. What this widget adds needs the form's record and
- * its sibling writer, which the form renderer hands it on a CREATE form only
- * (`onAutofill`, `CREATE_AUTOFILL_WIDGET_TYPES`): an edit form, an inline
+ * The box is `TextField`'s. What this widget adds needs the form's record
+ * (`dependentValues`) and the create-form signal, the sibling writer the form
+ * renderer hands it on a CREATE form only (`onAutofill`,
+ * `CREATE_AUTOFILL_WIDGET_TYPES`): an edit form, an inline
  * editor and every other host draw the plain text box, so a stored code never
  * follows a renamed calendar.
  *
@@ -64,27 +65,30 @@ export function WorkCalendarCodeField({
   ...props
 }: FieldWidgetComponentProps<string>) {
   const maxLength = (props.field as TextFieldMetadata | undefined)?.maxLength;
-  const name = dependentValues?.[NAME_FIELD];
-  const derived = onAutofill ? (workCalendarCodeFromName(name, maxLength ?? 64) ?? '') : undefined;
-  const fieldName = props.field?.name;
+  // The sibling writer is the create-form signal: the renderer hands it on a
+  // create form only. The code itself is this field's own value, written
+  // through `onChange` like a keystroke.
+  const derived = onAutofill
+    ? (workCalendarCodeFromName(dependentValues?.[NAME_FIELD], maxLength ?? 64) ?? '')
+    : undefined;
 
   // Read inside the fill effect, which runs on a change of the derived code
   // alone: typing in the code box must not re-fill it. A layout effect runs
   // before the fill effect of the same commit, so both are current there.
-  const latestRef = React.useRef({ value: props.value, onAutofill });
+  const latestRef = React.useRef({ value: props.value, onChange: props.onChange });
   React.useLayoutEffect(() => {
-    latestRef.current = { value: props.value, onAutofill };
+    latestRef.current = { value: props.value, onChange: props.onChange };
   });
   const lastFilledRef = React.useRef('');
 
   React.useEffect(() => {
-    const { value, onAutofill: write } = latestRef.current;
-    if (derived === undefined || !write || !fieldName) return;
+    if (derived === undefined) return;
+    const { value, onChange } = latestRef.current;
     const current = typeof value === 'string' ? value : '';
     if (current !== '' && current !== lastFilledRef.current) return;
     lastFilledRef.current = derived;
-    if (current !== derived) write({ [fieldName]: derived });
-  }, [derived, fieldName]);
+    if (current !== derived) onChange(derived);
+  }, [derived]);
 
   return <TextField {...props} />;
 }

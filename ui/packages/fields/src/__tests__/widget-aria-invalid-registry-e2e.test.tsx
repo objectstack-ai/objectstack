@@ -147,6 +147,8 @@ import {
 } from '../widgets/RegistryRefField';
 import { QuietHoursField } from '../widgets/QuietHoursField';
 import { LocaleTagField } from '../widgets/LocaleTagField';
+import { WorkCalendarCodeField } from '../widgets/WorkCalendarCodeField';
+import { WorkCalendarWeekField } from '../widgets/WorkCalendarWeekField';
 
 /** Same widget map as the #3291 sweep, so the parity check covers the registry. */
 const WIDGETS: Record<string, ComponentType<any>> = {
@@ -206,6 +208,8 @@ const WIDGETS: Record<string, ComponentType<any>> = {
   'notification-channel': NotificationChannelField,
   'quiet-hours': QuietHoursField,
   'locale-tag': LocaleTagField,
+  'work-calendar-code': WorkCalendarCodeField,
+  'work-calendar-week': WorkCalendarWeekField,
 };
 
 /**
