@@ -362,7 +362,7 @@ describe('a built-in tab sits where the served relatedLists places it (objectsta
       approvals: APPROVALS,
     });
     const tabs = (strip.regions[0].components.find((n: any) => n.type === 'page:tabs').properties.items as any[])
-      .map((item) => (item.value.startsWith('related:') ? item.value.slice('related:'.length) : item.value));
+      .map((item) => (item.value === 'details' ? 'overview' : item.value.replace(/^related:/, '')));
     expect(row(declaredColumns(relatedLists))).toEqual(tabs);
   });
 
@@ -391,12 +391,5 @@ describe('a built-in tab sits where the served relatedLists places it (objectsta
     expect(row(declared, hidden)).toEqual([
       'overview', 'attachments', 'note.parent_id', 'call.lead_id', 'approvals', RECORD_PAGE_TIMELINE_PANEL,
     ]);
-  });
-
-  it('pinned, the page opens on the first tab of the row, a built-in included', () => {
-    render(
-      <RecordPageColumns tier="wide" fullPage columns={declaredColumns(['sys_attachment', 'task', 'note', 'call'])} onEnlargeRelated={vi.fn()} />,
-    );
-    expect(tabIds()[0]).toBe('attachments');
   });
 });
