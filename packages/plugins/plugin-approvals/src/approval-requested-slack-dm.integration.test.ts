@@ -182,15 +182,15 @@ async function boot(
   slack.requests.length = 0;
 
   await approvalsPlugin.start(ctx);
-  if (origin.request === false) return { warnings };
-  const opened: any = await (services.approvals as any).openNodeRequest({
+  // `origin.request: false` boots and opens nothing: no approval e-mail is sent.
+  const opened: any = origin.request === false ? null : await (services.approvals as any).openNodeRequest({
     object: OBJECT, recordId: 'inv_1', runId: 'run_1', nodeId: 'signoff', flowName: 'slack_signoff',
     config: { approvers: [{ type: 'user', value: APPROVER }], behavior: 'first_response' } as any,
     submitterId: SUBMITTER, record: { id: 'inv_1', title: 'March invoice' },
   }, asUser(SUBMITTER));
 
   const deliveries = async () => (await driver.getKnex()('sys_notification_delivery').where({ topic: 'approval.requested' }).select('*')) as any[];
-  const page = `/system/approvals?request=${encodeURIComponent(String(opened.id))}`;
+  const page = opened ? `/system/approvals?request=${encodeURIComponent(String(opened.id))}` : '';
   // A further request on the same service, for a second record, as a later run opens one.
   const openAnother = async () => {
     await engine.insert(OBJECT, { id: 'inv_2', title: 'April invoice' }, { context: SYSTEM } as any);
