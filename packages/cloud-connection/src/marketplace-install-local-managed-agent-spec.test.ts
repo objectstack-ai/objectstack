@@ -308,7 +308,7 @@ describe('[#41204] install-local managed refuses an agent the save door refuses,
     // `access` / `permissions` on both branches instead).
     it('managed, no declared `engines.protocol`, an agent carrying the retired `lifecycle`: refused 422 INVALID_METADATA, nothing registered', async () => {
         const h = await boot();
-        const res = await h.install(agentPackage(undefined, agent({ lifecycle: { initial: 'open', states: { open: {} } } })));
+        const res = await h.install(agentPackage(undefined, agent({ lifecycle: 1 })));
         expect(res.status, JSON.stringify(res.payload)).toBe(422);
         expect(envelopeViolations(res.payload)).toEqual([]);
         expect(res.payload.error.code).toBe('INVALID_METADATA');
