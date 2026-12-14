@@ -23,7 +23,8 @@ import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
 import { usePositionsCopy } from './positionsCopy.js';
 import { PositionsContext, type PositionsContextValue } from './positionsUi.js';
 import { useSetupPositions } from './useSetupPositions.js';
-import { NEW_POSITION_SEGMENT, PositionsListPage } from './PositionsListPage.js';
+import { PositionsListPage } from './PositionsListPage.js';
+import { NEW_POSITION_SEGMENT } from './positionsModel.js';
 import { PositionPage } from './PositionPage.js';
 
 export function SetupPositionsPage(): React.ReactElement {

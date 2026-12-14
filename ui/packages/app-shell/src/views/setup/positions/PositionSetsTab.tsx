@@ -9,6 +9,11 @@
  *    one set's own preview (`PermissionPreview`). ⛔ No union of the sets is
  *    computed: what a holder ends up with is the server's answer (ruling
  *    6416233738 Q1, ADR-0131 D4).
+ *  - A named set the server's granted list (`_grantedPermissionSets`, the
+ *    list page's column) leaves out is marked not in force: the set or the
+ *    position is switched off, so holders do not get it. The definition's
+ *    names stay the rows, since removing acts on them; with no granted list
+ *    served, nothing is marked.
  *  - An app's or the platform's position is read-only: no add, no remove
  *    (phase 1, epic ruling of 2026-12-14).
  *  - An own position adds a set (the picker) and removes one (a confirm that
@@ -47,7 +52,13 @@ import {
   type ServedPermissionSet,
 } from './positionsModel.js';
 import { SourceBadge, positionLabelOf, setLabelOf, usePositionSourceOf, usePositionsContext, useSetSummary } from './positionsUi.js';
-import { isWriteConflict, readPositionForWrite, refusalSentence, writePositionLive } from './positionWrites.js';
+import {
+  draftUnreadableSentence,
+  isWriteConflict,
+  readPositionForWrite,
+  refusalSentence,
+  writePositionLive,
+} from './positionWrites.js';
 import { AddPermissionSetDialog } from './AddPermissionSetDialog.js';
 import { ConfirmWriteDialog } from './ConfirmWriteDialog.js';
 import type { PositionTabProps } from './positionTabs.js';
@@ -59,10 +70,12 @@ interface SetCardProps {
   state: string;
   actions?: React.ReactNode;
   tone?: 'pending';
+  /** The server's granted list leaves this set out. */
+  notInForce?: boolean;
   locale: string;
 }
 
-function SetCard({ name, set, source, state, actions, tone, locale }: SetCardProps): React.ReactElement {
+function SetCard({ name, set, source, state, actions, tone, notInForce = false, locale }: SetCardProps): React.ReactElement {
   const { c } = usePositionsCopy();
   const { data } = usePositionsContext();
   const summary = useSetSummary();
@@ -72,6 +85,7 @@ function SetCard({ name, set, source, state, actions, tone, locale }: SetCardPro
       className={tone === 'pending' ? 'border-amber-200 bg-amber-50/60 p-3 dark:border-amber-900 dark:bg-amber-950/30' : 'p-3'}
       data-testid="position-set-card"
       data-set={name}
+      data-in-force={notInForce ? 'false' : undefined}
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-3">
         <div className="min-w-0 flex-1">
@@ -82,6 +96,11 @@ function SetCard({ name, set, source, state, actions, tone, locale }: SetCardPro
           <p className="mt-0.5 text-xs text-muted-foreground" data-testid="position-set-summary">
             {set ? summary(set) : c('sets.notFound')}
           </p>
+          {notInForce && (
+            <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-400" data-testid="position-set-not-in-force">
+              {c('sets.state.notInForce')}
+            </p>
+          )}
           {state && (
             <p className="mt-0.5 text-xs text-muted-foreground" data-testid="position-set-state">
               {state}
@@ -128,7 +147,8 @@ export function PositionSetsTab({ position, editable }: PositionTabProps): React
   const everyone = isEveryone(position.name);
   const guest = isGuest(position.name);
   const declared = declaredSetsOf(position);
-  const names = declared.length > 0 ? declared : grantedSetsOf(position) ?? [];
+  const granted = grantedSetsOf(position);
+  const names = declared.length > 0 ? declared : granted ?? [];
   const holders = holderCountOf(position);
   const label = positionLabelOf(position);
   const suggestions = everyone && data.suggestions.state === 'read' ? everyoneSuggestions(data.suggestions.rows) : null;
@@ -143,12 +163,20 @@ export function PositionSetsTab({ position, editable }: PositionTabProps): React
     const packageId = typeof position._packageId === 'string' ? position._packageId : null;
     try {
       const read = await readPositionForWrite(client, position.name, packageId);
-      if (!read) return c('page.notFound', { name: position.name });
+      if (read.kind === 'not-found') return c('page.notFound', { name: position.name });
+      if (read.kind === 'draft-unreadable') return draftUnreadableSentence(read.error, c);
       const next = change(declaredSetsOf(read.body));
       const body = { ...read.body };
       if (next.length > 0) body.permissionSets = next;
       else delete body.permissionSets;
-      const outcome = await writePositionLive(client, { name: position.name, packageId, body, pin: read.pin });
+      const outcome = await writePositionLive(client, {
+        name: position.name,
+        packageId,
+        body,
+        pin: read.pin,
+        draftPin: read.draftPin,
+        hadDraft: read.hadDraft,
+      });
       if (outcome.kind === 'published') {
         await data.refresh();
         return null;
@@ -253,6 +281,7 @@ export function PositionSetsTab({ position, editable }: PositionTabProps): React
               source={setSource(name)}
               state={stateOf(name)}
               actions={removeAction(name)}
+              notInForce={granted !== null && !granted.includes(name)}
               locale={locale}
             />
           ))}
