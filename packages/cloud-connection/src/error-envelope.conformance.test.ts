@@ -668,6 +668,9 @@ describe('plugin-route door — RuntimeConfigPlugin is NOT enveloped (recorded, 
             'success is missing, must be a boolean',
             'stray top-level key `cloudUrl` — the payload belongs under `data`',
             'stray top-level key `singleEnvironment` — the payload belongs under `data`',
+            // #41119: the code-project observation, read bare before first
+            // paint like the rest, so it is recorded with them.
+            'stray top-level key `codeProject` — the payload belongs under `data`',
             'stray top-level key `defaultOrgId` — the payload belongs under `data`',
             'stray top-level key `defaultEnvironmentId` — the payload belongs under `data`',
             'stray top-level key `features` — the payload belongs under `data`',
