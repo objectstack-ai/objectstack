@@ -411,7 +411,7 @@ describe('ai-tool-binding-input-unsourced', () => {
     // The door (`mapToolRecordInput`) passes a mapped parameter only under the entry's key, never a
     // second time under its own name, so `subject` reaches the action as no value.
     const withNote = (input: AnyRec, properties: AnyRec) => stackWith([bind(input, { type: 'object', properties })], {
-      objects: [{ name: 'support_case', fields: {}, actions: [{ ...openCase, params: [...openCase.params, { name: 'note', type: 'text' }] }] }],
+      objects: [{ name: 'support_case', fields: {}, actions: [{ ...openCase, params: [{ name: 'subject', type: 'text', required: true }, { name: 'note', type: 'text' }] }] }],
     });
     const [finding, ...rest] = validateAiToolRecords(withNote({ note: { param: 'subject' } }, { subject: {} }));
     expect(rest).toEqual([]);
