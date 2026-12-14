@@ -171,15 +171,17 @@ Legend: **[native]** = a better-auth config/plugin does the enforcing; **[custom
 >   `true`, and published that `true` would be refused at boot "from the next major". Decision of 2026-12-13 04:36Z
 >   (maintainer, verbatim: 「全按推荐,19.x 拒收」): `true` is refused in a 19 minor instead, which reverses that
 >   published timing. It is the ADR-0087 semantic entry `trust-proxy-true-refused` (a refusal with guidance, no
->   conversion: only the operator knows the proxies' addresses).
+>   conversion: only the operator knows the proxies' addresses). The maintainer re-confirmed on 2026-12-14 12:09:55Z
+>   (decision card, option 1) that the refusal stays in the 19 line.
 > - **A trusted range is no wider than the floor.** Decision of 2026-12-14 06:27Z (maintainer; paraphrased from the
 >   record): a trusted range is no wider than `/8` for IPv4, under an IPv6 floor that keeps `fc00::/7`, `fe80::/10` and
 >   `::1/128` accepted, refused in the schema and at boot. The IPv6 floor is `/7`, the widest prefix that keeps those
 >   three. An IPv4-mapped IPv6 range takes the IPv4 rule, and a mapped range with a prefix length past 32 names no range.
 >   This narrows 19.0.0's form, which refused only a prefix length of 0; it is the ADR-0087 semantic entry
 >   `trust-proxy-range-floor`.
-> - A value handed to `resolveClientAddress` without `readTrustProxy` that is `true`, or that holds a range wider than
->   the floor, believes no forwarded header.
+> - A range wider than the floor counts for nothing: the schema refuses it, boot refuses it, and `resolveClientAddress`
+>   ignores it in a value that reached it without `readTrustProxy`, so a peer is trusted only through the narrower
+>   ranges listed beside it. A bare `true` handed over that way believes no forwarded header.
 >
 > Unchanged: an address that cannot be established is refused while any range is set, the D7 login audit stamps the
 > same established address, and the decision itself — a gate ahead of the better-auth handler, refusing with
