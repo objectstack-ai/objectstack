@@ -30,6 +30,9 @@ import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-route
 import { I18nProvider, createI18n } from '@object-ui/i18n';
 // The surface reaches `@objectstack/lint` through dynamic imports: its first load is paid at collection.
 import '@objectstack/lint';
+// The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's
+// fields); it is paid at collection as well (`check:test-source-alias`).
+import '@objectstack/metadata-core';
 // objectstack#29727 — the zh pins read the studio zh catalogue, which loads lazily.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 await loadStudioCatalogue('zh');

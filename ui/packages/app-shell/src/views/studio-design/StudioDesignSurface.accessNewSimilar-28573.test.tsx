@@ -36,6 +36,9 @@ import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-route
 // The pillar reaches `@objectstack/lint`'s dynamic imports; their first load is
 // paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+// The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's
+// fields); it is paid at collection as well (`check:test-source-alias`).
+import '@objectstack/metadata-core';
 import { I18nProvider, createI18n } from '@object-ui/i18n';
 // objectstack#29727 — the zh pins read the studio zh catalogue, which loads lazily.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
