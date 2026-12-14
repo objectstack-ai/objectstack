@@ -62,7 +62,9 @@ function renderView(namespace: string, language = 'en') {
   );
 }
 
-beforeEach(() => getSettingsNamespace.mockReset());
+beforeEach(() => {
+  getSettingsNamespace.mockReset();
+});
 afterEach(() => cleanup());
 
 describe('a settings address that names no page (objectstack#39802)', () => {
