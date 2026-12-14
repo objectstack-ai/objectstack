@@ -7,9 +7,9 @@ fix(plugin-auth): ending a user's sessions also ends the sessions they opened as
 Clause-②: no
 Metadata-protocol: none
 
-A platform administrator can open a session as another user. Until now, the actions that end every session of an account ended only the sessions the account signed in as itself. A session the account had opened as someone else kept working after the account was banned, deleted, had its password reset or changed with its other sessions ended, or had all its sessions revoked.
+Every action that ends all of an account's sessions now ends the sessions the account opened as other users too.
 
-Each of these actions now also ends the sessions the account opened as other users:
+The actions are:
 
 - removing the user (`/admin/remove-user`), and self-service deletion where it is enabled;
 - banning the user, through the platform's `/admin/ban-user`, the vendor route, and `/admin/update-user` with `banned: true`;

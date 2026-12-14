@@ -306,13 +306,24 @@ function enclosingOf(text: string, at: number): Enclosing {
 /** Every classification key a user-keyed session sweep in the vendor code reaches. */
 function sweepKeys(files: VendorFile[]): { keys: Map<string, string[]>; sites: number } {
   const keys = new Map<string, string[]>();
-  const note = (key: string, via: string) => keys.set(key, [...(keys.get(key) ?? []), via]);
+  const note = (key: string, via: string): void => {
+    keys.set(key, [...(keys.get(key) ?? []), via]);
+  };
   let sites = 0;
   const trace = (found: Enclosing, via: string, depth: number): void => {
-    if (!found) return note('unattributed', via);
-    if ('path' in found) return note(found.path, via);
+    if (!found) {
+      note('unattributed', via);
+      return;
+    }
+    if ('path' in found) {
+      note(found.path, via);
+      return;
+    }
     const helperKey = `helper:${found.helper}`;
-    if (helperKey in OPENED_AS_SWEEP_EXCLUSIONS) return note(helperKey, via);
+    if (helperKey in OPENED_AS_SWEEP_EXCLUSIONS) {
+      note(helperKey, via);
+      return;
+    }
     let callers = 0;
     for (const file of files) {
       for (const m of file.text.matchAll(new RegExp(`(?<![\\w.])${found.helper}\\(`, 'g'))) {
