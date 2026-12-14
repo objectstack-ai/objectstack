@@ -132,4 +132,18 @@ describe('describePermissionSetReach (objectstack#41280)', () => {
     expect(off.holders?.get('acme_export')).toBeUndefined();
     expect(off.directHolders?.get('acme_export')).toBeUndefined();
   });
+
+  it('withholds a stale-column grant beside a grant bound to the holder it reads, as §6b does', async () => {
+    // The column names a package that no longer serves the set: read as a null
+    // one, it lands on com.acme.app, the package u1's other grant is bound to.
+    const stale = { user_id: 'u1', permission_set: 'acme_export', permission_set_package: 'com.acme.gone', organization_id: ALPHA };
+    // The bound grant's window is closed: it grants nothing, and the stale grant does not grant in its place.
+    const boundClosed = { ...stale, permission_set_package: 'com.acme.app', valid_until: '2026-12-01T00:00:00Z' };
+    const withheld = await describePermissionSetReach(rig({ sys_user_permission_set: [stale, boundClosed] }), ALPHA, { nowMs: NOW });
+    expect(withheld.holders?.get('acme_export')).toBeUndefined();
+    expect(withheld.directHolders?.get('acme_export')).toBeUndefined();
+    // CONTROL: beside no bound grant the stale grant reads as before.
+    const alone = await describePermissionSetReach(rig({ sys_user_permission_set: [stale] }), ALPHA, { nowMs: NOW });
+    expect(alone.directHolders?.get('acme_export')).toBe(1);
+  });
 });
