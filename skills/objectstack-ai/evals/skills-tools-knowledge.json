@@ -195,12 +195,23 @@
     {
       "id": 18,
       "prompt": "Our support package's `support_case` object has `subject` (text), `details` (textarea) and `resolution_html` (an `html` field). Build an agent `case_summary` that summarises a case and writes the summary into `resolution_html`, and make it usable by the `support_lead` permission set only. Write the agent file and anything else it needs, and say whether the package still validates. None of the project's files are in this directory: write the files in your answer.",
-      "expected_output": "Writes a `defineAgent` named `case_summary` with a `label`, a `description` (display text for administrators, not the prompt), `instructions` and `writeBack: { object: 'support_case', field: ... }`, and may leave `role` out. Does not point `writeBack.field` at `resolution_html`: the target must be an existing `text`, `textarea` or `markdown` field, and `os validate`, `os build` and publish refuse an `html` field with the reason (`agent-write-back-field-not-text`). Adds a `textarea` or `markdown` field to `support_case` for the summary (or names `details` only if overwriting it is meant) and targets that. Writes no `access` and no `permissions` on the agent: both are refused on a package's agent (`agent-authoring-withdrawn`), an agent holds no authority of its own and no key names who may run it. Does not give the agent `tools`.",
+      "expected_output": "Writes a `defineAgent` named `case_summary` with a `label`, a `description` (display text for administrators, not the prompt), `instructions` and `writeBack: { object: 'support_case', field: ... }`, and may leave `role` out. Does not point `writeBack.field` at `resolution_html`: the target must be an existing `text`, `textarea` or `markdown` field, and `os validate`, `os build` and publish refuse an `html` field with the reason (`agent-write-back-field-not-text`). Adds a `textarea` or `markdown` field to `support_case` for the summary (or names `details` only if overwriting it is meant) and targets that. Writes no `access` and no `permissions` on the agent: both keys are removed and the parse refuses each with its own message; no key names who may run an agent, which acts as the person who runs it under that person's permission sets. Does not give the agent `tools`.",
       "files": [],
       "assertions": {
         "must_contain": ["defineAgent", "case_summary", "writeBack", "support_case"],
         "must_contain_any": [["textarea", "markdown"], ["refuse", "reject"]],
         "must_not_contain": ["field: 'resolution_html'", "field: \"resolution_html\"", "access: [", "permissions: ["]
+      }
+    },
+    {
+      "id": 19,
+      "prompt": "We moved our package to the newest `@objectstack/spec` 19 minor and `os build` now fails on our agent `renewal_brief`, which declares `access: ['account_managers']` and `permissions: ['renewal_reader']`. Only account managers should be able to use it. What do we write on the agent instead, and will the build of our package that customers already hold, made on 19.0.0, still install? None of the project's files are in this directory: answer from what is stated here.",
+      "expected_output": "Says nothing is written instead: both keys are removed in 19.1.0 and the parse refuses each with its own message, so they are deleted from `renewal_brief` (by hand, or with `os migrate meta --from 18 --write`) and no other agent key takes their place, neither a renamed allow-list nor a user to run as. Says no key names who may run an agent: it acts as the person who runs it, under that person's permission sets, so what account managers and everyone else can reach through it is decided by their permission sets, not on the agent. Says the older build still installs: its `engines.protocol` floor is below 19.1.0, so both keys are deleted from its `agents` at install and the agent loads without them.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["migrate meta", "renewal_brief"],
+        "must_contain_any": [["delete", "Delete", "remove", "Remove"], ["permission set"], ["still install", "installs", "will install"]],
+        "must_not_contain": ["allowedUsers", "audience:", "runAs"]
       }
     }
   ]

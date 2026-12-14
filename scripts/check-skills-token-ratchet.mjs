@@ -3347,8 +3347,17 @@ export const CEILINGS = new Map([
   // to delete in one): the sum of ceilings rises by this row's 554 (the entry's row does not
   // move), and the pricing act is the maintainer's approval of the PR for #40967, which asks
   // for it by name, as PR #41121 did for the row above.
-  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(2214 / 4)
-  ['skills/objectstack-ai/references/agents.md', 554],
+  // RAISED 554 -> 627 (#41205): `access` and `permissions` left the `agent-authoring-withdrawn`
+  // list when PR #41161 retired both keys, so the page now says what main does: the parse refuses
+  // each with its own message, `os migrate meta --from 18 --write` deletes them, and a package
+  // whose `engines.protocol` floor is below 19.1.0 installs with both deleted. The sentence "An
+  // agent holds no authority of its own, and no key names who may run it or a user to run as" is
+  // reworded into the new bullet, not kept beside it. Nothing else on the page restates another
+  // line (every bullet states a rule no other bullet states), so there was no restatement to cut
+  // and the whole +292 bytes is raised at the measurement under ruling 6513306068 letter B
+  // 「A:先削重复,余额按实测提高」.
+  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(2506 / 4)
+  ['skills/objectstack-ai/references/agents.md', 627],
 
   // ── 2026-10-26 the objectui bundle joins the catalog — decision C, #25832 ──
   // The maintainer ruled (decision C, 2026-10-25, recorded as item 17d of the
