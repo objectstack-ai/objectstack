@@ -11,8 +11,15 @@
  * (objectstack#40193): which field a host may title the card by, and how the
  * subtitle line lays out its parts so every value stays readable at phone
  * width. A card that follows `highlightFields` also SPREADS on a wide box
- * (objectstack#39024): at the card's own `@lg` container width its parts
- * become columns, label above value, and the amount is the last column.
+ * (objectstack#39024): once the CARD is `@xl` wide its parts become columns,
+ * label above value, and the amount is the last column.
+ *
+ * The container is the card itself (objectstack#41267), whose width every card
+ * of one list shares. The figures' own box is narrower by what sits beside it
+ * on that row (the status chip, the actions menu), so measured there, cards of
+ * one list split between the two layouts by their chip's width. The step is
+ * `@xl` on the card where it was `@lg` on the figures: the card also holds the
+ * row's actions menu, and the figures keep about the room they had.
  */
 import * as React from 'react';
 import { cn } from '@object-ui/components';
@@ -226,7 +233,7 @@ function PhoneCardDash({ testId, emptyLabel }: { testId: string; emptyLabel?: st
  * that starts a wrapped line is hidden.
  *
  * `spread` (a card that follows `highlightFields`, objectstack#39024): on a
- * card box at least `@lg` wide the parts become equal columns, each label a
+ * card at least `@xl` wide the parts become equal columns, each label a
  * small grey line above its value, and the separators go. A part the narrow
  * line leaves unlabelled gets its `columnLabel` in the wide column only, and
  * a part with no label at all keeps an empty label row, so the values share
@@ -250,12 +257,12 @@ export function PhoneCardSubtitle({
   return (
     <div
       data-testid="grid-card-subtitle"
-      className={cn('mt-0.5 min-w-0 overflow-hidden text-xs text-muted-foreground', spread && '@lg:mt-1 @lg:flex-1')}
+      className={cn('mt-0.5 min-w-0 overflow-hidden text-xs text-muted-foreground', spread && '@xl:mt-1 @xl:flex-1')}
     >
       <div
         className={cn(
           '-ml-3 flex flex-wrap items-center gap-y-0.5',
-          spread && '@lg:ml-0 @lg:grid @lg:auto-cols-fr @lg:grid-flow-col @lg:items-end @lg:gap-x-4',
+          spread && '@xl:ml-0 @xl:grid @xl:auto-cols-fr @xl:grid-flow-col @xl:items-end @xl:gap-x-4',
         )}
       >
         {shown.map((part, i) => {
@@ -268,7 +275,7 @@ export function PhoneCardSubtitle({
           const label = part.label !== undefined && (
             <span
               data-testid="grid-card-subtitle-label"
-              className={spread ? '@lg:block @lg:truncate @lg:text-xs @lg:text-muted-foreground' : undefined}
+              className={spread ? '@xl:block @xl:truncate @xl:text-xs @xl:text-muted-foreground' : undefined}
             >
               {part.label}{' '}
             </span>
@@ -280,12 +287,12 @@ export function PhoneCardSubtitle({
             part.columnLabel !== undefined && part.columnLabel !== '' ? (
               <span
                 data-testid="grid-card-subtitle-column-label"
-                className="hidden @lg:block @lg:truncate @lg:text-xs @lg:text-muted-foreground"
+                className="hidden @xl:block @xl:truncate @xl:text-xs @xl:text-muted-foreground"
               >
                 {part.columnLabel}
               </span>
             ) : (
-              <span aria-hidden="true" className="hidden @lg:block @lg:h-4" />
+              <span aria-hidden="true" className="hidden @xl:block @xl:h-4" />
             )
           );
           return (
@@ -296,17 +303,17 @@ export function PhoneCardSubtitle({
               className={cn(
                 'flex min-w-0 max-w-full items-center',
                 part.numeric && 'shrink-0',
-                spread && '@lg:flex-col @lg:items-stretch',
-                dash && 'hidden @lg:flex',
+                spread && '@xl:flex-col @xl:items-stretch',
+                dash && 'hidden @xl:flex',
               )}
             >
-              <span className={cn('w-3 shrink-0 whitespace-pre text-center', spread && '@lg:hidden')}>{i > 0 ? ' · ' : ''}</span>
+              <span className={cn('w-3 shrink-0 whitespace-pre text-center', spread && '@xl:hidden')}>{i > 0 ? ' · ' : ''}</span>
               {columnLabel}
               {dash ? (
                 <span
                   data-testid="grid-card-subtitle-part"
                   data-part-kind={part.numeric ? 'numeric' : 'text'}
-                  className="whitespace-nowrap text-muted-foreground @lg:text-sm"
+                  className="whitespace-nowrap text-muted-foreground @xl:text-sm"
                 >
                   {label}
                   {value}
@@ -315,13 +322,13 @@ export function PhoneCardSubtitle({
                 <span
                   data-testid="grid-card-subtitle-part"
                   data-part-kind="numeric"
-                  className={cn('whitespace-nowrap', spread && '@lg:text-sm @lg:text-foreground @lg:tabular-nums @lg:**:font-normal')}
+                  className={cn('whitespace-nowrap', spread && '@xl:text-sm @xl:text-foreground @xl:tabular-nums @xl:**:font-normal')}
                 >
                   {label}
                   {value}
                 </span>
               ) : (
-                <TextPart className={spread ? '@lg:text-sm @lg:text-foreground' : undefined}>
+                <TextPart className={spread ? '@xl:text-sm @xl:text-foreground' : undefined}>
                   {label}
                   {value}
                 </TextPart>
@@ -340,7 +347,7 @@ export function PhoneCardSubtitle({
  * draws exactly those two, one under the other.
  *
  * `spread` (objectstack#39024): the two sit on one row once the card box is
- * `@lg` wide, the subtitle's columns filling the width and the amount the
+ * `@xl` wide, the subtitle's columns filling the width and the amount the
  * last column, right-aligned and bold under its field label, at one shared
  * minimum width so stacked cards line up. A row whose amount is empty, in a
  * list that has an amount column (`amountSlot`), draws a grey dash in that
@@ -376,10 +383,10 @@ export function PhoneCardFigures({
   const amountColumn = (body: React.ReactNode) => (
     <div
       data-testid="grid-card-amount-column"
-      className={cn('ml-auto flex shrink-0 flex-col items-end @lg:min-w-28', !hasAmount && 'hidden @lg:flex')}
+      className={cn('ml-auto flex shrink-0 flex-col items-end @xl:min-w-28', !hasAmount && 'hidden @xl:flex')}
     >
       {amountLabel !== undefined && (
-        <span data-testid="grid-card-amount-label" className="hidden text-xs text-muted-foreground @lg:block">
+        <span data-testid="grid-card-amount-label" className="hidden text-xs text-muted-foreground @xl:block">
           {amountLabel}
         </span>
       )}
@@ -391,8 +398,8 @@ export function PhoneCardFigures({
       data-testid="grid-card-amount-line"
       className={cn(
         'mt-1 flex min-w-0 items-center gap-2',
-        spread && '@lg:mt-0 @lg:shrink-0 @lg:items-end',
-        !hasStatus && !hasAmount && 'hidden @lg:flex',
+        spread && '@xl:mt-0 @xl:shrink-0 @xl:items-end',
+        !hasStatus && !hasAmount && 'hidden @xl:flex',
       )}
     >
       {hasStatus && status}
@@ -420,7 +427,7 @@ export function PhoneCardFigures({
     );
   }
   return (
-    <div data-testid="grid-card-figures" className="@lg:flex @lg:items-end @lg:gap-4">
+    <div data-testid="grid-card-figures" className="@xl:flex @xl:items-end @xl:gap-4">
       {subtitle}
       {amountLine}
     </div>
