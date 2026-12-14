@@ -197,7 +197,8 @@ export const AuthProviderInfoSchema = lazySchema(() => z.object({
   type: z.enum(['social', 'oidc']).default('social').describe('Provider type'),
   iconUrl: z.string().url().optional().describe(
     'Absolute URL of the image the sign-in button draws for this provider, as the host configured it ' +
-    '(`OidcProviderConfig.iconUrl`). Absent when none is configured; the button then draws its default mark.'
+    '(`OidcProviderConfig.iconUrl`). Absent when none is configured; the button then draws its default mark. ' +
+    'The Console serves only https: or data: images here; any other scheme also falls back to the default mark.'
   ),
 }));
 

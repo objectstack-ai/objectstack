@@ -98,6 +98,8 @@ function ProviderIcon({ id, iconUrl }: { id: string; iconUrl?: string }) {
           alt=""
           aria-hidden="true"
           className="h-4 w-4 object-contain"
+          // A third-party image host learns nothing about which page asked.
+          referrerPolicy="no-referrer"
           onError={() => setFailedUrl(iconUrl)}
         />
       </span>

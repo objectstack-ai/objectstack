@@ -303,7 +303,8 @@ export const OidcProviderConfigSchema = lazySchema(() => z.object({
   iconUrl: z.string().url().optional().describe(
     'Absolute URL of the image drawn on this provider\'s sign-in button (e.g. an https: or data: URL of an SVG or ' +
     'square raster; drawn at 16 px). Served unchanged in the public auth config; when absent the button draws ' +
-    'its default mark.'
+    'its default mark. The Console serves only https: or data: images here: its content security policy blocks ' +
+    'a plain http: URL on another origin, and the button then draws its default mark.'
   ),
 }).describe('OIDC / Generic OAuth2 provider configuration for enterprise SSO'));
 

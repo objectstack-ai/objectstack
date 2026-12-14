@@ -108,6 +108,8 @@ describe('SocialSignInButtons — per-provider icon (AuthProviderInfo.iconUrl)',
     expect(img).toHaveAttribute('src', ICON_URL);
     // Decorative: the button's accessible name stays the provider label.
     expect(img).toHaveAttribute('alt', '');
+    // The image host is a third party: no Referer leaves the sign-in page.
+    expect(img).toHaveAttribute('referrerpolicy', 'no-referrer');
     expect(container.querySelectorAll('img')).toHaveLength(1);
   });
 

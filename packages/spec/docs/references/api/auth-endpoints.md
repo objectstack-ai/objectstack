@@ -107,7 +107,7 @@ const result = AuthEndpointSchema.parse(data);
 | **name** | `string` | ✅ | Display name (e.g., Google, GitHub) |
 | **enabled** | `boolean` | ✅ | Whether this provider is enabled |
 | **type** | `Enum<'social' \| 'oidc'>` | optional (default: `"social"`) | Provider type |
-| **iconUrl** | `string` | optional | Absolute URL of the image the sign-in button draws for this provider, as the host configured it (`OidcProviderConfig.iconUrl`). Absent when none is configured; the button then draws its default mark. |
+| **iconUrl** | `string` | optional | Absolute URL of the image the sign-in button draws for this provider, as the host configured it (`OidcProviderConfig.iconUrl`). Absent when none is configured; the button then draws its default mark. The Console serves only https: or data: images here; any other scheme also falls back to the default mark. |
 
 
 ---
@@ -211,7 +211,7 @@ This schema accepts one of the following structures:
 | **name** | `string` | ✅ | Display name (e.g., Google, GitHub) |
 | **enabled** | `boolean` | ✅ | Whether this provider is enabled |
 | **type** | `Enum<'social' \| 'oidc'>` | optional (default: `"social"`) | Provider type |
-| **iconUrl** | `string` | optional | Absolute URL of the image the sign-in button draws for this provider, as the host configured it (`OidcProviderConfig.iconUrl`). Absent when none is configured; the button then draws its default mark. |
+| **iconUrl** | `string` | optional | Absolute URL of the image the sign-in button draws for this provider, as the host configured it (`OidcProviderConfig.iconUrl`). Absent when none is configured; the button then draws its default mark. The Console serves only https: or data: images here; any other scheme also falls back to the default mark. |
 
 ### Nested Shape: `GetAuthConfigResponse.features`
 
