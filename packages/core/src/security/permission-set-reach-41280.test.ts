@@ -68,9 +68,12 @@ function rig(extra: Partial<Record<string, any[]>> = {}) {
         { user_id: 'u9', permission_set: 'region_export', organization_id: BETA },
         ...(extra.sys_user_permission_set ?? []),
       ],
-      ...(extra.sys_activation_ledger ? { sys_activation_ledger: extra.sys_activation_ledger } : {}),
+      ...(extra.sys_metadata_activation ? { sys_metadata_activation: extra.sys_metadata_activation } : {}),
     }),
-    definitions,
+    {
+      ...definitions,
+      permissions: [...definitions.permissions, { name: 'acme_export', _packageId: 'com.acme.app' }],
+    },
   );
 }
 
@@ -101,5 +104,32 @@ describe('describePermissionSetReach (objectstack#41280)', () => {
     expect(none.positionsBySet.get('crm_sales_user')).toEqual(['sales_rep', 'sales_manager']);
     const truncated = await describePermissionSetReach(rig(), ALPHA, { nowMs: NOW, limit: 2 });
     expect(truncated.holders).toBeNull();
+  });
+
+  it('judges a direct grant by the holder it resolves to, as §6b does', async () => {
+    // A grant naming a set no catalog body answers confers nothing: not counted.
+    const unresolved = await describePermissionSetReach(
+      rig({ sys_user_permission_set: [{ user_id: 'u1', permission_set: 'ghost_set', organization_id: ALPHA }] }),
+      ALPHA,
+      { nowMs: NOW },
+    );
+    expect(unresolved.holders?.get('ghost_set')).toBeUndefined();
+    expect(unresolved.directHolders?.get('ghost_set')).toBeUndefined();
+
+    // A grant with no package column resolves to the package that holds the
+    // set; that holder's switch-off is the one asked.
+    const grant = { user_id: 'u1', permission_set: 'acme_export', organization_id: ALPHA };
+    const on = await describePermissionSetReach(rig({ sys_user_permission_set: [grant] }), ALPHA, { nowMs: NOW });
+    expect(on.directHolders?.get('acme_export')).toBe(1);
+    const off = await describePermissionSetReach(
+      rig({
+        sys_user_permission_set: [grant],
+        sys_metadata_activation: [{ metadata_type: 'permission', name: 'acme_export', package_id: 'com.acme.app', active: false }],
+      }),
+      ALPHA,
+      { nowMs: NOW },
+    );
+    expect(off.holders?.get('acme_export')).toBeUndefined();
+    expect(off.directHolders?.get('acme_export')).toBeUndefined();
   });
 });

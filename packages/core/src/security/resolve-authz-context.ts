@@ -2145,9 +2145,11 @@ export async function countPositionHolders(
  *    {@link countPositionHolders} projects it, plus every person with a direct
  *    `sys_user_permission_set` grant of the set that applies in the
  *    organization ({@link grantAppliesInTenant}) inside its validity window
- *    (`isGrantActive`) and whose holder the ledger has not switched off
- *    ({@link permissionSetSwitchedOff}, at the grant's stored package). A person
- *    reached both ways is counted once.
+ *    (`isGrantActive`), resolved as §6b resolves it: through the catalog at
+ *    the grant's stored column ({@link catalogSetBody}; no body, no grant), a
+ *    stale column beside a bound grant dropped, and switched off asked at the
+ *    holder it resolved to ({@link permissionSetSwitchedOff}). A person reached
+ *    both ways is counted once.
  *  - `directHolders` — the people the direct grants alone reach.
  *
  * Both counts are `null` when no count is a fact: no active organization, or a
@@ -2206,12 +2208,29 @@ export async function describePermissionSetReach(
     (row) => grantAppliesInTenant(grantOrganizationOf(row), tenantId) && isGrantActive(row, nowMs) && grantSetNameOf(row) !== undefined,
   );
   const disabled = await readDisabledCatalogNames(ql, [], [...new Set(directGrants.map((row) => grantSetNameOf(row)!))]);
-  const grantsByUser = group(
-    directGrants.filter((row) => {
-      const pkg = row?.permission_set_package;
-      return !permissionSetSwitchedOff(disabled, typeof pkg === 'string' && pkg !== '' ? pkg : null, grantSetNameOf(row)!);
-    }),
-  );
+  // §6b as the resolver reads a stored grant: the set resolves through the
+  // catalog at its stored column (`storedPermissionSetScope`); a grant no body
+  // answers confers nothing; a stale column beside a grant bound to the resolved
+  // holder confers nothing (`staleGrantBesideBoundGrant`, over every row of the
+  // user, its window open or not); switched off is asked at the RESOLVED holder.
+  const bodies = new Map<string, Promise<CatalogSetBody | undefined>>();
+  const bodyOf = (name: string, column: unknown): Promise<CatalogSetBody | undefined> => {
+    const key = `${name}\u0000${typeof column === 'string' ? column : ''}`;
+    let body = bodies.get(key);
+    if (!body) bodies.set(key, (body = catalogSetBody(catalog, name, undefined, storedPermissionSetScope(column))));
+    return body;
+  };
+  const boundByUser = new Map([...group(grantRows)].map(([userId, rows]) => [userId, boundGrantPackages(rows)]));
+  const grantsByUser = new Map<string, string[]>();
+  for (const row of directGrants) {
+    const userId = userOf(row);
+    if (!userId) continue;
+    const body = await bodyOf(grantSetNameOf(row)!, (row as Record<string, unknown>).permission_set_package);
+    if (!body) continue;
+    if (staleGrantBesideBoundGrant(row, body.packageId, boundByUser.get(userId) ?? new Map())) continue;
+    if (permissionSetSwitchedOff(disabled, body.packageId, body.name)) continue;
+    grantsByUser.set(userId, [...(grantsByUser.get(userId) ?? []), body.name]);
+  }
   const reached = new Map<string, Set<string>>();
   const direct = new Map<string, Set<string>>();
   const add = (into: Map<string, Set<string>>, set: string, userId: string) => {
@@ -2226,8 +2245,7 @@ export async function describePermissionSetReach(
     for (const position of held) {
       for (const set of inForce.get(position) ?? []) add(reached, set, userId);
     }
-    for (const row of grantsByUser.get(userId) ?? []) {
-      const set = grantSetNameOf(row)!;
+    for (const set of grantsByUser.get(userId) ?? []) {
       add(reached, set, userId);
       add(direct, set, userId);
     }

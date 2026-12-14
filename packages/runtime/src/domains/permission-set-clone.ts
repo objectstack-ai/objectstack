@@ -501,8 +501,10 @@ function readCloneBody(body: unknown): { name: string; label: string; descriptio
  *  2. **Shape**: `['permission-sets', source, 'clone']`; then the closed
  *     query set, `?package=` naming the source's package
  *     ({@link readPermissionSetPackageQuery}).
- *  3. **Body**: closed `{ name, label, package? }`, the name meeting the
- *     metadata name rule — refused before the catalog is consulted.
+ *  3. **Body**: closed `{ name, label, package?, description? }`, the name
+ *     meeting the metadata name rule; `description` absent keeps the source's,
+ *     blank removes it, a non-string is 400 — refused before the catalog is
+ *     consulted.
  *  4. **Source**, through the catalog reader the security plugin binds to the
  *     engine — the read `resolveUserAuthzGrants` uses, registry first. ⛔ No
  *     `sys_permission_set` row is read. No reader bound, or one that cannot
