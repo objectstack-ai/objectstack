@@ -13,14 +13,11 @@
  * `os user set-password`, the development seed's retirement at a production
  * boot — finds the session by that row and ends it by writing it.
  *
- * `AuthManagerOptions.secondaryStorage` was the one host option that moved the
- * session of record somewhere else: handed to better-auth, it makes the store
- * the only home of a session (`createSession` writes no `sys_session` row,
- * `findSession` answers from the store without reading the database), and the
- * store cannot be enumerated, so the controls above cannot reach a session
- * kept there. The option is retired, and with it the `cacheSecondaryStorage()`
- * adapter that built such a store from the kernel `cache` service (maintainer
- * ruling of 2026-12-13, which supersedes the opt-in posture of 2026-08-27).
+ * The host option `AuthManagerOptions.secondaryStorage` is retired, and with
+ * it the `cacheSecondaryStorage()` adapter (maintainer decision-card answer
+ * 2026-12-13 (04:36–04:43Z) in the security seat's project thread, option
+ * C4, which supersedes the opt-in posture of 2026-08-27). A host-built `authInstance` is
+ * the host's responsibility: it is outside the platform's session contract.
  *
  * ## Refused, never dropped
  *
@@ -28,8 +25,8 @@
  * to do instead (`assertNoHostSessionCache`). Dropped silently, the host would
  * believe it still ran a shared session store; refused, it learns the option is
  * gone the first time it starts. The constructor runs the assertion on its
- * config and `applyConfigPatch` runs it on the patch, so no entry path takes a
- * session store in.
+ * config and `applyConfigPatch` runs it on the patch, so neither entry path of
+ * the auth manager takes the option in.
  *
  * ## What does not move
  *

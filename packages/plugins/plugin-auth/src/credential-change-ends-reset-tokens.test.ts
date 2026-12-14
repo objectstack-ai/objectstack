@@ -42,9 +42,11 @@ import { AuthManager } from './auth-manager.js';
 import { AuthPlugin } from './auth-plugin.js';
 import { createObjectQLAdapter } from './objectql-adapter.js';
 import {
+  endOutstandingResetTokens,
   endResetTokensOnCredentialWrite,
   RESET_TOKEN_IDENTIFIER_REFUSAL,
 } from './credential-change-ends-reset-tokens.js';
+import { phoneResetCodeIdentifier } from './vendor-phone-code-identifiers';
 import { authIdentityObjects } from './manifest.js';
 import { inviteForAudienceGate } from './audience-gate-test-support';
 import { memoizeScrypt } from './__tests__/scrypt-memo.testkit';
@@ -415,6 +417,76 @@ describe('a password change ends the texted reset code outstanding before it', (
     expect(await s.reset(link, THIRD)).toEqual(unknown.reset);
     expect((await s.signIn(EMAIL, SECOND)).status).toBe(200);
   }, 60_000);
+});
+
+/**
+ * The cache arm of {@link endOutstandingResetTokens}, called directly. The
+ * composition hands better-auth no `secondaryStorage`, so only a host-built
+ * `authInstance` can carry one into the adapter; the arm stays for it. The
+ * store fakes the engine's `internal` strip: a find answers ids without the
+ * identifier, and only the privileged readback names it.
+ */
+function fakeTokenStore(userId: string, phone: string) {
+  const rows = new Map<string, { id: string; identifier: string; value: string }>();
+  const engine = {
+    findOne: async (object: string, query: any) =>
+      object === 'sys_user' && query.where.id === userId ? { id: userId, phone_number: phone } : null,
+    find: async (_object: string, query: any) =>
+      [...rows.values()]
+        .filter((r) => r.value === query.where.value && r.identifier.startsWith('reset-password:'))
+        .map((r) => ({ id: r.id })),
+    delete: async (_object: string, query: any) => {
+      for (const r of [...rows.values()]) {
+        if (r.id === query.where.id || r.identifier === query.where.identifier) rows.delete(r.id);
+      }
+      return true;
+    },
+  };
+  const internalFieldEngine = {
+    resolveInternalField: async (_object: string, ids: readonly string[], field: string) =>
+      new Map(ids.map((id) => [id, field === 'identifier' ? rows.get(id)?.identifier : undefined])),
+  };
+  return { rows, engine, internalFieldEngine };
+}
+
+describe('the cache arm of endOutstandingResetTokens (a host-built authInstance with a secondaryStorage)', () => {
+  it("ends each link's row and its cache entry, and the texted code's, and leaves another user's", async () => {
+    const store = fakeTokenStore('u1', PHONE);
+    const codeIdentifier = phoneResetCodeIdentifier(PHONE);
+    store.rows.set('v1', { id: 'v1', identifier: 'reset-password:tok-1', value: 'u1' });
+    store.rows.set('v2', { id: 'v2', identifier: 'reset-password:tok-2', value: 'u1' });
+    store.rows.set('v3', { id: 'v3', identifier: codeIdentifier, value: '123456' });
+    store.rows.set('v4', { id: 'v4', identifier: 'reset-password:tok-other', value: 'u2' });
+    const cache = new Map<string, string>([
+      ['verification:reset-password:tok-1', 'u1'],
+      ['verification:reset-password:tok-2', 'u1'],
+      [`verification:${codeIdentifier}`, '123456'],
+      ['verification:reset-password:tok-other', 'u2'],
+    ]);
+
+    await endOutstandingResetTokens(store.engine, 'u1', {
+      cache: { delete: (key: string) => cache.delete(key) },
+      internalFieldEngine: store.internalFieldEngine,
+    });
+
+    expect([...store.rows.keys()]).toEqual(['v4']);
+    expect([...cache.keys()]).toEqual(['verification:reset-password:tok-other']);
+  });
+
+  it("refuses, before any delete, when a link's cache key cannot be named", async () => {
+    const store = fakeTokenStore('u1', PHONE);
+    store.rows.set('v1', { id: 'v1', identifier: 'reset-password:tok-1', value: 'u1' });
+    const cache = new Map<string, string>([['verification:reset-password:tok-1', 'u1']]);
+
+    await expect(
+      endOutstandingResetTokens(store.engine, 'u1', {
+        cache: { delete: (key: string) => cache.delete(key) },
+        internalFieldEngine: { resolveInternalField: async () => new Map() },
+      }),
+    ).rejects.toBeInstanceOf(Error);
+    expect(store.rows.has('v1')).toBe(true);
+    expect(cache.has('verification:reset-password:tok-1')).toBe(true);
+  });
 });
 
 describe('a password write whose reset tokens cannot be ended does not land', () => {

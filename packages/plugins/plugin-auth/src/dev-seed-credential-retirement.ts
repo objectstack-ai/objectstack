@@ -190,7 +190,7 @@ async function stampedAccountIds(engine: DevSeedRetirementEngine): Promise<strin
  * through better-auth's own `deleteUserSessions` and read back. With no such
  * store, or with sessions kept in `sys_session` (retired there), none.
  */
-async function retireCachedSessions(authContext: DevSeedRetirementAuthContext | undefined, userId: string): Promise<number> {
+export async function retireCachedSessions(authContext: DevSeedRetirementAuthContext | undefined, userId: string): Promise<number> {
   if (!authContext?.secondaryStorage || authContext.options?.session?.storeSessionInDatabase) return 0;
   const internal = authContext.internalAdapter;
   if (!internal || typeof internal.listSessions !== 'function' || typeof internal.deleteUserSessions !== 'function') {

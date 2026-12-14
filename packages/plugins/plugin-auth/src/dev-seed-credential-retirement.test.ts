@@ -35,7 +35,7 @@ import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { AuthPlugin } from './auth-plugin.js';
 import type { AuthManager } from './auth-manager.js';
 import { DEV_SEED_CREDENTIAL_FIELD } from './dev-seed-credential.js';
-import { retireDevSeedCredentials } from './dev-seed-credential-retirement.js';
+import { retireCachedSessions, retireDevSeedCredentials } from './dev-seed-credential-retirement.js';
 import { setOperatorPassword } from './operator-password-reset.js';
 // Vendor modules paid at module load, never inside a clocked case.
 import 'better-auth';
@@ -363,4 +363,48 @@ describe('leaving development mode retires what the development seed issued', ()
     expect(refused!.message).toContain('os user set-password');
   });
 
+});
+
+// The composition hands better-auth no `secondaryStorage`, so the retirement's
+// cache arm is reached only by a host-built `authInstance` that holds its
+// sessions in one. Driven here directly, over better-auth's internal-adapter slice.
+describe('the cache arm of the retirement (a host-built authInstance holding sessions in a secondaryStorage)', () => {
+  const cachedSessionsOf = (store: Map<string, string[]>) => ({
+    listSessions: async (userId: string) => store.get(userId) ?? [],
+    deleteUserSessions: async (userId: string) => void store.delete(userId),
+  });
+
+  it("ends the account's sessions there, through deleteUserSessions, and counts them", async () => {
+    const store = new Map([['u1', ['s1', 's2']], ['u2', ['s3']]]);
+    const ended = await retireCachedSessions(
+      { secondaryStorage: { delete: () => undefined }, internalAdapter: cachedSessionsOf(store) },
+      'u1',
+    );
+    expect(ended).toBe(2);
+    expect([...store.keys()]).toEqual(['u2']);
+  });
+
+  it('refuses when a session is still listed after the delete', async () => {
+    const store = new Map([['u1', ['s1']]]);
+    const internalAdapter = { ...cachedSessionsOf(store), deleteUserSessions: async () => undefined };
+    await expect(
+      retireCachedSessions({ secondaryStorage: { delete: () => undefined }, internalAdapter }, 'u1'),
+    ).rejects.toBeInstanceOf(Error);
+  });
+
+  it('is inert with no store, and with sessions kept in the database', async () => {
+    const store = new Map([['u1', ['s1']]]);
+    expect(await retireCachedSessions({ internalAdapter: cachedSessionsOf(store) }, 'u1')).toBe(0);
+    expect(
+      await retireCachedSessions(
+        {
+          secondaryStorage: { delete: () => undefined },
+          options: { session: { storeSessionInDatabase: true } },
+          internalAdapter: cachedSessionsOf(store),
+        },
+        'u1',
+      ),
+    ).toBe(0);
+    expect(store.get('u1')).toEqual(['s1']);
+  });
 });

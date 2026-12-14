@@ -409,10 +409,12 @@ storage isn't wired (single-node memory cache TTLs it out).
 
 > **D6 note (2026-12-14).** On the platform the hook is now always the no-op arm:
 > sessions live in the database only, and the host `secondaryStorage` option it
-> refreshed is retired and refused at boot (maintainer ruling of 2026-12-13;
+> refreshed is retired and refused at boot (maintainer decision-card answer 2026-12-13 (04:36–04:43Z) in the security seat's project thread, option C4;
 > `packages/plugins/plugin-auth/src/host-session-cache-retired.ts`). `AuthPlugin` passes
 > the guard no storage. The hook and its option stay for a caller that registers the
-> guard itself; no decision here moves.
+> guard itself; no decision here moves. The **Session-cache consistency** paragraph
+> under Context, which describes the kernel cache wired as better-auth
+> `secondaryStorage`, records the composition before this ruling and no longer holds.
 
 > **D6 Amendment note (2026-09-05, #14951).** The mirror set and D1's Tier-1
 > whitelist are **no longer the same set**, and the divergence is deliberate rather

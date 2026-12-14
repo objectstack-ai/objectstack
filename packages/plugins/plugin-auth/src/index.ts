@@ -152,7 +152,6 @@ export * from './otp-send-guard.js';
 // option and its cache adapter are retired, and a host that still passes the
 // option is refused at boot (`host-session-cache-retired.ts`).
 export * from './rate-limit-storage.js';
-export * from './host-session-cache-retired.js';
 export * from './register-sso-provider.js';
 // The closed list of causes an enterprise OIDC callback names when it refuses
 // the IdP's ID token (`error_description` on the redirect, and the log line),

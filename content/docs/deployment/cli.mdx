@@ -918,8 +918,10 @@ What one run does:
   and a credential another administrator minted are not touched; the account's single
   sign-on providers and two-factor enrolment are kept. It prints how many of each it ended,
   and asks for no password change at the next sign-in.
-- **It writes the project database only**, which is where every session and reset link
-  lives: the auth service accepts no host-supplied session store.
+- **It writes the project database only**, which is where the platform's auth service
+  keeps every session and reset link: it accepts no host-supplied session store.
+  A host-supplied `authInstance` is outside the platform's session contract, and its
+  session storage is the host's responsibility.
 
 ### Build & Validate
 
