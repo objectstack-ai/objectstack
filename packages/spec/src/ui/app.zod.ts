@@ -1755,8 +1755,10 @@ export type AppContextSelectorParsed = z.infer<typeof AppContextSelectorSchema>;
  * `item` is an id into the same tree, and the difference is the refusal:
  * {@link checkAppLandingItems} runs on every app parse, so an `item` that
  * names no entry of this app's own `navigation` or `areas[].navigation`, or
- * names an entry that opens nothing inside the app (a `group`, a `separator`,
- * an `action`, a `url`), is refused at its own path before the app is stored. The landing is a
+ * names an entry the landing redirect cannot open (a `group`, a `separator`
+ * or an `action`, which open nothing, or a `url`, whose address is opened as
+ * written rather than as a route of this app), is refused at its own path
+ * before the app is stored. The landing is a
  * sidebar entry, so the sidebar highlights what the reader landed on; carrying
  * the target inline instead would have made a second copy of a navigation
  * target that the sidebar knows nothing about.
@@ -1796,7 +1798,7 @@ export const AppLandingEntrySchema = lazySchema(() => strictObject(
    * and cannot be named here.
    */
   item: SnakeCaseIdentifierSchema
-    .describe("Id of the app's own navigation entry this audience lands on (any depth of `navigation` or `areas[].navigation`). Refused at parse when no such entry exists, or when it is a `group`, `separator`, `action` or `url` entry, which open nothing inside the app.")
+    .describe("Id of the app's own navigation entry this audience lands on (any depth of `navigation` or `areas[].navigation`). Refused at parse when no such entry exists, when it is a `group`, `separator` or `action` entry, which open nothing, or when it is a `url` entry, whose address (an in-app path included) is opened as written rather than as a route of this app.")
     .meta({ title: 'Navigation item' }),
 
   /**
@@ -1814,9 +1816,13 @@ export type AppLandingEntry = z.input<typeof AppLandingEntrySchema>;
 export type AppLandingEntryParsed = z.infer<typeof AppLandingEntrySchema>;
 
 /**
- * Navigation entry types a landing may not name: none of them opens a page
- * inside the app. A `url` entry opens an external address, and the app-root
- * landing is an in-app redirect, so a `url` landing would land nobody (#28450).
+ * Navigation entry types a landing may not name. A `group`, a `separator` and
+ * an `action` open no page at all. A `url` entry opens its address as written
+ * (an external URL, a `mailto:` address, or an in-app path rooted at `/` that
+ * may lie in another app or outside the console), never as a route of this
+ * app; the app-root landing is a redirect to a route of this app, and the
+ * console derives no such route from a `url` entry, so a `url` landing would
+ * land nobody (#28450).
  */
 const LANDING_TARGET_REFUSED_TYPES: ReadonlySet<string> = new Set(['group', 'separator', 'action', 'url']);
 
@@ -1886,9 +1892,14 @@ export function checkAppLandingItems(app: unknown, ctx: z.RefinementCtx): void {
           code: z.ZodIssueCode.custom,
           path: ['landing', index, 'item'],
           message:
-            `\`landing[${index}].item\` names \`${entry.item}\`, a \`${type}\` navigation entry, which opens no page, `
-            + 'so a reader could not land on it. Name an entry that opens something inside the app (an object, page, dashboard, '
-            + 'report, component or doc entry), e.g. one of the entries inside that group.',
+            (type === 'url'
+              ? `\`landing[${index}].item\` names \`${entry.item}\`, a \`url\` navigation entry, whose address is opened as `
+                + 'written rather than as a route of this app (an in-app path included), so the landing redirect has no route '
+                + 'to open. Name an entry that opens something inside the app (an object, page, dashboard, report, component '
+                + 'or doc entry).'
+              : `\`landing[${index}].item\` names \`${entry.item}\`, a \`${type}\` navigation entry, which opens no page, `
+                + 'so a reader could not land on it. Name an entry that opens something inside the app (an object, page, dashboard, '
+                + 'report, component or doc entry), e.g. one of the entries inside that group.'),
         });
       }
     }
