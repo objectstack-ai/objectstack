@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repo": "objectstack-ai/objectstack",
-  "generated_at": "2026-12-13T20:20:22.944Z",
+  "generated_at": "2026-12-14T02:27:30.197Z",
   "walk_phase": "incremental",
   "walk": {
     "open_set": {
@@ -11,8 +11,8 @@
     },
     "delta": {
       "complete": true,
-      "cursor": "2026-12-13T20:05:01.105Z",
-      "since": "2026-12-13T14:03:27.020Z",
+      "cursor": "2026-12-14T02:12:15.094Z",
+      "since": "2026-12-13T20:05:01.105Z",
       "slice": 300
     },
     "history": {
@@ -20,28 +20,28 @@
       "cursor": "2026-09-23T20:24:00Z"
     }
   },
-  "since": "2026-12-13T14:03:27.020Z",
-  "since_reason": "incremental from the previous run's next_since (2026-12-13T14:03:27.020Z)",
-  "next_since": "2026-12-13T20:05:01.105Z",
+  "since": "2026-12-13T20:05:01.105Z",
+  "since_reason": "incremental from the previous run's next_since (2026-12-13T20:05:01.105Z)",
+  "next_since": "2026-12-14T02:12:15.094Z",
   "resume": null,
   "counts": {
-    "issues_open": 429,
+    "issues_open": 430,
     "issues_closed": 18577,
     "issues_transferred": 14,
     "pulls_open": 44,
     "pulls_closed": 20026,
-    "records": 39090
+    "records": 39091
   },
   "board": {
-    "open_issues_count": 406,
+    "open_issues_count": 407,
     "open_pull_requests": 39,
-    "read_at": "2026-12-13T20:20:15.380Z"
+    "read_at": "2026-12-14T02:27:22.232Z"
   },
   "count_check": {
     "verdict": "ok",
     "reason": null,
-    "expected": 367,
-    "archived": 429,
+    "expected": 368,
+    "archived": 430,
     "shortfall": 0,
     "surplus": 0,
     "gone_ledger": 62,
@@ -52,10 +52,10 @@
     "pending_since": null,
     "reason": null
   },
-  "requests": 58,
+  "requests": 35,
   "run": {
-    "numbers_read": 25,
-    "files_written": 38,
+    "numbers_read": 9,
+    "files_written": 17,
     "walk_complete": true,
     "open_set_completed_here": false,
     "delta_ran": false,
@@ -65,12 +65,12 @@
     "reconcile": {
       "first": {
         "verdict": "ok",
-        "expected": 367,
-        "archived": 429,
+        "expected": 368,
+        "archived": 430,
         "shortfall": 0,
         "surplus": 0
       },
-      "listed": 406,
+      "listed": 407,
       "candidates": 5,
       "left": 0,
       "reread": [],
