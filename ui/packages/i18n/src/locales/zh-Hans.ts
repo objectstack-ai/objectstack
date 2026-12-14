@@ -5760,7 +5760,7 @@ const zh = {
     actRestoreUnchanged: '没有字段恢复为提交前的值',
     actCancel: '审批请求已取消',
     actOooSubstitute: '已转交外出代理',
-    restoreRefusedCauseApp: '应用自己的规则或钩子拒绝了这次写入',
+    restoreRefusedCauseApp: '应用自己的规则或钩子不允许这次写入',
     restoreRefusedCauseUnreadable: '无法读取记录',
     restoreRefusedCauseKeptChanging: '记录一直在变化',
     restoreRefusedCauseUnguarded: '有值无法安全写入',

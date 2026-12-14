@@ -5760,7 +5760,7 @@ const zhHant = {
     actRestoreUnchanged: '沒有欄位恢復為提交前的值',
     actCancel: '審批請求已取消',
     actOooSubstitute: '已轉交外出代理',
-    restoreRefusedCauseApp: '應用自己的規則或鉤子拒絕了這次寫入',
+    restoreRefusedCauseApp: '應用自己的規則或鉤子不允許這次寫入',
     restoreRefusedCauseUnreadable: '無法讀取記錄',
     restoreRefusedCauseKeptChanging: '記錄一直在變化',
     restoreRefusedCauseUnguarded: '有值無法安全寫入',
