@@ -183,6 +183,7 @@
         "manifest.assignmentRules.element",
         "manifest.assignmentRules.element.entries.element",
         "manifest.assignmentRules.element.entries.element.assignTo",
+        "manifest.books.element.groups.element.include.options[0]",
         "manifest.connectors.element.out",
         "manifest.dashboards.element",
         "manifest.dashboards.element.globalFilters",
@@ -372,6 +373,7 @@
         "data.options[1].manifest.assignmentRules.element",
         "data.options[1].manifest.assignmentRules.element.entries.element",
         "data.options[1].manifest.assignmentRules.element.entries.element.assignTo",
+        "data.options[1].manifest.books.element.groups.element.include.options[0]",
         "data.options[1].manifest.connectors.element.out",
         "data.options[1].manifest.dashboards.element",
         "data.options[1].manifest.dashboards.element.globalFilters",
@@ -557,6 +559,7 @@
         "options[1].manifest.assignmentRules.element",
         "options[1].manifest.assignmentRules.element.entries.element",
         "options[1].manifest.assignmentRules.element.entries.element.assignTo",
+        "options[1].manifest.books.element.groups.element.include.options[0]",
         "options[1].manifest.connectors.element.out",
         "options[1].manifest.dashboards.element",
         "options[1].manifest.dashboards.element.globalFilters",
@@ -668,6 +671,7 @@
         "data.packages.element.options[1].manifest.assignmentRules.element",
         "data.packages.element.options[1].manifest.assignmentRules.element.entries.element",
         "data.packages.element.options[1].manifest.assignmentRules.element.entries.element.assignTo",
+        "data.packages.element.options[1].manifest.books.element.groups.element.include.options[0]",
         "data.packages.element.options[1].manifest.connectors.element.out",
         "data.packages.element.options[1].manifest.dashboards.element",
         "data.packages.element.options[1].manifest.dashboards.element.globalFilters",
@@ -1661,6 +1665,21 @@
     "system/AuthConfig": {
       "sites": [
         "audience"
+      ]
+    },
+    "system/Book": {
+      "sites": [
+        "groups.element.include.options[0]"
+      ]
+    },
+    "system/BookGroup": {
+      "sites": [
+        "include.options[0]"
+      ]
+    },
+    "system/BookInclude": {
+      "sites": [
+        "options[0]"
       ]
     },
     "system/BucketConfig": {

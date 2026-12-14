@@ -196,10 +196,10 @@ An `include` rule takes one of two forms:
 
 - **A glob over doc names** — `'crm_guide_*'`. Only `*` is special: it stands for any run
   of characters, none included, and the pattern is anchored to the whole name. Every other
-  character is matched as written. `?` is not part of the pattern grammar, and no doc name can
-  hold it, so a pattern carrying one is refused when the book is parsed (`os validate`,
-  `os build`, and saving the book through Studio, REST `/meta` or MCP); write the pattern with
-  `*`, or pin each name in the group's `pages`.
+  character is matched as written. `?` is not part of the pattern grammar and is refused at
+  publish (`os validate`, `os build`, and saving the book through Studio, REST `/meta` or
+  MCP); write the pattern with `*`, or pin each name in the group's `pages`. A built artifact
+  holding such a pattern still loads, with a finding.
 - **A tag** — `{ tag: 'tutorial' }`, matched against the doc's `tags`. Use it for
   membership that cuts across naming; prefer a name convention when one exists.
 
@@ -403,10 +403,11 @@ the resolved groups and entries. Two behaviours follow from that:
   doc the book resolved it to — also where the book places a doc without claiming it (a
   group keyed `uncategorized`, the implicit per-package book) — and a book claims the docs
   its tree places outside every group keyed `uncategorized`. A book whose packages ship a doc
-  of a name shows that doc, never the environment's own doc of the name; a gated book (one
-  whose audience names a permission set or a capability) still claims the environment's doc
-  of that name wherever it would claim it if none of its packages shipped the name, so that
-  doc stays under the book's gate. A list narrowed by
+  of a name shows that doc, never the environment's own doc of the name. A gated book (one
+  whose audience names a permission set or a capability) also claims the environment's own
+  doc of such a name wherever the book, placed over the docs without its packages' docs of
+  that name, would claim it. That claim only narrows: a verdict admits a caller only where
+  it does both with that claim and with the claims of the books' trees alone. A list narrowed by
   `?package=` or `?names=` lists exactly the docs its by-name reads serve.
 - **A doc's readers are decided by its governing books.** A doc's governing books are the
   books of the package that ships it and the environment's own books (bound to no package).
