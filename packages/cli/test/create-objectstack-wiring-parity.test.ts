@@ -47,6 +47,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SCAFFOLD_APP_REQUIRES, SCAFFOLD_WIRED_BARRELS, SCAFFOLD_WIRED_REQUIRES, TEMPLATES } from '../src/commands/init.js';
+import { barrelExportLine } from '../src/commands/generate.js';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
 
@@ -138,8 +139,9 @@ describe('[#20333] the blank template ships every wired barrel', () => {
   // and views barrels carry the export lines `os g app` / `os g view` append
   // after the empty barrel. The barrel compared is what `os init` writes
   // before those lines: the empty barrel itself, byte for byte.
-  // One `export { default as … } from './…';` line, as `os generate` appends it.
-  const GENERATED_EXPORT = /^export \{ default as \w+ \} from '\.\/[\w.-]+';$/;
+  // One `export { Name } from './…';` line, as `os generate` appends it: the
+  // scaffold's PascalCase binding, re-exported by name (`barrelExportLine`).
+  const GENERATED_EXPORT = /^export \{ [A-Z_]\w* \} from '\.\/[\w.-]+';$/;
   const withoutGeneratedExports = (source: string): string =>
     source.split('\n').filter((line) => !GENERATED_EXPORT.test(line)).join('\n');
   const barrels = SCAFFOLD_WIRED_BARRELS.map((b) => {
@@ -163,7 +165,7 @@ describe('[#20333] the blank template ships every wired barrel', () => {
   // [#32152] The blank starter ships a starter app and the sample object's
   // list view, so `src/apps/index.ts` and `src/views/index.ts` carry what
   // `os g app` / `os g view` append to the barrel `os init` writes: its bytes
-  // verbatim, then one `export { default as … } from './…';` line per
+  // verbatim, then one `export { Name } from './…';` line per
   // scaffold. Every other wired barrel stays byte-identical. So the binding
   // holds either way: the barrel `os init` writes is the template's prefix,
   // and nothing but generator export lines follows it (`GENERATED_EXPORT`,
@@ -189,7 +191,7 @@ describe('[#20333] the blank template ships every wired barrel', () => {
     };
     // [#40334] The Blank ships its app and no view: the Starter's views come
     // from the example package, laid over the Blank at scaffold time.
-    expect(appendedTo('src/apps/index.ts')).toEqual(["export { default as main } from './main.app.js';"]);
+    expect(appendedTo('src/apps/index.ts')).toEqual([barrelExportLine('app', 'main', './main.app.js').line]);
     expect(appendedTo('src/views/index.ts')).toEqual([]);
   });
 });
