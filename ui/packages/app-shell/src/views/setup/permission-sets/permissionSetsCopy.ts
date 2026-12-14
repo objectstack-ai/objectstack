@@ -51,7 +51,7 @@ const EN = {
   'page.notFound': 'Permission set “{name}” was not found.',
   'page.back': 'Back to permission sets',
   'page.readOnly':
-    'You can view but not change anything. Changing positions and permission sets, and managing members, needs the matching admin permission.',
+    'You can view permission sets but not change them: that needs the matching admin permission.',
   'page.readOnlyApp':
     'Provided by {app} and updated with the app. To adjust it, use “New similar” at the top right, then add the new set to your positions.',
   'page.readOnlyAppViewer': 'Provided by {app} and updated with the app.',
@@ -240,7 +240,7 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'page.delete': '删除权限集',
   'page.notFound': '没有找到权限集「{name}」。',
   'page.back': '返回权限集',
-  'page.readOnly': '你可以查看，但不能修改。修改岗位和权限集、管理成员都需要相应的管理权限。',
+  'page.readOnly': '你可以查看权限集，但不能修改：修改需要相应的管理权限。',
   'page.readOnlyApp': '随 {app} 提供，随应用升级更新。需要调整时点右上角「新建相似」，改好后把新权限集加到你的岗位上。',
   'page.readOnlyAppViewer': '随 {app} 提供，随应用升级更新。',
   'page.readOnlyPlatform': '平台提供，不能修改。',
