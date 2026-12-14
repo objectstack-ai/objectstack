@@ -197,7 +197,11 @@ export function PositionSetsTab({ position, editable }: PositionTabProps): React
     const src = setSource(name);
     if (everyone) {
       if (suggestions?.accepted.has(name)) return c('sets.state.accepted');
-      return src?.kind === 'platform' ? c('sets.state.platformEveryone') : c('sets.state.declared');
+      if (src?.kind === 'platform') return c('sets.state.platformEveryone');
+      // Without a suggestion read (a caller who may not author, or a refused
+      // door) an accepted app suggestion cannot be told from code: no state
+      // line, rather than calling it declared in project code.
+      return suggestions ? c('sets.state.declared') : '';
     }
     if (guest) return src?.kind === 'platform' ? c('sets.state.platformGuest') : c('sets.state.declared');
     const others = otherPositionsUsing(name, position.name, data.positions);

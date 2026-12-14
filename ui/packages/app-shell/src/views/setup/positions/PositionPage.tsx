@@ -36,6 +36,7 @@ import { deletePosition, refusalSentence } from './positionWrites.js';
 function introOf(
   position: ServedPosition,
   source: PositionSource,
+  canWrite: boolean,
   c: ReturnType<typeof usePositionsCopy>['c'],
 ): string {
   if (isEveryone(position.name)) return c('page.intro.everyone');
@@ -45,7 +46,9 @@ function introOf(
       ? c('page.intro.app', { app: source.app })
       : source.kind === 'platform'
         ? c('page.intro.platform')
-        : c('page.intro.own');
+        : // A caller who cannot write is not told it can change all of it: the
+          // read-only banner above says the opposite.
+          c(canWrite ? 'page.intro.own' : 'page.intro.ownReadOnly');
   // A description's closing full stop is dropped: the intro follows it after a dot.
   const description = typeof position.description === 'string' ? position.description.trim().replace(/[。.]+$/u, '') : '';
   return description ? `${description} · ${intro}` : intro;
@@ -147,7 +150,7 @@ export function PositionPage(): React.ReactElement {
           )}
         </div>
         <p className="mt-1 text-sm text-muted-foreground" data-testid="position-page-intro">
-          {introOf(position, source, c)}
+          {introOf(position, source, canWrite, c)}
         </p>
         <nav className="mt-3 flex gap-5 overflow-x-auto text-sm" data-testid="position-tabs">
           {tabs.map((tab) => (
