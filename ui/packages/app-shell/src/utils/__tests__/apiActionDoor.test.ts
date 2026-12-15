@@ -15,13 +15,18 @@
  * lookup both api handlers ask before they send a click to the door.
  */
 
-import { describe, it, expect, vi } from 'vitest';
-import { notifyActiveOrganizationMayHaveMoved } from '@object-ui/auth';
-import { findDeclaredApiAction, isSameOriginApiTarget, sendApiActionThroughDoor } from '../apiActionDoor';
+import { beforeAll, describe, it, expect, vi } from 'vitest';
+import type { MockedFunction } from 'vitest';
+import { findDeclaredApiAction, isSameOriginApiTarget } from '../apiActionDoor';
 
 // The door reaches the organization hint only through the emit-only export;
 // the emitter is `@object-ui/auth`-internal, so the door's calls are counted
-// on that function.
+// on that function. The `unit` project runs `isolate: false`: a sibling file in
+// the same worker that imported `apiActionDoor` first leaves a cached copy
+// bound to the REAL export, which a top-of-file import here reads through to
+// (the door then calls the real function and the mock counts 0). So the door
+// and the mocked export it calls are taken together, after `resetModules`, by
+// a dynamic import below.
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/auth')>()),
   notifyActiveOrganizationMayHaveMoved: vi.fn(),
@@ -86,8 +91,19 @@ describe('sendApiActionThroughDoor — a declared organization move raises the o
     json: async () => ({ success: false, error: { code: 'PERMISSION_DENIED', message: 'no' } }),
   }));
 
+  let sendApiActionThroughDoor: typeof import('../apiActionDoor').sendApiActionThroughDoor;
+  let notify: MockedFunction<() => void>;
+
+  beforeAll(async () => {
+    vi.resetModules();
+    ({ sendApiActionThroughDoor } = await import('../apiActionDoor'));
+    // The same fresh graph, so this is the very function the door just bound.
+    const auth = await import('@object-ui/auth');
+    expect(vi.isMockFunction(auth.notifyActiveOrganizationMayHaveMoved)).toBe(true);
+    notify = vi.mocked(auth.notifyActiveOrganizationMayHaveMoved);
+  });
+
   async function hintsFor(action: Record<string, unknown>, fetch: unknown = okFetch): Promise<number> {
-    const notify = vi.mocked(notifyActiveOrganizationMayHaveMoved);
     notify.mockClear();
     await sendApiActionThroughDoor({
       fetch: fetch as never,
