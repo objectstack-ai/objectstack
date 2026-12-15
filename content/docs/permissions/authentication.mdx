@@ -1719,6 +1719,26 @@ A deactivated person is never sent an invitation: adding a deactivated pending
 person again calls no host and answers `host: { notified: false, reason:
 'deactivated' }`; reactivating them is what tells the host again.
 
+A host can also report each person's **roster state**, which Setup → Users
+draws beside their name on a managed environment. Its optional
+`readRosterStates(userIds)` member answers `{ <userId>: { state, since } }`
+for the people that have one: `invitation_lapsed` (added here and never signed
+in; the invitation was cancelled, declined or expired) or
+`removed_from_organization` (no longer a member of the hosting organization;
+the host deactivates the person itself). The Users list asks through
+`POST /api/v1/auth/admin/roster-states` with `{ userIds }`, at most 500 at a
+time, platform-admin gated. The read fails open: a host that throws, answers
+after 2.5 seconds, answers something that is not an object keyed by user id,
+or names any other value gives those people no state, and the list still
+draws. Off a managed environment, or with no host or a host without the
+member, the answer is `{ states: {} }`. Each state comes with its row actions:
+**Resend Invitation** on a pending row (the re-add above, which tells the host
+again), and **Reactivate (Resend Invitation)** on a deactivated person,
+pending or not. The removed state is drawn only on a row that is deactivated:
+a person reactivated whose new invitation is not yet accepted draws none. On a
+managed environment a person is deactivated with **Deactivate User**, whose
+confirmation says they also leave the hosting organization.
+
 Each door calls the host once and keeps no record of the call. Delivering it
 durably, and keeping each person's invitation status, is the host's job: a
 host may queue and retry a call it could not complete. A call can reach a host

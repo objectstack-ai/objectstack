@@ -202,6 +202,21 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "إلغاء حظر المستخدم",
         successMessage: "تم إلغاء حظر المستخدم"
       },
+      deactivate_managed_user: {
+        label: "إلغاء تنشيط المستخدم",
+        description: "هل تريد إلغاء تنشيط هذا المستخدم؟ سيتم تسجيل خروجه وإزالته من المؤسسة المستضيفة، مما يحرّر مقعده؛ وعند إعادة تنشيطه تُرسل دعوة جديدة. كما تُعطَّل حسابات خدمة الذكاء الاصطناعي وتطبيقات OAuth وبيانات اعتماد SCIM التي يملكها ولا تُستعاد.",
+        successMessage: "تم إلغاء تنشيط المستخدم",
+        params: {
+          banReason: {
+            label: "السبب"
+          }
+        }
+      },
+      reactivate_managed_user: {
+        label: "إعادة التنشيط (إعادة إرسال الدعوة)",
+        confirmText: "هل تريد إعادة تنشيط هذا المستخدم وإرسال دعوة جديدة إليه للانضمام إلى المؤسسة المستضيفة؟ يمكنه تسجيل الدخول مجددًا بعد قبولها.",
+        successMessage: "تمت إعادة تنشيط المستخدم"
+      },
       unlock_user: {
         label: "فتح قفل الحساب",
         successMessage: "تم فتح قفل الحساب"
@@ -307,6 +322,17 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "Remove Pending User",
         confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
         successMessage: "Pending user removed"
+      },
+      resend_sso_invitation: {
+        label: "إعادة إرسال الدعوة",
+        resultDialog: {
+          title: "أُعيد إرسال الدعوة",
+          acknowledge: "تم",
+          fields: {
+            email: "البريد الإلكتروني",
+            "host.reason": "لم تُرسل الدعوة"
+          }
+        }
       },
       set_user_password: {
         label: "تعيين كلمة المرور",

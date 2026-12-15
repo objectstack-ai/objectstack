@@ -3113,9 +3113,14 @@ const zhHant = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: '此環境由雲端託管。請在雲端的組織中邀請成員，他們首次登入後會出現在這裡。標記為「未授權」的使用者只擁有每位成員都有的訪問權限：請為其分配權限集或職位。',
+        inviteLine: '此環境由雲端託管，請在雲端組織中邀請成員。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',
         unauthorized: '未授權',
         unauthorizedHint: '除每位已登入成員都有的基礎權限外，未持有任何權限集。請為其分配權限集或職位。',
+        // objectstack#41302 — the roster state the hosting cloud reports for a row.
+        invitationLapsed: '邀請已失效',
+        invitationLapsedHint: '發往託管組織的邀請已被撤銷、拒絕或已過期。可在行選單中重發邀請，或移除此人。',
+        removedDeactivated: '已移出組織 · 已停用',
+        removedHint: '此人已不是託管組織的成員。在行選單中重新啟用會重新發送邀請。',
       },
       systemViewReadonly: '系統檢視由程式碼定義，只讀。',
       cannotEditMetaView: '該檢視為內建檢視，由程式碼定義，無法修改。',

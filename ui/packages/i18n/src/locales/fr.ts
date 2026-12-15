@@ -3026,9 +3026,14 @@ const fr = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "Cet environnement est géré depuis le cloud. Invitez les personnes dans votre organisation depuis le cloud ; elles apparaissent ici lors de leur première connexion. Un utilisateur marqué « Non autorisé » ne dispose que de l'accès commun à tous les membres : attribuez-lui un ensemble d'autorisations ou un poste.",
+        inviteLine: "Géré depuis le cloud : invitez les personnes dans votre organisation cloud. Les utilisateurs marqués « Non autorisé » n'ont qu'un accès de base ; attribuez-leur un ensemble d'autorisations ou un poste.",
         unauthorized: "Non autorisé",
         unauthorizedHint: "Ne détient aucun ensemble d'autorisations au-delà de la base commune à tous les membres connectés. Attribuez-lui un ensemble d'autorisations ou un poste.",
+        // objectstack#41302 — the roster state the hosting cloud reports for a row.
+        invitationLapsed: 'Invitation expirée',
+        invitationLapsedHint: 'L\'invitation à l\'organisation hôte a été annulée, refusée ou a expiré. Renvoyez-la depuis le menu de la ligne, ou retirez cette personne.',
+        removedDeactivated: 'Retiré de l\'organisation · Désactivé',
+        removedHint: 'N\'est plus membre de l\'organisation hôte. La réactivation depuis le menu de la ligne envoie une nouvelle invitation.',
       },
       viewTypeTree: "Arborescence",
       viewTypeTreeDesc: "Imbriquer les enregistrements auto-référencés en hiérarchie via un champ parent.",

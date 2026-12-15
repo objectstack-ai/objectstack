@@ -103,13 +103,19 @@ describe('sys_user Ban / Unban / Unlock / Set Password are offered without the a
     { admin: false, apiKey: true, cloudManaged: true },
   ];
 
+  // [#41302] On a managed kernel a person's row is offered the managed pair
+  // (`deactivate_managed_user` / `reactivate_managed_user`, the same two
+  // doors), so the plain pair is pinned there on an AI service account's
+  // row, the one row it keeps. `managed-user-lifecycle-visibility.test.ts`
+  // pins the managed pair.
   it('a user who is not banned is offered Ban and a banned one Unban, managed or not', () => {
     for (const features of WITHOUT_PLUGIN) {
       const where = JSON.stringify(features);
-      expect(offered(ban, { banned: false }, ADMIN, features), where).toBe(true);
-      expect(offered(unban, { banned: false }, ADMIN, features), where).toBe(false);
-      expect(offered(unban, { banned: true }, ADMIN, features), where).toBe(true);
-      expect(offered(ban, { banned: true }, ADMIN, features), where).toBe(false);
+      const row = features.cloudManaged ? { principal_kind: 'agent' } : {};
+      expect(offered(ban, { ...row, banned: false }, ADMIN, features), where).toBe(true);
+      expect(offered(unban, { ...row, banned: false }, ADMIN, features), where).toBe(false);
+      expect(offered(unban, { ...row, banned: true }, ADMIN, features), where).toBe(true);
+      expect(offered(ban, { ...row, banned: true }, ADMIN, features), where).toBe(false);
     }
   });
 
