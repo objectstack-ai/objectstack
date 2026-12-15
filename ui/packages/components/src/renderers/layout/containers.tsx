@@ -66,7 +66,7 @@ import { PageHeaderTrailingContext } from './page-header-trailing-context';
 import { PageHeaderPhoneContext } from './page-header-phone-context';
 import { RecordHeaderBarContext, RecordHeaderStateContext, type RecordHeaderState } from './record-header-bar-context';
 import { renderBlockChildren } from './page-block-grid';
-import { isFileIdToken } from '@objectstack/spec/data';
+import { isFileIdToken } from '@objectstack/spec/browser-safe';
 import { readActionEntryParamValues } from '../action/static-params';
 import { useObjectLabel, useSafeFieldLabel, useObjectTranslation, useSafeTranslate, createSafeTranslation, pickLocalized, useDisplayLocale, resolveBuiltInLanguage } from '@object-ui/i18n';
 import { Loader2, MoreHorizontal, RefreshCw } from 'lucide-react';

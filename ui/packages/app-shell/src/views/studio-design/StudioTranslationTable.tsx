@@ -15,7 +15,7 @@
 import * as React from 'react';
 import { Input, Switch, Textarea, cn } from '@object-ui/components';
 import { useAdapter } from '@object-ui/react';
-import { customizationBasePackageId } from '@objectstack/spec/kernel';
+import { customizationBasePackageId } from '@objectstack/spec/browser-safe';
 import type { ExpectedEntry } from '@objectstack/lint';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import { fetchListedPackageManifests } from './packages-io.js';

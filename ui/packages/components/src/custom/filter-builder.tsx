@@ -14,15 +14,13 @@ import {
   VIEW_FILTER_LIST_VALUE_OPERATORS,
   VIEW_FILTER_PAIR_VALUE_OPERATORS,
   normalizeFilterOperator,
-  type ViewFilterRule,
-} from "@objectstack/spec/ui"
-import {
   DATE_RANGE_PRESETS,
   STRUCTURED_JSON_TYPES,
   expandEmptyOperator,
   isMultiValueField,
-  type DateRangePreset,
-} from "@objectstack/spec/data"
+} from "@objectstack/spec/browser-safe"
+import type { ViewFilterRule } from "@objectstack/spec/ui"
+import type { DateRangePreset } from "@objectstack/spec/data"
 import { SchemaRendererContext, useSettledSchema } from "@object-ui/react"
 import {
   FILTER_DATE_LIKE_TYPES,

@@ -5,7 +5,7 @@
  */
 import i18next, { type i18n as I18nInstance } from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import { PLATFORM_LOCALE_READ_ALIASES } from '@objectstack/spec/system';
+import { PLATFORM_LOCALE_READ_ALIASES } from '@objectstack/spec/browser-safe';
 import {
   BUILT_IN_LANGUAGE_CODES,
   getLoadedBuiltInLocales,

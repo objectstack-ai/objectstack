@@ -58,7 +58,7 @@ import { t, tFormat } from '../i18n.js';
 // selection label typed `string` — so each one resolves through the spec's own
 // shared resolver first. Rendering the map form raw prints `[object Object]`,
 // which is the exact harm the resolver's own doc comment names.
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 // objectui#12688 — the served titles the Studio's Interfaces pillar provides.
 import { displayWidgetTitle, useServedWidgetText } from '../../studio-design/servedDashboardText.js';
 

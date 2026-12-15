@@ -27,7 +27,8 @@ import {
 import { ComponentRegistry, toDomProps } from '@object-ui/core';
 import { pickLocalized, useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { compile, manifestFromConfigs, type Diagnostic } from '@objectstack/sdui-parser';
-import { PAGE_TEMPLATE_SLOTS, type PageTemplate } from '@objectstack/spec/ui';
+import { PAGE_TEMPLATE_SLOTS } from '@objectstack/spec/browser-safe';
+import type { PageTemplate } from '@objectstack/spec/ui';
 import { ReactKindPage } from './react-page';
 import { PRINT_PAGE_ATTRIBUTE, PRINT_RUNNING_ATTRIBUTE, buildPagePrintStylesheet, isPagePrintDeclaration } from './page-print';
 import { cn } from '../../lib/utils';

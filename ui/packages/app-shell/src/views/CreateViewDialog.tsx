@@ -55,7 +55,7 @@ import { datasetOptionLabel, useObjectDatasetBinding } from './studio-design/obj
 import { usePickerLoad } from './metadata-admin/loadState.js';
 import type { CapabilityAudience } from './capabilityAudience.js';
 import { ViewAudiencePicker } from './ViewAudiencePicker.js';
-import { isMultiValueField } from '@objectstack/spec/data';
+import { isMultiValueField } from '@objectstack/spec/browser-safe';
 import {
   deriveFieldOptions,
   isImageLikeField,
