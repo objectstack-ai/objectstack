@@ -158,6 +158,13 @@ const en = {
         openApp: 'Open {{name}}',
         deployTimeout: 'The install was recorded, but this environment is not serving the app yet. It may still be deploying — check again shortly. If it never appears, the package may not have loaded, may include no app, or its app may need a permission you do not hold.',
         checkAgain: 'Check again',
+        // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
+        progressElapsed: 'Elapsed: {{time}}',
+        progressSlow: 'Installing can take a while. Keep this page open; it updates when the install finishes.',
+        servedPending: 'Installed. Waiting for the environment to load it…',
+        servedLive: 'Live. Open the environment to see the new app.',
+        servedFailed: 'Installed, but the environment failed to load it.',
+        servedTimeout: 'Installed, but the environment has not loaded it yet. It may still be building — check again later.',
         // ADR-0131 D6 — the install modes a package's manifest permits, and
         // what an unmanaged install answers (MarketplacePackagePage).
         mode: {

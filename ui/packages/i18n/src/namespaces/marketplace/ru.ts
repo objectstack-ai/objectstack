@@ -212,6 +212,13 @@ const ru = {
       openApp: "Открыть {{name}}",
       deployTimeout: "Установка записана, но эта среда пока не предоставляет приложение. Возможно, развёртывание ещё идёт — проверьте снова чуть позже. Если оно так и не появится, пакет мог не загрузиться, не содержать приложения или требовать разрешение, которого у вас нет.",
       checkAgain: "Проверить снова",
+      // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
+      progressElapsed: "Прошло: {{time}}",
+      progressSlow: "Установка может занять некоторое время. Не закрывайте эту страницу — она обновится, когда установка завершится.",
+      servedPending: "Установлено. Ожидание загрузки в среде…",
+      servedLive: "Работает. Откройте среду, чтобы увидеть новое приложение.",
+      servedFailed: "Установлено, но среде не удалось его загрузить.",
+      servedTimeout: "Установлено, но среда ещё не загрузила его. Возможно, сборка ещё идёт — проверьте снова позже.",
       // ADR-0131 D6 — the install modes a package's manifest permits, and
       // what an unmanaged install answers (MarketplacePackagePage).
       mode: {

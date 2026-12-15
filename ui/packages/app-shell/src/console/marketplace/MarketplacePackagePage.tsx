@@ -125,6 +125,8 @@ import { findByName, servedObjectLabel } from '../../hooks/useNavTargetLabel.js'
 import { readObjectsByName } from '../../hooks/useObjectPresence.js';
 import { appRouteSegment, filterActiveApps } from '../../utils/index.js';
 import { waitForServedApp, type ServedApp } from './waitForServedApp.js';
+import { readServedInstallation } from './waitForServedInstallation.js';
+import { InstallElapsedHint, ServedInstallNote, useServedInstallation } from './InstallProgress.js';
 import { SuggestedBindingsPanel, type SuggestedBindingsStrings } from '../../components/SuggestedBindingsPanel.js';
 import { ConnectorCredentialsStep } from './ConnectorCredentialsStep.js';
 import type { SuggestedBinding } from '../../services/suggestedBindingsApi.js';
@@ -332,6 +334,10 @@ function MarketplacePackagePageBody() {
   const namespaceInputRef = useRef<HTMLInputElement | null>(null);
   const [installResult, setInstallResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [deploy, setDeploy] = useState<DeployState | null>(null);
+  // objectstack#41380 — when the open install request started, for its elapsed-time hint.
+  const [installStartedAt, setInstallStartedAt] = useState<number | null>(null);
+  // objectstack#41380 — an install into ANOTHER environment, until that environment serves it.
+  const served = useServedInstallation();
   // Tracks whether the package has been installed into the current
   // environment via the cloud install path. Used to flip the primary
   // CTA from "Install to Cloud" → "Installed" so the user gets
@@ -780,6 +786,7 @@ function MarketplacePackagePageBody() {
     const installMode = dialogUpdate ? undefined : hostedInstallMode;
     const askedNamespace = installMode === 'unmanaged' ? targetNamespace.trim() : '';
     setInstalling(true);
+    setInstallStartedAt(Date.now());
     setInstallResult(null);
     setNamespaceError(null);
     schemaUpgrade.clearRefusal();
@@ -859,13 +866,25 @@ function MarketplacePackagePageBody() {
         void awaitServedInstall(data.package.manifest_id, installResp?.installation?.version, updatedTo);
       } else {
         // Another environment: nothing this console renders changed, so there
-        // is nothing here to wait for or to refresh.
-        setInstallResult({
+        // is nothing here to refresh. objectstack#41380 — the page waits for
+        // that environment's `served` reading instead; an answer that carries
+        // none says what the install answer said.
+        const answered = {
           ok: true,
           message: updatedTo
             ? t('marketplace.update.success', { version: updatedTo })
             : t('marketplace.install.success'),
-        });
+        };
+        const client = adapter?.getClient();
+        const manifestId = data?.package?.manifest_id;
+        if (client && manifestId) {
+          const environmentId = selectedEnv;
+          void served
+            .start(() => readServedInstallation(client, environmentId, manifestId), updatedTo)
+            .then((readable) => { if (!readable) setInstallResult(answered); });
+        } else {
+          setInstallResult(answered);
+        }
       }
     } catch (e: any) {
       // A refusal of the typed namespace is drawn beside the field, and the
@@ -887,6 +906,7 @@ function MarketplacePackagePageBody() {
       }
     } finally {
       setInstalling(false);
+      setInstallStartedAt(null);
     }
   };
 
@@ -923,6 +943,7 @@ function MarketplacePackagePageBody() {
     // confirm sends no key.
     const confirmations: InstallConfirmations = localPending ? confirmationsWith(localPending.sent, localPending.pending) : {};
     setInstallingLocal(true);
+    setInstallStartedAt(Date.now());
     setLocalResult(null);
     try {
       const result = await installLocal({
@@ -1022,6 +1043,7 @@ function MarketplacePackagePageBody() {
       }
     } finally {
       setInstallingLocal(false);
+      setInstallStartedAt(null);
     }
   };
 
@@ -1452,6 +1474,9 @@ function MarketplacePackagePageBody() {
   // the install dialog while it is open and on the page once it is closed, so
   // closing the dialog does not hide what is still happening.
   const deployApp = deploy?.phase === 'served' ? deploy.app : null;
+  const checkServedAgain = () => {
+    if (served.state) void served.start(served.state.read, served.state.updatedTo);
+  };
   const deployNote = deploy && (
     <div
       role="status"
@@ -2115,6 +2140,8 @@ function MarketplacePackagePageBody() {
       {sampleDataNote}
 
       {!installOpen && deployNote}
+      {!installOpen && <ServedInstallNote state={served.state} onCheckAgain={checkServedAgain} />}
+      {!installOpen && <InstallElapsedHint startedAt={installStartedAt} className="mt-1" />}
 
       {installedSuggestions(pkg.manifest_id, !!localResult?.ok && !localResult.unmanaged)}
 
@@ -2544,7 +2571,9 @@ function MarketplacePackagePageBody() {
             </div>
           )}
 
-          {deployNote || (installResult && (
+          <InstallElapsedHint startedAt={installStartedAt} />
+
+          {deployNote || (served.state && <ServedInstallNote state={served.state} onCheckAgain={checkServedAgain} />) || (installResult && (
             <div className={`rounded-md border p-3 text-sm ${installResult.ok ? 'border-green-500/30 bg-green-500/5 text-green-700' : 'border-destructive/30 bg-destructive/5 text-destructive'}`}>
               {installResult.message}
             </div>
@@ -2577,7 +2606,7 @@ function MarketplacePackagePageBody() {
             {!envsError && (
               <Button
                 onClick={doInstall}
-                disabled={!selectedEnv || installing || installResult?.ok === true || deploy !== null || (containsCode && !acknowledged) || extensionsUnacknowledged || namespaceLoading || schemaUpgradePlan.status === 'loading'}
+                disabled={!selectedEnv || installing || installResult?.ok === true || deploy !== null || served.state !== null || (containsCode && !acknowledged) || extensionsUnacknowledged || namespaceLoading || schemaUpgradePlan.status === 'loading'}
               >
                 {schemaUpgradePlan.status === 'confirm' && !installing
                   ? t('marketplace.install.schemaUpgrade.confirm')
