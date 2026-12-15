@@ -28,7 +28,7 @@ export const enIdentityUnlinkNoticeMessages = {
   authIdentityUnlinkedTitle: 'A sign-in method was removed from your account',
   authIdentityUnlinkedBody:
     'An administrator removed {{providerName}} from the ways you sign in, so you can no longer sign in with it. '
-    + 'Your other sign-in methods still work. If you did not expect this, contact your administrator.',
+    + 'You can link it again yourself on the Linked Accounts page of your account. If you did not expect this, contact your administrator.',
 } as const satisfies Messages;
 
 /** One text id of the notice's catalog. */
@@ -43,7 +43,7 @@ export const zhCNIdentityUnlinkNoticeMessages: LocaleMessages = {
   authIdentityUnlinkedProviderNameVariable: '被移除的登录方式的名称。',
   authIdentityUnlinkedTitle: '你的账号被移除了一种登录方式',
   authIdentityUnlinkedBody:
-    '管理员已从你的登录方式中移除了 {{providerName}}，你将无法再用它登录。你的其他登录方式仍然可用。如果这不在你的预期之内，请联系管理员。',
+    '管理员已从你的登录方式中移除了 {{providerName}}，你将无法再用它登录。你可以在账号的“已关联账户”页面自行重新关联它。如果这不在你的预期之内，请联系管理员。',
 };
 
 export const zhHantIdentityUnlinkNoticeMessages: LocaleMessages = {
@@ -52,7 +52,7 @@ export const zhHantIdentityUnlinkNoticeMessages: LocaleMessages = {
   authIdentityUnlinkedProviderNameVariable: '被移除的登入方式的名稱。',
   authIdentityUnlinkedTitle: '你的帳號被移除了一種登入方式',
   authIdentityUnlinkedBody:
-    '管理員已從你的登入方式中移除了 {{providerName}}，你將無法再用它登入。你的其他登入方式仍然可用。如果這不在你的預期之內，請聯絡管理員。',
+    '管理員已從你的登入方式中移除了 {{providerName}}，你將無法再用它登入。你可以在帳號的「已關聯賬戶」頁面自行重新關聯它。如果這不在你的預期之內，請聯絡管理員。',
 };
 
 export const jaJPIdentityUnlinkNoticeMessages: LocaleMessages = {
@@ -63,7 +63,7 @@ export const jaJPIdentityUnlinkNoticeMessages: LocaleMessages = {
   authIdentityUnlinkedTitle: 'アカウントからサインイン方法が削除されました',
   authIdentityUnlinkedBody:
     '管理者があなたのサインイン方法から {{providerName}} を削除したため、今後はこの方法でサインインできません。'
-    + 'ほかのサインイン方法は引き続き使えます。心当たりがない場合は、管理者に連絡してください。',
+    + 'アカウントの「連携済みアカウント」ページから、ご自身で再び連携できます。心当たりがない場合は、管理者に連絡してください。',
 };
 
 export const koIdentityUnlinkNoticeMessages: LocaleMessages = {
@@ -74,7 +74,7 @@ export const koIdentityUnlinkNoticeMessages: LocaleMessages = {
   authIdentityUnlinkedTitle: '계정에서 로그인 방법이 제거되었습니다',
   authIdentityUnlinkedBody:
     '관리자가 로그인 방법에서 {{providerName}}을(를) 제거하여 더 이상 이 방법으로 로그인할 수 없습니다. '
-    + '다른 로그인 방법은 계속 사용할 수 있습니다. 예상하지 못한 변경이라면 관리자에게 문의하세요.',
+    + '계정의 ‘연결된 계정’ 페이지에서 직접 다시 연결할 수 있습니다. 예상하지 못한 변경이라면 관리자에게 문의하세요.',
 };
 
 export const esESIdentityUnlinkNoticeMessages: LocaleMessages = {
@@ -85,7 +85,7 @@ export const esESIdentityUnlinkNoticeMessages: LocaleMessages = {
   authIdentityUnlinkedTitle: 'Se quitó un método de inicio de sesión de tu cuenta',
   authIdentityUnlinkedBody:
     'Un administrador quitó {{providerName}} de tus métodos de inicio de sesión, así que ya no puedes iniciar sesión con él. '
-    + 'Tus otros métodos de inicio de sesión siguen funcionando. Si no lo esperabas, ponte en contacto con tu administrador.',
+    + 'Puedes volver a vincularlo tú mismo desde la página Cuentas vinculadas de tu cuenta. Si no lo esperabas, ponte en contacto con tu administrador.',
 };
 
 export const frIdentityUnlinkNoticeMessages: LocaleMessages = {
@@ -96,7 +96,7 @@ export const frIdentityUnlinkNoticeMessages: LocaleMessages = {
   authIdentityUnlinkedTitle: 'Une méthode de connexion a été retirée de votre compte',
   authIdentityUnlinkedBody:
     'Un administrateur a retiré {{providerName}} de vos méthodes de connexion : vous ne pouvez plus vous connecter avec. '
-    + 'Vos autres méthodes de connexion fonctionnent toujours. Si vous ne vous y attendiez pas, contactez votre administrateur.',
+    + 'Vous pouvez le lier à nouveau vous-même depuis la page Comptes liés de votre compte. Si vous ne vous y attendiez pas, contactez votre administrateur.',
 };
 
 export const ptBRIdentityUnlinkNoticeMessages: LocaleMessages = {
@@ -107,7 +107,7 @@ export const ptBRIdentityUnlinkNoticeMessages: LocaleMessages = {
   authIdentityUnlinkedTitle: 'Um método de login foi removido da sua conta',
   authIdentityUnlinkedBody:
     'Um administrador removeu {{providerName}} dos seus métodos de login, então você não pode mais entrar com ele. '
-    + 'Seus outros métodos de login continuam funcionando. Se você não esperava por isso, fale com o seu administrador.',
+    + 'Você mesmo pode vinculá-lo novamente na página Contas vinculadas da sua conta. Se você não esperava por isso, fale com o seu administrador.',
 };
 
 export const deIdentityUnlinkNoticeMessages: LocaleMessages = {
@@ -118,7 +118,7 @@ export const deIdentityUnlinkNoticeMessages: LocaleMessages = {
   authIdentityUnlinkedTitle: 'Eine Anmeldemethode wurde aus Ihrem Konto entfernt',
   authIdentityUnlinkedBody:
     'Ein Administrator hat {{providerName}} aus Ihren Anmeldemethoden entfernt, Sie können sich damit nicht mehr anmelden. '
-    + 'Ihre anderen Anmeldemethoden funktionieren weiterhin. Wenn Sie das nicht erwartet haben, wenden Sie sich an Ihren Administrator.',
+    + 'Sie können es auf der Seite „Verknüpfte Konten“ Ihres Kontos selbst wieder verknüpfen. Wenn Sie das nicht erwartet haben, wenden Sie sich an Ihren Administrator.',
 };
 
 export const ruIdentityUnlinkNoticeMessages: LocaleMessages = {
@@ -129,7 +129,7 @@ export const ruIdentityUnlinkNoticeMessages: LocaleMessages = {
   authIdentityUnlinkedTitle: 'Из вашей учётной записи удалён способ входа',
   authIdentityUnlinkedBody:
     'Администратор удалил {{providerName}} из ваших способов входа, поэтому войти с его помощью больше нельзя. '
-    + 'Другие способы входа по-прежнему работают. Если вы этого не ожидали, обратитесь к администратору.',
+    + 'Вы можете снова привязать его сами на странице «Связанные аккаунты» вашей учётной записи. Если вы этого не ожидали, обратитесь к администратору.',
 };
 
 export const arIdentityUnlinkNoticeMessages: LocaleMessages = {
@@ -140,5 +140,5 @@ export const arIdentityUnlinkNoticeMessages: LocaleMessages = {
   authIdentityUnlinkedTitle: 'تمت إزالة طريقة تسجيل دخول من حسابك',
   authIdentityUnlinkedBody:
     'أزال مسؤول {{providerName}} من طرق تسجيل الدخول الخاصة بك، لذا لم يعد بإمكانك تسجيل الدخول بها. '
-    + 'لا تزال طرق تسجيل الدخول الأخرى تعمل. إذا لم تكن تتوقع ذلك، فتواصل مع المسؤول.',
+    + 'يمكنك ربطه مرة أخرى بنفسك من صفحة «الحسابات المرتبطة» في حسابك. إذا لم تكن تتوقع ذلك، فتواصل مع المسؤول.',
 };

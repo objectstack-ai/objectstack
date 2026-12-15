@@ -26,6 +26,25 @@ import {
 const silent = { debug() {}, info() {}, warn() {}, error() {} } as any;
 const LOCALES = ['en', 'zh-CN', 'zh-Hant', 'ja-JP', 'ko', 'es-ES', 'fr', 'pt-BR', 'de', 'ru', 'ar'];
 
+/**
+ * ADR-0166 D5: the notice says the person may link the provider again. Each
+ * body names the page they link it from by the title the console shows for it
+ * in that locale (@object-ui/i18n `linkedAccounts.title`).
+ */
+const LINKED_ACCOUNTS_PAGE: Record<string, string> = {
+  en: 'Linked Accounts',
+  'zh-CN': '已关联账户',
+  'zh-Hant': '已關聯賬戶',
+  'ja-JP': '連携済みアカウント',
+  ko: '연결된 계정',
+  'es-ES': 'Cuentas vinculadas',
+  fr: 'Comptes liés',
+  'pt-BR': 'Contas vinculadas',
+  de: 'Verknüpfte Konten',
+  ru: 'Связанные аккаунты',
+  ar: 'الحسابات المرتبطة',
+};
+
 function messagesOf(locale: string): Record<string, string> {
   return ((AuthTranslations as Record<string, { messages?: Record<string, string> }>)[locale]?.messages) ?? {};
 }
@@ -86,6 +105,8 @@ describe('the notice texts, in the package catalog', () => {
       expect(title).toBe(messagesOf(locale).authIdentityUnlinkedTitle);
       expect(body).toContain('WeCom');
       expect(body).not.toContain('{{');
+      // The link-again sentence names the page the person links it from.
+      expect(body).toContain(LINKED_ACCOUNTS_PAGE[locale]);
       // CONTROL: a translated locale reads other than the English text.
       if (locale !== 'en') expect(title).not.toBe(enIdentityUnlinkNoticeMessages.authIdentityUnlinkedTitle);
     });
@@ -156,6 +177,9 @@ describe('sendIdentityUnlinkNotice', () => {
     expect(sent.payload.title).toBe(enIdentityUnlinkNoticeMessages.authIdentityUnlinkedTitle);
     expect(sent.payload.body).toContain('WeCom');
     expect(String(sent.payload.body)).not.toContain('{{');
+    // ADR-0166 D5: the literal fallback says the person may link it again.
+    expect(sent.payload.body).toContain('You can link it again yourself on the Linked Accounts page');
+    expect(sent.payload.body).not.toContain('other sign-in methods still work');
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
