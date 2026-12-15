@@ -4500,6 +4500,26 @@ describe('RecordDetailView.adminRescueTag-39801', () => {
     ));
   });
 
+  it('keeps 「· passed to administrators」 out of the truncating step, so a narrow header cuts the step and not it', async () => {
+    const LONG = 'Regional Sales Director and Finance Joint Review';
+    await mountPage({ ...RESCUED, step_label: LONG });
+    await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toHaveTextContent(
+      `In approval · ${LONG} · passed to administrators`,
+    ));
+    const tag = screen.getByTestId('record-approval-tag');
+    // The tag may shrink to its row instead of overflowing it.
+    expect(tag).toHaveClass('min-w-0', 'max-w-full');
+    const step = screen.getByTestId('record-approval-tag-step');
+    expect(step).toHaveTextContent(LONG);
+    expect(step).toHaveClass('min-w-0', 'truncate');
+    expect(step).toHaveAttribute('title', LONG);
+    const rescue = screen.getByTestId('record-approval-tag-rescue');
+    expect(rescue.textContent).toBe(' · passed to administrators');
+    expect(rescue).toHaveClass('shrink-0');
+    expect(rescue).not.toHaveClass('truncate');
+    expect(step.contains(rescue)).toBe(false);
+  });
+
   it('tells the acting administrator the step\'s approvers were not found', async () => {
     await mountPage({ ...RESCUED, viewer: { can_act: true, is_submitter: false } });
     await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toHaveTextContent(

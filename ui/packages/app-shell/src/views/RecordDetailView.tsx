@@ -102,7 +102,7 @@ import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 import { useRecordApprovals, openApprovalOf, isSubmitterOf, recordClosedByLock } from '../hooks/useRecordApprovals.js';
 import { recordDeleteRefusedByLock } from './recordDeleteHeldByMaster.js';
 import { RecordAttachmentsPanel } from './RecordAttachmentsPanel.js';
-import { RecordApprovalsPanel, adminRescueTagText, stepDisplayText } from './RecordApprovalsPanel.js';
+import { RecordApprovalsPanel, adminRescueTagParts, adminRescueTagText, stepDisplayText } from './RecordApprovalsPanel.js';
 import { ApprovalBandOnceScope, RecordStageMenu, RelatedListConditionsSlotContext } from '@object-ui/plugin-detail';
 import { renderRelatedListConditions } from './relatedListConditions.js';
 import { DeclaredActionsBar } from './DeclaredActionsBar.js';
@@ -5104,12 +5104,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // objectstack#35723 — 「看审批」 only where there are approvals this reader is
   // served, the same condition the page's 审批 tab is drawn on.
   const viewApprovals = approvals.available && approvals.requests.length > 0 ? openRecordApprovals : null;
+  // objectstack#39801 — the submitter's 「· 已转交管理员」 tag, cut around its
+  // step: the step truncates on a narrow header, the rest never does.
+  const approvalTagParts = adminRescueTagParts(t, approvals.pendingRequest, approvalStep);
   const approvalTag = approvalTagText ? (
     <button
       type="button"
       onClick={openRecordApprovals}
       className={cn(
         'inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        approvalTagParts && 'min-w-0 max-w-full',
         approvalTagTone,
       )}
       // The band draws no lock badge once this tag names the approval: the
@@ -5120,7 +5124,13 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       data-record-approval-locked={approvalLocked && !recordClosed ? '' : undefined}
       data-testid="record-approval-tag"
     >
-      {approvalTagText}
+      {approvalTagParts ? (
+        <>
+          <span className="shrink-0 whitespace-pre">{approvalTagParts.lead}</span>
+          <span className="min-w-0 truncate" title={approvalTagParts.step} data-testid="record-approval-tag-step">{approvalTagParts.step}</span>
+          <span className="shrink-0 whitespace-pre" data-testid="record-approval-tag-rescue">{approvalTagParts.tail}</span>
+        </>
+      ) : approvalTagText}
     </button>
   ) : null;
   // objectstack#35593 — the record header's state: its tags, and its ONE

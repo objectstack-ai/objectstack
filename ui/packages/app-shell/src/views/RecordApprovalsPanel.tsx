@@ -301,6 +301,29 @@ export function adminRescueTagText(
     : String(t('detail.approvalAdminRescue', { defaultValue: 'In approval · passed to administrators' }));
 }
 
+/** Stands in for the step while the tag's translated sentence is split around it. */
+const STEP_SLOT = '__os_approval_step__';
+
+/**
+ * The submitter's tag of {@link adminRescueTagText} cut around its step: the
+ * text before the step, the step, and the text after it. The header draws the
+ * step as the one part that truncates, so on a narrow screen a long step name
+ * gives way and 「· passed to administrators」 stays in view. `undefined` where
+ * the tag names no step (the acting administrator's, or a step-less one), or
+ * where a translation dropped the step.
+ */
+export function adminRescueTagParts(
+  t: TagTranslate,
+  request: ApprovalRequestLite | null | undefined,
+  step: string,
+): { lead: string; step: string; tail: string } | undefined {
+  if (!step || !request || !waitsOnAdministratorsOnly(request) || isActingApprover(request)) return undefined;
+  const sentence = String(t('detail.approvalAdminRescueStep', { step: STEP_SLOT, defaultValue: 'In approval · {{step}} · passed to administrators' }));
+  const at = sentence.indexOf(STEP_SLOT);
+  if (at < 0) return undefined;
+  return { lead: sentence.slice(0, at), step, tail: sentence.slice(at + STEP_SLOT.length) };
+}
+
 /**
  * Merge the per-request action threads into one chronological (oldest-first)
  * timeline. Explicit sort — the panel must not depend on per-request server

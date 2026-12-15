@@ -45,6 +45,7 @@ vi.mock('sonner', () => ({
 import { toast } from 'sonner';
 import {
   RecordApprovalsPanel,
+  adminRescueTagParts,
   adminRescueTagText,
   approverChips,
   mergeActionTimelines,
@@ -500,6 +501,27 @@ describe('a pending request that went to the administrators (objectstack#39801)'
         .toBe(builtInLocales.en.detail.approvalAdminRescueStep.replace('{{step}}', 'Sales Manager Review'));
       expect(adminRescueTagText(defaults, as({ can_act: true, is_submitter: false }), ''))
         .toBe(builtInLocales.en.detail.approvalAdminRescueYours);
+    });
+
+    it('cuts the submitter\'s tag around its step, in every pack, so the step alone can truncate', () => {
+      for (const [locale, pack] of Object.entries(builtInLocales)) {
+        const sentence = (pack as any).detail.approvalAdminRescueStep as string;
+        const packT = (_key: string, opts: Record<string, unknown>) => sentence.replace('{{step}}', String(opts.step));
+        const parts = adminRescueTagParts(packT, RESCUED, 'Sales Manager Review');
+        expect(parts, locale).toBeDefined();
+        expect(parts!.step).toBe('Sales Manager Review');
+        expect(parts!.lead + parts!.step + parts!.tail, locale)
+          .toBe(adminRescueTagText(packT, RESCUED, 'Sales Manager Review'));
+        expect(parts!.tail.trim().length, locale).toBeGreaterThan(0);
+      }
+    });
+
+    it('CONTROL: no parts where the tag names no step', () => {
+      const defaults = (_key: string, opts: Record<string, unknown>) =>
+        String(opts.defaultValue).replace('{{step}}', String(opts.step ?? ''));
+      expect(adminRescueTagParts(defaults, RESCUED, '')).toBeUndefined();
+      expect(adminRescueTagParts(defaults, as({ can_act: true, is_submitter: false }), 'Sales Manager Review')).toBeUndefined();
+      expect(adminRescueTagParts(defaults, { ...RESCUED, admin_rescue: undefined }, 'Sales Manager Review')).toBeUndefined();
     });
   });
 });
