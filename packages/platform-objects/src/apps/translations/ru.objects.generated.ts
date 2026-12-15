@@ -202,6 +202,21 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         label: "Разблокировать пользователя",
         successMessage: "Пользователь разблокирован"
       },
+      deactivate_managed_user: {
+        label: "Деактивировать пользователя",
+        description: "Деактивировать этого пользователя? Его сеанс будет завершён, а сам он будет удалён из организации-хостинга, что освободит место; при повторной активации отправляется новое приглашение. Его сервисные ИИ-аккаунты, OAuth-приложения и учётные данные SCIM тоже отключаются и не восстанавливаются.",
+        successMessage: "Пользователь деактивирован",
+        params: {
+          banReason: {
+            label: "Причина"
+          }
+        }
+      },
+      reactivate_managed_user: {
+        label: "Активировать снова (повторное приглашение)",
+        confirmText: "Активировать этого пользователя снова и отправить ему новое приглашение в организацию-хостинг? Он сможет войти после того, как примет приглашение.",
+        successMessage: "Пользователь снова активирован"
+      },
       unlock_user: {
         label: "Разблокировать учётную запись",
         successMessage: "Учётная запись разблокирована"
@@ -307,6 +322,17 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         label: "Remove Pending User",
         confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
         successMessage: "Pending user removed"
+      },
+      resend_sso_invitation: {
+        label: "Отправить приглашение повторно",
+        resultDialog: {
+          title: "Приглашение отправлено повторно",
+          acknowledge: "Готово",
+          fields: {
+            email: "Эл. почта",
+            "host.reason": "Приглашение не отправлено"
+          }
+        }
       },
       set_user_password: {
         label: "Задать пароль",

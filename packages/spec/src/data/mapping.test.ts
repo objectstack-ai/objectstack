@@ -9,7 +9,7 @@ import {
 
 describe('TransformType', () => {
   it('should accept valid transform types', () => {
-    const validTypes = ['none', 'constant', 'lookup', 'split', 'join', 'javascript', 'map'];
+    const validTypes = ['none', 'constant', 'lookup', 'split', 'join', 'javascript', 'map', 'trim', 'uppercase', 'lowercase'];
     
     validTypes.forEach(type => {
       expect(() => TransformType.parse(type)).not.toThrow();

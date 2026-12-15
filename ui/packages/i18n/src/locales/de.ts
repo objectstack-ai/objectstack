@@ -2954,9 +2954,14 @@ const de = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "Diese Umgebung wird aus der Cloud verwaltet. Laden Sie Personen dort in Ihre Organisation ein; sie erscheinen hier, sobald sie sich zum ersten Mal anmelden. Ein als „Nicht berechtigt“ markierter Benutzer hat nur den Zugriff, den jedes Mitglied hat: Weisen Sie ihm einen Berechtigungssatz oder eine Position zu.",
+        inviteLine: "Aus der Cloud verwaltet: Laden Sie Personen in Ihrer Cloud-Organisation ein. Als „Nicht berechtigt“ markierte Benutzer haben nur Basiszugriff; weisen Sie ihnen einen Berechtigungssatz oder eine Position zu.",
         unauthorized: "Nicht berechtigt",
         unauthorizedHint: "Hat keinen Berechtigungssatz über die Basis hinaus, die jedes angemeldete Mitglied hat. Weisen Sie einen Berechtigungssatz oder eine Position zu.",
+        // objectstack#41302 — the roster state the hosting cloud reports for a row.
+        invitationLapsed: 'Einladung verfallen',
+        invitationLapsedHint: 'Die Einladung in die Host-Organisation wurde widerrufen, abgelehnt oder ist abgelaufen. Senden Sie sie über das Zeilenmenü erneut oder entfernen Sie diese Person.',
+        removedDeactivated: 'Aus der Organisation entfernt · Deaktiviert',
+        removedHint: 'Nicht mehr Mitglied der Host-Organisation. Eine Reaktivierung über das Zeilenmenü sendet eine neue Einladung.',
       },
       viewTypeTree: "Baum",
       viewTypeTreeDesc: "Selbstreferenzierende Datensätze über ein übergeordnetes Feld zu einer Hierarchie verschachteln.",

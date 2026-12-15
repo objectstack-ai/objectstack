@@ -84,6 +84,9 @@ import type { DomainHandlerDeps } from './domain-handler-registry.js';
 // [ADR-0106 D1] The run doors' visibility question: the `/meta` projection's.
 import { actionRunFieldVisibilityRefusal, actionRunMasker, projectActionForCaller } from './action-run-visibility.js';
 
+/** [#41301] The shape of an IANA time zone name the action door admits as `browserTimeZone`. */
+const IANA_TIME_ZONE_SHAPE = /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/;
+
 /**
  * Which door's rules an action call is admitted under — see the module
  * header. `'rest'` is the REST `/actions` door's; `'ai'` adds the four
@@ -153,7 +156,7 @@ export interface ResolvedActionCall {
     actionName: string;
     /** What the door's resolution answered. */
     declaration: actionExec.RouteActionDeclaration;
-    /** The request body: `{ recordId?, params? }`. */
+    /** The request body: `{ recordId?, params?, browserTimeZone? }` (#41301). */
     body: unknown;
     /** A record id the door read from its address (the REST path's third segment). */
     recordIdFromPath?: string;
@@ -367,6 +370,12 @@ interface Admission {
     dispatchPackageId?: string;
     /** [ADR-0150 D4] Whose handler the script dispatch runs, when the declaration names no package and its holder is attributed: that holder's handler, or none. */
     holder?: actionExec.ActionHandlerHolder;
+    /**
+     * [#41301] The caller's browser time zone, the body's `browserTimeZone`
+     * member: what an api target's `${ctx.browserTimeZone}` hole is filled
+     * with ({@link actionExec.buildApiActionRequest}). Absent: none was sent.
+     */
+    browserTimeZone?: string;
 }
 
 /**
@@ -680,6 +689,24 @@ async function admitResolvedAction(
         return invalidBody(`Invalid action body — ${message}`, { field: 'recordId', code: 'invalid_type', message });
     }
     const params: Record<string, unknown> = reqBody.params ?? {};
+    // [#41301] The caller's browser time zone, which only the browser holds:
+    // one string, or absent (`undefined`, `null` and `''` all send none). It
+    // fills an api target's `${ctx.browserTimeZone}` hole and nothing else.
+    const browserTimeZone: unknown = reqBody.browserTimeZone;
+    if (browserTimeZone !== undefined && browserTimeZone !== null && typeof browserTimeZone !== 'string') {
+        const message = 'The member `browserTimeZone` must be an IANA time zone name (a string), for example `Asia/Singapore`.';
+        return invalidBody(`Invalid action body — ${message}`, { field: 'browserTimeZone', code: 'invalid_type', message });
+    }
+    // The shape of an IANA name, as the refusal states: slash-joined segments
+    // of letters, digits, `_`, `+` and `-`, at most 64 characters. A value of
+    // any other shape (`..`, a stray `/`, a query) is refused before it can
+    // reach a hole.
+    if (typeof browserTimeZone === 'string' && browserTimeZone !== ''
+        && (browserTimeZone.length > 64 || !IANA_TIME_ZONE_SHAPE.test(browserTimeZone))) {
+        const message = 'The member `browserTimeZone` must be an IANA time zone name (slash-joined segments of letters, '
+            + 'digits, `_`, `+` and `-`, at most 64 characters), for example `Asia/Singapore`.';
+        return invalidBody(`Invalid action body — ${message}`, { field: 'browserTimeZone', code: 'invalid_value', message });
+    }
     // An action not bound to an object accepts no record, on any arm and for
     // any caller: judged on the declaration the call resolved to, never on the
     // object it was routed under, before any record is read or anything runs.
@@ -768,6 +795,7 @@ async function admitResolvedAction(
         : undefined;
     return {
         actionDef, actionType, recordId, params, subject, handOff,
+        ...(typeof browserTimeZone === 'string' && browserTimeZone !== '' ? { browserTimeZone } : {}),
         ...(selection !== undefined ? { selection } : {}),
         ...(dispatchPackageId !== undefined ? { dispatchPackageId } : {}),
         ...(attribution.holder !== undefined ? { holder: attribution.holder } : {}),
@@ -826,6 +854,7 @@ async function dispatchAdmittedAction(
             // `recordId` alone — ⛔ never from a row the caller could not read.
             const built = actionExec.buildApiActionRequest(actionDef, {
                 recordId, record: actionExec.apiForwardSubjectRecord(recordId, subject), params, ec,
+                ...(admission.browserTimeZone !== undefined ? { browserTimeZone: admission.browserTimeZone } : {}),
             });
             if ('message' in built) return { kind: 'refused', refusal: { message: built.message, status: built.status } };
             // [#32658, #32887] On a multi-kernel host the forward is placed in

@@ -236,6 +236,8 @@ export interface DrawerFormSchema {
     addLabel?: string;
     minRows?: number;
     maxRows?: number;
+    /** Blank lines the collection starts with on a create form (`fieldGroups[].initialRows`, objectstack#41374). */
+    initialRows?: number;
   }>;
 }
 

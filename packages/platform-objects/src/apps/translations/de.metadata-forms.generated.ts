@@ -132,6 +132,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Verknüpfte Liste",
         helpText: "Macht diesen Eintrag zur Tabelle einer verknüpften Liste statt zu einem Feldabschnitt: Nennen Sie das untergeordnete Objekt (oder object.field), dessen Liste an dieser Position in der Detailspalte des Datensatzes gezeichnet wird. Eine solche Gruppe enthält keine Felder; ein Feld, das sie als seine Gruppe nennt, wird abgelehnt, ebenso ein Name, der keiner auf dieses Objekt zeigenden Beziehung entspricht. Die Erstellungs- und Bearbeitungsformulare des übergeordneten Datensatzes betten die Tabelle ebenfalls ein, und „Bearbeiten“ auf der Datensatzseite speichert den Datensatz und seine Zeilen gemeinsam."
       },
+      "fieldGroups.initialRows": {
+        label: "Anfangszeilen",
+        helpText: "Wie viele leere Zeilen die Tabelle enthält, wenn das Erstellungsformular des übergeordneten Datensatzes geöffnet wird, z. B. 1 für einen Auftrag, der immer eine Position braucht. Jede Zeile beginnt mit den Standardwerten des untergeordneten Objekts und wird erst gespeichert, wenn jemand sie ausfüllt. Das Bearbeitungsformular zeigt die gespeicherten Zeilen und fügt keine hinzu. Nur zusammen mit „Verknüpfte Liste“ erlaubt."
+      },
       "fieldGroups.collapse": {
         label: "Einklappen",
         helpText: "Ob der Abschnitt eingeklappt werden kann. Das Eingabeformular folgt der Einstellung. Auf der Standard-Datensatzseite kann der Leser jede Gruppe mit Titel einklappen; dort legt die Einstellung nur den Anfangszustand fest: Collapsed beginnt eingeklappt, die anderen offen. Nicht gesetzt: nein.",

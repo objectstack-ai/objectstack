@@ -154,20 +154,59 @@ export const DISPLAY_RULE_OPTION_LABEL_EXPLANATION: RuleExplanation = {
       '`{ value: \'confirmed\', label: \'Confirmed\' }`) is false on every record: an object\'s or a field\'s ' +
       '`uiReadonlyWhen` never locks anything by hand, a `settledWhen` never settles the deadline (its overdue ' +
       'colour never clears), a field group\'s `visibleWhen` never shows the group, and a line-grid column\'s ' +
-      '`readonlyWhen` or `requiredWhen` never makes the cell read-only or required. Written with `!=` or a negated ' +
-      '`in`, it is true on every record: every record is locked, settled, shown or flagged.',
+      '`readonlyWhen` or `requiredWhen` never makes the cell read-only or required, and a row CRUD override\'s ' +
+      '`visibleWhen` never shows the Edit, Delete or Change Owner button (its `disabledWhen` never disables it). ' +
+      'Written with `!=` or a negated `in`, it is true on every record: every record is locked, settled, shown, ' +
+      'flagged or disabled.',
     'Reported in an object\'s `uiReadonlyWhen`, a field\'s `uiReadonlyWhen` and `settledWhen`, each ' +
-      '`fieldGroups[].visibleWhen` on an object or an object extension, and the `readonlyWhen` and `requiredWhen` ' +
-      'of each `inlineColumns` entry of a `master_detail` field. Only when the label is the comparand of that ' +
-      'field: `F == \'L\'`, `F != \'L\'`, `\'L\' == F`, `\'L\' != F`, or a member of `F in [...]`, with `F` ' +
-      'read as `record.F` against the object\'s own options (also `previous.F` in a `uiReadonlyWhen`), or, in a ' +
-      'line-grid column, as `parent.F` against the options of the header object the `master_detail` field ' +
-      'references. The membership spelling `\'L\' in F` on a multiselect or checkboxes field is not read.',
-    'Not reported: a list view\'s `conditionalFormatting`, a field\'s own `conditionalFormatting`, a label that ' +
+      '`fieldGroups[].visibleWhen` on an object or an object extension, the `readonlyWhen` and `requiredWhen` ' +
+      'of each `inlineColumns` entry of a `master_detail` field or of a `relatedList: \'primary\'` lookup, and the ' +
+      '`visibleWhen` and `disabledWhen` of the object\'s `userActions.edit`, `.delete` and `.transfer` overrides. ' +
+      'Only when the label is the comparand of that field: `F == \'L\'`, `F != \'L\'`, `\'L\' == F`, ' +
+      '`\'L\' != F`, or a member of `F in [...]`, with `F` read as `record.F` against the object\'s own options ' +
+      '(also `previous.F` in a `uiReadonlyWhen`; in a line-grid column, against the column\'s own options when ' +
+      'the column declares `type: \'select\'` or `\'multiselect\'` with `options`), or as `parent.F` against the ' +
+      'header object\'s options: in a line-grid column, the object its relationship field references; in a ' +
+      'field\'s `uiReadonlyWhen`, which the line grid evaluates with the header bound, the one object every ' +
+      'grid-drawing relationship of the line references. The membership spelling `\'L\' in F` on a multiselect ' +
+      'or checkboxes field is not read.',
+    'Not reported: a list view\'s `conditionalFormatting` (`conditional-formatting-option-label`), a field\'s own ' +
+      '`conditionalFormatting`, a `userActions.create` or `.import` override (it reads the host record of a ' +
+      'related list, another object\'s row), a lookup\'s `inlineColumns` where the lookup draws no grid, a ' +
+      '`parent.F` where the line\'s grids name no single header, a `parent.F` in a `settledWhen` (nothing binds ' +
+      '`parent` there), a label that ' +
       'is also some option\'s value, a literal that is neither a label nor a value (a stored value may lie ' +
       'outside the options), a readonly field, a field whose options come from a shared picklist or that two ' +
       'object extensions both declare, a label holding a quote or a backslash, and a predicate in a dialect other ' +
       'than CEL. Write the option\'s value in place of the label.',
+  ],
+};
+
+export const CONDITIONAL_FORMATTING_OPTION_LABEL_EXPLANATION: RuleExplanation = {
+  rule: 'conditional-formatting-option-label',
+  covers: 'why row formatting rules use option values',
+  paragraphs: [
+    'A select, radio, multiselect or checkboxes field stores the option\'s `value`, never its `label`, and the ' +
+      'grid, the list and the board evaluate a list view\'s `conditionalFormatting` rules against each row as ' +
+      'stored, the first rule that holds styling the row or card. A rule that compares the field with a quoted ' +
+      'label (`record.status == \'Confirmed\'` where the option is `{ value: \'confirmed\', label: ' +
+      '\'Confirmed\' }`) is false on every row, so it never styles one. Written with `!=` or a negated `in`, it ' +
+      'is true on every row: it styles every row and no rule after it is ever reached.',
+    'Reported in each `conditionalFormatting[].condition` of a view\'s list views (`list`, each `listViews` entry, ' +
+      'and a flattened list view) and of an `object-grid`, `object-kanban` or `list-view` page block, against the ' +
+      'options of the object the list view or block binds: a list view by its `data.object`, then the view\'s ' +
+      '`objectName` or `object`; a block by its `dataSource.object`, then its `objectName` (a `list-view` block: ' +
+      'its `data.object`). Only when the label is the comparand of that field: `F == \'L\'`, ' +
+      '`F != \'L\'`, `\'L\' == F`, `\'L\' != F`, or a member of `F in [...]`, with `F` read as `record.F`. The ' +
+      'membership spelling `\'L\' in F` on a multiselect or checkboxes field is not read.',
+    'Not reported: a list view or block handed rows of its own, which are not the object\'s stored records (a ' +
+      '`data.provider` of `value`, an `object-grid`\'s `staticData`, an `object-kanban`\'s `data` cards), a list ' +
+      'view on any other provider that is not `object` (such as `schema`), which is simply not judged, ' +
+      'an object\'s own `listViews`, a block bound to no object of its own, a label that is also some ' +
+      'option\'s value, a literal that is neither a label nor a value (a stored value may lie outside the ' +
+      'options), a readonly field, a field whose options come from a shared picklist or that two object ' +
+      'extensions both declare, a label holding a quote or a backslash, and a predicate in a dialect other than ' +
+      'CEL. Write the option\'s value in place of the label.',
   ],
 };
 

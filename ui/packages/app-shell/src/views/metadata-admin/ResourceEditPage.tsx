@@ -128,7 +128,7 @@ import {
   readDraftForSave,
   useDraftSaveGuard,
 } from './DraftConflictDialog.js';
-import { isDraftReadUnresolved } from './draftVersionGuard.js';
+import { settleDraftRead } from './draftVersionGuard.js';
 import { usePackageCreateAsk } from './PackageCreateAsk.js';
 // objectstack#36902 — Save takes effect at once; the AI draft's notice is the designers'.
 import { isAiDraft, publishDetailSave } from './detailSaveAtOnce.js';
@@ -1575,7 +1575,12 @@ function MetadataResourceEditPageImpl({
         // no `draft` to tell a pending draft from none, installs nothing too: a
         // buffer seeded from the published layer would be saved unpinned over a
         // draft this page never read.
-        if (isDraftReadUnresolved(draftRead, lay)) {
+        // objectstack#41348 — nor where they serve a pending draft (no read
+        // served its version) or were read at another package than the draft;
+        // only `draft: null` at the draft read's own address stands in for it,
+        // pinned "no draft row" (`settleDraftRead`).
+        const settled = settleDraftRead(draftRead, lay, (ownerPackageId || undefined) === draftPackage);
+        if (!settled) {
           setLayered(lay);
           setDraftRefused({
             message: tFormat('engine.edit.loadFailed', locale, {
@@ -1588,7 +1593,7 @@ function MetadataResourceEditPageImpl({
           setLoading(false);
           return;
         }
-        const draftResp = draftRead.answer;
+        const draftResp = settled.answer;
         setLayered(lay);
         // objectstack#26707 — a pending draft is judged by its own read, whose
         // verdict carries what its publish would refuse.
@@ -1650,7 +1655,7 @@ function MetadataResourceEditPageImpl({
         setInspectorVerdicts({});
         // objectui#11773 — the next save is pinned to what the draft read
         // served: its version, or "no draft row" when none was pending.
-        recordDraftRead(type, name, draftPackage, draftRead.pin);
+        recordDraftRead(type, name, draftPackage, settled.pin);
         // objectstack#36902 — and the Save's publish is pinned to the published
         // row the layers served (objectstack#36601), at the address it writes.
         recordPublishedVersion(type, name, draftPackage, publishedPinOf(lay));
@@ -2362,14 +2367,31 @@ function MetadataResourceEditPageImpl({
         setLoadFailed(true);
         return;
       }
-      const draftResp = draftRead.answer;
+      // objectstack#41348 — a re-read that failed is not "no draft" either: it
+      // pins the next save only where the layers, read at the same package,
+      // say none is pending (`settleDraftRead`); else the editor closes onto
+      // the load's failure, as its load does. A create pins nothing here: its
+      // page navigates to the item, whose load reads it afresh.
+      const settled = createMode ? draftRead : settleDraftRead(draftRead, lay, (ownerPackageId || undefined) === activePackage);
+      if (!settled) {
+        setDraftRefused({
+          message: tFormat('engine.edit.loadFailed', locale, {
+            type,
+            name: savedName,
+            message: formatMetadataError(draftRead.failed),
+          }),
+        });
+        setLoadFailed(true);
+        return;
+      }
+      const draftResp = settled.answer;
       const draftReal = extractDraftBody(draftResp);
       setHasDraft(!!draftReal);
       setDraftChanges(draftReal ? readDraftChanges(draftResp) : null);
       setDraftDiagnostics(draftReal ? draftEnvelopeDiagnostics(draftResp) : undefined);
       if (!createMode) {
         // What remains pins the next save (normally "no draft row") and its publish.
-        recordDraftRead(type, savedName, activePackage, draftRead.pin);
+        recordDraftRead(type, savedName, activePackage, settled.pin);
         recordPublishedVersion(type, savedName, activePackage, publishedPinOf(lay));
       }
       // The served draft is the whole document the save just stored (see the
@@ -2702,7 +2724,22 @@ function MetadataResourceEditPageImpl({
         });
         return;
       }
-      const draftResp = draftRead.answer;
+      // objectstack#41348 — nor is a draft that remains after the publish and
+      // whose re-read failed, unless the layers at the same package say none
+      // remains (`settleDraftRead`).
+      const settled = settleDraftRead(draftRead, lay, (ownerPackageId || undefined) === activePackage);
+      if (!settled) {
+        setLayered(lay);
+        setDraftRefused({
+          message: tFormat('engine.edit.loadFailed', locale, {
+            type,
+            name: name ?? '',
+            message: formatMetadataError(draftRead.failed),
+          }),
+        });
+        return;
+      }
+      const draftResp = settled.answer;
       setLayered(lay);
       // objectstack#28680 — a package-less page or dashboard published for the
       // first time is created: it joins app navigation here. A later publish
@@ -2738,7 +2775,7 @@ function MetadataResourceEditPageImpl({
       // objectui#11773 — the publish dropped the draft the held version named;
       // the re-read says what the next save is pinned to (normally "no draft
       // row").
-      recordDraftRead(type, name, activePackage, draftRead.pin);
+      recordDraftRead(type, name, activePackage, settled.pin);
       recordPublishedVersion(type, name, activePackage, publishedPinOf(lay));
     } catch (err: any) {
       setError(err?.message ?? String(err));

@@ -99,19 +99,23 @@ async function captureOutput<T>(run: () => Promise<T>): Promise<{ value: T; line
 
 /**
  * What the ruling says the doors leave unchanged, read off the booted kernel:
- * the `i18n` service (which object it is, and every `loadTranslations` call it
- * receives from here on), the shared `seed-datasets` list, and the ledger's
+ * the `i18n` service (which object it is, and every `loadTranslations` or
+ * `replacePackageTranslations` call it receives from here on), the shared `seed-datasets` list, and the ledger's
  * bytes on disk.
  */
 function probeKernel(stack: VerifyStack, storageDir: string) {
   const service = (name: string): unknown => {
     try { return stack.kernel.getService(name); } catch { return undefined; }
   };
-  const i18n = service('i18n') as { loadTranslations?: (...args: unknown[]) => unknown } | undefined;
+  const i18n = service('i18n') as Record<string, unknown> | undefined;
   let loads = 0;
-  if (i18n && typeof i18n.loadTranslations === 'function') {
-    const original = i18n.loadTranslations;
-    i18n.loadTranslations = (...args: unknown[]) => { loads++; return original.apply(i18n, args); };
+  // [#41089] The door hands a package's bundles to the slot's
+  // `replacePackageTranslations` when the engine has it (both built-in ones
+  // do), and to `loadTranslations` otherwise: either call is a load.
+  for (const method of ['loadTranslations', 'replacePackageTranslations']) {
+    const original = i18n?.[method];
+    if (typeof original !== 'function') continue;
+    i18n![method] = (...args: unknown[]) => { loads++; return original.apply(i18n, args); };
   }
   return {
     state: () => {

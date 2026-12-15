@@ -212,6 +212,25 @@ Keys that merely hide/re-arrange correct information (`hideRelatedTab`, `showRef
 > [#38679](https://github.com/objectstack-ai/objectstack/pull/38679), as the note above records. The
 > two notes above are left as written; read "Neither key is in the spec yet" and "The second half
 > stands" with this note.
+>
+> **Note (2026-12-15, [#41075](https://github.com/objectstack-ai/objectstack/issues/41075), ruling of
+> record [`7725445217`](https://github.com/objectstack-ai/objectstack/issues/41075#issuecomment-7725445217), option A).** One sentence of the 2026-12-01 note no longer holds: the parse
+> no longer refuses "a group that places a related list". The maintainer's principle, verbatim:
+> 「问题一，关于子表放在哪里，属于布局，不应该定义在字段上。」 A field tab may name a field group whose
+> `relatedList` places a child (`fieldGroups[].relatedList`). The parent's create and edit forms
+> still draw the child's table at that group. The standard record page draws that table in the
+> field tab, at the group's position among the tab's groups, and no longer in the overview. The
+> child's own related-list tab is not drawn, so the child has one tab; a `relatedLists` entry that
+> names the child still gives that table its title and columns, and adds no second tab. Whether the
+> wide page pins the overview is judged after the move, so a page whose child tables all sit in
+> field tabs pins again. A tab led by a placing group with no label takes its title from the table.
+> The parse still refuses a group the object does not declare, a group two tabs name, and a
+> repeated `key`. No key is added, and nothing is added to the child's foreign key: where the table
+> sits stays the parent's layout. Placement:
+> `ui/packages/plugin-detail/src/synth/buildDefaultPageSchema.ts#fieldTabPlacement`; pin:
+> `ui/packages/plugin-detail/src/synth/recordPageColumns.ts#recordPagePinsDetails`. Built by
+> [#41418](https://github.com/objectstack-ai/objectstack/pull/41418). The 2026-12-01 note is left
+> as written; read its list of refusals with this note.
 
 ### 3. Deletions (all evidenced zero-author)
 

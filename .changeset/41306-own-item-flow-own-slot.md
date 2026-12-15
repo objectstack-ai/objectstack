@@ -15,6 +15,6 @@ FROM → TO, at the boot pull, at `kernel:ready` and after a `metadata:reloaded`
 - Armed: neither flow (the bare name is refused for a caller with no package, so the one-owner precedence armed nothing, and `crm`'s shipped flow stopped running on its trigger) → each flow in its own `(package, name)` slot; a record change runs both, each its own body.
 - The bare name `X` with no caller package (for example `getFlow('X')`): no flow → the two-holder refusal (`RESOURCE_CONFLICT`, 409) naming `crm` and `hr`, the answer every other two-holder flow name gives. Address a flow by its package.
 
-Judged as before: `crm` alone; a package-less row (shadowed by `crm`'s flow); `crm`'s pair's row; and every row the own-item verdict declines (a co-owner of `crm`'s namespace, a dependent of `crm`, a package with no namespace, an unlisted package, a row declaring `overrides`).
+Judged as before: `crm` alone; a package-less row (shadowed by `crm`'s flow); and `crm`'s pair's row. A row the own-item verdict declines (a co-owner of `crm`'s namespace, a dependent of `crm`, a package with no namespace, an unlisted package, a row declaring `overrides`) is no holder of `X`: `crm`'s flow is armed alone and the row is not.
 
 `@objectstack/metadata-protocol` exports `isOwnPackageItem`, the own-item verdict the reads and the registry hydration ask, so the automation boot pull and re-syncs arm by the same verdict.

@@ -267,6 +267,11 @@ const ADMITTED = [
   // and off a managed environment the same `409 RESOURCE_CONFLICT`; its effect
   // is pinned in plugin-auth's `pending-sso-users.test.ts`.
   'POST /api/v1/auth/admin/remove-sso-user',
+  // #41302 — the roster states the host reports for Setup's Users list. A
+  // READ: an ObjectStack raw mount carrying the ADR-0068 gate first, then the
+  // closed `{ userIds }` body; off a managed environment no host is asked and
+  // no stored state moves, so it has no individual effect pin below.
+  'POST /api/v1/auth/admin/roster-states',
   'POST /api/v1/auth/admin/oauth2/toggle-disabled',
   'POST /api/v1/auth/admin/impersonate-user',
   'POST /api/v1/auth/admin/sso/register',
@@ -767,6 +772,8 @@ describe('#9482: what an ObjectStack platform admin gets from every /admin/ rout
       // A valid remove body naming a person who is not pending, so even a
       // managed boot would refuse it 409 and remove no one.
       'POST /api/v1/auth/admin/remove-sso-user': { body: { userId: targetUserId } },
+      // #41302. A valid read body: with none the handler answers 400.
+      'POST /api/v1/auth/admin/roster-states': { body: { userIds: [targetUserId] } },
       // #16678. The CLEAR, not a set: it is idempotent, so the sweep leaves
       // `manager_id` as it found it, and it still reaches a 2xx rather than a
       // semantic error — measured 200 `{"success":true,...,"managerId":null}`.

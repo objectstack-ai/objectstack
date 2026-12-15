@@ -132,6 +132,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "相關清單",
         helpText: "讓該條目代表一個相關清單的表格，而不是一組欄位：填寫子物件（或 object.field），其清單就顯示在記錄詳細資料欄的這個位置。這樣的分組不包含欄位；把它填為自身分組的欄位會被拒絕，不對應任何指向本物件的關係的名稱也會被拒絕。父記錄的新增和編輯表單也會內嵌這張表，在記錄頁點「編輯」時主記錄和這些列一起儲存。"
       },
+      "fieldGroups.initialRows": {
+        label: "初始列數",
+        helpText: "父記錄的新建表單開啟時，這張表預先帶幾列空白列，例如訂單總要至少一列明細時填 1。每列都以子物件的預設值開始，沒人填寫就不會儲存。編輯表單只顯示已儲存的列，不會再新增。只能與「相關清單」一起使用。"
+      },
       "fieldGroups.collapse": {
         label: "摺疊",
         helpText: "該分割區能否摺疊。輸入表單依設定執行；預設記錄頁面上讀者可以摺疊每個有標題的分組，因此那裡只決定初始狀態：collapsed 先收合，其餘先展開。未設定：none。",

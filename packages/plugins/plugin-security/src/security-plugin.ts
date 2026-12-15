@@ -52,7 +52,7 @@ import {
 import {
   isVerifiedPlatformOwnerRow,
 } from './platform-owner-wall-bypass.js';
-import { isConfiguredPlatformAdminEmail, createSecurityCatalogReader, bindSecurityCatalogReader, securityCatalogReaderOf, readPositionGrantsInForce, countPositionHolders, resolveCatalogReference } from '@objectstack/core';
+import { isConfiguredPlatformAdminEmail, createSecurityCatalogReader, bindSecurityCatalogReader, securityCatalogReaderOf, readPositionGrantsInForce, countPositionHolders, describePermissionSetReach, resolveCatalogReference } from '@objectstack/core';
 // [#25223 cut 1] The leaf readers (policy collection, unresolved-posture
 // probes, field masks, field-name tables); the methods of the same names below
 // hand each body the members it reads (`ObjectInputsHost`).
@@ -324,6 +324,7 @@ import {
   type ControlledByParentWriteOutcome,
   type PositionGrantSummary,
   type PositionObjectAccess,
+  type PermissionSetUsageSummary,
   type ExplainAccessRequest,
   type EffectiveAccess,
 } from '@objectstack/spec/contracts';
@@ -2391,7 +2392,7 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readTenancyPosture = () => this.tenancyPosture;
       const readEpoch = () => this.epoch;
-      const host: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeEffectiveAccess' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+      const host: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
         acceptedDefaultPermissionSets: this.acceptedDefaultPermissionSets,
         baselinePermissionSets: this.baselinePermissionSets,
         bootstrapPermissionSets: this.bootstrapPermissionSets,
@@ -2405,6 +2406,7 @@ export class SecurityPlugin implements Plugin {
         describeEffectiveAccess: (...a) => this.describeEffectiveAccess(...a),
         describePositionGrants: (...a) => this.describePositionGrants(...a),
         describePositionObjectAccess: (...a) => this.describePositionObjectAccess(...a),
+        describePermissionSetUsage: (...a) => this.describePermissionSetUsage(...a),
         get epoch() { return readEpoch(); },
         explainAccessForCaller: (...a) => this.explainAccessForCaller(...a),
         getAuthoredRowWriteFilter: (...a) => this.getAuthoredRowWriteFilter(...a),
@@ -4319,6 +4321,41 @@ export class SecurityPlugin implements Plugin {
       summaries.push({ position, holderCount: holders.get(position) ?? null, permissionSets });
     }
     return summaries;
+  }
+
+  /**
+   * [objectstack#41280] `ISecurityService.describePermissionSetUsage` — each
+   * permission set by whom it reaches, for Setup's permission-set list.
+   *
+   * The positions and the people are `@objectstack/core`'s
+   * `describePermissionSetReach`, which reads them with the resolver's own
+   * rules (the sets a position grants in force, who holds a position, which
+   * direct grants apply) — ⛔ never a second copy. The people counts disclose
+   * who holds what in the organization, so they are served only to a caller
+   * who may read both kinds of assignment row ({@link canReadObject} on
+   * `sys_user_position` and `sys_user_permission_set`); anyone else is told
+   * `null`, never `0`. The positions are the catalog's, served to every caller
+   * who may read the list.
+   *
+   * A read that fails throws: the caller serves no description, never an
+   * invented one.
+   */
+  private async describePermissionSetUsage(
+    permissionSets: readonly string[],
+    context?: any,
+  ): Promise<PermissionSetUsageSummary[]> {
+    const names = permissionSets.filter((n): n is string => typeof n === 'string' && n !== '');
+    const tenantId = typeof context?.tenantId === 'string' && context.tenantId !== '' ? context.tenantId : undefined;
+    const mayCount = tenantId !== undefined
+      && await this.canReadObject('sys_user_position', context)
+      && await this.canReadObject('sys_user_permission_set', context);
+    const reach = await describePermissionSetReach(this.ql, mayCount ? tenantId : undefined);
+    return names.map((name) => ({
+      permissionSet: name,
+      positions: [...(reach.positionsBySet.get(name) ?? [])],
+      holderCount: reach.holders ? reach.holders.get(name) ?? 0 : null,
+      directHolderCount: reach.directHolders ? reach.directHolders.get(name) ?? 0 : null,
+    }));
   }
 
   /**

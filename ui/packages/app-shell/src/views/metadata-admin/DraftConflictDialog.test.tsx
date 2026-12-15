@@ -37,7 +37,7 @@ import {
   readDraftForSave,
   type DraftConflictChoice,
 } from './DraftConflictDialog';
-import { isDraftReadUnresolved } from './draftVersionGuard';
+import { isDraftReadUnresolved, settleDraftRead } from './draftVersionGuard';
 import { draftPublishDoor } from '../__tests__/draftPublishDoor-37440';
 
 interface SentPut {
@@ -813,5 +813,27 @@ describe("DraftVersionGuard — the Save's publish is pinned to the draft it wro
     expect(ask).not.toHaveBeenCalled();
     expect(door.liveOf('object', 'acme_task', PIN_PKG)).toEqual({ label: 'mine' });
     expect(door.draftOf('object', 'acme_task', PIN_PKG)).toBeUndefined();
+  });
+});
+
+describe('settleDraftRead — a failed draft read stands for "no draft" only where the layers at its address say so (objectstack#41348)', () => {
+  const failing = { getDraft: vi.fn(async () => Promise.reject(Object.assign(new Error('upstream'), { status: 502 }))) };
+
+  it('a read that did not fail is answered as it is', async () => {
+    const clean = await readDraftForSave(measuredDoor().client, 'object', 'acme_task', PKG);
+    expect(settleDraftRead(clean, null, false)).toBe(clean);
+  });
+
+  it('a failed read beside `draft: null` at the same address is "no draft", pinned to the first write', async () => {
+    const failed = await readDraftForSave(failing, 'object', 'acme_task', PKG);
+    expect(settleDraftRead(failed, { effective: {}, draft: null }, true)).toEqual({ answer: null, pin: { ifNoneMatch: '*' } });
+  });
+
+  it('every other failed read is unresolved: a pending draft served without its version, layers at another address, no `draft` key', async () => {
+    const failed = await readDraftForSave(failing, 'object', 'acme_task', PKG);
+    expect(settleDraftRead(failed, { effective: {}, draft: { label: 'pending' } }, true)).toBeNull();
+    expect(settleDraftRead(failed, { effective: {}, draft: null }, false)).toBeNull();
+    expect(settleDraftRead(failed, { effective: {} }, true)).toBeNull();
+    expect(settleDraftRead(failed, null, true)).toBeNull();
   });
 });

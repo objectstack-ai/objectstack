@@ -154,6 +154,28 @@ export interface PositionGrantSummary {
   permissionSets: Array<{ name: string; via: PositionGrantVia }>;
 }
 
+/** One permission set, as {@link ISecurityService.describePermissionSetUsage} describes it. */
+export interface PermissionSetUsageSummary {
+  /** The permission set's machine name. */
+  permissionSet: string;
+  /**
+   * The positions whose definition grants the set IN FORCE, in catalog order:
+   * a switched-off position or set grants nothing, so it is not listed.
+   */
+  positions: string[];
+  /**
+   * How many distinct people the set reaches in the caller's active
+   * organization — through those positions or a direct grant in force, each
+   * person counted once. `null` when no count is a fact here: no active
+   * organization, a read that came back truncated, or a caller who may not
+   * read the assignment rows (`sys_user_position` and
+   * `sys_user_permission_set`).
+   */
+  holderCount: number | null;
+  /** How many of them hold it by a direct grant; `null` exactly when `holderCount` is. */
+  directHolderCount: number | null;
+}
+
 /**
  * How a permission set reaches the principal
  * {@link ISecurityService.describePositionObjectAccess} describes:
@@ -1136,6 +1158,28 @@ export interface ISecurityService {
     options?: { includeEveryone?: boolean },
     context?: SecurityContext,
   ): Promise<PositionObjectAccess>;
+
+  /**
+   * [objectstack#41280] Describe `permissionSets` by whom they reach, as the
+   * resolver enforces it: per set, the positions that grant it in force and how
+   * many people it reaches in the caller's active organization. Setup's
+   * permission-set list reads this, so "used by N positions · N people" is the
+   * enforcement path's answer, never a client's sum.
+   *
+   * Answers one {@link PermissionSetUsageSummary} per name, in input order. A
+   * name no position grants and no one holds is described like any other: no
+   * positions, and `0` people where a count is a fact.
+   *
+   * **THROWS on a read failure** — a count that could not be read is never
+   * reported as `0`.
+   *
+   * **OPTIONAL, and absence is a defined state.** A consumer feature-detects
+   * and then serves no description at all, ⛔ never an empty one.
+   */
+  describePermissionSetUsage?(
+    permissionSets: readonly string[],
+    context?: SecurityContext,
+  ): Promise<PermissionSetUsageSummary[]>;
 
   /**
    * [#3544] Whether `context` may EXPORT `object` — the user-level export axis

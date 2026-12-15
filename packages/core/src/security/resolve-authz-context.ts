@@ -2130,6 +2130,130 @@ export async function countPositionHolders(
   return counts;
 }
 
+/**
+ * [objectstack#41280] Who each permission set reaches in organization
+ * `tenantId`, for a surface that lists permission sets (Setup's permission-set
+ * list and its usage tab) — read with the resolver's own rules, never a second
+ * copy of them:
+ *
+ *  - `positionsBySet` — for each set, the positions whose DEFINITION grants it
+ *    in force ({@link readPositionGrantsInForce}: a switched-off position, a
+ *    switched-off set and a name the catalog holds no set for grant nothing),
+ *    in catalog order. Every position the catalog lists is read.
+ *  - `holders` — the distinct people a set reaches: the holders of those
+ *    positions, by {@link heldPositionNames} with the `everyone` anchor as
+ *    {@link countPositionHolders} projects it, plus every person with a direct
+ *    `sys_user_permission_set` grant of the set that applies in the
+ *    organization ({@link grantAppliesInTenant}) inside its validity window
+ *    (`isGrantActive`), resolved as §6b resolves it: through the catalog at
+ *    the grant's stored column ({@link catalogSetBody}; no body, no grant), a
+ *    stale column beside a bound grant dropped, and switched off asked at the
+ *    holder it resolved to ({@link permissionSetSwitchedOff}). A person reached
+ *    both ways is counted once.
+ *  - `directHolders` — the people the direct grants alone reach.
+ *
+ * Both counts are `null` when no count is a fact: no active organization, or a
+ * read that came back at its limit (a truncated read is not a count). A set is
+ * named by its NAME: two packages holding one name share a row here. A read
+ * that fails throws, as the resolver's does.
+ */
+export async function describePermissionSetReach(
+  ql: any,
+  tenantId: string | undefined,
+  opts: { nowMs?: number; limit?: number } = {},
+): Promise<{
+  positionsBySet: Map<string, string[]>;
+  holders: Map<string, number> | null;
+  directHolders: Map<string, number> | null;
+}> {
+  const catalog = securityCatalogReaderOf(ql);
+  const positions = (catalog ? await catalog.list('position') : [])
+    .map((entry) => entry?.name)
+    .filter((name): name is string => typeof name === 'string' && name !== '');
+  const { inForce } = await readPositionGrantsInForce(ql, positions);
+  const positionsBySet = new Map<string, string[]>();
+  for (const [position, sets] of inForce) {
+    for (const set of sets) {
+      const list = positionsBySet.get(set) ?? [];
+      if (!list.includes(position)) list.push(position);
+      positionsBySet.set(set, list);
+    }
+  }
+  if (!tenantId) return { positionsBySet, holders: null, directHolders: null };
+  const limit = opts.limit ?? 10000;
+  const nowMs = opts.nowMs ?? Date.now();
+  const [members, userPositionRows, grantRows] = await Promise.all([
+    tryFind(ql, 'sys_member', { organization_id: tenantId }, limit, undefined, MEMBER_HOLDER_ROW_COLUMNS),
+    tryFind(ql, 'sys_user_position', { organization_id: tenantId }, limit),
+    tryFind(ql, 'sys_user_permission_set', { organization_id: tenantId }, limit, undefined, ['user_id', ...GRANT_ROW_COLUMNS]),
+  ]);
+  if (members.length >= limit || userPositionRows.length >= limit || grantRows.length >= limit) {
+    return { positionsBySet, holders: null, directHolders: null };
+  }
+  const userOf = (row: any): string | undefined => {
+    const id = row?.user_id ?? row?.userId;
+    return typeof id === 'string' && id !== '' ? id : undefined;
+  };
+  const group = (rows: readonly any[]): Map<string, any[]> => {
+    const out = new Map<string, any[]>();
+    for (const row of rows) {
+      const id = userOf(row);
+      if (id) out.set(id, [...(out.get(id) ?? []), row]);
+    }
+    return out;
+  };
+  const membersByUser = group(members);
+  const positionRowsByUser = group(userPositionRows);
+  const directGrants = grantRows.filter(
+    (row) => grantAppliesInTenant(grantOrganizationOf(row), tenantId) && isGrantActive(row, nowMs) && grantSetNameOf(row) !== undefined,
+  );
+  const disabled = await readDisabledCatalogNames(ql, [], [...new Set(directGrants.map((row) => grantSetNameOf(row)!))]);
+  // §6b as the resolver reads a stored grant: the set resolves through the
+  // catalog at its stored column (`storedPermissionSetScope`); a grant no body
+  // answers confers nothing; a stale column beside a grant bound to the resolved
+  // holder confers nothing (`staleGrantBesideBoundGrant`, over every row of the
+  // user, its window open or not); switched off is asked at the RESOLVED holder.
+  const bodies = new Map<string, Promise<CatalogSetBody | undefined>>();
+  const bodyOf = (name: string, column: unknown): Promise<CatalogSetBody | undefined> => {
+    const key = `${name}\u0000${typeof column === 'string' ? column : ''}`;
+    let body = bodies.get(key);
+    if (!body) bodies.set(key, (body = catalogSetBody(catalog, name, undefined, storedPermissionSetScope(column))));
+    return body;
+  };
+  const boundByUser = new Map([...group(grantRows)].map(([userId, rows]) => [userId, boundGrantPackages(rows)]));
+  const grantsByUser = new Map<string, string[]>();
+  for (const row of directGrants) {
+    const userId = userOf(row);
+    if (!userId) continue;
+    const body = await bodyOf(grantSetNameOf(row)!, (row as Record<string, unknown>).permission_set_package);
+    if (!body) continue;
+    if (staleGrantBesideBoundGrant(row, body.packageId, boundByUser.get(userId) ?? new Map())) continue;
+    if (permissionSetSwitchedOff(disabled, body.packageId, body.name)) continue;
+    grantsByUser.set(userId, [...(grantsByUser.get(userId) ?? []), body.name]);
+  }
+  const reached = new Map<string, Set<string>>();
+  const direct = new Map<string, Set<string>>();
+  const add = (into: Map<string, Set<string>>, set: string, userId: string) => {
+    if (!into.has(set)) into.set(set, new Set());
+    into.get(set)!.add(userId);
+  };
+  for (const userId of new Set([...membersByUser.keys(), ...positionRowsByUser.keys(), ...grantsByUser.keys()])) {
+    const memberRows = membersByUser.get(userId) ?? [];
+    const held = heldPositionNames(memberRows, positionRowsByUser.get(userId) ?? [], tenantId, nowMs);
+    // §5b, as countPositionHolders reads it: every active member but an external one holds `everyone`.
+    if (memberRows.some((m) => isGrantActive(m, nowMs)) && !holdsExternalIdentity(held)) held.push(EVERYONE_POSITION);
+    for (const position of held) {
+      for (const set of inForce.get(position) ?? []) add(reached, set, userId);
+    }
+    for (const set of grantsByUser.get(userId) ?? []) {
+      add(reached, set, userId);
+      add(direct, set, userId);
+    }
+  }
+  const counts = (from: Map<string, Set<string>>) => new Map([...from].map(([set, users]) => [set, users.size]));
+  return { positionsBySet, holders: counts(reached), directHolders: counts(direct) };
+}
+
 type TabVisibility = 'visible' | 'hidden' | 'default_on' | 'default_off';
 
 /**

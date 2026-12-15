@@ -70,6 +70,7 @@ const DECLARED_MEMBERS = {
   getEffectiveObjectPermissions: 'optional',
   describePositionGrants: 'optional',
   describePositionObjectAccess: 'optional',
+  describePermissionSetUsage: 'optional',
   canExport: 'required',
   canReadObject: 'optional',
   hasWriteBypass: 'required',

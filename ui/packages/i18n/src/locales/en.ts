@@ -3619,9 +3619,14 @@ const en = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: 'This environment is managed from the cloud. Invite people to your organization there; they appear here when they first sign in. A user marked Not authorized holds nothing beyond the access every member has: give them a permission set or a position.',
+        inviteLine: 'Managed from the cloud: invite people in your cloud organization. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
         unauthorized: 'Not authorized',
         unauthorizedHint: 'Holds no permission set beyond the baseline every signed-in member has. Give them a permission set or a position.',
+        // objectstack#41302 — the roster state the hosting cloud reports for a row.
+        invitationLapsed: 'Invitation lapsed',
+        invitationLapsedHint: 'The invitation to the hosting organization was cancelled, declined or expired. Resend it from the row menu, or remove this person.',
+        removedDeactivated: 'Removed from organization · Deactivated',
+        removedHint: 'No longer a member of the hosting organization. Reactivating them from the row menu sends a new invitation.',
       },
       objectNotFound: 'Object Not Found',
       objectNotFoundDescription: 'The object "{{objectName}}" does not exist, or you do not have access to it.',

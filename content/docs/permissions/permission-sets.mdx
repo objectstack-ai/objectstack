@@ -509,7 +509,9 @@ the source never reach the copy.
   `WRITABLE_PACKAGE_REQUIRED`) whose declared dependencies reach the source's
   package and every object the set grants on (else `409` `RESOURCE_CONFLICT`).
   The response's `package` names where the copy went, and the copy is assigned by its bare name like any set.
-- **The body is `{ name, label, package? }`, `name` and `label` required, and nothing else.** `name` is
+- **The body is `{ name, label, package?, description? }`, `name` and `label` required, and nothing else.**
+  `description` is optional: left out, the copy keeps the source's description; an empty or
+  blank string gives the copy none; anything but a string answers `400`. `name` is
   a new snake_case machine name: a name failing that rule answers `400`, and a
   name any permission set already uses (the source's own included) answers `409`
   `RESOURCE_CONFLICT`. An unknown source answers `404`.
