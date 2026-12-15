@@ -87,6 +87,15 @@ fieldGroups: [
 ]
 ```
 
+A group that places a related list can say how many blank lines that table starts with on the parent's create form: `initialRows: 1` on a sales order's line group opens every new order with one line ready to fill, instead of an empty table and an Add click. Each starting line takes the child's defaults, and it stays a blank line until someone edits one of its cells: a line left alone is not saved, and its empty required cells are not flagged. The edit form shows the stored lines and adds none, and so does a table drawn as a list with a per-row form (`inlineEdit: 'form'` on the child's relationship field). It is a whole number of at least 1, refused on a group without `relatedList`.
+
+```ts
+fieldGroups: [
+  { key: 'basic', label: 'Order', fields: ['customer', 'order_date'] },
+  { key: 'lines', label: 'Lines', relatedList: 'crm_sales_order_line', initialRows: 1 },
+]
+```
+
 **2. Layout grouping — form `sections` (on a view).** A specific form's explicit arrangement: which fields, which section, how many columns, collapsible. It can **inherit** the object's declared groups as its default or **override** them per form.
 
 ```ts

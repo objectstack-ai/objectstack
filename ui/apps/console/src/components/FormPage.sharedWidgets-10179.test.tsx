@@ -40,9 +40,26 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SchemaRendererProvider } from '@object-ui/react';
 import { createI18n } from '@object-ui/i18n';
+import { getLazyFieldWidget } from '@object-ui/fields';
 import { FormPage } from './FormPage';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+// Every row mounts `getLazyFieldWidget(key)` behind `<Suspense>`, and
+// `renderForm()` waits only for the Mood radiogroup, so under queue load a
+// later row (the date picker first) could still be on its skeleton when a case
+// asserted it. Settle each row's face here, at module scope, where no test or
+// hook timeout applies (ui/AGENTS.md 测试纪律). `getLazyFieldWidget` caches one
+// component per key, so the face settled here is the one the page mounts; the
+// keys are the ones the page resolves for these rows (`tags`, a `select` with
+// `multiple: true`, is `multiselect` — pinned in the sharedFieldResolver
+// sibling). Through the barrel, not the widget files: a relative import of a
+// package source pulls it into the console type-check program.
+await Promise.all(
+  ['date', 'number', 'multiselect', 'lookup', 'boolean', 'radio'].map((key) =>
+    (getLazyFieldWidget(key) as unknown as { load(): Promise<unknown> }).load(),
+  ),
+);
 
 const OBJECT_SCHEMA = {
   name: 'showcase_order',
