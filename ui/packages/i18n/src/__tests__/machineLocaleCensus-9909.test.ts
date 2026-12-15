@@ -329,6 +329,25 @@ const DECLARED: Exemption[] = [
       'guarantee Latin digits and the 24-hour cycle the arithmetic assumes; nothing is shown to a reader.',
   },
   {
+    file: 'packages/app-shell/src/views/setup/positions/members/membersModel.ts',
+    expression: "new Intl.DateTimeFormat('en-US', { timeZone: timezone });",
+    count: 1,
+    verdict: 'not applicable',
+    reason:
+      "`calendarZone`'s PROBE of a served time-zone name (objectstack#41278): the constructor throws on an unknown " +
+      'zone, which is the whole read; nothing is formatted and no face is rendered.',
+  },
+  {
+    file: 'packages/app-shell/src/views/setup/positions/members/membersModel.ts',
+    expression: "const parts = new Intl.DateTimeFormat('en-US', {",
+    count: 1,
+    verdict: 'deliberate fallback',
+    reason:
+      "the Members tab's wall-clock PARSER (objectstack#41278), as `tzShift.ts`'s: `formatToParts` is read back " +
+      'through `Number()` to store an end day as the next 00:00 in the organization zone, so the tag must ' +
+      'guarantee Latin digits and the 24-hour cycle the arithmetic assumes; nothing is shown to a reader.',
+  },
+  {
     file: 'packages/plugin-gantt/src/useGanttTranslation.ts',
     expression: "const EN_PLURAL_RULES = new Intl.PluralRules('en');",
     count: 1,

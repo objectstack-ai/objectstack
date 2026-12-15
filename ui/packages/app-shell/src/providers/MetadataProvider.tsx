@@ -710,6 +710,22 @@ export function mergeViewsIntoObjects(objects: any[], views: any[]): any[] {
 }
 
 /**
+ * objectstack#41374 — `initialRows` of the first of a parent's field groups
+ * that places the related list `child.field`, by the rule
+ * `fieldGroupsPlaceRelationship` applies (a bare child name names every FK of
+ * that child, `object.field` one). `undefined` when that group declares none.
+ */
+function placingGroupInitialRows(fieldGroups: unknown, child: string, field: string): number | undefined {
+  if (!Array.isArray(fieldGroups)) return undefined;
+  for (const group of fieldGroups) {
+    if (!fieldGroupsPlaceRelationship([group], child, field)) continue;
+    const count = (group as { initialRows?: unknown }).initialRows;
+    return typeof count === 'number' ? count : undefined;
+  }
+  return undefined;
+}
+
+/**
  * Relationship-driven master-detail: a parent object's field group can name a
  * child list (`fieldGroups[].relatedList`) to declare "these rows are part of
  * me". This pass scans every object for such children and sets the
@@ -761,6 +777,9 @@ export function attachInlineSubforms(objects: any[]): any[] {
       const placedByGroup = isGroupPlaceableRelationship(d)
         && fieldGroupsPlaceRelationship(groupsByParent.get(parent), child.name, fname);
       if (!placedByGroup) continue;
+      // objectstack#41374 — the placing group's starting line count, handed to
+      // the form as the collection's `initialRows` (read on create only).
+      const initialRows = placingGroupInitialRows(groupsByParent.get(parent), child.name, fname);
       (inlineByParent[parent] ||= []).push({
         childObject: child.name,
         relationshipField: fname,
@@ -770,6 +789,7 @@ export function attachInlineSubforms(objects: any[]): any[] {
         ...(d.inlineTitle ? { title: d.inlineTitle } : {}),
         ...(Array.isArray(d.inlineColumns) ? { columns: d.inlineColumns } : {}),
         ...(typeof d.inlineAmountField === 'string' ? { amountField: d.inlineAmountField } : {}),
+        ...(initialRows !== undefined ? { initialRows } : {}),
       });
     }
   }

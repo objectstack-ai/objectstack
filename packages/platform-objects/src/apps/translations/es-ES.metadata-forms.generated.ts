@@ -132,6 +132,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Lista relacionada",
         helpText: "Convierte esta entrada en la tabla de una lista relacionada en lugar de una sección de campos: indica el objeto hijo (u objeto.campo) cuya lista se dibuja en esta posición de la columna de detalles del registro. Un grupo así no contiene campos; se rechaza un campo que lo indique como su grupo, y también un nombre que no coincide con ninguna relación que apunte a este objeto. Los formularios de creación y edición del registro padre también incluyen la tabla en línea, y «Editar» en la página de registro guarda el registro y sus filas a la vez."
       },
+      "fieldGroups.initialRows": {
+        label: "Filas iniciales",
+        helpText: "Cuántas filas en blanco tiene la tabla al abrirse el formulario de creación del registro principal, por ejemplo 1 para un pedido que siempre necesita una línea. Cada fila parte de los valores predeterminados del objeto secundario y no se guarda hasta que alguien la rellena. El formulario de edición muestra las filas guardadas y no añade ninguna. Solo se permite junto con «Lista relacionada»."
+      },
       "fieldGroups.collapse": {
         label: "Contraer",
         helpText: "Si la sección se puede contraer. El formulario de entrada lo aplica tal como está definido. En la página de registro predeterminada el lector puede contraer cualquier grupo con título, así que allí solo fija el estado inicial: Collapsed empieza contraído y los demás, abiertos. Sin definir: none.",

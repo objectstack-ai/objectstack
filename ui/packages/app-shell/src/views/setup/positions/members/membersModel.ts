@@ -1,0 +1,384 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * Setup → positions → a position's Members tab (objectstack#41278, epic
+ * objectstack#41276 phase 1): the pure reading of the position's
+ * `sys_user_position` rows, so every rule the tab draws by is pinned without
+ * a render.
+ *
+ * What is the server's and only read here: the rows themselves, as the data
+ * door serves them to this caller (`user_id`, `business_unit_id`,
+ * `valid_from`, `valid_until`, `reason`, `delegated_from`, `granted_by`,
+ * `created_at`). Whether a row grants anything is the resolver's
+ * (`isGrantActive` in `@objectstack/core`); the status below reads the same
+ * half-open window the same way, so the tab never calls a row current that the
+ * resolver has stopped honouring:
+ *
+ *  - `valid_until` is an exclusive bound: a row is over at that instant;
+ *  - `valid_from` is inclusive: a row starts at that instant;
+ *  - a bound that does not parse fails the row closed (ended).
+ *
+ * What is decided here is presentation only: the filters and their counts, the
+ * search, the end day a bound is shown as, the days left, and which of the
+ * caller's picks re-use an ended row.
+ *
+ * Days are counted on the organization's calendar: the zone the session's
+ * localization serves (`useLocalization().timezone`), UTC where none is known,
+ * the deployment's own default. An end day the admin picks is inclusive, so it
+ * is stored as the next day's 00:00 in that zone.
+ */
+
+import type { DelegableScope } from '@object-ui/auth';
+
+/** The assignment object and the column that names the position by its machine name. */
+export const MEMBER_OBJECT = 'sys_user_position';
+export const MEMBER_POSITION_FIELD = 'position';
+
+/** How many rows one read asks for; a longer answer is said, never hidden. */
+export const MEMBER_PAGE_SIZE = 1000;
+
+/** The days within which an end date counts as "ending soon". */
+export const ENDING_SOON_DAYS = 30;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** One `sys_user_position` row, by the columns the tab reads. */
+export interface MemberRow {
+  id: string;
+  userId: string;
+  organizationId: string | null;
+  businessUnitId: string | null;
+  /** Epoch ms; `null` when absent, `NaN` when present and unparseable. */
+  validFrom: number | null;
+  /** Epoch ms; `null` when absent, `NaN` when present and unparseable. */
+  validUntil: number | null;
+  reason: string;
+  delegatedFrom: string | null;
+  grantedBy: string | null;
+  /** Epoch ms, or `null`. */
+  createdAt: number | null;
+}
+
+/** Where a row stands on the clock. */
+export type MemberStatus = 'current' | 'scheduled' | 'ended';
+
+/** The tab's filters, in the order they are drawn. */
+export const MEMBER_FILTERS = ['current', 'endingSoon', 'delegation', 'ended'] as const;
+export type MemberFilter = (typeof MEMBER_FILTERS)[number];
+
+function text(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const s = String(value);
+  return s === '' ? null : s;
+}
+
+/** A stored timestamp as epoch ms: `null` for absent, `NaN` for unparseable. */
+export function epochOf(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : Number.NaN;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'string') return Date.parse(value);
+  return Number.NaN;
+}
+
+/**
+ * The rows of a `find()` answer, read as `QueryResult` declares them (`data`);
+ * a row without an id or a user is not an assignment the tab can act on.
+ */
+export function memberRowsOf(res: unknown): MemberRow[] {
+  const data = Array.isArray(res) ? res : (res as { data?: unknown } | null)?.data;
+  if (!Array.isArray(data)) return [];
+  const out: MemberRow[] = [];
+  for (const raw of data) {
+    const r = raw as Record<string, unknown> | null;
+    const id = text(r?.id);
+    const userId = text(r?.user_id);
+    if (!r || !id || !userId) continue;
+    out.push({
+      id,
+      userId,
+      organizationId: text(r.organization_id),
+      businessUnitId: text(r.business_unit_id),
+      validFrom: epochOf(r.valid_from),
+      validUntil: epochOf(r.valid_until),
+      reason: typeof r.reason === 'string' ? r.reason.trim() : '',
+      delegatedFrom: text(r.delegated_from),
+      grantedBy: text(r.granted_by),
+      createdAt: epochOf(r.created_at),
+    });
+  }
+  return out;
+}
+
+/** Did the server hold more rows than this answer carries? */
+export function truncatedAnswer(res: unknown, count: number): boolean {
+  if (!Array.isArray(res)) {
+    const r = res as { hasMore?: unknown; total?: unknown } | null;
+    if (r?.hasMore === true) return true;
+    if (typeof r?.total === 'number' && r.total > count) return true;
+  }
+  return count >= MEMBER_PAGE_SIZE;
+}
+
+/** The row's standing at `nowMs`, read as the resolver reads the window (module doc). */
+export function statusOf(row: Pick<MemberRow, 'validFrom' | 'validUntil'>, nowMs: number): MemberStatus {
+  if (row.validUntil !== null && !(nowMs < row.validUntil)) return 'ended';
+  if (row.validFrom !== null && !(nowMs >= row.validFrom)) {
+    // An unparseable start grants nothing, ever.
+    return Number.isNaN(row.validFrom) ? 'ended' : 'scheduled';
+  }
+  return 'current';
+}
+
+/** Whether a row still holds (or will hold) the position: everything not ended. */
+export function isHolding(row: Pick<MemberRow, 'validFrom' | 'validUntil'>, nowMs: number): boolean {
+  return statusOf(row, nowMs) !== 'ended';
+}
+
+// ── The organization's calendar ──────────────────────────────────────
+
+/** The zone days are counted in: the served one when the runtime knows it, else UTC. */
+export function calendarZone(timezone: string | undefined | null): string {
+  if (!timezone) return 'UTC';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: timezone });
+    return timezone;
+  } catch {
+    return 'UTC';
+  }
+}
+
+interface WallClock {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+function wallClockOf(ms: number, zone: string): WallClock {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(new Date(ms));
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return { year: get('year'), month: get('month'), day: get('day'), hour: get('hour'), minute: get('minute'), second: get('second') };
+}
+
+/** The calendar day `ms` falls on in `zone`, as `YYYY-MM-DD`. */
+export function dayOf(ms: number, zone: string): string {
+  const w = wallClockOf(ms, zone);
+  return `${String(w.year).padStart(4, '0')}-${String(w.month).padStart(2, '0')}-${String(w.day).padStart(2, '0')}`;
+}
+
+function parseDay(day: string): { year: number; month: number; day: number } | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const d = Number(m[3]);
+  const probe = new Date(Date.UTC(year, month - 1, d));
+  if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== d) return null;
+  return { year, month, day: d };
+}
+
+/** `zone`'s offset from UTC at instant `ms`, in ms (east positive). */
+function zoneOffset(ms: number, zone: string): number {
+  const w = wallClockOf(ms, zone);
+  const asUtc = Date.UTC(w.year, w.month - 1, w.day, w.hour, w.minute, w.second);
+  return asUtc - Math.floor(ms / 1000) * 1000;
+}
+
+/** The instant `day` begins (00:00) in `zone`; `null` for a day that does not parse. */
+export function dayStart(day: string, zone: string): number | null {
+  const d = parseDay(day);
+  if (!d) return null;
+  const guess = Date.UTC(d.year, d.month - 1, d.day);
+  let at = guess - zoneOffset(guess, zone);
+  // A second pass settles a day whose midnight sits across an offset change.
+  at = guess - zoneOffset(at, zone);
+  return at;
+}
+
+/** The day after `day`, as `YYYY-MM-DD`. */
+export function nextDay(day: string): string | null {
+  const d = parseDay(day);
+  if (!d) return null;
+  const next = new Date(Date.UTC(d.year, d.month - 1, d.day + 1));
+  return next.toISOString().slice(0, 10);
+}
+
+/** Whole days from `from` to `to` (both `YYYY-MM-DD`); positive when `to` is later. */
+export function daysBetween(from: string, to: string): number | null {
+  const a = parseDay(from);
+  const b = parseDay(to);
+  if (!a || !b) return null;
+  return Math.round((Date.UTC(b.year, b.month - 1, b.day) - Date.UTC(a.year, a.month - 1, a.day)) / DAY_MS);
+}
+
+/**
+ * The `valid_until` an inclusive end day is stored as: the next day's 00:00 in
+ * the organization's zone (`valid_until` is the exclusive bound). `null` for a
+ * day that does not parse.
+ */
+export function validUntilForEndDay(day: string, zone: string): string | null {
+  const after = nextDay(day);
+  const at = after ? dayStart(after, zone) : null;
+  return at === null ? null : new Date(at).toISOString();
+}
+
+/** The inclusive end day a stored exclusive `valid_until` is shown as. */
+export function endDayOf(validUntil: number, zone: string): string {
+  return dayOf(validUntil - 1, zone);
+}
+
+/**
+ * Days left before a current row ends: `0` on its last day. `null` for an
+ * open-ended row or one whose bound does not parse.
+ */
+export function daysLeft(row: Pick<MemberRow, 'validUntil'>, nowMs: number, zone: string): number | null {
+  if (row.validUntil === null || Number.isNaN(row.validUntil)) return null;
+  return daysBetween(dayOf(nowMs, zone), endDayOf(row.validUntil, zone));
+}
+
+/** Whether a day may be picked as an end day: today or later, on the organization's calendar. */
+export function isPickableEndDay(day: string, nowMs: number, zone: string): boolean {
+  const n = daysBetween(dayOf(nowMs, zone), day);
+  return n !== null && n >= 0;
+}
+
+// ── Filters and search ───────────────────────────────────────────────
+
+/** Whether `row` belongs under `filter` at `nowMs`. */
+export function inFilter(row: MemberRow, filter: MemberFilter, nowMs: number, zone: string): boolean {
+  const status = statusOf(row, nowMs);
+  if (filter === 'ended') return status === 'ended';
+  if (status === 'ended') return false;
+  if (filter === 'current') return true;
+  if (filter === 'delegation') return row.delegatedFrom !== null;
+  const left = daysLeft(row, nowMs, zone);
+  return left !== null && left <= ENDING_SOON_DAYS;
+}
+
+/** Each filter's count, as its pill shows it. */
+export function filterCounts(rows: readonly MemberRow[], nowMs: number, zone: string): Record<MemberFilter, number> {
+  const counts = { current: 0, endingSoon: 0, delegation: 0, ended: 0 } as Record<MemberFilter, number>;
+  for (const row of rows) {
+    for (const f of MEMBER_FILTERS) if (inFilter(row, f, nowMs, zone)) counts[f] += 1;
+  }
+  return counts;
+}
+
+/** Whether any of `haystack` contains the search text, case folded. Empty text matches all. */
+export function matchesSearch(query: string, haystack: ReadonlyArray<string | null | undefined>): boolean {
+  const q = query.trim().toLocaleLowerCase();
+  if (!q) return true;
+  return haystack.some((h) => typeof h === 'string' && h.toLocaleLowerCase().includes(q));
+}
+
+// ── Adding ───────────────────────────────────────────────────────────
+
+/** One person to add, and the ended row the add takes the place of, if any. */
+export interface PlannedAddition {
+  userId: string;
+  /** The person's ended row of this position in the active organization: removed before the new row is written. */
+  replaces: string | null;
+}
+
+/**
+ * What adding `userIds` writes. A person who still holds the position (a
+ * current or scheduled row) is skipped: the add would do nothing. A person
+ * whose row in this organization has ended gets a fresh row in its place
+ * (the unique index is `(user_id, position, organization_id)`, so a second
+ * row would be refused): the ended row is removed first, then the new row is
+ * written, so the new row's `granted_by` and `created_at` name this add.
+ */
+export function planAdditions(
+  userIds: readonly string[],
+  rows: readonly MemberRow[],
+  nowMs: number,
+  activeOrganizationId: string | null,
+): PlannedAddition[] {
+  const out: PlannedAddition[] = [];
+  const seen = new Set<string>();
+  for (const userId of userIds) {
+    if (seen.has(userId)) continue;
+    seen.add(userId);
+    const own = rows.filter(
+      (r) => r.userId === userId && (activeOrganizationId === null || r.organizationId === activeOrganizationId),
+    );
+    if (own.some((r) => isHolding(r, nowMs))) continue;
+    out.push({ userId, replaces: own.find((r) => statusOf(r, nowMs) === 'ended')?.id ?? null });
+  }
+  return out;
+}
+
+/** The payload of one new row. Blank parts are left off, so the server's defaults hold. */
+export function newRowPayload(
+  position: string,
+  userId: string,
+  opts: { validUntil: string | null; businessUnitId: string | null; reason: string },
+): Record<string, unknown> {
+  const body: Record<string, unknown> = { user_id: userId, [MEMBER_POSITION_FIELD]: position };
+  if (opts.validUntil) body.valid_until = opts.validUntil;
+  if (opts.businessUnitId) body.business_unit_id = opts.businessUnitId;
+  const reason = opts.reason.trim();
+  if (reason) body.reason = reason;
+  return body;
+}
+
+// ── Refusals ─────────────────────────────────────────────────────────
+
+/** The ADR-0112 code of a refused call: `code`, then `details.code`. */
+export function refusalCode(err: unknown): string | null {
+  const e = err as { code?: unknown; details?: { code?: unknown } | null } | null | undefined;
+  if (typeof e?.code === 'string' && e.code) return e.code;
+  const nested = e?.details?.code;
+  return typeof nested === 'string' && nested ? nested : null;
+}
+
+function httpStatusOf(err: unknown): number | null {
+  const e = err as { httpStatus?: unknown; status?: unknown } | null | undefined;
+  const s = e?.httpStatus ?? e?.status;
+  return typeof s === 'number' ? s : null;
+}
+
+/** The codes that say another writer got there first: a row already written, or already gone. */
+const ROW_EXISTS_CODES = new Set(['UNIQUE_VIOLATION', 'DUPLICATE_RECORD']);
+const ROW_GONE_CODES = new Set(['RECORD_NOT_FOUND', 'NOT_FOUND']);
+
+/** A create refused because the row exists already (someone added the person meanwhile). */
+export function isRowAlreadyThere(err: unknown): boolean {
+  const code = refusalCode(err);
+  return code !== null && ROW_EXISTS_CODES.has(code);
+}
+
+/** A delete refused because the row is gone already (someone removed it meanwhile). */
+export function isRowAlreadyGone(err: unknown): boolean {
+  const code = refusalCode(err);
+  if (code !== null) return ROW_GONE_CODES.has(code);
+  return httpStatusOf(err) === 404;
+}
+
+// ── Delegated scope ──────────────────────────────────────────────────
+
+/**
+ * Does the caller's delegable-scope report put `position` outside what it may
+ * assign? `true` only where the report names delegated scopes and its
+ * `assignablePositions` does not list the position: the server's
+ * delegated-administration gate then refuses every add and remove of it
+ * (`DELEGATION_SCOPE_VIOLATION`, ADR-0090 D6/D12). No report (in flight, not
+ * served, or failed), a tenant-level administrator and a caller holding no
+ * delegated scope answer `false` — the server decides.
+ */
+export function outsideDelegatedPositionScope(report: DelegableScope | null | undefined, position: string): boolean {
+  if (!report || report.isTenantAdmin || report.scopes.length === 0) return false;
+  return !report.assignablePositions.includes(position);
+}

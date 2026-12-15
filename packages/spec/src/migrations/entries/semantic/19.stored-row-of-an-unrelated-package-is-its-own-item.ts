@@ -23,7 +23,14 @@ import type { SemanticMigration } from '../../types.js';
 // too. For the ten types whose registry slot such a row stood in, a
 // declined row bound to a package that neither ships the name nor is a
 // shipper's pair is no longer registered, so the shipper's address and the
-// runtime serve the shipper's item. No key is added, removed or re-shaped and no stored row changes
+// runtime serve the shipper's item. A declined flow row so bound was
+// registered by name under its own package too, so the registry counted that
+// package as a second holder of the name: the read naming no package refused
+// naming both, the runtime armed no flow of the name, and the row's own
+// address (?package= its package, /layers at it and the in-process execution
+// read at it) served the row's body. It is no longer registered either, so the
+// read naming no package and the runtime serve the shipper's flow, and the
+// row's own address serves no item. No key is added, removed or re-shaped and no stored row changes
 // shape, so no tombstone and no D2 conversion. No relevance question: the
 // move turns on which installed packages ship a name and which rows a
 // deployment stores, which no question over one stack can name.
@@ -47,7 +54,9 @@ export const entry: SemanticMigration = {
     + 'the shipper\'s address and the runtime for a declined row of that name bound to a package that neither ships '
     + 'it nor is a shipper\'s customization pair (a co-owner of a shipper\'s namespace, a package that declares no '
     + 'namespace or that the registry does not list, a dependent of an overridable type, or a declared override the '
-    + 'reads do not serve)',
+    + 'reads do not serve); for flow, the read naming no package, the runtime, and GET /api/v1/meta/flow/NAME?package=ID, '
+    + '/layers?package=ID and the in-process execution read at ID for a declined row of that name bound to such a '
+    + 'package ID',
   replacement:
     'Nothing to rewrite for a reader of that package\'s item: GET /api/v1/meta/TYPE/NAME?package=ID now answers the '
     + 'row, and the list names it beside the shipper\'s item. Supersedes the first arm of '
@@ -64,7 +73,16 @@ export const entry: SemanticMigration = {
     + 'name, so ?package=SHIPPER and the runtime served that row\'s body; it is no longer registered, so they serve '
     + 'the shipper\'s item. The row stays stored, served by no read and named by the boot census: delete it, or '
     + 're-author it as the shipper\'s pair\'s declared override where the type takes one, or as its package\'s own '
-    + 'item.',
+    + 'item. A declined flow row so bound was registered by name under its own package too, a second holder of the '
+    + 'name: the read naming no package answered 409 naming both, the runtime armed no flow of the name, and '
+    + '?package=ID of the row\'s package, /layers there (code and effective) and the execution read there served the '
+    + 'row\'s body. It is no longer registered, so the read naming no package and the runtime serve the shipper\'s '
+    + 'flow and ?package=ID of the row\'s package answers no item: a caller that read the row there reads nothing. '
+    + 'No metadata door removes that row while a package ships the name (the in-process delete at its own address '
+    + 'refused NOT_OVERRIDABLE, status 403, before and after), and uninstalling the row\'s package does not remove '
+    + 'it either (by reading, not measured); it is not armed and stays at rest, so no delete is needed. To keep its '
+    + 'effect, re-author it under a name the shipper does not ship, as its package\'s own item where its package '
+    + 'has no claim on the shipper, or as the shipper\'s pair\'s declared override.',
   reason:
     'Two packages with no dependency relation each keep their item of a name under their own package id (ADR-0146 '
     + 'D2, ADR-0048 §3.3), and installing the second changes nothing a stored reference of the first means (ADR-0150 '
@@ -78,11 +96,17 @@ export const entry: SemanticMigration = {
     + 'shipper\'s slot and every holder of the name is counted. A row that declares overrides, and one of '
     + 'a shipper, its pair, a co-owner of its namespace, a package that declares no namespace or that the registry '
     + 'does not list (or beside a shipper that declares none), a dependent of an overridable type, or of a bare name '
-    + 'the platform requests, keeps its reading at its own address and on the read naming no package. For the ten '
+    + 'the platform requests, keeps its reading at its own address and on the read naming no package (a declined '
+    + 'flow row bound to a package that neither ships the name nor is a shipper\'s customization pair excepted, '
+    + 'below). For the ten '
     + 'types the registry no longer holds such a row where the reads decline it and it is bound to a package that '
     + 'neither ships the name nor is a shipper\'s customization pair (a shipper\'s own row and its pair\'s row stay '
     + 'registered), as it held no declined package-less row: the census already said no read serves it, and the shipper\'s address and the '
-    + 'runtime now agree. '
+    + 'runtime now agree. A declined flow row so bound was still registered by name under its own package, so the '
+    + 'registry counted that package as a second holder: the flow-name resolver refused the bare name and the '
+    + 'shipper\'s flow was armed at no step, while the row\'s own address served its body. It now leaves the '
+    + 'registry too, so the shipper\'s flow is armed alone and no read serves the row\'s body (/layers at its '
+    + 'package still reports the stored row as its overlay). '
     + 'There is no mechanical rewrite: which package\'s item a caller meant is a judgement about that caller.',
   acceptanceCriteria:
     'For every such row: GET /api/v1/meta/TYPE/NAME?package=ID answers it, in both registration orders and after a '
@@ -90,5 +114,8 @@ export const entry: SemanticMigration = {
     + 'and GET /api/v1/meta/TYPE/NAME?package=SHIPPER and the runtime serve the shipper\'s item; '
     + 'the boot census metadata_sealed_overlay_unserved does not name it; and every caller that read the name '
     + 'without ?package= reads it with ?package=PACKAGE naming the package it means, since that read now answers '
-    + '409 RESOURCE_CONFLICT naming each holder in details.candidates.',
+    + '409 RESOURCE_CONFLICT naming each holder in details.candidates. For a declined flow row bound to a package '
+    + 'that neither ships the name nor is a shipper\'s customization pair, in both registration orders after a '
+    + 'restart: the shipper\'s flow is armed, the read naming no package serves it, and '
+    + 'GET /api/v1/meta/flow/NAME?package=ID of the row\'s package answers no item.',
 };

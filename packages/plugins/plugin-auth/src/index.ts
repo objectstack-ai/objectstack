@@ -125,6 +125,10 @@ export * from './pending-sso-users.js';
 
 // Direct sign-in: the `directSignIn` option's shape, for a host that sets it.
 export type { DirectSignInOptions, DirectSignInLocalPath, DirectSignInAfterSignOut } from './direct-sign-in.js';
+// [ADR-0166 D2] An `oidcProviders` entry as plugin-auth takes it: the spec
+// entry plus the three vendor functions and the `storeTokens` opt-in. Only the
+// type is published; the validation, mapping and token stop stay internal.
+export type { OidcProviderEntry } from './oidc-provider-entries.js';
 export * from './last-local-credential.js';
 export * from './placeholder-email.js';
 export * from './admin-import-users.js';

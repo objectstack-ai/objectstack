@@ -579,7 +579,8 @@ const memberList: Equal<
     | 'title'
     | 'minRows'
     | 'maxRows'
-    | 'addLabel',
+    | 'addLabel'
+    | 'initialRows',
     keyof MasterDetailDetailConfig
   >,
   never
