@@ -24,9 +24,12 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-// `ObjectView` reaches a dynamic `import('@objectstack/lint')`: pay its load at
-// collection, never inside a case's clocked window (`check:test-source-alias`).
+// `ObjectView` reaches dynamic `import('@objectstack/lint')` and (through the
+// view config panel's tool-binding widget) `import('@objectstack/metadata-core')`:
+// pay their load at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { render, cleanup, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
