@@ -44,6 +44,7 @@ vi.mock('../../../providers/MetadataProvider.js', () => ({
     items: type === 'object' ? served.object : type === 'app' ? served.app : served.none,
     loading: false,
     error: null,
+    positionsError: null,
   }),
 }));
 const client = vi.hoisted(() => ({}));

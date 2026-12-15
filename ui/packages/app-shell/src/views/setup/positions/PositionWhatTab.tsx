@@ -150,7 +150,7 @@ export function PositionWhatTab({ position }: PositionTabProps): React.ReactElem
   );
 }
 
-function WhatTable({
+export function WhatTable({
   answer,
   objectLabel,
   setLabel,

@@ -276,6 +276,7 @@ describe('the menu reads the placement table (objectstack#37201, ADR-0084 amende
       expect(e.key).toBe(`type:${e.type}`);
       // objectstack#41283 — on a package, 权限集 opens Access's own section.
       if (e.type === 'permission') expect(e.to).toBe(`/studio/${PKG}/access-sets`);
+      else if (e.type === 'position') expect(e.to).toBe(`/studio/${PKG}/access-positions`);
       else expect(e.to).toBe(`/studio/${PKG}/metadata/${e.type}?package=${PKG}`);
     }
   });
@@ -395,9 +396,10 @@ describe('the current entry (aria-current)', () => {
     expect(current(PKG, `/studio/${PKG}/bogus`)).toBeNull();
   });
 
-  it('Access\'s permission-set section, list and set alike, is the permission entry (objectstack#41283)', () => {
+  it('Access\'s permission-set and position sections are their types\' entries (objectstack#41283)', () => {
     expect(current(PKG, `/studio/${PKG}/access-sets`)).toBe('type:permission');
     expect(current(PKG, `/studio/${PKG}/access-sets?set=crm_rep&tab=admin`)).toBe('type:permission');
+    expect(current(PKG, `/studio/${PKG}/access-positions?position=crm_lead&tab=what`)).toBe('type:position');
   });
 
   // objectstack#37565 — rewritten on purpose: the leg's root redirects to Setup's directory, so no entry is it.
