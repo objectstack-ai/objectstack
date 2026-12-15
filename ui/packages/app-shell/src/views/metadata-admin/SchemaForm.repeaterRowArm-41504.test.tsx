@@ -130,7 +130,7 @@ describe('repeater rows resolve their own union member (objectstack#41504)', () 
       <Harness
         initial={[
           { id: 'a', type: 'object', objectName: 'account', recordId: 'r1' },
-          { id: 'b', type: 'object', objectName: 'account' },
+          { id: 'b', type: 'object', objectName: 'account', recordId: '' },
         ]}
       />,
     );

@@ -506,9 +506,15 @@ function repeaterRowSchema(items: JsonSchema | undefined, row: unknown): JsonSch
   const named = disc && held !== undefined
     ? members.find((m) => pinnedValue((m.properties as Record<string, unknown>)[disc.key])?.value === held)
     : undefined;
+  // A key held as `undefined` is no evidence: a new row carries every sub-field
+  // key of the member it was added from, unset.
+  const evidence =
+    row != null && typeof row === 'object' && !Array.isArray(row)
+      ? Object.fromEntries(Object.entries(row as Record<string, unknown>).filter(([, v]) => v !== undefined))
+      : row;
   const resolved = (named
     ? { ...items, ...named, oneOf: undefined, anyOf: undefined }
-    : resolveUnionBranch(items, row) ?? {}) as JsonSchema;
+    : resolveUnionBranch(items, evidence) ?? {}) as JsonSchema;
   if (!disc) return resolved;
   const props = (resolved.properties ?? {}) as Record<string, JsonSchema>;
   const own = props[disc.key];
@@ -3067,6 +3073,8 @@ function RepeaterField({
   widget,
   ariaLabelledBy,
   idPath,
+  itemUnion,
+  fieldsDeclared,
   onChange,
 }: {
   value: unknown;
