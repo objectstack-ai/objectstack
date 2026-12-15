@@ -152,7 +152,7 @@ describe('[ADR-0164 point 1] the declaration limb — a customer agent within it
       expect(v[0]!.message).toContain('`trigger.condition` is not a valid CEL predicate');
     }
     // The control: a valid predicate, bare or as an envelope, is within the bounds.
-    expect(at("record.status == 'open' && previous.status != 'open'")).toEqual([]);
+    expect(at("record.status == 'open' && (previous == null || previous.status != 'open')")).toEqual([]);
     expect(at({ dialect: 'cel', source: "record.status == 'open'" })).toEqual([]);
   });
 

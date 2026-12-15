@@ -309,9 +309,13 @@ export function buildConstantIndex(sources) {
   // `STANDARD_ERROR_CODES` (`api/standard-error-codes.ts`), so without this the
   // 36 producers spelling `StandardErrorCode.enum.SOME_CODE` fall back to
   // `unresolved`. Resolved once every array is read, since the array and the
-  // enum live in two files. An array name bound to two different member lists
-  // resolves nothing, and an enum over an array no source declares stays absent:
-  // both REPORTED, never guessed.
+  // enum live in two files, and bound the way the enum's own module binds the
+  // name: an array the module declares, or one it imports by name from a
+  // relative path a scanned source answers (an `as` alias followed). Never by
+  // the bare name alone — two files may declare one array name with different
+  // members, and the enum reads only the one its module imports. An enum over an
+  // array its module neither declares nor imports from a scanned file stays
+  // absent: REPORTED, never guessed.
   const ARRAY_LITERAL = new RegExp(
     `^\\s*(?:export\\s+)?const\\s+([A-Za-z_$][\\w$]*)\\s*(?::[^=\\n]+)?=\\s*\\[([^\\]]*)\\]\\s*as const`,
     'gm',
@@ -320,13 +324,16 @@ export function buildConstantIndex(sources) {
     `^\\s*(?:export\\s+)?const\\s+([A-Za-z_$][\\w$]*)\\s*(?::[^=\\n]+)?=\\s*z\\.enum\\(\\s*([A-Za-z_$][\\w$]*)\\s*[,)]`,
     'gm',
   );
-  const arrays = new Map();
-  const ambiguousArrays = new Set();
+  // `import { A, B as C } from './x'` — value imports only (`type` members and
+  // `import type` skipped), keyed by the local name the module reads.
+  const NAMED_IMPORT = /^\s*import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/gm;
+  const arraysByFile = new Map();
+  const importsByFile = new Map();
   const enumsOfArrays = [];
 
-  const clean = [...sources.values()].map((src) => maskComments(src));
   const objectBodies = [];
-  for (const src of clean) {
+  for (const [file, raw] of sources) {
+    const src = maskComments(raw);
     for (const m of src.matchAll(SCALAR)) put(m[1], m[2] ?? m[3] ?? Number(m[4]));
     for (const m of src.matchAll(ZOD_ENUM)) {
       for (const lit of m[2].matchAll(ENUM_MEMBER)) {
@@ -335,11 +342,18 @@ export function buildConstantIndex(sources) {
       }
     }
     for (const m of src.matchAll(ARRAY_LITERAL)) {
-      const members = [...m[2].matchAll(ENUM_MEMBER)].map((lit) => lit[1] ?? lit[2]);
-      if (arrays.has(m[1]) && arrays.get(m[1]).join('\n') !== members.join('\n')) ambiguousArrays.add(m[1]);
-      else arrays.set(m[1], members);
+      if (!arraysByFile.has(file)) arraysByFile.set(file, new Map());
+      arraysByFile.get(file).set(m[1], [...m[2].matchAll(ENUM_MEMBER)].map((lit) => lit[1] ?? lit[2]));
     }
-    for (const m of src.matchAll(ZOD_ENUM_OF_ARRAY)) enumsOfArrays.push([m[1], m[2]]);
+    for (const m of src.matchAll(NAMED_IMPORT)) {
+      for (const spec of m[1].split(',')) {
+        const parts = spec.trim().split(/\s+as\s+/);
+        if (!parts[0] || parts[0].startsWith('type ')) continue;
+        if (!importsByFile.has(file)) importsByFile.set(file, new Map());
+        importsByFile.get(file).set((parts[1] ?? parts[0]).trim(), { from: m[2], imported: parts[0].trim() });
+      }
+    }
+    for (const m of src.matchAll(ZOD_ENUM_OF_ARRAY)) enumsOfArrays.push([file, m[1], m[2]]);
     for (const m of src.matchAll(OBJECT)) {
       objectBodies.push([m[1], m[2]]);
       for (const kv of m[2].matchAll(LITERAL_ENTRY)) {
@@ -347,9 +361,26 @@ export function buildConstantIndex(sources) {
       }
     }
   }
-  for (const [name, arrayName] of enumsOfArrays) {
-    if (!arrays.has(arrayName) || ambiguousArrays.has(arrayName)) continue;
-    for (const member of arrays.get(arrayName)) put(`${name}.enum.${member}`, member);
+  // A relative specifier resolved against the importing file, to the scanned
+  // source it names (`.js` written for a `.ts` file, an extensionless path, a
+  // directory's index), or `null`: a package import is outside the scan.
+  const resolveImport = (from, specifier) => {
+    if (!specifier.startsWith('.')) return null;
+    const base = join(dirname(from), specifier).split('\\').join('/').replace(/\.m?js$/, '');
+    for (const candidate of [base, `${base}.ts`, `${base}.mts`, `${base}.js`, `${base}.mjs`, `${base}/index.ts`]) {
+      if (sources.has(candidate)) return candidate;
+    }
+    return null;
+  };
+  for (const [file, name, arrayName] of enumsOfArrays) {
+    let members = arraysByFile.get(file)?.get(arrayName);
+    if (members === undefined) {
+      const imported = importsByFile.get(file)?.get(arrayName);
+      const target = imported ? resolveImport(file, imported.from) : null;
+      members = target ? arraysByFile.get(target)?.get(imported.imported) : undefined;
+    }
+    if (members === undefined) continue;
+    for (const member of members) put(`${name}.enum.${member}`, member);
   }
   const index = { values, ambiguous };
   for (const [name, body] of objectBodies) {
@@ -1692,11 +1723,12 @@ function selfTest() {
       resolveString('StandardErrorCode.TIMEOUT', enumIndex)]));
   // The same enum built from an `as const` array in ANOTHER file (#40029's enum
   // twins, `StandardErrorCode` over `STANDARD_ERROR_CODES`) resolves the same
-  // way; a member the array does not list, and an enum over an array two files
-  // spell differently, stay undefined.
+  // way, through the enum module's own import of the array; a member the array
+  // does not list stays undefined, and so does an enum whose module neither
+  // declares nor imports the array, however many files declare that name.
   const arrayIndex = buildConstantIndex(new Map([
     ['a/codes.ts', "export const CODES = [\n  'TIMEOUT', // a comment\n  'VALIDATION_ERROR',\n] as const;"],
-    ['a/enum.ts', 'export const StandardErrorCode = z.enum(CODES, {\n  error: () => undefined,\n});'],
+    ['a/enum.ts', "import { z } from 'zod';\nimport { CODES } from './codes';\nexport const StandardErrorCode = z.enum(CODES, {\n  error: () => undefined,\n});"],
   ]));
   check('25d a z.enum built from an array in another file resolves its members, and only them',
     resolveString('StandardErrorCode.enum.TIMEOUT', arrayIndex) === 'TIMEOUT'
@@ -1708,10 +1740,29 @@ function selfTest() {
     ['b/two.ts', "export const CODES = ['VALIDATION_ERROR'] as const;"],
     ['a/enum.ts', 'export const StandardErrorCode = z.enum(CODES);'],
   ]));
-  check('25e an enum over an array name two files spell differently resolves nothing',
+  check('25e an enum over an array its module neither declares nor imports resolves nothing, though two files declare the name',
     resolveString('StandardErrorCode.enum.TIMEOUT', twoArrays) === undefined
     && resolveString('StandardErrorCode.enum.VALIDATION_ERROR', twoArrays) === undefined,
     JSON.stringify([resolveString('StandardErrorCode.enum.TIMEOUT', twoArrays)]));
+  // The binding is the import, never the bare name: with two files declaring
+  // `CODES` differently, the enum reads the one its module imports — through a
+  // `.js` specifier and a parent-directory hop, and through an `as` alias —
+  // and the other file's members stay unresolved.
+  const importedArray = buildConstantIndex(new Map([
+    ['a/one.ts', "export const CODES = ['TIMEOUT'] as const;"],
+    ['b/two.ts', "export const CODES = ['VALIDATION_ERROR'] as const;"],
+    ['a/enum.ts', "import { CODES } from '../b/two.js';\nexport const StandardErrorCode = z.enum(CODES);"],
+    ['a/aliased.ts', "import { type Other, CODES as LIST } from './one';\nexport const AliasedCode = z.enum(LIST);"],
+  ]));
+  check('25f an enum binds the array its module imports, never a same-named array elsewhere',
+    resolveString('StandardErrorCode.enum.VALIDATION_ERROR', importedArray) === 'VALIDATION_ERROR'
+    && resolveString('StandardErrorCode.enum.TIMEOUT', importedArray) === undefined,
+    JSON.stringify([resolveString('StandardErrorCode.enum.VALIDATION_ERROR', importedArray),
+      resolveString('StandardErrorCode.enum.TIMEOUT', importedArray)]));
+  check('25g an `as` alias is followed to the imported name, and a `type` member is no binding',
+    resolveString('AliasedCode.enum.TIMEOUT', importedArray) === 'TIMEOUT'
+    && resolveString('AliasedCode.enum.VALIDATION_ERROR', importedArray) === undefined,
+    JSON.stringify([resolveString('AliasedCode.enum.TIMEOUT', importedArray)]));
 
   // 26 — a code the DOOR TRANSLATES away is not a wire producer: derived from
   //      the door's own arm, scoped to the class the guard names, reported

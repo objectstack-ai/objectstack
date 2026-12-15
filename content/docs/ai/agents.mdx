@@ -450,7 +450,9 @@ defineAgent({
   writeBack: { object: 'helpdesk_ticket', field: 'summary' },
   trigger: {
     on: 'write',                                   // 'create' | 'update' | 'write'
-    condition: "record.status == 'open' && previous.status != 'open'",
+    // `previous` is null after an insert, so guard it: this runs on a ticket
+    // created as open and on one moved to open, never on one already open.
+    condition: "record.status == 'open' && (previous == null || previous.status != 'open')",
   },
 });
 ```
@@ -461,7 +463,9 @@ defineAgent({
   at install (`agent-authoring-withdrawn`, at `agents[i].trigger`).
 - **The condition** is CEL over `record` and `previous`, read exactly as a
   record-change flow's start condition reads them. Write it as a CEL string or as a
-  `P` literal (`{ dialect: 'cel', source }`); a blank one is refused. It is parsed
+  `P` literal (`{ dialect: 'cel', source }`); a blank one is refused. After an insert
+  `previous` is null, so a condition under `create` or `write` that reads a field of
+  `previous` guards it with `previous == null ||`, as above. It is parsed
   where it is written, by the same check a flow's start condition gets: a condition
   that does not parse is refused at `os build` / `os validate`, at publish and at
   install (at `agents[i].trigger.condition`). A condition that still cannot be
