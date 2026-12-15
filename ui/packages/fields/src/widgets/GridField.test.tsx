@@ -651,6 +651,15 @@ describe('GridField / LineItemsField — editable line items', () => {
     expect(sumColumn([{ amount: 1 }, { amount: 2 }, { amount: null }], 'amount')).toBe(3);
   });
 
+  it('sumColumn skips a line still marked untouched, as the save does (objectstack#41424)', () => {
+    const rows = [
+      { amount: 10, [UNTOUCHED_NEW_ROW]: true },
+      { amount: 10, [UNTOUCHED_NEW_ROW]: true },
+      { amount: 25 },
+    ];
+    expect(sumColumn(rows, 'amount')).toBe(25);
+  });
+
   describe('parent-scoped conditional rules (B2 follow-up — "paid invoice → lock lines")', () => {
     const lockField = {
       columns: [
