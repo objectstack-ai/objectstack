@@ -56,6 +56,8 @@ const B = 'com.acme.beta';
 const C = 'com.acme.gamma';
 /** A fourth package that declares dependencies on A and B, and holds no hook. */
 const D = 'com.acme.delta';
+/** A fifth package that declares a dependency on A only, and holds no hook. */
+const E = 'com.acme.epsilon';
 const ORDERS = [['alpha first', [A, B]], ['beta first', [B, A]]] as const;
 
 let registry: SchemaRegistry;
@@ -133,10 +135,10 @@ beforeEach(() => {
   };
   protocol = new ObjectStackProtocolImplementation(engine as never);
   facade = new MetadataFacade(registry);
-  for (const id of [A, B, C, D]) {
+  for (const id of [A, B, C, D, E]) {
     registry.installPackage({
       id, name: id, version: '1.0.0', type: 'app', namespace: id.split('.').pop()!,
-      ...(id === C ? { dependencies: { [B]: '^1.0.0' } } : id === D ? { dependencies: { [A]: '^1.0.0', [B]: '^1.0.0' } } : {}),
+      ...(id === C ? { dependencies: { [B]: '^1.0.0' } } : id === D ? { dependencies: { [A]: '^1.0.0', [B]: '^1.0.0' } } : id === E ? { dependencies: { [A]: '^1.0.0' } } : {}),
     } as never, 'code');
   }
 });
@@ -252,6 +254,26 @@ describe('NARROWING — a reader naming its own package resolves by ADR-0150 D3'
       expect(err.message).toContain(`package "${A}"`);
       expect(err.message).toContain(`package "${B}"`);
     }
+  });
+
+  it.each([['shipped first', true], ['stored first', false]] as const)('[FROM the stored hook TO the one in reach] (%s) the one holder in the reader\'s closure ships, a package outside it stores its own hook of the name', async (_order, shippedFirst) => {
+    const storeOwn = () => {
+      storedRows.push({
+        id: 'row_beta_reach', type: 'hook', name: 'reach_row', state: 'active', package_id: B,
+        metadata: JSON.stringify({ ...hookBody('reach_row', 'beta own'), _packageId: B }),
+      });
+      registry.registerItem('hook', { ...hookBody('reach_row', 'beta own'), _packageId: B, _provenance: 'org' }, 'name' as never, undefined, { storedRowPackage: B } as never);
+    };
+    if (shippedFirst) {
+      ship('reach_row', A);
+      storeOwn();
+    } else {
+      storeOwn();
+      ship('reach_row', A);
+    }
+    // E declares A only: `main` served B's stored hook (the stored-row tier answers before any composite).
+    expect(labelOf(registry.resolveItem('hook', 'reach_row', E))).toBe('alpha hook');
+    expect(labelOf(await facade.get('hook', 'reach_row', E))).toBe('alpha hook');
   });
 
   it('[FROM the first registered TO the one in reach] a holder outside the reader\'s closure registered first: the holder inside it is served (D3 step 2)', async () => {
