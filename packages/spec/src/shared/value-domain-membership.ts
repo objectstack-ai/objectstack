@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Standard value-domain MEMBERSHIP: the one predicate the settings door and
- * the record write path both ask, and the per-domain tests behind it. The
+ * Standard value-domain MEMBERSHIP: the one predicate the settings door
+ * (`Specifier.valueDomain`) and the record write path (`Field.valueDomain`)
+ * both ask, and the per-domain tests behind it. The
  * vocabulary itself, and why each domain is judged the way it is, are
  * `ValueDomainSchema` and the module header of `./value-domain.zod.ts`.
  *
