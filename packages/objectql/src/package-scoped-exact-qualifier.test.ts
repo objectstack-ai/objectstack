@@ -3753,9 +3753,18 @@ describe('[#33401] the read naming no package withholds a package-less row of a 
 describe('a first save at a package address carries only that package\'s own credential, on the real registry', () => {
   type Row = Record<string, unknown>;
   const keyOf = (w: Row) => `${w.type}|${w.name}|${w.organization_id ?? '__env__'}|${w.state ?? 'active'}|${w.package_id ?? '__nopkg__'}`;
+  // Equality and `$in`, and nothing else: any other operator or combinator is
+  // refused loudly rather than read as a field.
   const rowMatches = (r: Row, w: Row | undefined) => Object.entries(w ?? {}).every(([k, v]) => {
+    if (k.startsWith('$')) throw new Error(`engine double: logical operator ${k} is not implemented`);
     if (v === undefined) return true;
-    if (v !== null && typeof v === 'object' && Array.isArray((v as { $in?: unknown }).$in)) return (v as { $in: unknown[] }).$in.includes(r[k]);
+    if (v !== null && typeof v === 'object') {
+      const ops = Object.keys(v);
+      if (ops.length !== 1 || ops[0] !== '$in' || !Array.isArray((v as { $in?: unknown }).$in)) {
+        throw new Error(`engine double: operator ${ops.join(', ')} is not implemented`);
+      }
+      return (v as { $in: unknown[] }).$in.includes(r[k]);
+    }
     return (r[k] ?? null) === v;
   });
   /** A save door over `reg`: the `sys_metadata` rows it writes, in a map. */
@@ -3772,8 +3781,9 @@ describe('a first save at a package address carries only that package\'s own cre
         assertEngineFindOnePredicate(object, opts as never);
         return object === 'sys_metadata' ? findRow(opts.where)?.row ?? null : null;
       },
-      async find(object: string, opts?: { where?: Row }) {
-        return object === 'sys_metadata' ? [...stored.values()].filter((r) => rowMatches(r, opts?.where)) : [];
+      async find(object: string, opts?: { where?: Row; limit?: number }) {
+        const hits = object === 'sys_metadata' ? [...stored.values()].filter((r) => rowMatches(r, opts?.where)) : [];
+        return typeof opts?.limit === 'number' ? hits.slice(0, opts.limit) : hits;
       },
       async insert(object: string, data: Row) {
         if (object !== 'sys_metadata') return { id: 'side_table' };
@@ -3884,6 +3894,19 @@ describe('a first save at a package address carries only that package\'s own cre
       expect(credentialIn(type, JSON.parse(rowAt(stored, type, 'active')!.metadata as string))).toBe(credentialIn(type, body('com.acme.environment', true)));
     });
   }
+
+  it('connector: another package\'s shipped item beside the environment\'s own item leaves the first save at a package carrying none, in both install orders', async () => {
+    for (const order of ORDERS) {
+      const reg = freshRegistry(order);
+      reg.registerItem('connector', connector('com.acme.environment', true), 'name' as never);
+      reg.registerItem('connector', connector(B, true), 'name' as never, B);
+      const { door, stored } = saveDoor(reg);
+      await door.saveMetaItem({ type: 'connector', name: 'vendor_api', item: connector(A, false), packageId: A });
+      const row = rowAt(stored, 'connector', 'active');
+      expect(row, order.join(' then ')).toBeDefined();
+      expect(credentialIn('connector', JSON.parse(row!.metadata as string)), order.join(' then ')).toBeUndefined();
+    }
+  });
 
   it('flow: a first save with no secret of its own is refused 422, and one with its own secret stores it, in both install orders', async () => {
     for (const order of ORDERS) {

@@ -484,22 +484,27 @@ export function serviceCopyOfAnotherPackage(
 /**
  * [ADR-0150 D3/D5, red line 2] The item the code layers (the artifact lookup
  * and the registry) answer at an address naming a package (`?package=X`) of
- * a type the exact qualifier does not judge, and to the save's credential
- * carry-forward at such an address of any type: X's own item. Another package's
+ * a type the exact qualifier does not judge: X's own item. Another package's
  * item ({@link serviceCopyOfAnotherPackage}'s test, applied to the code
  * layers' answer) is replaced by the registry's package slot for X.
  *
  * When X holds no item of the name, a read (`options.refuse`) is refused
  * `409 not-held-by-qualifier` naming each package that holds it (ruling
  * 6917064203 on #34398), as the exact qualifier refuses the covered types; X
- * need not be an installed package. Any other caller (the save's credential
- * carry-forward) gets nothing, so it carries nothing.
+ * need not be an installed package.
  *
- * Before, a package that holds no item of the name answered `getItem`'s last
- * tier, the first composite across packages: another package's item, under
- * X's envelope. Unchanged: an item bound to no package (the environment's
- * entry, which answers first), an item stamped X, a customization pair's
- * item, a stamp the registry does not know, and an `object`.
+ * The read's history: before this rule, a read naming a package that holds
+ * no item of the name answered `getItem`'s last tier, the first composite
+ * across packages: another package's item, under X's envelope. Unchanged for
+ * a read: an item bound to no package (the environment's entry, which answers
+ * first), an item stamped X, a customization pair's item, a stamp the
+ * registry does not know, and an `object`.
+ *
+ * The save's credential carry-forward asks it too, at a package address of
+ * any type, with no `options.refuse`: where X holds no item of the name it
+ * gets nothing, so it carries nothing. It then applies its own stricter test
+ * (`codeLayerOfAnotherPackage`), under which a stamp the registry does not
+ * know counts as another package's.
  *
  * ⛔ Not a security catalog type (`position`, `capability`; ADR-0131 D3):
  * the registry keeps one package holder of such a name, resolved by name

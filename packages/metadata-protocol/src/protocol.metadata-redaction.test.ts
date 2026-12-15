@@ -2148,7 +2148,25 @@ describe('a first save at a package address carries only that package\'s own cre
         const err = await protocol.saveMetaItem({ type: 'flow', name: 'inbound_hook', item: savedHookFlow(OWN_PKG), packageId: OWN_PKG })
             .then(() => undefined, (e: { code?: string; status?: number }) => e);
         expect([err?.status, err?.code]).toEqual([422, 'INVALID_METADATA']);
+        expect((err as { message?: string } | undefined)?.message).toContain('flow-api-trigger-secret-missing');
         expect(Array.from(rows.values()).filter((r) => r.type === 'flow')).toEqual([]);
+    });
+
+    it.each([
+        ['connector', 'vendor_api', shippedConnector, savedConnector, (item: any) => item?.providerConfig?.headers?.Authorization],
+        ['webhook', 'vendor_hook', shippedWebhook, savedWebhook, (item: any) => item?.secret],
+    ] as const)('CONTROL — %s: the metadata service\'s copy bound to no package, or to the saving package, is the code layer at the address', async (type, name, ship, save, credential) => {
+        for (const [copy, stamp] of [['bound to no package', undefined], ['stamped with the saving package', OWN_PKG]] as const) {
+            const { engine, rows } = makePackagesEngine(type, name, [], ship);
+            const body = { ...ship('com.acme.served'), ...(stamp ? { _packageId: stamp } : {}) };
+            const metadata = {
+                get: async () => structuredClone(body),
+                getDiagnosed: async () => ({ data: structuredClone(body), degraded: false, errors: [] }),
+            };
+            const protocol = new ObjectStackProtocolImplementation(engine, () => new Map<string, unknown>([['metadata', metadata]]));
+            await protocol.saveMetaItem({ type, name, item: save(OWN_PKG), packageId: OWN_PKG });
+            expect(credential(JSON.parse(savedRowAt(rows, type, OWN_PKG)!.metadata)), `${type}, the service's copy ${copy}`).toBe(credential(ship('com.acme.served')));
+        }
     });
 
     it('CONTROL — connector: an item bound to no package (the environment\'s) is still the code layer at a package address', async () => {
