@@ -305,16 +305,18 @@ describe('the Localization page states what uses the currency', () => {
       type: 'info_banner',
       id: SETTINGS_LIVE_STATUS_BANNER_ID,
       label: 'Default currency locked: USD',
-      bannerText:
-        'In use by 1 object (Invoice) and 1 exchange rate. Converted amounts are stored in this currency. ' +
-        'It can change again only once no exchange rate is recorded and no object declares a home-currency amount.',
       bannerSeverity: 'info',
     });
+    // The way out that follows is the next describe's (#39802).
+    expect(en.bannerText.startsWith(
+      'In use by 1 object (Invoice) and 1 exchange rate. Converted amounts are stored in this currency. ' +
+        'It can change again only once no exchange rate is recorded and no object declares a home-currency amount. ',
+    )).toBe(true);
     const zh = (await call('GET', { 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' })).body.data.manifest.specifiers[0];
     expect(zh.label).toBe('默认币种已锁定：USD');
-    expect(zh.bannerText).toBe(
+    expect(zh.bannerText.startsWith(
       '已被 1 个对象（Invoice）和 1 条汇率使用。换算后的金额都以该币种存储。只有在不再有任何汇率记录、也没有任何对象声明本位币金额之后，才能修改。',
-    );
+    )).toBe(true);
   });
 
   it('warns while the currency is unset and something already needs it', async () => {
