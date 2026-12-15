@@ -11,6 +11,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { APPROVAL_REVISE_NODE_TYPE, templateSlotSource } from '@objectstack/spec/automation';
+import { APPROVAL_DECIDER_CREDENTIAL } from '@objectstack/spec/contracts';
 import {
   ApprovalService, ApproverDirectoryUnreadableError, REMIND_COOLDOWN_MS, ESCALATION_ENABLED_FLIP_CUTOFF_MS, SLA_ACTOR_ID,
   slotLabelSourceOf,
@@ -2316,7 +2317,16 @@ describe('ApprovalService (node era)', () => {
     expect(decide).toHaveBeenCalledTimes(1);
     // And the request's organization, so that consumer resolves the person in it.
     expect(engine._tables['sys_approval_request'].find((r: any) => r.id === reqId)?.organization_id).toBe('t1');
-    expect(decide.mock.calls[0][2]).toEqual({ isSystem: true, userId: 'u9', tenantId: 't1' });
+    expect(decide.mock.calls[0][2]).toEqual({ isSystem: true, userId: 'u9', tenantId: 't1', [APPROVAL_DECIDER_CREDENTIAL]: 'action_link' });
+  });
+
+  it('[ADR-0165 D6] redeem: the link tells the service its decision was admitted by an action link, and the resume names it beside the decider', async () => {
+    const resumed: any[] = [];
+    svc.attachAutomation({ async resume(runId, signal) { resumed.push({ runId, signal }); } });
+    const req: any = await svc.openNodeRequest(openInput(['u9']), CTX);
+    const { approve } = await svc.issueActionTokens(req.id, 'u9');
+    expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true });
+    expect(resumed[0]?.signal).toMatchObject({ resumedBy: 'u9', deciderCredential: 'action_link' });
   });
 
   it('redeem: a reject records the reason typed on the confirm page as its comment', async () => {

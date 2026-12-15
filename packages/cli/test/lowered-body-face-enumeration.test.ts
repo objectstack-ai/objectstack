@@ -283,12 +283,12 @@ describe('the lowered body face, against the in-process HookContext (#22837)', (
     expect(inProcess.get('provenance')).toEqual(new Set([
       'flowRunId', 'flowRootRunId', 'approvalRestoreRequestId', 'approvalRestoreFlowName', 'attributedUserId',
       'performedByClientId', 'performedByAgentId', 'performedByConversationId', 'performedByConfirmationId',
-      'performedByRunId', 'impersonatedBy',
+      'performedByRunId', 'impersonatedBy', 'agentChain',
     ]));
     expect(body.get('provenance')).toEqual(new Set([
       'flowRunId', 'flowRootRunId', 'approvalRestoreRequestId', 'approvalRestoreFlowName', 'attributedUserId',
       'performedByClientId', 'performedByAgentId', 'performedByConversationId', 'performedByConfirmationId',
-      'performedByRunId', 'impersonatedBy',
+      'performedByRunId', 'impersonatedBy', 'agentChain',
     ]));
     // A tombstone is no member: `session.roles` is `retiredKey(…)`.
     expect(inProcess.get('session')).not.toContain('roles');
