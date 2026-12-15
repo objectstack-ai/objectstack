@@ -624,6 +624,21 @@
  * chose nothing (`UNFILLED_PROTOCOL_MENU`). ⛔ Not read: a narrowing nobody declared — that stays the contract
  * review's finding. `pull_request` leg: silent, like the SIZE leg.
  *
+ * ### The ruled-narrowing arm (maintainer ruling 2026-12-15 on #41122, record 7726769763)
+ *
+ * The maintainer, verbatim: 「41282 41122 同意」, to option B of #41122, 「已裁方向的交座位」. A narrowing whose
+ * direction he already chose on a decision card, and which touches no security permission, lands by its seat once
+ * review and measurement pass; every other narrowing waits for the human half as before. So the human half has a
+ * third route, read only when neither of the other two holds and the record half already reads a clean PASS
+ * (`ruledNarrowingArm`): ONE bare `Ruling-ref:` line in the PR body; no path on the governed register; the record
+ * reading `Security-touching: no` and `Ruling-ref-verified: yes`, standing at its face's tier, carrying no
+ * `Tier-evidence: declared` line; and no card the pull names ever labelled `security`. It replaces the CLICK, never
+ * the record: the record half is owed exactly as before. The SIZE leg is untouched (an oversized pull still waits
+ * for a human), and the measurement half is the queue's own: the dogfood shards run on every `merge_group` build,
+ * and `label-write.mjs --land` reads the battery on the head before the seat queues it. Any conjunct missing,
+ * reading `yes`/`no` the wrong way or unreadable keeps the refusal of today — exit 10, or 11 when the one question
+ * left open is a card read that did not answer.
+ *
  * ## Exit codes — the refusal is impossible to read as clean
  *
  *   0  CLEAR    — nothing governed in the diff (no API call was made), or every
@@ -667,8 +682,9 @@
  *                 group names no pull request to read it from. Split from 8 the
  *                 way 4 is split from 3.
  *  10  REFUSED  — a queued pull request DECLARES a narrowing (its body or a
- *                 changeset) and lacks the authorized approval or enqueue, the
- *                 PASS contract review on its head, or both. The NARROWED leg.
+ *                 changeset) and lacks the authorized approval or enqueue (or,
+ *                 in their place, the ruled-narrowing arm), the PASS contract
+ *                 review on its head, or both. The NARROWED leg.
  *  11  REFUSED  — the NARROWED leg could not READ a queued pull request, a
  *                 changeset it carries, its review list or its record threads,
  *                 or the merge group names no pull request. Split from 10 the
@@ -8183,7 +8199,7 @@ export async function selfTest() {
     const ADDED = `Fixes #${REF_CARD}\n\nClause-②: yes\nMetadata-protocol: added\n`;
     const changeset = (body) => `---\n'@objectstack/spec': minor\n---\n\n${body}\n`;
     let reads = [];
-    const narrowRun = async ({ body = NARROW, files = [SPEC], changesetText = null, reviews = [], timeline = [], comments = [], event = EVENT_MERGE_GROUP, pullThrows = false, reviewsThrow = false, commentsThrow = false, approvals = new Map(), runGit = undefined, recognisers = live, extraRows = [] } = {}) => {
+    const narrowRun = async ({ body = NARROW, files = [SPEC], changesetText = null, reviews = [], timeline = [], comments = [], event = EVENT_MERGE_GROUP, pullThrows = false, reviewsThrow = false, commentsThrow = false, approvals = new Map(), runGit = undefined, recognisers = live, extraRows = [], labels = [], labelsThrow = false } = {}) => {
       reads = [];
       const paths = changesetText === null ? files : [...files, CS];
       return runNarrowedGuard({
@@ -8194,6 +8210,7 @@ export async function selfTest() {
         fetchReviews: async (n) => { reads.push(`reviews ${n}`); if (reviewsThrow) throw new Error('HTTP 403'); return reviews; },
         fetchTimeline: async (n) => { reads.push(`timeline ${n}`); return timeline; },
         fetchComments: async (n) => { reads.push(`comments ${n}`); if (commentsThrow) throw new Error('HTTP 502'); return n === 70 ? comments : []; },
+        fetchLabels: async (n) => { reads.push(`labels ${n}`); if (labelsThrow) throw new Error('HTTP 502'); return labels; },
         loadRecognisers: async () => recognisers,
         approvals,
         runGit: runGit === undefined ? (args) => { reads.push(`git ${args[0]}`); if (args[0] === 'show' && changesetText !== null) return changesetText; throw new Error('not in this tree'); } : runGit,
@@ -8252,6 +8269,59 @@ export async function selfTest() {
           out.push((await narrowRun({ reviews: approval, comments: [record] })).exitCode === EXIT_REFUSED_NARROWED);
         }
         return out.every(Boolean);
+      })());
+
+    // ── the RULED-NARROWING arm (maintainer ruling 2026-12-15 on #41122, record 7726769763, 「已裁方向的交座位」) ──
+    // The human half's third route: a `Ruling-ref:` line, no governed path, a PASS record reading `Security-touching: no`
+    // and `Ruling-ref-verified: yes`, and no card ever labelled `security`. Each branch below moves ONE conjunct.
+    const RULED = `${NARROW}Ruling-ref: 「同意」 — the maintainer, the decision card's triage record, 2026-12-15T07:07Z\n`;
+    const armLines = (st = 'no', rv = 'yes') => [...(st === null ? [] : [`Security-touching: ${st}`]), ...(rv === null ? [] : [`Ruling-ref-verified: ${rv}`])];
+    const armRecord = (st, rv, extra = {}) => recordComment({ prose: armLines(st, rv), ...extra });
+    const ruled = await narrowRun({ body: RULED, comments: [armRecord()] });
+    assert('⭐ RULED-ARM: a-ruled-narrowing-with-its-Ruling-ref-a-PASS-record-reading-Security-touching-no-and-Ruling-ref-verified-yes-and-a-clean-card-CLEARS-with-no-human',
+      ruled.exitCode === EXIT_CLEAR && ruled.entries[0].state === 'cleared' && ruled.entries[0].by === 'ruled' &&
+        renderNarrowedVerdict(ruled).includes('the ruled-narrowing arm in its place') && renderNarrowedVerdict(ruled).includes(RULED_NARROWING_RULING) &&
+        reads.join() === `pull 70,reviews 70,timeline 70,comments 70,comments ${REF_CARD},labels ${REF_CARD},timeline ${REF_CARD}`,
+      renderNarrowedVerdict(ruled) + reads.join());
+    // ⛔ Each conjunct, moved alone, refuses on the narrowed code (10) and names itself on the human half's ONE reason.
+    const armRefused = async (opts, why) => {
+      const v = await narrowRun({ body: RULED, comments: [armRecord()], ...opts });
+      return v.exitCode === EXIT_REFUSED_NARROWED && v.entries[0].state === 'refused' && v.entries[0].reasons.length === 1 &&
+        /no authorized APPROVED review is on record/.test(v.entries[0].reasons[0]) && /nor does the ruled-narrowing arm hold/.test(v.entries[0].reasons[0]) && why.test(v.entries[0].reasons[0]);
+    };
+    assert('⛔ RULED-ARM: no-Ruling-ref-line-refuses-and-reads-no-card-label', await armRefused({ body: NARROW }, /carries no `Ruling-ref:` line/) && !reads.some((r) => r.startsWith('labels')));
+    assert('⛔ RULED-ARM: an-unreadable-Ruling-ref-line-two-lines-or-a-quoted-one-refuses',
+      await armRefused({ body: `${RULED}Ruling-ref: 「另一条」 — elsewhere, 2026-12-14\n` }, /`Ruling-ref:` line is unreadable: 2/) && await armRefused({ body: `${NARROW}> Ruling-ref: 「同意」 — x, 2026-12-15\n` }, /is unreadable: its one `Ruling-ref:` line is a quote/));
+    assert('⛔ RULED-ARM: a-record-reading-Security-touching-yes-or-carrying-no-such-line-refuses',
+      await armRefused({ comments: [armRecord('yes')] }, /reads `Security-touching: yes`/) && await armRefused({ comments: [armRecord(null)] }, /carries no `Security-touching:` line/));
+    assert('⛔ RULED-ARM: a-record-reading-Ruling-ref-verified-no-carrying-none-or-an-unreadable-one-refuses',
+      await armRefused({ comments: [armRecord('no', 'no')] }, /reads `Ruling-ref-verified: no`/) && await armRefused({ comments: [armRecord('no', null)] }, /carries no `Ruling-ref-verified:` line/) &&
+        await armRefused({ comments: [armRecord('no', 'yes — checked')] }, /`Ruling-ref-verified:` line of .* is unreadable/));
+    assert('⛔ RULED-ARM: a-governed-path-in-the-pull-refuses-whatever-the-record-says',
+      await armRefused({ files: [SPEC, '.claude/skills/pm-dispatch/references/x.md'] }, /touches a governed path \(\.claude\/skills\/pm-dispatch\/references\/x\.md\)/));
+    assert('⛔ RULED-ARM: a-Tier-evidence-declared-record-lands-nothing-on-this-arm',
+      await armRefused({ comments: [armRecord('no', 'yes', { tierLine: `Served-tier: 75/75 \`${TIER_TOKEN}\`\nTier-evidence: declared — not transcript-verified` })] }, /declared|transcript/));
+    assert('⛔ RULED-ARM: a-card-labelled-security-or-whose-timeline-shows-it-removed-refuses-on-the-narrowed-code',
+      await armRefused({ labels: ['security'] }, /carries the `security` label/) &&
+        await armRefused({ timeline: [{ event: 'unlabeled', label: { name: 'security' } }] }, /shows the `security` label removed/));
+    assert('⛔ RULED-ARM: card-labels-that-cannot-be-read-are-UNREADABLE-exit-11-never-a-pass-and-never-nobody-approved',
+      await (async () => {
+        const v = await narrowRun({ body: RULED, comments: [armRecord()], labelsThrow: true });
+        return v.exitCode === EXIT_REFUSED_NARROWED_UNREADABLE && v.entries[0].state === 'unreadable' && /labels could not be read/.test(v.entries[0].reasons[0]);
+      })());
+    assert('⭐ RULED-ARM: MONOTONE-and-FREE — an-approval-or-a-record-that-does-not-PASS-never-reads-the-arm-or-a-card-label',
+      await (async () => {
+        const approved = await narrowRun({ body: RULED, reviews: approval, comments: [armRecord()] });
+        const approvedReads = reads.join();
+        const failed = await narrowRun({ body: RULED, comments: [armRecord('no', 'yes', { verdictWord: '**VERDICT: FAIL**' })] });
+        const failedReads = reads.join();
+        return approved.exitCode === EXIT_CLEAR && approved.entries[0].by === 'review' && !approvedReads.includes('labels') &&
+          failed.exitCode === EXIT_REFUSED_NARROWED && !failedReads.includes('labels') && !/ruled-narrowing arm/.test(failed.entries[0].reasons.join(' '));
+      })());
+    assert('⛔ RULED-ARM: the-arm-replaces-only-the-HUMAN-half — a-ruled-narrowing-with-no-record-is-refused-on-the-record-half',
+      await (async () => {
+        const v = await narrowRun({ body: RULED });
+        return v.exitCode === EXIT_REFUSED_NARROWED && v.entries[0].reasons.length === 2 && /no `## Contract review` record names its current head/.test(v.entries[0].reasons[1]) && !reads.some((r) => r.startsWith('labels'));
       })());
 
     // Where a declaration is read from, and with which readers.
