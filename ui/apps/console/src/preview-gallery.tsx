@@ -592,8 +592,8 @@ function DesignTokensSpecimen() {
             <div key={tone} className="flex flex-wrap items-center gap-4 px-4 py-3">
               <code className="w-20 text-xs text-foreground">{tone}</code>
               <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${pill}`}>{label}</span>
-              <div className={`min-w-0 flex-1 rounded-md px-3 py-2 text-sm ${pill}`}>
-                A {tone} callout: the text on its own background.
+              <div className={`min-w-0 basis-full rounded-md px-3 py-2 text-sm sm:basis-0 sm:flex-1 ${pill}`}>
+                Callout text on the {tone} background.
               </div>
               <span className={`text-sm font-medium ${text}`}>{label} on the page</span>
             </div>
