@@ -29,6 +29,12 @@
  * and is not hidden by this object's list, so it is shown fixed, with its
  * source, as the design mode's menu shows another package's entry.
  *
+ * A body table a field tab draws (objectstack#41468): where the object's
+ * `fieldTabs` names a field group that places a child (`fieldGroups[].relatedList`),
+ * the record page draws that child's table in the field tab and no tab of
+ * the child's own (objectstack#41075), so the editor does not offer one. The
+ * page's own synthesis decides which lists that is ({@link inFieldTabIds}).
+ *
  * A record pointer's list (objectstack#40888: `sys_task.record_id`,
  * `sys_note.record_id`, any child whose `text` field declares `referenceVia`)
  * is a tab only where an entry names it, never by default. The editor offers
@@ -61,6 +67,7 @@ import {
   relatedListEntryName,
   type RelatedListEntryInput,
 } from '@objectstack/spec/data';
+import { buildDefaultTabs } from '@object-ui/plugin-detail';
 import { deriveRelatedLists, relatedListEntryNames, type DerivedRelatedList } from '../utils/deriveRelatedLists.js';
 import { entryDetails, entryWithDetails, relationshipEntry } from './studio-design/relatedListVocabulary.js';
 
@@ -117,6 +124,38 @@ function canBeTab(list: DerivedRelatedList): boolean {
 }
 
 /**
+ * The ids of the lists among `lists` the record page draws in a field tab
+ * (objectstack#41468): asked of the page's own tab synthesis
+ * (`buildDefaultTabs` in `@object-ui/plugin-detail`, which places a body
+ * table a `fieldTabs` group names in that field tab and draws no tab of its
+ * own for it, objectstack#41075), with each list passed as `RecordDetailView`
+ * passes it. Empty where the object declares no `fieldTabs`.
+ */
+function inFieldTabIds(objectDef: RecordTabsObjectDef, lists: readonly DerivedRelatedList[]): Set<RecordTabId> {
+  const ids = new Set<RecordTabId>();
+  if (!Array.isArray(objectDef.fieldTabs) || objectDef.fieldTabs.length === 0) return ids;
+  const related = lists.map((list) => ({
+    objectName: list.childObject,
+    relationshipField: list.referenceField,
+    ...(list.isPrimary ? { isPrimary: true, isBody: true } : {}),
+    ...(list.keepsTab ? { keepsTab: true } : {}),
+    ...(list.byFieldOnly ? { byFieldOnly: true } : {}),
+  }));
+  const tabs = buildDefaultTabs(objectDef as never, { related, hideAttachments: true, hideDiscussion: true }) as {
+    properties?: { items?: Array<{ value?: unknown; children?: Array<{ type?: string; properties?: Record<string, unknown> }> }> };
+  };
+  for (const item of tabs?.properties?.items ?? []) {
+    if (typeof item.value !== 'string' || !item.value.startsWith('fields:')) continue;
+    for (const node of item.children ?? []) {
+      if (node?.type !== 'record:related_list') continue;
+      const { objectName, relationshipField } = node.properties ?? {};
+      if (typeof objectName === 'string' && typeof relationshipField === 'string') ids.add(`${objectName}.${relationshipField}`);
+    }
+  }
+  return ids;
+}
+
+/**
  * The entry naming each record pointer list (`child.field`) any of `objects`
  * gives a record page, as the derivation reads one (`isPointerRelatedListChild`,
  * `isRecordPointerRelationship`, a `referenceVia` naming another field the
@@ -165,9 +204,10 @@ export function recordTabsCatalog(
       ? derive({ ...undeclared, relatedLists: pointerEntries }).filter((list) => list.pointerVia !== undefined)
       : []),
   ];
+  const inFieldTab = inFieldTabIds(undeclared, relationships.filter((list) => !list.isHidden));
   const candidates: RecordTabCandidate[] = [];
   for (const list of relationships) {
-    if (!canBeTab(list)) continue;
+    if (!canBeTab(list) || inFieldTab.has(recordTabId(list))) continue;
     candidates.push({ id: recordTabId(list), list, ...(list.fromPackage ? { fromPackage: list.fromPackage } : {}) });
   }
   const enable = (objectDef.enable ?? {}) as { files?: unknown };
