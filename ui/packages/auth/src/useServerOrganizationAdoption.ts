@@ -182,7 +182,7 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
  * session without the field says nothing about it, and moves nothing.
  */
 function namesNoActiveOrganization(reading: ServerOrganizationReading): boolean {
-  const session = reading.session as Record<string, unknown> | null | undefined;
+  const session = reading.session;
   return !!session && Object.prototype.hasOwnProperty.call(session, 'activeOrganizationId') && reading.active === null;
 }
 

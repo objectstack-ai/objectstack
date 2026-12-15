@@ -323,8 +323,9 @@ describe('the console follows a leave the server answered (objectstack#41383)', 
     // A server without the organization plugin's session field: silence, not "none".
     server.client.getSession.mockImplementation(async () => {
       const answer = await plainSession();
-      const { activeOrganizationId: _dropped, ...rest } = answer.session as Record<string, unknown>;
-      return { ...answer, session: rest };
+      const { activeOrganizationId: _dropped, ...rest } = answer.session;
+      // The double's own type names the field; this answer deliberately lacks it.
+      return { ...answer, session: rest } as unknown as typeof answer;
     });
 
     await dataLanePost('/api/v1/auth/organization/leave');
