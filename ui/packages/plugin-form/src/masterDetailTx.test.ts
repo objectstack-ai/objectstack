@@ -143,8 +143,8 @@ describe('masterDetailTx — pure helpers', () => {
     const ops = buildMasterDetailBatch('po', { total_amount: sumRows(rows, 'amount') }, [
       { childObject: 'po_line', relationshipField: 'po', rows },
     ]);
-    expect(ops.filter((o) => o.object === 'po_line').map((o) => o.data.amount)).toEqual([25]);
-    expect(ops[0].data.total_amount).toBe(25);
+    expect(ops.filter((o) => o.object === 'po_line').map((o) => o.data?.amount)).toEqual([25]);
+    expect(ops[0]?.data?.total_amount).toBe(25);
   });
 
   it('diffRows classifies create / update / delete', () => {
