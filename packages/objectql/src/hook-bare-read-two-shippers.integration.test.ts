@@ -12,19 +12,32 @@ import './__fixtures__/lint-root-preload.testkit.js';
  * `ObjectStackProtocolImplementation` (what `GET /api/v1/meta/hook/NAME`
  * reads) and `MetadataFacade`, in both registration orders.
  *
- * BASE (`main` c0dbbccf, this fixture, both orders): the bare protocol read
- * (served and execution faces), the layered read, `SchemaRegistry.resolveItem`
- * and `MetadataFacade.get` answered the FIRST registered shipper's hook; the
- * bare delete answered a no-op success; `?package=` already answered each
- * package's own; `resolveItem` served a DISABLED shipper's hook when it
- * registered first (the protocol read already served the enabled one's).
+ * BASE (`main` c0dbbccf, this fixture, both orders, each cell measured on
+ * both sides by toggling the list entry):
+ *  - two enabled holders: the bare protocol read (served and execution faces),
+ *    the layered read, `SchemaRegistry.resolveItem` and `MetadataFacade.get`
+ *    answered the FIRST registered holder's hook; the bare delete answered a
+ *    no-op success; `?package=` already answered each package's own;
+ *  - a hook only disabled packages hold: `resolveItem`, `MetadataFacade.get`
+ *    and `getEntry` answered the disabled hook and `exists` `true`; the bare
+ *    delete answered a no-op success;
+ *  - a reader naming its package (`resolveItem(type, name, P)`,
+ *    `MetadataFacade.get(type, name, P)`) was served the environment's own
+ *    hook and a hook only a package outside P's closure holds;
+ *  - a shipped hook beside another package's own stored hook of the name: the
+ *    bare reads served the stored one;
+ *  - one enabled and one disabled holder, the disabled one registered first:
+ *    `resolveItem` served the DISABLED hook (the protocol read did not).
  *
- * NARROWING (declared on the PR): those bare reads, and the bare delete, now
- * answer `409 RESOURCE_CONFLICT`. Everything else is a CONTROL: the exact
- * qualifier, the delete naming a package, the sealed save, one shipper, the
- * environment's own hook, a disabled co-holder, and binding and dispatch,
- * which never read a hook by name: two packages' hooks of one name both bind
- * and both run.
+ * NARROWING (declared on the PR): each of those now answers what every type
+ * in `PACKAGE_SCOPED_READ_TYPES` answers: `409 RESOURCE_CONFLICT` naming the
+ * holders, or nothing for a name only disabled packages hold. The last one is
+ * a corrected answer: the enabled holder's hook. Everything else is a
+ * CONTROL: the exact qualifier, the delete naming a package, the sealed save,
+ * one enabled holder, the environment's own hook for a caller with no
+ * package, a stored package-less row beside one or two shippers or alone,
+ * and binding and dispatch, which never read a hook by name: two packages'
+ * hooks of one name both bind and both run.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -35,14 +48,34 @@ import { MetadataFacade } from './metadata-facade.js';
 import { ObjectQL } from './engine.js';
 import { bindHooksToEngine } from './hook-binder.js';
 import { PACKAGE_SCOPED_READ_TYPES, PackageScopedNameRefusedError } from './package-scoped-read.js';
+import { assertEngineFindOnePredicate } from './engine-findone-predicate.js';
 
 const A = 'com.acme.alpha';
 const B = 'com.acme.beta';
+/** A third package that declares a dependency on B, and holds no hook. */
+const C = 'com.acme.gamma';
 const ORDERS = [['alpha first', [A, B]], ['beta first', [B, A]]] as const;
 
 let registry: SchemaRegistry;
 let protocol: ObjectStackProtocolImplementation;
 let facade: MetadataFacade;
+let engineDelete: ReturnType<typeof vi.fn>;
+/** The stored `sys_metadata` rows the engine double answers: equality on each `where` key, `$in` lists, nothing else. */
+let storedRows: Array<Record<string, unknown>> = [];
+const storedRowsMatching = (where: Record<string, unknown> | undefined) => storedRows.filter((row) =>
+  Object.entries(where ?? {}).every(([key, value]) => {
+    if (value !== null && typeof value === 'object') {
+      const inList = (value as { $in?: unknown }).$in;
+      if (!Array.isArray(inList)) throw new Error(`engine double: operator ${Object.keys(value).join(', ')} is not implemented`);
+      return inList.includes(row[key]);
+    }
+    return (row[key] ?? null) === value;
+  }));
+/** An active package-less stored hook row: the environment's own. */
+const storeEnvironmentRow = (name: string) => storedRows.push({
+  id: `row_env_${name}`, type: 'hook', name, state: 'active', package_id: null,
+  metadata: JSON.stringify(hookBody(name, 'stored')),
+});
 
 const hookBody = (name: string, tag: string) => ({ name, label: `${tag} hook`, object: 'task', events: ['beforeInsert'] });
 /** A code package's hook, in its composite slot. */
@@ -51,7 +84,7 @@ const ship = (name: string, packageId: string) =>
 const labelOf = (item: unknown) => (item as { label?: string } | undefined)?.label;
 
 /** The refusal envelope: code, status and reason, with both packages named. */
-async function expectRefusedNamingBoth(read: () => unknown) {
+async function refusalOf(read: () => unknown): Promise<PackageScopedNameRefusedError> {
   let thrown: unknown;
   try {
     await read();
@@ -59,28 +92,50 @@ async function expectRefusedNamingBoth(read: () => unknown) {
     thrown = err;
   }
   expect(thrown, 'the read refuses').toBeInstanceOf(PackageScopedNameRefusedError);
-  const err = thrown as PackageScopedNameRefusedError;
+  return thrown as PackageScopedNameRefusedError;
+}
+async function expectRefusedNamingBoth(read: () => unknown, second = B) {
+  const err = await refusalOf(read);
   expect([err.code, err.status, err.refusal.reason]).toEqual(['RESOURCE_CONFLICT', 409, 'ambiguous-in-environment']);
   expect(err.message).toContain(`package "${A}"`);
-  expect(err.message).toContain(`package "${B}"`);
+  expect(err.message).toContain(`package "${second}"`);
+}
+/** A write's refusal: the error itself, for its envelope and sentence. */
+async function writeRefusalOf(write: () => unknown): Promise<Error & { code?: string; status?: number }> {
+  let thrown: unknown;
+  try {
+    await write();
+  } catch (err) {
+    thrown = err;
+  }
+  expect(thrown, 'the write refuses').toBeInstanceOf(Error);
+  return thrown as Error & { code?: string; status?: number };
 }
 
 beforeEach(() => {
+  storedRows = [];
   registry = new SchemaRegistry({ multiTenant: false });
+  engineDelete = vi.fn();
   const engine = {
     registry,
-    find: vi.fn().mockResolvedValue([]),
-    findOne: vi.fn().mockResolvedValue(null),
+    find: vi.fn(async (_object: string, opts?: { where?: Record<string, unknown> }) => storedRowsMatching(opts?.where)),
+    findOne: vi.fn(async (object: string, opts?: { where?: Record<string, unknown> }) => {
+      assertEngineFindOnePredicate(object, opts as never);
+      return storedRowsMatching(opts?.where)[0] ?? null;
+    }),
     insert: vi.fn(),
     update: vi.fn(),
-    delete: vi.fn(),
+    delete: engineDelete,
     count: vi.fn().mockResolvedValue(0),
     aggregate: vi.fn().mockResolvedValue([]),
   };
   protocol = new ObjectStackProtocolImplementation(engine as never);
   facade = new MetadataFacade(registry);
-  for (const id of [A, B]) {
-    registry.installPackage({ id, name: id, version: '1.0.0', type: 'app', namespace: id.split('.').pop()! } as never, 'code');
+  for (const id of [A, B, C]) {
+    registry.installPackage({
+      id, name: id, version: '1.0.0', type: 'app', namespace: id.split('.').pop()!,
+      ...(id === C ? { dependencies: { [B]: '^1.0.0' } } : {}),
+    } as never, 'code');
   }
 });
 
@@ -107,15 +162,75 @@ describe('NARROWING — two code packages ship hook X: a read naming no package 
     expect(await facade.exists('hook', 'twin')).toBe(true);
   });
 
-  it.each(ORDERS)('[FROM a no-op success TO 409] (%s): the delete naming no package asks for the package', async (_order, order) => {
+  it.each(ORDERS)('[FROM a no-op success TO 409] (%s): the delete naming no package asks for the package and removes nothing', async (_order, order) => {
     for (const id of order) ship('twin', id);
-    let thrown: unknown;
-    try {
-      await protocol.deleteMetaItem({ type: 'hook', name: 'twin' });
-    } catch (err) {
-      thrown = err;
+    const err = await writeRefusalOf(() => protocol.deleteMetaItem({ type: 'hook', name: 'twin' }));
+    expect([err.code, err.status]).toEqual(['RESOURCE_CONFLICT', 409]);
+    expect(err.message).toContain(A);
+    expect(err.message).toContain(B);
+    expect(err.message).toContain('Nothing was deleted');
+    expect(engineDelete).not.toHaveBeenCalled();
+    // Both shipped hooks are still held.
+    expect(labelOf((await protocol.getMetaItem({ type: 'hook', name: 'twin', packageId: A }))?.item)).toBe('alpha hook');
+    expect(labelOf((await protocol.getMetaItem({ type: 'hook', name: 'twin', packageId: B }))?.item)).toBe('beta hook');
+  });
+
+  it('[FROM the stored hook TO 409] a shipped hook beside another package\'s own stored hook of the name: the bare reads name both', async () => {
+    ship('mix', A);
+    registry.registerItem('hook', { ...hookBody('mix', 'beta own'), _packageId: B, _provenance: 'org' }, 'name' as never, undefined, { storedRowPackage: B } as never);
+    await expectRefusedNamingBoth(() => protocol.getMetaItem({ type: 'hook', name: 'mix' }));
+    await expectRefusedNamingBoth(() => registry.resolveItem('hook', 'mix'));
+    await expectRefusedNamingBoth(() => facade.get('hook', 'mix'));
+  });
+});
+
+describe('NARROWING — a hook only disabled packages hold is no one\'s: nothing is served, and the bare delete is refused', () => {
+  const cases = [['one holder', [B]], ['two holders', [A, B]]] as const;
+
+  it.each(cases)('[FROM the disabled hook TO nothing] (%s): resolveItem, MetadataFacade.get and getEntry answer nothing, exists false; the protocol read served nothing already', async (_case, holders) => {
+    for (const id of holders) ship('gone', id);
+    for (const id of holders) registry.disablePackage(id);
+    expect(registry.resolveItem('hook', 'gone')).toBeUndefined();
+    expect(await facade.get('hook', 'gone')).toBeUndefined();
+    expect(facade.getEntry('hook', 'gone')).toBeUndefined();
+    expect(await facade.exists('hook', 'gone')).toBe(false);
+    expect((await protocol.getMetaItem({ type: 'hook', name: 'gone' }))?.item ?? null).toBeNull();
+    expect((await protocol.getMetaItemForExecution({ type: 'hook', name: 'gone' }))?.item ?? null).toBeNull();
+  });
+
+  it.each(cases)('[FROM a no-op success TO 409] (%s): the delete naming no package says no enabled package holds the name, and removes nothing', async (_case, holders) => {
+    for (const id of holders) ship('gone', id);
+    for (const id of holders) registry.disablePackage(id);
+    const err = await writeRefusalOf(() => protocol.deleteMetaItem({ type: 'hook', name: 'gone' }));
+    expect([err.code, err.status]).toEqual(['RESOURCE_CONFLICT', 409]);
+    expect(err.message).toContain('held by no enabled package');
+    expect(err.message).toContain('Nothing was deleted');
+    expect(engineDelete).not.toHaveBeenCalled();
+  });
+});
+
+describe('NARROWING — a reader naming its own package resolves by ADR-0150 D3', () => {
+  it('[FROM served TO 409] the environment\'s own hook, read by a package (D3 (a))', async () => {
+    registry.registerItem('hook', { ...hookBody('mine', 'env'), _provenance: 'org' }, 'name' as never);
+    for (const read of [() => registry.resolveItem('hook', 'mine', A), () => facade.get('hook', 'mine', A)]) {
+      const err = await refusalOf(read);
+      expect([err.code, err.status, err.refusal.reason]).toEqual(['RESOURCE_CONFLICT', 409, 'outside-closure']);
     }
-    expect([(thrown as { code?: string })?.code, (thrown as { status?: number })?.status]).toEqual(['RESOURCE_CONFLICT', 409]);
+    // CONTROL: a caller with no package is still served it.
+    expect(labelOf(registry.resolveItem('hook', 'mine'))).toBe('env hook');
+  });
+
+  it('[FROM served TO 409] a hook only a package outside the reader\'s declared closure holds (D3 step 3)', async () => {
+    ship('bonly', B);
+    for (const read of [() => registry.resolveItem('hook', 'bonly', A), () => facade.get('hook', 'bonly', A)]) {
+      const err = await refusalOf(read);
+      expect([err.code, err.status, err.refusal.reason]).toEqual(['RESOURCE_CONFLICT', 409, 'outside-closure']);
+      expect(err.message).toContain(`package "${B}"`);
+    }
+    // CONTROL: the holder itself, and a package declaring a dependency on it, are served.
+    expect(labelOf(registry.resolveItem('hook', 'bonly', B))).toBe('beta hook');
+    expect(labelOf(registry.resolveItem('hook', 'bonly', C))).toBe('beta hook');
+    expect(labelOf(await facade.get('hook', 'bonly', C))).toBe('beta hook');
   });
 });
 
@@ -126,16 +241,17 @@ describe('CONTROL — what answered before answers the same', () => {
     expect(labelOf((await protocol.getMetaItem({ type: 'hook', name: 'twin', packageId: B }))?.item)).toBe('beta hook');
   });
 
-  it.each(ORDERS)('(%s): the delete naming a package and the sealed save answer as before', async (_order, order) => {
+  it.each(ORDERS)('(%s): the delete naming a package answers as before, removing no shipped hook', async (_order, order) => {
     for (const id of order) ship('twin', id);
     expect((await protocol.deleteMetaItem({ type: 'hook', name: 'twin', packageId: A })).success).toBe(true);
-    let thrown: unknown;
-    try {
-      await protocol.saveMetaItem({ type: 'hook', name: 'twin', item: { ...hookBody('twin', 'env'), body: { language: 'js', source: 'return;' } } });
-    } catch (err) {
-      thrown = err;
-    }
-    expect([(thrown as { code?: string })?.code, (thrown as { status?: number })?.status]).toEqual(['NOT_OVERRIDABLE', 403]);
+    expect(engineDelete).not.toHaveBeenCalled();
+    expect(labelOf((await protocol.getMetaItem({ type: 'hook', name: 'twin', packageId: A }))?.item)).toBe('alpha hook');
+  });
+
+  it.each(ORDERS)('(%s): the save naming no package is the seal\'s refusal, as before', async (_order, order) => {
+    for (const id of order) ship('twin', id);
+    const err = await writeRefusalOf(() => protocol.saveMetaItem({ type: 'hook', name: 'twin', item: { ...hookBody('twin', 'env'), body: { language: 'js', source: 'return;' } } }));
+    expect([err.code, err.status]).toEqual(['NOT_OVERRIDABLE', 403]);
   });
 
   it('one shipper: served to a read naming no package, at every reader', async () => {
@@ -167,6 +283,32 @@ describe('CONTROL — what answered before answers the same', () => {
     expect(labelOf(await facade.get('hook', 'twin'))).toBe('alpha hook');
     registry.enablePackage(B);
     await expectRefusedNamingBoth(() => protocol.getMetaItem({ type: 'hook', name: 'twin' }));
+  });
+});
+
+describe('CONTROL — a stored package-less hook row (judgesPackageLessRows is now true for hook) answers as before', () => {
+  it('beside one shipper: the row is declined; the bare read and `?package=` serve the shipper, the environment address refuses', async () => {
+    ship('one', A);
+    storeEnvironmentRow('one');
+    expect(labelOf((await protocol.getMetaItem({ type: 'hook', name: 'one' }))?.item)).toBe('alpha hook');
+    expect(labelOf((await protocol.getMetaItem({ type: 'hook', name: 'one', packageId: A }))?.item)).toBe('alpha hook');
+    const env = await refusalOf(() => protocol.admitEnvironmentQualifier({ type: 'hook', name: 'one' }));
+    expect([env.code, env.status, env.refusal.reason]).toEqual(['RESOURCE_CONFLICT', 409, 'not-held-by-qualifier']);
+  });
+
+  it.each(ORDERS)('beside two shippers (%s): the row is declined; the bare read answers as without it (the narrowing above), each package\'s address its own, the environment address refuses', async (_order, order) => {
+    for (const id of order) ship('two', id);
+    storeEnvironmentRow('two');
+    await expectRefusedNamingBoth(() => protocol.getMetaItem({ type: 'hook', name: 'two' }));
+    expect(labelOf((await protocol.getMetaItem({ type: 'hook', name: 'two', packageId: A }))?.item)).toBe('alpha hook');
+    expect(labelOf((await protocol.getMetaItem({ type: 'hook', name: 'two', packageId: B }))?.item)).toBe('beta hook');
+    const env = await refusalOf(() => protocol.admitEnvironmentQualifier({ type: 'hook', name: 'two' }));
+    expect([env.code, env.status, env.refusal.reason]).toEqual(['RESOURCE_CONFLICT', 409, 'not-held-by-qualifier']);
+  });
+
+  it('alone: the environment\'s row is served to a read naming no package', async () => {
+    storeEnvironmentRow('solo');
+    expect(labelOf((await protocol.getMetaItem({ type: 'hook', name: 'solo' }))?.item)).toBe('stored hook');
   });
 });
 
