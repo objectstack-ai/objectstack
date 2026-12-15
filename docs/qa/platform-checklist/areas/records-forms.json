@@ -622,8 +622,8 @@
         }
       ],
       "enumSource": {
-        "file": "packages/spec/src/data/field.zod.ts",
-        "export": "FieldType",
+        "file": "packages/spec/src/data/field-types.ts",
+        "export": "FIELD_TYPES",
         "expect": 49
       }
     },
@@ -2444,7 +2444,7 @@
         }
       ],
       "enumSource": {
-        "file": "packages/spec/src/ui/action.zod.ts",
+        "file": "packages/spec/src/ui/action-locations.ts",
         "export": "ACTION_LOCATIONS",
         "expect": 7
       }
@@ -3771,8 +3771,8 @@
         "(open-vocabulary floor) an author-extended sys_activity.type outside the built-in map → generic 'system' presentation in 'all', never dropped (#11507)"
       ],
       "enumSource": {
-        "file": "packages/spec/src/data/feed.zod.ts",
-        "export": "FeedFilterMode",
+        "file": "packages/spec/src/data/feed-vocabulary.ts",
+        "export": "FEED_FILTER_MODES",
         "expect": 4
       },
       "traps": [
