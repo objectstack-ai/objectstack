@@ -52,7 +52,7 @@
  */
 
 import type { NotificationTopicDescriptor, NotificationTopicText } from '@objectstack/service-messaging';
-import { withSystemReadContext } from './objectql-adapter.js';
+import { withSystemContext } from './objectql-adapter.js';
 import {
   enIdentityUnlinkNoticeMessages as EN,
   type IdentityUnlinkNoticeMessageId,
@@ -143,7 +143,7 @@ export async function noticeOrganizationOf(engine: unknown, userId: string): Pro
   if (!engine || typeof (engine as { findOne?: unknown }).findOne !== 'function') {
     throw new Error('no data engine is composed');
   }
-  const reader = withSystemReadContext(engine as never) as unknown as MemberReader;
+  const reader = withSystemContext(engine as never) as unknown as MemberReader;
   const owned = await reader.findOne('sys_member', { where: { user_id: userId, role: 'owner' } });
   const row = owned?.organization_id ? owned : await reader.findOne('sys_member', { where: { user_id: userId } });
   const id = row?.organization_id;

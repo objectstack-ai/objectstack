@@ -68,7 +68,7 @@ import { isDefaultOrganizationBootstrapTrigger } from './ensure-default-organiza
 import { ensureDefaultOrganizationExists } from './default-organization-invariant.js';
 import { recoverInternalFieldsForSystemRead } from './internal-field-readback.js';
 import { runAttributedToUser } from './auth-actor-attribution.js';
-import { ADMIN_UNLINK_ACCOUNT_PATH, runAdminUnlinkAccount } from './admin-unlink-account.js';
+import { runAdminUnlinkAccount } from './admin-unlink-account.js';
 import { registerIdentityUnlinkNotificationTopic, type IdentityUnlinkMessagingSurface } from './identity-unlink-notice.js';
 import { withSystemContext } from './objectql-adapter.js';
 import { signInClientFingerprint, type AuthEventAuditSurface } from './auth-session-audit.js';
@@ -5205,7 +5205,7 @@ export class AuthPlugin implements Plugin {
       // session, so a wrong binding stayed until its owner removed it. Gated
       // first, before the body is read; the refusals, the unlink record, the
       // audit row and the notice live in `admin-unlink-account.ts`.
-      rawApp.post(`${basePath}${ADMIN_UNLINK_ACCOUNT_PATH}`, async (c: any) => {
+      rawApp.post(`${basePath}/admin/unlink-account`, async (c: any) => {
         try {
           const actor = await gateAdmin(c);
           if (actor instanceof Response) return actor;
