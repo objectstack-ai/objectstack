@@ -11,15 +11,13 @@
  * Pure and DOM-free, so the rules are pinned without a render.
  */
 
+import { EVERYONE_POSITION } from '@objectstack/spec/identity';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import type { AccessOverviewCopyKey } from './accessOverviewCopy.js';
 
 /** The server's answer, as the client types it. */
 type DescribeAccessOverview = ReturnType<ObjectStackAdapter['getClient']>['security']['describeAccessOverview'];
 export type AccessOverviewAnswer = Awaited<ReturnType<DescribeAccessOverview>>;
-
-/** The `everyone` audience anchor: every member holds it. */
-export const EVERYONE_POSITION = 'everyone';
 
 /** An object as the shell's metadata serves it: only the keys read here. */
 export interface ServedObject {
