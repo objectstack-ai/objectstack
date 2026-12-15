@@ -30,6 +30,38 @@
  * ⛔ A target that resolves back under `/organizations` is never taken: that is
  * a loop, not a destination.
  *
+ * ## A target per legacy page (objectstack#41305)
+ *
+ * The member, invitation and settings addresses
+ * (`/organizations/:slug/members`, `…/invitations`, `…/settings`; the bare
+ * `/organizations/:slug`, whose legacy index opened members, counts as
+ * members) can each open a page of their own kind. The host says which by
+ * contributing a group per kind into the organization section,
+ * {@link ORGANIZATION_PAGE_GROUP_IDS} (`grp_account_menu_organization_members`
+ * and so on), holding the row of that page; the first row of the group this
+ * console can open is the kind's target, by the same rule as above. No new
+ * metadata key: a group id is a value, and the section's reserved ids are
+ * already the contract. The menu draws none of these groups, and the
+ * section's own target skips them, so a host that declares no kind group
+ * behaves exactly as before: every legacy address opens the one target.
+ *
+ * The kind's page is a page of the ACTIVE organization, while the legacy
+ * address names one by slug. So the kind target is taken only when:
+ *
+ * - the slug names this session's active organization (case ignored), read
+ *   once the organization list has answered; and
+ * - the target opens in this session: a console route, a server path, or an
+ *   absolute address on this console's origin. A page on another origin (a
+ *   hosted environment pointing at the cloud console) runs under that
+ *   origin's own session and its own active organization, which this console
+ *   cannot read, so a slug match here proves nothing there.
+ *
+ * Otherwise (another organization, no active one, a kind the host declares
+ * nothing for, an address on another origin) the person lands on the one
+ * target, the host's organizations page, and chooses the organization there.
+ * ⛔ The console never switches the active organization to follow a slug: the
+ * legacy layout did, and on such a host it draws nothing.
+ *
  * @module
  */
 
@@ -40,7 +72,13 @@ import { NAV_RUN_ACTION_PARAM, resolveHref } from '@object-ui/layout';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import type { NavigationItem } from '@object-ui/types';
 import { useAuth, type AuthPublicConfig } from '@object-ui/auth';
-import { ACCOUNT_MENU_GROUP_ID, ACCOUNT_MENU_ORGANIZATION_GROUP_ID } from '../layout/accountMenuNav.js';
+import {
+  ACCOUNT_MENU_GROUP_ID,
+  ACCOUNT_MENU_ORGANIZATION_GROUP_ID,
+  ORGANIZATION_PAGE_GROUP_IDS,
+  isOrganizationPageGroup,
+  type OrganizationPageKind,
+} from '../layout/accountMenuNav.js';
 import { appAddressSegment } from '../utils/appRoute.js';
 import { ConsoleBootFallback } from './ConsoleBootShell.js';
 import { resolveRootUrl } from './organizations/resolveHomeUrl.js';
@@ -123,26 +161,36 @@ export interface DeclaredMenuTargetQuery {
   skipIds: readonly string[];
   /** A console path that must never be the target (a loop back to where the person is). */
   isLoop: (consolePath: string) => boolean;
+  /** Sub-groups whose rows are not this query's: skipped at every depth below the group path. */
+  skipGroup?: (item: NavigationItem) => boolean;
 }
 
-function leavesOf(items: readonly NavigationItem[] | undefined): NavigationItem[] {
+function leavesOf(
+  items: readonly NavigationItem[] | undefined,
+  skipGroup?: (item: NavigationItem) => boolean,
+): NavigationItem[] {
   const out: NavigationItem[] = [];
   for (const item of items ?? []) {
     if (!item || item.type === 'separator') continue;
-    if (item.type === 'group') out.push(...leavesOf(item.children));
-    else out.push(item);
+    if (item.type === 'group') {
+      if (!skipGroup?.(item)) out.push(...leavesOf(item.children, skipGroup));
+    } else out.push(item);
   }
   return out;
 }
 
-function groupAt(navigation: readonly NavigationItem[], path: readonly string[]): NavigationItem[] | undefined {
+function groupAt(
+  navigation: readonly NavigationItem[],
+  path: readonly string[],
+  skipGroup?: (item: NavigationItem) => boolean,
+): NavigationItem[] | undefined {
   let level: readonly NavigationItem[] | undefined = navigation;
   for (const id of path) {
     const group: NavigationItem | undefined = level?.find((item) => item?.type === 'group' && item.id === id);
     if (!group) return undefined;
     level = group.children;
   }
-  return leavesOf(level);
+  return leavesOf(level, skipGroup);
 }
 
 /**
@@ -162,7 +210,7 @@ export function declaredMenuTargetFrom(
   const served = (apps ?? []) as ServedApp[];
   const app = served.find((a) => a?.name === query.app && a.active !== false);
   if (!app || !Array.isArray(app.navigation)) return null;
-  const rows = groupAt(app.navigation as NavigationItem[], query.groupPath) ?? [];
+  const rows = groupAt(app.navigation as NavigationItem[], query.groupPath, query.skipGroup) ?? [];
   const basePath = `/apps/${appAddressSegment(served, app) ?? query.app}`;
   for (const item of rows) {
     if (!item?.id || query.skipIds.includes(item.id)) continue;
@@ -182,13 +230,28 @@ export function declaredMenuTargetFrom(
   return null;
 }
 
-/** The organizations rows: the Account app's organization section (objectstack#39901). */
+/**
+ * The organizations rows: the Account app's organization section
+ * (objectstack#39901), less the kind groups (objectstack#41305), which name
+ * other pages.
+ */
 const ORGANIZATIONS_QUERY: DeclaredMenuTargetQuery = {
   app: 'account',
   groupPath: [ACCOUNT_MENU_GROUP_ID, ACCOUNT_MENU_ORGANIZATION_GROUP_ID],
   skipIds: BUILT_IN_ORGANIZATION_ROW_IDS,
   isLoop: isLegacyOrganizationsPath,
+  skipGroup: isOrganizationPageGroup,
 };
+
+/** The rows of one kind's group inside the organization section (objectstack#41305). */
+function organizationPageQuery(kind: OrganizationPageKind): DeclaredMenuTargetQuery {
+  return {
+    app: 'account',
+    groupPath: [ACCOUNT_MENU_GROUP_ID, ACCOUNT_MENU_ORGANIZATION_GROUP_ID, ORGANIZATION_PAGE_GROUP_IDS[kind]],
+    skipIds: BUILT_IN_ORGANIZATION_ROW_IDS,
+    isLoop: isLegacyOrganizationsPath,
+  };
+}
 
 /**
  * The host's organizations page as the served Account app declares it, or
@@ -199,6 +262,92 @@ export function hostOrganizationsTargetFrom(
   consoleRoot: string = currentConsoleRoot(),
 ): HostOrganizationsTarget | null {
   return declaredMenuTargetFrom(apps, ORGANIZATIONS_QUERY, consoleRoot);
+}
+
+/**
+ * Whether `href` opens under this console's own session: a console route or a
+ * server path, or an absolute address on the console's origin. A page on
+ * another origin runs under that origin's session, with its own active
+ * organization.
+ */
+function opensInThisSession(href: string, consoleRoot: string): boolean {
+  if (href.startsWith('/') && !href.startsWith('//')) return true;
+  try {
+    return new URL(href).origin === new URL(consoleRoot).origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The page the host declares for one legacy kind (objectstack#41305), or
+ * `null` when it declares none this console can open in this session (see the
+ * module notes: a page on another origin is never a kind target).
+ */
+export function hostOrganizationPageTargetFrom(
+  apps: readonly unknown[] | null | undefined,
+  kind: OrganizationPageKind,
+  consoleRoot: string = currentConsoleRoot(),
+): HostOrganizationsTarget | null {
+  const target = declaredMenuTargetFrom(apps, organizationPageQuery(kind), consoleRoot);
+  return target && opensInThisSession(target.href, consoleRoot) ? target : null;
+}
+
+/** A legacy address under `/organizations/:slug`: the slug, and the kind of page it opened. */
+export interface LegacyOrganizationAddress {
+  slug: string;
+  /** `undefined` for a sub-path that is none of the kinds. */
+  kind: OrganizationPageKind | undefined;
+}
+
+const ORGANIZATION_PAGE_KINDS: readonly OrganizationPageKind[] = ['members', 'invitations', 'settings'];
+
+/**
+ * Reads a console path as a legacy organization address: `null` for
+ * `/organizations` itself and anything outside it; the bare
+ * `/organizations/:slug` is members, as its legacy index route opened members.
+ * Case is ignored, as the router ignores it; the slug is decoded.
+ */
+export function legacyOrganizationAddress(pathname: string): LegacyOrganizationAddress | null {
+  const parts = pathname.split('/').filter(Boolean);
+  if (parts.length < 2 || parts[0]!.toLowerCase() !== 'organizations') return null;
+  let slug: string;
+  try {
+    slug = decodeURIComponent(parts[1]!);
+  } catch {
+    return null;
+  }
+  if (!slug) return null;
+  if (parts.length === 2) return { slug, kind: 'members' };
+  const segment = parts[2]!.toLowerCase();
+  const kind = parts.length === 3 ? ORGANIZATION_PAGE_KINDS.find((k) => k === segment) : undefined;
+  return { slug, kind };
+}
+
+/**
+ * The page a legacy address opens, given the one target (`general`), pure:
+ *
+ * - the kind's own target when the address names a kind, the host declares a
+ *   page for it that opens in this session, and the slug names the active
+ *   organization (`activeSlug`, case ignored);
+ * - `general` otherwise.
+ *
+ * `kindTarget` says which one it is: only the general target carries a legacy
+ * create request ({@link hostOrganizationsHref}).
+ */
+export function legacyOrganizationTargetFrom(input: {
+  general: HostOrganizationsTarget;
+  apps: readonly unknown[] | null | undefined;
+  pathname: string;
+  activeSlug: string | null | undefined;
+  consoleRoot?: string;
+}): HostOrganizationsTarget & { kindTarget: boolean } {
+  const fallback = { ...input.general, kindTarget: false };
+  const address = legacyOrganizationAddress(input.pathname);
+  if (!address?.kind || !input.activeSlug) return fallback;
+  if (address.slug.toLowerCase() !== input.activeSlug.toLowerCase()) return fallback;
+  const target = hostOrganizationPageTargetFrom(input.apps, address.kind, input.consoleRoot ?? currentConsoleRoot());
+  return target ? { ...target, kindTarget: true } : fallback;
 }
 
 /**
@@ -309,17 +458,43 @@ export function hostOrganizationsHref(href: string, legacySearch: string): strin
 }
 
 /**
- * Sends the person to `target`, replacing the legacy address in history. A
- * legacy create request travels as the page address of the host's create
- * action ({@link hostOrganizationsHref}).
+ * The page a legacy address opens on a host that serves its own organization
+ * pages (`general` is the one target): `undefined` while the answer that
+ * decides it is out. Only an address of a kind the host declares a page for
+ * waits, on the organization list, which names the active organization;
+ * every other address goes to `general` at once.
  */
-function GoToHostOrganizations({ target }: { target: HostOrganizationsTarget }) {
+function useLegacyOrganizationTarget(
+  general: HostOrganizationsTarget,
+): (HostOrganizationsTarget & { kindTarget: boolean }) | undefined {
+  const { pathname } = useLocation();
+  const { apps } = useMetadata();
+  const { activeOrganization, isOrganizationsLoading, isMembershipResolved } = useAuth();
+  return useMemo(() => {
+    const address = legacyOrganizationAddress(pathname);
+    const declared = address?.kind ? hostOrganizationPageTargetFrom(apps, address.kind) : null;
+    if (!declared) return { ...general, kindTarget: false };
+    // `isMembershipResolved` absent means answered (hand-rolled contexts).
+    if (isOrganizationsLoading || isMembershipResolved === false) return undefined;
+    return legacyOrganizationTargetFrom({ general, apps, pathname, activeSlug: activeOrganization?.slug });
+  }, [general, apps, pathname, activeOrganization?.slug, isOrganizationsLoading, isMembershipResolved]);
+}
+
+/**
+ * Sends the person to the page the legacy address opens, replacing the
+ * legacy address in history. A legacy create request travels as the page
+ * address of the host's create action ({@link hostOrganizationsHref}), on the
+ * one target only.
+ */
+function GoToHostOrganizations({ target: general }: { target: HostOrganizationsTarget }) {
   const navigate = useNavigate();
   const { search } = useLocation();
   // Read as the legacy address arrived: the hop below replaces it.
   const [legacySearch] = useState(search);
+  const target = useLegacyOrganizationTarget(general);
   useEffect(() => {
-    const href = hostOrganizationsHref(target.href, legacySearch);
+    if (!target) return;
+    const href = target.kindTarget ? target.href : hostOrganizationsHref(target.href, legacySearch);
     if (target.leaves) window.location.replace(href);
     else navigate(href, { replace: true });
   }, [target, navigate, legacySearch]);

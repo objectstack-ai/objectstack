@@ -49,6 +49,28 @@ describe('accountMenuSections (objectstack#39901)', () => {
     expect(ids(sections.organization)).toContain('nav_cloud_organizations');
   });
 
+  // objectstack#41305 — a host's per-kind page groups are declarations the
+  // legacy organization addresses read, not menu rows.
+  it('draws no row of the organization page groups, at any depth below them', () => {
+    const sections = accountMenuSections(
+      declared({
+        organization: [
+          leaf('nav_cloud_organizations'),
+          group('grp_account_menu_organization_members', [leaf('nav_cloud_members')]),
+          group('grp_account_menu_organization_invitations', [group('grp_inner', [leaf('nav_cloud_invitations')])]),
+          group('grp_account_menu_organization_settings', [leaf('nav_cloud_settings')]),
+          group('grp_other', [leaf('nav_other')]),
+        ],
+      }),
+    );
+    expect(ids(sections.organization)).toEqual([
+      'nav_account_menu_organizations',
+      'nav_account_menu_create_organization',
+      'nav_cloud_organizations',
+      'nav_other',
+    ]);
+  });
+
   it('a contributed sub-group is flattened into the account section; separators are no rows', () => {
     const sections = accountMenuSections(
       declared({ menu: [group('grp_extra', [leaf('nav_a'), { id: 'sep', type: 'separator' } as NavigationItem, leaf('nav_b')])] }),

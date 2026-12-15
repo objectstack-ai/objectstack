@@ -12,6 +12,11 @@
  *  - `grp_account_menu_organization`: the organization section, first in the
  *    menu. The built-in rows yield on a cloud-managed environment, where the
  *    cloud contributes its own into this sub-group.
+ *  - `grp_account_menu_organization_members`, `…_invitations`, `…_settings`
+ *    ({@link ORGANIZATION_PAGE_GROUP_IDS}): groups a host contributes into the
+ *    organization section to say which of its pages a legacy organization
+ *    address of that kind opens (objectstack#41305, `hostMenuTarget.tsx`).
+ *    They are declarations, not menu rows: the menu draws none of them.
  *  - `grp_account_menu_admin`: the administration section (Setup), after the
  *    preferences.
  *  - every other child of `grp_account_menu` — its own leaves, a row a package
@@ -38,6 +43,31 @@ export const ACCOUNT_MENU_ORGANIZATION_GROUP_ID = 'grp_account_menu_organization
 export const ACCOUNT_MENU_ADMIN_GROUP_ID = 'grp_account_menu_admin';
 /** The Account app's AI Assistant group, which the menu draws after the account section. */
 export const ACCOUNT_AI_ASSISTANT_GROUP_ID = 'grp_account_ai_assistant';
+
+/**
+ * The legacy organization page kinds, as the legacy addresses spell them
+ * (`/organizations/:slug/members`, `…/invitations`, `…/settings`).
+ */
+export type OrganizationPageKind = 'members' | 'invitations' | 'settings';
+
+/**
+ * The group a host contributes into the organization section, per kind, to
+ * name the page a legacy address of that kind opens (objectstack#41305). Each
+ * group's first row the console can open is the target; the menu draws none
+ * of them, and the organization section's own target skips them.
+ */
+export const ORGANIZATION_PAGE_GROUP_IDS: Readonly<Record<OrganizationPageKind, string>> = Object.freeze({
+  members: 'grp_account_menu_organization_members',
+  invitations: 'grp_account_menu_organization_invitations',
+  settings: 'grp_account_menu_organization_settings',
+});
+
+const ORGANIZATION_PAGE_GROUP_ID_SET: ReadonlySet<string> = new Set(Object.values(ORGANIZATION_PAGE_GROUP_IDS));
+
+/** Whether `item` is one of the {@link ORGANIZATION_PAGE_GROUP_IDS} groups. */
+export function isOrganizationPageGroup(item: { id?: unknown; type?: unknown } | null | undefined): boolean {
+  return item?.type === 'group' && typeof item.id === 'string' && ORGANIZATION_PAGE_GROUP_ID_SET.has(item.id);
+}
 
 /** The menu's metadata rows, by section, each a list of leaf entries. */
 export interface AccountMenuSections {
@@ -77,7 +107,7 @@ export function accountMenuSections(navigation: readonly NavigationItem[] | null
   const sections: AccountMenuSections = { organization: [], account: [], assistant: leaves(assistant?.children), admin: [] };
   for (const child of menu?.children ?? []) {
     if (child?.type === 'group' && child.id === ACCOUNT_MENU_ORGANIZATION_GROUP_ID) {
-      sections.organization.push(...leaves(child.children));
+      sections.organization.push(...leaves(child.children?.filter((item: NavigationItem) => !isOrganizationPageGroup(item))));
     } else if (child?.type === 'group' && child.id === ACCOUNT_MENU_ADMIN_GROUP_ID) {
       sections.admin.push(...leaves(child.children));
     } else {
