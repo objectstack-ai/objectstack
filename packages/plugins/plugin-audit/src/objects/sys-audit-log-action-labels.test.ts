@@ -47,6 +47,9 @@ describe('sys_audit_log.action option labels', () => {
       'scim_manager_unresolved',
       // #40300: `restore` back writer-first (recycle-bin restore), appended; no existing value moved.
       'restore',
+      // ADR-0166 D5: the two binding events, added writer-first; no existing value moved.
+      'identity_linked',
+      'identity_unlinked',
     ]);
   });
 

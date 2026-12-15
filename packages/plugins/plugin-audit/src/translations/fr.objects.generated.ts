@@ -47,7 +47,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           audit_signing_key_change: "Changement de clé de signature d’audit",
           dataset_query: "Requête de jeu de données",
           scim_manager_unresolved: "Responsable SCIM non résolu",
-          restore: "Restauration"
+          restore: "Restauration",
+          identity_linked: "Identité associée",
+          identity_unlinked: "Identité dissociée"
         }
       },
       user_id: {
