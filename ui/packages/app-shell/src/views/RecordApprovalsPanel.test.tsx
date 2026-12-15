@@ -43,7 +43,13 @@ vi.mock('sonner', () => ({
 }));
 
 import { toast } from 'sonner';
-import { RecordApprovalsPanel, approverChips, mergeActionTimelines } from './RecordApprovalsPanel';
+import {
+  RecordApprovalsPanel,
+  adminRescueTagText,
+  approverChips,
+  mergeActionTimelines,
+  waitsOnAdministratorsOnly,
+} from './RecordApprovalsPanel';
 
 /** Level-1 request — finalized; its thread carries the level-1 decision. */
 const REQ_L1: ApprovalRequestLite = {
@@ -406,5 +412,94 @@ describe('pending person approvers as user references (objectstack#39438)', () =
       ['Qa', undefined],
       ['Ann E', undefined],
     ]);
+  });
+});
+
+// ── a request that went to the administrators (objectstack#39801) ──────────
+
+/**
+ * objectstack#39801 — an approval step whose approvers named no one (a
+ * position nobody holds) opens on the organization's administrators, and the
+ * server serves `admin_rescue: true` on that pending request. The panel says
+ * so to every reader where it says who the request waits on; a reader who may
+ * hand the request on (an administrator on the slate, or one who may override)
+ * also reads what to do. The record header's tag reads the same flag.
+ */
+describe('a pending request that went to the administrators (objectstack#39801)', () => {
+  const RESCUED: ApprovalRequestLite = {
+    ...REQ_L2,
+    id: 'req_rescued',
+    current_step: 'manager_review',
+    step_label: 'Sales Manager Review',
+    pending_approvers: ['u_admin'],
+    pending_approver_names: { u_admin: 'Dev Admin' },
+    pending_approver_groups: null,
+    decision_progress: undefined,
+    admin_rescue: true,
+    viewer: { can_act: false, is_submitter: true },
+  };
+  const as = (viewer: ApprovalRequestLite['viewer'], over: Partial<ApprovalRequestLite> = {}): ApprovalRequestLite =>
+    ({ ...RESCUED, viewer, ...over });
+
+  it('tells the submitter the request went to the administrators, and offers them no administrator step', async () => {
+    renderPanel({ requests: [RESCUED] });
+    const notice = await screen.findByTestId('approval-admin-rescue-notice');
+    expect(notice.getAttribute('role')).toBe('status');
+    expect(notice.textContent).toContain(builtInLocales.en.approvalsInbox.adminRescueNotice);
+    expect(screen.queryByTestId('approval-admin-rescue-hint')).toBeNull();
+  });
+
+  it('tells the administrator on the slate what to do: give the step its approvers, hand this one on', async () => {
+    renderPanel({ requests: [as({ can_act: true, is_submitter: false })] });
+    await screen.findByTestId('approval-admin-rescue-notice');
+    expect(screen.getByTestId('approval-admin-rescue-hint').textContent)
+      .toBe(builtInLocales.en.approvalsInbox.adminRescueHint);
+  });
+
+  it('tells an administrator who may override the same', async () => {
+    renderPanel({ requests: [as({ can_act: false, is_submitter: false, can_override: true })] });
+    expect(await screen.findByTestId('approval-admin-rescue-hint')).toBeTruthy();
+  });
+
+  it('CONTROL: a pending request the server did not flag draws no notice', async () => {
+    renderPanel({ requests: [{ ...RESCUED, admin_rescue: undefined }] });
+    expect(await screen.findByTestId('record-approvals-panel')).toBeTruthy();
+    expect(screen.queryByTestId('approval-admin-rescue-notice')).toBeNull();
+  });
+
+  it('reads the flag on a pending request only', () => {
+    expect(waitsOnAdministratorsOnly(RESCUED)).toBe(true);
+    expect(waitsOnAdministratorsOnly({ ...RESCUED, status: 'approved' })).toBe(false);
+    expect(waitsOnAdministratorsOnly({ ...RESCUED, admin_rescue: undefined })).toBe(false);
+    expect(waitsOnAdministratorsOnly(null)).toBe(false);
+  });
+
+  describe('the record header tag', () => {
+    const t = (key: string, opts: Record<string, unknown>) => `${key}|${String(opts.step ?? '')}`;
+
+    it('names the step and the administrators to the submitter', () => {
+      expect(adminRescueTagText(t, RESCUED, 'Sales Manager Review'))
+        .toBe('detail.approvalAdminRescueStep|Sales Manager Review');
+      expect(adminRescueTagText(t, RESCUED, '')).toBe('detail.approvalAdminRescue|');
+    });
+
+    it('tells the acting administrator the approvers were not found', () => {
+      expect(adminRescueTagText(t, as({ can_act: true, is_submitter: false }), 'Sales Manager Review'))
+        .toBe('detail.approvalAdminRescueYours|');
+    });
+
+    it('leaves the header its own tag for any other request', () => {
+      expect(adminRescueTagText(t, { ...RESCUED, admin_rescue: undefined }, 'Sales Manager Review')).toBeUndefined();
+      expect(adminRescueTagText(t, null, '')).toBeUndefined();
+    });
+
+    it('draws the pack text when no translation is loaded', () => {
+      const defaults = (_key: string, opts: Record<string, unknown>) =>
+        String(opts.defaultValue).replace('{{step}}', String(opts.step ?? ''));
+      expect(adminRescueTagText(defaults, RESCUED, 'Sales Manager Review'))
+        .toBe(builtInLocales.en.detail.approvalAdminRescueStep.replace('{{step}}', 'Sales Manager Review'));
+      expect(adminRescueTagText(defaults, as({ can_act: true, is_submitter: false }), ''))
+        .toBe(builtInLocales.en.detail.approvalAdminRescueYours);
+    });
   });
 });

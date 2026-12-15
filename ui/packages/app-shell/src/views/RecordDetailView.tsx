@@ -102,7 +102,7 @@ import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 import { useRecordApprovals, openApprovalOf, isSubmitterOf, recordClosedByLock } from '../hooks/useRecordApprovals.js';
 import { recordDeleteRefusedByLock } from './recordDeleteHeldByMaster.js';
 import { RecordAttachmentsPanel } from './RecordAttachmentsPanel.js';
-import { RecordApprovalsPanel, stepDisplayText } from './RecordApprovalsPanel.js';
+import { RecordApprovalsPanel, adminRescueTagText, stepDisplayText } from './RecordApprovalsPanel.js';
 import { ApprovalBandOnceScope, RecordStageMenu, RelatedListConditionsSlotContext } from '@object-ui/plugin-detail';
 import { renderRelatedListConditions } from './relatedListConditions.js';
 import { DeclaredActionsBar } from './DeclaredActionsBar.js';
@@ -5066,7 +5066,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const approvalStep = approvals.pendingRequest
     ? stepDisplayText(approvals.pendingRequest.step_label, approvals.pendingRequest.current_step) ?? ''
     : '';
-  const approvalTagText = approvals.pendingRequest
+  // objectstack#39801 — a request whose step named no one and went to the
+  // administrators says so here, to the submitter and to the administrators.
+  const approvalTagText = adminRescueTagText(t, approvals.pendingRequest, approvalStep) ?? (approvals.pendingRequest
     ? isActingApprover(approvals.pendingRequest)
       ? t('approvalsInbox.awaitingYourDecision', { defaultValue: 'Awaiting your approval' })
       : approvalStep
@@ -5078,7 +5080,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         ? t('approvalsInbox.statusReturned', { defaultValue: 'Returned for revision' })
         : approvals.latestRequest?.status === 'rejected'
           ? t('approvalsInbox.statusRejected', { defaultValue: 'Rejected' })
-          : '';
+          : '');
   const approvalTagTone = approvals.pendingRequest && isActingApprover(approvals.pendingRequest)
     ? 'border-primary/30 bg-primary/10 text-primary'
     : approvals.latestRequest?.status === 'rejected' && !approvals.pendingRequest && !lockedForReader
