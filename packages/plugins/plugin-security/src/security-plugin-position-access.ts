@@ -37,17 +37,41 @@
  *
  * ## Who may ask
  *
- * Only a holder of {@link ACCESS_ADMINISTRATION_CAPABILITY} (`studio.access`,
- * the capability the Setup access pages ask), or a system caller
- * ({@link assertAccessAdministrator}). The answer lists every registered
- * object a position reaches, including objects the caller's own registry read
- * would withhold, so it is an access administrator's read, not a catalog read
+ * Both reads admit only a holder of {@link ACCESS_ADMINISTRATION_CAPABILITY}
+ * (`studio.access`, the capability the Setup access pages ask), or a system
+ * caller ({@link assertAccessAdministrator}). The answer lists every object a
+ * position reaches, registered or not, including objects the caller's own
+ * registry read would withhold, so it is an access administrator's read, not a catalog read
  * (ruling on M1, #41282). `setup.access` alone does not admit it.
+ *
+ * ## The overview (`describeAccessOverview`)
+ *
+ * Per position, the same two steps — {@link resolvePositionPrincipalSets} then
+ * {@link describeObjectAccessOfSets} — so an object's chip is exactly an
+ * `allowRead` row of that position's 能做什么 tab. The counts are the only
+ * reads of people, each behind the read of the rows it counts:
+ *
+ *  - holders: `countPositionHolders`, as `describePositionGrants` counts them;
+ *  - exceptions: per user with a grant row in the organization, the resolver's
+ *    own `directPermissions` (`resolveUserAuthzGrants`, the `direct` channel
+ *    `describeEffectiveAccess` reports), resolved at the addresses the
+ *    resolution granted them at, through the same object computation.
  */
 
-import { buildEffectiveObjectPermissions, readPositionGrantsInForce } from '@objectstack/core';
-import { EVERYONE_POSITION, GUEST_POSITION } from '@objectstack/spec';
+import {
+  buildEffectiveObjectPermissions,
+  countPositionHolders,
+  describePermissionSetReach,
+  permissionSetAddressKey,
+  readPositionGrantsInForce,
+  securityCatalogReaderOf,
+  type PermissionSetExceptionHolder,
+} from '@objectstack/core';
+import { BUILTIN_IDENTITY_PLATFORM_ADMIN, EVERYONE_POSITION, GUEST_POSITION } from '@objectstack/spec';
 import type {
+  AccessOverview,
+  AccessOverviewObject,
+  AccessOverviewPosition,
   PositionObjectAccess,
   PositionObjectAccessEntry,
   PositionObjectAccessSet,
@@ -69,6 +93,8 @@ export interface PositionAccessHost {
   readonly metadata: SecurityPlugin['metadata'];
   readonly permissionEvaluator: SecurityPlugin['permissionEvaluator'];
   readonly ql: SecurityPlugin['ql'];
+  readonly tenancyPosture: SecurityPlugin['tenancyPosture'];
+  canReadObject: SecurityPlugin['canReadObject'];
   dbLoaderForContext: SecurityPlugin['dbLoaderForContext'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
   effectiveObjectPermissionsSource: SecurityPlugin['effectiveObjectPermissionsSource'];
@@ -253,4 +279,126 @@ export async function describePositionObjectAccess(
   const permissionSets: PositionObjectAccessSet[] = sets.map(({ set, via }) => ({ name: set.name, via }));
   const objects = await describeObjectAccessOfSets.call(this, sets.map((s) => s.set));
   return { position: name, includesEveryone, permissionSets, objects };
+}
+
+/** The `platform_admin` built-in identity: may always access everything, said once, not per object. */
+const PLATFORM_ADMIN_POSITION = BUILTIN_IDENTITY_PLATFORM_ADMIN;
+
+/**
+ * Rows read per table for the exception count. A read that comes back at this
+ * size is truncated, and a truncated read is not a count.
+ */
+export const ACCESS_OVERVIEW_GRANT_ROW_LIMIT = 5000;
+
+/**
+ * Per object, how many people read it through their personal exceptions while
+ * holding none of the positions `chips` lists for it. `undefined` when the
+ * answer is not a count (see {@link AccessOverviewObject.exceptionHolderCount}).
+ *
+ * The people are `describePermissionSetReach`'s `exceptionPeople` — the same
+ * read, and the same one predicate (`isSystemPermissionSetGrant`), that the
+ * permission-set list's `directHolderCount` counts: a person reached only by a
+ * grant the platform maintains is in neither count; a person with a grant an
+ * administrator gave by hand is in both. No per-person resolution: people who
+ * hold the same exceptions share one set resolution and one object answer.
+ */
+async function countExceptionHolders(
+  this: PositionAccessHost,
+  tenantId: string,
+  chips: ReadonlyMap<string, ReadonlySet<string>>,
+  context?: any,
+): Promise<Map<string, number> | undefined> {
+  const { exceptionPeople } = await describePermissionSetReach(this.ql, tenantId, {
+    limit: ACCESS_OVERVIEW_GRANT_ROW_LIMIT,
+    exceptionPeople: true,
+  });
+  if (!exceptionPeople) return undefined;
+  // One answer per distinct combination of exceptions.
+  const byCombination = new Map<string, { sets: PermissionSetExceptionHolder['sets']; people: string[][] }>();
+  for (const person of exceptionPeople.values()) {
+    if (person.sets.length === 0) continue;
+    const key = person.sets.map((a) => permissionSetAddressKey(a.packageId, a.name)).sort().join('\u0001');
+    const entry = byCombination.get(key) ?? { sets: person.sets, people: [] };
+    entry.people.push(person.positions);
+    byCombination.set(key, entry);
+  }
+  const counts = new Map<string, number>();
+  for (const { sets: addresses, people } of byCombination.values()) {
+    const sets = await this.permissionEvaluator.resolvePermissionSets(
+      [...new Set(addresses.map((a) => a.name))],
+      this.metadata,
+      this.bootstrapPermissionSets,
+      undefined,
+      { catalogLoader: this.dbLoaderForContext(context), logger: this.logger, addresses },
+    );
+    for (const entry of await describeObjectAccessOfSets.call(this, sets)) {
+      if (!entry.allowRead) continue;
+      const listed = chips.get(entry.object);
+      const count = people.filter((held) => !(listed && held.some((position) => listed.has(position)))).length;
+      if (count > 0) counts.set(entry.object, (counts.get(entry.object) ?? 0) + count);
+    }
+  }
+  return counts;
+}
+
+/** The body of `SecurityPlugin#describeAccessOverview`; the spec member's docblock is its contract. */
+export async function describeAccessOverview(
+  this: PositionAccessHost,
+  context?: any,
+): Promise<AccessOverview> {
+  assertAccessAdministrator(context, 'reading the access overview');
+  const tenantId = typeof context?.tenantId === 'string' && context.tenantId !== '' ? context.tenantId : undefined;
+  const catalog = securityCatalogReaderOf(this.ql);
+  // No reader bound to this engine means the position catalog cannot be read:
+  // that is a read failure, never an overview with no positions.
+  if (!catalog) throw new Error('[Security] The access overview cannot read the position catalog: no security catalog reader is bound to this engine.');
+  const positionNames = [...new Set(
+    (await catalog.list('position'))
+      .map((entry) => entry.name)
+      .filter((name) => typeof name === 'string' && name !== '' && name !== GUEST_POSITION && name !== PLATFORM_ADMIN_POSITION),
+  )].sort();
+
+  const holders = tenantId && await this.canReadObject('sys_user_position', context)
+    ? await countPositionHolders(this.ql, tenantId, positionNames)
+    : new Map<string, number>();
+  const positions: AccessOverviewPosition[] = positionNames.map((position) => ({
+    position,
+    holderCount: holders.get(position) ?? null,
+  }));
+
+  // Each position's chips: the `allowRead` rows of its own 能做什么 answer
+  // (`describePositionObjectAccess` without `includeEveryone`: the same sets,
+  // so `everyone`'s carry the member baseline).
+  const chips = new Map<string, Set<string>>();
+  for (const position of positionNames) {
+    const { sets } = await resolvePositionPrincipalSets.call(this, position, false, context);
+    for (const entry of await describeObjectAccessOfSets.call(this, sets.map((s) => s.set))) {
+      if (!entry.allowRead) continue;
+      if (!chips.has(entry.object)) chips.set(entry.object, new Set());
+      chips.get(entry.object)!.add(position);
+    }
+  }
+
+  const exceptions = tenantId && await this.canReadObject('sys_user_permission_set', context)
+    ? await countExceptionHolders.call(this, tenantId, chips, context)
+    : undefined;
+
+  const source = this.effectiveObjectPermissionsSource();
+  // A registry read that throws propagates: an overview listing only the
+  // granted objects would read as "the rest are not there".
+  const registered = (source?.allSchemas?.() ?? []) as Array<{ name?: unknown }>;
+  const disabled = (name: string) => source?.isObjectPackageDisabled?.(name) === true;
+  const objectNames = new Set<string>();
+  for (const schema of registered) {
+    if (typeof schema?.name === 'string' && schema.name !== '' && !disabled(schema.name)) objectNames.add(schema.name);
+  }
+  for (const name of chips.keys()) objectNames.add(name);
+  for (const name of exceptions?.keys() ?? []) objectNames.add(name);
+
+  const objects: AccessOverviewObject[] = [...objectNames].sort().map((object) => ({
+    object,
+    positions: positionNames.filter((position) => chips.get(object)?.has(position) === true),
+    exceptionHolderCount: exceptions ? (exceptions.get(object) ?? 0) : null,
+  }));
+  return { organizationId: tenantId ?? null, positions, objects };
 }
