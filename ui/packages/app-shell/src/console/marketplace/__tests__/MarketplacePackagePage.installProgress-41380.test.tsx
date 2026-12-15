@@ -129,6 +129,7 @@ const served = (state: string, error: string | null = null) =>
   ({ package: {}, installed: true, version: '7.0.1', served: { state, observedStatus: null, observedAt: null, error } });
 
 async function installFromDialog(adapter?: unknown) {
+  await bootControlPlane();
   const page = <MarketplacePackagePage />;
   render(adapter ? <AdapterCtx.Provider value={adapter as never}>{page}</AdapterCtx.Provider> : page);
   await screen.findByText('HotCRM');
