@@ -705,7 +705,7 @@ async function admitResolvedAction(
         && (browserTimeZone.length > 64 || !IANA_TIME_ZONE_SHAPE.test(browserTimeZone))) {
         const message = 'The member `browserTimeZone` must be an IANA time zone name (slash-joined segments of letters, '
             + 'digits, `_`, `+` and `-`, at most 64 characters), for example `Asia/Singapore`.';
-        return invalidBody(`Invalid action body — ${message}`, { field: 'browserTimeZone', code: 'invalid_format', message });
+        return invalidBody(`Invalid action body — ${message}`, { field: 'browserTimeZone', code: 'invalid_value', message });
     }
     // An action not bound to an object accepts no record, on any arm and for
     // any caller: judged on the declaration the call resolved to, never on the
