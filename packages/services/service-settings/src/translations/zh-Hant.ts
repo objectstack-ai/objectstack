@@ -134,7 +134,7 @@ export const zhHant: PlatformTranslationData = {
       keys: {
         timezone: {
           label: '預設時區',
-          help: '決定公式中的「今天」是哪一天、報表如何依日期分組，以及日期與時間如何顯示。這是組織實際生效的時區：組織記錄上的「時區」欄位不會改變它。可填寫任何 IANA 時區名稱（例如 Asia/Taipei）。',
+          help: '決定公式中的「今天」是哪一天、報表如何依日期分組，以及日期與時間如何顯示。可填寫任何 IANA 時區名稱（例如 Asia/Taipei）。',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) 洛杉磯',

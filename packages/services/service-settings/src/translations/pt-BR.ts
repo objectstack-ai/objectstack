@@ -163,7 +163,7 @@ export const ptBR: PlatformTranslationData = {
       keys: {
         timezone: {
           label: 'Fuso horário padrão',
-          help: 'Define o que "hoje" significa nas fórmulas, como os relatórios agrupam datas e como datas e horas são exibidas. Este é o fuso em vigor para a organização: o campo Fuso horário no registro da Organização não o altera. Aceita qualquer nome de fuso horário IANA (por exemplo, America/Sao_Paulo).',
+          help: 'Define o que "hoje" significa nas fórmulas, como os relatórios agrupam datas e como datas e horas são exibidas. Aceita qualquer nome de fuso horário IANA (por exemplo, America/Sao_Paulo).',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) Los Angeles',
