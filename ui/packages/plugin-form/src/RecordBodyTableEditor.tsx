@@ -422,6 +422,8 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
               parentHandLocked ? lockColumnsByParentHandLock(derived.columns as GridColumn[]) : (derived.columns as GridColumn[]),
               { perms, objectName, mode: 'edit' },
             ),
+            // The FK's declared `inlineAmountField`, never a derived column:
+            // no declaration, no totals line (ruling 7720512413).
             totalField: derived.amountField,
             sortField: derived.sortField,
             // The record's hand lock withholds add (and Duplicate), remove and

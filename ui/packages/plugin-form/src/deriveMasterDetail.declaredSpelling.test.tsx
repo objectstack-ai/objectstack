@@ -72,8 +72,12 @@ describe('deriveMasterDetail speaks the declared column spelling (objectui#3951)
     expect(col).not.toHaveProperty('name');
   });
 
-  it('deriveDetail picks the running-total column by its declared name', () => {
-    const d = deriveDetail('expense_line', lineSchema, 'expense_claim', { booleanLabel });
+  it("deriveDetail takes the running-total column by the name the FK's inlineAmountField declares", () => {
+    const declared = {
+      ...lineSchema,
+      fields: { ...lineSchema.fields, expense_claim: { ...lineSchema.fields.expense_claim, inlineAmountField: 'amount' } },
+    };
+    const d = deriveDetail('expense_line', declared, 'expense_claim', { booleanLabel });
     expect(d.amountField).toBe('amount');
     expect(d.columns.map((c) => c.name)).toContain('amount');
   });
