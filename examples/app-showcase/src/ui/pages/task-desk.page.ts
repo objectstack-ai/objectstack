@@ -27,7 +27,7 @@ function Page() {
   const afterWrite = () => { setEditId(null); setCreating(false); setReload((k) => k + 1); };
 
   return (
-    <div style={{ maxWidth: 1024, margin: '0 auto', padding: 32, display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
         <div>
           <p style={{ margin: 0, fontSize: 14, color: 'hsl(var(--muted-foreground))' }}>

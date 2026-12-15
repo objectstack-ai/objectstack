@@ -126,7 +126,7 @@ function Page() {
   });
 
   return (
-    <div style={{ display: 'flex', height: '100%', gap: 16, padding: 16 }}>
+    <div style={{ display: 'flex', height: '100%', gap: 16 }}>
       <div style={{ display: 'flex', width: '50%', flexDirection: 'column', gap: 12 }}>
         <div>
           <p style={{ margin: 0, fontSize: 14, color: 'hsl(var(--muted-foreground))' }}>Work the renewal book by lifecycle stage.</p>
