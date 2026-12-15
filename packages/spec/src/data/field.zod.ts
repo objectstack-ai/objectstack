@@ -1644,10 +1644,10 @@ function refuseMalformedLookupFilterEntry(
  * reader of the key — the console's `attachInlineSubforms`
  * (`ui/packages/app-shell/src/providers/MetadataProvider.tsx`), the form
  * plugin's `resolveInlineMode` and the `field-no-consumers` lint's
- * `formFactorOf` — `true` and `false` both read exactly as an absent key: the
- * form factor picked from the child's shape. A boolean therefore declared
- * something nothing did, and the arm leaves the vocabulary; `'grid'` and
- * `'form'` stay.
+ * `formFactorOf` — `true` and `false` both read exactly as an absent key. A
+ * boolean therefore declared something nothing did, and the arm leaves the
+ * vocabulary; `'grid'` and `'form'` stay, and an absent key is `'grid'`
+ * whatever the child's fields (ruling Q2 on the placed-child form factor).
  *
  * Stored and built metadata never meets this refusal: the protocol-19
  * ADR-0087 conversion `field-inline-edit-boolean-removed` deletes a boolean
@@ -1661,9 +1661,10 @@ const INLINE_EDIT_BOOLEAN_RETIRED =
   '`field.inlineEdit: true` and `field.inlineEdit: false` were removed in @objectstack/spec 19.0.0 '
   + '(ADR-0049 enforce-or-remove) — neither boolean had an effect: a field group of the parent '
   + '(`fieldGroups[].relatedList`) decides whether the parent\'s form inlines this child, and both '
-  + '`true` and `false` read as an absent key, the form factor picked from the child\'s shape. '
-  + 'Delete the key, or write `\'grid\'` (an editable line-item grid) or `\'form\'` (a list whose rows '
-  + 'open the child\'s full form) to choose the form factor; to inline the child in the parent\'s form, '
+  + '`true` and `false` read as an absent key. '
+  + 'Delete the key for an editable line-item grid (absent is `\'grid\'`, whatever the child\'s fields), '
+  + 'or write `\'form\'` (a list whose rows open the child\'s full form) to choose that form factor; '
+  + 'to inline the child in the parent\'s form, '
   + 'name it in a field group of the parent (`fieldGroups[].relatedList`). '
   + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 

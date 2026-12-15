@@ -1010,7 +1010,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       inlineEdit: {
         label: "Forma de edición en línea",
-        helpText: "Cómo edita el formulario del padre las filas de este hijo cuando un grupo de campos del padre lo nombra (fieldGroups[].relatedList). Sin definir: se elige según los campos de este objeto.",
+        helpText: "Cómo edita el formulario del padre las filas de este hijo cuando un grupo de campos del padre lo nombra (fieldGroups[].relatedList). Sin definir: cuadrícula, sean cuales sean los campos de este objeto.",
         options: {
           grid: "Cuadrícula (editar filas en una tabla)",
           form: "Formulario (abrir cada fila en su formulario completo)"
