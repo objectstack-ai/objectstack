@@ -4,7 +4,7 @@
 
 fix(metadata-protocol)!: a package's shipped flow keeps running when another package stores a declined flow row of the same name
 
-CLAUSE2_LINE
+Clause-②: yes (narrowing) — the shipped flow arms and the bare read serves it (widening), and the declined bound flow row's own address (`?package=` that package), which served the row's body, now serves no item (measured by the thread: 10 of 10 cells, 5 classes × 2 orders); BREAKING, Tier H
 Metadata-protocol: none
 
 <!-- adr-0087: not-required (already-registered stored-row-of-an-unrelated-package-is-its-own-item) the entry #41163 registered covers the declined bound rows; this PR extends that arm to the flow type -->
