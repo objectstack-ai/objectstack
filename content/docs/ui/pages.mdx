@@ -211,7 +211,9 @@ The parent object declares its record page's tabs and sections in one place. Wit
 keys nothing changes.
 
 - **`relatedLists` is the tab list.** Declared, only the related lists it names show, in its
-  order; leaving one out hides its tab. The three built-in tabs are named by object:
+  order; leaving one out hides its tab. Undeclared, the related lists follow registration order
+  (stack package order, then each package's `objects` order; an object created at runtime comes
+  after the packaged ones). The three built-in tabs are named by object:
   `sys_attachment` (attachments: shown only when listed, and only with files enabled),
   `sys_approval_request` (approvals: when unlisted, after the listed tabs) and `sys_activity`
   (the activity stream: when unlisted, last). An entry `{ list, label, columns }` gives one list
