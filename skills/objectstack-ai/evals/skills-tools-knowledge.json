@@ -180,7 +180,7 @@
           "{ kind: \"http\",", "{kind: \"http\",",
           ", kind: \"http\"", ",kind: \"http\"",
           "\nkind: \"http\",", "\nkind: \"http\"\n", "\nkind: \"http\"\r", "\nkind: \"http\" }", "\nkind: \"http\"}", "\nkind: \"http\" //", "\nkind: \"http\" as const",
-          "contentFields:", "content: ['priority'", "content: ['status'", "content: ['amount'", "content: ['contract_pdf'", "'description', 'priority'", "'description', 'status'", "'description', 'amount'", "'description', 'contract_pdf'"
+          "contentFields:", "content: ['priority'", "content: [\"priority\"", "content: ['status'", "content: [\"status\"", "content: ['amount'", "content: [\"amount\"", "content: ['contract_pdf'", "content: [\"contract_pdf\"", "'description', 'priority'", "\"description\", \"priority\"", "'description', 'status'", "\"description\", \"status\"", "'description', 'amount'", "\"description\", \"amount\"", "'description', 'contract_pdf'", "\"description\", \"contract_pdf\""
         ]
       }
     },

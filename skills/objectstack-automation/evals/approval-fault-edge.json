@@ -14,7 +14,8 @@
           "type: 'fault'"
         ],
         "must_not_contain": [
-          "type: 'role'"
+          "type: 'role'",
+          "type: \"role\""
         ]
       }
     }
