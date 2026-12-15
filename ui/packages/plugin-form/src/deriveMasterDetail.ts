@@ -650,12 +650,12 @@ export type InlineMode = 'grid' | 'form';
  * turned the grid into a per-row dialog once a child gained a long-text field
  * or a ninth field changed the parent's entry form behind the author's back
  * (objectstack#41410, ruling Q2 of 7732150933 on objectstack#41407:
- * 「这种还是应该以主动声明为准」). A grid row still opens the child's full
- * form when that form has fields the grid does not draw — the spec's
- * `isInlineRowFormOffered` decides that, not this function — so a long-text
- * field stays editable under the default. `os lint` asks the author of a placed
- * child with long-text or JSON fields to declare one
- * (`relationship/placed-child-form-factor`).
+ * 「这种还是应该以主动声明为准」). Under the default a long-text field stays
+ * editable: a `textarea` is a grid cell, and a grid row opens the child's full
+ * form when that form draws fields the cells omit (rich text, JSON) — the
+ * spec's `isInlineRowFormOffered` decides that, not this function. `os lint`
+ * asks the author of a placed child with long-text or JSON fields to declare a
+ * form factor (`relationship/placed-child-form-factor`).
  *
  * `childSchema` and `opts` are not read; they stay so the published signature
  * (`@object-ui/plugin-form` and its `/core` subpath) is unchanged for callers.
