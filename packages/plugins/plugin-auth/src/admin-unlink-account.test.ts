@@ -63,7 +63,7 @@ function world(opts: { rows?: Row[]; users?: string[]; verificationFails?: boole
 
 function deps(w: World, over: Partial<AdminUnlinkEndpointDeps> = {}) {
   const events: Array<Record<string, unknown>> = [];
-  const emit = vi.fn(async () => ({ delivered: 1 }));
+  const emit = vi.fn(async (_input: Record<string, unknown>) => ({ delivered: 1 }));
   const logger = { warn: vi.fn() };
   const d: AdminUnlinkEndpointDeps = {
     getAuthContext: async () => w.ctx,
