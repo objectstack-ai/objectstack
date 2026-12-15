@@ -273,7 +273,7 @@ export function customerAgentBoundViolations(
           key: 'trigger.condition',
           message: `\`trigger.condition\` is not a valid CEL predicate over \`record\` and \`previous\`: ${e.message}`
             + (e.source ? ` — source: \`${e.source}\`` : ''),
-          hint: "Write the condition as one CEL predicate, e.g. \"record.status == 'open' && previous.status != 'open'\".",
+          hint: "Write the condition as one CEL predicate, e.g. \"record.status == 'open' && (previous == null || previous.status != 'open')\" (`previous` is null after an insert).",
         });
       }
     }
