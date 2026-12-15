@@ -571,3 +571,111 @@ describe('MasterDetailForm — line column headers show the child fields\' help 
     expect(screen.getByRole('columnheader', { name: 'Note' }).querySelector('button')).toBeNull();
   });
 });
+
+/**
+ * objectstack#41374 — a create form's collection starts with the blank lines
+ * its entry's `initialRows` asks for (the console fills it from the parent's
+ * placing field group). Each starting line is the line Add makes on the
+ * child's defaults (objectstack#35940): untouched until edited, so it is not
+ * written, not flagged, and an edit form starts none.
+ */
+describe('MasterDetailForm — a create form starts with initialRows blank lines (objectstack#41374)', () => {
+  const lineSchema = {
+    name: 'po_line',
+    fields: {
+      name: { type: 'text', label: 'Name', required: true },
+      note: { type: 'text', label: 'Note', required: true, defaultValue: 'Pending' },
+      po: { type: 'master_detail', label: 'PO', reference: 'po' },
+    },
+  };
+  const columns = [
+    { name: 'name', label: 'Name', type: 'text', required: true },
+    { name: 'note', label: 'Note', type: 'text', required: true },
+  ];
+  const ds = (overrides: any = {}) =>
+    makeDataSource({
+      getObjectSchema: vi.fn(async (name: string) => (name === 'po_line' ? lineSchema : parentSchema)),
+      ...overrides,
+    });
+  const schemaWith = (detail: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
+    ({
+      objectName: 'po',
+      mode: 'create',
+      fields: ['ref'],
+      details: [{ childObject: 'po_line', relationshipField: 'po', columns, ...detail }],
+      ...extra,
+    }) as any;
+  const cell = (container: HTMLElement, row: number, col: number) =>
+    container.querySelector(`[data-cell="${row}-${col}"]`) as HTMLInputElement | null;
+  const lineCount = (container: HTMLElement) => container.querySelectorAll('[data-testid="line-items"] tbody tr').length;
+  const createOps = (batch: ReturnType<typeof vi.fn>) =>
+    (batch.mock.calls[0][0] as Array<{ object: string; action: string; data?: Record<string, unknown> }>).filter(
+      (op) => op.object === 'po_line' && op.action === 'create',
+    );
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+  beforeEach(() => toastInfo.mockClear());
+
+  it('opens with that many lines, each on the child\'s defaults and none flagged', async () => {
+    const { container } = render(<MasterDetailForm schema={schemaWith({ initialRows: 2 })} dataSource={ds()} />);
+    await waitFor(() => expect(cell(container, 1, 1)?.value).toBe('Pending'));
+    expect(cell(container, 0, 1)!.value).toBe('Pending');
+    expect(cell(container, 2, 0)).toBeNull();
+    expect(container.querySelector('[data-testid^="line-items-invalid-"]')).toBeNull();
+  });
+
+  it('CONTROL: without initialRows a create form opens with no line', async () => {
+    const { container } = render(<MasterDetailForm schema={schemaWith()} dataSource={ds()} />);
+    await screen.findByTestId('line-items-add');
+    await settle();
+    expect(cell(container, 0, 0)).toBeNull();
+  });
+
+  it('a starting line the user fills is written; one left alone is skipped and said so', async () => {
+    const batchTransaction = vi.fn().mockResolvedValue({ results: [{ id: 'po1' }, { id: 'l1' }] });
+    const onSuccess = vi.fn();
+    const { container } = render(
+      <MasterDetailForm schema={schemaWith({ initialRows: 2 }, { onSuccess })} dataSource={ds({ batchTransaction })} />,
+    );
+    await waitFor(() => expect(cell(container, 1, 1)?.value).toBe('Pending'));
+    fireEvent.change(cell(container, 0, 0)!, { target: { value: 'Bolts' } });
+    fireEvent.click(screen.getByTestId('md-form-submit'));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(createOps(batchTransaction)).toEqual([
+      expect.objectContaining({ data: expect.objectContaining({ name: 'Bolts', note: 'Pending' }) }),
+    ]);
+    expect(toastInfo.mock.calls[0]?.[0]).toBe('1 blank line was not saved');
+  });
+
+  it('after a create the next record opens on its starting lines again', async () => {
+    const batchTransaction = vi.fn().mockResolvedValue({ results: [{ id: 'po1' }, { id: 'l1' }] });
+    const { container } = render(<MasterDetailForm schema={schemaWith({ initialRows: 1 })} dataSource={ds({ batchTransaction })} />);
+    await waitFor(() => expect(cell(container, 0, 1)?.value).toBe('Pending'));
+    fireEvent.change(cell(container, 0, 0)!, { target: { value: 'Bolts' } });
+    fireEvent.click(screen.getByTestId('md-form-submit'));
+    await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(cell(container, 0, 0)?.value).toBe(''));
+    expect(cell(container, 0, 1)!.value).toBe('Pending');
+    expect(lineCount(container)).toBe(1);
+  });
+
+  it('is capped at maxRows', async () => {
+    const { container } = render(<MasterDetailForm schema={schemaWith({ initialRows: 3, maxRows: 2 })} dataSource={ds()} />);
+    await waitFor(() => expect(cell(container, 1, 1)?.value).toBe('Pending'));
+    await settle();
+    expect(cell(container, 2, 0)).toBeNull();
+  });
+
+  it('an edit form shows the stored lines and starts none', async () => {
+    const data = ds({
+      find: vi.fn().mockResolvedValue({ data: [{ id: 'l1', po: 'p1', name: 'Nuts', note: 'x' }] }),
+      findOne: vi.fn().mockResolvedValue({ id: 'p1', ref: 'PO-1' }),
+    });
+    const { container } = render(
+      <MasterDetailForm schema={schemaWith({ initialRows: 2 }, { mode: 'edit', recordId: 'p1' })} dataSource={data} />,
+    );
+    await waitFor(() => expect(cell(container, 0, 0)?.value).toBe('Nuts'));
+    await settle();
+    expect(cell(container, 1, 0)).toBeNull();
+  });
+});
