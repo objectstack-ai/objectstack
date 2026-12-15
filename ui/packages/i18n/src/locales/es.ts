@@ -3030,6 +3030,11 @@ const es = {
         inviteLine: "Este entorno se gestiona desde la nube. Invite a las personas a su organización allí; aparecerán aquí cuando inicien sesión por primera vez. Un usuario marcado como «No autorizado» solo tiene el acceso que tiene todo miembro: asígnele un conjunto de permisos o un puesto.",
         unauthorized: "No autorizado",
         unauthorizedHint: "No tiene ningún conjunto de permisos más allá del básico que tiene todo miembro con sesión iniciada. Asígnele un conjunto de permisos o un puesto.",
+        // objectstack#41302 — the roster state the hosting cloud reports for a row.
+        invitationLapsed: 'Invitación caducada',
+        invitationLapsedHint: 'La invitación a la organización anfitriona se canceló, se rechazó o caducó. Reenvíala desde el menú de la fila o quita a esta persona.',
+        removedDeactivated: 'Quitado de la organización · Desactivado',
+        removedHint: 'Ya no es miembro de la organización anfitriona. Al reactivarlo desde el menú de la fila se le envía una nueva invitación.',
       },
       viewTypeTree: "Árbol",
       viewTypeTreeDesc: "Anida los registros autorreferenciados en una jerarquía mediante un campo principal.",

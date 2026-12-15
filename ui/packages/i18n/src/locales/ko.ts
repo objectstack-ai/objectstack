@@ -2954,6 +2954,11 @@ const ko = {
         inviteLine: "이 환경은 클라우드에서 관리됩니다. 클라우드의 조직에서 사용자를 초대하세요. 초대된 사용자는 처음 로그인할 때 여기에 표시됩니다. '권한 없음'으로 표시된 사용자는 모든 구성원이 가진 액세스 외에는 아무것도 없습니다. 권한 세트나 직위를 부여하세요.",
         unauthorized: "권한 없음",
         unauthorizedHint: "로그인한 모든 구성원이 가진 기본 권한 외에 권한 세트가 없습니다. 권한 세트나 직위를 부여하세요.",
+        // objectstack#41302 — the roster state the hosting cloud reports for a row.
+        invitationLapsed: '초대 만료',
+        invitationLapsedHint: '호스트 조직으로의 초대가 취소, 거절 또는 만료되었습니다. 행 메뉴에서 초대를 다시 보내거나 이 사람을 제거하세요.',
+        removedDeactivated: '조직에서 제거됨 · 비활성화됨',
+        removedHint: '더 이상 호스트 조직의 구성원이 아닙니다. 행 메뉴에서 다시 활성화하면 새 초대가 전송됩니다.',
       },
       viewTypeTree: "트리",
       viewTypeTreeDesc: "상위 필드를 기준으로 자기 참조 레코드를 계층 구조로 중첩합니다.",

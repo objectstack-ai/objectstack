@@ -40,6 +40,23 @@
  * rows the server reports as longer than one read, or a position the registry
  * does not define all leave the user unmarked.
  *
+ * ## The roster state the host reports (objectstack#41302)
+ *
+ * The hosting cloud reconciles its organization roster into the environment
+ * and reports, per person, one of two roster states through the
+ * environment-user host seam (`readRosterStates`, plugin-auth): the
+ * invitation lapsed (「邀请已失效」), or the person was removed from the
+ * hosting organization (「已移出组织 · 已停用」). The list reads them
+ * through `POST /api/v1/auth/admin/roster-states`, one read per page of rows
+ * (`RosterStateLoader`), and draws the state as a badge beside the name in
+ * place of the 「未授权」 marker (`ManagedUserRowMarkers`). The row actions
+ * that answer each state (Resend Invitation, Reactivate (Resend Invitation))
+ * are `sys_user`'s own metadata actions.
+ *
+ * ⛔ A state that cannot be read is no state, never 「已移出组织」: a refused
+ * or failed read, an answer that is not the expected shape, and a value
+ * outside the two names all leave the row drawn as it is with no host.
+ *
  * @module
  */
 
@@ -285,6 +302,201 @@ export function UnauthorizedUserMarker({
       data-testid="managed-users-unauthorized"
     >
       {t('console.objectView.managedUsers.unauthorized', { defaultValue: 'Not authorized' })}
+    </Badge>
+  );
+}
+
+// ─── The roster state the host reports (objectstack#41302) ──────────────────
+
+/** The two roster states a host reports; anything else reads as `none`. */
+export type UserRosterState = 'invitation_lapsed' | 'removed_from_organization' | 'none';
+
+/** The door the loader reads, one page of ids per call. */
+export const ROSTER_STATES_PATH = '/api/v1/auth/admin/roster-states';
+
+/** The door's ceiling on ids per call. */
+const ROSTER_IDS_PER_READ = 500;
+
+/** Reads the states of a batch of ids: the door's `data.states`, or a rejection. */
+export type RosterStateRead = (userIds: readonly string[]) => Promise<unknown>;
+
+/**
+ * The read through the console's authenticated fetch. Rejects on a non-2xx
+ * answer, so the loader leaves the batch with no state.
+ */
+export function rosterStateReadVia(
+  authFetch: (url: string, init?: RequestInit) => Promise<Response>,
+  baseUrl: string,
+): RosterStateRead {
+  return async (userIds) => {
+    const res = await authFetch(`${baseUrl}${ROSTER_STATES_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userIds }),
+    });
+    if (!res.ok) throw new Error(`roster-states answered ${res.status}`);
+    const body = (await res.json()) as { data?: { states?: unknown } } | null;
+    return body?.data?.states;
+  };
+}
+
+/**
+ * Each id's state from one answer. ⛔ Only an entry whose `state` is one of
+ * the two names counts; a non-object answer, an entry of any other shape and
+ * an unknown name are all `none`.
+ */
+export function rosterStatesFrom(answer: unknown, userIds: readonly string[]): Map<string, UserRosterState> {
+  const out = new Map<string, UserRosterState>();
+  const entries = answer && typeof answer === 'object' && !Array.isArray(answer) ? (answer as Record<string, unknown>) : {};
+  for (const id of userIds) {
+    let state: unknown;
+    try {
+      const entry = Object.prototype.hasOwnProperty.call(entries, id) ? entries[id] : undefined;
+      state = entry && typeof entry === 'object' ? (entry as { state?: unknown }).state : undefined;
+    } catch {
+      state = undefined;
+    }
+    out.set(id, state === 'invitation_lapsed' || state === 'removed_from_organization' ? state : 'none');
+  }
+  return out;
+}
+
+/**
+ * Is the row deactivated? A list answers the stored boolean as `true` (the
+ * memory driver) or as `1` (a SQL store), like the host reads it.
+ */
+export function isDeactivatedRow(row: Record<string, unknown>): boolean {
+  const v = row.banned;
+  return v === true || v === 1 || v === '1' || v === 'true';
+}
+
+/**
+ * One per Users list, like `UserGrantLoader`: every row's marker asks it for
+ * its user, and one read answers a page of them. A failed read leaves its
+ * batch `none`.
+ */
+export class RosterStateLoader {
+  private readonly states = new Map<string, UserRosterState>();
+  private readonly pending = new Set<string>();
+  private readonly listeners = new Set<() => void>();
+  private scheduled = false;
+
+  constructor(private readonly read: RosterStateRead) {}
+
+  /** What is known of `userId` now; `undefined` while it is being read. */
+  state(userId: string): UserRosterState | undefined {
+    return this.states.get(userId);
+  }
+
+  /** Ask for `userId`; a user already read or in flight is not asked twice. */
+  request(userId: string): void {
+    if (!userId || this.states.has(userId) || this.pending.has(userId)) return;
+    this.pending.add(userId);
+    if (this.scheduled) return;
+    this.scheduled = true;
+    setTimeout(() => {
+      this.scheduled = false;
+      void this.flush();
+    }, 0);
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  private async flush(): Promise<void> {
+    const ids = [...this.pending];
+    this.pending.clear();
+    for (let i = 0; i < ids.length; i += ROSTER_IDS_PER_READ) {
+      const batch = ids.slice(i, i + ROSTER_IDS_PER_READ);
+      let states: Map<string, UserRosterState>;
+      try {
+        states = rosterStatesFrom(await this.read(batch), batch);
+      } catch {
+        states = rosterStatesFrom(undefined, batch);
+      }
+      for (const id of batch) this.states.set(id, states.get(id) ?? 'none');
+      for (const listener of this.listeners) listener();
+    }
+  }
+}
+
+/**
+ * The badge words for a state; `null` for `none`. 「已移出组织 · 已停用」 is
+ * drawn only on a row that really is deactivated: the host keeps reporting
+ * `removed_from_organization` after a reactivation until the new invitation
+ * is accepted, and on the last-admin exception it leaves active, and neither
+ * row should read as removed with a hint to reactivate it.
+ */
+export function rosterStateBadge(
+  state: UserRosterState | undefined,
+  banned: boolean,
+  t: Translate,
+): { label: string; hint: string } | null {
+  if (state === 'invitation_lapsed') {
+    return {
+      label: t('console.objectView.managedUsers.invitationLapsed', { defaultValue: 'Invitation lapsed' }),
+      hint: t('console.objectView.managedUsers.invitationLapsedHint', {
+        defaultValue:
+          'The invitation to the hosting organization was cancelled, declined or expired. Resend it from the row menu, or remove this person.',
+      }),
+    };
+  }
+  if (state === 'removed_from_organization' && banned) {
+    return {
+      label: t('console.objectView.managedUsers.removedDeactivated', { defaultValue: 'Removed from organization · Deactivated' }),
+      hint: t('console.objectView.managedUsers.removedHint', {
+        defaultValue:
+          'No longer a member of the hosting organization. Reactivating them from the row menu sends a new invitation.',
+      }),
+    };
+  }
+  return null;
+}
+
+/**
+ * The markers beside one user's name on a managed environment: the host's
+ * roster state when it reports one, else the 「未授权」 marker. While the
+ * state is being read, nothing is drawn for it.
+ */
+export function ManagedUserRowMarkers({
+  grantLoader,
+  rosterLoader,
+  row,
+  t,
+}: {
+  grantLoader: UserGrantLoader;
+  rosterLoader: RosterStateLoader | undefined;
+  row: Record<string, unknown>;
+  t: Translate;
+}) {
+  const userId = String(row.id ?? row._id ?? '');
+  React.useEffect(() => {
+    rosterLoader?.request(userId);
+  }, [rosterLoader, userId]);
+  const subscribe = React.useCallback(
+    (listener: () => void) => (rosterLoader ? rosterLoader.subscribe(listener) : () => {}),
+    [rosterLoader],
+  );
+  const state = React.useSyncExternalStore(
+    subscribe,
+    () => rosterLoader?.state(userId),
+    () => undefined,
+  );
+  const badge = rosterStateBadge(state, isDeactivatedRow(row), t);
+  if (!badge) return <UnauthorizedUserMarker loader={grantLoader} userId={userId} t={t} />;
+  return (
+    <Badge
+      variant="outline"
+      className="shrink-0 border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+      title={badge.hint}
+      data-testid="managed-users-roster-state"
+      data-roster-state={state}
+    >
+      {badge.label}
     </Badge>
   );
 }

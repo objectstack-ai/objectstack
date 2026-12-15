@@ -2956,6 +2956,11 @@ const ja = {
         inviteLine: "この環境はクラウドで管理されています。メンバーの招待はクラウドの組織で行ってください。招待されたユーザーは初回サインイン時にここに表示されます。「未認可」と表示されたユーザーは、全メンバー共通のアクセス以外に何も持っていません。権限セットまたは役職を割り当ててください。",
         unauthorized: "未認可",
         unauthorizedHint: "サインイン済みの全メンバーが持つ基本権限以外の権限セットを持っていません。権限セットまたは役職を割り当ててください。",
+        // objectstack#41302 — the roster state the hosting cloud reports for a row.
+        invitationLapsed: '招待が失効',
+        invitationLapsedHint: 'ホスト組織への招待は取り消された、辞退された、または期限切れになりました。行メニューから招待を再送信するか、このユーザーを削除してください。',
+        removedDeactivated: '組織から削除済み · 無効',
+        removedHint: 'ホスト組織のメンバーではなくなりました。行メニューから再有効化すると、新しい招待が送信されます。',
       },
       viewTypeTree: "ツリー",
       viewTypeTreeDesc: "親項目によって自己参照レコードを階層に入れ子にします。",

@@ -3025,6 +3025,11 @@ const pt = {
         inviteLine: "Este ambiente é gerenciado pela nuvem. Convide pessoas para sua organização lá; elas aparecem aqui quando entram pela primeira vez. Um usuário marcado como “Não autorizado” tem apenas o acesso que todo membro tem: atribua a ele um conjunto de permissões ou um cargo.",
         unauthorized: "Não autorizado",
         unauthorizedHint: "Não tem nenhum conjunto de permissões além do básico que todo membro conectado tem. Atribua um conjunto de permissões ou um cargo.",
+        // objectstack#41302 — the roster state the hosting cloud reports for a row.
+        invitationLapsed: 'Convite expirado',
+        invitationLapsedHint: 'O convite para a organização anfitriã foi cancelado, recusado ou expirou. Reenvie-o pelo menu da linha ou remova esta pessoa.',
+        removedDeactivated: 'Removido da organização · Desativado',
+        removedHint: 'Não é mais membro da organização anfitriã. Reativar pelo menu da linha envia um novo convite.',
       },
       viewTypeTree: "Árvore",
       viewTypeTreeDesc: "Aninha registros autorreferenciados em uma hierarquia por um campo pai.",
