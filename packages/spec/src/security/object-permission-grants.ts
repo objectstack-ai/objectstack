@@ -31,8 +31,9 @@ import type { EffectiveObjectPermission, ObjectPermissionVerbTarget } from './pe
  * - **`allowEdit` and `allowDelete` are CONJUNCTIONS too: `read ∧ grant`.**
  *   An object permission that edits or deletes a record also reads it. The
  *   authoring schema refuses an entry that grants either without read
- *   ({@link checkWriteImpliesRead}); this cell is the runtime half, so an entry
- *   stored or built before that refusal existed grants neither verb unread.
+ *   (`checkWriteImpliesRead` in `permission.zod.ts`); this cell is the
+ *   runtime half, so an entry stored or built before that refusal existed
+ *   grants neither verb unread.
  *   `modifyAllRecords` satisfies both halves on its own, since it implies read.
  *   Applied to the MERGED entry (`/me/permissions`, and the evaluator, which
  *   merges the caller's resolved entries before it asks), the read half may
