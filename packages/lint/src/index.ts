@@ -1065,10 +1065,9 @@ export type {
 // `fieldGroups[].visibleWhen`, `inlineColumns[]` predicates), under its own id.
 // #40293 — the same comparand in a list view's `conditionalFormatting[].condition`
 // (views and the `object-grid` / `object-kanban` / `list-view` page blocks),
-// judged against the bound object's options, under its own id and entry.
+// judged against the bound object's options, under its own id, by the same rule.
 export {
   validateValidationRuleOptionLabels,
-  validateConditionalFormattingOptionLabels,
   VALIDATION_CONDITION_OPTION_LABEL,
   FIELD_RULE_OPTION_LABEL,
   DISPLAY_RULE_OPTION_LABEL,
