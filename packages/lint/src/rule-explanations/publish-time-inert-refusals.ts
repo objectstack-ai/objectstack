@@ -190,7 +190,8 @@ export const CONDITIONAL_FORMATTING_OPTION_LABEL_EXPLANATION: RuleExplanation = 
       '`F != \'L\'`, `\'L\' == F`, `\'L\' != F`, or a member of `F in [...]`, with `F` read as `record.F`. The ' +
       'membership spelling `\'L\' in F` on a multiselect or checkboxes field is not read.',
     'Not reported: a list view or block handed rows of its own, which are not the object\'s stored records (a ' +
-      '`data.provider` other than `object`, an `object-grid`\'s `staticData`, an `object-kanban`\'s `data` cards), ' +
+      '`data.provider` of `value`, an `object-grid`\'s `staticData`, an `object-kanban`\'s `data` cards), a list ' +
+      'view on any other provider that is not `object` (such as `schema`), which is simply not judged, ' +
       'an object\'s own `listViews`, a block bound to no object of its own, a label that is also some ' +
       'option\'s value, a literal that is neither a label nor a value (a stored value may lie outside the ' +
       'options), a readonly field, a field whose options come from a shared picklist or that two object ' +

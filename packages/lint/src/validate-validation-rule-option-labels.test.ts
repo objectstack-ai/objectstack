@@ -1018,17 +1018,30 @@ describe('#40293 — a list view\'s conditionalFormatting comparing a choice fie
         ]);
       });
 
-      it('an object-grid on value-provider data, on a bare data array, or on staticData with no data', () => {
+      it('an object-grid on value-provider data, or on staticData with no data on the object arm', () => {
         const blocks = [
           block('object-grid', LABEL, { objectName: 'fx_order', data: { provider: 'value', items: ROWS } }),
-          block('object-grid', LABEL, { objectName: 'fx_order', data: ROWS }),
           block('object-grid', LABEL, { objectName: 'fx_order', staticData: ROWS }),
+          // A bare data array is passed over by the first rung, so staticData beside it is what draws.
+          block('object-grid', LABEL, { objectName: 'fx_order', data: ROWS, staticData: ROWS }),
         ];
         expect(paths({ pages: [page(...blocks)] })).toEqual([]);
         const p = atPageDoor(page(...blocks));
         expect(cfFindings(p.errors), dump(p)).toEqual([]);
         // Control: object-provider data outranks staticData (the first rung wins), so those rows are the store's.
         expect(paths({ pages: [page(block('object-grid', LABEL, { objectName: 'fx_order', data: { provider: 'object', object: 'fx_order' }, staticData: ROWS }))] })).toEqual([
+          'pages[0].regions[0].components[0].properties.conditionalFormatting[0].condition',
+        ]);
+      });
+
+      /**
+       * L2 S2 on PR #41376: the renderer's first rung on the view-data arm
+       * passes over a bare `data` array (and the authored `data` key is
+       * stripped from the props bags), so a grid with `objectName` and a bare
+       * array, and no `staticData`, reads the object's store: judged.
+       */
+      it('⭐ an object-grid with objectName and a bare data array is judged: the rows are the store\'s', () => {
+        expect(paths({ pages: [page(block('object-grid', LABEL, { objectName: 'fx_order', data: ROWS }))] })).toEqual([
           'pages[0].regions[0].components[0].properties.conditionalFormatting[0].condition',
         ]);
       });

@@ -132,11 +132,13 @@
  * `data` and still fetches the rows from the object.
  * The same reading and exclusions as above. Not judged: a list view or block
  * handed rows of its own, which are not the object's stored records and may
- * hold the label itself (a list view's `data.provider` stated as anything but
- * `object`, the same skip as `validate-list-view-field-refs.ts` and
- * `validate-preset-comparands.ts`; an `object-grid`'s value-provider `data`,
- * bare `data` array or, with no `data`, `staticData`, the rungs of
- * `resolveRecordSourceConfig`; an `object-kanban`'s `data` cards, which bypass
+ * hold the label itself (a list view's `data.provider: 'value'`, the provider
+ * that hands rows, where any other provider that is not `object`, such as
+ * `schema`, is simply not judged: the same skip as
+ * `validate-list-view-field-refs.ts` and `validate-preset-comparands.ts`; an
+ * `object-grid`'s value-provider `data` or, with no `data` on the object arm,
+ * `staticData`, the rungs of `resolveRecordSourceConfig`, whose first rung
+ * passes over a bare `data` array; an `object-kanban`'s `data` cards, which bypass
  * the object query), an object's own `listViews` (the object door, outside
  * this ruling's doors), a block bound to no object of its own, and a report
  * (its `conditionalFormatting` is not a key: the parse refuses it).
@@ -596,19 +598,19 @@ const listViewObject = (listView: AnyRec): string | undefined =>
  * Whether a list view or page block hands the renderer rows of its own, so
  * the rows its rules style are not the bound object's stored records and may
  * hold an option's label as written. A list view (and a `list-view` block):
- * `data.provider` stated as anything but `object`. An `object-grid`: `data`
- * on any provider but `object`, a bare `data` array (the props channel lifts
- * it to value rows), or, with no `data`, a `staticData` array — the rungs of
- * `resolveRecordSourceConfig`. An `object-kanban`: any `data`, which replaces
- * the board's own fetch. Such rows are never judged.
+ * `data.provider: 'value'`, the provider that hands rows; any other provider
+ * that is not `object` (`schema`, `api`) is simply not judged. An
+ * `object-grid`: `data` on a provider other than `object`, or, with no `data`
+ * on the object arm, a `staticData` array — the rungs of
+ * `resolveRecordSourceConfig` on the `view-data` arm, whose first rung passes
+ * over a bare `data` array, so a grid with one reads `staticData` or, with
+ * none, the store, and is judged. An `object-kanban`: any `data`, which
+ * replaces the board's own fetch. Such rows are never judged.
  */
 function handsItsOwnRows(listView: AnyRec, blockType: string | undefined): boolean {
   const data = listView.data;
   if (blockType === 'object-kanban') return Boolean(data);
-  if (blockType === 'object-grid') {
-    if (Array.isArray(data)) return true;
-    if (!data) return Array.isArray(listView.staticData);
-  }
+  if (blockType === 'object-grid' && (!data || Array.isArray(data))) return Array.isArray(listView.staticData);
   return isRec(data) && data.provider !== undefined && data.provider !== 'object';
 }
 
@@ -683,9 +685,10 @@ function pageBlockSites(stack: AnyRec): ListViewSite[] {
  * are those of the object the list view binds, read from the stack's
  * `objects` (at the publish door, the objects the runtime gate carries beside
  * the written view or page). A binding to no object this stack holds is not
- * judged, nor a list view or block handed rows of its own (a non-`object`
- * `data.provider`, a grid's `staticData`, a board's `data` cards): those rows
- * are not the object's stored records. The `conditional-formatting-option-label`
+ * judged, nor a list view or block handed rows of its own (`data.provider:
+ * 'value'`, a grid's `staticData`, a board's `data` cards): those rows are not
+ * the object's stored records; any other provider that is not `object` is
+ * simply not judged. The `conditional-formatting-option-label`
  * half of {@link validateValidationRuleOptionLabels}, alone. Pure
  * `(stack) => findings`; never throws. A test seam: exported from this module
  * for the tests, kept off the package's `index.ts`, where the rule ships
