@@ -78,10 +78,11 @@ export const entry: SemanticMigration = {
     + '?package=ID of the row\'s package, /layers there (code and effective) and the execution read there served the '
     + 'row\'s body. It is no longer registered, so the read naming no package and the runtime serve the shipper\'s '
     + 'flow and ?package=ID of the row\'s package answers no item: a caller that read the row there reads nothing. '
-    + 'No metadata door removes that row (the in-process delete at its own address refused NOT_OVERRIDABLE, status '
-    + '403, before and after); it is not armed and stays at rest, so no delete is needed. To keep its effect, '
-    + 're-author it under a name the shipper does not ship, as its package\'s own item where its package has no '
-    + 'claim on the shipper, or as the shipper\'s pair\'s declared override.',
+    + 'No metadata door removes that row while a package ships the name (the in-process delete at its own address '
+    + 'refused NOT_OVERRIDABLE, status 403, before and after), and uninstalling the row\'s package does not remove '
+    + 'it either (by reading, not measured); it is not armed and stays at rest, so no delete is needed. To keep its '
+    + 'effect, re-author it under a name the shipper does not ship, as its package\'s own item where its package '
+    + 'has no claim on the shipper, or as the shipper\'s pair\'s declared override.',
   reason:
     'Two packages with no dependency relation each keep their item of a name under their own package id (ADR-0146 '
     + 'D2, ADR-0048 §3.3), and installing the second changes nothing a stored reference of the first means (ADR-0150 '
@@ -104,7 +105,8 @@ export const entry: SemanticMigration = {
     + 'runtime now agree. A declined flow row so bound was still registered by name under its own package, so the '
     + 'registry counted that package as a second holder: the flow-name resolver refused the bare name and the '
     + 'shipper\'s flow was armed at no step, while the row\'s own address served its body. It now leaves the '
-    + 'registry too, so the shipper\'s flow is armed alone and no read serves the row. '
+    + 'registry too, so the shipper\'s flow is armed alone and no read serves the row\'s body (/layers at its '
+    + 'package still reports the stored row as its overlay). '
     + 'There is no mechanical rewrite: which package\'s item a caller meant is a judgement about that caller.',
   acceptanceCriteria:
     'For every such row: GET /api/v1/meta/TYPE/NAME?package=ID answers it, in both registration orders and after a '
