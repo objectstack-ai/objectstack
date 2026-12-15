@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import 'better-auth/api';
+import '@objectstack/core/egress';
 import { AuthManager } from './auth-manager.js';
 import {
   assertIdentityLinkConfig,
