@@ -1,0 +1,37 @@
+{
+  "number": 41384,
+  "kind": "pull_request",
+  "title": "fix(studio): drop a stray reference from the object save body, and a foreign target on a retype to user (sweep #39767, ost-B round 3)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T04:37:25Z",
+  "updated_at": "2026-12-15T06:48:01Z",
+  "closed_at": "2026-12-15T06:47:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-15T06:47:59Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41384",
+  "body": "Refs #39767\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在 Studio 里只改对象本身（共享模型、对象名称）时，带着遗留关联目标的旧字段不再让发布被拒；把字段类型改成“用户”时，指向其他对象的旧目标随之去掉，保存不再被拒。\n- 为什么做：属于构建检查本周的扫尾清单，是数据模型发布检查评审留下的两条小尾巴（上一轮因文件不在认领范围内退回）。\n- 出错会怎样：最坏情况是某个字段在保存时多删或少删一个无效的关联目标键，影响限于 Studio 保存出的对象定义，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nSweep round 3 for zone ost-B, rows from #37577 (the contract-review follow-ups of the data-model publish checks).\n\n| Row | Disposition |\n|:---|:---|\n| N8: an object-level edit still sends a stray stored `reference` | **Shipped** |\n| Retype `lookup` to `user` keeps a foreign target | **Shipped** |\n| N7: one exported source for the reference types | **Not in this sweep**: still a new cross-package export |\n\n**N8 (shipped).** `dropServedPicklistOptions` in `ui/packages/data-objectstack/src/picklist-binding.ts` is the served-to-authored conversion every object save path applies to its body (DataPillar, EmbeddedItemEditor, PackageOwdOverviewPanel, MetadataService, plus the two Setup pages in plugin-designer and the generic object resource). It now also drops `reference` from a field whose type reads none. The type set is the one Studio's `readsReference` answers: `REFERENCE_VALUE_TYPES` from `@objectstack/spec/data` (an existing export) plus `summary`. It is judged only on a type the spec declares, as the designer's read door does. No new cross-package export: `app-shell` depends on `data-objectstack`, not the reverse, so the set is spelled in `data-objectstack` from the spec export, and a new parity pin in app-shell holds the two answers equal over every spec field type.\n\nA `user` field that names an object other than `sys_user` is deliberately left alone here: `user` reads a reference, and the spec leaves that repair to the author.\n\n**Retype `lookup` to `user` (shipped).** In `ObjectFieldInspector` `changeType`, a retype to `user` now also drops a `reference` other than `sys_user`; `reference: 'sys_user'` is kept. The spec's semantic entry `user-field-foreign-reference-refused` gives the author two repairs: keep the link as a `lookup` on the target, or, \"if a person was meant, keep `type: 'user'` and drop `reference`\". Choosing `user` in the inspector is the author picking the second repair, so dropping the target follows the author's decision instead of making it for them. The retype was already refused at parse (`custom` at `reference`), and the inspector draws no target picker on `user`, so the key could not be seen or cleared there.\n\n## Tests\n\n<details><summary>Pins, ablation, typecheck (head 86feaf13d)</summary>\n\n- `picklist-binding.test.ts`, new describe \"a stray `reference` on a type that reads none\": dropped in both `fields` shapes with other keys kept and the input unmutated; kept on `lookup`, `master_detail`, `user`, `tree`, `summary`; kept on an undeclared type and on a foreign-target `user`; dropped together with served `options` on one field.\n- `ObjectFieldInspector.referenceNameVisible-29629.test.tsx` (the existing retype harness), two new describes: a retype from a lookup on `vendor` to `user` saves without `reference` (`FieldSchema` and the publish gate both clean; the premise check shows the un-dropped shape refused as `custom@[reference]`), a lookup on `sys_user` keeps it; and a parity pin over every `FieldType` option that `dropServedPicklistOptions` keeps `reference` exactly where `readsReference` says it is read.\n- `pnpm --dir ui exec vitest run --maxWorkers=2` on the two files: 2 files, 80 tests passed.\n- **Ablation 1:** `picklist-binding.ts` restored from base 1be6a0956 with tests kept: 46 failed, 34 passed (the stray-reference cases and every non-reading type in the parity pin). Restored.\n- **Ablation 2:** `ObjectFieldInspector.tsx` restored from base: 1 failed, 79 passed (\"a retype from a lookup on another object to user removes reference, so the parse accepts it\"). Restored.\n- `pnpm --filter @object-ui/data-objectstack type-check` exit 0 (after building its dependency closure; it compiles the test files).\n- `@object-ui/app-shell` type-check: NOT MEASURED locally (its dependency closure is the whole UI tree); `Type Check UI` in CI.\n\n</details>\n\n## Acceptance notes\n\n- `dropServedPicklistOptions` is also the step `DraftChangesPanel` applies to both sides of an object diff, so a draft that removed only a stray `reference` now shows no row for it. The key linked no record, so the change row it hid described nothing an author can act on.\n- The function keeps its name; its docblock now states the second key it drops.\n\n## Verification\n\n<details><summary>Derived gate families (dispatch-gates --commands, 39 families, at 86feaf13d)</summary>\n\n- 39 families ran locally, each exit 0 (exit captured per command before any pipe).\n- `--ran` reconciliation: 39 derived, 39 run, 0 NOT-MEASURED.\n- `check:new-line-citations` (ui): 0 new citations.\n\n</details>\n\nRead first: `ui/packages/data-objectstack/src/picklist-binding.ts` (`withoutStrayReference` and its type set), then `changeType` in `ObjectFieldInspector.tsx` (the `dropsReference` line).\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/data-objectstack/src/picklist-binding.test.ts`. Expect every test to pass.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmQpZ1zBGfVzvkQwUvd)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQpZ1zBGfVzvkQwUvd -->\n"
+}

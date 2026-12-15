@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:data",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -21,7 +20,7 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-14T09:58:48Z",
-  "updated_at": "2026-12-15T01:48:49Z",
+  "updated_at": "2026-12-15T02:35:58Z",
   "closed_at": "2026-12-15T01:48:49Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",
@@ -29,7 +28,7 @@
     "type": "Bot"
   },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41262",
   "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01TsNV8FxHZ6UrPZkG1naCE1\n\nSource: topic objectstack-ai/cloud#5729 (phase 1, row O3)\n\n## 维护者速读\n- **问题**：登录页上的第三方登录按钮现在没法给每个登录方式配图标，企微、钉钉、飞书按钮只能显示文字。\n- **本卡做**：给登录方式配置加一个可选的图标字段，从配置一路透到 `/auth/config` 和登录页按钮。厂商无关。\n- **来源**：维护者 2026-12-14 06:53Z「现在开始用 fable 立专题卡」；09:13Z「后续没有可以开工的卡吗」。\n\n## Scope\n- spec: an optional icon field on `OidcProviderConfigSchema` (`packages/spec/src/system/auth-config.zod.ts`, ~285) and on `AuthProviderInfoSchema` (`packages/spec/src/api/auth-endpoints.zod.ts`, ~192). Re-check both line refs before editing.\n- plugin-auth: carry the field into the public `/auth/config` provider list.\n- ui: `ui/packages/auth/src/SocialSignInButtons.tsx` renders the icon when present, falls back to today's rendering otherwise.\n- Shape of the value (URL vs. built-in icon key) follows existing precedent in spec; name the precedent in the PR. Strict schema: an unknown key stays refused.\n\n## Acceptance\n- Spec test for the new field, a plugin-auth test that `/auth/config` returns it, a UI test for the button with and without icon.\n- Widens a published schema, so `Clause-②: yes`; a contract-review-tier review is owed before landing.\n\nGoverning text: ruling objectstack-ai/cloud#5730 comment 7691536361 (vendor-neutral seams stay open, item 1A)."

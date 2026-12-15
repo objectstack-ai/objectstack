@@ -1,0 +1,35 @@
+{
+  "number": 41391,
+  "kind": "pull_request",
+  "title": "test(console): warm FormPage shared-widget chunks at module scope",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T05:23:23Z",
+  "updated_at": "2026-12-15T07:25:17Z",
+  "closed_at": "2026-12-15T07:25:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-15T07:25:15Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41391",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBNZD5yrqzqrYdACw3P166zq)_\nFixes #41353\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感：只改控制台表单页的一个测试文件，产品行为不变。\n- 为什么做：车队吞吐，这个测试在合并队列满载时偶发失败，把无关的 PR 踢出队列。\n- 出错会怎样：最坏是该测试照旧偶发失败，不影响用户，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n`ui/apps/console/src/components/FormPage.sharedWidgets-10179.test.tsx` only (+17/-0 against main). Every form row mounts `getLazyFieldWidget(key)` behind Suspense, and `renderForm()` waits only for the Mood radiogroup, so under queue load a later row (the date picker first) could still be on its skeleton when a case asserted it. The file now settles each row's lazy face at module scope with a top-level `await Promise.all(['date', 'number', 'multiselect', 'lookup', 'boolean', 'radio'].map((key) => getLazyFieldWidget(key).load()))`, imported through the `@object-ui/fields` barrel. `getLazyFieldWidget` caches one component per key, so the face settled is the one the page mounts. The same spelling is already used by `app-shell`'s `useConsoleActionRuntime.createUserRequiredField-28289.test.tsx`. Per `ui/AGENTS.md` 测试纪律: no timeout bump, no `heavyDomTests` entry, no hook warm-up.\n\nThe first round imported the five widget source files by relative path. That put `ui/packages/fields` sources into the console type-check program, and its `noUnusedLocals` read six of their `React` imports as TS6133. That was `Type Check UI` red on 12c47ff4. The barrel route resolves to the fields package's built declarations, so no package source enters the console program.\n\nSame race in the file's other cases, fixed by the same edit: the Agree checkbox is read with a synchronous query in three more cases, and Quantity, Tags and the lookup trigger are read synchronously in the submit case.\n\n## Tests\n<details><summary>Before: delayed widget chunks reproduce the queue failure</summary>\n\nA scratch copy of the file (not committed) delayed each widget module by 3 s through `vi.mock(path, async (importOriginal) => { await sleep(3000); return importOriginal(); })`, standing in for a saturated transform pipeline.\n- Date picker delayed only, no warm-up: `Found a label with the text of: Due, however no form control was found`, the exact queue error from run 49427624729.\n- All five delayed, no warm-up (head 9934bff8 file minus the await block): `Tests 4 failed | 2 passed (6)`.\n- All five delayed, with the barrel warm-up: `Tests 6 passed (6)`. This also shows `.load()` reaches the same module the page mounts: the delay it absorbs is the mocked widget file's.\n</details>\n<details><summary>After: 12 consecutive real runs, and the console type-check</summary>\n\n- `pnpm exec vitest run --maxWorkers=2 apps/console/src/components/FormPage.sharedWidgets-10179.test.tsx`, 12 runs under the verify lock: 12 of 12 exit 0, `Tests 6 passed (6)`.\n- `pnpm exec turbo run type-check --concurrency=2 --filter=@object-ui/console` (the turbo task CI's Type Check UI runs): `Tasks: 81 successful, 81 total`, verdict `command-exit 0`.\n- Reverse check: `tsc --noEmit` in `ui/apps/console` on the 12c47ff4 file gives exit 2 with the same six TS6133 errors as the CI job. On this head it gives exit 0 and 0 errors.\n</details>\n<details><summary>Lint and derived gates (tree of 9934bff8)</summary>\n\n- `pnpm exec eslint` on the file: exit 0.\n- `dispatch-gates.mjs --commands`: 26 families. All 26 ran with exit 0, including `check:type-check-debt` (0 raw tsc errors) and `pnpm --dir ui exec vitest run scripts/` (`172 passed, 2 skipped` files). `--ran` reconciliation: 26 derived, 26 run, 0 UNRUN.\n</details>\n\n## Acceptance notes\n- The barrel route needs a cast to an object type with a `load()` method, because `getLazyFieldWidget` is typed as a plain React component type and the `load` member of its `recoverableLazy` return is not on the public type. The `28289` test uses the same cast.\n- The keys are the widget keys the page resolves. `tags`, a `select` with `multiple: true`, is `multiselect`, which the `sharedFieldResolver-10179` sibling pins.\n- `skip-changeset`: test-only. The console package's `files[]` is `dist` plus plugin entry files, so a `src/**/*.test.tsx` file publishes nothing.\n\n## Verification\nRead first: the `await Promise.all` block under `vi.mock('sonner', …)`, the only hunk. Two-minute check: run the vitest command above. Expect `Tests 6 passed (6)`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzj7Jo7fyFWKKvjqeZG\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzj7Jo7fyFWKKvjqeZG -->"
+}

@@ -1,0 +1,33 @@
+{
+  "number": 41375,
+  "kind": "issue",
+  "title": "rest(public forms): the submit door's own pre-write refusals (required, file field, invalid option) answer in English, not the visitor's language",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-15T03:15:49Z",
+  "updated_at": "2026-12-15T07:56:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41375",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmTTLQZUCz7ZpknTgG4\n\nFiling gate: ① product defect with a named location · Source: fleet (zone ost-U; out-of-scope finding of the #41334 dev report 7721088266, raised to a filing by L1-e 7722051147 on PR #41360; reach: named producer)\nReader: the lane that holds `packages/rest` (zone ost-U of seat repo:objectstack@os-steve took #41334 there)\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open public form required refusal locale` and `renderValidationMessage locale form door` → no open card; nearest #41334 (a rule's refusal from the write, fixed by PR #41360).\nGrading: area:ux · Bug · priority:p2 — the same visitor-facing gap as #41334, one step earlier: a visitor on a translated public form reads the door's own refusals in English.\nreach: named producer — `packages/rest/src/form-routes.ts` (~:888, ~:925-931) renders the door's own pre-write refusals (`required`, the file-field refusal, `invalid_option`) with `renderValidationMessage(...)` and no locale, while the same handler now resolves the visitor's locale (`extractLocale`, PR #41360) for the write.\n\n## What happens\n\nOn `POST /forms/:slug/submit` with `Accept-Language: zh-CN`, a missing required field or a value outside a select's options is refused before the write, in English, on an otherwise Chinese form. After PR #41360, a rule's refusal from the write is in the visitor's language, so the two kinds of refusal now disagree.\n\n## Expected\n\nThe door's own refusals render from the same catalog in the visitor's resolved locale, with the default when none is translated.\n\nDone when: a pin at the door shows the `required` and `invalid_option` refusals in zh-CN and en for two `Accept-Language` values, with a control; the file-field refusal follows the same path."
+}

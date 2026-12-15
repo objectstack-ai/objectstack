@@ -1,0 +1,34 @@
+{
+  "number": 41423,
+  "kind": "pull_request",
+  "title": "fix(plugin-form): draw the inline grid's totals line only where inlineAmountField is declared",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ui",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T07:29:06Z",
+  "updated_at": "2026-12-15T07:44:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41423",
+  "body": "Fixes #41386\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:业务人员在新建/编辑单据和记录页编辑态的明细表格里,只有元数据写明了合计字段的表格才显示合计行和税额汇总;示例应用里发票和报销单的合计照旧显示。\n- 为什么做:落实「元数据明确写了合计的才合计」的裁决,不再按字段名或最后一个金额列去猜合计,避免把数量或单价的加总当成应付金额。\n- 出错会怎样:某个没写合计字段的明细表格会少一行合计,数据本身不受影响;补一行声明即可恢复,也可直接撤回本改动。\n- 要你做什么:无\n\n## What changes\n\n- `deriveDetail` (`@object-ui/plugin-form`) no longer picks a running-total column. `amountField` is the caller's override (a page master-detail entry's `amountField`) or the child FK's declared `inlineAmountField`; otherwise it is absent and no totals line and no Subtotal / Tax / Total stack is drawn. `pickAmountField` and `AMOUNT_LIKE_FIELDS` are deleted (nothing else in the repository read them).\n- The record page's body-table editor (`RecordBodyTableEditor`) gets its total from the same `deriveDetail`, so it now honours `inlineAmountField` too: before, it ignored the declaration and summed the guessed column.\n- `MasterDetailForm.tsx` is not edited: its `d.amountField ?? derived.amountField` now reads only declared values.\n- Shipped apps that show an inline-grid total today now declare it, so their New / Edit form and record page look the same:\n  - `examples/app-showcase` `showcase_invoice_line.invoice`: `inlineAmountField: 'amount'` (totals line and tax stack)\n  - `examples/app-showcase` `showcase_expense_line.expense_report`: `inlineAmountField: 'amount'`\n  - `examples/app-crm` `crm_opportunity_line_item.opportunity`: already declared `inlineAmountField: 'amount'`, unchanged\n- One root changeset (`@object-ui/plugin-form` patch).\n\n## Tests\n\n- `deriveMasterDetail.test.ts`, new describe `deriveDetail draws a total only where it is declared`: no declaration means no `amountField`, with a currency column, an `amount`-named column and a computed column all present, on the derived and the authored-columns paths. The FK declaration is the total on both paths, and an override wins over the FK declaration.\n- `RecordBodyTableEditor.declaredTotal.test.tsx` (new): through the real editor and `GridField`, no declaration draws no `tfoot`. The declaration sums the declared column (12 from `unit_price`, not 22 from `amount`).\n- Re-judged fixtures that pinned the removed derivation:\n  - `deriveMasterDetail.test.ts`: two cases now assert no `amountField`.\n  - `deriveMasterDetail.declaredSpelling.test.tsx`: the declaration was added.\n  - `MasterDetailForm.inlineColumnsSortAmount-11144.test.tsx`: the showcase-shaped child declares it, and a new case shows no stack without it.\n  - `MasterDetailForm.totalsCurrency-11132.test.tsx`: the FK declares it.\n- Readings at head `551ab876`:\n\n<details><summary>plugin-form tests and type check</summary>\n\n- `pnpm --dir ui exec vitest run` over the 7 touched or related plugin-form files: `Test Files 7 passed (7)`, `Tests 97 passed (97)`.\n- The whole `packages/plugin-form/` suite at the first commit (source unchanged since): 9 failures, all in the 4 fixtures re-judged above. Every other test passed: `Tests 9 failed | 2878 passed | 1 skipped`.\n- `pnpm --filter @object-ui/plugin-form type-check` (`tsc --noEmit && tsc -p tsconfig.test.json`; the test program lists all 5 touched test files): exit 0.\n\n</details>\n\n<details><summary>Local gate subset</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` derives 64 families. 62 ran with exit 0.\n- `check:dual-build-cjs-loads` and `check:i18n-coverage` exited 3 (prerequisite not met: they need a full build). They are NOT MEASURED locally and CI runs them.\n- `--ran` reconciliation: 64 accounted, 0 UNRUN.\n- `check-nul-bytes`: exit 0.\n\n</details>\n\n- Ablation: with `deriveMasterDetail.ts` restored to the base, the 6 new or re-judged derive and 11144 pins, and both body-table pins, go red.\n\n## Acceptance notes\n\n- **Account record page, edit state (not changed in this PR).** On the showcase account page, the invoices and projects lists are `relatedList: 'primary'` lookup body tables. In the edit state they are drawn by the same editor, and today it sums a guessed column there. After this PR, that guessed total no longer shows. `inlineAmountField` is a master-detail key (the Studio field form shows it only for `master_detail`), so no declaration was added to these lookups.\n- **Showcase project workspace page (not changed in this PR).** The `object-master-detail-form` Tasks entry declares no `amountField`. Today it derives `estimate_hours` (hours, not money), and after this PR it draws no total. The file is outside this PR's claimed file surface.\n- **Spec description now out of date.** The `.describe` of the master-detail `details[].amountField` in `packages/spec/src/ui/component.zod.ts` still describes the removed derivation, and so do its generated references. That file is outside this PR's claimed file surface.\n- **ADR-0035.** The running-total sentence is amended in a separate governed PR.\n- **Unchanged default.** When a page entry declares `totalField` with no `amountField`, the grid still sums a child column named `amount`. This is the spec's own documented default for that entry, so it is not a derivation and is left as it is.\n\n## Verification\n\n- Read first: `ui/packages/plugin-form/src/deriveMasterDetail.ts` (`declaredAmountField`, the `amountField` line in `deriveDetail`), then `RecordBodyTableEditor.declaredTotal.test.tsx`.\n- Two-minute check: `pnpm --dir ui exec vitest run packages/plugin-form/src/RecordBodyTableEditor.declaredTotal.test.tsx packages/plugin-form/src/deriveMasterDetail.test.ts`. Expected: every test passes.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmTTLQZUCz7ZpknTgG4\n"
+}

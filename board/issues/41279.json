@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-14T12:12:05Z",
-  "updated_at": "2026-12-14T13:12:43Z",
+  "updated_at": "2026-12-15T08:07:53Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41279",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nCategory ③ (maintainer-directed) · Source: topic #41276 (phase 1, row U3)\n\n\n## 维护者速读\n- **问题**：管理员看不出一个岗位最终能对哪些对象做什么，只能逐个权限集去拼。\n- **本卡做**：岗位页「能做什么」页签：按对象列出读、建、改、删、导出和记录范围，标出来自哪个权限集；可选是否计入全体成员。\n- **不做**：改判权规则。\n\n## Phase-1 boundary (applies to every child)\n- UI only. ⛔ No change to authorization evaluation, the security catalog, write gates (`delegated-admin-gate.ts`, the packaged permission-set lock), cold-boot seals, metadata types or override classification.\n- A read-only aggregation endpoint is allowed when a screen needs numbers the client cannot get today; it must reuse the existing resolver (no second implementation of the rules).\n- App-shipped permission sets and positions stay read-only (today's 2026-08-24 lock-and-clone model). Anything the mockup shows only under 「阶段二」 is out of scope.\n\n## Scope\n- Table per object: 读取 / 创建 / 编辑 / 删除 / 导出 / 记录范围 and 来自 (which sets grant it); toggle 「包含全体成员的权限」.\n- Numbers come from the server's resolver. If no read exposes a position's merged access, add one read-only endpoint that calls the existing resolver; ⛔ no client-side recomputation of the rules.\n\n## Mockup and screenshots\n- ![](https://github.com/objectstack-ai/objectstack/blob/51e1b941abeb5d3264ac46f94e3bf4f02245a020/screenshots/setup-08-what-they-can-do.png?raw=true) `#phase=1&go=pos:sales_rep:what`\n\nTo open the interactive mockup at a screen:\n\n```bash\ngit fetch origin evidence/positions-access-redesign\ngit show 51e1b941ab:mockups/positions-v6.html > /tmp/positions-v6.html\n```\n\nThen open `file:///tmp/positions-v6.html#<deep link>` in a browser. Orange pins are change numbers and yellow stickies are design notes; neither is built. Everything inside the white frame is UI to build, copy included. The dark bar's 「阶段」 must stay on **阶段一**.\n\n## Acceptance\n- For a position in the seed data, the tab agrees with `explain` for a holder of only that position on every listed object (a test pins three objects).\n- The read-only admin (no write capability) sees the same page with every write control absent and one line saying they can view but not change.\n- Loading, empty, save-failed and concurrent-edit states exist; the mockup does not draw them, so match the existing Setup pages.\n- zh-CN and en copy both present; zh copy matches the mockup verbatim.\n\n## Known gaps in the mockup (decide in the PR, note under `## Acceptance notes`)\n- Merging record scopes: take the widest, as the server does; the Studio mockup's preview overwrites instead (fix there in U7).\n- Level scopes (本部门 / 本部门及下级) need the enterprise resolver; open-source falls back to 本人. Say so in the cell.\n\n## Where the code is (re-read on `origin/main` before editing)\n- objectui `packages/app-shell/src/views/metadata-admin/AccessExplainPanel.tsx` (existing explain client).\n- objectstack `packages/core/src/security/resolve-authz-context.ts` (read only; the resolver to reuse), `packages/spec/src/security/explain.zod.ts` ~384.\n\n## Business reason\nAdmins today manage access through pages that show internal names, split one task across several pages and jump into Studio. This card is one screen of the redesign the maintainer approved on 2026-12-14; without it the epic's phase 1 cannot be accepted.\n\n## Filing\n- Reader: the `repo:objectstack@os-steve` seat dispatches this card to one `os-dev` PR (UI in objectui, Setup navigation and any read endpoint in objectstack).\n- Dedupe: title searches \"Position holders\", \"position page\", \"permission set editor\", \"access overview\", \"personal exception\", \"Studio access\" — 53 hits in all, none open on this mechanism."

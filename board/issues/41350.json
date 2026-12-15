@@ -2,8 +2,8 @@
   "number": 41350,
   "kind": "issue",
   "title": "Approvals: the refused-restore cause and rule are parsed from stored English prose on every read",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:workflow",
     "finding",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-14T23:21:10Z",
-  "updated_at": "2026-12-15T02:08:28Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-15T02:35:52Z",
+  "closed_at": "2026-12-15T02:35:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41350",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmTTLQZUCz7ZpknTgG4\n\nFiling gate: ② a latent correctness risk with a named location, before first release · Source: fleet (zone ost-U; L2 nit N1 in contract review 7717184471 on PR #41346; reach: named producer)\nReader: the lane that holds `packages/plugins/plugin-approvals` (triage routes; zone ost-U of seat repo:objectstack@os-steve wrote the members)\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open restore refused cause column` → no card.\nGrading: Bug · priority:p2 — preventive. The restore action kind is unreleased (its #40399 changesets are pending), so a choice made now costs no migration; after release, old rows would read wrong.\nreach: named producer — `prior-values-restore.ts` `restoreRefusedNoteText` writes a fixed English sentence into `sys_approval_action.comment`, and `attachRestoreFields` (`approval-service.ts`) derives `ApprovalActionRow.restore_refused_cause` / `restore_refused_rule` (PR #41346) by parsing that sentence on every read, for rows of any age.\n\n## What happens\n\nToday the writer and the readers share constants and three test files pin the strings, so nothing disagrees. But nothing in the tree marks the sentence constants as a stored format. A later rewording of a platform sentence would make older rows answer `app` (the console would say \"a rule or hook of the app refused the write\"), and a reworded app head would drop the rule name.\n\n## Expected\n\nBefore the restore kind's first release, do one of two things. Either store the cause and rule in their own columns on the restore row, written once and read back directly. Or mark the sentence constants as persisted text that old rows are read by, with a pin that fails on any rewording.\n\nDone when: the served cause and rule no longer depend on unmarked prose, either through stored columns (with a pin) or through constants marked persisted (with a rewording pin); the choice is recorded in the PR body."

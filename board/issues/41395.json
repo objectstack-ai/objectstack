@@ -1,0 +1,32 @@
+{
+  "number": 41395,
+  "kind": "issue",
+  "title": "Forward runtime provider fields through oidcProviders, with disableSignUp as the stop on creating people (O1, WeCom epic)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-15T05:54:30Z",
+  "updated_at": "2026-12-15T08:00:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41395",
+  "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufzhgJ7zyqGLCGTCcd5y\n\nSource: topic objectstack-ai/cloud#5729 (phase 1, row O1)\n\n## 维护者速读\n- **问题**：`oidcProviders` 条目现在只透传静态字段，企微这类不走标准 token / userinfo 的厂商没法接入；条目也不过受众闸，没有 `disableSignUp` 就会在首次登录时建人。\n- **本卡做**：透传 `getToken` / `getUserInfo` / `accountSubject` / `authorizationUrlParams` / `disableSignUp`；函数型 `getToken` 答回的 token 默认不落库（条目显式开启才存）；回归测试钉住「不建人」。厂商无关。\n- **来源**：ADR-0166 D2、D3、D4、D6 与其实施拆分 O1 行。\n\n## Scope (ADR-0166 〈Implementation split〉 row O1 — the ADR is the authority; this list only points)\n- plugin-auth `buildPluginList` (`packages/plugins/plugin-auth/src/auth-manager-plugin-list.ts`, the `oidcProviders` branch) forwards the three functions plus `authorizationUrlParams` and `disableSignUp`; `overrideUserInfo`, `mapProfileToUser`, `disableImplicitSignUp` stay un-forwarded (D2 〈What is not forwarded〉).\n- plugin-auth's own entry type extends the spec entry with the three functions and the token-storage opt-in (point 18; its name is this card's choice, D2).\n- `OidcProviderConfigSchema` (`packages/spec/src/system/auth-config.zod.ts`) gains `authorizationUrlParams` and `disableSignUp`. ⛔ `linkByIdentity` is NOT in this card (O2).\n- plugin-auth entry validation (the `AuthManager` assertions): start-time refusal of a reserved authorization parameter and of a function field that is not a function, each naming the entry and the remedy.\n- Same change as `getToken` forwarding: for an entry with a function `getToken`, no token column of the binding holds anything after a link or a sign-in unless the entry opts in.\n\n## Acceptance\n- Real-store regression tests: a `disableSignUp` provider and an unbound identity create nobody under every audience posture and with an invitation pending (`error=signup_disabled`); a bound identity signs its person in.\n- Token-storage tests: default stores nothing; opt-in stores the answered tokens. The S2 probe test of #41248 stays as the token-column pin.\n- Direct sign-in pin: a `disableSignUp` provider stays a candidate (D4).\n- Widens a published schema: `Clause-②: yes`; contract-review-tier review owed before landing.\n\n## Amendments from the Fable evaluation (comment 7725347135)\n- **Size M, effort high** (≈1,300–1,600 lines, one PR). **O1 merges first; O2 (#41396) rebases on it.**\n- **Token stop mechanism**: do NOT wrap `getToken` (its answer must reach `getUserInfo` / `accountSubject` whole). Null the token fields in `account.create.before` and a new `account.update.before`, keyed by `providerId` against entries with a function `getToken` and no opt-in; write explicit `null` on update. Token columns = `access_token`, `refresh_token`, `id_token` and both expiries (`scope` is not a credential). Recommended opt-in name `storeTokens: true`, refused at start without a function `getToken`.\n- **Entry validation** lives in one module called from the `AuthManager` constructor AND `applyConfigPatch`.\n- **Added acceptance**: boot-path test (entry contributed by an `auth:configure` handler is served, each function called); not-forwarded pin (`overrideUserInfo`, `mapProfileToUser`, `disableImplicitSignUp`); `authorizationUrlParams` reaches the URL and a request's own value wins.\n- **Ripples**: `packages/spec/authorable-surface/system.json`, `packages/spec/docs/references/system/auth-config.md`, `auth-config.test.ts`, `content/docs/permissions/sso.mdx`; changeset `Clause-②: yes (widening)`, `Metadata-protocol: added`. Reword the S2 probe test header (keep its mock).\n\n## Before development\n- A Fable evaluation of this card is owed before any dev is dispatched (maintainer, project thread, 2026-12-15 05:52Z 「相关卡片用fable评估之后再开发。」). The evaluation is posted on this card; the claim cites it.\n\nGoverning text: [ADR-0166](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0166-identity-link-and-runtime-provider-fields.md) (merged via #41260; maintainer ruling 7700529258 「其他同意。」), its 〈Implementation split〉 row for this card. Rulings objectstack-ai/cloud#5730 comment 7691536361. Filing go: maintainer 2026-12-15 05:52Z on the seat card 「立阶段 1，马上开 O1 O2」 (split summary objectstack-ai/cloud#5729 comment 7724368203).\n"
+}

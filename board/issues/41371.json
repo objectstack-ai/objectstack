@@ -1,0 +1,30 @@
+{
+  "number": 41371,
+  "kind": "issue",
+  "title": "mcp: run_action refuses an action on a system object with a plain sentence, no ADR-0112 `code` / `status` (runtime answers the same refusal 400 / 403)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-15T02:54:23Z",
+  "updated_at": "2026-12-15T06:07:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41371",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFinding (class b, same defect class as #41066; surfaced by its os-dev report https://github.com/objectstack-ai/objectstack/issues/41066#issuecomment-7721602013, PR #41368).\n\nMCP `run_action` on an action of a system object (e.g. `sys_user`) answers `system object \"sys_user\" is not exposed via MCP: ...` as a plain sentence through `errorResult`. It carries no ADR-0112 `code` / `status`. The source is `systemObjectActionRefusal` in `packages/mcp/src/mcp-http-tools.ts`, and the sentence is pinned by:\n- `packages/qa/dogfood/test/mcp-system-object-action-exposure.dogfood.test.ts` (~l.245);\n- `packages/mcp/src/mcp-action-system-object-exposure.test.ts` (~l.102).\n\nThe runtime answers the same condition 400 from run_action by name (action-dispatch refuse) and 403 from resume_run (`resumeDoorError`). So the action family has three answers for one refusal.\n\nDone when: the MCP refusal carries the structured `code` and `status` every other MCP refusal carries (one status, agreed with the runtime's), and both pins are updated. #41066's fix is the precedent for record tools.\n\nRelated: #41066, #41368."
+}

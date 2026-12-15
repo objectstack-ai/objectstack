@@ -1,0 +1,33 @@
+{
+  "number": 41418,
+  "kind": "pull_request",
+  "title": "feat(plugin-detail): a field tab naming a child-placing group draws the child's table, so the record page keeps details | tabs",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T06:55:37Z",
+  "updated_at": "2026-12-15T06:56:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41418",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9LZoad17YaYAGNEZxRiDxYJ)_\n\nFixes #41075\n\nClaim: 7726021440 (branch `claude/project-thread-dv4l3m`). **Draft:** this head carries the record-page half of ask 1. The spec half (lifting the `fieldTabs` refusal of a group with `relatedList`) joins this PR by claim amendment after #41402 merges, because both edit `packages/spec/src/data/object.zod.ts`. Ask 2 (the inline grid headed by the placing group) is already on `main` (`collectionHeading.ts`); ask 3 (totals only where declared) rides #41386.\n\n## What changes\n\nAsk 1, ruled A (7725445217): a record-page field tab (`ObjectSchema.fieldTabs`) may name a field group that places a child (`fieldGroups[].relatedList`).\n\n- `fieldTabPlacement` takes an optional `placesTable` reader. A placing group named by a tab becomes a table slot at its position among the tab's groups; without the reader (or when the host passes no list the group names) the group is skipped, as before.\n- `buildDefaultTabs` draws each slot's table in the field tab (`BODY_TABLE_PAGE_SIZE`, like the overview's body tables). The table leaves the overview, and the child's own related tab (`keepsTab`, or a side list) is not drawn, so the child has one tab. A tab led by a placing group with no label is titled by its table's title.\n- The partition (`buildDefaultPageColumns`) records each field tab's `tables`. `recordPagePinsDetails` is unchanged: it already reads only the overview, so a page whose tables all sit in field tabs pins again.\n- `bodyTableIdsOf` reads field tabs too, so the host keeps such a table in the record's body set (Edit state editors, totals line, ⤢).\n- `RecordPageColumns`: a field tab holding a table is drawn even with no field group of its own. A tab with exactly one table carries that table's count, as the merged related tab did. The title comes from the group that leads the tab (`fieldTabTitleGroup`, the placing group for a table-led tab). A one-group tab hides its group heading only when it leads with that group. ⤢ on a field-tab table still opens it as a tab of its own.\n\nSeat rules for A (#41407, 7725910191) honoured: `fieldTabs` decides the position, a `relatedLists` entry supplies only the title and columns (the host's `rel.title` / `rel.columns`) and never adds a second tab, and field tabs stay ahead of the related-list tabs. Nothing is added to the child's FK.\n\n## Why\n\nPlacing a child grid on the parent's form also put the child's table among the parent's fields on the record page, and that stopped the wide page from pinning details | tabs. An app had to choose between entering child rows with the parent and a two-column record page (the CRM customer sheet in the card).\n\n## Verification\n\n- `synth/__tests__/fieldTabs-childTable-41075.test.ts` (10 cases) and `__tests__/RecordPageColumns.fieldTabChildTable-41075.test.tsx` (5 cases), each beside its control (the same customer whose `fieldTabs` does not name the placing group). With the synth change reverted, 7 of 10 synth cases fail. With `RecordPageColumns.tsx` reverted, 4 of 5 component cases fail.\n- The whole `@object-ui/plugin-detail` suite: `pnpm --dir ui exec vitest run packages/plugin-detail/` passed (445 files).\n- Screenshots, the gate round and type-check on the final head are still owed. They come once the spec half has joined.\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: follow-up owed — skills/objectstack-ui (record page field tabs), skills/objectstack-data (fieldGroups relatedList)\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [ ] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (The spec half is not on this head yet.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRDMU62gNwteX7dDn2\n"
+}

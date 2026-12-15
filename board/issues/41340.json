@@ -2,8 +2,8 @@
   "number": 41340,
   "kind": "issue",
   "title": "Page-node visible fault face: the objectui skill still says a faulting visible is shown (stale after objectui#13299)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:ai",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T20:26:02Z",
-  "updated_at": "2026-12-15T01:34:26Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-15T04:26:35Z",
+  "closed_at": "2026-12-15T04:25:50Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41340",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DntVZUD9s3n37kAk5x\n\nFiling gate: ② out-of-scope finding from a dispatched PR, class b (named producer). Source: os-dev report 7711398891 on #41032 (PR #41335), routed by the seat. Sibling of #41032 (action predicates); this card is page nodes.\nGrading: area:ai · Bug · p3.\nIf-never-done: shipped-text — the customer-published objectui skill tells agents a page node whose `visible` faults (no `data` root) is shown to everyone, while main withholds it, so agents debug a hidden node expecting a visible one.\n\n## What is false\n- `skills/objectui/guides/schema-expressions.md` ~161-167: the table row \"no `data` root at all … **fails soft to `true`**\" for a predicate, and \"now **shown on every row**; spelled `hidden` it flips the other way\".\n- `skills/objectui/guides/auth-permissions.md` ~375-376: \"Spelled `visible` the same miss flips the other way and the node is shown to everyone.\"\n- Main: a page node whose declared `visible` faults is WITHHELD since objectui#13299 (SchemaRenderer `visibilityFaultOutcome`), pinned by `ui/packages/react/src/__tests__/SchemaRenderer.dataRootUnbound-9308.test.tsx` (leg 7, \"withheld, and LOUD\") and `SchemaRenderer.nodeVisibilityFailClosed-13299.test.tsx`; seen in #41032's measurement (the node gate's WITHHELD report).\n\n## Done when\n- [ ] Both guide locations state the face main has for a faulting `visible` (and say what `hidden` does on the same fault, read from the pins, not assumed).\n- [ ] The interpolation-layer sentences (a text key prints its source characters) are left as they are unless also false.\n- [ ] Both files sit at 0 token headroom: pay in the same file; no ceiling raise. `Clause-②: no`, `Metadata-protocol: none`. Governed path (`skills/**`): Tier H.\n\nRe-check: `git grep -n \"fails soft to\" -- skills/objectui/guides/schema-expressions.md` and `git grep -n \"shown to everyone\" -- skills/objectui/guides/auth-permissions.md`\nReader who acts: the area:ai zone of seat repo:objectstack@zhuangjianguo.\nDedupe: `is:issue is:open 13299 visible skill` → #41032 only (action predicates, not page nodes)."

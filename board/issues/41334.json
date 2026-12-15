@@ -2,8 +2,8 @@
   "number": 41334,
   "kind": "issue",
   "title": "rest(public forms): the submit door answers a validation rule's refusal in the source language, not the visitor's",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:ux",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T19:16:28Z",
-  "updated_at": "2026-12-15T02:25:04Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-15T06:38:36Z",
+  "closed_at": "2026-12-15T03:43:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41334",
   "body": "repo:hotcrm@sunhaolin · sunhaolin · session_017xRBcUw9sF4Qi9Ws7RFFwM\n\nFiling gate: ① a product defect with a named location (`packages/rest/src/form-routes.ts`, the submit door's execution context) · Source: fleet (found twice on objectstack-ai/hotcrm#3004: by its developer over REST and by its independent reviewer in a browser; the code location re-read by the seat on `main` `3aa33e3d`)\nDedupe: `repo:objectstack-ai/objectstack is:issue public form submit locale refusal` → 134 hits, first page none this; `… forms submit accept-language` → 32 hits, nearest #38507 (closed: the `Vary: Accept-Language` header on these answers) and #23497 (closed: `GET /forms/:slug` labels); `… form-routes locale` → 45 hits, nearest #34806 (closed: the GET's pair bundle). None is the submit door's message language.\nReader: the objectstack lane, after triage routes it.\nGrading: area:ux · Bug · Cosmetic (UX rule) · end users, on a supported public surface · measured downstream on 19.0.0, location read on `main`.\nIf-never-done: user-visible — a visitor on a translated public form reads the refusal of a both-empty or rule-breaking submission in the package's source language, on a form whose labels are all in their own.\n\n## 维护者速读\n\n公开表单(访客不登录就能填的那种)提交被对象上的校验规则拒绝时,提示语是应用的源语言(英文),不跟访客的浏览器语言走;同一条规则走登录后的记录接口,就会给出语言包里的中文句子。表单的标题和字段名是翻译过的,所以访客会在中文表单上看到一句英文报错。不涉及数据和权限,只是提示语言。\n\n## Problem\n\nA validation rule's message is translated per locale in a package's translation bundle (`objects.<object>._validations.<rule>.message`). The record door (`POST /api/v1/data/:object`) answers the bundle's sentence for the caller's `Accept-Language`. The public form submit door does not.\n\n- `packages/rest/src/form-routes.ts:773-778` builds the submission's execution context as `{ publicFormGrant, permissions: ['guest_portal'], anonymous: true, principalKind: 'guest' }`. It carries no request locale.\n- The authenticated transport passes one: `packages/rest/src/rest-server.ts:3613`, `requestLocale: this.extractLocale(req)`.\n- The same file already reads the visitor's locale for the form's own schema (`form-routes.ts:498`, `extractLocale(req, i18n)`), and its catch already marks the answer as varying by language (`:994-997`, from #38507).\n\n## Reproduction (downstream, ObjectStack 19.0.0, HotCRM's web-to-lead form)\n\nMeasured on objectstack-ai/hotcrm#3004 at `fc494362`, whose `crm_lead` carries a script rule `person_name_required` with a zh-CN pack sentence:\n\n1. Record door, `Accept-Language: zh-CN`, a lead with both name parts empty → `400 VALIDATION_FAILED` with the zh-CN sentence 「请填写姓氏或名字，至少填一项。…」 (pinned by that PR's `test/person-name-at-least-one.test.ts`).\n2. Public form, browser locale zh-CN, `/_console/f/contact-us`, both name fields empty → the submit answers 400 with the English sentence \"Enter a first name or a last name. Either one can hold the whole name.\" on an otherwise Chinese form (the reviewer's browser reading). The developer measured the same over REST with `Accept-Language: zh-CN`, and reports that the lead's existing `email_required` rule (\"Email is required\") answers in English at this door too, on HotCRM `main`.\n\nNot measured by the seat itself; the two readings are independent of each other.\n\n## To do\n\n- The submit door resolves the visitor's locale the way the form's GET already does and hands it to the write, so a rule's refusal is rendered from the bundle for that locale.\n- A pin at the door: one form, one object rule with a translated message, two `Accept-Language` values, two sentences.\n\n## Acceptance\n\n- A visitor whose browser asks for a locale the package translates reads a validation rule's refusal in that locale at `POST /forms/:slug/submit`, as a signed-in user does at the record door.\n\n## Downstream\n\nobjectstack-ai/hotcrm#2684 ships with this gap stated in its changeset; nothing in HotCRM routes around it."

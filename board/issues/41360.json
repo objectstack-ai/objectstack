@@ -2,9 +2,9 @@
   "number": 41360,
   "kind": "pull_request",
   "title": "fix(rest): public form submit refuses in the visitor's locale",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-15T02:23:38Z",
-  "updated_at": "2026-12-15T02:25:19Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-15T03:43:25Z",
+  "closed_at": "2026-12-15T03:43:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-15T03:43:23Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41360",
   "body": "Fixes #41334\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 访客在公开表单上提交被对象校验规则拒绝时,提示语现在跟访客浏览器语言走(例如中文),此前一律是应用源语言(英文)。\n- 修的是“公开表单提示语言不随访客”的问题,替下游 HotCRM 的网页留资表单解决中文表单上冒出英文报错。\n- 只影响拒绝提示的语言,数据、权限和是否接收提交都不变;出错最多是提示回到英文,可直接撤回。\n- 无\n\n## What changes\n\n`POST /forms/:slug/submit` built its execution context with no `locale`, so the engine rendered a validation rule's refusal from the source-language message. The door now reads the visitor's locale exactly the way `GET /forms/:slug` already does (`extractLocale(req, i18n)`: `Accept-Language`, then `?locale=`, then the deployment's default locale) and sets it as `locale` on the write's context. The engine's rule-message rendering (`validationMessageContext`) reads that `locale`, as it does for the record door's `requestLocale`.\n\n- A locale alone makes no hook session (`buildSession` asks for an identity first), so the submission's principal is unchanged.\n- If the i18n service cannot be resolved, the door falls back to the request's own parse; a failed service never fails the submission.\n\nRead before (by risk):\n1. `packages/rest/src/form-routes.ts`, the hunk before `const context: any = {` in the submit handler.\n2. `packages/rest/src/public-form-routes.test.ts`, the last `describe` (#41334).\n\nTwo-minute check: `pnpm --filter @objectstack/rest exec vitest run --maxWorkers=2 src/public-form-routes.test.ts -t 41334` shows 3 passing tests. Remove the `locale` spread line in `form-routes.ts` and the zh-CN case goes red with the English sentence.\n\n## Tests\n\nThe pin runs at the door against the real write: the registered route handler, the real `ObjectStackProtocolImplementation.createData`, and a real `ObjectQL` over SQLite. One form, one object with a script rule `person_name_required` whose message the bundle translates (en and zh-CN), and an i18n service shaped like the served adapter. Only the form's own resolution (`getMetaItems`) is the file's existing harness.\n\n- `Accept-Language: zh-CN` returns `400 VALIDATION_FAILED`. The `rule_violation` entry carries the zh-CN sentence, and the English one appears nowhere in the answer.\n- `Accept-Language: en` returns the English sentence, and the zh-CN one appears nowhere.\n- CONTROL: a submission the rule admits gets `201` with an id. So the refusals come from the rule, not from the harness.\n\n<details><summary>Pin, ablation and the form-door suites (head 19248418)</summary>\n\n```\nsrc/public-form-routes.test.ts            Test Files 1 passed (1)   Tests 26 passed (26)\n-t 41334                                  Tests 3 passed | 23 skipped (26)\n\nAblation (scripts/ablation-replace.mjs --delete of the `...(visitorLocale ? { locale: visitorLocale } : {}),` line):\n  ok mutation landed: anchor 1 -> 0, blob 37adf76b4f29 -> c0fc974d1616\n  × Accept-Language zh-CN reads the rule's refusal in that locale\n  Expected: \"请填写姓氏或名字,至少填一项。\"\n  Received: \"Enter a first name or a last name. Either one can hold the whole name.\"\n  Tests 1 failed | 2 passed | 23 skipped (26)\n  ok restored: blob == HEAD (37adf76b4f29) and `git diff HEAD` is empty\n(The en case stays green under the ablation. English is the source language, so it is the control for direction.)\n\nThe 27 rest test files that name the submit door or form-routes:\n  Test Files 27 passed (27)   Tests 1447 passed | 26 skipped (1473)\n\npnpm --filter @objectstack/rest typecheck   exit 0 (test layer: 0 errors under tsconfig.test.json)\n```\n</details>\n\nThe full `@objectstack/rest` suite did not finish inside the container's 10-minute foreground limit. It is NOT MEASURED locally and runs in CI's Test Core.\n\n## Acceptance notes\n\n- The door's own pre-write refusals (`required`, the file-field refusal, `invalid_option`) still render in English through `renderValidationMessage` with no locale. The card covers the rule's refusal from the write, and this PR leaves those refusals unchanged. carrier: none.\n- A `VALIDATION_FAILED` answer carries no `userMessage`, so `answerVariesByLanguage` does not mark it, and this door adds no `Vary: Accept-Language` to a refusal that now varies by language. The record door treats the same body the same way (#38316's rule). This PR does not change it.\n\n## Verification\n\nLocal gate subset: `dispatch-gates --commands`, 72 commands derived from merge base `c0dbbccf3`, run at head `19248418`. The report lists each exit code. 69 exited 0. Three did not produce a verdict: `check:dual-build-cjs-loads` (PREREQUISITE NOT MET: it needs a full-tree build), and `check:query-options-erasure` and `check:type-check-debt` (both stopped by my 300 s local timeout). All three are NOT MEASURED locally and run in CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmTTLQZUCz7ZpknTgG4\n"

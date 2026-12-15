@@ -1,0 +1,37 @@
+{
+  "number": 41364,
+  "kind": "pull_request",
+  "title": "fix(spec): email template subject row declares a single-line text type",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:system",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T02:32:28Z",
+  "updated_at": "2026-12-15T03:45:14Z",
+  "closed_at": "2026-12-15T03:45:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-15T03:45:12Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41364",
+  "body": "Fixes #41184\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:管理员在 Studio 编辑邮件模板时,主题超过 80 个字符也仍是单行输入框,不再变成多行文本框。\n- 为什么做:这是元数据表单单行字段问题的规格那一半,渲染那一半已经合入,现在由邮件模板表单声明主题为单行。\n- 出错会怎样:最坏情况是主题输入框外观不对,不影响已保存的数据;改动只是表单布局,可直接撤回。\n- 要你做什么:无\n\n## What changes\n- `packages/spec/src/system/email-template.metadata-form.ts`: the Subject row declares `type: 'text'`. That is the form spec's own single-line spelling (a `FieldType` value; `widget` is a free string), the one most registered forms already use for single-line rows (`app.name`, `view.label`, `hook.name`, `flow.successMessage`), and the one the renderer honours since PR #41237: `inferWidget` resolves it to `text`, so the 80-character arm no longer applies to the row. A stored subject that already holds a line break still opens in a textarea, so an edit cannot drop it.\n- The two comments that claimed the row was single-line before it was (\"The subject is a single-line input.\" in the docblock, \"The plain string row is the single-line input.\" on the row) now say what the declaration does.\n- New pin `ui/packages/app-shell/src/views/metadata-admin/__tests__/email-template-subject-single-line-41184.test.tsx`, against the real `email_template` form and its served schema: an 81-character subject renders an INPUT that holds the whole value; CONTROL: the same form with the subject row reduced to `{ field, required }` renders a TEXTAREA for the same value.\n- Root changeset `.changeset/41184-email-subject-single-line.md`, `@objectstack/spec` patch.\n\n## Tests\n<details><summary>Pin and the neighbouring suite (head 110e424e)</summary>\n\n`pnpm --dir ui exec vitest run --maxWorkers=2 .../email-template-subject-single-line-41184.test.tsx .../skill-instructions-textarea-40936.test.tsx`: `Test Files 2 passed (2)`, `Tests 20 passed (20)`.\n</details>\n\n<details><summary>Ablation: the spec declaration removed</summary>\n\n`scripts/ablation-replace.mjs` replaced the row with `{ field: 'subject', required: true }` (anchor 1 to 0, blob ee5fde29 to a371a7ea), spec rebuilt: `× an 81-character subject draws in a one-line input` with `expected 'TEXTAREA' to be 'INPUT'`, `Tests 1 failed | 1 passed (2)`; the CONTROL stayed green. Restored: blob equals HEAD, `git diff HEAD` empty, spec rebuilt, `Tests 2 passed (2)`. The dist preflight marker was a spelling this build does not emit on one line, so its absent reading proves nothing; the red-then-green flip through the rebuilt `dist/` is the evidence the mutation reached what the suite consumes.\n</details>\n\n## Screenshots\nLocal `app-todo` (`os dev --fresh --seed-admin`) with the console HMR dev server proxied to it; Studio, `/studio/com.example.todo/metadata/email_template/new`, a 120-character subject typed in. Before = `origin/main`'s Subject row with `@objectstack/spec` rebuilt (local only, not committed); after = head 110e424e.\n\n- Desktop 1280, light, after: Subject is a one-line input (INPUT, 40px tall) holding the full 120-character value. `/mnt/project-files/objectstack-seat-os-steve/card-41184/screenshots/email-template-subject-after-desktop-1280-light.png`\n- Phone 390, light, after: Subject is a one-line input (INPUT, 40px), value scrolls inside it. `/mnt/project-files/objectstack-seat-os-steve/card-41184/screenshots/email-template-subject-after-phone-390-light.png`\n- Desktop 1280, light, before (`origin/main`): the same subject draws a multi-line box (TEXTAREA, 98px). `/mnt/project-files/objectstack-seat-os-steve/card-41184/screenshots/email-template-subject-before-desktop-1280-light.png`\n- Phone 390, light, before (`origin/main`): multi-line box (TEXTAREA, 114px). `/mnt/project-files/objectstack-seat-os-steve/card-41184/screenshots/email-template-subject-before-phone-390-light.png`\n- Neighbouring page, desktop 1280, light: Studio Flow list of the same app, four rows. `/mnt/project-files/objectstack-seat-os-steve/card-41184/screenshots/neighbour-studio-flow-list-desktop-1280-light.png`\n\n<details><summary>UI quality self-check against the shots</summary>\n\n① Pass: the Subject row stays inside its own section card. ② Pass: Save stays in the editor header, unchanged. ③ Not applicable: a form, not a list (the neighbour list is a table). ④ Pass: the Writable state is a badge, unchanged. ⑤ Pass: at 1280 the input spans the card width, as the Name, Label and Locale inputs do. ⑥ Pass: the Subject input has the same height, border and type as the other one-line inputs on the page and the shell matches the neighbouring Flow list. At 390, Studio shows its own banner saying it is built for a desktop screen; that is unchanged by this diff.\n</details>\n\n## Acceptance notes\n- No schema, key or value changes: this is a form layout row in `METADATA_FORM_REGISTRY`.\n- The PR #41237 registry walk (\"no plain-string row a registered form declares single-line draws an 81-character value in a textarea\") now also covers `email_template.subject` on its own.\n- The pin is a new file under `__tests__/`, as the claim's file surface names. The existing `skill-instructions-textarea-40936.test.tsx` already holds a `#41041` describe for this row's short values; it was left untouched (outside the claimed surface).\n\n## Verification\nRead first: `packages/spec/src/system/email-template.metadata-form.ts` (the Subject row), then the new test file.\nTwo-minute check: in Studio open any email template, paste a subject of 81+ characters: the Subject row stays a one-line input.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmTTLQZUCz7ZpknTgG4\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmTTLQZUCz7ZpknTgG4 -->"
+}

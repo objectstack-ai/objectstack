@@ -1,0 +1,32 @@
+{
+  "number": 41370,
+  "kind": "issue",
+  "title": "objectui skill: schema-expressions data-root table — state the measured outcome of the two other predicate rows (bare-string spelling withholds/removes the node) and pin the template spelling",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-15T02:53:54Z",
+  "updated_at": "2026-12-15T07:45:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41370",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFinding (class b, out of scope of #41340; surfaced by its os-dev report https://github.com/objectstack-ai/objectstack/issues/41340#issuecomment-7721173298, PR #41362).\n\n`skills/objectui` `schema-expressions.md`, data-root predicate table: #41340 corrects one row. The table's two other predicate rows still say `false`:\n- `data` bound to the adapter with no `status` member;\n- `data` present and undefined.\n\nMeasured on main c0dbbccf3bc:\n- With the template spelling, the predicate evaluates `true`.\n- With the same source as a bare string, CEL faults on the missing key, and the node is not rendered. Under `visible` it is WITHHELD. Under `hidden` the node is REMOVED, where `false` would have shown it.\n\nA published skill teaching `false` here leads authors (and AI) to the wrong visibility expectation.\n\nDone when: both rows state the measured outcome per spelling, and the caption agrees. This is a governed skills edit (Tier H, fable L2), with token headroom paid in the same file.\n\nRelated: #41340, #41362."
+}

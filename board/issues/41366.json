@@ -1,0 +1,37 @@
+{
+  "number": 41366,
+  "kind": "pull_request",
+  "title": "fix(platform-objects): zh-CN invite_user position leaves say 岗位 (#39768 sweep)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T02:36:43Z",
+  "updated_at": "2026-12-15T04:41:30Z",
+  "closed_at": "2026-12-15T04:41:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-15T04:41:28Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41366",
+  "body": "Refs #39768\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 中文界面里管理员邀请新成员时，业务单元说明和岗位字段的名称、说明从「职位」统一为「岗位」，与系统其他地方一致。\n- 属于每周界面体验巡检，替中文管理员消除同一概念两种叫法的困惑。\n- 只影响中文文案，出错也只是措辞不一致，可直接撤回。\n- 无\n\n## What changes\n- `packages/platform-objects/src/apps/translations/zh-CN.objects.generated.ts`: the 12 `_actions.invite_user.params` leaves of sys_user, sys_organization, sys_member and sys_invitation (`businessUnitId.helpText`, `positions.label`, `positions.helpText`) now say 岗位, the term the rest of the bundle uses (sys_position, the create-user and add-member params). Leaf values only; the file header allows hand-editing leaves. The zh-CN source-hash table has no entry for these paths, so no regen is involved.\n- New pin `invite-user-position-term-39768.test.ts`.\n- `.changeset/39768-zh-cn-invite-position-term.md`: patch for `@objectstack/platform-objects`.\n\n## Sweep rows (card #39768, measured at origin/main c0dbbccf; re-read at 329d0b90)\nAlready fixed on main, to be ticked by the zone: #39381, #38859, #38785, #38139, #37977, #37344, #36937, #36099.\nSpot-checked:\n- #39381: `packages/services/service-sms/src/capability-arg.ts:90` now reads \"Setup → Notifications → SMS Channel → Provider\"; `packages/platform-objects/src/system/sys-exchange-rate.object.ts:12` reads \"Setup → Company Settings → Language & Region → Default currency\".\n- #38859: `ui/packages/layout/src/NavigationRenderer.tsx:246` \"Contract: a resolver's answers are fixed for its identity\", `:257` states what a resolver may keep (its own lifetime, never across a metadata version); icon/colour siblings documented at `:275` / `:284`.\n\nRolled forward (not sweep-sized): the plugin-audit rich-text bound row. Per #40138 the stored side stays markup, so read-then-bound is a design choice, not a sweep fix.\n\n## Tests\n- New pin: 4/4 pass. Ablation: reverting one leaf (sys_member `positions.label`) back to 职位 turns `sys_member invite_user params use 岗位, not 职位` red (1 failed, 3 passed); restored, 4/4 green.\n- `pnpm --filter @objectstack/platform-objects test`: 150 files / 2635 tests passed; `typecheck` exit 0 (after building the dependency closure and the package itself).\n\n## Screenshots\n\n- `/mnt/project-files/objectstack-seat-os-steve/card-39768/screenshots/41366-invite-user-zh-CN-1280.png` (1280 px, light, zh-CN)\n- `/mnt/project-files/objectstack-seat-os-steve/card-39768/screenshots/41366-invite-user-zh-CN-390.png` (390 px, light, zh-CN)\n\nRendered from the PR head (2fc85afe3) with the real `ActionParamDialog` and the real `I18nProvider`/`useObjectLabel` in a throwaway console dev-server page (not committed): the PR's `zh-CN.objects.generated.ts` is fed through the console's `transformSpecTranslations`, the sys_user `invite_user` params (email, role, and the real `INVITE_PLACEMENT_PARAMS`) are localized through `actionParamText` as the runtime does, and the delegable scope plus `GET /api/v1/meta/position` are mocked so the placement pair shows.\n\nWhat fits: the positions param reads 岗位 and its help text and the business-unit help text say 岗位, at both widths; no horizontal overflow (document width = viewport at 1280 and 390), no clipped text, the dialog fits the viewport with Confirm/Cancel visible. Not from this PR: the business-unit picker shows as an ID text box only because the throwaway page has no data source behind the lookup, and the existing placeholders put a space between the words (请选择 角色, 业务单元 的记录 ID).\n\n## Acceptance notes\n- Out of scope, not edited (another zone's file): `ui/packages/i18n/src/namespaces/studio/zh.ts:1528-1537`, the Studio references panel strings, still say 职位.\n\n## Verification\nRead first: the zh-CN leaves at the four `invite_user` blocks (~lines 183-187, 774-778, 894-898, 1074-1078).\nTwo-minute check: `pnpm --filter @objectstack/platform-objects exec vitest run src/apps/translations/invite-user-position-term-39768.test.ts`, expect 4 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmSYVgjcF9mGTvma5yu\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmSYVgjcF9mGTvma5yu -->\n"
+}
