@@ -211,6 +211,7 @@ export function PersonalExceptionsSection({
         setNotice(c('ex.conflict'));
         return null;
       }
+      if (plan.refusedSystemRow) return c('ex.systemRowEnded');
       try {
         if (plan.replaces) {
           try {
@@ -274,7 +275,7 @@ export function PersonalExceptionsSection({
       <h3 className="text-sm font-medium">{c('ex.title', { n: data ? count : 0 })}</h3>
       <p className="text-xs text-muted-foreground">{c('ex.hint')}</p>
 
-      {readOnly && (
+      {readOnly && readFailure === null && (
         <div
           className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
           data-testid="permission-set-exceptions-read-only"

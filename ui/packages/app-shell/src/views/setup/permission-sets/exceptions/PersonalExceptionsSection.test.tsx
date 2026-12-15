@@ -273,6 +273,19 @@ describe('adding an exception', () => {
     expect(adapter.delete.mock.invocationCallOrder[0]).toBeLessThan(adapter.create.mock.invocationCallOrder[0]);
   });
 
+  it('refuses, in a sentence, an add that would delete an ended row the platform maintains, and writes nothing', async () => {
+    rows = rows.map((r) => (r.id === 'ups_4' ? { ...r, granted_by: null } : r));
+    await openAdd();
+    fireEvent.click(screen.getAllByTestId('permission-set-exceptions-add-option').find((o) => o.getAttribute('data-user') === 'u_4')!);
+    fireEvent.change(screen.getByTestId('permission-set-exceptions-add-reason'), { target: { value: 'Back again' } });
+    fireEvent.click(screen.getByTestId('permission-set-exceptions-add-submit'));
+    await waitFor(() =>
+      expect(screen.getByTestId('permission-set-exceptions-add-error')).toHaveTextContent('one the platform maintains, and it has ended'),
+    );
+    expect(adapter.delete).not.toHaveBeenCalled();
+    expect(adapter.create).not.toHaveBeenCalled();
+  });
+
   it('warns on a high-privilege set', async () => {
     await mount({ highPrivilege: 'system functions' });
     fireEvent.click(screen.getByTestId('permission-set-exceptions-add'));
@@ -348,6 +361,15 @@ describe('a caller who may not write the rows', () => {
     expect(screen.queryByTestId('permission-set-exceptions-add')).toBeNull();
     expect(screen.queryByTestId('permission-set-exception-fix')).toBeNull();
     expect(screen.queryByTestId('permission-set-exception-end')).toBeNull();
+  });
+
+  it('whose read is refused too sees only the refusal, never "you can view"', async () => {
+    grants.write = false;
+    readRefusal = Object.assign(new Error('Permission denied: sys_user_permission_set'), { code: 'PERMISSION_DENIED' });
+    await mount();
+    expect(screen.getByTestId('permission-set-exceptions-read-failed')).toBeInTheDocument();
+    expect(screen.queryByTestId('permission-set-exceptions-read-only')).toBeNull();
+    expect(screen.queryByTestId('permission-set-exceptions-add')).toBeNull();
   });
 });
 

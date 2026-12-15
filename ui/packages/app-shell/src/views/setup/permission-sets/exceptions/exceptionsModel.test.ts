@@ -46,6 +46,17 @@ describe('personal exceptions model (objectstack#41281)', () => {
     expect(planException('u7', rows, NOW, 'o')).toEqual({ userId: 'u7', replaces: null });
   });
 
+  it('never plans to replace an ended row the platform maintains: the add is refused instead', () => {
+    const ended = exceptionRowsOf({
+      data: [
+        { id: 'g', user_id: 'u8', permission_set: 's', organization_id: 'o', granted_by: null, valid_until: iso(NOW - DAY) },
+        { id: 'h', user_id: 'u9', permission_set: 's', organization_id: 'o', granted_by: 'u9', reason: 'auto-org-admin-grant: x', valid_until: iso(NOW - DAY) },
+      ],
+    });
+    expect(planException('u8', ended, NOW, 'o')).toEqual({ userId: 'u8', replaces: null, refusedSystemRow: true });
+    expect(planException('u9', ended, NOW, 'o')).toEqual({ userId: 'u9', replaces: null, refusedSystemRow: true });
+  });
+
   it('an add needs a person, an end and a reason, asked in that order', () => {
     expect(missingForAdd({ userId: null, endDay: null, reason: '' })).toBe('person');
     expect(missingForAdd({ userId: 'u', endDay: null, reason: '' })).toBe('end');

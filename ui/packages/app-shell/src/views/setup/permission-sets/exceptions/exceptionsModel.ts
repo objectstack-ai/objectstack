@@ -124,6 +124,8 @@ export function orderRows(rows: readonly ExceptionRow[]): ExceptionRow[] {
 export interface PlannedException {
   userId: string;
   replaces: string | null;
+  /** The person's ended row is one the platform maintains: the add would delete it, so it is refused. */
+  refusedSystemRow?: true;
 }
 
 /**
@@ -133,11 +135,17 @@ export interface PlannedException {
  * grant of a set per person and organization is a unique key, so the ended
  * row is removed first, then the new row is written, and the new row's
  * `granted_by` and `created_at` name this add.
+ *
+ * An ended row the platform maintains (`isSystemPermissionSetGrant`) is never
+ * removed from here: the plan carries `refusedSystemRow` and the add writes
+ * nothing, so the platform's own record of that grant stays as it wrote it.
  */
 export function planException(userId: string, rows: readonly ExceptionRow[], nowMs: number, activeOrganizationId: string | null): PlannedException | null {
   const own = rows.filter((r) => r.userId === userId && (activeOrganizationId === null || r.organizationId === null || r.organizationId === activeOrganizationId));
   if (own.some((r) => isListed(r, nowMs))) return null;
-  return { userId, replaces: own.find((r) => statusOf(r, nowMs) === 'ended')?.id ?? null };
+  const ended = own.find((r) => statusOf(r, nowMs) === 'ended');
+  if (ended?.system) return { userId, replaces: null, refusedSystemRow: true };
+  return { userId, replaces: ended?.id ?? null };
 }
 
 /** The payload of a new exception. The end and the reason are required (the card's rule for every new one). */
