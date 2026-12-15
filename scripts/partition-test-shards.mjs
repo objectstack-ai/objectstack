@@ -871,6 +871,21 @@ export function judgeSliceWiring(name, { configFile, configSource, turbo, packag
         'before vitest starts, so every slice of this package runs its WHOLE suite, green.'
     );
   }
+  // The other half of "`test:repo` runs whole, on one slice" (the ci.yml half
+  // is judgeSliceRepoLeg()): the slice leg runs `test:repo` under the same
+  // OS_TEST_SHARD as `test`, so a `test:repo` task that declared the variable
+  // would run its repo project at k/n on that one slice -- and the other
+  // slices of it would run nowhere, green. Contract review of PR #41369, S1.
+  const ownRepo = `${name}#test:repo`;
+  const repoWhere = Object.hasOwn(tasks, ownRepo) ? `turbo.json tasks["${ownRepo}"]` : 'turbo.json tasks["test:repo"]';
+  const repoDef = Object.hasOwn(tasks, ownRepo) ? tasks[ownRepo] : tasks['test:repo'];
+  if (Array.isArray(repoDef?.env) && repoDef.env.includes(SLICE_ENV)) {
+    problems.push(
+      `${name}: ${repoWhere}.env declares ${SLICE_ENV}. The slice leg runs \`test:repo\` on one slice ` +
+        'only, under that slice\'s value, so the repo project would run one slice of its files and the ' +
+        'rest on no shard, green. `test:repo` must not declare it.'
+    );
+  }
   if (configSource == null) {
     problems.push(
       `${name}: no vitest config (${VITEST_CONFIG_NAMES.join(' / ')}) to read ${SLICE_ENV} -- ` +
@@ -3787,6 +3802,27 @@ function selfTest() {
     });
     if (!p.some((m) => m.includes('tasks["@x/sliced#test"].env does not declare OS_TEST_SHARD'))) {
       throw new Error('slice wiring: a package-specific `test` task without the variable was accepted');
+    }
+  });
+  check(() => {
+    // S1 of PR #41369's contract review: `test:repo` runs on one slice only,
+    // so it must stay whole there -- a generic or package-specific
+    // `test:repo` task that declares the variable is refused.
+    const generic = judge({ turbo: { tasks: { ...genericOnly.tasks, 'test:repo': { env: ['OS_TEST_SHARD'] } } } });
+    const own = judge({
+      turbo: { tasks: { ...genericOnly.tasks, 'test:repo': {}, '@x/sliced#test:repo': { env: ['OS_TEST_SHARD'] } } },
+    });
+    const clean = judge({
+      turbo: { tasks: { ...genericOnly.tasks, 'test:repo': { env: ['OS_TEST_SHARD'] }, '@x/sliced#test:repo': {} } },
+    });
+    if (!generic.some((m) => m.includes('tasks["test:repo"].env declares OS_TEST_SHARD'))) {
+      throw new Error('slice wiring: a generic `test:repo` task declaring the variable was accepted');
+    }
+    if (!own.some((m) => m.includes('tasks["@x/sliced#test:repo"].env declares OS_TEST_SHARD'))) {
+      throw new Error('slice wiring: a package-specific `test:repo` task declaring the variable was accepted');
+    }
+    if (clean.length !== 0) {
+      throw new Error(`slice wiring: a package-specific \`test:repo\` that overrides a declaring generic one was refused: ${clean.join(' | ')}`);
     }
   });
   check(() => {
