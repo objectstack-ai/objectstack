@@ -862,12 +862,9 @@ describe('#40293 — a list view\'s conditionalFormatting comparing a choice fie
   const VALUE = "record.status == 'confirmed'";
 
   describe('#40293 — the doors that save views and pages run the label check', () => {
-    it('its own entry: on the view and page publish doors and on all three CLI commands, not on the object doors', () => {
+    it('rides the #39441 entry, widened to the view and page publish doors, and all three CLI commands', () => {
       for (const type of ['view', 'page']) {
-        expect(runtimeAuthoringRulesFor(type).map((r) => r.name), type).toContain('validateConditionalFormattingOptionLabels');
-      }
-      for (const type of ['object', 'object_extension']) {
-        expect(runtimeAuthoringRulesFor(type).map((r) => r.name), type).not.toContain('validateConditionalFormattingOptionLabels');
+        expect(runtimeAuthoringRulesFor(type).map((r) => r.name), type).toContain('validateValidationRuleOptionLabels');
       }
       for (const command of ['build', 'validate', 'lint'] as const) {
         const stack = { objects: [ORDER], views: [view(LABEL)], pages: [page(block('object-grid', LABEL))] };
@@ -931,6 +928,14 @@ describe('#40293 — a list view\'s conditionalFormatting comparing a choice fie
           'it styles every row or card, and no rule after it is ever reached',
         );
       }
+    });
+
+    it('a view or page write is never charged with a carried object\'s own label rule (the object-door halves cancel)', () => {
+      const locked = { ...ORDER, uiReadonlyWhen: LABEL, validations: [{ name: 'r', type: 'script', condition: LABEL, message: 'm' }] };
+      expect(atViewDoor(view(VALUE), [locked, TASK]).errors.filter((f) => f.rule.endsWith('-option-label'))).toEqual([]);
+      expect(atPageDoor(page(block('object-grid', VALUE)), [locked, TASK]).errors.filter((f) => f.rule.endsWith('-option-label'))).toEqual([]);
+      // Control: the same object at its own door is refused on both rules.
+      expect(runRuntimeAuthoringRules({ type: 'object', item: locked, context: { objects: [TASK] } }).errors.filter((f) => f.rule.endsWith('-option-label'))).toHaveLength(2);
     });
 
     it('os validate refuses the same rule with the door\'s finding (rule, message, hint)', () => {

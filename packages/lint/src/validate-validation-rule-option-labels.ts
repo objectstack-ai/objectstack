@@ -113,10 +113,12 @@
  * with `==` or `in` the rule never styles a row; with `!=` or a negated `in`
  * it styles every row, and no rule after it is ever reached.
  *
- * Its own id, so the refusal names the position it judged and the doors it
- * runs at are its own (`view`, `page`). A cross-type read: the rule's options
+ * Its own id, so the refusal names the position it judged; the same entry,
+ * whose doors now include `view` and `page`. A cross-type read: the rule's options
  * are the BOUND object's, read from the snapshot's `objects`, which the
- * runtime gate carries on every write type ({@link validateConditionalFormattingOptionLabels}).
+ * runtime gate carries on every write type; on those doors the object-door
+ * halves above judge only the carried objects, the same in every pass, so the
+ * differential charges a view or page write with its own rules alone.
  * Judged on each list view a `views[]` entry carries (the rungs
  * `validate-list-view-field-refs.ts` walks: the flattened list overlay, the
  * ViewItem record's `config`, `list`, each `listViews.<key>`, bound by its own
@@ -237,6 +239,7 @@ export function validateValidationRuleOptionLabels(stack: unknown): ValidationRu
   judgeValidationRules(stack, optionFields, findings);
   judgeFieldRules(stack as AnyRec, optionFields, masters, findings);
   judgeDisplayRules(stack as AnyRec, optionFields, findings);
+  judgeConditionalFormatting(stack as AnyRec, optionFields, findings);
   return findings;
 }
 
@@ -647,13 +650,24 @@ function pageBlockSites(stack: AnyRec): ListViewSite[] {
  * are those of the object the list view binds, read from the stack's
  * `objects` (at the publish door, the objects the runtime gate carries beside
  * the written view or page). A binding to no object this stack holds is not
- * judged. Pure `(stack) => findings`; never throws.
+ * judged. The `conditional-formatting-option-label` half of
+ * {@link validateValidationRuleOptionLabels}, alone. Pure `(stack) => findings`;
+ * never throws.
  */
 export function validateConditionalFormattingOptionLabels(stack: unknown): ValidationRuleOptionLabelFinding[] {
   const findings: ValidationRuleOptionLabelFinding[] = [];
   if (!isRec(stack)) return findings;
   const optionFields = writableOptionFields(stack);
-  if (optionFields.size === 0) return findings;
+  if (optionFields.size > 0) judgeConditionalFormatting(stack, optionFields, findings);
+  return findings;
+}
+
+/** [#40293] The row-formatting half: every list view's `conditionalFormatting[].condition`. */
+function judgeConditionalFormatting(
+  stack: AnyRec,
+  optionFields: Map<string, ReadonlyMap<string, SelectOptions>>,
+  findings: ValidationRuleOptionLabelFinding[],
+): void {
   for (const { listView, objectName, where, basePath } of [...viewListSites(stack), ...pageBlockSites(stack)]) {
     if (objectName === undefined || !Array.isArray(listView.conditionalFormatting)) continue;
     const options = optionFields.get(objectName);
@@ -672,5 +686,4 @@ export function validateConditionalFormattingOptionLabels(stack: unknown): Valid
       );
     });
   }
-  return findings;
 }
