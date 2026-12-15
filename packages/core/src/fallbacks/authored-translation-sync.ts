@@ -55,7 +55,7 @@
 
 import { applyConversionsToStoredItem, type ConversionNotice } from '@objectstack/spec';
 import { LEGACY_OBJECT_FIRST_KEYS } from '@objectstack/spec/system';
-import type { IDataEngine } from '@objectstack/spec/contracts';
+import type { IDataEngine, II18nService } from '@objectstack/spec/contracts';
 
 import { deepMerge } from './memory-i18n.js';
 
@@ -79,17 +79,13 @@ const OWNER_PROP = '__authoredTranslationSyncOwner';
  * The `i18n` slot as this wirer uses it: the authored-layer replace seam, plus
  * the ownership marker stamped on the instance.
  *
- * [#4251] `replaceAuthoredTranslations` is NOT on `II18nService` — it is the
- * authored-overlay seam service-i18n grew for this sync, and every call site
- * probes for it. `OWNER_PROP` is this module's own marker, stamped on whatever
- * object occupies the slot so two wirers cannot both drive one instance.
- * Declared here rather than erased to `any` so both facts stay legible: what
- * the slot must supply, and what this module writes onto it.
+ * [#41419] `replaceAuthoredTranslations` is the declared, optional
+ * `II18nService.replaceAuthoredTranslations`; the sync still probes for it,
+ * because an engine without it simply serves no authored layer. `OWNER_PROP`
+ * is this module's own marker, stamped on whatever object occupies the slot so
+ * two wirers cannot both drive one instance.
  */
-interface AuthoredTranslationSink {
-  replaceAuthoredTranslations(layer: Record<string, unknown>): void;
-  [OWNER_PROP]?: symbol;
-}
+type AuthoredTranslationSink = II18nService & { [OWNER_PROP]?: symbol };
 
 // Deliberately narrow (language + optional script/region only): item names
 // are snake_case, so a permissive multi-segment pattern would classify names
@@ -253,7 +249,7 @@ export function wireAuthoredTranslationSync(ctx: MinimalCtx): void {
       if (!engine || typeof engine.find !== 'function') return;
       const layer = await readAuthoredTranslationLayer(engine, ctx.logger, { warnedConversions });
       if (layer === null) return; // failed read — keep current layer
-      i18n.replaceAuthoredTranslations(layer);
+      i18n.replaceAuthoredTranslations?.(layer);
       ctx.logger.info?.('[i18n] synced runtime-authored translations', {
         locales: Object.keys(layer),
       });

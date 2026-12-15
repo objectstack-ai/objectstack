@@ -267,8 +267,8 @@ export class FileI18nAdapter implements II18nService {
    * package's list of bundles (`translations`, one `Record<locale, data>`
    * each), loaded in list order as that many `loadTranslations` calls would be.
    *
-   * Not on `II18nService` yet (#41419 adds it); callers probe for it, the way
-   * the authored-translation sync probes `replaceAuthoredTranslations`.
+   * @see II18nService.replacePackageTranslations — [#41419] the declared
+   * contract this implements; the seams call it there.
    */
   replacePackageTranslations(
     packageId: string,
