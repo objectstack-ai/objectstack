@@ -68,6 +68,8 @@ import { isDefaultOrganizationBootstrapTrigger } from './ensure-default-organiza
 import { ensureDefaultOrganizationExists } from './default-organization-invariant.js';
 import { recoverInternalFieldsForSystemRead } from './internal-field-readback.js';
 import { runAttributedToUser } from './auth-actor-attribution.js';
+import { ADMIN_UNLINK_ACCOUNT_PATH, runAdminUnlinkAccount } from './admin-unlink-account.js';
+import { registerIdentityUnlinkNotificationTopic, type IdentityUnlinkMessagingSurface } from './identity-unlink-notice.js';
 import { withSystemContext } from './objectql-adapter.js';
 import { signInClientFingerprint, type AuthEventAuditSurface } from './auth-session-audit.js';
 import { ipRefusalAuditBoundFor, isSignInEndpoint, recordDeploymentListRefusal } from './ip-allow-list-refusal-audit.js';
@@ -1426,9 +1428,10 @@ export class AuthPlugin implements Plugin {
       await runSsoSignInRenewal(ql, ctx.logger);
     });
 
-    // The two auth SMS topics, described for the template topic picker
-    // (`phone-sms-notification-topics.ts`), and this package's bundle, which
-    // holds their texts in 11 languages (`translations/index.ts`), loaded into
+    // The two auth SMS topics and the administrator-unlink notice topic,
+    // described for the template topic picker
+    // (`phone-sms-notification-topics.ts`, `identity-unlink-notice.ts`), and
+    // this package's bundle, which holds their texts in 11 languages (`translations/index.ts`), loaded into
     // the `i18n` service (ADR-0029 D8). On `kernel:ready`, where every service
     // is registered; never throws into boot.
     ctx.hook('kernel:ready', async () => {
@@ -1436,6 +1439,7 @@ export class AuthPlugin implements Plugin {
       let messaging: unknown;
       try { messaging = ctx.getService<unknown>('messaging'); } catch { return; }
       registerPhoneSmsNotificationTopics(messaging, ctx.logger);
+      registerIdentityUnlinkNotificationTopic(messaging, ctx.logger);
     });
 
     // [#23367, ruling A; #40808] Record when this deployment started enforcing the
@@ -5192,6 +5196,41 @@ export class AuthPlugin implements Plugin {
         } catch (error) {
           const err = error instanceof Error ? error : new Error(String(error));
           ctx.logger.error('[AuthPlugin] admin/unban-user failed', err);
+          return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
+        }
+      });
+
+      // ── ADR-0166 D5 (O5): an administrator removes another person's linked
+      // sign-in method. The vendor's `/unlink-account` reads the caller's own
+      // session, so a wrong binding stayed until its owner removed it. Gated
+      // first, before the body is read; the refusals, the unlink record, the
+      // audit row and the notice live in `admin-unlink-account.ts`.
+      rawApp.post(`${basePath}${ADMIN_UNLINK_ACCOUNT_PATH}`, async (c: any) => {
+        try {
+          const actor = await gateAdmin(c);
+          if (actor instanceof Response) return actor;
+          const { status, body } = await runAttributedToUser(actor, () =>
+            runAdminUnlinkAccount(
+              {
+                getAuthContext: () => this.authManager!.getAuthContext() as never,
+                getDataEngine: () => this.authManager!.getDataEngine(),
+                getAuditSink: () => {
+                  try { return ctx.getService<AuthEventAuditSurface>('audit'); } catch { return undefined; }
+                },
+                getMessaging: () => {
+                  try { return ctx.getService<IdentityUnlinkMessagingSurface>('messaging'); } catch { return undefined; }
+                },
+                providerDisplayName: (providerId) => this.authManager!.getProviderDisplayName(providerId),
+                logger: ctx.logger,
+              },
+              actor,
+              c.req.raw,
+            ),
+          );
+          return c.json(body, status as any);
+        } catch (error) {
+          const err = error instanceof Error ? error : new Error(String(error));
+          ctx.logger.error('[AuthPlugin] admin/unlink-account failed', err);
           return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
         }
       });
