@@ -4568,6 +4568,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.position.sets.notFound': 'Permission set "{name}" was not found.',
   'engine.position.sets.readFailed': 'Permission set "{name}" could not be read.',
   'engine.position.sets.open': 'Open this permission set',
+  'engine.list.noProjectPackages': 'No project packages installed',
+  'engine.list.noProjectPackagesHint':
+    'Studio only shows metadata that belongs to a project software package. Install or create a project package to manage its metadata here.',
   'engine.list.emptyType': 'No {type} items registered',
   'engine.list.emptyQuery': 'No matches for "{query}"',
   'engine.list.createHint': 'Click "New" above to create the first {type}.',
