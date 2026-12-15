@@ -18,6 +18,8 @@
 import { beforeAll, describe, it, expect, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
 import { findDeclaredApiAction, isSameOriginApiTarget } from '../apiActionDoor';
+// Paid at collection, not inside the clocked `beforeAll` below (check:test-source-alias).
+import '@object-ui/auth';
 
 // The door reaches the organization hint only through the emit-only export;
 // the emitter is `@object-ui/auth`-internal, so the door's calls are counted
