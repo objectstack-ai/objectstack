@@ -25,7 +25,7 @@
 
 import { describe, it, expect, afterEach, afterAll, vi } from 'vitest';
 import { ObjectKernel, continueAgentChain, runCallerOf } from '@objectstack/core';
-import { ObjectQLPlugin } from '@objectstack/objectql';
+import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
 import { RESUME_AUTHORITY_SERVICE, type AgentRunDispatch, type AgentRunRefusal, type IDataEngine, type IObjectQLEngine, type ResumeSignal } from '@objectstack/spec/contracts';
@@ -1657,11 +1657,11 @@ describe('[ADR-0165 D6] a chain relayed through a flow is still recognised', () 
     await kernel.use(new RecordChangeTriggerPlugin());
     await kernel.bootstrap();
 
-    const objectql = kernel.getService('objectql') as any;
-    const data = kernel.getService('data') as any;
+    const objectql = kernel.getService<ObjectQL>('objectql');
+    const data = kernel.getService<IDataEngine>('data');
     const automation = kernel.getService<AutomationEngine>('automation');
     await attachSqlite(objectql);
-    objectql.registry.registerObject(objectDef('agch'), 'test', 'test');
+    objectql.registry.registerObject(objectDef('agch') as never, 'test', 'test');
     await objectql.syncSchemas();
     await installDefaultOrganization(objectql as never);
     // The flow the agent's answer starts: an escalation to `high` stamps the status.

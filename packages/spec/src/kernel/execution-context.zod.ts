@@ -119,8 +119,10 @@ export const AgentChainSchema = lazySchema(() => z.object({
   agentId: z.string().min(1).describe('The agent definition that run ran (its `name`). Equal to `performedBy.agentId` on that run\'s own writes. The agent record trigger does not start this agent off a write that carries the chain.'),
   length: z.number().int().min(1).describe('How many agent runs the chain holds so far, the run in `runId` included: 1 for a chain a run started, one more for each run that continued it. The agent record trigger starts no agent off a write whose chain has reached the cap.'),
 }).describe('The agent chain a write descends from (ADR-0165 D6): the first run of the chain, the run this write descends from most directly and its agent, and how many runs the chain holds. Provenance, server-constructed, never an authorization input.'));
-/** The agent chain, as {@link AgentChainSchema} declares it. */
-export type AgentChain = z.infer<typeof AgentChainSchema>;
+/** Caller-supplied form of {@link AgentChainSchema}. */
+export type AgentChain = z.input<typeof AgentChainSchema>;
+/** Post-parse form of {@link AgentChainSchema}. */
+export type AgentChainParsed = z.infer<typeof AgentChainSchema>;
 
 export const ExecutionContextSchema = lazySchema(() => z.object({
   /** Current user ID (resolved from session) */

@@ -713,7 +713,7 @@ describe('[ADR-0165 D2 line 7] a refusal is handed over only for a save that pas
     const r = await rig({ refuse: () => { throw new Error('run store down'); } });
     await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: agentWrite(r.ctx, MINE) } as any);
     await settle();
-    expect(await r.engine.findOne('ticket', { where: { id: 't1' }, context: { isSystem: true } } as any)).toMatchObject({ id: 't1' });
+    expect(await r.engine.findOne('ticket', { where: { id: 't1' }, context: { isSystem: true } })).toMatchObject({ id: 't1' });
     expect(r.logger.error).toHaveBeenCalledWith(expect.stringContaining('refusal (same_agent) was not recorded'));
   });
 });
