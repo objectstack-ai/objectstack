@@ -113,6 +113,8 @@ these are the only values that are ever written:
 | `logout` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | session end |
 | `login_failed` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | a refused password sign-in (`/sign-in/email`) that names an existing account |
 | `account_locked` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | the refused sign-in that stamps the account lockout (`lockoutThreshold`, ADR-0069 D2) |
+| `identity_linked` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | a sign-in method's identity bound to a person: every `sys_account` row of a provider created, never the password row (ADR-0166 D5) |
+| `identity_unlinked` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | a person's own unlink (`/unlink-account`) (ADR-0166 D5) |
 | `config_change` | `@objectstack/service-settings` | every successful settings write |
 | `import` | `@objectstack/plugin-auth` admin user import | one run-level row, with `record_id: null` |
 | `platform_admin_standing_change` | `@objectstack/plugin-security` | a change of who holds platform-administrator standing, plus a first-boot baseline |
@@ -129,6 +131,12 @@ authenticated nobody. Its `metadata` carries the endpoint and the refusal's mach
 (`INVALID_EMAIL_OR_PASSWORD`, `ACCOUNT_LOCKED`, …), plus the lock's expiry and threshold on
 an `account_locked` row. It never carries the attempted credential, and an identifier that
 resolves to no account writes no row.
+
+**Binding events.** An `identity_linked` / `identity_unlinked` row is about the person too
+(`sys_user` and their id), but somebody acted, so `actor` is the person unless the event
+names another principal (an administrator's unlink). Its `metadata` names the provider
+(`provider_id`) and the endpoint, never a token, an email or the provider's answer.
+`sys_account` stays outside the row audit, so these rows are the record of who linked what.
 
 ## `sys_audit_log` fields
 
@@ -354,7 +362,7 @@ the standard object API or `services.data`, and through the shipped list views:
 |---|---|
 | `recent` | Everything, newest first |
 | `writes_only` | `create` / `update` / `delete` |
-| `auth_events` | `login` / `logout` / `login_failed` / `account_locked` |
+| `auth_events` | `login` / `logout` / `login_failed` / `account_locked` / `identity_linked` / `identity_unlinked` |
 | `record_views` | `read` — who opened which record |
 | `config_changes` | `config_change` / `import` |
 | `all_events` | Everything, larger page size |
@@ -374,8 +382,9 @@ interface AuthEventAuditSink {
 ```
 
 `AuthSessionAuditEvent.action` is the closed union `'login' | 'logout' | 'login_failed' |
-'account_locked'` (`AuthEventAuditAction`). `@objectstack/plugin-auth` resolves this slot
-lazily and calls it from the session lifecycle and from the password sign-in outcome. It is
+'account_locked' | 'identity_linked' | 'identity_unlinked'` (`AuthEventAuditAction`).
+`@objectstack/plugin-auth` resolves this slot lazily and calls it from the session lifecycle,
+from the password sign-in outcome and from the `sys_account` create and delete hooks. It is
 not a query API: to read audit history, query the `sys_audit_log` object.
 
 ## Retention and archival

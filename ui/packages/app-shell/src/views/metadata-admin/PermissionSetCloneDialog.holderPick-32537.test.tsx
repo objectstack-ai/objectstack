@@ -70,7 +70,7 @@ function renderDialog(sourcePackage?: string) {
 }
 
 const DOOR = '/api/v1/security/permission-sets/sales_rep/clone';
-const BODY = '{"name":"my_rep","label":"My rep"}';
+const BODY = '{"name":"my_rep","label":"My rep","description":""}';
 
 describe('PermissionSetCloneDialog — the holder of a name more than one package holds (objectstack#32537)', () => {
   it('CONTROL: a host that names no package sends the name alone', async () => {

@@ -137,7 +137,7 @@ import { canonicalClientAddress } from './client-address-canonical.js';
  */
 export interface AuthEventAuditSurface {
   recordAuthEvent(event: {
-    action: 'login' | 'logout' | 'login_failed' | 'account_locked';
+    action: 'login' | 'logout' | 'login_failed' | 'account_locked' | 'identity_linked' | 'identity_unlinked';
     /**
      * The event's subject. Every event names one, except a `login_failed` for
      * a sign-in refused before any account could be resolved (the IP
@@ -443,4 +443,64 @@ export async function emitAuthSessionAuditEvent(
   } catch {
     /* never break the auth response — the sink already reported it */
   }
+}
+
+// ── Binding events (ADR-0166 D5) ────────────────────────────────────────────
+
+/** The password row: a credential, never a binding of a sign-in method. */
+const CREDENTIAL_PROVIDER_ID = 'credential';
+
+/** The endpoint a person's own unlink runs through (the vendor's route). */
+export const UNLINK_ACCOUNT_PATH = '/unlink-account';
+
+/** better-auth's `sys_account` row, as the `databaseHooks` see it. */
+interface BetterAuthAccountRow {
+  userId?: unknown;
+  providerId?: unknown;
+}
+
+/**
+ * The `identity_linked` event for a created `sys_account` row, or `null` for
+ * the password row and for a row that names no person or provider. Every
+ * binding a person gains is one, whichever door made it: an explicit link, an
+ * implicit one, the first sign-in that created the person, an SSO sign-in.
+ * The row names the person, the provider and the door; ⛔ never a token, the
+ * identity's address or the provider's answer.
+ */
+export function identityLinkedEventFor(account: BetterAuthAccountRow | null | undefined, ctx: unknown): AuthSessionAuditEventInput | null {
+  return bindingEventFor('identity_linked', account, ctx);
+}
+
+/**
+ * The `identity_unlinked` event for a deleted `sys_account` row, or `null`
+ * when the delete is not a person's own unlink (`/unlink-account`): a removed
+ * person, an administrator's tooling and an erasure have trails of their own.
+ * `actor` names who acted when it is not the person (an administrator's
+ * unlink); absent, the person unlinked it themselves.
+ */
+export function identityUnlinkedEventFor(
+  account: BetterAuthAccountRow | null | undefined,
+  ctx: unknown,
+  actor?: string,
+): AuthSessionAuditEventInput | null {
+  if ((ctx as { path?: unknown } | null | undefined)?.path !== UNLINK_ACCOUNT_PATH) return null;
+  const event = bindingEventFor('identity_unlinked', account, ctx);
+  return event && str(actor) ? { ...event, actor } : event;
+}
+
+function bindingEventFor(
+  action: 'identity_linked' | 'identity_unlinked',
+  account: BetterAuthAccountRow | null | undefined,
+  ctx: unknown,
+): AuthSessionAuditEventInput | null {
+  const userId = str(account?.userId);
+  const providerId = str(account?.providerId);
+  if (!userId || !providerId || providerId === CREDENTIAL_PROVIDER_ID) return null;
+  const path = str((ctx as { path?: unknown } | null | undefined)?.path);
+  return {
+    action,
+    userId,
+    ...signInClientFingerprint(ctx),
+    context: { provider_id: providerId, ...(path ? { endpoint: path } : {}) },
+  };
 }

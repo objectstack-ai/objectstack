@@ -208,16 +208,13 @@ describe('PermissionMatrixEditPage — the ARTIFACT tier locks an env-scope over
     // NOT the package wording either — no read-only PACKAGE is involved.
     expect(packageReadOnlyMarks()).toHaveLength(0);
 
-    // The hint carries the server's own reason, the same place the 403 text
-    // puts it. It names the env hatch only to say the hatch does not open a set
-    // a package ships (ADR-0131 D6, objectui#12141): offered as a remedy here,
-    // it would send the operator to a door the server keeps shut.
-    expect(badge).toHaveAttribute('title', expect.stringContaining('allowEnvironmentOverlay'));
-    expect(badge).toHaveAttribute('title', expect.stringContaining('not_overridable'));
-    expect(badge).toHaveAttribute(
-      'title',
-      expect.stringContaining('OS_METADATA_WRITABLE escape hatch does not open a set a package ships'),
-    );
+    // The hint once carried the server's own reason (the flag, the refusal
+    // code, the env hatch, ADR-0131 D6). objectstack#41215 moved that to the
+    // code comments: the hint now tells the administrator what to do.
+    // objectstack#41215 — the hint is the administrator's: why it is locked
+    // and what to do, with no flag, refusal code or variable in it.
+    expect(badge).toHaveAttribute('title', expect.stringContaining('Save as new'));
+    expect(badge.getAttribute('title')).not.toMatch(/allowEnvironmentOverlay|not_overridable|OS_METADATA_WRITABLE|ADR-\d/);
     // …and never in the label (objectui#4446's rule for this badge slot). The
     // hint is the locked controls' description too (objectstack#39742): its
     // `sr-only` copy is the hint, not a label.

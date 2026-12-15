@@ -188,6 +188,13 @@ const de = {
       openApp: "{{name}} öffnen",
       deployTimeout: "Die Installation wurde erfasst, aber diese Umgebung stellt die App noch nicht bereit. Die Bereitstellung läuft möglicherweise noch – prüfen Sie es gleich erneut. Erscheint sie nie, wurde das Paket womöglich nicht geladen, enthält keine App, oder die App erfordert eine Berechtigung, die Ihnen fehlt.",
       checkAgain: "Erneut prüfen",
+      // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
+      progressElapsed: "Verstrichen: {{time}}",
+      progressSlow: "Die Installation kann eine Weile dauern. Lassen Sie diese Seite geöffnet; sie aktualisiert sich, wenn die Installation abgeschlossen ist.",
+      servedPending: "Installiert. Warten, bis die Umgebung es lädt…",
+      servedLive: "Aktiv. Öffnen Sie die Umgebung, um die neue App zu sehen.",
+      servedFailed: "Installiert, aber die Umgebung konnte es nicht laden.",
+      servedTimeout: "Installiert, aber die Umgebung hat es noch nicht geladen. Der Build läuft möglicherweise noch – prüfen Sie es später erneut.",
       // ADR-0131 D6 — the install modes a package's manifest permits, and
       // what an unmanaged install answers (MarketplacePackagePage).
       mode: {

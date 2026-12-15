@@ -665,6 +665,7 @@ export const ERROR_CODE_LEDGER = {
     'INVALID_REQUEST',
   ],
   '@objectstack/plugin-auth': [
+    'ACCOUNT_LINK_ID_TOKEN_REFUSED', // 400 on POST /link-social whose body carries `idToken`, for every provider, before the vendor's handler runs (ADR-0166 D1 rule 5, `identity-link.ts`): the id-token form of an explicit link never asks the validateUserInfo gate that compares addresses, so only the redirect form is served; `details.location` is `body.idToken`
     'ACCOUNT_LOCKED',
     'ASYNC_NOT_SUPPORTED',
     'AUTH_CONFIG_ERROR',

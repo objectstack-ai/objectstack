@@ -129,7 +129,12 @@ describe('an address below the Setup page (accessDirectoryLocation)', () => {
     ['position/manager/history', '?scope=environment'],
     ['position/new', '?scope=environment'],
     ['position/sales%20rep', ''],
-  ])('a position\'s page is served here, never in Studio: %s %s', (rest, search) => {
+    // objectstack#41280 — so are a permission set, its tabs and the create address.
+    ['permission/admin', '?scope=environment'],
+    ['permission/admin/usage', ''],
+    ['permission/new', '?scope=environment'],
+    ['permission/sales%20rep', ''],
+  ])('a position\'s or a permission set\'s page is served here, never in Studio: %s %s', (rest, search) => {
     expect(accessDirectoryLocation(rest, search)).toBeNull();
   });
 
@@ -140,9 +145,9 @@ describe('an address below the Setup page (accessDirectoryLocation)', () => {
 
   it.each([
     // [rest, search, Studio target] — an item, a create, a history: the editor the environment scope uses.
-    ['permission/admin', '?scope=environment', '/studio/~all/metadata/permission/admin?scope=environment'],
-    ['permission/new', '?scope=environment', '/studio/~all/metadata/permission/new?scope=environment'],
-    ['permission/sales%20rep', '?scope=environment', '/studio/~all/metadata/permission/sales%20rep?scope=environment'],
+    ['sharing_rule/admin', '?scope=environment', '/studio/~all/metadata/sharing_rule/admin?scope=environment'],
+    ['sharing_rule/new', '?scope=environment', '/studio/~all/metadata/sharing_rule/new?scope=environment'],
+    ['sharing_rule/sales%20rep', '?scope=environment', '/studio/~all/metadata/sharing_rule/sales%20rep?scope=environment'],
     // Another type's list is the cross-package list, which stays in Studio.
     ['flow', '', '/studio/~all/metadata/flow'],
   ])('opens in Studio: %s %s', (rest, search, expected) => {
@@ -151,7 +156,7 @@ describe('an address below the Setup page (accessDirectoryLocation)', () => {
 
   it('never sends Studio\'s target back to Setup: one hop', () => {
     for (const [rest, search] of [
-      ['permission/admin', '?scope=environment'],
+      ['sharing_rule/admin', '?scope=environment'],
       ['flow', ''],
     ] as const) {
       const target = accessDirectoryLocation(rest, search)!;

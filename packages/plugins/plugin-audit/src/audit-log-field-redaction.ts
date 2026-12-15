@@ -58,7 +58,8 @@
  *    `scope` stay. A snapshot that is not a JSON object is dropped whole.
  *  - A row of any other action is served as written. Measured per writer on
  *    the tree this landed on: `read`, `login`, `logout`, `login_failed`,
- *    `account_locked`, `import` and `action_invocation` rows write no
+ *    `account_locked`, `identity_linked`, `identity_unlinked`, `import` and
+ *    `action_invocation` rows write no
  *    snapshot; a `config_change` row naming no settings store (the deployment
  *    notice's hide) describes no field of one; a
  *    `platform_admin_standing_change` row's is the deployment's

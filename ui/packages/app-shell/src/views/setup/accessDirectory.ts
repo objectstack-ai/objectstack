@@ -40,6 +40,16 @@ export {
  */
 export const SETUP_POSITIONS_TYPE = 'position';
 
+/**
+ * objectstack#41280 — likewise the permission sets: the list at the type's
+ * list address, each set's page (and its tabs) and the create address below
+ * it. Nothing at or below this segment opens in Studio.
+ */
+export const SETUP_PERMISSION_SETS_TYPE = 'permission';
+
+/** The directory types Setup serves with its own pages, list and items alike. */
+const SETUP_SERVED_TYPES: readonly string[] = [SETUP_POSITIONS_TYPE, SETUP_PERMISSION_SETS_TYPE];
+
 function withQuery(path: string, params: URLSearchParams): string {
   const query = params.toString();
   return query ? `${path}?${query}` : path;
@@ -129,15 +139,16 @@ export function studioAddressAfterSetupMove(address: string): string {
  *  - a list of another type is the cross-package list, which stays in Studio;
  *  - an item, a create or a history opens in Studio, on the same path below
  *    the cross-package leg, the query kept (ADR-0146 D1);
- *  - except positions: each position, its tabs and the create address are
- *    served here ({@link SETUP_POSITIONS_TYPE}); its list is any list.
+ *  - except positions and permission sets: each item, its tabs and the
+ *    create address are served here ({@link SETUP_POSITIONS_TYPE},
+ *    {@link SETUP_PERMISSION_SETS_TYPE}); their lists are any list.
  */
 export function accessDirectoryLocation(rest: string, search: string): string | null {
   const params = new URLSearchParams(search);
   const segments = decodedSegments(rest);
   if (!segments) return ACCESS_DIRECTORY_PATH;
   if (segments.length === 0) return null;
-  if (segments[0] === SETUP_POSITIONS_TYPE && segments.length > 1) return null;
+  if (SETUP_SERVED_TYPES.includes(segments[0]) && segments.length > 1) return null;
   const studio = () =>
     studioMetadataAreaAddress(STUDIO_ALL_PACKAGES_SEGMENT, rest.replace(/^\/+|\/+$/g, ''), { query: params });
   if (segments.length > 1 || !isAccessDirectoryType(segments[0])) return studio();

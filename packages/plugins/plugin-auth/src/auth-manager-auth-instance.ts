@@ -74,6 +74,7 @@ import {
   refuseImplicitAccountLink,
   refuseSsoAddressChangeOutsideProvenDomain,
 } from './implicit-account-linking.js';
+import { linkByIdentityProviderIds, refuseLinkAcrossAddresses } from './identity-link.js';
 import { isPlaceholderEmail } from './placeholder-email.js';
 import { logAfterResponseSendFailure, sendAfterResponseOnPublicDoor } from './run-after-response.js';
 import { isVisitorResendInEndpointContext } from './visitor-verification-resend.js';
@@ -409,6 +410,18 @@ export async function createAuthInstance(this: AuthInstanceHost): Promise<Auth<a
         // an email address (same module): an opaque NameID is no account key.
         const notAnAddress = refuseSsoAccountWithoutAddress(data, this.config.logger);
         if (notAnAddress) return notAnAddress;
+        // ADR-0166 D1 rules 2 and 4, on every link (`link-account`), explicit
+        // or implicit, ahead of the implicit-link rules: through a provider
+        // that declares `linkByIdentity`, only this person's explicit link
+        // passes; through any other, the identity's address must be the
+        // account's, because `allowDifferentEmails` is pinned on below.
+        // Fails closed (`identity-link.ts`).
+        const acrossAddresses = await refuseLinkAcrossAddresses(data, ctx, {
+          declaring: linkByIdentityProviderIds(this.config),
+          resolveContext: () => this.linkingContext(),
+          logInfo: (m, meta) => this.config.logger?.info?.(m, meta),
+        });
+        if (acrossAddresses) return acrossAddresses;
         return (await refuseImplicitAccountLink(data, ctx, {
           requireLocalEmailVerified: this.implicitLinkRequiresLocalEmailVerified(),
           provenDomain,
@@ -448,10 +461,24 @@ export async function createAuthInstance(this: AuthInstanceHost): Promise<Auth<a
         // by our gate (`implicitLinkRequiresLocalEmailVerified`).
         requireLocalEmailVerified:
           (this.config as any)?.account?.accountLinking?.requireLocalEmailVerified === true,
+        // ADR-0166 D1 rule 6: a provider that declares `linkByIdentity` is
+        // trusted, so the vendor's refusal of an untrusted provider that does
+        // not vouch for the address (`linkOAuthAccount`) does not refuse a
+        // placeholder. Trust also opens the vendor's implicit link, which the
+        // gate above closes again for such a provider (rule 2).
         trustedProviders: Array.from(new Set([
           PLATFORM_IDP_PROVIDER_ID,
           ...((this.config as any)?.account?.accountLinking?.trustedProviders ?? []),
+          ...linkByIdentityProviderIds(this.config),
         ])),
+        // ADR-0166 D1 rule 3: the vendor's option is ONE switch for every
+        // provider, so plugin-auth holds it, set AFTER the host's spread so no
+        // host value reaches the vendor (a host that sets it is refused at
+        // entry, `assertIdentityLinkConfig`). The address check it lifts is
+        // put back in the gate above, for every provider that does not
+        // declare `linkByIdentity`; the vendor's other reader of it, the
+        // id-token form of `/link-social`, is refused by the before-hook.
+        allowDifferentEmails: true,
       },
     },
     // Every verification value is a `sys_verification` row: no host session

@@ -216,9 +216,15 @@ export const SysAuditLog = ObjectSchema.create({
       // auth-event sink's account events, called from plugin-auth's password
       // sign-in outcome): a refused sign-in and an account entering the
       // ADR-0069 D2 lockout are auth events, and this preset is where an
-      // administrator looks for them.
+      // administrator looks for them. `identity_linked` / `identity_unlinked`
+      // joined the same way (ADR-0166 D5): a sign-in method bound to a person
+      // or removed from them.
       filter: [
-        { field: 'action', operator: 'in', value: ['login', 'logout', 'login_failed', 'account_locked'] },
+        {
+          field: 'action',
+          operator: 'in',
+          value: ['login', 'logout', 'login_failed', 'account_locked', 'identity_linked', 'identity_unlinked'],
+        },
       ],
       sort: [{ field: 'created_at', order: 'desc' }],
       showRecordCount: false,
@@ -543,6 +549,10 @@ export const SysAuditLog = ObjectSchema.create({
           { label: 'SCIM Manager Unresolved', value: 'scim_manager_unresolved' },
           // #40300: back writer-first (`restore-audit.ts`), appended; no existing value moved.
           { label: 'Restore', value: 'restore' },
+          // ADR-0166 D5, writer-first (`auth-event-audit.ts` binding events,
+          // called from plugin-auth's account hooks), appended.
+          { label: 'Identity Linked', value: 'identity_linked' },
+          { label: 'Identity Unlinked', value: 'identity_unlinked' },
         ],
         label: 'Action',
         required: true,

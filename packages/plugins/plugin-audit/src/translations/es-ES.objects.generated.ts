@@ -47,7 +47,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           audit_signing_key_change: "Cambio de clave de firma de auditoría",
           dataset_query: "Consulta de conjunto de datos",
           scim_manager_unresolved: "Responsable SCIM no resuelto",
-          restore: "Restauración"
+          restore: "Restauración",
+          identity_linked: "Identidad vinculada",
+          identity_unlinked: "Identidad desvinculada"
         }
       },
       user_id: {

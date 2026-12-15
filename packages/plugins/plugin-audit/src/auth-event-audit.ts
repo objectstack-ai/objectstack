@@ -83,6 +83,16 @@
  * ⛔ An account event never carries the attempted credential, in any form.
  * Its `context` is the endpoint, the refusal's machine code and, for a
  * lockout, the lock's expiry and threshold — nothing the caller typed.
+ *
+ * ## Binding events (ADR-0166 D5)
+ *
+ * `identity_linked` and `identity_unlinked` record a sign-in method's identity
+ * bound to a person and removed from them. The row is about the PERSON: it
+ * names `sys_user` and their id, like an account event, but somebody did act,
+ * so `actor` is the principal that acted — the person themselves unless the
+ * event names another (an administrator's unlink). Its `context` names the
+ * provider and the endpoint, and ⛔ never a token, an address or the
+ * provider's raw answer.
  */
 
 import type { IDataEngine } from '@objectstack/spec/contracts';
@@ -103,8 +113,16 @@ export type AuthSessionAuditAction = 'login' | 'logout';
  */
 export type AuthAccountAuditAction = 'login_failed' | 'account_locked';
 
+/**
+ * The two binding events on an account (ADR-0166 D5): a sign-in method's
+ * identity bound to a person (a `sys_account` row of a provider created), and
+ * one removed. `sys_account` stays outside the row audit, so these rows are
+ * the record of who linked what.
+ */
+export type AuthIdentityAuditAction = 'identity_linked' | 'identity_unlinked';
+
 /** Every action this sink writes. */
-export type AuthEventAuditAction = AuthSessionAuditAction | AuthAccountAuditAction;
+export type AuthEventAuditAction = AuthSessionAuditAction | AuthAccountAuditAction | AuthIdentityAuditAction;
 
 /**
  * The account-event actions, as a value — the one place that decides which
@@ -120,6 +138,19 @@ const ACCOUNT_ACTIONS = new Set<string>(AUTH_ACCOUNT_AUDIT_ACTIONS);
 /** Whether `action` is an account event (module note: "two row targets"). */
 export function isAuthAccountAuditAction(action: unknown): action is AuthAccountAuditAction {
   return typeof action === 'string' && ACCOUNT_ACTIONS.has(action);
+}
+
+/** The binding-event actions, as a value (module note: "Binding events"). */
+export const AUTH_IDENTITY_AUDIT_ACTIONS: readonly AuthIdentityAuditAction[] = [
+  'identity_linked',
+  'identity_unlinked',
+];
+
+const IDENTITY_ACTIONS = new Set<string>(AUTH_IDENTITY_AUDIT_ACTIONS);
+
+/** Whether `action` is a binding event (module note: "Binding events"). */
+export function isAuthIdentityAuditAction(action: unknown): action is AuthIdentityAuditAction {
+  return typeof action === 'string' && IDENTITY_ACTIONS.has(action);
 }
 
 /**
@@ -229,12 +260,17 @@ function mayNameNoSubject(action: unknown): boolean {
 /** The object a session event's row names as its target. */
 const SESSION_OBJECT = 'sys_session';
 
-/** The object an account event's row names as its target (module note). */
+/** The object an account or binding event's row names as its target (module note). */
 const ACCOUNT_OBJECT = 'sys_user';
+
+/** Whether the row for `action` is about the person's account rather than a session. */
+function isAboutAccount(action: unknown): boolean {
+  return isAuthAccountAuditAction(action) || isAuthIdentityAuditAction(action);
+}
 
 /** The object the row for `action` is about. */
 function targetObjectFor(action: unknown): string {
-  return isAuthAccountAuditAction(action) ? ACCOUNT_OBJECT : SESSION_OBJECT;
+  return isAboutAccount(action) ? ACCOUNT_OBJECT : SESSION_OBJECT;
 }
 
 /** JSON that cannot throw on a cyclic/odd value — same rule as the CRUD writer. */
@@ -323,8 +359,11 @@ export function createAuthEventAuditSink(opts: AuthEventAuditSinkOptions): AuthE
       const callerSaw = isAuthAccountAuditAction(action)
         ? 'The sign-in attempt itself was answered exactly as it would have been without the ledger, so ' +
           'nothing downstream looks broken'
-        : 'The sign-in/sign-out itself SUCCEEDED and the user holds a valid session, so the API returned 200 ' +
-          'and nothing downstream looks broken';
+        : isAuthIdentityAuditAction(action)
+          ? 'The link or unlink itself SUCCEEDED and the binding is as the person sees it, so nothing ' +
+            'downstream looks broken'
+          : 'The sign-in/sign-out itself SUCCEEDED and the user holds a valid session, so the API returned 200 ' +
+            'and nothing downstream looks broken';
       const message =
         `Auth-event audit write FAILED (${auditFailureCauseSummary(err, detail)}) — the compliance trail is ` +
           `now INCOMPLETE. ${callerSaw}; only the \`sys_audit_log\` row recording the ` +
@@ -385,6 +424,7 @@ export function createAuthEventAuditSink(opts: AuthEventAuditSinkOptions): AuthE
 
       const tenantId = event.organizationId ?? null;
       const accountEvent = isAuthAccountAuditAction(event.action);
+      const aboutAccount = isAboutAccount(event.action);
       const row: Record<string, unknown> = {
         action: event.action,
         // The whole point of the card: the event names its actor. `user_id` is
@@ -396,7 +436,7 @@ export function createAuthEventAuditSink(opts: AuthEventAuditSinkOptions): AuthE
         // ledger to it (and back) rather than being a bare verb: the session
         // for a session event, the account for an account event.
         object_name: targetObjectFor(event.action),
-        record_id: accountEvent ? (subject ?? null) : (event.sessionId ?? null),
+        record_id: aboutAccount ? (subject ?? null) : (event.sessionId ?? null),
         // No before/after state: an auth event is not a field diff. Recording
         // `{}` here would be a claim about a record that never changed.
         old_value: null,
@@ -415,7 +455,8 @@ export function createAuthEventAuditSink(opts: AuthEventAuditSinkOptions): AuthE
         // the principal; for an impersonation session the admin who started it
         // is, and recording the impersonated user as the sole principal there
         // would be a WRONG record rather than a vague one. An account event
-        // authenticated nobody, so it credits no principal (module note).
+        // authenticated nobody, so it credits no principal; a binding event
+        // credits the person unless it names who acted (module note).
         row.actor = event.actor ?? (accountEvent ? null : subject);
       }
 

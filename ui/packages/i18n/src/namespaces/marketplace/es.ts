@@ -200,6 +200,13 @@ const es = {
       openApp: "Abrir {{name}}",
       deployTimeout: "La instalación se registró, pero este entorno aún no ofrece la aplicación. Puede que siga desplegándose; vuelve a comprobarlo en breve. Si nunca aparece, es posible que el paquete no se haya cargado, que no incluya ninguna aplicación o que su aplicación requiera un permiso que no tienes.",
       checkAgain: "Comprobar de nuevo",
+      // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
+      progressElapsed: "Tiempo transcurrido: {{time}}",
+      progressSlow: "La instalación puede tardar un poco. Mantén esta página abierta; se actualizará cuando termine la instalación.",
+      servedPending: "Instalado. Esperando a que el entorno lo cargue…",
+      servedLive: "Activo. Abre el entorno para ver la nueva aplicación.",
+      servedFailed: "Instalado, pero el entorno no pudo cargarlo.",
+      servedTimeout: "Instalado, pero el entorno aún no lo ha cargado. Puede que siga compilándose; vuelve a comprobarlo más tarde.",
       // ADR-0131 D6 — the install modes a package's manifest permits, and
       // what an unmanaged install answers (MarketplacePackagePage).
       mode: {

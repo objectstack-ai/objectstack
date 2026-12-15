@@ -188,6 +188,13 @@ const ko = {
       openApp: "{{name}} 열기",
       deployTimeout: "설치는 기록되었지만 이 환경에서 아직 앱을 제공하지 않습니다. 아직 배포 중일 수 있으니 잠시 후 다시 확인하세요. 계속 나타나지 않으면 패키지가 로드되지 않았거나, 앱이 포함되어 있지 않거나, 앱에 사용자에게 없는 권한이 필요할 수 있습니다.",
       checkAgain: "다시 확인",
+      // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
+      progressElapsed: "경과 시간: {{time}}",
+      progressSlow: "설치에 시간이 걸릴 수 있습니다. 이 페이지를 열어 두세요. 설치가 끝나면 자동으로 업데이트됩니다.",
+      servedPending: "설치되었습니다. 환경에서 불러오기를 기다리는 중…",
+      servedLive: "적용되었습니다. 환경을 열면 새 앱을 볼 수 있습니다.",
+      servedFailed: "설치되었지만 환경에서 불러오지 못했습니다.",
+      servedTimeout: "설치되었지만 환경에서 아직 불러오지 않았습니다. 아직 빌드 중일 수 있으니 나중에 다시 확인하세요.",
       // ADR-0131 D6 — the install modes a package's manifest permits, and
       // what an unmanaged install answers (MarketplacePackagePage).
       mode: {
