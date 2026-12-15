@@ -21,6 +21,10 @@ import { useState } from 'react';
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import { SchemaForm } from './SchemaForm';
+// The form reaches both behind dynamic imports (the tool-binding widget, the
+// CEL condition builder); paid here at collection, never inside a case's clock.
+import '@objectstack/metadata-core';
+import '@objectstack/lint';
 
 afterEach(cleanup);
 
