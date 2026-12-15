@@ -174,8 +174,8 @@ async function boot(dir: string, opts: { audit?: unknown; protocolEnvironmentId?
       return { status: res.response?.status ?? 0, code: body?.error?.code as string | undefined, body };
     },
     /** `TYPE/NAME@PACKAGE` of every stored row of `where`. */
-    async metadataRows(where: Record<string, unknown>) {
-      const rows = (await engine.find('sys_metadata', { where, context: { isSystem: true } } as any)) as any[];
+    async metadataRows(where: Record<string, string>) {
+      const rows = (await engine.find('sys_metadata', { where })) as any[];
       return rows.map((r) => `${r.type}/${r.name}@${r.package_id}`).sort();
     },
   };
