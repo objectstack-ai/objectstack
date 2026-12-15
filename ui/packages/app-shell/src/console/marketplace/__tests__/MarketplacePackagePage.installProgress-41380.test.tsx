@@ -21,6 +21,11 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 
+/** The environments the picker lists; the first is picked on open. */
+const STAGING = { id: 'env_2', display_name: 'Staging', organization_id: 'org_1' };
+const PRODUCTION = { id: 'env_3', display_name: 'Production', organization_id: 'org_1' };
+let envs = [STAGING];
+
 vi.mock('react-router-dom', () => ({
   useNavigate: () => vi.fn(),
   useParams: () => ({ packageId: 'pkg_hotcrm' }),
@@ -50,7 +55,7 @@ vi.mock('../marketplaceApi', async (importOriginal) => ({
   }),
   getCloudInstallationInfo: async () => null,
   listLocalInstalls: async () => [],
-  listCloudEnvironments: async () => [{ id: 'env_2', display_name: 'Staging', organization_id: 'org_1' }],
+  listCloudEnvironments: async () => envs,
   listInstallableOrgIds: async () => new Set(['org_1']),
   cloudConsoleUrl: () => '',
   countLocalSampleData: async () => null,
@@ -128,13 +133,22 @@ function adapterServing(readings: unknown[]) {
 const served = (state: string, error: string | null = null) =>
   ({ package: {}, installed: true, version: '7.0.1', served: { state, observedStatus: null, observedAt: null, error } });
 
-async function installFromDialog(adapter?: unknown) {
+/** Pick the environment whose option reads `name` in the dialog's picker. */
+async function pickEnvironment(dialog: HTMLElement, name: RegExp) {
+  fireEvent.keyDown(within(dialog).getByRole('combobox'), { key: 'ArrowDown' });
+  fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name }));
+  await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+}
+
+/** Open the dialog and press Install; with more than one environment listed, pick `env` first. */
+async function installFromDialog(adapter?: unknown, env?: RegExp) {
   await bootControlPlane();
   const page = <MarketplacePackagePage />;
   render(adapter ? <AdapterCtx.Provider value={adapter as never}>{page}</AdapterCtx.Provider> : page);
   await screen.findByText('HotCRM');
   fireEvent.click(await screen.findByRole('button', { name: /«marketplace\.action\.installToCloud»/ }));
   const dialog = await screen.findByRole('dialog');
+  if (env) await pickEnvironment(dialog, env);
   const install = await within(dialog).findByRole('button', { name: '«marketplace.action.install»' });
   await waitFor(() => expect(install).toBeEnabled());
   fireEvent.click(install);
@@ -142,6 +156,7 @@ async function installFromDialog(adapter?: unknown) {
 }
 
 beforeEach(() => {
+  envs = [STAGING];
   holdInstall = false;
   releaseInstall = null;
 });
@@ -206,5 +221,19 @@ describe('an install into another environment waits for its served reading (obje
     expect(await within(dialog).findByText('«marketplace.install.success»')).toBeInTheDocument();
     expect(within(dialog).queryByTestId('install-served-status')).toBeNull();
   });
+});
 
+describe('picking another environment drops the reading of the one installed into (objectstack#41380)', () => {
+  it('the note goes and Install is offered for the new pick', async () => {
+    envs = [STAGING, PRODUCTION];
+    const { adapter } = adapterServing([served('live')]);
+    const dialog = await installFromDialog(adapter, /Staging/);
+    await waitFor(() => expect(within(dialog).getByTestId('install-served-status')).toHaveAttribute('data-phase', 'live'));
+    const install = within(dialog).getByRole('button', { name: '«marketplace.action.install»' });
+    expect(install).toBeDisabled();
+
+    await pickEnvironment(dialog, /Production/);
+    await waitFor(() => expect(within(dialog).queryByTestId('install-served-status')).toBeNull());
+    expect(install).toBeEnabled();
+  });
 });
