@@ -77,15 +77,9 @@ definition as code.
 `visibleWhen`, `requiredWhen` and `readonlyWhen` go on the **field**, as CEL
 over `record.*`, so every form and API write honours them.
 
-- **Any condition compares a `select` with its option `value`, never its
-  label**, a line's header (`parent.F`) too: ✅ `P\`record.status == 'paid'\``
-  ❌ `== 'Paid'`. `os validate` and publish refuse the label here
-  (`field-rule-option-label`) and in `uiReadonlyWhen`, `settledWhen`, a field
-  group's `visibleWhen` and `master_detail` `inlineColumns`
-  (`display-rule-option-label`). Accepted and never true (`!=`: always): a
-  `userActions` override, `lookup` `inlineColumns`, `parent.F` in
-  `uiReadonlyWhen`, a view's `conditionalFormatting`, a form or page
-  `visibleWhen`.
+- **Any condition compares a `select` by option `value`, never label**,
+  `parent.F` too: ❌ `== 'Paid'` is refused or silently unmatched
+  [by position](./rules/validation.md#option-values).
 - **`readonlyWhen` and `readonly: true` drop the value; they do not refuse the
   write**, a declarative action's included. A field that only actions, imports
   and the API change is `uiReadonly`
