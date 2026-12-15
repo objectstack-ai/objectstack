@@ -542,6 +542,105 @@ function ProductBlocksSpecimen() {
   );
 }
 
+/**
+ * The design tokens: the type scale and the status colours, each drawn with the
+ * Tailwind class a component writes. Isolate it with `?only=design_tokens`;
+ * add `&theme=dark` for dark mode.
+ */
+const DESIGN_TOKENS_KEY = 'design_tokens';
+
+const TYPE_STEPS: ReadonlyArray<{ cls: string; size: string; use: string }> = [
+  { cls: 'text-3xl', size: '30 / 36', use: 'Display figure' },
+  { cls: 'text-2xl', size: '24 / 32', use: 'Page title' },
+  { cls: 'text-base', size: '16 / 24', use: 'Section heading' },
+  { cls: 'text-sm', size: '14 / 20', use: 'Body and descriptions' },
+  { cls: 'text-xs', size: '12 / 16', use: 'Badges, captions, metadata' },
+  { cls: 'text-2xs', size: '11 / 14', use: 'Dense labels' },
+  { cls: 'text-3xs', size: '10 / 14', use: 'Dense framework UI only, not offered to page metadata' },
+];
+
+/**
+ * Prose leading: the same two-line Chinese paragraph at the single-line line
+ * height and at the prose one, per step that carries one.
+ */
+const PROSE_SAMPLE = '这段说明文字会换成两行以上：描述、提示条和帮助文字里的中文段落，行距太紧时读起来会显得拥挤。';
+const PROSE_STEPS: ReadonlyArray<{ step: string; single: { cls: string; size: string }; prose: { cls: string; size: string } }> = [
+  { step: '14 px', single: { cls: 'text-sm', size: '14 / 20' }, prose: { cls: 'text-sm leading-sm-prose', size: '14 / 22' } },
+  { step: '12 px', single: { cls: 'text-xs', size: '12 / 16' }, prose: { cls: 'text-xs leading-xs-prose', size: '12 / 18' } },
+];
+
+const STATUS_TONES: ReadonlyArray<{ tone: string; label: string; pill: string; text: string }> = [
+  { tone: 'neutral', label: 'Draft', pill: 'bg-neutral-subtle text-neutral-subtle-foreground', text: 'text-neutral-subtle-foreground' },
+  { tone: 'info', label: 'In review', pill: 'bg-info-subtle text-info-subtle-foreground', text: 'text-info-subtle-foreground' },
+  { tone: 'success', label: 'Active', pill: 'bg-success-subtle text-success-subtle-foreground', text: 'text-success-subtle-foreground' },
+  { tone: 'warning', label: 'Expiring', pill: 'bg-warning-subtle text-warning-subtle-foreground', text: 'text-warning-subtle-foreground' },
+  { tone: 'danger', label: 'Suspended', pill: 'bg-danger-subtle text-danger-subtle-foreground', text: 'text-danger-subtle-foreground' },
+];
+
+function DesignTokensSpecimen() {
+  return (
+    <section className="scroll-mt-4 space-y-6" id="design-tokens" data-testid="design-tokens-specimen">
+      <h2 className="text-sm font-semibold tracking-tight text-foreground">design tokens</h2>
+      <div className="space-y-2">
+        <code className="rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">type scale (px size / line height)</code>
+        <div className="divide-y rounded-md border bg-background">
+          {TYPE_STEPS.map(({ cls, size, use }) => (
+            <div key={cls} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-baseline sm:gap-6">
+              <div className="flex w-40 shrink-0 items-baseline gap-2">
+                <code className="text-xs text-foreground">{cls}</code>
+                <span className="text-xs text-muted-foreground">{size}</span>
+              </div>
+              <p className={`${cls} min-w-0 truncate text-foreground`}>{use}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="space-y-2">
+        <code className="rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">prose leading (single-line line height, then the prose one, for text that wraps)</code>
+        <div className="divide-y rounded-md border bg-background" data-testid="design-tokens-prose-leading">
+          {PROSE_STEPS.map(({ step, single, prose }) => (
+            <div key={step} className="grid gap-4 px-4 py-3 sm:grid-cols-2">
+              {[single, prose].map(({ cls, size }) => (
+                <div key={cls} className="min-w-0 space-y-1">
+                  <div className="flex items-baseline gap-2">
+                    <code className="text-xs text-foreground">{cls}</code>
+                    <span className="text-xs text-muted-foreground">{size}</span>
+                  </div>
+                  <p className={`${cls} max-w-xs text-foreground`}>{PROSE_SAMPLE}</p>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="space-y-2">
+        <code className="rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">status pairs (bg-TONE-subtle with text-TONE-subtle-foreground)</code>
+        <div className="divide-y rounded-md border bg-background">
+          {STATUS_TONES.map(({ tone, label, pill, text }) => (
+            <div key={tone} className="flex flex-wrap items-center gap-4 px-4 py-3">
+              <code className="w-20 text-xs text-foreground">{tone}</code>
+              <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${pill}`}>{label}</span>
+              <div className={`min-w-0 basis-full rounded-md px-3 py-2 text-sm sm:basis-0 sm:flex-1 ${pill}`}>
+                Callout text on the {tone} background.
+              </div>
+              <span className={`text-sm font-medium ${text}`}>{label} on the page</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="space-y-2">
+        <code className="rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">fills (unchanged success and warning, new info)</code>
+        <div className="flex flex-wrap gap-3 rounded-md border bg-background p-4">
+          <span className="rounded-md bg-info px-3 py-1.5 text-sm font-medium text-info-foreground">Info</span>
+          <span className="rounded-md bg-success px-3 py-1.5 text-sm font-medium text-success-foreground">Success</span>
+          <span className="rounded-md bg-warning px-3 py-1.5 text-sm font-medium text-warning-foreground">Warning</span>
+          <span className="rounded-md bg-destructive px-3 py-1.5 text-sm font-medium text-destructive-foreground">Destructive</span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function Gallery() {
   const registered = new Set(useRegisteredMetadataPreviewTypes());
   const all = ORDER.filter((t) => registered.has(t));
@@ -555,7 +654,8 @@ function Gallery() {
   }, []);
   const pickerOnly = only === RECORD_PICKER_KEY;
   const blocksOnly = only === PRODUCT_BLOCKS_KEY;
-  const types = pickerOnly || blocksOnly ? [] : only && all.includes(only) ? [only] : all;
+  const tokensOnly = only === DESIGN_TOKENS_KEY;
+  const types = pickerOnly || blocksOnly || tokensOnly ? [] : only && all.includes(only) ? [only] : all;
   const [active, setActive] = React.useState(types[0]);
 
   return (
@@ -587,6 +687,12 @@ function Gallery() {
               </a>
             ))}
             <a
+              href="#design-tokens"
+              className="rounded bg-muted px-2 py-0.5 text-2xs text-muted-foreground transition-colors hover:bg-muted/70"
+            >
+              design tokens
+            </a>
+            <a
               href="#product-blocks"
               className="rounded bg-muted px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/70"
             >
@@ -605,6 +711,7 @@ function Gallery() {
         {types.map((t) => (
           <DesignerCard key={t} type={t} />
         ))}
+        {(!only || tokensOnly) && <DesignTokensSpecimen />}
         {(!only || blocksOnly) && <ProductBlocksSpecimen />}
         {(!only || pickerOnly) && <RecordPickerSpecimen autoOpen={pickerOnly} />}
       </main>
