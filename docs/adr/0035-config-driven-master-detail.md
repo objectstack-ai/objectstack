@@ -272,7 +272,7 @@ a self-referential FK surfaces a "children" list.
 > not what moves the table. The table is still one of the record's body
 > tables, read from the field tab as from the overview
 > (`ui/packages/plugin-detail/src/synth/recordPageColumns.ts#bodyTableIdsOf`),
-> so its totals line is drawn in the tab. See
+> so its totals line, where one is declared, is drawn in the tab. See
 > [ADR-0085](./0085-object-semantic-roles-over-surface-hint-blocks.md)'s note
 > of the same date. Built by #41418.
 
