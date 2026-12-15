@@ -47,7 +47,12 @@ const NOTE = 'sys_note';
 /** The app's own object, private: the record a pointer names that A cannot read. */
 const ACCOUNT = 'tnmcp_account';
 const SYS = { context: { isSystem: true } } as const;
-const SYSTEM_OBJECT_REFUSAL = (object: string) => `Object "${object}" is a system object and is not exposed via MCP`;
+/** The tool layer's system-object refusal of `object`, in the ADR-0112 envelope. */
+const SYSTEM_OBJECT_REFUSAL = (object: string) => ({
+  code: 'PERMISSION_DENIED',
+  status: 403,
+  message: expect.stringContaining(`"${object}"`),
+});
 type Row = Record<string, any>;
 const rowsOf = (r: any): Row[] =>
   (Array.isArray(r) ? r : Array.isArray(r?.records) ? r.records : Array.isArray(r?.value) ? r.value : Array.isArray(r?.data) ? r.data : []);
@@ -406,7 +411,7 @@ describe('a member\'s agent reads tasks and notes over MCP under the member\'s o
         const refused = await tool(a(), name, args);
         expect(refused.isError, `${name}: ${refused.text}`).toBe(true);
         // The tool layer's system-object refusal, before the bridge is called.
-        expect(refused.text, name).toBe(SYSTEM_OBJECT_REFUSAL(object));
+        expect(refused.payload?.error, name).toEqual(SYSTEM_OBJECT_REFUSAL(object));
       }
       const after = await storedRow(object, own);
       expect(after?.[field]).toBe(before?.[field]);
