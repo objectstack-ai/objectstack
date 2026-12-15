@@ -74,6 +74,7 @@ import {
   storedMetadataBodySubjectRecordRefusal,
   storedMetadataFamilyTableList,
 } from '../stored-metadata-body-boundary.js';
+import { readAgentChain } from '@objectstack/core';
 import { mapDataError } from '@objectstack/types';
 import {
   inProcessHostSurface,
@@ -1552,6 +1553,13 @@ function buildSandboxContext(
     performedByRunId: provenanceRaw?.performedByRunId,
     impersonatedBy: provenanceRaw?.impersonatedBy,
   });
+  // [ADR-0165 D6] The agent chain, in its declared shape only (a well-formed
+  // chain, copied): a malformed one stays off the body's face, where nothing
+  // reads it for a bound, and the agent record trigger fails closed on it.
+  const chainReading = readAgentChain(provenanceRaw?.agentChain);
+  const provenanceWithChain = chainReading.kind === 'chain'
+    ? { ...(provenance ?? {}), agentChain: chainReading.chain }
+    : provenance;
 
   return {
     input: inputSnapshot ?? {},
@@ -1611,7 +1619,7 @@ function buildSandboxContext(
     // keeps no envelope key for this fact at all, so `ctx.api` carries nothing
     // a body could sniff instead.
     ...(engineCtx?.referentialCascadeDelete === true ? { referentialCascadeDelete: true } : {}),
-    provenance,
+    provenance: provenanceWithChain,
     crypto: globalThis.crypto,
   };
 }

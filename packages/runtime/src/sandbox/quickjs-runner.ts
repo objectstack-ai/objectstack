@@ -1201,7 +1201,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // (`ctx.provenance = …`). Installed only when the host side carried one
     // (`buildSandboxContext` leaves it absent on a write with no origin), so
     // `ctx.provenance?.flowRunId` reads `undefined` there with the spec's own
-    // absence semantics. Same no-caller-data rule as the graft above.
+    // absence semantics. Same no-caller-data rule as the graft above. The one
+    // nested member, the agent chain (ADR-0165 D6), is frozen too.
     if (ctx.provenance !== undefined) {
       setGlobalJson(vm, '__provenance', ctx.provenance);
       const graft = vm.evalCode(
@@ -1209,6 +1210,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
            var p = globalThis.__provenance;
            delete globalThis.__provenance;
            if (p !== null && typeof p === 'object') {
+             if (p.agentChain !== null && typeof p.agentChain === 'object') Object.freeze(p.agentChain);
              Object.defineProperty(__ctx, 'provenance', {
                value: Object.freeze(p), enumerable: true, writable: false, configurable: false,
              });
