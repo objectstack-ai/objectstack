@@ -117,7 +117,10 @@ async function stackFor(miscDetail: Record<string, unknown>) {
       expect(read('md-tax')).not.toBe('0.00');
       expect(read('md-subtotal')).not.toBe('0.00');
     });
-    return { subtotal: read('md-subtotal'), tax: read('md-tax'), total: read('md-grand-total') };
+    const footers = Array.from(view.container.querySelectorAll('tfoot')).map((f) =>
+      (f.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    );
+    return { subtotal: read('md-subtotal'), tax: read('md-tax'), total: read('md-grand-total'), footers };
 }
 
 describe('the tax stack Subtotal adds only declared amounts', () => {
@@ -126,14 +129,20 @@ describe('the tax stack Subtotal adds only declared amounts', () => {
       subtotal: '100.00',
       tax: '10.00',
       total: '110.00',
+      // The stack subsumes the declared grid's footer; the undeclared grid has none.
+      footers: [],
     });
   });
 
-  it('a sibling entry naming only a `totalField` is not summed into the stack', async () => {
-    expect(await stackFor({ childObject: 'po_misc', title: 'Misc', totalField: 'misc_total' })).toEqual({
+  it('a sibling entry naming only a `totalField` is not summed into the stack, and keeps its own footer', async () => {
+    const got = await stackFor({ childObject: 'po_misc', title: 'Misc', totalField: 'misc_total' });
+    expect({ subtotal: got.subtotal, tax: got.tax, total: got.total }).toEqual({
       subtotal: '100.00',
       tax: '10.00',
       total: '110.00',
     });
+    // Its sum is drawn once, in its own grid: the only footer on the form.
+    expect(got.footers).toHaveLength(1);
+    expect(got.footers[0]).toMatch(/(^|\D)50$/);
   });
 });

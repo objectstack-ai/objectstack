@@ -1216,7 +1216,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // stack on (`showTaxStack`) and that `totalsCurrency` reads the currency
   // from, i.e. those with an `amountField`. An entry that declares none adds
   // nothing, even when its child has a column named `amount` or the entry
-  // names only a `totalField` (that entry's own grid total is unaffected).
+  // names only a `totalField` (that entry keeps its own grid footer instead).
   const subtotal = entries.reduce(
     (acc, e) =>
       e.config.amountField ? acc + sumRows(rowState[e.id]?.rows ?? [], e.config.amountField) : acc,
@@ -1405,10 +1405,19 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
                   ),
                   // Show the per-grid running total whenever an amount column is
                   // set — unless the document totals stack below subsumes it.
+                  // The stack sums only entries with an `amountField`, so an
+                  // entry naming only a `totalField` keeps its own footer even
+                  // when the stack is drawn: its sum is shown somewhere.
                   // The grid's `totalField` names the CHILD column summed (this
                   // detail's `amountField`); the detail's own `totalField` is the
                   // PARENT field the sum is saved to, and never reaches the grid.
-                  totalField: showTaxStack ? undefined : (d.amountField || (d.totalField ? 'amount' : undefined)),
+                  totalField: d.amountField
+                    ? showTaxStack
+                      ? undefined
+                      : d.amountField
+                    : d.totalField
+                      ? 'amount'
+                      : undefined,
                   sortField: entry.sortField,
                   minRows: d.minRows,
                   maxRows: d.maxRows,
