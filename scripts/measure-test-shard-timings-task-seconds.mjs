@@ -6,22 +6,26 @@
 // large-file rule). The generator threads the per-task readings through its own
 // sampling passes and calls taskSecondsOf from buildDataset; this module only
 // shapes the field and states its provenance. Nothing here reads the network or
-// the file system, and nothing reads the field yet.
+// the file system. Its one reader is the partitioner's serialFloorOf().
 
 // Ruling record 7528888514 (option A of the A1+ PR 2 fork): RECORD each
 // package's per-task durations, `test` and `test:repo` apart, so the weekly
 // refresh measures them on a runner and the seat can judge per-task shard
-// floors on numbers rather than on job-log readings. ⛔ NOTHING READS THIS
-// FIELD YET -- not the partitioner, not `serialFloorOf`, not a pin, not the
-// ceilings -- and no slicing rule, shard width or pin changes with it. A reader
-// arrives only through its own ruled PR.
+// floors on numbers rather than on job-log readings. The reader arrived through
+// its own ruled PR (#36646, A1+ PR 2, under ruling records 7511834794 and
+// 7528888514): scripts/partition-test-shards.mjs serialFloorOf() puts a whole
+// package's HEAVIEST task on the serial path where the field carries its row,
+// and NEEDED and pin 3c judge on that floor. ⛔ It is the only reader: the
+// ceilings, the density cap and `packages` do not read the field, and a
+// package with no row falls back to its weight split evenly over its tasks.
 export const TASK_SECONDS_PROVENANCE =
   'taskSeconds: per package, each sampled task\'s weight apart (`test`, `test:repo`), in seconds -- the ' +
   'same rules as `packages`: a task\'s window counts only in a run where EVERY leg of its package was a ' +
   'cache MISS with exit 0; a file-sharded package\'s task is summed over the slices of ONE run, then the ' +
   'per-run sums are medianed across runs; a package in `carriedOver` carries its prior row unchanged on ' +
   'the same cache-HIT witness, and has no row when the prior dataset had none for it; `provisional` covers ' +
-  'a package\'s row as it covers its weight. Recorded only: nothing reads it yet (ruling record 7528888514).';
+  'a package\'s row as it covers its weight. Read by the partitioner\'s serialFloorOf() as a whole ' +
+  'package\'s serial floor, its heaviest task (ruling records 7511834794 and 7528888514).';
 
 // The `taskSeconds` field (ruling record 7528888514): name -> { task: seconds },
 // packages sorted like `packages`, tasks in `sampledTasks` order (the generator's

@@ -24,9 +24,12 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-// `ObjectView` reaches a dynamic `import('@objectstack/lint')`: pay its load at
-// collection, never inside a case's clocked window (`check:test-source-alias`).
+// `ObjectView` reaches dynamic `import('@objectstack/lint')` and (through the
+// view config panel's tool-binding widget) `import('@objectstack/metadata-core')`:
+// pay their load at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { render, cleanup, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
@@ -206,7 +209,7 @@ describe('objectui#13330 — Setup → Users on a managed environment', () => {
   it('says where people are invited, in one line above the list', async () => {
     mountUsers({ admin: true, cloudManaged: true });
     const line = await screen.findByTestId('managed-users-invite-line', undefined, { timeout: 5000 });
-    expect(line).toHaveTextContent(/Invite people to your organization there/);
+    expect(line).toHaveTextContent(/invite people in your cloud organization/);
   });
 
   it('marks the users who hold nothing beyond the baseline, and only them — a position grants by its definition, never by its name', async () => {

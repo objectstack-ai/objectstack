@@ -1496,7 +1496,8 @@ export class MetadataPlugin implements Plugin {
 
         // [#39282] This door LOADS an artifact already built and published, so
         // the whole-artifact parse reads AT REST: a body carrying one of the
-        // at-rest-tolerated rules (the two durable-pause rules) is loaded with
+        // at-rest-tolerated rules (the two durable-pause rules, the book
+        // `include` pattern rule) is loaded with
         // a finding, warned once each, instead of throwing here and dropping
         // every package of the artifact; any other error still throws exactly
         // as the strict parse did. The artifact's flows are then armed at rest

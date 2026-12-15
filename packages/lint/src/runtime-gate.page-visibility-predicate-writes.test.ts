@@ -156,6 +156,10 @@ describe('#24491 — the page door gives the build\'s visibility-predicate verdi
       ...FAMILY,
       // #24953 / #25002 — the props-bag CEL slots' bounds refusal, after the family.
       'validatePagePredicateBounds',
+      // #40293 — a `object-grid` / `object-kanban` / `list-view` block's
+      // `conditionalFormatting` option-label comparand,
+      // read against the bound object's options carried beside the write.
+      'validateValidationRuleOptionLabels',
     ]);
   });
 
@@ -215,6 +219,9 @@ describe('#24491 — the page door gives the build\'s visibility-predicate verdi
       'validateStackExpressions',
       'validatePresetComparands',
       'validateReferenceIntegrity',
+      // #40293 — a list view's `conditionalFormatting` option-label comparand,
+      // read against the bound object's options carried beside the write.
+      'validateValidationRuleOptionLabels',
     ]);
     const onForm = runtimeAuthoringRulesFor('form').map((r) => r.name);
     expect(onForm).toEqual(expect.arrayContaining([

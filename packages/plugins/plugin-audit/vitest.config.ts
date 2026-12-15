@@ -66,6 +66,11 @@ export default defineConfig({
         find: /^@objectstack\/service-messaging$/,
         replacement: path.resolve(__dirname, '../../services/service-messaging/src/index.ts'),
       },
+      // The CEL engine `sys-audit-log-page.test.ts` evaluates the entry page's
+      // withheld-values banner predicate with: to source, so the verdict is
+      // about the checkout, not formula's dist build state
+      // (`pnpm check:test-source-alias`).
+      { find: /^@objectstack\/formula$/, replacement: path.resolve(__dirname, '../../formula/src/index.ts') },
       // [#10101] The shared platform-row resolver's home — aliased to source
       // so the suite's verdict is about the checkout, not metadata-core's
       // dist build state (`pnpm check:test-source-alias`).

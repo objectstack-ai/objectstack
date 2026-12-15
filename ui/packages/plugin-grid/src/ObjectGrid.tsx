@@ -4769,8 +4769,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           aria-pressed={cardSelecting ? cardSelected : undefined}
           // A row the host says opens nothing (`rowOpensRecord: false`) draws
           // no pointer and no hover wash on its card either (objectstack#33548).
+          // objectstack#41267 — a card that follows highlightFields spreads
+          // its figures by the CARD's width (`@container` here), which every
+          // card of the list shares: never by the box beside the row's own
+          // status chip and actions, so one list draws one layout.
           className={cn(
             'flex min-w-0 items-center gap-3 rounded-lg border bg-card px-3 py-2 transition-colors touch-manipulation select-none',
+            followsHighlights && '@container',
             (rowOpensRecord !== false || cardSelecting) && 'cursor-pointer hover:bg-accent/50',
             cardSelected && 'border-primary bg-primary/5',
           )}
@@ -4868,9 +4873,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
               {cardSelected && <Check className="h-3 w-3" strokeWidth={3} />}
             </span>
           )}
-          {/* objectstack#39024 — a card that follows highlightFields spreads
-              its figures by its own box's width (`@container`). */}
-          <div className={cn('min-w-0 flex-1', followsHighlights && '@container')}>
+          <div className="min-w-0 flex-1">
             {titleKey !== undefined && (
               <div data-testid="grid-card-title" className="truncate text-sm font-semibold">
                 {titleCol && hostCellOf(titleKey)

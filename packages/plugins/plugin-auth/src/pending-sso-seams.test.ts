@@ -8,7 +8,14 @@
 // `pending-sso-users.test.ts`.
 
 import { describe, it, expect, vi } from 'vitest';
-import { notifyEnvironmentUserHost, type EnvironmentUserEvent } from './environment-user-host';
+import {
+  notifyEnvironmentUserHost,
+  readEnvironmentUserRosterStates,
+  ROSTER_STATE_READ_MAX_IDS,
+  type EnvironmentUserEvent,
+  type EnvironmentUserHost,
+} from './environment-user-host';
+import { runReadRosterStates } from './roster-states-endpoint';
 import {
   BANNED_USER_SESSION_REFUSAL,
   PENDING_SSO_SESSION_REFUSAL,
@@ -251,5 +258,139 @@ describe('[#33181] the pending marker', () => {
     expect(typeof entry.runAddSsoUser).toBe('function');
     expect(typeof entry.runImportSsoUsers).toBe('function');
     expect(typeof entry.notifyEnvironmentUserHost).toBe('function');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [#41302] The roster-state read: what the host reports for Setup → Users
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('[#41302] the roster-state reader fails open to no state', () => {
+  const hostWith = (readRosterStates?: EnvironmentUserHost['readRosterStates']): EnvironmentUserHost => ({
+    userAdded: () => {},
+    userDeactivated: () => {},
+    userReactivated: () => {},
+    ...(readRosterStates ? { readRosterStates } : {}),
+  });
+  const LAPSED = { state: 'invitation_lapsed', since: '2026-12-14T10:00:00.000Z' } as const;
+  const REMOVED = { state: 'removed_from_organization', since: '2026-12-14T11:00:00.000Z' } as const;
+
+  it('answers each state the host reports, asked once with the de-duplicated ids', async () => {
+    const asked: string[][] = [];
+    const host = hostWith(async (ids) => {
+      asked.push([...ids]);
+      return { usr_a: LAPSED, usr_b: REMOVED };
+    });
+    const states = await readEnvironmentUserRosterStates(() => host, ['usr_a', 'usr_b', 'usr_c', 'usr_a']);
+    expect(states).toEqual({ usr_a: LAPSED, usr_b: REMOVED });
+    expect(asked).toEqual([['usr_a', 'usr_b', 'usr_c']]);
+  });
+
+  it('no host, a host without the member, or no ids: no state and no call', async () => {
+    expect(await readEnvironmentUserRosterStates(undefined, ['usr_a'])).toEqual({});
+    expect(await readEnvironmentUserRosterStates(() => undefined, ['usr_a'])).toEqual({});
+    expect(await readEnvironmentUserRosterStates(() => hostWith(), ['usr_a'])).toEqual({});
+    const read = vi.fn(async () => ({}));
+    expect(await readEnvironmentUserRosterStates(() => hostWith(read), [])).toEqual({});
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('a host that throws, cannot be resolved, or answers late gives no state and is logged', async () => {
+    const warn = vi.fn();
+    const throwing = hostWith(async () => {
+      throw new Error('control plane down');
+    });
+    expect(await readEnvironmentUserRosterStates(() => throwing, ['usr_a'], { warn })).toEqual({});
+    expect(warn.mock.calls[0]![0]).toContain('control plane down');
+    expect(
+      await readEnvironmentUserRosterStates(() => {
+        throw new Error('not wired yet');
+      }, ['usr_a'], { warn }),
+    ).toEqual({});
+    const late = hostWith(() => new Promise(() => {}));
+    expect(await readEnvironmentUserRosterStates(() => late, ['usr_a'], { warn }, 20)).toEqual({});
+    expect(warn.mock.calls.at(-1)![0]).toContain('no answer within 20 ms');
+  });
+
+  it('⛔ a state the framework cannot read is no state, never removed_from_organization', async () => {
+    for (const answer of [null, 'removed_from_organization', ['usr_a'], 42]) {
+      const host = hostWith(async () => answer as never);
+      expect(await readEnvironmentUserRosterStates(() => host, ['usr_a'], { warn: () => {} })).toEqual({});
+    }
+    const host = hostWith(async () => ({
+      usr_a: { state: 'removed', since: REMOVED.since },
+      usr_b: { state: 'REMOVED_FROM_ORGANIZATION', since: REMOVED.since },
+      usr_c: { state: 'removed_from_organization' },
+      usr_d: 'removed_from_organization',
+      usr_e: { state: 'deactivation_deferred', since: REMOVED.since },
+      usr_not_asked: REMOVED,
+      usr_f: REMOVED,
+    }) as never);
+    expect(
+      await readEnvironmentUserRosterStates(() => host, ['usr_a', 'usr_b', 'usr_c', 'usr_d', 'usr_e', 'usr_f']),
+    ).toEqual({ usr_f: REMOVED });
+  });
+
+  it('an answer that throws when read (L2 N2) gives no state for the page, never throws', async () => {
+    const warn = vi.fn();
+    const keysThrow = new Proxy({}, {
+      ownKeys() {
+        throw new Error('keys exploded');
+      },
+    });
+    const getterThrows = {
+      usr_a: REMOVED,
+      get usr_b(): never {
+        throw new Error('getter exploded');
+      },
+    };
+    for (const answer of [keysThrow, getterThrows]) {
+      const host = hostWith(async () => answer as never);
+      await expect(readEnvironmentUserRosterStates(() => host, ['usr_a', 'usr_b'], { warn })).resolves.toEqual({});
+    }
+    expect(warn.mock.calls.map((c) => c[0]).join('\n')).toMatch(/keys exploded[\s\S]*getter exploded/);
+  });
+
+  it(`more than ${ROSTER_STATE_READ_MAX_IDS} ids is the caller's error, before the host is asked`, async () => {
+    const read = vi.fn(async () => ({}));
+    const ids = Array.from({ length: ROSTER_STATE_READ_MAX_IDS + 1 }, (_, i) => `usr_${i}`);
+    await expect(readEnvironmentUserRosterStates(() => hostWith(read), ids)).rejects.toThrow(RangeError);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  describe('the admin/roster-states door', () => {
+    const post = (body: unknown) =>
+      new Request('http://localhost/api/v1/auth/admin/roster-states', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      });
+    const reporting = () => hostWith(async () => ({ usr_a: LAPSED }));
+
+    it('managed: answers the reported states', async () => {
+      const host = reporting();
+      const res = await runReadRosterStates({ isCloudManaged: () => true, host: () => host }, post({ userIds: ['usr_a', 'usr_b'] }));
+      expect(res).toEqual({ status: 200, body: { success: true, data: { states: { usr_a: LAPSED } } } });
+    });
+
+    it('CONTROL: off a managed environment it answers no state and asks no host', async () => {
+      const read = vi.fn(async () => ({ usr_a: LAPSED }));
+      const host = hostWith(read);
+      const res = await runReadRosterStates({ isCloudManaged: () => false, host: () => host }, post({ userIds: ['usr_a'] }));
+      expect(res.body).toEqual({ success: true, data: { states: {} } });
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('a malformed body is 400 INVALID_REQUEST and asks no host', async () => {
+      const read = vi.fn(async () => ({}));
+      const deps = { isCloudManaged: () => true, host: () => hostWith(read) };
+      const tooMany = Array.from({ length: ROSTER_STATE_READ_MAX_IDS + 1 }, (_, i) => `usr_${i}`);
+      for (const body of ['not json', [], {}, { userIds: 'usr_a' }, { userIds: [''] }, { userIds: [1] }, { userIds: [], extra: 1 }, { userIds: tooMany }]) {
+        const res = await runReadRosterStates(deps, post(body));
+        expect(res.status, JSON.stringify(body).slice(0, 40)).toBe(400);
+        expect((res.body.error as { code: string }).code).toBe('INVALID_REQUEST');
+      }
+      expect(read).not.toHaveBeenCalled();
+    });
   });
 });

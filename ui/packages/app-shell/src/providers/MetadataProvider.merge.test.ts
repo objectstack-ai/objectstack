@@ -413,6 +413,30 @@ describe('attachInlineSubforms — a parent field group places the child (object
   });
 });
 
+describe('attachInlineSubforms — the placing group\'s initialRows (objectstack#41374)', () => {
+  const child = (name: string) => ({ name, fields: { qty: { type: 'number' }, order: { type: 'master_detail', reference: 'order' } } });
+
+  it('hands the placing group\'s count to the collection as initialRows', () => {
+    const out = attachInlineSubforms([
+      { name: 'order', fields: {}, fieldGroups: [{ key: 'lines', relatedList: 'order_line', initialRows: 2 }, { key: 'notes', relatedList: 'order_note' }] },
+      child('order_line'),
+      child('order_note'),
+    ]);
+    const subforms = out.find((o) => o.name === 'order')!.groupSubforms;
+    expect(subforms.map((s: any) => [s.childObject, s.initialRows])).toEqual([['order_line', 2], ['order_note', undefined]]);
+    // A group that declares none puts no key on its collection.
+    expect('initialRows' in subforms[1]).toBe(false);
+  });
+
+  it('reads the group that places the FK: object.field names one relationship', () => {
+    const out = attachInlineSubforms([
+      { name: 'order', fields: {}, fieldGroups: [{ key: 'lines', relatedList: 'order_line.order', initialRows: 1 }] },
+      child('order_line'),
+    ]);
+    expect(out.find((o) => o.name === 'order')!.groupSubforms[0]).toMatchObject({ childObject: 'order_line', initialRows: 1 });
+  });
+});
+
 import { recordFormSubforms } from '../utils/recordFormNavigation';
 import { deriveRelatedLists } from '../utils/deriveRelatedLists';
 import { buildDefaultPageColumns, buildDefaultPageSchema, recordPagePinsDetails } from '@object-ui/plugin-detail';

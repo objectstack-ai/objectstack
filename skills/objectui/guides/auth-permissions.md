@@ -372,8 +372,8 @@ including the users who do hold the permission. Because the result no longer
 depends on the flag, flipping the user's permission to test it produces no change
 at all, and the most natural way to debug it gives no signal — a
 `… is not defined` console line is the only one, and the node-gate diagnostic
-warns. Spelled `visible` the same miss flips the other way and the node is shown
-to everyone. A text key does not fail soft at all: `content` hands back the
+warns. Spelled `visible` the same miss fails closed: the node is withheld from
+everyone too. A text key does not fail soft at all: `content` hands back the
 characters you typed, so a missing root renders the literal `${…}` on screen. The
 same applies to `disabled` and any other expression-valued key.
 

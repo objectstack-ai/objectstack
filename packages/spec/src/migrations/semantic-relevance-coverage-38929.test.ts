@@ -217,6 +217,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a share or a sharing rule written at run time',
   },
+  '19:stored-row-of-an-unrelated-package-is-its-own-item': {
+    class: 'deployment',
+    why: 'which installed packages ship a name and which rows a deployment stores bound to which package',
+  },
   '19:stack-package-duplicate-entry-refused-at-every-door': {
     class: 'every-stack',
     why: 'a duplicate in any named collection of a composed package: no key set narrower than the whole stack',
@@ -411,13 +415,13 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     entries: VALIDATION,
   },
   { site: 'actions[] (a standalone action)', stack: { actions: [{ name: 'run', type: 'script' }] }, entries: [...ACTION_BODY, ...ACTION_TYPE, 'publish-refuses-metadata-the-runtime-ignores'] },
-  { site: 'views[] (a list view, a form view)', stack: { views: [{ name: 'v' }] }, entries: [...LIST_VIEW, ...FORM_VIEW] },
+  { site: 'views[] (a list view, a form view)', stack: { views: [{ name: 'v' }] }, entries: [...LIST_VIEW, ...FORM_VIEW, 'view-conditional-formatting-option-label-refused'] },
   { site: 'viewItems[]', stack: { viewItems: [{ name: 'v' }] }, entries: [...LIST_VIEW.slice(0, 4), 'list-view-export-on-by-default', ...FORM_VIEW] },
   { site: 'forms[]', stack: { forms: [{ name: 'site_thing.form' }] }, entries: [...FORM_VIEW, 'form-required-in-gated-section', 'form-required-hidden-by-identity-visible-when'] },
   {
     site: 'pages[] components',
     stack: { pages: [{ name: 'p' }] },
-    entries: ['action-locations-page-parts-retired', 'action-target-browser-time-zone-misspelling-refused', 'object-grid-single-click-edit-retired', 'ui-action-type-ask-ai-retired', 'view-bulk-actions-declared-on-the-action', 'list-view-export-on-by-default', 'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused'],
+    entries: ['action-locations-page-parts-retired', 'action-target-browser-time-zone-misspelling-refused', 'object-grid-single-click-edit-retired', 'ui-action-type-ask-ai-retired', 'view-bulk-actions-declared-on-the-action', 'list-view-export-on-by-default', 'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused', 'view-conditional-formatting-option-label-refused'],
   },
   { site: 'dashboards[] (a header action)', stack: { dashboards: [{ name: 'd' }] }, entries: ['ui-action-type-ask-ai-retired', 'publish-refuses-views-and-dashboards-that-save-and-do-not-work', 'dashboard-global-filter-default-placeholder-refused', 'dashboard-compare-date-key-undeclared-refused'] },
   { site: 'apps[]', stack: { apps: [{ name: 'a' }] }, entries: ['nav-keywords-empty-list-refused', 'publish-refuses-views-and-dashboards-that-save-and-do-not-work'] },
@@ -475,7 +479,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     entries: ['nav-keywords-empty-list-refused', 'translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
   },
   { site: 'mappings[]', stack: { mappings: [{ name: 'm' }] }, entries: ['incremental-source-delete-policy-stated'] },
-  { site: 'books[]', stack: { books: [{ name: 'b' }] }, entries: ['book-audience-two-gates-and-catch-all-claim-refused', 'book-public-reaches-own-docs-or-names', 'doc-audience-decided-by-governing-books'] },
+  { site: 'books[]', stack: { books: [{ name: 'b' }] }, entries: ['book-audience-two-gates-and-catch-all-claim-refused', 'book-include-question-mark-refused', 'book-public-reaches-own-docs-or-names', 'doc-audience-decided-by-governing-books'] },
   { site: 'requires (a knowledge capability)', stack: { requires: ['knowledge'] }, entries: ['knowledge-service-held-without-embedder-or-store'] },
   {
     site: 'knowledgeSources[]',

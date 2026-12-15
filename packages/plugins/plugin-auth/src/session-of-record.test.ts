@@ -10,7 +10,8 @@
 // (`expires_at` into the past + `revoked_at`/`revoke_reason`). Nothing proved
 // that write actually stopped a live session, so when better-auth's
 // `secondaryStorage` was (nearly) wired to the cache, no test could tell that
-// D4 had silently stopped working.
+// D4 had silently stopped working. (That host option is now retired and
+// refused at boot.)
 //
 // So every test here asserts the END of the chain, not the middle: a request
 // that carries a real session cookie stops being authenticated. Asserting only
@@ -26,7 +27,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineFindOnePredicate } from '@objectstack/objectql';
 import { AuthManager } from './auth-manager';
-import { cacheSecondaryStorage } from './secondary-storage';
+// Paid at collection, not inside a clocked case: SSO discovery reaches it through a dynamic import.
+import '@objectstack/core/egress';
 
 /**
  * In-memory IDataEngine, same shape as the #3585 harness.
@@ -392,91 +394,47 @@ describe('ADR-0069 D4 — concurrent-session cap really revokes the oldest sessi
 
 // ───────────────────────────────────────────────────────────────────────────
 describe('#4785 — why cache is NOT the session store (the rejected architecture)', () => {
-  // The counter-factual, run against the REAL adapter rather than argued in a
-  // comment. `auth-plugin.test.ts` pins that the kernel cache is never bound as
-  // `secondaryStorage`; this pins WHAT THAT PIN IS PROTECTING, so the cost of
-  // undoing it is visible in a failing test rather than in a security incident
-  // six months later.
-  const makeCache = () => {
-    const store = new Map<string, unknown>();
+  // The session of record is the `sys_session` row. A host session store
+  // (`secondaryStorage`) is refused at boot by ObjectStack itself
+  // (`host-session-cache-retired.ts`).
+  const kv = () => {
+    const store = new Map<string, string>();
     return {
-      store,
-      get: async (k: string) => (store.has(k) ? store.get(k) : undefined),
-      set: async (k: string, v: unknown) => void store.set(k, v),
-      delete: async (k: string) => store.delete(k),
-      has: async (k: string) => store.has(k),
-      clear: async () => store.clear(),
-      stats: async () => ({ hits: 0, misses: 0, keyCount: store.size }),
+      get: async (k: string) => store.get(k) ?? null,
+      set: async (k: string, v: string) => void store.set(k, v),
+      delete: async (k: string) => void store.delete(k),
     };
   };
 
-  it('opting into cacheSecondaryStorage empties sys_session and makes idle timeout inert', async () => {
+  it('refuses a host session store at boot, with the OIDC provider off as well as on', () => {
     const engine = createMemoryEngine();
-    const cache = makeCache();
-    const manager = makeManager(engine, {
+    // OIDC off was the configuration that used to reach the cache-only session
+    // store; it is refused the same as the default composition now.
+    expect(() => makeManager(engine, {
       sessionIdleTimeoutMinutes: 30,
-      secondaryStorage: cacheSecondaryStorage(cache as any),
-      // The OIDC provider is on by default and refuses this configuration
-      // outright — see the boot-refusal test below. Off here so the session
-      // relocation itself is what's under test.
+      secondaryStorage: kv(),
       plugins: { oidcProvider: false },
-    });
-
-    const cookie = cookieFrom(await signUp(manager, 'cached@example.com'));
-    expect(await isAuthenticated(manager, cookie)).toBe(true);
-
-    // 1. No row at all: `createSession` skips the insert when a
-    //    `secondaryStorage` is present and `storeSessionInDatabase` is not set.
-    //    The session lives in the cache instead.
-    expect(sessionRows(engine)).toHaveLength(0);
-    expect(cache.store.size).toBeGreaterThan(0);
-
-    // 2. Therefore `enforceSessionControls` has nothing to find, nothing to
-    //    stamp, and its `findOne` miss is indistinguishable from a healthy
-    //    session — it returns early. The declared idle timeout is inert, and
-    //    the cookie outlives it: the session survives for its full TTL.
-    //
-    //    Ageing happens in the cache, which IS the store of record under this
-    //    configuration — exactly where it would age in production.
-    for (const [k, v] of cache.store) {
-      if (typeof v !== 'string' || !v.includes('"session"')) continue;
-      const snap = JSON.parse(v);
-      snap.session.updatedAt = new Date(Date.now() - 90 * MINUTE).toISOString();
-      cache.store.set(k, JSON.stringify(snap));
-    }
-
-    expect(await isAuthenticated(manager, cookie)).toBe(true);
-    expect(await isAuthenticated(manager, cookie)).toBe(true);
-    expect(sessionRows(engine)).toHaveLength(0);
+    })).toThrow(/secondaryStorage option was retired/);
+    expect(() => makeManager(engine, {
+      sessionIdleTimeoutMinutes: 30,
+      secondaryStorage: kv(),
+    })).toThrow(/secondaryStorage option was retired/);
   });
 
-  it('option C (dual-write) is not reachable through config — asking for it changes nothing', async () => {
-    // The maintainer rejected `session.storeSessionInDatabase: true` as the
-    // WORST option: the row exists, so `enforceSessionControls` finds it and
-    // stamps it and every database-side assertion looks healthy — while
-    // `findSession` still answers from the cache snapshot, so revocation
-    // appears to work and does not.
-    //
-    // `AuthManager` never plumbs the flag: it builds better-auth's `session`
-    // block from `AUTH_SESSION_CONFIG` plus `expiresIn`/`updateAge` only, so a
-    // host that passes it is silently building the cache-only shape instead.
-    // Pinned behaviourally rather than by reading private options — this is the
-    // property that matters, and it holds no matter how the block is assembled.
+  it('asking for dual-write (storeSessionInDatabase) still changes nothing: the row is the record', async () => {
+    // The maintainer rejected `session.storeSessionInDatabase: true` (a row
+    // that looks revocable while reads answer from a cache). With no session
+    // store accepted, the flag has nothing to dual-write to, and the session
+    // lives as one `sys_session` row.
     const engine = createMemoryEngine();
-    const cache = makeCache();
     const manager = makeManager(engine, {
       sessionIdleTimeoutMinutes: 30,
-      secondaryStorage: cacheSecondaryStorage(cache as any),
-      plugins: { oidcProvider: false },
       session: { storeSessionInDatabase: true },
     });
 
     const cookie = cookieFrom(await signUp(manager, 'dualwrite@example.com'));
     expect(await isAuthenticated(manager, cookie)).toBe(true);
-
-    // Requested dual-write; got cache-only. No row was ever written, so there
-    // is nothing for a D4 control to stamp.
-    expect(sessionRows(engine)).toHaveLength(0);
+    expect(sessionRows(engine)).toHaveLength(1);
   });
 
   it('session.cookieCache is not reachable through config either — asking for it changes nothing', async () => {
@@ -486,9 +444,9 @@ describe('#4785 — why cache is NOT the session store (the rejected architectur
     // only, so a host that asks for `cookieCache` is silently NOT getting it.
     //
     // ⛔ This is an OBSERVATION pin, not a refusal — nothing here rejects the
-    // key, and nothing should: the ruled posture (maintainer, 2026-08-27) is
-    // opt-in with the cost disclosed on BOTH doors, exactly as
-    // `cacheSecondaryStorage()` stays exported. What this pin buys is the
+    // key, and nothing should: the ruled posture for this door (maintainer,
+    // 2026-08-27) is opt-in with the cost disclosed. (The sibling door, a host
+    // session store, was retired outright on 2026-12-13.) What this pin buys is the
     // tripwire the disclosure alone could not give: the day someone plumbs
     // `cookieCache` through, this test goes red and points them at the cost
     // note in `auth-manager.ts` instead of letting D4 quietly acquire a
@@ -511,8 +469,8 @@ describe('#4785 — why cache is NOT the session store (the rejected architectur
     const cookie = cookieFrom(await signUp(manager, 'cookiecache@example.com'));
     const id = sessionRows(engine)[0]!.id;
 
-    // The row is still the session of record: unlike `secondaryStorage`,
-    // `cookieCache` never relocates it even when it IS honoured.
+    // The row is still the session of record: unlike the retired host session
+    // store, `cookieCache` never relocates it even when it IS honoured.
     expect(sessionRows(engine)).toHaveLength(1);
     expect(await isAuthenticated(manager, cookie)).toBe(true);
 
@@ -526,28 +484,5 @@ describe('#4785 — why cache is NOT the session store (the rejected architectur
     // The assertion that matters, and the one a honoured `cookieCache` breaks:
     // the cookie is dead on the very next request, not 300 seconds later.
     expect(await isAuthenticated(manager, cookie)).toBe(false);
-  });
-
-  it('the DEFAULT composition refuses to boot with a secondaryStorage rather than degrading quietly', async () => {
-    // The safety net under all of the above, and the reason this hole could
-    // never have opened silently in a standard `serve`: the OIDC provider
-    // plugin is enabled by default, and better-auth 1.7 hard-refuses
-    // `secondaryStorage` without `storeSessionInDatabase`. Since AuthManager
-    // does not plumb that flag (test above), the default composition cannot
-    // reach the cache-backed session store at all — it throws at boot.
-    //
-    // Loud absence beats a quiet downgrade (AGENTS.md "Absence must be loud"),
-    // and this is what makes ADR-0069 D4's guarantee hold for real deployments
-    // rather than by convention.
-    const engine = createMemoryEngine();
-    const cache = makeCache();
-    const manager = makeManager(engine, {
-      sessionIdleTimeoutMinutes: 30,
-      secondaryStorage: cacheSecondaryStorage(cache as any),
-    });
-
-    await expect(signUp(manager, 'default@example.com')).rejects.toThrow(
-      /storeSessionInDatabase/,
-    );
   });
 });

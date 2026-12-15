@@ -17,7 +17,7 @@ import {
     resolveNamedMapping, applyMappingToRows, refuseUnknownMappingTargets, type MappingArtifactLike,
 } from './import-mapping.js';
 import { asXlsxLoadInput, loadExcelJs } from './xlsx-module.js';
-import { isBlank, multiValueMatchKeyRefusal } from '@objectstack/core';
+import { IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal } from '@objectstack/core';
 import { isMatchKeySets } from '@objectstack/spec/api';
 
 /**
@@ -219,9 +219,9 @@ interface InlineEntryRule {
 const INLINE_TRANSFORMS = {
     none: (s: string) => s,
     lookup: (s: string) => s,
-    trim: (s: string) => s.trim(),
-    uppercase: (s: string) => s.toUpperCase(),
-    lowercase: (s: string) => s.toLowerCase(),
+    // trim / uppercase / lowercase: the one implementation a saved mapping's
+    // `fieldMapping` pipeline applies too, so the two doors cannot drift.
+    ...IMPORT_TEXT_TRANSFORMS,
 } as const;
 type InlineTransform = keyof typeof INLINE_TRANSFORMS;
 

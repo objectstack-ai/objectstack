@@ -54,7 +54,6 @@ columns: [
   { field: 'subject', link: true, width: 300 },
   { field: 'status',  width: 120, align: 'center' },
   { field: 'priority' },
-  { field: 'owner_id' },
   { field: 'due_date', sortable: true, summary: 'min' },  // plain enum value
 ]
 ```
@@ -107,7 +106,7 @@ Operators (no others): `equals`, `not_equals`, `contains`,
 `greater_than_or_equal`, `less_than_or_equal`, `in`, `not_in` (list values),
 `is_empty`, `is_not_empty`, `is_null`, `is_not_null`, `before`, `after`, `between` (`[min, max]`).
 
-A group holds flat rules only (no group in a group) and never `or: []`; `$or`,
+A group holds flat rules only and never `or: []`; `$or`,
 `any` / `anyOf`, `logic` / `conditions` on a rule are refused naming this shape.
 The Console builder saves its OR toggle as one group and edits a filter that is
 exactly one group; a group beside other elements applies, but the builder shows
@@ -136,35 +135,27 @@ appearance: { allowedVisualizations: ['grid', 'kanban', 'gallery'] },  // one en
   names the fix). Each named preset is a `listViews`
   entry, rendered as a tab in the object's saved-view switcher.
 - **On an object list view (`*.view.ts` `list` / `listViews`), only
-  `element: 'dropdown'` (value chips) is allowed — `tabs` is page-only**
-  (ADR-0047 amendment): the saved-view switcher owns the tab bar, so
-  `ObjectUserFiltersSchema` **rejects** `tabs` at parse (not dropped).
-- **Omit `userFilters` when unsure — omission means a clean toolbar.** Nothing
-  is auto-derived.
+  `element: 'dropdown'` (value chips) is allowed — `tabs` is page-only**, a
+  parse error: the saved-view switcher owns the tab bar.
+- **Omit `userFilters` when unsure — omission means a clean toolbar.**
 - `userFilters: { element: 'dropdown' }` (no `fields`) is valid shorthand:
   the renderer fills the field list from the object's select/boolean fields.
 
 ### Toolbar Search (`searchableFields`, ADR-0061)
 
 The toolbar's search box scans a set the **object** owns. A list view's
-`searchableFields` **narrows** that set for this one list — never widens it.
+`searchableFields` **narrows** that set for this one list.
 
 <!-- os:check -->
 ```typescript
-import { defineView } from '@objectstack/spec';
+import type { ListView } from '@objectstack/spec/ui';
 
-const data = { provider: 'object' as const, object: 'support_case' };
-
-export const CaseViews = defineView({
-  list: { label: 'All Cases', type: 'grid', data, columns: ['subject', 'status'] },
-  listViews: {
-    triage: {
-      label: 'Triage', type: 'grid', data,
-      columns: ['case_number', 'subject', 'status'],
-      searchableFields: ['case_number', 'subject'],
-    },
-  },
-});
+const triage: ListView = {
+  type: 'grid',
+  data: { provider: 'object', object: 'support_case' },
+  columns: ['case_number', 'subject', 'status'],
+  searchableFields: ['case_number', 'subject'],
+};
 ```
 
 **What the object allows**, resolved server-side:
@@ -188,7 +179,7 @@ ingress gate refuses any entry outside the allowed set before the engine runs.
 |:---------------------------|:--------------|:--------------------------|
 | a subset of the allowed set | clean | scans exactly those columns |
 | key omitted | clean | scans the object's full allowed set |
-| `searchableFields: []` | clean | **identical to omitting it** — empty is *absent*, so it scans MORE than `["subject"]` would |
+| `searchableFields: []` | clean | **identical to omitting it**: it scans MORE than `["subject"]` would |
 | a renamed / mistyped column, or a dotted path (`account_id.name`) | `searchable-field-unknown` | `400 INVALID_FIELD` |
 | a real column outside the allowed set, or a virtual `formula` column | `searchable-field-unsearchable` | `400 INVALID_FIELD` |
 
@@ -219,9 +210,10 @@ same object instead — text or a select is refused
 level's `field` is a stored single-valued field of the object: a
 multi-valued (`multiselect`, `checkboxes`, `tags`, `multiple: true`),
 JSON-stored (`json`, `address`, …) or `formula` field is refused at validate and
-publish (`list-view-group-field-ungroupable`; show it as a column),
-and so is a dotted path (`account.name`: `list-view-field-dotted`; group by
-the lookup `account` itself):
+publish (`list-view-group-field-ungroupable`; show it as a column).
+A dotted path (`account.name`) is refused there, at a gallery's levels and at
+a kanban's first level, its swimlane (`list-view-field-dotted`): group by the
+lookup `account` itself, a group per related record under its title:
 
 ```typescript
 grouping: { fields: [
@@ -249,8 +241,8 @@ const board: ListView = {
     groupByField: 'status',
     lanes: ['todo', 'in_progress', 'review'],
     summary: { type: 'sum', field: 'estimate_hours' },  // each lane's foot statistic
-    showFieldLabels: false,  // optional, default true: cards name each field
-    hideEmptyFields: false,  // optional, default true: cards drop an empty field
+    showFieldLabels: false,  // default true: cards name each field
+    hideEmptyFields: false,  // default true: cards drop an empty field
     columns: ['title', 'owner_id', 'priority'],   // fields shown on each card
     cardFooter: { comments: true, attachments: true },
   },
@@ -275,27 +267,24 @@ const board: ListView = {
 ### Adding a board, calendar, gallery or gantt beside the list
 
 "Add a kanban (calendar / gallery / gantt) view" means a NEW `listViews` entry
-that coexists with the views the object has — its key encodes the kind or
-purpose (`status_kanban`, `timeline_gantt`: the key a nav item's `viewName`
-names, registered as `OBJECT.status_kanban`). Never satisfy an add by retyping `list` (or an existing named
-view) to `type: 'kanban'`: nothing refuses it, the view is converted in place
-and the original is gone. Change a view's kind in place only when the request
-says to convert or replace THAT view.
+— its key encodes the kind or purpose (`status_kanban`, `timeline_gantt`: the
+key a nav item's `viewName` names). Never satisfy an add by retyping `list`
+(or an existing named view) to `type: 'kanban'`: nothing refuses it and the
+original is gone. Change a view's kind in place only when the request says to
+convert or replace THAT view.
 
 **A board over a field added in the same change opens empty.** Adding a field
 writes nothing into existing rows, so when `kanban.groupByField` is a `select`
 created in this change every pre-existing record lands in the trailing
-`Uncategorized` lane: one empty lane per option, the populated lane last,
-under a non-zero record count. That
-is the renderer's correct fallback, not lost data, and the hand-over says so
-instead of "the board is ready": (a) the existing records are all in the last
-`Uncategorized` lane, scroll right; (b) dragging a card out of it onto a real
-lane writes the field, or edit them from the list; (c) a runtime-token
-(`current_user`) or CEL `defaultValue` is applied on INSERT and changes no
-existing row, but on a SQL datasource a LITERAL `defaultValue` becomes the
-added column's DEFAULT, so there the existing rows read it and land in its
-lane. The same is owed when an existing list is converted into a board over a
-just-added field.
+`Uncategorized` lane: one empty lane per option, under a non-zero record
+count. That is the renderer's correct fallback, not lost data, and the
+hand-over says so instead of "the board is ready": (a) the existing records
+are all in the last `Uncategorized` lane, scroll right; (b) dragging a card
+out of it onto a real lane writes the field, or edit them from the list; (c) a
+runtime-token (`current_user`) or CEL `defaultValue` is applied on INSERT, but
+on a SQL datasource a LITERAL `defaultValue` becomes the added column's
+DEFAULT, so there the existing rows read it and land in its lane. The same is
+owed when an existing list is converted into a board over a just-added field.
 
 ---
 
@@ -346,7 +335,7 @@ following each field's rules (`visibleWhen`, `readonlyWhen`,
   [Record Presentation](./navigation.md#record-presentation--surface-width--columns-are-auto-derived).
 
 **A form is a `form` item in the stack's `forms:`** (`defineForm`,
-`*.form.ts`); `views:` holds lists only. Something opens it: a
+`*.form.ts`). Something opens it: a
 `sharing.publicLink` (a public form), or an action of `type: 'form'` whose
 `target` is its name. With neither, `os validate` warns `form-consumer-less`.
 
@@ -372,12 +361,19 @@ export const WebToLead = defineForm({
   both (`form-public-address-taken`; a save answers `409 FORM_ADDRESS_TAKEN`).
   A form holds its address while `publicLink` names it, switched on or off:
   clear the retired form's link.
+- A field the object requires with no default must not sit under a
+  `visibleWhen` that reads the user (`current_user`, `user`, `ctx`, `os`), on
+  its section or its own `{ field, visibleWhen }` entry: a user it hides from
+  cannot create the record, so it is refused
+  (`form-required-in-gated-section`). Move it where neither gates it, drop the
+  predicate (field-level security withholds data), fill it (`defaultValue`,
+  the form's `defaults`) or drop `required`; `requiredWhen` cannot read the user.
 - Translate under `forms.NAME`: `.label`, `.title`, `.description`,
   `.submitBehavior.*`, `.sections.SECTION.*`; a section with no key there
   reads `objects.OBJECT._sections.SECTION`.
 - ⛔ Never author a form inside a view (a container's `form:` or `formViews`,
   a `viewKind: 'form'` item). Move one an action opens, or with a `publicLink`
-  or `overrides`, to `forms:`; delete only the rest: New and Edit never loaded it.
+  or `overrides`, to `forms:`; delete only the rest.
 
 ## Master-Detail Forms (parent + child line items)
 
@@ -389,12 +385,12 @@ lines, project + tasks) and save them **atomically**, prefer, in order:
    relatedList: 'invoice_line' }]`. Its standard New/Edit forms (modal,
    drawer, full-page) then draw the children there and save them in one
    `/api/v1/batch`. A parent or child declaring `enable.apiMethods` must list
-   `'bulk'`, or that save is refused; a child without it also gets no Add on
-   its related tab, a batch write too. `inlineEdit` only picks how rows are
+   `'bulk'`, or that save is refused; a child without it also gets no Add and no
+   bulk delete on its related tab, batch writes too. `inlineEdit` only picks how rows are
    edited, `'grid'` / `'form'` or left out:
    **objectstack-data → Relationships → Inline Editing**.
 
-2. **`object-master-detail-form` page block (bespoke layout).** Use a page only
+2. **`object-master-detail-form` page block.** Use a page only
    for free-form layouts: `details: [{ childObject }]`.
 
 **Line-item grid behaviors (`grid` mode).** Every behaviour of the editable

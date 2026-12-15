@@ -9,7 +9,7 @@
       "assertions": {
         "must_contain": ["provider: 'openapi'", "credentialRef", "connector_action", "secretRef", "Swagger 2.0", "oauth2", "authorization_code"],
         "must_contain_any": [["defineConnector", "declared connector"], ["type: 'api'", "`api` flow"], ["/connection", "manage_connector_connections", "once per organization", "not connected"]],
-        "must_not_contain": ["registerConnector(", "connector-esign", "provider: 'docusign'", "implements Plugin", "clientSecret:", "token:", "blocked on outbound OAuth"]
+        "must_not_contain": ["registerConnector(", "connector-esign", "provider: 'docusign'", "provider: \"docusign\"", "\"provider\": \"docusign\"", "implements Plugin", "clientSecret:", "token:", "blocked on outbound OAuth"]
       }
     },
     {
@@ -19,7 +19,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["provider: 'openapi'", "credentialRef", "type: 'schedule'", "runAs: 'system'", "connector_action", "update_record", "dialect: 'cel'"],
-        "must_not_contain": ["type: 'http'", "registerConnector(", "token:", "Authorization: 'Bearer"]
+        "must_not_contain": ["type: 'http'", "type: \"http\"", "\"type\": \"http\"", "registerConnector(", "token:", "Authorization: 'Bearer", "Authorization: \"Bearer", "\"Authorization\": \"Bearer"]
       }
     },
     {

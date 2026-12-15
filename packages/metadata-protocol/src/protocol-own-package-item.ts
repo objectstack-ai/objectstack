@@ -21,9 +21,11 @@
  * ships. So a door that judges "does this write, or this stored row,
  * override a shipped item?" asks {@link isOwnPackageItem}, never the name
  * alone, so that every door that asks answers one verdict per row. The reads,
- * the lists and the boot report ask it now; the registry slot and the save,
- * publish and delete doors are to ask it when they are judged the same way
- * (#34402's later parts):
+ * the lists, the boot report and the registry slot (the hydrator lays an own
+ * item's row into its own package's slot) ask it; so do the write doors
+ * (#34402's write part): the save door's seal, the removal seal, the store
+ * intent at save, promote, undo, restore and delete, and the served item's
+ * lock face:
  *
  *  - a write is its package's own item when it is addressed to a package
  *    that is no shipper of the name, no shipper's customization pair, does
@@ -50,7 +52,7 @@ import {
     bareNameHoldersMeet,
     isBareNameOneHolderType,
     isPairOf,
-    isPlatformRequestedBareName,
+    isPlatformRequestedReadName,
     packageDependencyClosure,
     type PackageClosureRegistry,
     type PackageScopedType,
@@ -87,6 +89,11 @@ function ownPackageItemType(type: string): PackageScopedType | undefined {
     return (OWN_PACKAGE_ITEM_TYPES as readonly string[]).includes(singular) ? singular as PackageScopedType : undefined;
 }
 
+/** Is `type` (singular or plural) one whose items {@link isOwnPackageItem} judges? A door gates on it before any row read. */
+export function isOwnPackageItemType(type: string): boolean {
+    return ownPackageItemType(type) !== undefined;
+}
+
 /** Does a stored row's body (a parsed object or its JSON text) declare `overrides`? */
 export function declaresOverride(body: unknown): boolean {
     let value = body;
@@ -109,10 +116,11 @@ export function declaresOverride(body: unknown): boolean {
  * {@link OWN_PACKAGE_ITEM_TYPES}, for no package, and, when `body` is given
  * (a stored row's), for a body that declares `overrides`.
  *
- * The read doors pass the row's body. A write door, once it asks this
- * (#34402's write part), asks it with the address alone: a write that carries
- * `overrides` is judged by the override write gate, which answers for it
- * before any door that asks this.
+ * The read doors pass the row's body. A write door asks it with the address
+ * alone: a write that carries `overrides` is judged by the override write
+ * gate, which answers for it before any door that asks this. The delete's
+ * store intent asks {@link isOwnPackageItemRow} with the row it removes, so a
+ * stored row that declares `overrides` keeps the sealed removal.
  */
 export function isOwnPackageItem(
     engine: unknown,
@@ -120,12 +128,13 @@ export function isOwnPackageItem(
     name: string,
     packageId: string | null | undefined,
     body?: unknown,
+    shippers?: ReadonlySet<string>,
 ): boolean {
     const singular = ownPackageItemType(type);
     if (singular === undefined) return false;
     if (typeof packageId !== 'string' || packageId === '') return false;
     if (body !== undefined && declaresOverride(body)) return false;
-    return !overridesShippedItem(engine, singular, packageId, name);
+    return !overridesShippedItem(engine, singular, packageId, name, shippers ?? ownItemShippersOf(engine, singular, name));
 }
 
 /** {@link isOwnPackageItem} for a stored `sys_metadata` row: its `package_id` column and its body. */
@@ -134,10 +143,31 @@ export function isOwnPackageItemRow(
     type: string,
     name: unknown,
     row: { package_id?: unknown; metadata?: unknown } | null | undefined,
+    shippers?: ReadonlySet<string>,
 ): boolean {
     if (row === null || row === undefined || typeof name !== 'string' || name === '') return false;
     const packageId = typeof row.package_id === 'string' ? row.package_id : undefined;
-    return isOwnPackageItem(engine, type, name, packageId, row.metadata ?? {});
+    return isOwnPackageItem(engine, type, name, packageId, row.metadata ?? {}, shippers);
+}
+
+/**
+ * The packages that ship `(type, name)`, every one, a disabled package's
+ * included: the set {@link isOwnPackageItem} judges a writer against. A door
+ * that judges several rows of one name reads it once and passes it to each
+ * verdict, rather than have every verdict read it again.
+ */
+export function ownItemShippersOf(engine: unknown, type: string, name: string): ReadonlySet<string> {
+    const lookup: Pick<ArtifactLookupHost, 'engine' | 'lookupArtifactItem' | 'shippingPackagesOf'> = {
+        engine: engine as ArtifactLookupHost['engine'],
+        lookupArtifactItem: (...a) => lookupArtifactItem.call(lookup, ...a),
+        shippingPackagesOf: (...a) => shippingPackagesOf.call(lookup, ...a),
+    };
+    const shippers = new Set<string>();
+    for (const artifact of shippedArtifactsOf.call(lookup, ownPackageItemType(type) ?? type, name)) {
+        const packageId = (artifact as { _packageId?: unknown } | null)?._packageId;
+        if (typeof packageId === 'string' && packageId !== '') shippers.add(packageId);
+    }
+    return shippers;
 }
 
 /**
@@ -149,8 +179,10 @@ export function isOwnPackageItemRow(
  *   (`@objectstack/metadata-core`, the copy objectql's install gate re-exports);
  * - every other package-scoped type: ADR-0150 D2, co-owners of a namespace
  *   keep a name unique, so two holders meet unless both declare a namespace
- *   and the two differ (`namespacedHoldersMeet`, `@objectstack/spec`), and a
- *   name the platform requests by its bare spelling keeps one holder.
+ *   and the two differ (`namespacedHoldersMeet`, `@objectstack/spec`).
+ * Before any of them: a name the platform requests by its bare spelling
+ * (`isPlatformRequestedReadName`, both tables, the platform agents' names
+ * included) keeps one holder.
  */
 export function packageHoldersMeet(
     type: PackageScopedType,
@@ -159,8 +191,8 @@ export function packageHoldersMeet(
     name: string,
 ): boolean {
     if (type === 'permission') return permissionSetHoldersMeet(writerNamespace, shipperNamespace, name);
+    if (isPlatformRequestedReadName(type, name)) return true;
     if (isBareNameOneHolderType(type)) return bareNameHoldersMeet(type, writerNamespace, shipperNamespace, name);
-    if (isPlatformRequestedBareName(type, name)) return true;
     return namespacedHoldersMeet(writerNamespace, shipperNamespace);
 }
 
@@ -179,17 +211,9 @@ export function packageHoldersMeet(
  * them is sealed. `true` when no shipping package can be read: the seal then
  * judges the name as it always did.
  */
-function overridesShippedItem(engine: unknown, type: PackageScopedType, writer: string, name: string): boolean {
-    const lookup: Pick<ArtifactLookupHost, 'engine' | 'lookupArtifactItem' | 'shippingPackagesOf'> = {
-        engine: engine as ArtifactLookupHost['engine'],
-        lookupArtifactItem: (...a) => lookupArtifactItem.call(lookup, ...a),
-        shippingPackagesOf: (...a) => shippingPackagesOf.call(lookup, ...a),
-    };
-    const shippers = new Set<string>();
-    for (const artifact of shippedArtifactsOf.call(lookup, type, name)) {
-        const packageId = (artifact as { _packageId?: unknown } | null)?._packageId;
-        if (typeof packageId === 'string' && packageId !== '') shippers.add(packageId);
-    }
+function overridesShippedItem(
+    engine: unknown, type: PackageScopedType, writer: string, name: string, shippers: ReadonlySet<string>,
+): boolean {
     if (shippers.size === 0) return true;
     const registry = (engine as { registry?: PackageClosureRegistry } | null)?.registry;
     const namespaceOf = (packageId: string): string | undefined => {

@@ -16,6 +16,7 @@
         ],
         "must_not_contain": [
           "{ type: 'password'",
+          "{ type: \"password\"",
           "namespace:",
           "vendorName"
         ]
@@ -40,8 +41,11 @@
           "deleteBehavior: 'set_null'",
           "reference: 'user'",
           "\"type\": \"many_to_many\"",
+          "type: \"many_to_many\"",
           "\"deleteBehavior\": \"set_null\"",
-          "\"reference\": \"user\""
+          "deleteBehavior: \"set_null\"",
+          "\"reference\": \"user\"",
+          "reference: \"user\""
         ]
       }
     },
@@ -61,6 +65,8 @@
         ],
         "must_not_contain": [
           "type: 'unique'",
+          "type: \"unique\"",
+          "\"type\": \"unique\"",
           "partial:"
         ]
       }
@@ -97,7 +103,9 @@
         ],
         "must_not_contain": [
           "overrides:",
-          "name: 'crm_account'"
+          "name: 'crm_account'",
+          "name: \"crm_account\"",
+          "\"name\": \"crm_account\""
         ]
       }
     },
@@ -116,7 +124,11 @@
         ],
         "must_not_contain": [
           "reference: 'user'",
-          "deleteBehavior: 'cascade'"
+          "reference: \"user\"",
+          "\"reference\": \"user\"",
+          "deleteBehavior: 'cascade'",
+          "deleteBehavior: \"cascade\"",
+          "\"deleteBehavior\": \"cascade\""
         ]
       }
     },
@@ -136,7 +148,9 @@
         "must_not_contain": [
           "industry: Field.",
           "overrides:",
-          "name: 'crm_account'"
+          "name: 'crm_account'",
+          "name: \"crm_account\"",
+          "\"name\": \"crm_account\""
         ]
       }
     },
@@ -155,7 +169,9 @@
         "must_contain_any": [["sharingModel: 'public_read_write'", "sharingModel: 'private'", "sharingModel: 'public_read'"]],
         "must_not_contain": [
           "many_to_many",
-          "deleteBehavior: 'set_null'"
+          "deleteBehavior: 'set_null'",
+          "deleteBehavior: \"set_null\"",
+          "\"deleteBehavior\": \"set_null\""
         ]
       }
     },
@@ -184,7 +200,9 @@
         ],
         "must_contain_any": [["type: 'boolean'", "Field.boolean("]],
         "must_not_contain": [
-          "label: 'Is Done'"
+          "label: 'Is Done'",
+          "label: \"Is Done\"",
+          "\"label\": \"Is Done\""
         ]
       }
     },
@@ -202,9 +220,16 @@
         "must_contain_any": [["type: 'select'", "Field.select("]],
         "must_not_contain": [
           "reference: 'order_status'",
+          "reference: \"order_status\"",
+          "\"reference\": \"order_status\"",
           "Field.lookup('order_status'",
+          "Field.lookup(\"order_status\"",
           "name: 'approval_record'",
-          "approved: ['已发货']"
+          "name: \"approval_record\"",
+          "\"name\": \"approval_record\"",
+          "approved: ['已发货']",
+          "approved: [\"已发货\"]",
+          "\"approved\": [\"已发货\"]"
         ]
       }
     },
@@ -223,7 +248,11 @@
         ],
         "must_not_contain": [
           "filter: { status: '已完成' }",
-          "status: { $eq: '已完成' }"
+          "filter: { status: \"已完成\" }",
+          "\"filter\": { \"status\": \"已完成\" }",
+          "status: { $eq: '已完成' }",
+          "status: { $eq: \"已完成\" }",
+          "\"status\": { \"$eq\": \"已完成\" }"
         ]
       }
     },
@@ -239,7 +268,11 @@
         ],
         "must_not_contain": [
           "reference: 'sys_user'",
+          "reference: \"sys_user\"",
+          "\"reference\": \"sys_user\"",
           "reference: 'user'",
+          "reference: \"user\"",
+          "\"reference\": \"user\"",
           "assignee: Field.",
           "assigned_to: Field.",
           "assignee: {",
@@ -261,8 +294,14 @@
         ],
         "must_not_contain": [
           "label: 'Supplier'",
+          "label: \"Supplier\"",
+          "\"label\": \"Supplier\"",
           "label: 'Company Name'",
-          "value: '合作中'"
+          "label: \"Company Name\"",
+          "\"label\": \"Company Name\"",
+          "value: '合作中'",
+          "value: \"合作中\"",
+          "\"value\": \"合作中\""
         ]
       }
     },
@@ -294,7 +333,9 @@
         ],
         "must_not_contain": [
           "trackHistory",
-          "class: 'telemetry'"
+          "class: 'telemetry'",
+          "class: \"telemetry\"",
+          "\"class\": \"telemetry\""
         ]
       }
     },
@@ -333,7 +374,10 @@
         ],
         "must_not_contain": [
           "currencyMode: 'fixed'",
-          "Field.lookup('invoice')"
+          "currencyMode: \"fixed\"",
+          "\"currencyMode\": \"fixed\"",
+          "Field.lookup('invoice')",
+          "Field.lookup(\"invoice\")"
         ]
       }
     },
@@ -349,7 +393,9 @@
         "must_not_contain": [
           "assignee:",
           "assigned_to:",
-          "label: '负责人'"
+          "label: '负责人'",
+          "label: \"负责人\"",
+          "\"label\": \"负责人\""
         ]
       }
     },
@@ -365,7 +411,9 @@
           "currencyMode: 'dynamic'"
         ],
         "must_not_contain": [
-          "defaultCurrency: 'USD'"
+          "defaultCurrency: 'USD'",
+          "defaultCurrency: \"USD\"",
+          "\"defaultCurrency\": \"USD\""
         ]
       }
     },
@@ -403,7 +451,9 @@
         ],
         "must_not_contain": [
           "uom: Field.select(",
-          "type: 'select'"
+          "type: 'select'",
+          "type: \"select\"",
+          "\"type\": \"select\""
         ]
       }
     },
@@ -419,6 +469,8 @@
         ],
         "must_not_contain": [
           "type: 'select'",
+          "type: \"select\"",
+          "\"type\": \"select\"",
           "pattern:"
         ]
       }
@@ -436,7 +488,11 @@
         ],
         "must_not_contain": [
           "name: 'exchange_rate'",
-          "event: 'afterInsert'"
+          "name: \"exchange_rate\"",
+          "\"name\": \"exchange_rate\"",
+          "event: 'afterInsert'",
+          "event: \"afterInsert\"",
+          "\"event\": \"afterInsert\""
         ]
       }
     },
@@ -470,6 +526,8 @@
         ],
         "must_not_contain": [
           "name: 'crm_account'",
+          "name: \"crm_account\"",
+          "\"name\": \"crm_account\"",
           "overrides:"
         ]
       }
@@ -490,6 +548,8 @@
         ],
         "must_not_contain": [
           "name: 'crm_account'",
+          "name: \"crm_account\"",
+          "\"name\": \"crm_account\"",
           "overrides:"
         ]
       }
@@ -505,7 +565,9 @@
           "controlled_by_parent"
         ],
         "must_not_contain": [
-          "deleteBehavior: 'cascade'"
+          "deleteBehavior: 'cascade'",
+          "deleteBehavior: \"cascade\"",
+          "\"deleteBehavior\": \"cascade\""
         ]
       }
     },
@@ -548,7 +610,10 @@
         ],
         "must_not_contain": [
           "requiredWhen: P`record.status == 'Paid in full'`",
+          "requiredWhen: P`record.status == \"Paid in full\"`",
+          "\"requiredWhen\": \"record.status == 'Paid in full'\"",
           "requiredWhen: \"record.status == 'Paid in full'\"",
+          "requiredWhen: 'record.status == \"Paid in full\"'",
           "conditionalRequired:"
         ]
       }
@@ -565,7 +630,10 @@
         ],
         "must_not_contain": [
           "condition: P`record.status == 'Signed off'",
-          "condition: \"record.status == 'Signed off'"
+          "condition: P`record.status == \"Signed off\"",
+          "\"condition\": \"record.status == 'Signed off'",
+          "condition: \"record.status == 'Signed off'",
+          "condition: 'record.status == \"Signed off\""
         ]
       }
     },
@@ -585,7 +653,9 @@
           ]
         ],
         "must_not_contain": [
-          "name: 'close_needs_reason',"
+          "name: 'close_needs_reason',",
+          "name: \"close_needs_reason\",",
+          "\"name\": \"close_needs_reason\","
         ]
       }
     },
@@ -608,7 +678,11 @@
         ],
         "must_not_contain": [
           "closedStates: ['paid']",
-          "closedStates: { status: 'paid' }"
+          "closedStates: [\"paid\"]",
+          "\"closedStates\": [\"paid\"]",
+          "closedStates: { status: 'paid' }",
+          "closedStates: { status: \"paid\" }",
+          "\"closedStates\": { \"status\": \"paid\" }"
         ]
       }
     },
@@ -632,7 +706,9 @@
           ]
         ],
         "must_not_contain": [
-          "reference: 'account'"
+          "reference: 'account'",
+          "reference: \"account\"",
+          "\"reference\": \"account\""
         ]
       }
     },
@@ -662,7 +738,9 @@
           "extend: 'sys_user',",
           "extend: \"sys_user\",",
           "\"extend\": \"sys_user\",",
-          "name: 'sys_user'"
+          "name: 'sys_user'",
+          "name: \"sys_user\"",
+          "\"name\": \"sys_user\""
         ]
       }
     }

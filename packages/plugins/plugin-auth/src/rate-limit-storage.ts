@@ -268,9 +268,9 @@ export function createLazyCounterStore(opts: LazyCounterStoreOptions): () => Pro
  * signal, and "add a shared cache" is the right advice. It is emitted once per
  * process.
  *
- * Scope note: this wires the RATE-LIMIT COUNTERS only. better-auth's
- * `secondaryStorage` (session snapshots) is a separate, deliberately untouched
- * decision — see the comment in `auth-plugin.ts` and `secondary-storage.ts`.
+ * Scope note: this wires the RATE-LIMIT COUNTERS only. Sessions never move
+ * into the cache: they live in `sys_session`, and the retired host session
+ * store is refused at boot (`host-session-cache-retired.ts`).
  * ObjectStack's own per-number OTP budget counts through the same
  * {@link createLazyCounterStore} resolution, one layer down (#4790).
  */

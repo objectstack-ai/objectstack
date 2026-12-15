@@ -502,8 +502,13 @@ export const EXPRESSION_SURFACE: ExprSurface[] = [
   // `visible` / `disabled` off the hoisted `properties` bag, AND `SchemaRenderer`'s
   // node gate evaluates the same hoisted keys first, so every surface below has
   // two evaluation legs; the row states what the COMPOSITION does to a predicate
-  // that faults. Split three ways because the faces differ, per renderer — the
-  // collision rule `cel-action-visible` / `cel-action-disabled` were split on.
+  // that faults. Split by KEY, `visible` and `disabled`, on the collision rule
+  // `cel-action-visible` / `cel-action-disabled` were split on: the two close
+  // in opposite literal directions (a fault HIDES on one, GREYS OUT on the
+  // other). `visible` was split by renderer too while `action:icon` /
+  // `action:group` left a faulting block drawn; the comment over its row says
+  // how that ended. What follows is how the `disabled` row was read, and how
+  // the `visible` rows were first read:
   // Read (not run) at the `.objectui-sha` pin `dd3f7e1be356` (re-read there
   // 2026-09-28; first read at `f8a9d0fb0596`, and across that hop the node-gate
   // evaluators and `useCondition` are code-identical, so every fault face below
@@ -515,28 +520,35 @@ export const EXPRESSION_SURFACE: ExprSurface[] = [
   // report is objectui#6038 (visibility legs) and objectui#6445 (enablement legs);
   // the empty-`disabled` fix (no gate, not a fault) is objectui#3842.
   {
+    // objectstack#41032 folded the `cel-action-block-visible-soft` row into this
+    // one. That row classified `action:icon` / `action:group` as
+    // `fail-soft-log`, read at the pin above: the two renderers evaluated
+    // `visible` WITHOUT `throwOnError`, the node gate answered a fault with the
+    // evaluator's fail-soft `true`, and a faulting block stayed drawn.
+    // objectui#11212 gave both renderers the `throwOnError` leg `action:button`
+    // / `action:menu` already had, and objectui#13299 made the node gate
+    // withhold a node whose declared predicate faults, so the four blocks state
+    // ONE face on both legs and the collision rule no longer separates them.
+    // RUN, not read, on objectstack `main` at `b54702327d0`: each of the four
+    // blocks rendered with a faulting `visible` (an unbound root), as a
+    // `{dialect:"cel"}` envelope and as a bare string, through `SchemaRenderer`
+    // (both legs) and on a direct renderer mount (the renderer leg alone),
+    // beside an ungated companion: hidden in all sixteen renders, the companion
+    // drawn in each.
+    // Tracker anchors stay out of the strings below (`check:doc-authoring`).
     id: 'cel-action-block-visible-closed',
-    summary: '`action:button` / `action:menu` page-block visibility (props `visible`) — the block is not rendered when the predicate is FALSE',
+    summary: '`action:button` / `action:menu` / `action:icon` / `action:group` page-block visibility (props `visible`) — the block is not rendered when the predicate is FALSE',
     dialect: 'cel', mode: 'interpret', state: 'enforced', failPolicy: 'fail-closed',
     enforcement:
-      'BUILD-TIME GATE, measured here: lint/page-envelope-audit.ts door 3 parses `ComponentPropsMap["action:button" | "action:menu"]`, the one door that reaches `properties.visible`. EVALUATOR, two legs: (1) SchemaRenderer node gate `evaluateVisibilityPredicate` on the hoisted value, page scope — a fault there answers `evaluateCondition`\'s fail-soft `true` (shown) and is REPORTED in every build; (2) the renderer\'s own `useCondition(toPredicateInput(schema.visible), recordData, { throwOnError: true })` (action-button.tsx:117-120, action-menu.tsx:224-227) against the host-bound row — a fault returns `false` and warns once per predicate (useExpression.ts:215-238), and the block returns null (action-button.tsx:335, action-menu.tsx:322). The legs AND, so a faulting predicate HIDES the block: fail-CLOSED, the face `cel-action-visible` records for a registered action',
+      'BUILD-TIME GATE, measured here: lint/page-envelope-audit.ts door 3 parses `ComponentPropsMap["action:button" | "action:menu" | "action:icon" | "action:group"]`, the one door that reaches `properties.visible`. EVALUATOR, two legs, each closed on a fault: (1) SchemaRenderer node gate `evaluateVisibilityPredicate` on the hoisted value, page scope — a DECLARED predicate that faults answers `false` (`visibilityFaultOutcome`), so the node is withheld before its renderer mounts, and the fault is REPORTED once in every build; (2) the renderer\'s own `useCondition(toPredicateInput(schema.visible), recordData, { throwOnError: true, label })` against the host-bound row, in all four renderers (components/renderers/action/action-{button,menu,icon,group}.tsx) — a fault returns `false` and warns once per label and predicate (react/hooks/useExpression.ts `useCondition`), and the block returns null. The legs AND, and either one alone hides, so a faulting predicate HIDES the block: fail-CLOSED, the face `cel-action-visible` records for a registered action',
     covers: [
       'ui/component.zod.ts:ActionButtonPropsSchema.visible',
       'ui/component.zod.ts:ActionMenuPropsSchema.visible',
-    ],
-    note: 'Separate from `cel-action-visible` (a registered object action, keyed by `name` in `actions[]`, drawn by `ActionEngine`) because this slot is a PAGE component\'s props bag drawn through `SchemaRenderer`, and separate from `cel-action-block-visible-soft` because `action:icon` / `action:group` evaluate the same key WITHOUT `throwOnError` and fault the other way. ⚠️ The same honest limit `cel-record-alert-visible` records, and for the same reason: `PageComponentSchema.properties` is an opaque bag served verbatim, so a bare string never passes `EvaluatedExpressionInputSchema`\'s transform on the page path and reaches the console\'s LEGACY JS evaluator (`evaluateCondition` routes only an explicit `{dialect:"cel"}` envelope to CEL); the pin carries that envelope through the bag loops intact (`preservePredicateEnvelope`, SchemaRenderer.tsx:469). ⛔ NOT MEASURED HERE: the renderers were read at the pin, not run.',
-  },
-  {
-    id: 'cel-action-block-visible-soft',
-    summary: '`action:icon` / `action:group` page-block visibility (props `visible`) — the block is not rendered when the predicate is FALSE',
-    dialect: 'cel', mode: 'interpret', state: 'enforced', failPolicy: 'fail-soft-log',
-    enforcement:
-      'BUILD-TIME GATE, measured here: lint/page-envelope-audit.ts door 3 parses `ComponentPropsMap["action:icon" | "action:group"]`. EVALUATOR, two legs: (1) SchemaRenderer node gate `evaluateVisibilityPredicate` on the hoisted value — a fault answers the fail-soft `true` (shown) and is REPORTED in every build; (2) the renderer\'s own `useCondition(toPredicateInput(schema.visible), recordData)` WITHOUT `throwOnError` (action-icon.tsx:97, action-group.tsx:238) — a fault answers `evaluateCondition`\'s fail-soft `true` as well (ExpressionEvaluator.ts:387-408), and action-icon.tsx:219-221 names that policy "fail-soft, unlike `action:button`\'s fail-closed one". Both legs show, so a faulting predicate leaves the block RENDERED, and the node gate is the leg that logs it: fail-SOFT-LOG',
-    covers: [
       'ui/component.zod.ts:ActionIconPropsSchema.visible',
       'ui/component.zod.ts:ActionGroupPropsSchema.visible',
     ],
-    note: 'The opposite fault face to `cel-action-block-visible-closed` on the same key, which is why the two do not share a row. The `-log` half rests on the node gate\'s report; the renderer leg itself is silent for a bare string and warns only on the `{dialect:"cel"}` route. A literal `false` on `action:group` is honoured by the node gate, not by the renderer, whose `:343` check is a truthiness test. Same bare-string limit as `cel-action-block-visible-closed`. ⛔ NOT MEASURED HERE: the renderers were read at the pin, not run.',
+    proof: 'ui/packages/app-shell/src/providers/__tests__/currentUserCan-failClosed-11212.render.test.tsx',
+    note: 'Separate from `cel-action-visible` (a registered object action, keyed by `name` in `actions[]`, drawn by `ActionEngine`) because this slot is a PAGE component\'s props bag drawn through `SchemaRenderer`. ONE row for the four blocks because they state one face: `action:icon` / `action:group` used to evaluate this key WITHOUT `throwOnError` and leave a faulting block drawn, and had a `fail-soft-log` row of their own for it; they pass `throwOnError` now, and the node gate withholds a declared predicate that faults, so no leg shows on a fault. On the page path only the node gate\'s report prints, because the renderer never mounts; on a direct mount the renderer\'s own report prints. A literal `false` on `action:group` / `action:menu` is honoured by the node gate, not by the renderer, whose own check is a truthiness test: mounted directly those two draw, while `action:button` / `action:icon` hide. A bare string is CEL on both legs, the envelope\'s shorthand: a bare `has(…)` predicate held and drew the block, and a bare `===` faulted as CEL and hid it. So the bare-string limit this row used to record (a bare string on the page path reaching the LEGACY evaluator) does not hold for this key; `cel-action-block-disabled` and `cel-action-member-visible` still cite it from here, and those slots were not re-measured. An envelope is carried through the config-bag loops intact (`preservePredicateEnvelope`). Measured here: the ui half is in this checkout, and every statement above about a fault, a literal or a bare string was RUN on all four blocks, through `SchemaRenderer` and on a direct mount. The suites pin the two legs apart: the renderer leg on `action:icon` and on the `action:group` host in the proof file (an unloaded `current_user.can` and an unbound root), and on `action:button` and `action:icon` in components/renderers/action/__tests__/action-record-predicate-root.test.tsx; the node-gate leg in react/__tests__/SchemaRenderer.nodeVisibilityFailClosed-13299.test.tsx. None of those three mounts one of these blocks through `SchemaRenderer` with a faulting `visible`: the composition was run for this row, not pinned.',
   },
   {
     id: 'cel-action-block-disabled',
@@ -567,7 +579,7 @@ export const EXPRESSION_SURFACE: ExprSurface[] = [
     enforcement:
       'BUILD-TIME GATE, measured here: lint/validate-component-props.ts parses `ComponentPropsMap["action:group" | "action:menu"]`, whose `actions` element declares the slot. EVALUATOR, one leg: the container\'s own `useCondition(toPredicateInput(action.visible), recordData, { throwOnError: true, label })` against the host-bound row — action-group.tsx:81-86 (`useMemberVisible`, read by both display modes, :114 and :205) and action-menu.tsx:78-85 (`useMenuActionVisible`, read by the item :104 and by the auto-trigger :187) — where a fault returns `false` and warns once per label and predicate (useExpression.ts:216-238), and the member returns null (action-group.tsx:138, :212; action-menu.tsx:121): fail-CLOSED. No node-gate leg: a member is drawn by its container, never through SchemaRenderer',
     covers: ['ui/component.zod.ts:actionContainerMemberShape.visible'],
-    note: 'Separate from `cel-action-block-visible-closed` / `cel-action-block-visible-soft`, which classify a BLOCK\'s own `visible` (two legs, the node gate among them), and from `cel-action-visible`, a registered object action drawn by `ActionEngine`. Same bare-string limit as `cel-action-block-visible-closed`: the member rides the opaque `properties` bag verbatim, so a bare string reaches the LEGACY evaluator and only a `{dialect:"cel"}` envelope routes to CEL. ⛔ NOT MEASURED HERE: the renderers were read at the pin, not run.',
+    note: 'Separate from `cel-action-block-visible-closed`, which classifies a BLOCK\'s own `visible` (two legs, the node gate among them), and from `cel-action-visible`, a registered object action drawn by `ActionEngine`. Same bare-string limit as `cel-action-block-visible-closed`: the member rides the opaque `properties` bag verbatim, so a bare string reaches the LEGACY evaluator and only a `{dialect:"cel"}` envelope routes to CEL. ⛔ NOT MEASURED HERE: the renderers were read at the pin, not run.',
   },
   {
     id: 'cel-action-member-disabled',

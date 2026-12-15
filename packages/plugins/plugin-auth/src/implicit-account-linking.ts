@@ -228,13 +228,11 @@ export function linkSourceProviderId(source: unknown): string | undefined {
  *
  * The record is always a `sys_verification` row, written and read through
  * the database adapter, never through `internalAdapter.*VerificationValue`.
- * Those helpers would put it in a host's `secondaryStorage` cache, where an
- * eviction silently re-opens implicit re-linking. A host `secondaryStorage`
- * on its own would also drop the `verification` model from better-auth's
- * schema, so the auth manager sets `verification.storeInDatabase: true`
- * whenever one is configured: every verification value then stays a
- * database row (as it is with no cache, the default), and the cache only
- * fronts it.
+ * Those helpers would put it in a better-auth `secondaryStorage` cache, where
+ * an eviction silently re-opens implicit re-linking. The auth manager hands
+ * better-auth no such store (the host session store option is retired and
+ * refused at boot, `host-session-cache-retired.ts`), so every verification
+ * value is a database row.
  */
 export interface LinkingDbAdapter {
   findOne(data: { model: string; where: Array<Record<string, unknown>> }): Promise<unknown | null>;

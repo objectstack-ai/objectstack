@@ -14,7 +14,9 @@
         ],
         "must_not_contain": [
           "event: 'beforeFind'",
-          "event: 'afterFind'"
+          "event: \"beforeFind\"",
+          "event: 'afterFind'",
+          "event: \"afterFind\""
         ]
       }
     },
@@ -116,6 +118,7 @@
         ],
         "must_not_contain": [
           "name: 'ticket_attachment'",
+          "name: \"ticket_attachment\"",
           "ticket_attachment: ObjectSchema"
         ]
       }
@@ -132,7 +135,9 @@
         ],
         "must_not_contain": [
           "name: 'business_hours_calendar'",
+          "name: \"business_hours_calendar\"",
           "name: 'holiday'",
+          "name: \"holiday\"",
           "Blocked by",
           "PLATFORM-GAP",
           "PLATFORM-CANDIDATE"
@@ -151,7 +156,9 @@
         ],
         "must_not_contain": [
           "name: 'audit_entry'",
-          "event: 'afterUpdate'"
+          "name: \"audit_entry\"",
+          "event: 'afterUpdate'",
+          "event: \"afterUpdate\""
         ]
       }
     },
@@ -168,7 +175,9 @@
         ],
         "must_not_contain": [
           "name: 'todo'",
-          "name: 'task'"
+          "name: \"todo\"",
+          "name: 'task'",
+          "name: \"task\""
         ]
       }
     }

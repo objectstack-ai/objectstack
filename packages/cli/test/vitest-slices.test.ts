@@ -89,15 +89,20 @@ describe('planSlices: every file in exactly one slice', () => {
     expect(plan([...fixture].sort((a, b) => (a.path < b.path ? 1 : -1)))).toEqual(forward);
   });
 
-  it("holds on this package's live queue population at the configured three slices", () => {
+  // The count is configured outside this package (FILE_SHARDED_PACKAGES in
+  // scripts/partition-test-shards.mjs) and moves with the shard-timings
+  // refreshes (2, 3, 4 so far), so the live population is planned at every
+  // count in that range and one past it rather than at a literal that goes
+  // stale on the next move.
+  it.each([2, 3, 4, 5])("holds on this package's live queue population at %i slices", (count) => {
     const integration = integrationTestFiles(PKG);
     const files = [...unitTestFiles(PKG, integration), ...integration];
     const readers = new Set<string>(DECLARATION_READER_FILES);
     const live = files.map((f) => entry(f, fileWeight(readFileSync(resolve(PKG, f), 'utf8')), readers.has(f)));
     expect(live.length).toBeGreaterThan(100);
     expect(live.filter((e) => e.reader)).toHaveLength(DECLARATION_READER_FILES.length);
-    const slices = planSlices(live, 3, 1);
-    const sets = members(live, slices, 3);
+    const slices = planSlices(live, count, 1);
+    const sets = members(live, slices, count);
     expect(sets.flat().sort()).toEqual(files.slice().sort());
     for (const set of sets) expect(set.length).toBeGreaterThan(0);
     for (const r of DECLARATION_READER_FILES) expect(sets[0]).toContain(r);

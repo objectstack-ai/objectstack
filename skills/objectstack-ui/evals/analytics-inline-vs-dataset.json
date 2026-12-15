@@ -59,7 +59,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["number"],
-        "must_not_contain": ["field: 'days_requested'", "sql: 'days_requested'", "beforeUpdate"]
+        "must_not_contain": ["field: 'days_requested'", "field: \"days_requested\"", "\"field\": \"days_requested\"", "sql: 'days_requested'", "sql: \"days_requested\"", "\"sql\": \"days_requested\"", "beforeUpdate"]
       }
     },
     {
@@ -69,7 +69,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["$contains"],
-        "must_not_contain": ["field: 'tags'", "groupBy: 'tags'", "sql: 'tags'"]
+        "must_not_contain": ["field: 'tags'", "field: \"tags\"", "\"field\": \"tags\"", "groupBy: 'tags'", "groupBy: \"tags\"", "\"groupBy\": \"tags\"", "sql: 'tags'", "sql: \"tags\"", "\"sql\": \"tags\""]
       }
     },
     {
@@ -89,7 +89,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["defineDataset", "synonyms", "description", "回款"],
-        "must_not_contain": ["synonyms: {", "'zh-CN': ["]
+        "must_not_contain": ["synonyms: {", "'zh-CN': [", "\"zh-CN\": ["]
       }
     },
     {

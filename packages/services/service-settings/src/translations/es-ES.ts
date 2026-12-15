@@ -346,7 +346,7 @@ export const esES: PlatformTranslationData = {
         finance: { title: 'Finanzas' },
       },
       keys: {
-        timezone: { label: 'Zona horaria predeterminada', help: 'Determina qué significa «hoy» en las fórmulas, cómo agrupan las fechas los informes y cómo se muestran las fechas y horas. Es la zona horaria vigente para la organización: el campo Zona horaria del registro de la organización no la cambia. Acepta cualquier nombre de zona horaria IANA (p. ej. Europe/Madrid).' },
+        timezone: { label: 'Zona horaria predeterminada', help: 'Determina qué significa «hoy» en las fórmulas, cómo agrupan las fechas los informes y cómo se muestran las fechas y horas. Acepta cualquier nombre de zona horaria IANA (p. ej. Europe/Madrid).' },
         locale: { label: 'Idioma predeterminado', help: 'Define el idioma de los mensajes y el formato de números y fechas. Usa una etiqueta de idioma BCP-47, p. ej. es-ES.' },
         default_country: {
           label: 'País predeterminado',

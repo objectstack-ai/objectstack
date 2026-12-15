@@ -202,6 +202,21 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Desbanir usuário",
         successMessage: "Usuário desbanido"
       },
+      deactivate_managed_user: {
+        label: "Desativar usuário",
+        description: "Desativar este usuário? Ele é desconectado e removido da organização de hospedagem, o que libera a vaga; ao reativá-lo, um novo convite é enviado. As contas de serviço de IA, apps OAuth e credenciais SCIM dele também são desativadas e não são restauradas.",
+        successMessage: "Usuário desativado",
+        params: {
+          banReason: {
+            label: "Motivo"
+          }
+        }
+      },
+      reactivate_managed_user: {
+        label: "Reativar (reenviar convite)",
+        confirmText: "Reativar este usuário e enviar a ele um novo convite para a organização de hospedagem? Ele poderá entrar novamente depois de aceitar.",
+        successMessage: "Usuário reativado"
+      },
       unlock_user: {
         label: "Desbloquear conta",
         successMessage: "Conta desbloqueada"
@@ -307,6 +322,17 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Remove Pending User",
         confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
         successMessage: "Pending user removed"
+      },
+      resend_sso_invitation: {
+        label: "Reenviar convite",
+        resultDialog: {
+          title: "Convite reenviado",
+          acknowledge: "Concluído",
+          fields: {
+            email: "E-mail",
+            "host.reason": "Convite não enviado"
+          }
+        }
       },
       set_user_password: {
         label: "Definir senha",
@@ -519,6 +545,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       sso_provider_id: {
         label: "Provedor de SSO",
         help: "O provedor de SSO pelo qual esta sessão foi iniciada, se houver. Excluir esse provedor encerra a sessão. Gerenciado pelo sistema."
+      },
+      sso_provider_recorded: {
+        label: "Login registrado",
+        help: "Se esta sessão registra como o login foi feito (seu provedor de SSO, ou nenhum). Gerenciado pelo sistema; nunca é exibido."
       },
       active_organization_id: {
         label: "Organização ativa"

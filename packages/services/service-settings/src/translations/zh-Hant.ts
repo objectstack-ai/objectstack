@@ -134,7 +134,7 @@ export const zhHant: PlatformTranslationData = {
       keys: {
         timezone: {
           label: '預設時區',
-          help: '決定公式中的「今天」是哪一天、報表如何依日期分組，以及日期與時間如何顯示。這是組織實際生效的時區：組織記錄上的「時區」欄位不會改變它。可填寫任何 IANA 時區名稱（例如 Asia/Taipei）。',
+          help: '決定公式中的「今天」是哪一天、報表如何依日期分組，以及日期與時間如何顯示。可填寫任何 IANA 時區名稱（例如 Asia/Taipei）。',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) 洛杉磯',
@@ -411,7 +411,7 @@ export const zhHant: PlatformTranslationData = {
         dashscope_api_key: { label: 'DashScope API 金鑰', help: 'sk-...——由 dashscope.console.aliyun.com 核發。' },
         dashscope_model: { label: '模型', help: '範例：qwen-plus、qwen-max、qwen3-max、qwen-turbo。' },
         cloudflare_account_id: { label: 'Cloudflare 帳戶 ID', help: 'Cloudflare 主控台網址中 32 個字元的十六進位 ID。' },
-        cloudflare_gateway_id: { label: 'Gateway ID', help: '在 Cloudflare → AI Gateway 中設定的閘道名稱。預設為 "default"。' },
+        cloudflare_gateway_id: { label: 'Gateway ID', help: '在 Cloudflare → AI Gateway 中設定的閘道名稱。預設為「default」。' },
         cloudflare_api_key: {
           label: 'Cloudflare AI Gateway 權杖',
           help: '在 AI Gateway →「API tokens」分頁核發（cfut_… 或 sk_…）。',

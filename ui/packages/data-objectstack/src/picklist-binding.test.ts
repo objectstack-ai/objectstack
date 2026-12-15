@@ -117,3 +117,48 @@ describe('dropServedPicklistOptions (objectui#10202)', () => {
     expect(Object.getOwnPropertyDescriptor(out, '__proto__')?.value).toEqual({ type: 'select', picklist: 'acme_tier' });
   });
 });
+
+describe('dropServedPicklistOptions: a stray `reference` on a type that reads none', () => {
+  it('drops it from every field whose type reads none, in both `fields` shapes, and keeps every other key', () => {
+    const input: Row = {
+      name: 'po',
+      sharingModel: 'private',
+      fields: {
+        vendor_name: { type: 'text', label: 'Vendor', reference: 'vendor', maxLength: 80 },
+        amount: { type: 'number', label: 'Amount', reference: 'vendor' },
+        title: { type: 'text', label: 'Title' },
+      },
+    };
+    const before = JSON.stringify(input);
+    const body = dropServedPicklistOptions(input);
+    const fields = body.fields as Record<string, Row>;
+    expect(fields.vendor_name).toEqual({ type: 'text', label: 'Vendor', maxLength: 80 });
+    expect(fields.amount).toEqual({ type: 'number', label: 'Amount' });
+    expect(fields.title).toBe((input.fields as Record<string, Row>).title);
+    expect(body.sharingModel).toBe('private');
+    expect(JSON.stringify(input)).toBe(before);
+
+    const asArray = dropServedPicklistOptions({ name: 'po', fields: [{ name: 'vendor_name', type: 'text', reference: 'vendor' }] });
+    expect((asArray.fields as Row[])[0]).toEqual({ name: 'vendor_name', type: 'text' });
+  });
+
+  it.each(['lookup', 'master_detail', 'user', 'tree', 'summary'])('keeps it on %s, a type that reads it', (type) => {
+    const input: Row = { name: 'po', fields: { link: { type, reference: 'vendor' } } };
+    expect(dropServedPicklistOptions(input)).toBe(input);
+  });
+
+  it('keeps it on a type the spec does not declare, and on a `user` that names another object (the author decides)', () => {
+    const undeclared: Row = { name: 'po', fields: { link: { type: 'not_a_type', reference: 'vendor' } } };
+    expect(dropServedPicklistOptions(undeclared)).toBe(undeclared);
+    const foreignUser: Row = { name: 'po', fields: { buyer: { type: 'user', reference: 'vendor' } } };
+    expect(dropServedPicklistOptions(foreignUser)).toBe(foreignUser);
+  });
+
+  it('drops both served `options` and a stray `reference` from one field', () => {
+    const body = dropServedPicklistOptions({
+      name: 'po',
+      fields: { tier: { type: 'select', picklist: 'acme_tier', options: RESOLVED, reference: 'vendor' } },
+    });
+    expect((body.fields as Record<string, Row>).tier).toEqual({ type: 'select', picklist: 'acme_tier' });
+  });
+});
