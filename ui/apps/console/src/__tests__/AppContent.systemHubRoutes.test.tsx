@@ -134,6 +134,15 @@ vi.mock('../../../../packages/app-shell/src/views/metadata-admin', () => ({
   registerMetadataResource: () => {},
 }));
 
+// objectstack#41277 — Setup serves the positions list with its own page, which
+// sits behind `React.lazy` and fetches positions, sets and packages: stubbed
+// for the same reason as the metadata-admin pages above.
+vi.mock('../../../../packages/app-shell/src/views/setup/positions/SetupPositionsPage', () => ({
+  SetupPositionsPage: () => <div data-testid="setup-positions-page">position</div>,
+}));
+vi.mock('../../../../packages/app-shell/src/views/setup/permission-sets/SetupPermissionSetsPage', () => ({
+  SetupPermissionSetsPage: () => <div data-testid="setup-permission-sets-page">permission</div>,
+}));
 vi.mock('../../../../packages/app-shell/src/console/marketplace/MarketplacePage', () => ({
   MarketplacePage: () => <div data-testid="marketplace-page">marketplace</div>,
 }));
@@ -397,7 +406,13 @@ describe('the catalog entries reach the catalog, on Setup\'s directory page (obj
     expect(chain.some((entry) => entry.startsWith('/studio'))).toBe(false);
     // Never the row page the URL used to land on: the type's environment list, on Setup's page.
     expect(screen.queryByTestId('object-view')).not.toBeInTheDocument();
-    expect(await screen.findByTestId('metadata-resource-list-page')).toHaveTextContent(new URL(target, 'http://x').pathname.split('/').pop()!);
+    // objectstack#41277 and #41280 moved the position and permission-set lists
+    // onto Setup's own pages: the address is unchanged, the page drawn at it is
+    // no longer the generic metadata-admin list.
+    const type = new URL(target, 'http://x').pathname.split('/').pop()!;
+    const page = type === 'position' ? 'setup-positions-page' : 'setup-permission-sets-page';
+    expect(await screen.findByTestId(page)).toHaveTextContent(type);
+    expect(screen.queryByTestId('metadata-resource-list-page')).not.toBeInTheDocument();
   });
 
   /**

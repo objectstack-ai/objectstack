@@ -180,11 +180,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
           },
           positions: {
-            label: "职位",
-            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
+            label: "岗位",
+            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
           }
         }
       },
@@ -201,6 +201,21 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       unban_user: {
         label: "解除封禁",
         successMessage: "用户已解除封禁"
+      },
+      deactivate_managed_user: {
+        label: "停用用户",
+        description: "停用该用户？对方会立即登出并被移出托管组织，释放席位；重新启用会重新发送邀请。其名下的 AI 服务账号、OAuth 应用和 SCIM 凭据也会停用，重新启用后不会恢复。",
+        successMessage: "用户已停用",
+        params: {
+          banReason: {
+            label: "原因"
+          }
+        }
+      },
+      reactivate_managed_user: {
+        label: "重新启用（重发邀请）",
+        confirmText: "重新启用该用户，并重新发送加入托管组织的邀请？对方接受邀请后即可再次登录。",
+        successMessage: "用户已重新启用"
       },
       unlock_user: {
         label: "解锁账号",
@@ -307,6 +322,17 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "移除待登录用户",
         confirmText: "移除这位尚未登录的人员并取消其邀请？如果对方在此期间已经登录，或无法联系到托管组织，则不会移除任何人。",
         successMessage: "已移除待登录用户"
+      },
+      resend_sso_invitation: {
+        label: "重发邀请",
+        resultDialog: {
+          title: "邀请已重新发送",
+          acknowledge: "完成",
+          fields: {
+            email: "邮箱",
+            "host.reason": "邀请未发出"
+          }
+        }
       },
       set_user_password: {
         label: "设置密码",
@@ -519,6 +545,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       sso_provider_id: {
         label: "SSO 提供方",
         help: "此会话登录时所经由的 SSO 提供方（如有）。删除该提供方会结束此会话。由系统管理。"
+      },
+      sso_provider_recorded: {
+        label: "已记录登录方式",
+        help: "此会话是否记录了其登录方式（其 SSO 提供方，或无）。由系统管理；从不对外提供。"
       },
       active_organization_id: {
         label: "当前组织"
@@ -767,11 +797,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
           },
           positions: {
-            label: "职位",
-            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
+            label: "岗位",
+            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
           }
         }
       },
@@ -887,11 +917,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
           },
           positions: {
-            label: "职位",
-            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
+            label: "岗位",
+            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
           }
         }
       },
@@ -1067,11 +1097,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
           },
           positions: {
-            label: "职位",
-            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
+            label: "岗位",
+            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
           }
         }
       },

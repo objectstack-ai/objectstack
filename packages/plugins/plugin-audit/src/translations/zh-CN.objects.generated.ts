@@ -47,7 +47,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           audit_signing_key_change: "审计签名密钥变更",
           dataset_query: "数据集查询",
           scim_manager_unresolved: "SCIM 上级无法解析",
-          restore: "恢复"
+          restore: "恢复",
+          identity_linked: "身份已绑定",
+          identity_unlinked: "身份已解绑"
         }
       },
       user_id: {

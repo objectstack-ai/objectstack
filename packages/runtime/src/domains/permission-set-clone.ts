@@ -2,8 +2,9 @@
 
 /**
  * [ADR-0126 §7.1, amendment ruling 2] THE PERMISSION-SET CLONE DOOR:
- * `POST /security/permission-sets/:name/clone`, body `{ name, label, package? }`,
- * `name` and `label` required, the set closed.
+ * `POST /security/permission-sets/:name/clone`, body `{ name, label, description?, package? }`,
+ * `name` and `label` required, the set closed. `description` (objectstack#41215)
+ * replaces the source's description with the administrator's own words.
  *
  * ## Why it exists
  *
@@ -287,12 +288,19 @@ export function isPermissionSetCloneWrite(parts: readonly string[], method: stri
  */
 export function clonePermissionSetDefinition(
     source: Readonly<Record<string, unknown>>,
-    target: { name: string; label: string },
+    target: { name: string; label: string; description?: string },
 ): Record<string, unknown> {
     const copy = structuredClone(source) as Record<string, unknown>;
     for (const key of PERMISSION_SET_CLONE_DROPPED_KEYS) delete copy[key];
     copy.name = target.name;
     copy.label = target.label;
+    // [objectstack#41215] The description the administrator wrote, in their
+    // language, replaces the source's; an empty one leaves the copy without
+    // one. Left out of the body, the source's is kept, as before.
+    if (target.description !== undefined) {
+        if (target.description.trim() === '') delete copy.description;
+        else copy.description = target.description;
+    }
     return copy;
 }
 
@@ -414,20 +422,20 @@ function nameTakenMessage(name: string): string {
 }
 
 /** The body keys the door reads — the closed set. */
-const CLONE_BODY_KEYS: readonly string[] = ['name', 'label', 'package'];
+const CLONE_BODY_KEYS: readonly string[] = ['name', 'label', 'description', 'package'];
 
-function readCloneBody(body: unknown): { name: string; label: string; package?: string } {
+function readCloneBody(body: unknown): { name: string; label: string; description?: string; package?: string } {
     const cloneBody = body ?? {};
     if (typeof cloneBody !== 'object' || Array.isArray(cloneBody)) {
-        throw validationFailure('Invalid clone body — expected { name: string, label: string, package?: string }', [
+        throw validationFailure('Invalid clone body — expected { name: string, label: string, description?: string, package?: string }', [
             { field: '(body)', code: 'invalid_type', message: 'expected an object' },
         ]);
     }
     const unknownKeys = Object.keys(cloneBody).filter((k) => !CLONE_BODY_KEYS.includes(k));
     if (unknownKeys.length > 0) {
         throw validationFailure(
-            `Unknown key${unknownKeys.length > 1 ? 's' : ''} ${unknownKeys.map((k) => `\`${k}\``).join(', ')} — the clone body is { name: string, label: string, package?: string }`,
-            unknownKeys.map((k) => ({ field: k, code: 'unknown_field', message: 'not a clone field — the clone body is { name, label, package? }' })),
+            `Unknown key${unknownKeys.length > 1 ? 's' : ''} ${unknownKeys.map((k) => `\`${k}\``).join(', ')} — the clone body is { name: string, label: string, description?: string, package?: string }`,
+            unknownKeys.map((k) => ({ field: k, code: 'unknown_field', message: 'not a clone field — the clone body is { name, label, description?, package? }' })),
         );
     }
     const name = (cloneBody as { name?: unknown }).name;
@@ -458,7 +466,17 @@ function readCloneBody(body: unknown): { name: string; label: string; package?: 
             [{ field: 'label', code: label === undefined ? 'required' : 'invalid_type', message: 'expected a non-empty string' }],
         );
     }
-    if (!('package' in cloneBody)) return { name, label };
+    // [objectstack#41215] Optional: the copy's description, in the words the
+    // administrator wrote. An empty string is a copy with no description.
+    const description = (cloneBody as { description?: unknown }).description;
+    if ('description' in cloneBody && typeof description !== 'string') {
+        throw validationFailure(
+            '`description` is the copy\'s description — a string; send an empty one for none, or leave the key out to keep the source\'s.',
+            [{ field: 'description', code: 'invalid_type', message: 'expected a string' }],
+        );
+    }
+    const described = typeof description === 'string' ? { description } : {};
+    if (!('package' in cloneBody)) return { name, label, ...described };
     // Optional, but never empty: an empty or non-string target is a malformed
     // request, not "omitted" — omission is spelled by leaving the key out.
     const target = (cloneBody as { package?: unknown }).package;
@@ -469,7 +487,7 @@ function readCloneBody(body: unknown): { name: string; label: string; package?: 
             [{ field: 'package', code: 'invalid_type', message: 'expected a non-empty string' }],
         );
     }
-    return { name, label, package: target };
+    return { name, label, ...described, package: target };
 }
 
 /**
@@ -483,8 +501,10 @@ function readCloneBody(body: unknown): { name: string; label: string; package?: 
  *  2. **Shape**: `['permission-sets', source, 'clone']`; then the closed
  *     query set, `?package=` naming the source's package
  *     ({@link readPermissionSetPackageQuery}).
- *  3. **Body**: closed `{ name, label, package? }`, the name meeting the
- *     metadata name rule — refused before the catalog is consulted.
+ *  3. **Body**: closed `{ name, label, package?, description? }`, the name
+ *     meeting the metadata name rule; `description` absent keeps the source's,
+ *     blank removes it, a non-string is 400 — refused before the catalog is
+ *     consulted.
  *  4. **Source**, through the catalog reader the security plugin binds to the
  *     engine — the read `resolveUserAuthzGrants` uses, registry first. ⛔ No
  *     `sys_permission_set` row is read. No reader bound, or one that cannot

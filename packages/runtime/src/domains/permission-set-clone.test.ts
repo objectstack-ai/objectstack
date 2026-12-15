@@ -854,3 +854,28 @@ describe('[#38174] a copy with no package to land in is refused by the kernel, i
         expect(String((res as any).response.body.error.message)).toContain('read-only package');
     });
 });
+
+describe('[objectstack#41215] the copy carries the description the administrator wrote', () => {
+    it('a given description replaces the source\'s; an empty one leaves none; none given keeps the source\'s', async () => {
+        const described = boot();
+        await clone(described, HOLDER(), PACKAGED.name, { name: 'my_copy', label: '我的销售', description: '华南销售用' });
+        expect(described.saves[0].item.description).toBe('华南销售用');
+
+        const emptied = boot();
+        await clone(emptied, HOLDER(), PACKAGED.name, { name: 'my_copy', label: 'X', description: '' });
+        expect(emptied.saves[0].item).not.toHaveProperty('description');
+
+        // CONTROL — the key left out keeps the source's, as before.
+        const kept = boot();
+        await clone(kept, HOLDER(), PACKAGED.name, { name: 'my_copy', label: 'X' });
+        expect(kept.saves[0].item.description).toBe(PACKAGED.description);
+    });
+
+    it('a description that is not a string is 400, and nothing is saved', async () => {
+        const h = boot();
+        const res = await clone(h, HOLDER(), PACKAGED.name, { name: 'my_copy', label: 'X', description: 42 });
+        expect(statusOf(res)).toBe(400);
+        expect(codeOf(res)).toBe('VALIDATION_FAILED');
+        expect(h.saves).toEqual([]);
+    });
+});

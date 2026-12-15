@@ -202,6 +202,21 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Unban User",
         successMessage: "User unbanned"
       },
+      deactivate_managed_user: {
+        label: "Deactivate User",
+        description: "Deactivate this user? They are signed out and removed from the hosting organization, which frees their seat; reactivating sends a new invitation. The AI service accounts, OAuth apps and SCIM credentials they own are turned off too and are not restored.",
+        successMessage: "User deactivated",
+        params: {
+          banReason: {
+            label: "Reason"
+          }
+        }
+      },
+      reactivate_managed_user: {
+        label: "Reactivate (Resend Invitation)",
+        confirmText: "Reactivate this user and send them a new invitation to the hosting organization? They can sign in again once they accept it.",
+        successMessage: "User reactivated"
+      },
       unlock_user: {
         label: "Unlock Account",
         successMessage: "Account unlocked"
@@ -307,6 +322,17 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Remove Pending User",
         confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
         successMessage: "Pending user removed"
+      },
+      resend_sso_invitation: {
+        label: "Resend Invitation",
+        resultDialog: {
+          title: "Invitation Sent Again",
+          acknowledge: "Done",
+          fields: {
+            email: "Email",
+            "host.reason": "Invitation not sent"
+          }
+        }
       },
       set_user_password: {
         label: "Set Password",
@@ -514,11 +540,15 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Revoke Reason",
-        help: "Why the session was revoked (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, sso_provider_deleted, …)."
+        help: "Why the session was revoked (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, sso_provider_deleted, sso_sign_in_renewal, …)."
       },
       sso_provider_id: {
         label: "SSO Provider",
         help: "The SSO provider this session was signed in through, if any. Deleting that provider ends the session. System-managed."
+      },
+      sso_provider_recorded: {
+        label: "Sign-in Recorded",
+        help: "Whether this session records how it was signed in (its SSO provider, or none). System-managed; never served."
       },
       active_organization_id: {
         label: "Active Organization"

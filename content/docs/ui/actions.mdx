@@ -617,6 +617,48 @@ nothing; if you have a case the `target` string genuinely cannot express, that
 is a spec proposal for a properly named key, not a values map under this one.
 </Callout>
 
+## Values a `target` can carry
+
+A `target` (and `onSuccess.navigate`) may carry `${param.X}` — a value the
+params dialog collected — and `${ctx.X}`, a value from the action context. Each
+value is percent-encoded, so put a hole in a query position. The context
+members are:
+
+| Hole | Value |
+|:---|:---|
+| `${ctx.recordId}`, `${ctx.record.FIELD}` | The record the action runs on (`record` in the browser only) |
+| `${ctx.user.id}`, `${ctx.user.email}` | The signed-in user |
+| `${ctx.org.id}` | The active organization |
+| `${ctx.selection.ids}`, `${ctx.selection.count}` | The grid selection (browser only) |
+| `${ctx.origin}`, `${ctx.apiBase}` | The console's origin and the server origin it calls (both `''` at the action door) |
+| `${ctx.browserTimeZone}` | The viewer's IANA time zone from the browser, for example `Asia/Singapore` |
+
+`${ctx.browserTimeZone}` lets an action hand the viewer's zone to its endpoint,
+for example a create action whose endpoint sets the new record's zone:
+
+```typescript
+defineAction({
+  name: 'create_workspace',
+  type: 'api',
+  target: '/api/v1/auth/organization/create?timezone=${ctx.browserTimeZone}',
+  // …
+});
+```
+
+Only the browser knows the zone. A same-origin target goes through the action
+door, which rebuilds the request from the declaration: the Console sends the
+zone with the click (the `browserTimeZone` member of the `/actions` body) and
+the door fills the hole from it. A call that sends none — an agent over MCP, a
+REST call without the member — is refused **400** naming the hole, as for any
+hole the door cannot fill, and a `browserTimeZone` that is not shaped like an
+IANA name is refused as an invalid body. A misspelling such as
+`${ctx.timezone}` or `${ctx.tz}` is refused when the action is saved or
+validated (`os validate`), naming `${ctx.browserTimeZone}`: on an action's
+`target`, an `element:button`'s inline action, and a page's `action:button`,
+`action:icon`, `action:group` and `action:menu` blocks. A host that adds its own
+`ctx` member under one of those names must rename it. It is not the organization's reference time
+zone, which the server reads from its localization settings.
+
 ## Permissions and visibility
 
 - **`requiredPermissions: ['can_close_tickets']`** is a **dual-surface gate**

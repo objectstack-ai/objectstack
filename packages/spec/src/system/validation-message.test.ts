@@ -361,3 +361,23 @@ describe('import_reference_scope_unqueryable — names the value and the scope i
         + 'dependsOn filters by cannot be filtered on, so point that dependsOn entry at a stored field');
   });
 });
+
+/**
+ * `public_form_file_refused`: the public form submit door's refusal of a value
+ * in a file field. Every locale names the field by its label, and a locale
+ * other than `en` reads its own sentence, not the English fallback.
+ */
+describe('public_form_file_refused — the public form door\'s file-field refusal in every locale', () => {
+  // That every locale defines the key and names {{label}} is held by the
+  // catalog-wide 'every locale defines every message key' and 'every template
+  // names the field via {{label}}' cases above.
+  it('renders the label in each locale, with a sentence of its own outside en', () => {
+    const en = renderValidationMessage({ messageKey: 'public_form_file_refused', label: 'Receipt' });
+    expect(en.startsWith('Receipt ')).toBe(true);
+    for (const locale of ['zh-CN', 'ja-JP', 'es-ES']) {
+      const rendered = renderValidationMessage({ messageKey: 'public_form_file_refused', label: 'Receipt' }, { locale });
+      expect(rendered.startsWith('Receipt'), locale).toBe(true);
+      expect(rendered, locale).not.toBe(en);
+    }
+  });
+});

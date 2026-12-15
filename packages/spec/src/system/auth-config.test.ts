@@ -14,6 +14,7 @@ import {
   isAudiencePosture,
   audiencePermitsSelfRegistration,
   TrustedAppSchemeSchema,
+  OidcProviderConfigSchema,
 } from './auth-config.zod';
 
 describe('AuthProviderConfigSchema', () => {
@@ -576,5 +577,94 @@ describe('AuthConfig.session.updateAge declares seconds by mirror', () => {
     expect(session?.updateAge?.description).toBe('Session update frequency in seconds');
     // The sibling this row was matched to — unchanged, and still declared.
     expect(session?.expiresIn?.externalVocabulary).toBe('better-auth `session.expiresIn`');
+  });
+});
+
+describe('OidcProviderConfig.iconUrl (sign-in button icon)', () => {
+  const base = { providerId: 'corp_sso', clientId: 'id', clientSecret: 'secret' };
+
+  it('accepts an absolute image URL and keeps it', () => {
+    for (const iconUrl of ['https://idp.example.com/mark.svg', 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=']) {
+      const parsed = OidcProviderConfigSchema.safeParse({ ...base, iconUrl });
+      expect(parsed.success).toBe(true);
+      expect(parsed.data?.iconUrl).toBe(iconUrl);
+    }
+  });
+
+  it('is optional: a provider without it still parses, with no iconUrl', () => {
+    const parsed = OidcProviderConfigSchema.safeParse(base);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty('iconUrl');
+  });
+
+  it('refuses a value that is not an absolute URL (an icon NAME is not this field)', () => {
+    for (const iconUrl of ['building-2', '/static/mark.svg', '']) {
+      const parsed = OidcProviderConfigSchema.safeParse({ ...base, iconUrl });
+      expect(parsed.success).toBe(false);
+      expect(parsed.error!.issues[0].path).toEqual(['iconUrl']);
+    }
+  });
+});
+
+describe('OidcProviderConfig runtime data keys (ADR-0166 D2): authorizationUrlParams and disableSignUp', () => {
+  const base = { providerId: 'corp_im', clientId: 'id', clientSecret: 'secret' };
+
+  it('accepts both keys on an entry and keeps them as written', () => {
+    const parsed = OidcProviderConfigSchema.safeParse({
+      ...base,
+      authorizationUrlParams: { appid: 'corp-app', agentid: '1000002' },
+      disableSignUp: true,
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.authorizationUrlParams).toEqual({ appid: 'corp-app', agentid: '1000002' });
+    expect(parsed.data?.disableSignUp).toBe(true);
+  });
+
+  it('both are optional: an entry without them parses and carries neither', () => {
+    const parsed = OidcProviderConfigSchema.safeParse(base);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty('authorizationUrlParams');
+    expect(parsed.data).not.toHaveProperty('disableSignUp');
+  });
+
+  it('refuses a parameter value that is not a string, and a disableSignUp that is not a boolean', () => {
+    const badParam = OidcProviderConfigSchema.safeParse({ ...base, authorizationUrlParams: { agentid: 1000002 } });
+    expect(badParam.success).toBe(false);
+    expect(badParam.error!.issues[0].path).toEqual(['authorizationUrlParams', 'agentid']);
+    const badFlag = OidcProviderConfigSchema.safeParse({ ...base, disableSignUp: 'yes' });
+    expect(badFlag.success).toBe(false);
+    expect(badFlag.error!.issues[0].path).toEqual(['disableSignUp']);
+  });
+
+  it('the functions are NOT schema keys: the plain object drops a getToken it is handed', () => {
+    const parsed = OidcProviderConfigSchema.safeParse({ ...base, getToken: async () => ({}) });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty('getToken');
+  });
+});
+
+describe('OidcProviderConfig.linkByIdentity (ADR-0166 D1)', () => {
+  const base = { providerId: 'corp_im', clientId: 'id', clientSecret: 'secret' };
+
+  it('is an authorable key: a declaring entry parses whole and keeps the value', () => {
+    for (const linkByIdentity of [true, false]) {
+      const parsed = OidcProviderConfigSchema.safeParse({ ...base, linkByIdentity });
+      expect(parsed.success).toBe(true);
+      expect(parsed.data?.linkByIdentity).toBe(linkByIdentity);
+    }
+  });
+
+  it('is optional: an entry without it parses with no linkByIdentity', () => {
+    const parsed = OidcProviderConfigSchema.safeParse(base);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty('linkByIdentity');
+  });
+
+  it('refuses a value that is not a boolean', () => {
+    for (const linkByIdentity of ['true', 1, null]) {
+      const parsed = OidcProviderConfigSchema.safeParse({ ...base, linkByIdentity });
+      expect(parsed.success).toBe(false);
+      expect(parsed.error!.issues[0].path).toEqual(['linkByIdentity']);
+    }
   });
 });

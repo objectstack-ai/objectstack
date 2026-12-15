@@ -202,6 +202,21 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Desbloquear usuario",
         successMessage: "Usuario desbloqueado"
       },
+      deactivate_managed_user: {
+        label: "Desactivar usuario",
+        description: "¿Desactivar a este usuario? Se cerrará su sesión y se le quitará de la organización de alojamiento, lo que libera su plaza; al reactivarlo se envía una nueva invitación. Sus cuentas de servicio de IA, aplicaciones OAuth y credenciales SCIM también se desactivan y no se restauran.",
+        successMessage: "Usuario desactivado",
+        params: {
+          banReason: {
+            label: "Motivo"
+          }
+        }
+      },
+      reactivate_managed_user: {
+        label: "Reactivar (reenviar invitación)",
+        confirmText: "¿Reactivar a este usuario y enviarle una nueva invitación a la organización anfitriona? Podrá volver a iniciar sesión cuando la acepte.",
+        successMessage: "Usuario reactivado"
+      },
       unlock_user: {
         label: "Desbloquear cuenta",
         successMessage: "Cuenta desbloqueada"
@@ -307,6 +322,17 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Quitar usuario pendiente",
         confirmText: "¿Quitar a esta persona, que aún no ha iniciado sesión, y cancelar su invitación? Si ha iniciado sesión mientras tanto o no se puede contactar con la organización anfitriona, no se quita a nadie.",
         successMessage: "Usuario pendiente quitado"
+      },
+      resend_sso_invitation: {
+        label: "Reenviar invitación",
+        resultDialog: {
+          title: "Invitación enviada de nuevo",
+          acknowledge: "Hecho",
+          fields: {
+            email: "Correo electrónico",
+            "host.reason": "Invitación no enviada"
+          }
+        }
       },
       set_user_password: {
         label: "Establecer contraseña",
@@ -519,6 +545,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       sso_provider_id: {
         label: "Proveedor SSO",
         help: "El proveedor SSO a través del cual se inició esta sesión, si lo hay. Eliminar ese proveedor finaliza la sesión. Gestionado por el sistema."
+      },
+      sso_provider_recorded: {
+        label: "Inicio de sesión registrado",
+        help: "Indica si esta sesión registra cómo se inició (su proveedor de SSO o ninguno). Gestionado por el sistema; nunca se sirve."
       },
       active_organization_id: {
         label: "Organización activa"

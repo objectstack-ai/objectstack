@@ -1201,12 +1201,13 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { historyHorizon } from './git-history.mjs';
 import { gitFreeEnv, withoutGitEnv } from '../git-env.mjs';
 import { quoteLine, readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
 import { EXIT_PREREQUISITE_NOT_MET, INSTALL_FIX, reportPrerequisiteNotMet } from '../import-prerequisite.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
+import { entryUnderBothRegisters, makeParentRegisterReader, parentRegisterCell, plainGitReader } from './governed-instruments.mjs';
 
 // ── The self-test's own battery roster and floor (#13489) ──────────────────
 //
@@ -1285,6 +1286,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // The reader this file hands the guard's readers passes `check-attr --stdin` its paths; the --pr and sweep handoffs
   // are pinned beside their own batteries' readers.
   '⭐ the git reader handed to the guard\'s readers carries STDIN (`check-attr --stdin`)': 6,
+  // The register a merge landed under (maintainer ruling 2026-11-21, option A): the sweep judges each of this
+  // repository's merges with its first parent's register as well as the running one.
+  '⚖️ the sweep judges each merge with the register its parent carried': 14,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -1293,8 +1297,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // Raised 36 → 37 with the low-risk skills arm battery (#33501), 37 → 38 with its post-merge leg (#33603),
 // 38 → 39 with the weekly audit card's battery (#33814), 39 → 40 with the arm's ADR leg (#33539),
 // 40 → 41 with the guard-instrument rows and the `.claude/**` declaration split (#35321), 41 → 42 with the
-// stdin-carrying git reader, 42 → 43 with the sweep's `.claude/**` split leg (#35612).
-const SELF_TEST_BATTERY_FLOOR = 43;
+// stdin-carrying git reader, 42 → 43 with the sweep's `.claude/**` split leg (#35612), 43 → 44 with the parent
+// register battery (maintainer ruling 2026-11-21): one battery, one row.
+const SELF_TEST_BATTERY_FLOOR = 44;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -1361,6 +1366,15 @@ function batteryFloorFailures(ledger, declared = SELF_TEST_BATTERIES, rosterFloo
 
 const scriptPath = fileURLToPath(import.meta.url);
 const scriptDir = dirname(scriptPath);
+
+/** The blob id of the register file this process is running, as `root`'s git would hash it; null when unhashable. */
+function ownRegisterBlob(root) {
+  try {
+    return plainGitReader(root, ['hash-object', '--', scriptPath]).trim();
+  } catch {
+    return null;
+  }
+}
 
 /** The exit contract, named so the table above is machine-checkable. */
 export const EXIT_SWEPT = 0;
@@ -1473,6 +1487,13 @@ export const GOVERNED_SURFACES = Object.freeze([
   Object.freeze({ id: 'guard-queue', exact: 'scripts/pm/check-governed-queue-guard.mjs', glob: 'scripts/pm/check-governed-queue-guard.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the merge-queue guard that enforces the register' }),
   Object.freeze({ id: 'guard-records', exact: 'scripts/pm/record-recognisers.mjs', glob: 'scripts/pm/record-recognisers.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the recognisers of the review of record a Tier S landing stands on' }),
   Object.freeze({ id: 'guard-tiers', exact: 'scripts/pm/dispatch-gates.mjs', glob: 'scripts/pm/dispatch-gates.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the dispatch gates and the contract-review tier they declare' }),
+  Object.freeze({ id: 'guard-instruments', exact: 'scripts/pm/governed-instruments.mjs', glob: 'scripts/pm/governed-instruments.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: "the helpers the queue leg's base instruments and the sweep share" }),
+  Object.freeze({ id: 'guard-clause2', exact: 'scripts/pm/clause2-line.mjs', glob: 'scripts/pm/clause2-line.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the Clause-② and Metadata-protocol line readers the guard and the register import' }),
+  Object.freeze({ id: 'guard-git-history', exact: 'scripts/pm/git-history.mjs', glob: 'scripts/pm/git-history.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: "the history horizon the register's sweep imports" }),
+  Object.freeze({ id: 'guard-git-env', exact: 'scripts/git-env.mjs', glob: 'scripts/git-env.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the git environment helpers the guard, the register and the instruments import' }),
+  Object.freeze({ id: 'guard-invoked-as', exact: 'scripts/invoked-as.mjs', glob: 'scripts/invoked-as.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the entrypoint test the guard and the register import' }),
+  Object.freeze({ id: 'guard-import-prereq', exact: 'scripts/import-prerequisite.mjs', glob: 'scripts/import-prerequisite.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the import-prerequisite report the register imports' }),
+  Object.freeze({ id: 'guard-cli-build-prereq', exact: 'scripts/cli-build-prerequisite.mjs', glob: 'scripts/cli-build-prerequisite.mjs', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: 'the build-prerequisite frame the import-prerequisite report imports' }),
   Object.freeze({ id: 'ui-adr', prefix: 'ui/docs/adr/', glob: 'ui/docs/adr/**', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: "the ui workspace's architecture decision records" }),
   Object.freeze({ id: 'ui-claude-tree', prefix: 'ui/.claude/', glob: 'ui/.claude/**', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), what: "the ui workspace's agent instruction tree" }),
   Object.freeze({ id: 'ui-skills-catalog', prefix: 'ui/skills/', glob: 'ui/skills/**', tier: GOVERNED_TIER_H, repos: Object.freeze(['objectstack']), lowRisk: Object.freeze({ repos: Object.freeze(['objectstack']) }), what: "the ui workspace's published skills catalog" }),
@@ -3002,7 +3023,7 @@ export function lowRiskRecordStageReasons(record, cardLabels, { legDeferred = fa
 }
 
 /** The record stage's first conjunct: the review of record on this head stands on the record leg and reads `Security-touching: no`. Pure. */
-function lowRiskRecordLineReasons(record, legDeferred = false) {
+export function lowRiskRecordLineReasons(record, legDeferred = false) {
   const key = LOW_RISK_RECORD_LINE.split(':')[0];
   if (!record || record.measured !== true) {
     return [`its contract-review record was not read (${record?.reason ?? 'no reading'}), so no \`${LOW_RISK_RECORD_LINE}\` line is established`];
@@ -3040,7 +3061,7 @@ function cardLabelFacts(reading, card) {
  * `Part of` beside a `Fixes`, a `Refs`, the card its branch is named for; `readCardLabels`, the queue
  * guard). ⛔ A reading that does not say it read the others is a reason, never "it names no other". Pure.
  */
-function lowRiskCardLabelReasons(cardLabels) {
+export function lowRiskCardLabelReasons(cardLabels) {
   if (!cardLabels || cardLabels.measured !== true || !Array.isArray(cardLabels.labels)) {
     return [`the labels of its card were not read (${cardLabels?.reason ?? 'no reading'}), so a \`security\` label on the card cannot be ruled out`];
   }
@@ -3194,6 +3215,30 @@ export function readOneBareLine(text, key, values = null) {
 /** The record's `Rule-change-verified:` line, off a whole comment body: `{ state, value?, reason? }`. Pure. */
 export function readRuleChangeVerified(body) {
   return readOneBareLine(body, RULE_CHANGE_VERIFIED_KEY, RULE_CHANGE_VALUES);
+}
+
+// ── the ruled-narrowing arm's record line (maintainer ruling 2026-12-15 on #41122) ──
+
+/**
+ * Where the arm is ruled, printed on every reading of it. The ruling of record is triage's comment 7726769763 on
+ * #41122: option B, 「已裁方向的交座位」, the maintainer's word 「41282 41122 同意」.
+ */
+export const RULED_NARROWING_RULING = 'maintainer ruling 2026-12-15 on #41122 (record 7726769763), 「已裁方向的交座位」';
+
+/**
+ * The record's `Ruling-ref-verified:` line — the ONE machine line the queue guard's ruled-narrowing arm reads beside
+ * `Security-touching: no` (`ruledNarrowingArm`, the guard). `yes` is the reviewer's own statement that the PR
+ * body's `Ruling-ref:` line quotes the maintainer's words that chose THIS narrowing, names what is taken away, and
+ * says where and when they were said — checked against the quoted words, never re-ruled. Anything else is `no`, and
+ * `no` is what a template prints, so a record nobody filled in clears nothing. Read with `readOneBareLine`: a missing
+ * line, a second line, a quoted, fenced or code-indented line, or anything after the value does not verify.
+ */
+export const RULING_REF_VERIFIED_KEY = 'Ruling-ref-verified';
+export const RULING_REF_VERIFIED_VALUES = Object.freeze(['yes', 'no']);
+
+/** The record's `Ruling-ref-verified:` line, off a whole comment body: `{ state, value?, reason? }`. Pure. */
+export function readRulingRefVerified(body) {
+  return readOneBareLine(body, RULING_REF_VERIFIED_KEY, RULING_REF_VERIFIED_VALUES);
 }
 
 /**
@@ -3513,8 +3558,8 @@ export function parseSince(arg, now = new Date()) {
  * ones that govern that repository. A call without one is refused by the
  * predicate, never classified against every row.
  */
-export function classifyCommit({ sha, date, subject }, changedPaths, repo, size = null) {
-  const verdict = testVerdict(changedPaths, { repo: assertGovernedRepo(repo?.id, 'classifyCommit'), size });
+export function classifyCommit({ sha, date, subject }, changedPaths, repo, size = null, register = GOVERNED_SURFACES) {
+  const verdict = testVerdict(changedPaths, { repo: assertGovernedRepo(repo?.id, 'classifyCommit'), size, register });
   if (!landsByHumanMerge(verdict)) return null;
   return {
     repoId: repo?.id ?? null,
@@ -3539,13 +3584,14 @@ export function classifyCommit({ sha, date, subject }, changedPaths, repo, size 
  * it names which one, and the verdict carries it (`repo`, and
  * `surfacesChecked` counts the rows that govern it, not the whole table).
  */
-export function testVerdict(paths, { repo, size = null, fork = null, checks = null, approval = null, workflowDiff = null, lowRisk = null } = {}) {
+export function testVerdict(paths, { repo, size = null, fork = null, checks = null, approval = null, workflowDiff = null, lowRisk = null, register = GOVERNED_SURFACES } = {}) {
   assertGovernedRepo(repo, 'testVerdict');
   const list = (Array.isArray(paths) ? paths : []).filter((p) => typeof p === 'string' && p !== '');
   // The `workflows` row's tier is read off the diff where a reading was handed in (the split): H otherwise.
   // The low-risk skills rows' tier is read off the pull request's body, labels and whole path list: H otherwise.
   // The `.claude/**` row's tier is read off the body's `Rule-change:` line and the record that verifies it: H otherwise.
-  const matched = applyRuleChangeSplit(applyLowRiskArm(applyWorkflowSplit(governedPathsIn(list, repo), repo, workflowDiff), repo, lowRisk), repo, lowRisk);
+  // `register` is the table judged with: the running one, or the one a merge's parent carried (the audit's sweep).
+  const matched = applyRuleChangeSplit(applyLowRiskArm(applyWorkflowSplit(governedPathsIn(list, repo, register), repo, workflowDiff), repo, lowRisk), repo, lowRisk);
   const hit = new Set(matched.flatMap((s) => s.files));
   const sized = sizeVerdict(size, approval);
   const forked = fork && typeof fork === 'object' ? fork : forkVerdict(null); // the FORK limb, or NOT MEASURED
@@ -3556,7 +3602,7 @@ export function testVerdict(paths, { repo, size = null, fork = null, checks = nu
     // is — a `--json` reader never sees a tier for a diff that has none.
     tier: matched.length > 0 ? landingTierOf(matched) : null,
     checked: list.length,
-    surfacesChecked: governedSurfacesFor(repo).length,
+    surfacesChecked: governedSurfacesFor(repo, register).length,
     matched,
     hitPaths: [...hit],
     clearPaths: list.filter((p) => !hit.has(p)),
@@ -6320,7 +6366,7 @@ export function renderReport({ window, repos, scanned, entries, lookups, sweepCo
       e.surfaces.length === 0
         ? '      surfaces: (none — listed on SIZE alone)'
         : `      surfaces: ${surfaces}\n${files.map((f) => `        - ${f}`).join('\n')}`;
-    return `  • ${e.repoSlug ? `${e.repoSlug} ` : ''}${prName} — ${e.subject}\n      commit ${e.sha.slice(0, 9)} @ ${e.date}; ${who}${sizeCell(e)}${armCell(e)}${ruleChangeCell(e)}\n${surfaceBlock}${registerCell(e)}`;
+    return `  • ${e.repoSlug ? `${e.repoSlug} ` : ''}${prName} — ${e.subject}\n      commit ${e.sha.slice(0, 9)} @ ${e.date}; ${who}${sizeCell(e)}${armCell(e)}${ruleChangeCell(e)}\n${surfaceBlock}${registerCell(e)}${parentRegisterCell(e)}`;
   };
   const lines = entries.filter((e) => !armLandings.includes(e) && !splitLandings.includes(e)).map(row);
   if (armLandings.length > 0) {
@@ -7524,15 +7570,33 @@ async function main() {
     repo.scanned = commits.length;
     repo.quiet = commits.length === 0;
     scanned += commits.length;
+    // This repository's merges are judged with the register each one landed under — its first parent's — as well
+    // as the running one (maintainer ruling 2026-11-21; `governed-instruments.mjs`). A parent register that cannot be
+    // read leaves the repository UNAUDITED: a list judged with the wrong register is not a complete one.
+    const parentRegister = repo.id === SELF_REPO_ID ? makeParentRegisterReader({ root: repo.path, currentRegister: GOVERNED_SURFACES, currentBlob: ownRegisterBlob(repo.path) }) : null;
+    const found = [];
+    let unreadRegister = null;
     for (const commit of commits) {
       // Paths AND size off one local read (#19036): the size limb has to be
       // answered before a row is an entry, and only an entry is ever attributed.
       const { paths, size } = commitChanges(repo.path, commit.sha);
-      const entry = classifyCommit(commit, paths, repo, size);
-      if (entry) {
-        entries.push(entry);
-        pathsBySha.set(commit.sha, paths);
+      const reading = parentRegister ? await parentRegister(commit.sha) : null;
+      if (reading && !reading.ok) {
+        unreadRegister = reading.reason;
+        break;
       }
+      const entry = entryUnderBothRegisters((register) => classifyCommit(commit, paths, repo, size, register), reading);
+      if (entry) found.push({ entry, paths });
+    }
+    if (unreadRegister !== null) {
+      repo.status = 'unaudited';
+      repo.precondition = 'parent-register';
+      repo.reason = `${unreadRegister} — each merge is judged with the register it landed under, so this window was not judged`;
+      continue;
+    }
+    for (const { entry, paths } of found) {
+      entries.push(entry);
+      pathsBySha.set(entry.sha, paths);
     }
   }
 
@@ -7765,7 +7829,7 @@ async function selfTest() {
   // ── the governed predicate: the 2026-08-18 unified list, exactly ──────────
   battery('the governed predicate: the 2026-08-18 unified list, exactly');
   const ids = (paths) => governedPathsIn(paths, REPO).map((s) => s.id);
-  assert('all-seventeen-surfaces-declared-in-order', GOVERNED_SURFACES.map((s) => s.id).join(',') === 'adr,claude-tree,skills-catalog,agents-md,claude-md,north-star,workflows,guard-register,guard-queue,guard-records,guard-tiers,ui-adr,ui-claude-tree,ui-skills-catalog,ui-agents-md,ui-claude-md,ui-workflows', GOVERNED_SURFACES.map((s) => s.id).join(','));
+  assert('all-twenty-four-surfaces-declared-in-order', GOVERNED_SURFACES.map((s) => s.id).join(',') === 'adr,claude-tree,skills-catalog,agents-md,claude-md,north-star,workflows,guard-register,guard-queue,guard-records,guard-tiers,guard-instruments,guard-clause2,guard-git-history,guard-git-env,guard-invoked-as,guard-import-prereq,guard-cli-build-prereq,ui-adr,ui-claude-tree,ui-skills-catalog,ui-agents-md,ui-claude-md,ui-workflows', GOVERNED_SURFACES.map((s) => s.id).join(','));
   assert('adr-prefix', ids(['docs/adr/0001-x.md']).join() === 'adr');
   assert('whole-claude-tree-not-only-skills', ids(['.claude/hooks/guard-main-checkout.sh', '.claude/agents/os-dev.md', '.claude/settings.json']).join() === 'claude-tree');
   assert('published-skills-catalog-is-governed', ids(['skills/objectstack-ui/SKILL.md']).join() === 'skills-catalog');
@@ -7801,7 +7865,7 @@ async function selfTest() {
   assert('control-the-row-still-leaves-objectos-and-mobile-out-and-no-reading-moves-a-hotcrm-workflow-to-S', ['objectos', 'mobile'].every((r) => governedPathsIn([wf], r).length === 0) && !workflowsRow.split.repos.includes('hotcrm'));
   assert('the-default-rows-still-govern-objectos-and-hotcrm-the-scope-narrows-one-row-not-the-register', ['objectos', 'hotcrm'].every((r) => governedPathsIn(['AGENTS.md', 'docs/adr/0001-x.md', '.claude/agents/os-dev.md'], r).map((s) => s.id).join() === 'adr,claude-tree,agents-md'));
   assert('the-near-misses-for-the-workflows-row-stay-out', ids(['.github/ISSUE_TEMPLATE/bug.md', '.github/workflows.bak/x.yml', '.github/workflowsx/y.yml', 'github/workflows/z.yml', '.github/CODEOWNERS', 'packages/x/.github/workflows/w.yml']).length === 0);
-  assert('surfacesChecked-counts-the-rows-that-govern-the-repository-not-the-table', testVerdict(['README.md'], { repo: 'objectstack' }).surfacesChecked === 17 && testVerdict(['README.md'], { repo: 'objectos' }).surfacesChecked === 6 && governedSurfacesFor('cloud').length === 7 && governedSurfacesFor('hotcrm').map((s) => s.id).join() === 'adr,claude-tree,skills-catalog,agents-md,claude-md,north-star,workflows');
+  assert('surfacesChecked-counts-the-rows-that-govern-the-repository-not-the-table', testVerdict(['README.md'], { repo: 'objectstack' }).surfacesChecked === 24 && testVerdict(['README.md'], { repo: 'objectos' }).surfacesChecked === 6 && governedSurfacesFor('cloud').length === 7 && governedSurfacesFor('hotcrm').map((s) => s.id).join() === 'adr,claude-tree,skills-catalog,agents-md,claude-md,north-star,workflows');
   assert('the-verdict-carries-the-repository-it-answered-for', testVerdict([wf], { repo: 'cloud' }).repo === 'cloud' && JSON.parse(JSON.stringify(testVerdict([wf], { repo: 'objectui' }))).repo === 'objectui');
   const refuses = (fn) => { try { fn(); return null; } catch (error) { return error; } };
   const noRepo = refuses(() => governedPathsIn([wf]));
@@ -8477,7 +8541,7 @@ async function selfTest() {
   assert('the-root-rows-do-not-reach-into-ui-and-the-ui-rows-do-not-reach-the-root', ids(['ui/.github/workflows/ci.yml', '.github/workflows/lint.yml', 'ui/AGENTS.md', 'AGENTS.md']).join() === 'agents-md,workflows,ui-agents-md,ui-workflows');
   assert('the-ui-rows-govern-objectstack-alone', ['objectui', 'cloud', 'objectos', 'hotcrm'].every((r) => governedPathsIn(Object.values(UI_SPECIMENS), r).length === 0) && governedSurfacesFor('objectui').length === 7);
   assert('a-register-handed-in-is-counted-by-the-same-reader', governedSurfacesFor(REPO, ROOT_ROWS).length === governedSurfacesFor(REPO).length - UI_ROWS.length && governedPathsIn(Object.values(UI_SPECIMENS), REPO, ROOT_ROWS).length === 0);
-  assert('the-register-knows-ui-the-rows-are-live', ids(Object.values(UI_SPECIMENS)).length === UI_ROWS.length && governedSurfacesFor(REPO).length === 17);
+  assert('the-register-knows-ui-the-rows-are-live', ids(Object.values(UI_SPECIMENS)).length === UI_ROWS.length && governedSurfacesFor(REPO).length === 24);
 
   // ── the dispatch-gates declaration (#9979) ───────────────────────────────
   //
@@ -8516,7 +8580,7 @@ async function selfTest() {
   assert('every-row-carries-a-tier-and-it-is-H-or-S', GOVERNED_SURFACES.every((s) => s.tier === GOVERNED_TIER_H || s.tier === GOVERNED_TIER_S), JSON.stringify(GOVERNED_SURFACES.map((s) => [s.id, s.tier])));
   assert('the-tier-values-are-distinct-single-letters-a-reader-greps', GOVERNED_TIER_H === 'H' && GOVERNED_TIER_S === 'S' && Object.keys(GOVERNED_TIERS).join() === 'H,S');
   assert('Tier-S-is-exactly-the-whole-claude-tree-row', GOVERNED_SURFACES.filter((s) => s.tier === GOVERNED_TIER_S).map((s) => s.id).join() === 'claude-tree');
-  assert('Tier-H-is-the-law-adr-north-star-skills-catalog-agents-md-claude-md-the-workflows-row-the-four-guard-instruments-and-the-six-ui-rows', GOVERNED_SURFACES.filter((s) => s.tier === GOVERNED_TIER_H).map((s) => s.id).join() === 'adr,skills-catalog,agents-md,claude-md,north-star,workflows,guard-register,guard-queue,guard-records,guard-tiers,ui-adr,ui-claude-tree,ui-skills-catalog,ui-agents-md,ui-claude-md,ui-workflows');
+  assert('Tier-H-is-the-law-adr-north-star-skills-catalog-agents-md-claude-md-the-workflows-row-the-eleven-guard-instruments-and-the-six-ui-rows', GOVERNED_SURFACES.filter((s) => s.tier === GOVERNED_TIER_H).map((s) => s.id).join() === 'adr,skills-catalog,agents-md,claude-md,north-star,workflows,guard-register,guard-queue,guard-records,guard-tiers,guard-instruments,guard-clause2,guard-git-history,guard-git-env,guard-invoked-as,guard-import-prereq,guard-cli-build-prereq,ui-adr,ui-claude-tree,ui-skills-catalog,ui-agents-md,ui-claude-md,ui-workflows');
   assert('settings-and-hooks-are-Tier-H-by-path-the-amendment-is-taken-back', ['.claude/settings.json', '.claude/settings.local.json', '.claude/hooks/guard-main-checkout.sh'].every((p) => governedTierFor([p], REPO, GOVERNED_SURFACES, null, RULE_NONE) === GOVERNED_TIER_H && governedTierFor([p, '.claude/agents/os-dev.md'], REPO, GOVERNED_SURFACES, null, RULE_NONE) === GOVERNED_TIER_H));
   assert('skills-agents-and-the-fact-layer-are-Tier-S-on-a-declared-and-verified-reading-and-H-on-the-path-list-alone', ((paths) => governedTierFor(paths, REPO, GOVERNED_SURFACES, null, RULE_NONE) === GOVERNED_TIER_S && governedTierFor(paths, REPO) === GOVERNED_TIER_H)(['.claude/skills/pm-dispatch/SKILL.md', '.claude/agents/os-dev.md', '.claude/skills/pm-dispatch/references/contract-review.md']));
   assert('each-Tier-H-surface-answers-H-alone', ['docs/adr/0001-x.md', 'docs/NORTH-STAR.md', 'skills/objectstack-ui/SKILL.md', 'AGENTS.md', 'CLAUDE.md'].every((p) => governedTierFor([p], REPO) === GOVERNED_TIER_H));
@@ -8585,16 +8649,21 @@ async function selfTest() {
     const split = (paths, reading = null) => applyRuleChangeSplit(governedPathsIn(paths, REPO), REPO, reading).find((s) => s.ruleChangeVerdict)?.ruleChangeVerdict;
     const why = (paths, reading = null) => (split(paths, reading)?.reasons ?? []).join(' | ');
     const WORDING = '.claude/skills/pm-dispatch/SKILL.md';
-    const GUARDS = ['scripts/pm/check-governed-merges.mjs', 'scripts/pm/check-governed-queue-guard.mjs', 'scripts/pm/record-recognisers.mjs', 'scripts/pm/dispatch-gates.mjs'];
+    const GUARDS = [
+      'scripts/pm/check-governed-merges.mjs', 'scripts/pm/check-governed-queue-guard.mjs', 'scripts/pm/record-recognisers.mjs', 'scripts/pm/dispatch-gates.mjs',
+      // 2026-12-14: every module the guard, the register and the instruments import statically.
+      'scripts/pm/governed-instruments.mjs', 'scripts/pm/clause2-line.mjs', 'scripts/pm/git-history.mjs', 'scripts/git-env.mjs', 'scripts/invoked-as.mjs',
+      'scripts/import-prerequisite.mjs', 'scripts/cli-build-prerequisite.mjs',
+    ];
 
-    // Item 1: the four instruments, Tier H, objectstack alone.
-    assert('⛔ guard-file-is-Tier-H-each-of-the-four-alone-and-beside-a-verified-claude-path',
+    // Item 1: the guard instruments, Tier H, objectstack alone.
+    assert('⛔ guard-file-is-Tier-H-each-of-the-eleven-alone-and-beside-a-verified-claude-path',
       GUARDS.every((p) => tier([p]) === GOVERNED_TIER_H && tier([p], RULE_NONE) === GOVERNED_TIER_H && tier([p, WORDING], RULE_NONE) === GOVERNED_TIER_H && testVerdict([p], { repo: REPO }).governed === true),
       GUARDS.map((p) => `${p}:${tier([p])}`).join());
-    assert('control-a-sibling-script-is-not-governed-and-the-four-rows-govern-objectstack-alone',
+    assert('control-a-sibling-script-is-not-governed-and-the-eleven-rows-govern-objectstack-alone',
       ['scripts/pm/check-governed-prose.mjs', 'scripts/pm/check-half-states.mjs', 'scripts/pm/dispatch-gates.self-test.mjs', 'ui/scripts/check-governed-queue-guard.mjs', 'scripts/pm/check-governed-merges.mjs.bak'].every((p) => governedPathsIn([p], REPO).length === 0) &&
         GOVERNED_REPOS.filter((r) => r.id !== REPO).every((r) => governedPathsIn(GUARDS, r.id).length === 0));
-    assert('the-four-rows-are-exact-rows-whose-path-is-this-repositorys-own-file',
+    assert('the-eleven-rows-are-exact-rows-whose-path-is-this-repositorys-own-file',
       GOVERNED_SURFACES.filter((s) => s.id.startsWith('guard-')).map((s) => s.exact).join() === GUARDS.join() &&
         GOVERNED_SURFACES.filter((s) => s.id.startsWith('guard-')).every((s) => s.glob === s.exact && s.prefix === undefined && s.tier === GOVERNED_TIER_H && s.repos.join() === REPO && s.tierRepos === undefined && s.lowRisk === undefined && existsSync(resolve(scriptDir, '..', '..', s.exact))));
 
@@ -8695,6 +8764,13 @@ async function selfTest() {
         readRuleChangeVerified('Rule-change: none').state === 'missing' && readRuleChangeVerified('Rule-change-verified: ruled').value === 'ruled' && readRuleChangeVerified('Rule-change-verified: maybe').state === 'unreadable');
     assert('the-vocabulary-is-three-values-two-of-them-a-seats-and-the-keys-are-the-three-the-prose-names',
       RULE_CHANGE_VALUES.join() === 'none,ruled,yes' && RULE_CHANGE_SEAT_VALUES.join() === 'none,ruled' && [RULE_CHANGE_KEY, RULING_REF_KEY, RULE_CHANGE_VERIFIED_KEY].join() === 'Rule-change,Ruling-ref,Rule-change-verified');
+    // The ruled-narrowing arm's record line (#41122): the same one-bare-line reader, two values, `no` the safe one.
+    assert('the-Ruling-ref-verified-line-reads-yes-or-no-once-and-bare-anything-else-is-missing-or-unreadable',
+      readRulingRefVerified('Ruling-ref-verified: yes').value === 'yes' && readRulingRefVerified('- **Ruling-ref-verified: no**').value === 'no' &&
+        readRulingRefVerified('Ruling-ref: 「同意」').state === 'missing' && readRulingRefVerified('').state === 'missing' &&
+        ['Ruling-ref-verified: maybe', 'Ruling-ref-verified: yes — checked', '> Ruling-ref-verified: yes', 'Ruling-ref-verified: yes\nRuling-ref-verified: yes', '```\nRuling-ref-verified: yes\n```', '`Ruling-ref-verified: yes`']
+          .every((t) => readRulingRefVerified(t).state === 'unreadable') &&
+        RULING_REF_VERIFIED_KEY === 'Ruling-ref-verified' && RULING_REF_VERIFIED_VALUES.join() === 'yes,no' && RULED_NARROWING_RULING.includes('7726769763'));
 
     // The words, and the chain.
     const words = (reading) => renderTestVerdict(testVerdict([WORDING], { repo: REPO, lowRisk: reading }));
@@ -9953,6 +10029,7 @@ async function selfTest() {
       'scripts/pm/check-governed-merges.mjs',
       'scripts/pm/git-history.mjs',
       'scripts/pm/clause2-line.mjs',
+      'scripts/pm/governed-instruments.mjs',
       'scripts/import-prerequisite.mjs',
       'scripts/cli-build-prerequisite.mjs',
       'scripts/git-env.mjs',
@@ -10134,13 +10211,13 @@ async function selfTest() {
   const liftedHead = renderTestVerdict(liftedTest).split('\n')[0];
   assert(
     '⭐ the-test-head-no-longer-reports-a-post-lift-zero-as-if-nothing-had-hit-the-register',
-    liftedHead === 'governed-surface predicate: 0 of 4 path(s) hit the register after 1 generated-artifact lift(s) (17 surfaces govern objectstack).',
+    liftedHead === 'governed-surface predicate: 0 of 4 path(s) hit the register after 1 generated-artifact lift(s) (24 surfaces govern objectstack).',
     liftedHead,
   );
   const plainHead = renderTestVerdict(testVerdict(['packages/spec/src/ui/view.zod.ts'], { repo: REPO })).split('\n')[0];
   assert(
     'and-a-verdict-with-no-lift-keeps-its-head-line-byte-for-byte',
-    plainHead === 'governed-surface predicate: 0 of 1 path(s) hit the register (17 surfaces govern objectstack).',
+    plainHead === 'governed-surface predicate: 0 of 1 path(s) hit the register (24 surfaces govern objectstack).',
     plainHead,
   );
 
@@ -12346,6 +12423,64 @@ async function selfTest() {
       fed.stdio[0] === 'pipe' && fed.input === 'a\0b' && fed.cwd === '/r', JSON.stringify(fed));
   }
 
+  // ── the register a merge landed under (maintainer ruling 2026-11-21, option A) ──
+  //
+  // On a real repository: a merge that drops register rows and edits the surface one of them governed is listed by
+  // the register its parent carried, though the running register (here: the rows it dropped, gone) lists nothing.
+  battery('⚖️ the sweep judges each merge with the register its parent carried');
+  {
+    const fx = buildParentRegisterFixture();
+    try {
+      const dropped = ['adr', 'guard-register'];
+      const current = GOVERNED_SURFACES.filter((r) => !dropped.includes(r.id));
+      const self = GOVERNED_REPOS.find((r) => r.id === SELF_REPO_ID);
+      const commit = { sha: fx.merge, date: '2026-12-14T00:00:00Z', subject: 'docs: an edit (#1)' };
+      const paths = [REGISTER_PATH_FX, 'docs/adr/0001-x.md'];
+      let loads = 0;
+      const reader = makeParentRegisterReader({
+        root: fx.root,
+        currentRegister: current,
+        currentBlob: fx.headBlob,
+        load: async (path) => {
+          loads += 1;
+          return import(pathToFileURL(path).href);
+        },
+      });
+      const reading = await reader(fx.merge);
+      assert('the reader names the merge\'s first parent and loads the register it carried', reading.ok === true && reading.parent === fx.base && reading.current === false && loads === 1, JSON.stringify({ ...reading, register: undefined }));
+      assert('the loaded register still carries the rows the merge dropped', reading.ok && dropped.every((id) => reading.register.some((r) => r.id === id)), JSON.stringify(reading.register?.map((r) => r.id)));
+      const classify = (register) => classifyCommit(commit, paths, self, null, register);
+      assert('control: the running register (rows dropped) lists nothing', classify(current) === null);
+      const entry = entryUnderBothRegisters((register) => classify(register ?? current), reading);
+      assert('⭐ the merge is LISTED, by the register its parent carried', entry !== null && entry.registerAt === fx.base, JSON.stringify(entry));
+      assert('and its surfaces are the dropped rows', entry !== null && dropped.every((id) => entry.surfaces.some((s) => s.id === id)), JSON.stringify(entry?.surfaces?.map((s) => s.id)));
+      assert('the report says which register listed it', /register at its parent [0-9a-f]{9}, the one it landed under, lists surfaces the running register does not/.test(parentRegisterCell(entry ?? {})), parentRegisterCell(entry ?? {}));
+      const both = entryUnderBothRegisters((register) => classifyCommit(commit, [...paths, 'AGENTS.md'], self, null, register ?? current), reading);
+      assert('when both registers list a merge, the entry JOINS their surfaces and still names the parent\'s register',
+        both !== null && ['adr', 'guard-register', 'agents-md'].every((id) => both.surfaces.filter((s) => s.id === id).length === 1) && both.registerAt === fx.base,
+        JSON.stringify(both?.surfaces?.map((s) => s.id)));
+      const again = await reader(fx.merge);
+      assert('one load per register blob, however many merges share it', again.ok && loads === 1, String(loads));
+      const sameBlob = makeParentRegisterReader({ root: fx.root, currentRegister: current, currentBlob: fx.baseBlob, load: async () => { throw new Error('must not load'); } });
+      const same = await sameBlob(fx.merge);
+      assert('control: a parent register that IS the running one\'s blob loads nothing and judges with the running one', same.ok && same.current === true && same.register === current, JSON.stringify({ ...same, register: undefined }));
+      assert('and an entry under it carries no register line', parentRegisterCell(entryUnderBothRegisters((register) => classifyCommit(commit, ['docs/adr/0001-x.md'], self, null, register), { ok: true, register: GOVERNED_SURFACES, current: true })) === '');
+      const absent = await reader(fx.base);
+      assert('a parent that predates the register is judged with the running one alone', absent.ok && absent.absent === true && absent.register === current, JSON.stringify({ ...absent, register: undefined }));
+      const broken = makeParentRegisterReader({ root: fx.root, currentRegister: current, currentBlob: fx.headBlob, load: async () => ({ GOVERNED_SURFACES: [{ id: 'x' }] }) });
+      const unread = await broken(fx.merge);
+      assert('⛔ a parent register that does not read as a register is a failed reading, never the running one', unread.ok === false && /not readable/.test(unread.reason), JSON.stringify(unread));
+      const throwing = makeParentRegisterReader({ root: fx.root, currentRegister: current, currentBlob: fx.headBlob, load: async () => { throw new Error('boom'); } });
+      const thrown = await throwing(fx.merge);
+      assert('⛔ and so is one that cannot be loaded', thrown.ok === false && /could not be loaded: boom/.test(thrown.reason), JSON.stringify(thrown));
+      const own = readFileSync(scriptPath, 'utf8');
+      assert('⭐ WIRING: the sweep judges this repository\'s merges through the reader, and an unread parent register leaves the repository UNAUDITED',
+        /repo\.id === SELF_REPO_ID \? makeParentRegisterReader\(/.test(own) && /entryUnderBothRegisters\(\(register\) => classifyCommit\(commit, paths, repo, size, register\), reading\)/.test(own) && /repo\.precondition = 'parent-register'/.test(own));
+    } finally {
+      fx.cleanup();
+    }
+  }
+
   // ── The floor: every declared battery RAN, and ran its cases (#13489) ────
   //
   // Evaluated after every battery has had its chance and BEFORE the verdict, so
@@ -12359,9 +12494,49 @@ async function selfTest() {
     for (const failure of failures) console.error(`  • ${failure}`);
     process.exit(1);
   }
-  console.log(`✓ check-governed-merges --self-test: ${checked} assertions (the unified governed predicate + near misses, subject→PR spellings, window parsing, the #12633 landing window — the QS-7 regression pin in both directions, the topological close beyond the budget, the unproven-boundary EDGE, the listed-or-INCOMPLETE invariant over every fixture, the escalating floors, per-repo --since-ref resolution and its named fallback, and the window words — the replay fixtures, the five-repo resolution incl. absent/wrong-origin/relocated checkouts, the attribution channel chain + its proxy-transport re-arm plan and its one named fallback line, the three-way attribution column (resolved · every-channel-failed · NOT LOOKED UP, and the note pointer that belongs to the middle one alone), the --test pre-arm predicate, the generated-artifact provenance exception — the register's invariants incl. the RETIRED #9866 row staying retired (no row lifts anything under .claude/**, and the audit workflow is plainly governed again), a row with no recompute failing closed, lift/reject/absent-provenance semantics, the untouched mixed-diff rule, named-rows-not-a-class, the #11084 generator co-edit fence in both directions incl. a row with no instrument tree, and its render words — the #11705 generator-owned rows inside skills/** (a genuine generated file passes, the same path hand-edited does not, a path no generator declares is hand-authored content, per-row fences, and the enumeration read from the real generator), the exit table, the report wording pins, and the #13307 remote-reachability leg — the pure freshness verdicts in every branch (unreachable · a remote naming no commit · an unreadable local tip · a mirror behind its remote · the two-unreadable-shas degenerate case that must never read as a match), the report words in both directions (an unreachable repo never renders the tick, a reachable one still says a MEASURED zero, and a row with no remote reading never claims one), and the REAL prober on local bare-repo fixtures over the file transport — a live remote, a deleted one, the --exit-code branch, and a mirror the remote moved past — the #13423 identity leg (an origin no slug parses from refuses, pure and end-to-end, with audited reachable only through a parsed matching slug), the #13424 per-repo window resolution (a sibling-only pin resolves in its own repo, the self-only control still errors, and the end-to-end sibling-pin sweep reports instead of exiting 1), the #13307 sweep-code provenance line in all three branches, and the #13836 attribution set — every refusal carries its precondition category on the row, in the footer, and in --json; the shallow-clone path in both directions; and the run-1-vs-run-2 flip reproduced on real fixtures with zero local writes — and the live battery's own PREREQUISITE, asked before a single case runs: an uninstalled checkout refuses with the repo-wide NOT-MEASURED code end to end instead of reporting a shrunken battery, while the floor still names the battery, by itself, for a case that genuinely stopped registering) — and the #15406 replay of PR #15284: the sweep still CLASSIFIES a certified regeneration as a governed merge and still lists it, its row now names the register row it does not recompute and where certification is recorded, and the --test head no longer reports a post-lift zero as if nothing had hit the register — and the #17003 derivation set: the Link walk that ends on rel=next rather than on a short page, a rename reaching the predicate as BOTH of its paths, a walk the PR's own count contradicts refusing rather than answering on a subset, a channel chosen once and never spliced mid-walk, every --branch leg on an injected git incl. the uncomputable merge base that REFUSES instead of falling back to two-dot, and the card's own reproduction run end to end on a real repo — a branch behind a main that has since touched a governed path answers GOVERNED two-dot and NOT governed three-dot, a rename out of a governed path is a hit only because the diff is taken --no-renames, the merge-base refusal prints no verdict at all, and the verdict is byte-identical through --branch and through --test on the same list. — and the #18055 banner set: the INCOMPLETE banner is BUILT on the attribution-failure path instead of throwing while it is built, it still returns EXIT_INCOMPLETE, the proxy hint renders from the plan the sweep now binds and stays empty both when the plan says no hint and when the incompleteness is not about attribution, and a real sweep whose every attribution channel fails prints the banner on STDERR and exits 2 — and the #19133 landing tiers: every register row carries H or S, Tier S is exactly the .claude/** row, a list is S only when every governed path is S (empty or ungoverned answers H), the verdict line and --json carry the tier while both tiers share exit 3, and the tier is recomputed on the lifted slice. — and the 2026-09-18 SIZE predicate: the ruled line, 3,000 since the maintainer's 2026-10-09 word, declared once and pinned on both sides and on the PR that prompted it; the number read off --pr's own GET (its absence a refusal), off --branch's --numstat on the range it lists (binary files at zero, a failed read a refusal), or off --additions/--deletions handed to --test (half a pair refused, the pair refused where the mode reads it itself); NOT MEASURED said on stdout when nothing read it; a certified regeneration lifting the path and not the size; and the verdict still ONE emitter — the governed code for either limb, byte-identical across --branch and --test on the same list and numbers. — and the #18989 guard set: the re-exec guard is the CALLER's name — the default is still this file's own, a caller that names its own guard is suppressed by that one alone, and the patrol's name does not silence this file any more — a suppressed run SPEAKS, naming the variable to unset, the 401 the silence would be read as and the proxy the request was supposed to take, while the Actions-runner leg stays inert and an already-flagged run is still answered by the FLAG; and the plan is declared a MIRROR pinned to its OWNER's source: the patrol's spelling, the patrol's own caller-guard parameter, and the module-scope await that is the measured REASON this is a copy rather than an import. — and the #19036 audit half: the sweep classifies on the SAME predicate the queue and the pre-check answer with (\`landsByHumanMerge\` on \`testVerdict\`), the size read LOCALLY off the landed diff by one \`git diff-tree --numstat\` per mainline commit that also lists its paths (byte-identical to the old \`--name-only\` list, a merge commit read against its first parent, a binary row at zero), so an oversized landing with NO governed path is an entry on the size limb alone — counted apart in the head, listed with the ⛔ SIZE row and the same attribution column, GitHub's pair printed beside the landed number only when it differs, exactly the threshold NOT listed, a governed AND oversized row carrying both limbs, a row classified with no size rendering as it did — and a REAL sweep over a fixture repo listing the over-by-one landing and not the at-threshold one, on stdout and in --json. — and the 2026-09-21 FORK predicate: a fork head (or a deleted fork repo) lands by human merge through the Tier H terminal with its own reason sentence, a same-repo head changes nothing on either tier, --test / --branch say NOT MEASURED for a head they cannot see, ZERO check runs read NOT MEASURED and never green, and both readings ride --pr's own GET. — and the closed argv: each mode reads a closed flag set and refuses every other on exit 1 (an unknown flag, another mode's flag, an equals spelling, a --repo, which prescribes the qualified --pr spelling), a bare --pr beside a PM_SWEEP_REPO naming another repository is refused with both qualified spellings, and the card's own invocation table replayed against a recording fake API: every refusal READS NOTHING, the qualified spelling answers from the repository it names, byte-identical with PM_SWEEP_REPO set. — and the #30718 rename-aware size: --branch and the sweep count a moved file by its \`-M\` numstat, as GitHub does (a 400-line move with one edit reads +1 / -1 over one file, a \`diff.renames=false\` config notwithstanding), while both PATH lists keep \`--no-renames\` and so still carry both paths. — and the weekly audit card's readings (#33814), each pinned with its control: a PR-less governed landing reads NOT MEASURED, a carried row names the state this run read it in, the body is fitted under the issue-body limit with its counts taken on the card, a close rules only when its event's actor is an authorized approver and it names no commit (an app object or an absent app key rules nothing) and every such card within the horizon counts, the section reader ignores fences (closed only by their own marker, an unclosed one reported), counts stray rows and stops at the last footer, and every BREACH row that does not fit is named. — and the git reader this file hands the guard's readers carries STDIN: on real git, \`check-attr --stdin\` answers each path it is handed, a moved path not routed \`merge=os-regen\` reads unexplained through \`--pr\`'s and the sweep's handoffs, and a read with no input keeps stdin ignored.\n  ${liveNote}`);
+  console.log(`✓ check-governed-merges --self-test: ${checked} assertions (the unified governed predicate + near misses, subject→PR spellings, window parsing, the #12633 landing window — the QS-7 regression pin in both directions, the topological close beyond the budget, the unproven-boundary EDGE, the listed-or-INCOMPLETE invariant over every fixture, the escalating floors, per-repo --since-ref resolution and its named fallback, and the window words — the replay fixtures, the five-repo resolution incl. absent/wrong-origin/relocated checkouts, the attribution channel chain + its proxy-transport re-arm plan and its one named fallback line, the three-way attribution column (resolved · every-channel-failed · NOT LOOKED UP, and the note pointer that belongs to the middle one alone), the --test pre-arm predicate, the generated-artifact provenance exception — the register's invariants incl. the RETIRED #9866 row staying retired (no row lifts anything under .claude/**, and the audit workflow is plainly governed again), a row with no recompute failing closed, lift/reject/absent-provenance semantics, the untouched mixed-diff rule, named-rows-not-a-class, the #11084 generator co-edit fence in both directions incl. a row with no instrument tree, and its render words — the #11705 generator-owned rows inside skills/** (a genuine generated file passes, the same path hand-edited does not, a path no generator declares is hand-authored content, per-row fences, and the enumeration read from the real generator), the exit table, the report wording pins, and the #13307 remote-reachability leg — the pure freshness verdicts in every branch (unreachable · a remote naming no commit · an unreadable local tip · a mirror behind its remote · the two-unreadable-shas degenerate case that must never read as a match), the report words in both directions (an unreachable repo never renders the tick, a reachable one still says a MEASURED zero, and a row with no remote reading never claims one), and the REAL prober on local bare-repo fixtures over the file transport — a live remote, a deleted one, the --exit-code branch, and a mirror the remote moved past — the #13423 identity leg (an origin no slug parses from refuses, pure and end-to-end, with audited reachable only through a parsed matching slug), the #13424 per-repo window resolution (a sibling-only pin resolves in its own repo, the self-only control still errors, and the end-to-end sibling-pin sweep reports instead of exiting 1), the #13307 sweep-code provenance line in all three branches, and the #13836 attribution set — every refusal carries its precondition category on the row, in the footer, and in --json; the shallow-clone path in both directions; and the run-1-vs-run-2 flip reproduced on real fixtures with zero local writes — and the live battery's own PREREQUISITE, asked before a single case runs: an uninstalled checkout refuses with the repo-wide NOT-MEASURED code end to end instead of reporting a shrunken battery, while the floor still names the battery, by itself, for a case that genuinely stopped registering) — and the #15406 replay of PR #15284: the sweep still CLASSIFIES a certified regeneration as a governed merge and still lists it, its row now names the register row it does not recompute and where certification is recorded, and the --test head no longer reports a post-lift zero as if nothing had hit the register — and the #17003 derivation set: the Link walk that ends on rel=next rather than on a short page, a rename reaching the predicate as BOTH of its paths, a walk the PR's own count contradicts refusing rather than answering on a subset, a channel chosen once and never spliced mid-walk, every --branch leg on an injected git incl. the uncomputable merge base that REFUSES instead of falling back to two-dot, and the card's own reproduction run end to end on a real repo — a branch behind a main that has since touched a governed path answers GOVERNED two-dot and NOT governed three-dot, a rename out of a governed path is a hit only because the diff is taken --no-renames, the merge-base refusal prints no verdict at all, and the verdict is byte-identical through --branch and through --test on the same list. — and the #18055 banner set: the INCOMPLETE banner is BUILT on the attribution-failure path instead of throwing while it is built, it still returns EXIT_INCOMPLETE, the proxy hint renders from the plan the sweep now binds and stays empty both when the plan says no hint and when the incompleteness is not about attribution, and a real sweep whose every attribution channel fails prints the banner on STDERR and exits 2 — and the #19133 landing tiers: every register row carries H or S, Tier S is exactly the .claude/** row, a list is S only when every governed path is S (empty or ungoverned answers H), the verdict line and --json carry the tier while both tiers share exit 3, and the tier is recomputed on the lifted slice. — and the 2026-09-18 SIZE predicate: the ruled line, 3,000 since the maintainer's 2026-10-09 word, declared once and pinned on both sides and on the PR that prompted it; the number read off --pr's own GET (its absence a refusal), off --branch's --numstat on the range it lists (binary files at zero, a failed read a refusal), or off --additions/--deletions handed to --test (half a pair refused, the pair refused where the mode reads it itself); NOT MEASURED said on stdout when nothing read it; a certified regeneration lifting the path and not the size; and the verdict still ONE emitter — the governed code for either limb, byte-identical across --branch and --test on the same list and numbers. — and the #18989 guard set: the re-exec guard is the CALLER's name — the default is still this file's own, a caller that names its own guard is suppressed by that one alone, and the patrol's name does not silence this file any more — a suppressed run SPEAKS, naming the variable to unset, the 401 the silence would be read as and the proxy the request was supposed to take, while the Actions-runner leg stays inert and an already-flagged run is still answered by the FLAG; and the plan is declared a MIRROR pinned to its OWNER's source: the patrol's spelling, the patrol's own caller-guard parameter, and the module-scope await that is the measured REASON this is a copy rather than an import. — and the #19036 audit half: the sweep classifies on the SAME predicate the queue and the pre-check answer with (\`landsByHumanMerge\` on \`testVerdict\`), the size read LOCALLY off the landed diff by one \`git diff-tree --numstat\` per mainline commit that also lists its paths (byte-identical to the old \`--name-only\` list, a merge commit read against its first parent, a binary row at zero), so an oversized landing with NO governed path is an entry on the size limb alone — counted apart in the head, listed with the ⛔ SIZE row and the same attribution column, GitHub's pair printed beside the landed number only when it differs, exactly the threshold NOT listed, a governed AND oversized row carrying both limbs, a row classified with no size rendering as it did — and a REAL sweep over a fixture repo listing the over-by-one landing and not the at-threshold one, on stdout and in --json. — and the 2026-09-21 FORK predicate: a fork head (or a deleted fork repo) lands by human merge through the Tier H terminal with its own reason sentence, a same-repo head changes nothing on either tier, --test / --branch say NOT MEASURED for a head they cannot see, ZERO check runs read NOT MEASURED and never green, and both readings ride --pr's own GET. — and the closed argv: each mode reads a closed flag set and refuses every other on exit 1 (an unknown flag, another mode's flag, an equals spelling, a --repo, which prescribes the qualified --pr spelling), a bare --pr beside a PM_SWEEP_REPO naming another repository is refused with both qualified spellings, and the card's own invocation table replayed against a recording fake API: every refusal READS NOTHING, the qualified spelling answers from the repository it names, byte-identical with PM_SWEEP_REPO set. — and the #30718 rename-aware size: --branch and the sweep count a moved file by its \`-M\` numstat, as GitHub does (a 400-line move with one edit reads +1 / -1 over one file, a \`diff.renames=false\` config notwithstanding), while both PATH lists keep \`--no-renames\` and so still carry both paths. — and the weekly audit card's readings (#33814), each pinned with its control: a PR-less governed landing reads NOT MEASURED, a carried row names the state this run read it in, the body is fitted under the issue-body limit with its counts taken on the card, a close rules only when its event's actor is an authorized approver and it names no commit (an app object or an absent app key rules nothing) and every such card within the horizon counts, the section reader ignores fences (closed only by their own marker, an unclosed one reported), counts stray rows and stops at the last footer, and every BREACH row that does not fit is named. — and the git reader this file hands the guard's readers carries STDIN: on real git, \`check-attr --stdin\` answers each path it is handed, a moved path not routed \`merge=os-regen\` reads unexplained through \`--pr\`'s and the sweep's handoffs, and a read with no input keeps stdin ignored. — and the register a merge landed under: on a real repository, a merge that drops register rows and edits the surface they governed is listed by its parent's register, one load per blob, a parent register that is the running one's blob loads nothing, and an unreadable one is a failed reading that leaves the repository unaudited.\n  ${liveNote}`);
 
   return SELF_TEST_VERDICT;
+}
+
+// The register file's path in the parent-register battery's fixture: the same repository-relative path as the real one.
+const REGISTER_PATH_FX = 'scripts/pm/check-governed-merges.mjs';
+
+/**
+ * A throwaway repository for the parent-register battery: `seed` has no register; `base` adds this file and the
+ * modules it imports, copied from disk, plus an ADR; `merge` drops the `adr` and `guard-register` rows from the
+ * register and edits the ADR. Offline, on real git; `cleanup()` removes it.
+ */
+function buildParentRegisterFixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'governed-merges-parent-register-'));
+  const root = join(dir, 'repo');
+  const g = (...rest) => execFileSync('git', ['-c', 'user.email=t@t.invalid', '-c', 'user.name=t', '-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', ...rest],
+    { cwd: existsSync(root) ? root : dir, encoding: 'utf8', env: gitFreeEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+  const put = (rel, text) => {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), text, 'utf8');
+  };
+  const commit = (msg) => {
+    g('add', '-A');
+    g('commit', '-qm', msg);
+    return g('rev-parse', 'HEAD').trim();
+  };
+  g('init', '-q', root);
+  put('README.md', 'seed\n');
+  commit('chore: seed');
+  for (const rel of ['scripts/pm/check-governed-merges.mjs', 'scripts/pm/git-history.mjs', 'scripts/pm/clause2-line.mjs', 'scripts/pm/governed-instruments.mjs', 'scripts/import-prerequisite.mjs', 'scripts/cli-build-prerequisite.mjs', 'scripts/git-env.mjs', 'scripts/invoked-as.mjs']) {
+    put(rel, readFileSync(resolve(scriptDir, '..', '..', rel), 'utf8'));
+  }
+  put('docs/adr/0001-x.md', '# x\n');
+  const base = commit('chore: the register');
+  const text = readFileSync(join(root, REGISTER_PATH_FX), 'utf8');
+  const kept = text.split('\n').filter((l) => !/^\s*Object\.freeze\(\{ id: '(?:adr|guard-register)',/.test(l));
+  if (kept.length !== text.split('\n').length - 2) throw new Error('the parent-register fixture could not find the two rows it drops');
+  put(REGISTER_PATH_FX, kept.join('\n'));
+  put('docs/adr/0001-x.md', '# x\n\nedited\n');
+  const merge = commit('docs: an edit (#1)');
+  const blob = (rev) => g('rev-parse', `${rev}:${REGISTER_PATH_FX}`).trim();
+  return { root, base, merge, baseBlob: blob(base), headBlob: blob(merge), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 // The two paths the stdin battery's fixture moves: one hand-written, one routed `merge=os-regen`.

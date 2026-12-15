@@ -52,8 +52,9 @@
 # the audit script, the approver constant or this file is a governance change —
 # without these entries the rule could be lifted by editing the enforcers
 # instead of the surfaces. Since 2026-11-19 the four guard scripts are register
-# rows themselves (Tier H) and sit with the surfaces below; this file is the one
-# enforcer still routed as a chain row.
+# rows themselves (Tier H) and sit with the surfaces below, and since 2026-12-14
+# so is every module the guard, the register and its instruments import
+# statically; this file is the one enforcer still routed as a chain row.
 
 # Tier H governed surfaces — the register's rows with tier H, less the
 # low-risk arm's `/docs/adr/` and `/skills/` rows (see the header)
@@ -65,6 +66,13 @@
 /scripts/pm/check-governed-queue-guard.mjs @os-zhuang
 /scripts/pm/record-recognisers.mjs @os-zhuang
 /scripts/pm/dispatch-gates.mjs @os-zhuang
+/scripts/pm/governed-instruments.mjs @os-zhuang
+/scripts/pm/clause2-line.mjs @os-zhuang
+/scripts/pm/git-history.mjs @os-zhuang
+/scripts/git-env.mjs @os-zhuang
+/scripts/invoked-as.mjs @os-zhuang
+/scripts/import-prerequisite.mjs @os-zhuang
+/scripts/cli-build-prerequisite.mjs @os-zhuang
 
 # Always Tier H under the root `.claude/` row, whatever a pull declares — the
 # row itself has no line, since its other paths can land on a seat's record

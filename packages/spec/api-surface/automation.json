@@ -71,6 +71,7 @@
     "AtRestFinding (interface)",
     "AtRestParseResult (type)",
     "AtRestToleratedRuleId (type)",
+    "BOOK_INCLUDE_QUESTION_MARK_RULE_ID (const)",
     "BPMN_BOUNDARY_EVENT (const)",
     "BPMN_JOIN_GATEWAY (const)",
     "BPMN_PARALLEL_GATEWAY (const)",

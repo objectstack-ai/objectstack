@@ -35,7 +35,7 @@ import { randomUUID } from 'node:crypto';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
-import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
+import { declareInstallerPlatformOwner, installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 
 type Bag = Record<string, any>;
 type Handler = (c: any) => Promise<any>;
@@ -53,14 +53,14 @@ function makeRawApp() {
     };
 }
 
-function makeC(body: unknown) {
+function makeC(body: unknown, manifestId?: string) {
     const json = vi.fn((payload: any, status?: number) => ({ payload, status: status ?? 200 }));
     return {
         req: {
             url: `http://localhost:3000${ROUTE}`,
             raw: new Request(`http://localhost:3000${ROUTE}`),
             json: async () => body,
-            param: () => undefined,
+            param: (k: string) => (k === 'manifestId' ? manifestId : undefined),
         },
         json,
     };
@@ -517,11 +517,15 @@ async function mountReal(storageDir: string) {
     return {
         kernel,
         install: (b: unknown) => rawApp.routes.get(`POST ${ROUTE}`)!(makeC(b)),
+        /** The sample-data count door, which reads the installed ledger entry. */
+        count: (id: string) => rawApp.routes.get(`GET ${ROUTE}/:manifestId/sample-data`)!(makeC({}, id)),
         /** The helpdesk agent the managed registration handed the engine. */
         registeredAgent: (): Bag | undefined => {
             const call = register.mock.calls.find(([b]) => b?.id === 'com.example.helpdesk');
             return call?.[0]?.agents?.[0];
         },
+        /** The whole body the managed registration handed the engine. */
+        registerCall: (): Bag | undefined => register.mock.calls.find(([b]) => b?.id === 'com.example.helpdesk')?.[0],
         registerCalls: () => register.mock.calls.filter(([b]) => b?.id === 'com.example.helpdesk').length,
         /** The stored agent rows the unmanaged copy wrote. */
         storedAgents: (): Bag[] => Array.from(stores.get('sys_metadata')?.values() ?? [])
@@ -634,14 +638,60 @@ describe('[#40906] the retired agent `access` / `permissions` at install-local: 
         expect(h.storedAgents()).toEqual([]);
     });
 
-    // The two shapes an older floor does NOT convert to an install. These pin
-    // the door as it stands; neither is a behaviour this retirement chose.
     for (const range of ['>=18.0.0', '^19.0.0']) {
-        // A composed artifact's `packages[i].manifest` is read raw and strictly
-        // before any conversion (step 1d), so the entry is refused as a whole.
-        it(`floor ${range}, the agent inside a composed artifact's \`packages[]\` entry: refused 422 INVALID_ARTIFACT_PACKAGE_ENTRY, nothing registered`, async () => {
+        // [#41203] A composed artifact's `packages[i].manifest` is converted
+        // with the rest of the artifact (ADR-0087 D2, ADR-0130 D4), and every
+        // step that reads the entries through the artifact resolver (1d, 2a,
+        // 2b) reads that converted body, so the entry installs like a flat one.
+        it(`floor ${range}, the agent inside a composed artifact's \`packages[]\` entry: installs, and the agent registers with neither key`, async () => {
             const h = await boot();
             const entry = retiredKeysPackage(range).manifest;
+            const res = await h.install({
+                manifest: {
+                    ...meta({ engines: { protocol: range }, installModes: ['managed', 'unmanaged'] }),
+                    packages: [{ manifest: entry }],
+                },
+            });
+            expect(res.status, JSON.stringify(res.payload)).toBe(200);
+            expect(h.registerCalls()).toBe(1);
+            const call = h.registerCall();
+            const [registered, ...rest] = call?.packages?.[0]?.manifest?.agents ?? [];
+            expect(rest).toEqual([]);
+            expect(registered).toMatchObject({ name: 'ticket_triage', instructions: 'Classify the ticket.' });
+            for (const key of RETIRED_KEYS) expect(registered).not.toHaveProperty(key);
+
+            // The ledger keeps the body as posted; the sample-data door reads
+            // it converted, as the reseed does, so the installed entry answers.
+            const counted = await h.count('com.example.helpdesk');
+            expect(counted.status, JSON.stringify(counted.payload)).toBe(200);
+            expect(counted.payload.data).toEqual({ manifestId: 'com.example.helpdesk', count: 0, unidentified: 0 });
+        });
+
+        // [#41203] The same artifact asked for an unmanaged install: the
+        // copy-once import refuses every composed artifact, whatever the floor.
+        it(`floor ${range}, the composed artifact unmanaged: refused 422 UNMANAGED_INSTALL_UNCOPYABLE, nothing copied`, async () => {
+            const h = await boot();
+            const entry = retiredKeysPackage(range).manifest;
+            const res = await h.install({
+                installMode: 'unmanaged',
+                manifest: {
+                    ...meta({ engines: { protocol: range }, installModes: ['managed', 'unmanaged'] }),
+                    packages: [{ manifest: entry }],
+                },
+            });
+            expect(res.status, JSON.stringify(res.payload)).toBe(422);
+            expect(envelopeViolations(res.payload)).toEqual([]);
+            expect(res.payload.error.code).toBe('UNMANAGED_INSTALL_UNCOPYABLE');
+            expect(res.payload.error.details?.findings?.map((f: Bag) => f.key)).toEqual(['packages']);
+            expect(h.storedAgents()).toEqual([]);
+        });
+
+        // [#41203] Control: the conversion is no amnesty for a malformed entry.
+        // An entry still carrying authoring-time glob patterns where the
+        // assembled stage carries definitions is refused whole after it.
+        it(`floor ${range}, control: a malformed composed entry is still refused 422 INVALID_ARTIFACT_PACKAGE_ENTRY, nothing registered`, async () => {
+            const h = await boot();
+            const entry = { ...retiredKeysPackage(range).manifest, objects: ['src/objects/*.object.ts'] };
             const res = await h.install({
                 manifest: {
                     ...meta({ engines: { protocol: range }, installModes: ['managed', 'unmanaged'] }),
@@ -651,7 +701,46 @@ describe('[#40906] the retired agent `access` / `permissions` at install-local: 
             expect(res.status, JSON.stringify(res.payload)).toBe(422);
             expect(envelopeViolations(res.payload)).toEqual([]);
             expect(res.payload.error.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
+            expect(res.payload.error.message).toContain('`packages[0]` is not a package entry');
+            // Refused for its `objects`, never for the keys the conversion deleted.
+            expect(res.payload.error.message).toContain('objects');
+            expect(res.payload.error.message).not.toContain('access');
             expect(h.registerCalls()).toBe(0);
+        });
+
+        // [#41203] The same entry under the `isolated` posture: the D5e gate
+        // (2b) lists the entry's installation-wide unique off the converted
+        // body, and the confirmed install registers the agent with neither key.
+        it(`floor ${range}, \`isolated\`: the composed entry's global unique stops the install, and confirming it installs`, async () => {
+            // A walled posture: the installer is the declared platform owner.
+            const posture = process.env.OS_TENANCY_POSTURE;
+            process.env.OS_TENANCY_POSTURE = 'isolated';
+            const restoreOwner = declareInstallerPlatformOwner();
+            try {
+                const h = await boot();
+                const entry = retiredKeysPackage(range).manifest;
+                entry.objects = [{ ...entry.objects[0], fields: { title: { type: 'text', label: 'Title', unique: 'global' } } }];
+                const artifact = {
+                    ...meta({ engines: { protocol: range }, installModes: ['managed', 'unmanaged'] }),
+                    packages: [{ manifest: entry }],
+                };
+                const stopped = await h.install({ manifest: artifact });
+                expect(stopped.status, JSON.stringify(stopped.payload)).toBe(409);
+                expect(stopped.payload.error.code).toBe('UNIQUE_SCOPE_CONFIRMATION_REQUIRED');
+                const findings: Bag[] = stopped.payload.error.details?.findings ?? [];
+                expect(findings.map((f) => [f.object, f.columns])).toEqual([['helpdesk_ticket', ['title']]]);
+                expect(h.registerCalls()).toBe(0);
+
+                const res = await h.install({ manifest: artifact, confirmGlobalUniques: findings.map((f) => f.id) });
+                expect(res.status, JSON.stringify(res.payload)).toBe(200);
+                const [registered] = h.registerCall()?.packages?.[0]?.manifest?.agents ?? [];
+                expect(registered).toMatchObject({ name: 'ticket_triage', instructions: 'Classify the ticket.' });
+                for (const key of RETIRED_KEYS) expect(registered).not.toHaveProperty(key);
+            } finally {
+                restoreOwner();
+                if (posture === undefined) delete process.env.OS_TENANCY_POSTURE;
+                else process.env.OS_TENANCY_POSTURE = posture;
+            }
         });
 
         // The forward conversion reaches a body's `agents`, not the agents of

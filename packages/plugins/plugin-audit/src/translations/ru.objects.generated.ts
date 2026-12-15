@@ -47,7 +47,9 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           audit_signing_key_change: "Изменение ключа подписи аудита",
           dataset_query: "Запрос к набору данных",
           scim_manager_unresolved: "Руководитель SCIM не найден",
-          restore: "Восстановление"
+          restore: "Восстановление",
+          identity_linked: "Учётная запись привязана",
+          identity_unlinked: "Учётная запись отвязана"
         }
       },
       user_id: {

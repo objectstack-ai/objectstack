@@ -132,6 +132,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Related List",
         helpText: "Makes this entry a related list's table instead of a section of fields: name the child object (or object.field) whose list is drawn at this position in the record's details column. Such a group holds no fields; a field that names it as its group is refused, and so is a name that matches no relationship pointing at this object. The parent's create and edit forms inline the table too, and the record page's Edit saves the record and its rows together."
       },
+      "fieldGroups.initialRows": {
+        label: "Initial Rows",
+        helpText: "How many blank lines the table starts with when the parent's create form opens, e.g. 1 for an order that always needs a line. Each starts on the child's defaults and is not saved until someone fills it in. The edit form shows the stored lines and adds none. Only allowed with Related List."
+      },
       "fieldGroups.collapse": {
         label: "Collapse",
         helpText: "Whether the section can be collapsed. The entry form follows it as set. The default record page lets the reader fold every titled group, so there it only sets the first state: Collapsed starts closed, the others start open. Unset: none.",

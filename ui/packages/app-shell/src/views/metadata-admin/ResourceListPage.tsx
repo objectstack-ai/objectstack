@@ -913,11 +913,15 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // in the environment scope — the caller holds the capability the metadata
   // door requires. The server refuses either way; this is the half that says
   // so before the click (objectui#7611, the #22621 → A parity gate).
+  // objectstack-ai/objectstack#41230 — and in Studio's package scope too: the
+  // author answer there is Studio's entry set (`useCanAuthorMetadata`), so a
+  // `studio.access`-only reader is offered no New the door refuses.
   const typeWritable = !!(entry?.allowEnvironmentOverlay || entry?.allowRuntimeCreate);
+  const authorAsked = envScope || studioList;
   // A declaration-only catalog is never authored here: its items are created
   // on the authored object's page.
   const canCreateHere =
-    typeWritable && !walled && (!envScope || canAuthor) && !authoredObject && (!host?.readOnly || createInPair);
+    typeWritable && !walled && (!authorAsked || canAuthor) && !authoredObject && (!host?.readOnly || createInPair);
   // objectstack#36907 — in the Studio area a dashboard's New opens an app's
   // design mode (its 「Add menu item」 picker, so the dashboard hangs in a
   // menu): offered only where an app opens, never on a phone, and with no app
@@ -1859,11 +1863,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         )}
         {!loading && !error && !envScope && !host && projectPackages !== null && projectPackages.length === 0 && (
           <Empty>
-            <EmptyTitle>No project packages installed</EmptyTitle>
-            <EmptyDescription>
-              Studio only shows metadata that belongs to a project software package.
-              Install or create a project package to manage its metadata here.
-            </EmptyDescription>
+            <EmptyTitle>{t('engine.list.noProjectPackages', locale)}</EmptyTitle>
+            <EmptyDescription>{t('engine.list.noProjectPackagesHint', locale)}</EmptyDescription>
           </Empty>
         )}
         {!loading && !error && !packagesPending && (envScope || !!host || (projectPackages?.length ?? 0) > 0) && filtered.length === 0 && (

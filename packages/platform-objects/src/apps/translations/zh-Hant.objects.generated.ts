@@ -202,6 +202,21 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "解除停權",
         successMessage: "使用者已解除停權"
       },
+      deactivate_managed_user: {
+        label: "停用使用者",
+        description: "停用該使用者？對方會立即登出並被移出託管組織，釋放席位；重新啟用會重新傳送邀請。其名下的 AI 服務帳號、OAuth 應用程式和 SCIM 憑證也會停用，重新啟用後不會恢復。",
+        successMessage: "使用者已停用",
+        params: {
+          banReason: {
+            label: "原因"
+          }
+        }
+      },
+      reactivate_managed_user: {
+        label: "重新啟用（重發邀請）",
+        confirmText: "要重新啟用該使用者並重新傳送加入託管組織的邀請嗎？對方接受邀請後即可再次登入。",
+        successMessage: "使用者已重新啟用"
+      },
       unlock_user: {
         label: "解鎖帳號",
         successMessage: "帳號已解鎖"
@@ -307,6 +322,17 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "Remove Pending User",
         confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
         successMessage: "Pending user removed"
+      },
+      resend_sso_invitation: {
+        label: "重發邀請",
+        resultDialog: {
+          title: "邀請已重新傳送",
+          acknowledge: "完成",
+          fields: {
+            email: "電子郵件",
+            "host.reason": "邀請未傳送"
+          }
+        }
       },
       set_user_password: {
         label: "設定密碼",
@@ -519,6 +545,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       sso_provider_id: {
         label: "SSO 提供方",
         help: "此工作階段登入時所經由的 SSO 提供方（如有）。刪除該提供方會結束此工作階段。由系統管理。"
+      },
+      sso_provider_recorded: {
+        label: "已記錄登入方式",
+        help: "此工作階段是否記錄了其登入方式（其 SSO 提供者，或無）。由系統管理；從不對外提供。"
       },
       active_organization_id: {
         label: "目前組織"

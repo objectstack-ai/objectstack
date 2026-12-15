@@ -172,8 +172,12 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.f
 
 // The source reaches a dynamic `import('@objectstack/lint')`: its first load is paid at collection (`check:test-source-alias`).
 import '@objectstack/lint';
+// The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's
+// fields); it is paid at collection as well (`check:test-source-alias`).
+import '@objectstack/metadata-core';
 import { AutomationsPillar, type StudioBaseCustomization } from './StudioDesignSurface';
 import { ensureCustomizationPackage } from './packages-io';
+import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
 import { registerMetadataPreview } from '../metadata-admin/preview-registry';
 import { publishRefusal } from './metadataError';
 import { t, tFormat } from '../metadata-admin/i18n';
@@ -619,5 +623,29 @@ describe('A locked flow of a customizable read-only package says where an edit g
     await readOnlyLink();
     await customize();
     await waitFor(() => expect(screen.queryByTestId('studio-readonly-link')).toBeNull());
+  });
+});
+
+// objectstack-ai/objectstack#41230 — Customize unlocks editors a Studio reader
+// (`studio.access` without `manage_metadata`) may not use: its first saved edit
+// is refused. So the reader is not offered it; the holder is the control.
+describe('Customize for a Studio reader who may not author (objectstack#41230)', () => {
+  it.each([
+    [['studio.access'], false],
+    [['studio.access', 'manage_metadata'], true],
+  ] as const)('under the Studio gate holding %j, Customize is offered: %s', async (entrySet, offered) => {
+    render(
+      <StudioEntryPermissionsProvider value={entrySet}>
+        <StudioSaveHarness>
+          <MemoryRouter initialEntries={[`/studio/${BASE}/metadata/flow/${FLOW_NAME}`]}>
+            <Host />
+          </MemoryRouter>
+        </StudioSaveHarness>
+      </StudioEntryPermissionsProvider>,
+    );
+    await openFlow();
+    if (offered) expect(within(header()).getByTestId('studio-customize')).toBeEnabled();
+    else expect(within(header()).queryByTestId('studio-customize')).toBeNull();
+    expect(srv.ensure).toEqual([]);
   });
 });

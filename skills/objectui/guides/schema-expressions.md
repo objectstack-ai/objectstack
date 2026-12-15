@@ -153,24 +153,24 @@ template iteration" below.
 > **Re-check every gate you authored from an older copy of this page: the
 > verdict moved.** A root that is MISSING and a root that is PRESENT-but-empty
 > are not the same thing, and the two layers that read `${…}` answer a missing
-> root differently. Measured on the built evaluator with `data.status == 'draft'`:
+> root differently. Measured on a rendered node with `data.status == 'draft'`:
 >
-> | what the scope holds | as a predicate (`visible` / `hidden`) | interpolated into a text key (`content`) |
-> |---|---|---|
-> | `data` bound to the adapter, which has no `status` member | `false` | `false` |
-> | `data` present and `undefined` | `false` | `false` |
-> | no `data` root at all — what you get now unless you publish one | **fails soft to `true`** | **the template's own source characters are printed on screen** |
+> | what the scope holds | `visible` / `hidden` as `${…}` | as a bare string (CEL) | `${…}` in a text key (`content`) |
+> |---|---|---|---|
+> | `data` bound to the adapter (no `status` member) | `false` | **faults** | `false` |
+> | `data` present and `undefined` | `false` | **faults** | `false` |
+> | no `data` root at all — what you get now unless you publish one | **faults** | **faults** | **the template's own source characters are printed on screen** |
 >
-> Read both columns. The predicate layer fails soft, so
-> `"visible": "${data.status == 'draft'}"` written against the old wiring was
-> **hidden on every row** and is now **shown on every row**; spelled `"hidden"`
-> it flips the other way. The interpolation layer does not fail soft to
-> anything — it hands back the characters you typed, so a `content` built from
-> a missing root renders the literal text `${data.status == 'draft'}` to the
-> user. The node-gate diagnostic warns about the predicate case.
+> `false` hides a `visible` node and shows a `hidden` one. A gate that **faults**
+> fails closed: its node is not rendered under either key; the console says
+> `visible` WITHHELD it or `hidden` REMOVED it. A `visible` gate written
+> against the old wiring was **hidden on every row** and still is; spelled
+> `hidden` it was shown and is now hidden too. The interpolation layer does
+> not fail soft to anything: on a missing root the user reads the literal
+> `${data.status == 'draft'}`.
 >
-> ⛔ Re-publishing `data` through `PredicateScopeProvider` restores the old,
-> always-`false` verdict — it does not make the gate work. Give the gate a root
+> ⛔ Re-publishing `data` through `PredicateScopeProvider` restores the first
+> row's verdict — it does not make the gate work. Give the gate a root
 > that actually holds the row: at the runtime layer that root is **`record`**
 > (ADR-0089 D3, whose `CANONICAL_ROOT_BY_LAYER` puts `record` at the runtime
 > layer and `data` at the metadata layer).
@@ -327,9 +327,9 @@ Expression"; the cascading-select and options-vs-lookup decision is
 
 Three renderer-side facts that live nowhere else:
 
-- **Failure direction is not uniform.** A row action's `visible` **fails
-  closed** (a broken predicate hides the action and warns), matching the
-  record-header `ActionEngine`; `disabled` fails soft (not disabled, warns);
+- **Failure direction is not uniform.** A row action's `visible` and
+  `disabled` both **fail closed**, matching the record header (a broken
+  `visible` hides the action, a broken `disabled` greys it out; both warn once);
   a field-level `visibleWhen` fails open. Do not generalise from one to another.
 - **Authoring takes `{ condition, style }` only.** On every list carrier (grid,
   list view, kanban) a rule is `{ condition, style }`; the native `{ field,

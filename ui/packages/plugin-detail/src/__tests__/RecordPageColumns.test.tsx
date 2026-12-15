@@ -179,6 +179,18 @@ describe('RecordPageColumns — the details pinned left on a wide full page (obj
     return { ...utils, onEnlargeRelated };
   };
 
+  it('objectstack#41320 — pinned, the page opens on the first tab of the row, a built-in the served list puts first included', () => {
+    harness.width = 1184;
+    const declared = buildDefaultPageColumns(buildDefaultPageSchema(
+      { name: 'lead', fields: { name: { name: 'name', type: 'text' } }, enable: { files: true }, relatedLists: ['sys_attachment', 'task', 'note'] } as any,
+      { related: [{ objectName: 'task', relationshipField: 'lead_id', title: 'Tasks' }, { objectName: 'note', relationshipField: 'parent_id', title: 'Notes' }] },
+    ))!;
+    const { container } = drawPage(declared);
+    expect(container.querySelector('[data-record-page-pinned]')).not.toBeNull();
+    expect(tabNames()).toEqual(['attachments', 'task.lead_id', 'note.parent_id', 'timeline']);
+    expect(screen.getByRole('tab', { selected: true }).getAttribute('data-record-tab')).toBe('attachments');
+  });
+
   it('pins: details left at 400 px, one field a row; beside them the tabs without 「详情」, open on the first list', () => {
     harness.width = 1184;
     const { container } = drawPage(columns);

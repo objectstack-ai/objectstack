@@ -115,12 +115,12 @@ describe('deriveRelatedLists', () => {
     expect(out[0].childObject).toBe('task');
   });
 
-  it('orders owned (master_detail) children before lookup children', () => {
+  it('orders children by discovery, not by relationship type (objectstack#41409)', () => {
     const note = { name: 'note', fields: { project_id: { type: 'lookup', reference: 'project' } } };
     const task = { name: 'task', fields: { project: { type: 'master_detail', reference: 'project' } } };
-    // note declared before task, but task is owned → owned wins ordering
+    // note is served before task: the lookup tab comes first, though task is owned.
     const out = deriveRelatedLists(project, [project, note, task]);
-    expect(out.map((r) => r.childObject)).toEqual(['task', 'note']);
+    expect(out.map((r) => r.childObject)).toEqual(['note', 'task']);
   });
 
   it('suppresses a child when relatedList === false', () => {

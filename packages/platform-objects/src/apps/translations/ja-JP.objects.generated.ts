@@ -202,6 +202,21 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "利用停止を解除",
         successMessage: "ユーザーの利用停止を解除しました"
       },
+      deactivate_managed_user: {
+        label: "ユーザーを無効化",
+        description: "このユーザーを無効にしますか？すぐにサインアウトされ、ホスト組織から削除されてシートが解放されます。再有効化すると新しい招待が送信されます。本人の AI サービスアカウント、OAuth アプリ、SCIM 資格情報も無効になり、再有効化しても元に戻りません。",
+        successMessage: "ユーザーを無効化しました",
+        params: {
+          banReason: {
+            label: "理由"
+          }
+        }
+      },
+      reactivate_managed_user: {
+        label: "再有効化（招待を再送信）",
+        confirmText: "このユーザーを再有効化し、ホスト組織への新しい招待を送信しますか？招待を承諾すると再びサインインできます。",
+        successMessage: "ユーザーを再有効化しました"
+      },
       unlock_user: {
         label: "アカウントのロック解除",
         successMessage: "アカウントのロックを解除しました"
@@ -307,6 +322,17 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "保留中のユーザーを削除",
         confirmText: "まだサインインしていないこのユーザーを削除し、招待を取り消しますか？その間にサインインした場合、またはホスト組織に接続できない場合は、誰も削除されません。",
         successMessage: "保留中のユーザーを削除しました"
+      },
+      resend_sso_invitation: {
+        label: "招待を再送信",
+        resultDialog: {
+          title: "招待を再送信しました",
+          acknowledge: "完了",
+          fields: {
+            email: "メールアドレス",
+            "host.reason": "招待は送信されませんでした"
+          }
+        }
       },
       set_user_password: {
         label: "パスワードを設定",
@@ -519,6 +545,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       sso_provider_id: {
         label: "SSO プロバイダー",
         help: "このセッションのサインインに使われた SSO プロバイダー（ある場合）。そのプロバイダーを削除するとセッションは終了します。システム管理。"
+      },
+      sso_provider_recorded: {
+        label: "サインイン記録済み",
+        help: "このセッションがサインイン方法（SSO プロバイダー、またはなし）を記録しているかどうか。システム管理。提供されることはありません。"
       },
       active_organization_id: {
         label: "アクティブ組織"

@@ -25,6 +25,7 @@
  * not move.
  */
 
+import { isOwnPackageItemRow } from './protocol-own-package-item.js';
 import { ImportUnmanagedPackageRequestSchema } from '@objectstack/spec/api';
 import type {
     ImportUnmanagedPackageRequest,
@@ -1602,8 +1603,17 @@ export class ProtocolPackageCommitsFacet {
                     // fell through to `restoreVersion`'s `?? 'override-artifact'`
                     // default. The registry half of both limbs is #6621, fixed
                     // here and below.
+                    //
+                    // [ADR-0150 D2, #34402] A package's own item of a name a
+                    // package it has no claim on ships is removed as a runtime
+                    // row, as `deleteMetaItem` removes it: judged on the row
+                    // (`isOwnPackageItemRow`), so a row declaring `overrides`
+                    // keeps the sealed removal (#32552).
                     const intent: 'override-artifact' | 'runtime-only' =
-                        host.isArtifactBacked(it.type, it.name) ? 'override-artifact' : 'runtime-only';
+                        host.isArtifactBacked(it.type, it.name)
+                            && !(current && isOwnPackageItemRow(host.engine, it.type, it.name,
+                                { package_id: commitPackageId, metadata: current.body }))
+                            ? 'override-artifact' : 'runtime-only';
                     // [#33564] The version this removal replaces: reverting the
                     // revert restores it (the restore limb, which writes the
                     // row again when it is deleted).

@@ -300,6 +300,10 @@ describe('auth route ledger hygiene', () => {
       // `auth-plugin.ts` mounts it itself (a `rawApp.post` on the
       // `${basePath}/admin/remove-sso-user` template); better-auth serves none.
       'POST /api/v1/auth/admin/remove-sso-user',
+      // [#41302] The roster-state read, on the same terms: `auth-plugin.ts`
+      // mounts it itself (a `rawApp.post` on the
+      // `${basePath}/admin/roster-states` template); better-auth serves none.
+      'POST /api/v1/auth/admin/roster-states',
       // [#30958] On this pin's own terms: `auth-plugin.ts` mounts both itself
       // (`rawApp.post` on the `${basePath}/admin/scim/mint-credential` and
       // `${basePath}/admin/scim/revoke-credential` templates, ahead of the

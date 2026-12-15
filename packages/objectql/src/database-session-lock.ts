@@ -64,39 +64,50 @@ export interface DatabaseSessionLock {
 }
 
 /**
- * How long a HELD lock's session gets to answer each step of a holder's check
- * and finish — the liveness probe ({@link DatabaseSessionLock.isHeld}), the
- * unlock statement, and the close of the raw connection — before it is read as
- * stalled.
+ * How long a lock's session gets to answer each statement it is sent before it
+ * is read as stalled: on the HOLD side each step of a holder's check and finish
+ * — the liveness probe ({@link DatabaseSessionLock.isHeld}), the unlock
+ * statement, and the close of the raw connection — and on the ACQUIRE side
+ * each statement sent to take the lock — the run's marker, the try, the check
+ * that the run already holds the lock there, and Postgres's `lock_timeout`
+ * setting. The blocking wait gets the caller's wait on top of it
+ * ({@link acquireDatabaseSessionLock}).
  *
  * A connection stalled half-open — no reply and no reset — never FAILS a
- * statement: it never answers at all, and a holder that waits on it waits for
- * good (a sealer pass checking its lock, an `os migrate audit-* --apply` run's
- * finish, a migrator's release). A session that has not answered in this long
- * is one no holder can count on, so it is read as gone: the probe answers
- * `false` (the lock is lost), the release stops waiting for its unlock and
- * closes the connection, and the close stops waiting too — the database ends
- * the session, and the lock with it, once the connection finally dies. A live
- * session answers each of the three in milliseconds.
+ * statement: it never answers at all, and a caller that waits on it waits for
+ * good (a sealer pass taking or checking its lock, an `os migrate audit-*
+ * --apply` run's start or finish, a migrator's start or release). A session
+ * that has not answered in this long is one no caller can count on, so it is
+ * read as gone. Held: the probe answers `false` (the lock is lost), the release
+ * stops waiting for its unlock and closes the connection, and the close stops
+ * waiting too — the database ends the session, and the lock with it, once the
+ * connection finally dies. Being taken: the lock is NOT taken, the session is
+ * closed, and the taker throws a line naming the lock's session and the
+ * statement it left unanswered — never read as free, and never as held by
+ * another session. A live session answers each statement in milliseconds.
  *
- * Every holder is bounded alike, the schema-migration lock's release included;
- * no statement either lock runs changes, and a live session waits exactly as
- * long as before.
+ * Every lock is bounded alike, the schema-migration lock included; no
+ * statement either lock runs changes, and a live session waits exactly as long
+ * as before.
  */
 export const DATABASE_SESSION_LOCK_ANSWER_MS = 10_000;
 
 /** What {@link withinAnswerTime} answers for a step the session did not answer in time. */
 const STALLED = Symbol('stalled');
 
+/** The longest delay a timer keeps: one past it fires at once (Node's 32-bit signed delay). */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 /**
- * `step`'s own outcome, or {@link STALLED} once
- * {@link DATABASE_SESSION_LOCK_ANSWER_MS} pass without it settling. Its timer
- * is cleared as soon as either settles, so it never outlives the step.
+ * `step`'s own outcome, or {@link STALLED} once `ms` (by default
+ * {@link DATABASE_SESSION_LOCK_ANSWER_MS}) pass without it settling. Its timer
+ * is cleared as soon as either settles, so it never outlives the step. A bound
+ * past the longest delay a timer keeps is held to it, never fired at once.
  */
-async function withinAnswerTime<T>(step: Promise<T>): Promise<T | typeof STALLED> {
+async function withinAnswerTime<T>(step: Promise<T>, ms: number = DATABASE_SESSION_LOCK_ANSWER_MS): Promise<T | typeof STALLED> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stalled = new Promise<typeof STALLED>((resolve) => {
-    timer = setTimeout(() => resolve(STALLED), DATABASE_SESSION_LOCK_ANSWER_MS);
+    timer = setTimeout(() => resolve(STALLED), Math.min(ms, MAX_TIMER_MS));
   });
   try {
     return await Promise.race([step, stalled]);
@@ -171,10 +182,32 @@ function lockRow(result: unknown): Record<string, unknown> | undefined {
   return Array.isArray(rows) ? (rows[0] as Record<string, unknown> | undefined) : undefined;
 }
 
+/**
+ * The line a taker throws when its lock's session left `step` unanswered for
+ * `ms`: it names the stalled connection — the session this process opened for
+ * the lock `name`, on its own connection outside the pool — and the statement
+ * it never answered, and says the lock was not taken. No statement text rides
+ * along, so a log line that quotes it carries no binding.
+ */
+function stalledWhileTaking(pg: boolean, name: string, step: string, ms: number): Error {
+  return new Error(
+    `The ${pg ? 'Postgres' : 'MySQL'} session opened to take the lock '${name}' stopped answering: ${step} had no ` +
+      `answer after ${ms} ms, so its connection is stalled (no reply and no reset). The lock was NOT taken, the ` +
+      'session was closed, and nothing ran under the lock. Check the connection to that database, then try again.',
+  );
+}
+
 /** A session opened for a lock named `name` on a Postgres or MySQL database. */
 interface LockSession {
   readonly pg: boolean;
-  run(sql: string, bindings: readonly unknown[]): Promise<Record<string, unknown> | undefined>;
+  /**
+   * Send one statement of the TAKING of the lock, bounded: a session that has
+   * not answered it within `ms` ({@link DATABASE_SESSION_LOCK_ANSWER_MS} by
+   * default) is stalled, and this throws the line naming the lock's session
+   * and `step`, the statement it left unanswered. The caller closes the
+   * session; the lock is not taken.
+   */
+  answer(step: string, sql: string, bindings: readonly unknown[], ms?: number): Promise<Record<string, unknown> | undefined>;
   close(): Promise<void>;
   /** Try once, without waiting. */
   tryLock(): Promise<boolean>;
@@ -228,14 +261,25 @@ async function openLockSession(driver: unknown, name: string): Promise<LockSessi
     // Bounded: closing a stalled connection waits on the same silent transport (see DATABASE_SESSION_LOCK_ANSWER_MS).
     try { await withinAnswerTime(knex.client.destroyRawConnection(connection)); } catch { /* closing releases the lock anyway */ }
   };
+  const answer = async (
+    step: string,
+    sql: string,
+    bindings: readonly unknown[],
+    ms: number = DATABASE_SESSION_LOCK_ANSWER_MS,
+  ): Promise<Record<string, unknown> | undefined> => {
+    // [#35782] The acquire side, bounded as the hold side is: a statement a stalled session never answers is never waited on for good.
+    const answered = await withinAnswerTime(run(sql, bindings), ms);
+    if (answered === STALLED) throw stalledWhileTaking(pg, name, step, ms);
+    return answered;
+  };
   return {
     pg,
-    run,
+    answer,
     close,
     async tryLock() {
       const tried = pg
-        ? await run('select pg_try_advisory_lock(?::bigint) as locked', [pgKey])
-        : await run('select GET_LOCK(?, 0) as locked', [name]);
+        ? await answer('the try for the lock', 'select pg_try_advisory_lock(?::bigint) as locked', [pgKey])
+        : await answer('the try for the lock', 'select GET_LOCK(?, 0) as locked', [name]);
       return tried?.locked === true || Number(tried?.locked) === 1;
     },
     async mark() {
@@ -243,8 +287,8 @@ async function openLockSession(driver: unknown, name: string): Promise<LockSessi
       const marker = { name: `objectstack:lock-session:${randomUUID()}`, pgKey: '' };
       marker.pgKey = databaseSessionLockPgKey(marker.name);
       const tried = pg
-        ? await run('select pg_try_advisory_lock(?::bigint) as marked', [marker.pgKey])
-        : await run('select GET_LOCK(?, 0) as marked', [marker.name]);
+        ? await answer('the run\'s marker', 'select pg_try_advisory_lock(?::bigint) as marked', [marker.pgKey])
+        : await answer('the run\'s marker', 'select GET_LOCK(?, 0) as marked', [marker.name]);
       return tried?.marked === true || Number(tried?.marked) === 1 ? marker : null;
     },
     async heldAmong(own) {
@@ -255,9 +299,10 @@ async function openLockSession(driver: unknown, name: string): Promise<LockSessi
       for (const lock of own) {
         const marker = markers.get(lock);
         if (!marker) continue;
+        const step = 'the check whether this run already holds the lock there';
         const seen = pg
-          ? await run(PG_HELD_BY_MARKED, [...pgLockHalves(marker.pgKey), ...pgLockHalves(pgKey)])
-          : await run(MYSQL_HELD_BY_MARKED, [marker.name, name]);
+          ? await answer(step, PG_HELD_BY_MARKED, [...pgLockHalves(marker.pgKey), ...pgLockHalves(pgKey)])
+          : await answer(step, MYSQL_HELD_BY_MARKED, [marker.name, name]);
         if (seen?.seen === true || Number(seen?.seen) === 1) return lock;
       }
       return undefined;
@@ -301,7 +346,9 @@ async function openLockSession(driver: unknown, name: string): Promise<LockSessi
  * no session lock ({@link openLockSession}). With `options.ownLocks`, a lock
  * found held by one of those in this database's namespace answers that lock
  * ({@link DatabaseSessionLockRunOptions}). A statement that fails is handed
- * on as it is, the session closed — never read as free or as held.
+ * on as it is, the session closed — never read as free or as held. So is one
+ * the session leaves unanswered for {@link DATABASE_SESSION_LOCK_ANSWER_MS}: a
+ * stalled connection throws the line that names it, and the lock is not taken.
  */
 export async function tryDatabaseSessionLock(
   driver: unknown,
@@ -350,11 +397,21 @@ export interface DatabaseSessionLockWait extends DatabaseSessionLockRunOptions {
  * Uncontended, it is silent: one statement, no output. Contended, it calls
  * `onWait` ONCE, then waits up to `waitMs` and throws `refuse()` on timeout.
  * Any other failure is handed on as it is. Either way the session is closed.
+ *
+ * [#35782] A stalled connection never hangs it. Each statement sent to take
+ * the lock is bounded by {@link DATABASE_SESSION_LOCK_ANSWER_MS}, as each step
+ * of a held lock is; the blocking wait keeps its own timeout — the DATABASE
+ * still decides it, `lock_timeout` on Postgres and `GET_LOCK`'s seconds on
+ * MySQL, and its running out is `refuse()` as before — and is bounded on top
+ * of it by that wait plus {@link DATABASE_SESSION_LOCK_ANSWER_MS}: a session
+ * that answers neither "taken" nor "timed out" by then is stalled. A stalled
+ * statement throws the line that names the lock's session and the statement,
+ * never `refuse()`: no other session was seen holding the lock.
  */
 export async function acquireDatabaseSessionLock(driver: unknown, wait: DatabaseSessionLockWait): Promise<DatabaseSessionLock | null> {
   const session = await openLockSession(driver, wait.name);
   if (!session) return null;
-  const { pg, run } = session;
+  const { pg, answer } = session;
   const { waitMs } = wait;
   let marker: LockMarker | null = null;
   try {
@@ -367,9 +424,15 @@ export async function acquireDatabaseSessionLock(driver: unknown, wait: Database
       }
       wait.onWait();
       if (pg) {
-        await run(`set lock_timeout = ${Math.max(1, Math.trunc(waitMs))}`, []);
+        const timeoutMs = Math.max(1, Math.trunc(waitMs));
+        await answer('the setting of its wait', `set lock_timeout = ${timeoutMs}`, []);
         try {
-          await run('select pg_advisory_lock(?::bigint)', [databaseSessionLockPgKey(wait.name)]);
+          await answer(
+            `the wait for the lock (up to ${timeoutMs} ms)`,
+            'select pg_advisory_lock(?::bigint)',
+            [databaseSessionLockPgKey(wait.name)],
+            timeoutMs + DATABASE_SESSION_LOCK_ANSWER_MS,
+          );
         } catch (error) {
           // 55P03 lock_not_available: `lock_timeout` ran out.
           if ((error as { code?: unknown } | null)?.code === '55P03') throw wait.refuse();
@@ -377,7 +440,13 @@ export async function acquireDatabaseSessionLock(driver: unknown, wait: Database
         }
       } else {
         // GET_LOCK answers 1 (taken), 0 (timed out) or NULL (an error).
-        const waited = await run('select GET_LOCK(?, ?) as locked', [wait.name, Math.max(1, Math.ceil(waitMs / 1000))]);
+        const seconds = Math.max(1, Math.ceil(waitMs / 1000));
+        const waited = await answer(
+          `the wait for the lock (up to ${seconds} s)`,
+          'select GET_LOCK(?, ?) as locked',
+          [wait.name, seconds],
+          seconds * 1000 + DATABASE_SESSION_LOCK_ANSWER_MS,
+        );
         if (Number(waited?.locked) !== 1) throw wait.refuse();
       }
     }

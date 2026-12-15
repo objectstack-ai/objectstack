@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 90 — spawns the real producer once per single-cause fixture: five spawns of the source CLI (`os g object foo.bar`, `os g flow foo.bar`, the dry run, `os g object class` and the `order_line` control); each spawn's floor is the source entry loading all 72 commands (about 8.5 s, `os --version` included); slowest CI reading 66.41 s (run 40200279306) in the window of shard-timings refresh run 40275747937 (PR #25960), over 10 s in 5 of 5 runs that executed it, x 1.25, rounded up
+// test-budget: 90 — spawns the real producer once per single-cause fixture: five spawns of the source CLI (`os g object foo.bar`, `os g flow foo.bar`, the dry run, `os g object field` and the `order_line` control); each spawn's floor is the source entry loading all 72 commands (about 8.5 s, `os --version` included); slowest CI reading 66.41 s (run 40200279306) in the window of shard-timings refresh run 40275747937 (PR #25960), over 10 s in 5 of 5 runs that executed it, x 1.25, rounded up
 
 /**
  * PIN (#16541) — `os generate` must not EXIT 0 on a name whose emission does
@@ -41,17 +41,22 @@
  * nothing, which is the defect #16541 was filed about. What it no longer
  * demonstrates is THIS check: the refusal it now meets is the gate's.
  *
- * So the parse check is measured through `class`, added here for that purpose.
- * It is inside the charset (every character is a lowercase letter), the gate
- * admits it, and `const class =` is still not a declaration — so it is the name
+ * So the parse check is measured through `field`. It is inside the charset
+ * (every character is a lowercase letter), the gate admits it, and the object
+ * scaffold would declare its binding `Field` beside its own import of the
+ * `Field` builder, which does not parse as a module — so it is the name
  * that proves this command consults the compiler before it writes, and that
  * the layer in front did not swallow the layer behind. ⛔ Nothing was deleted
  * to make room for it: every `foo.bar` assertion that is still about the
  * COMMAND (exit code, no rewrite, nothing on disk) is asserted below unchanged.
  *
+ * (It was `class` while the bindings were camelCase: `const class =` is not a
+ * declaration. Since maintainer ruling 7690621767 it binds `Class`, which
+ * parses.)
+ *
  * One property genuinely stopped being reachable from here: a name that breaks
- * the BARREL line as well as the scaffold. A reserved word is legal as an
- * `export { default as … }` alias, so no charset-legal name breaks both, and
+ * the BARREL line as well as the scaffold. The barrel re-exports a PascalCase
+ * binding, which no charset-legal name breaks, and
  * every name that does is now stopped one layer earlier. That half stays
  * pinned where it still runs — `generate-emission-parses.test.ts`'s CANARY row
  * measures `foo.bar` against both emissions, with the instrument this command
@@ -69,7 +74,7 @@
  * front of this check, and kebab-case is outside the charset spec declares for
  * an object `name` — so that spelling now stops one layer earlier and would
  * have made this control measure the OTHER refusal. The two spellings derive
- * the same everything (`order_line.object.ts`, `orderLine`), so every
+ * the same everything (`order_line.object.ts`, `OrderLine`), so every
  * assertion below is the one #16541 wrote, byte for byte; only the authored
  * input moved to a name this command still accepts.
  */
@@ -162,7 +167,7 @@ beforeAll(async () => {
   dryRun = await runCli([CLI, 'generate', 'object', 'foo.bar', '--dry-run'], dryRunDir);
   // Inside the charset, outside the grammar — the name that reaches THIS
   // check now that a charset gate stands in front of it (#16726).
-  unparseable = await runCli([CLI, 'generate', 'object', 'class'], unparseableDir);
+  unparseable = await runCli([CLI, 'generate', 'object', 'field'], unparseableDir);
   control = await runCli([CLI, 'generate', 'object', 'order_line'], controlDir);
 }, RUN_TIMEOUT_MS);
 
@@ -187,6 +192,7 @@ describe('[#16541] `os generate object foo.bar` refuses instead of exiting 0', (
     // The silent-sanitiser outcome this card exists to refuse: `fooBar` must
     // not appear anywhere in the output, and nothing may be reported created.
     expect(refused.stdout).not.toContain('fooBar');
+    expect(refused.stdout).not.toContain('FooBar');
     expect(refused.stdout).not.toContain('Created');
   });
 
@@ -198,7 +204,7 @@ describe('[#16541] `os generate object foo.bar` refuses instead of exiting 0', (
 });
 
 describe('[#16541] the parse check still refuses, with the compiler`s own words', () => {
-  // `class`, not `foo.bar` — see the header. Everything asserted here is what
+  // `field`, not `foo.bar` — see the header. Everything asserted here is what
   // #16541 asserted about `foo.bar` before the #16726 gate started answering
   // for that spelling first.
   it('exits non-zero and says the emission does not parse', () => {
@@ -208,15 +214,14 @@ describe('[#16541] the parse check still refuses, with the compiler`s own words'
   });
 
   it('names the file the name would have corrupted', () => {
-    expect(unparseable.stdout).toContain('class.object.ts');
+    expect(unparseable.stdout).toContain('field.object.ts');
   });
 
-  it('quotes the compiler`s own diagnostic rather than a restatement of it', () => {
-    // The message TypeScript emits for a reserved word in a binding position.
+  it('names the binding the module would have declared twice', () => {
     // Asserted because a hand-written "invalid name" line would pass every
     // other assertion in this block — and because it proves the gate in front
     // did not answer for this name.
-    expect(unparseable.stdout).toContain("'class' is not allowed as a variable declaration name.");
+    expect(unparseable.stdout).toContain("'Field'");
   });
 
   it('writes nothing', () => {
@@ -249,16 +254,17 @@ describe('[#16541] CONTROL — an ordinary name is untouched by this change', ()
     expect(control.stdout).toContain('Created src/objects/index.ts');
   });
 
-  it('writes a scaffold that parses, still binding `orderLine`', () => {
+  it('writes a scaffold that parses, binding `OrderLine`', () => {
     const scaffold = readFileSync(join(controlDir, 'src', 'objects', 'order_line.object.ts'), 'utf8');
     expect(parseErrors(scaffold)).toEqual([]);
-    expect(scaffold).toContain('export const orderLine = ObjectSchema.create({');
+    expect(scaffold).toContain('export const OrderLine = ObjectSchema.create({');
+    expect(scaffold).not.toMatch(/^export default /m);
   });
 
-  it('writes a barrel that parses, still re-exporting `orderLine`', () => {
+  it('writes a barrel that parses, re-exporting `OrderLine` by name', () => {
     const barrel = readFileSync(join(controlDir, 'src', 'objects', 'index.ts'), 'utf8');
     expect(parseErrors(barrel)).toEqual([]);
-    // #32153: the object is exported by name, the starter's barrel shape.
-    expect(barrel).toBe("export { orderLine } from './order_line.object.js';\n");
+    // The starter's barrel shape: the PascalCase binding, by name.
+    expect(barrel).toBe("export { OrderLine } from './order_line.object.js';\n");
   });
 });

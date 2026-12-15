@@ -71,7 +71,7 @@ const partsOf = (card: HTMLElement) => within(card).queryAllByTestId('grid-card-
 
 /**
  * What the narrow card shows of an element: its text without the nodes hidden
- * below the card's wide width (`hidden`, shown again only by an `@lg:` class).
+ * below the card's wide width (`hidden`, shown again only by an `@xl:` class).
  * jsdom applies no stylesheet, so the class is the visibility.
  */
 function narrowText(el: HTMLElement): string {
@@ -327,7 +327,7 @@ describe('a related tab\'s phone card is not titled by the page\'s own record (o
 /**
  * objectstack#39024 — a card's percent part is plain text, never the table's
  * progress-bar cell; and a card that follows `highlightFields` spreads into
- * columns once its own box is wide (`@container`, `@lg`): each label above
+ * columns once the card is wide (`@container`, `@xl`): each label above
  * its value, the amount the last column under its field label. A zero
  * percent is left out of the narrow line and drawn as a grey dash in its
  * wide column. A card that does not follow `highlightFields` keeps the
@@ -418,24 +418,24 @@ describe('a card\'s percent part is plain text, and a highlight card spreads whe
     const { first } = await orderLineCards(['product_title', 'quantity', 'unit_price', 'discount', 'total_price'], ORDER_LINE_HIGHLIGHTS);
     const subtitle = within(first).getByTestId('grid-card-subtitle');
     const figures = within(first).getByTestId('grid-card-figures');
-    // The container is the card's text block, so the spread reads the card's
-    // width, not the window's.
-    expect(figures.closest('.\\@container')).toBe(within(first).getByTestId('grid-card-title').parentElement);
-    expect(figures).toHaveClass('@lg:flex');
+    // The container is the card itself, so the spread reads the card's
+    // width, not the window's (objectstack#41267: nor the row's chip).
+    expect(figures.closest('.\\@container')).toBe(first);
+    expect(figures).toHaveClass('@xl:flex');
     expect(figures).toContainElement(subtitle);
     expect(figures).toContainElement(within(first).getByTestId('grid-card-amount-line'));
     // The parts become equal columns and lose their separators.
     const line = partsOf(first)[0].parentElement?.parentElement as HTMLElement;
-    expect(line).toHaveClass('@lg:grid', '@lg:grid-flow-col', '@lg:auto-cols-fr', '@lg:ml-0');
+    expect(line).toHaveClass('@xl:grid', '@xl:grid-flow-col', '@xl:auto-cols-fr', '@xl:ml-0');
     for (const part of partsOf(first)) {
-      expect(part.parentElement?.firstElementChild).toHaveClass('@lg:hidden');
-      expect(within(part).getByTestId('grid-card-subtitle-label')).toHaveClass('@lg:block');
+      expect(part.parentElement?.firstElementChild).toHaveClass('@xl:hidden');
+      expect(within(part).getByTestId('grid-card-subtitle-label')).toHaveClass('@xl:block');
     }
     // The amount: right-aligned, bold, under the field label shown only wide.
     const column = within(first).getByTestId('grid-card-amount-column');
     expect(column).toHaveClass('ml-auto', 'items-end');
     expect(within(column).getByTestId('grid-card-amount-label')).toHaveTextContent('Total');
-    expect(within(column).getByTestId('grid-card-amount-label')).toHaveClass('hidden', '@lg:block');
+    expect(within(column).getByTestId('grid-card-amount-label')).toHaveClass('hidden', '@xl:block');
     // Bold through the cell's own weight: a currency cell draws medium.
     expect(within(column).getByTestId('grid-card-amount')).toHaveClass('font-semibold', '**:font-semibold');
     expect(within(column).getByTestId('grid-card-amount').textContent).toBe('$10,800.00');
@@ -448,9 +448,9 @@ describe('a card\'s percent part is plain text, and a highlight card spreads whe
     const discount = partByLabel(second, 'Discount %');
     const slot = discount.parentElement as HTMLElement;
     expect(slot).toHaveAttribute('data-zero-percent', 'true');
-    expect(slot).toHaveClass('hidden', '@lg:flex');
+    expect(slot).toHaveClass('hidden', '@xl:flex');
     expect(within(discount).getByTestId('grid-card-subtitle-zero')).toHaveTextContent('—');
-    expect(discount).toHaveClass('text-muted-foreground', '@lg:text-sm');
+    expect(discount).toHaveClass('text-muted-foreground', '@xl:text-sm');
     expect(discount.textContent).not.toMatch(/0\.00/);
     // The other parts are untouched.
     expect(partByLabel(second, 'Quantity').parentElement).not.toHaveClass('hidden');
@@ -462,7 +462,7 @@ describe('a card\'s percent part is plain text, and a highlight card spreads whe
       expect(within(card).queryByTestId('grid-card-figures')).toBeNull();
       expect(within(card).queryByTestId('grid-card-amount-column')).toBeNull();
       expect(card.querySelector('.\\@container')).toBeNull();
-      expect(card.innerHTML).not.toMatch(/@lg:/);
+      expect(card.innerHTML).not.toMatch(/@xl:/);
       expectWraps(card);
     }
     const line = within(first).getByTestId('grid-card-amount-line');
@@ -490,7 +490,7 @@ describe('a card\'s percent part is plain text, and a highlight card spreads whe
     // column under its label, the dash named for assistive technology.
     const discount = slotsOf(second)[2];
     expect(discount).toHaveAttribute('data-empty-value', 'true');
-    expect(discount).toHaveClass('hidden', '@lg:flex');
+    expect(discount).toHaveClass('hidden', '@xl:flex');
     expect(within(discount).getByTestId('grid-card-subtitle-label')).toHaveTextContent('Discount %');
     const dash = within(discount).getByTestId('grid-card-subtitle-empty');
     expect(dash.querySelector('[aria-hidden="true"]')).toHaveTextContent('—');
@@ -502,13 +502,13 @@ describe('a card\'s percent part is plain text, and a highlight card spreads whe
     // The empty amount keeps the amount column wide (a dash under its label)
     // and draws nothing narrow; every amount column shares one minimum width.
     const amountColumns = [first, second, third].map((card) => within(card).getByTestId('grid-card-amount-column'));
-    for (const column of amountColumns) expect(column).toHaveClass('@lg:min-w-28');
-    expect(amountColumns[2]).toHaveClass('hidden', '@lg:flex');
+    for (const column of amountColumns) expect(column).toHaveClass('@xl:min-w-28');
+    expect(amountColumns[2]).toHaveClass('hidden', '@xl:flex');
     expect(within(amountColumns[2]).getByTestId('grid-card-amount-label')).toHaveTextContent('Total');
     expect(within(amountColumns[2]).getByTestId('grid-card-subtitle-empty')).toBeInTheDocument();
     expect(within(third).queryByTestId('grid-card-amount')).toBeNull();
     // A value draws tabular and at the other values' weight when spread.
-    expect(partByLabel(first, 'Sales Price')).toHaveClass('@lg:tabular-nums', '@lg:**:font-normal');
+    expect(partByLabel(first, 'Sales Price')).toHaveClass('@xl:tabular-nums', '@xl:**:font-normal');
   });
 
   it('every wide column has a label: a part the narrow line leaves unlabelled gets one shown wide only', async () => {
@@ -519,7 +519,7 @@ describe('a card\'s percent part is plain text, and a highlight card spreads whe
     const [sku, quantity, discount] = slotsOf(first);
     const columnLabel = within(sku).getByTestId('grid-card-subtitle-column-label');
     expect(columnLabel).toHaveTextContent('SKU');
-    expect(columnLabel).toHaveClass('hidden', '@lg:block');
+    expect(columnLabel).toHaveClass('hidden', '@xl:block');
     // Outside the part: the text part's full text is still its value alone.
     const part = within(sku).getByTestId('grid-card-subtitle-part');
     expect(part).not.toContainElement(columnLabel);
@@ -527,9 +527,108 @@ describe('a card\'s percent part is plain text, and a highlight card spreads whe
     // The numeric parts keep the label the narrow line already draws.
     for (const slot of [quantity, discount]) {
       expect(within(slot).queryByTestId('grid-card-subtitle-column-label')).toBeNull();
-      expect(within(slot).getByTestId('grid-card-subtitle-label')).toHaveClass('@lg:block');
+      expect(within(slot).getByTestId('grid-card-subtitle-label')).toHaveClass('@xl:block');
     }
     // The narrow line reads as before: no label before the text part.
     expect(narrowText(within(first).getByTestId('grid-card-subtitle'))).toMatch(/^TRN-ADM · Quantity 2 · Discount % 10\.00\s?%$/);
+  });
+});
+
+// ── objectstack#41267: one list, one layout ────────────────────────────────
+/**
+ * objectstack#41267 — every card of one list spreads (or not) together. The
+ * spread is decided by the card's own width, which every card of the list
+ * shares; the status chip beside the figures, whose width is the row's own
+ * text, and the row's actions menu sit inside that container and never
+ * outside it. Measured before this card, the container was the figures' box
+ * beside the chip, so a card with a wide chip ("Qualified") fell under the
+ * step while its neighbours ("New") spread.
+ *
+ * jsdom applies no container queries, so this half pins where the container
+ * is, for two chip widths; `e2e/phone-card-uniform-spread-41267.spec.ts`
+ * measures the two layouts in Chromium around the step.
+ */
+const LEAD_OBJECT = 'crm_lead_41267';
+const LEAD_FIELDS = {
+  id: { type: 'text' },
+  name: { type: 'text', label: 'Full name' },
+  email: { type: 'email', label: 'Email' },
+  company: { type: 'text', label: 'Company' },
+  title: { type: 'text', label: 'Job title' },
+  status: {
+    type: 'select',
+    label: 'Status',
+    options: [
+      { value: 'new', label: 'New' },
+      { value: 'qualified', label: 'Qualified' },
+    ],
+  },
+};
+const LEADS = [
+  { id: 'd1', name: 'Mia Park', email: 'mia@northwind.example', company: 'Northwind', title: 'CFO', status: 'new' },
+  { id: 'd2', name: 'Nora West', email: 'nora@northwind.example', company: 'Northwind', title: 'Head of Operations', status: 'qualified' },
+];
+
+describe('one list draws one card layout, whatever each row\'s chip reads (objectstack#41267)', () => {
+  async function leadCards(highlightFields?: string[]) {
+    setWidth(390);
+    const dataSource = {
+      find: vi.fn(async () => ({ data: LEADS, total: LEADS.length, hasMore: false, pageSize: 50 })),
+      getObjectSchema: async (name: string) => ({
+        name,
+        nameField: 'name',
+        ...(highlightFields ? { highlightFields } : {}),
+        fields: structuredClone(LEAD_FIELDS),
+      }),
+    } as never;
+    render(
+      <LocalizationProvider value={{ currency: 'USD', locale: 'en' }}>
+        <ActionProvider>
+          <SchemaRendererProvider dataSource={dataSource}>
+            <ObjectGrid
+              schema={{
+                type: 'object-grid',
+                objectName: LEAD_OBJECT,
+                columns: ['name', 'email', 'company', 'title', 'status'].map((field) => ({ field })),
+                pagination: { pageSize: 50 },
+              } as never}
+              dataSource={dataSource}
+            />
+          </SchemaRendererProvider>
+        </ActionProvider>
+      </LocalizationProvider>,
+    );
+    await waitFor(() => expect(cards()).toHaveLength(LEADS.length));
+    await waitFor(() => expect(within(cards()[1]).getByTestId('grid-card-status')).toHaveTextContent('Qualified'));
+    return cards();
+  }
+
+  it('the container is the card, and the chip beside the figures sits inside it, on a narrow and a wide chip alike', async () => {
+    const all = await leadCards(['email', 'company', 'title']);
+    expect(all.map((card) => within(card).getByTestId('grid-card-status').textContent)).toEqual(['New', 'Qualified']);
+    for (const card of all) {
+      const figures = within(card).getByTestId('grid-card-figures');
+      const chip = within(card).getByTestId('grid-card-status');
+      // No amount column: the chip is drawn beside the figures, not in them.
+      expect(figures).not.toContainElement(chip);
+      // The spread is measured on the card, which holds the chip: the chip's
+      // width can never move the card across the step.
+      expect(card).toHaveClass('@container');
+      expect(figures.closest('.\\@container')).toBe(card);
+      expect(chip.closest('.\\@container')).toBe(card);
+      expect(card.querySelectorAll('.\\@container')).toHaveLength(0);
+    }
+    // Both cards carry the same spread classes on the same elements.
+    const spreadClasses = (card: HTMLElement) =>
+      Array.from(card.querySelectorAll<HTMLElement>('[class*="@xl:"]')).map((el) => el.className);
+    expect(spreadClasses(all[0]).length).toBeGreaterThan(0);
+    expect(spreadClasses(all[1])).toEqual(spreadClasses(all[0]));
+  });
+
+  it('CONTROL: a card that does not follow highlightFields declares no container at all', async () => {
+    for (const card of await leadCards()) {
+      expect(card).not.toHaveClass('@container');
+      expect(card.querySelector('.\\@container')).toBeNull();
+    }
   });
 });

@@ -23,11 +23,17 @@
  *    user's address — not on the link, not on any later sign-in — while the
  *    provider leaves `overrideUserInfo` unset.
  *
- * `oidcProviders` passes only static fields into `genericOAuth`
- * (`auth-manager-plugin-list.ts`), so the runtime functions are merged into
- * the entry the manager builds, at the `better-auth/plugins/generic-oauth`
- * import, keyed by provider id — the seam a runtime-provider-fields change
- * will own. Everything else is real: the manager, its hooks and gates, the
+ * This file pins the VENDOR's own landing, so the runtime functions are
+ * merged into the entry the manager builds, at the
+ * `better-auth/plugins/generic-oauth` import, keyed by provider id — and
+ * never put on the `oidcProviders` entry itself. plugin-auth therefore sees
+ * no function `getToken` on the entry, and its token stop (ADR-0166 D2,
+ * `oidc-provider-entries.ts`, which by default stores none of the tokens a
+ * function `getToken` answers) does not apply: what lands here is what the
+ * vendor writes, the token-column pin that stop is measured against. The
+ * stop itself, the opt-in and the forwarding of functions written on the
+ * entry are pinned by `oidc-provider-runtime-fields.test.ts` beside this
+ * file. Everything else is real: the manager, its hooks and gates, the
  * better-auth routes (`/sign-in/social`, `/link-social`, `/callback/:id`),
  * the ObjectQL engine and `@objectstack/driver-sql` over better-sqlite3. The
  * rows are read back with raw SQL from the driver, below the engine.
@@ -254,8 +260,21 @@ async function existingUser(manager: AuthManager, email: string) {
   return { id: user.id, cookies: cookiesFrom(res) };
 }
 
+// The provider declares `linkByIdentity` (ADR-0166 D1): plugin-auth pins the vendor's global
+// `allowDifferentEmails` on and refuses a host that sets it, and only a declaring provider's explicit
+// link may carry another address. It is trusted automatically and must stop sign-up.
 const LINK_CONFIG = {
-  account: { accountLinking: { allowDifferentEmails: true, trustedProviders: [PROVIDER] } },
+  oidcProviders: [
+    {
+      providerId: PROVIDER,
+      clientId: `${PROVIDER}-client`,
+      clientSecret: `${PROVIDER}-secret`,
+      authorizationUrl: `${IDP}/authorize`,
+      pkce: false,
+      linkByIdentity: true,
+      disableSignUp: true,
+    },
+  ],
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -376,7 +395,7 @@ describe('② an answer carrying no token still completes the sign-in', () => {
 });
 
 describe('③ a placeholder address never replaces the linked user\'s address (overrideUserInfo unset)', () => {
-  it('control: without allowDifferentEmails the vendor refuses the link and writes nothing', async () => {
+  it('control: through a provider that does not declare linkByIdentity the link is refused and writes nothing', async () => {
     const { manager, knex } = await boot({ account: { accountLinking: { trustedProviders: [PROVIDER] } } });
     const user = await existingUser(manager, 'control@acme.example.test');
     provide({}, { id: 'member-6', email: placeholderEmail('member-6') });

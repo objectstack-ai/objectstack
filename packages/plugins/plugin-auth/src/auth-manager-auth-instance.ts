@@ -74,6 +74,7 @@ import {
   refuseImplicitAccountLink,
   refuseSsoAddressChangeOutsideProvenDomain,
 } from './implicit-account-linking.js';
+import { linkByIdentityProviderIds, refuseLinkAcrossAddresses } from './identity-link.js';
 import { isPlaceholderEmail } from './placeholder-email.js';
 import { logAfterResponseSendFailure, sendAfterResponseOnPublicDoor } from './run-after-response.js';
 import { isVisitorResendInEndpointContext } from './visitor-verification-resend.js';
@@ -409,6 +410,18 @@ export async function createAuthInstance(this: AuthInstanceHost): Promise<Auth<a
         // an email address (same module): an opaque NameID is no account key.
         const notAnAddress = refuseSsoAccountWithoutAddress(data, this.config.logger);
         if (notAnAddress) return notAnAddress;
+        // ADR-0166 D1 rules 2 and 4, on every link (`link-account`), explicit
+        // or implicit, ahead of the implicit-link rules: through a provider
+        // that declares `linkByIdentity`, only this person's explicit link
+        // passes; through any other, the identity's address must be the
+        // account's, because `allowDifferentEmails` is pinned on below.
+        // Fails closed (`identity-link.ts`).
+        const acrossAddresses = await refuseLinkAcrossAddresses(data, ctx, {
+          declaring: linkByIdentityProviderIds(this.config),
+          resolveContext: () => this.linkingContext(),
+          logInfo: (m, meta) => this.config.logger?.info?.(m, meta),
+        });
+        if (acrossAddresses) return acrossAddresses;
         return (await refuseImplicitAccountLink(data, ctx, {
           requireLocalEmailVerified: this.implicitLinkRequiresLocalEmailVerified(),
           provenDomain,
@@ -448,23 +461,32 @@ export async function createAuthInstance(this: AuthInstanceHost): Promise<Auth<a
         // by our gate (`implicitLinkRequiresLocalEmailVerified`).
         requireLocalEmailVerified:
           (this.config as any)?.account?.accountLinking?.requireLocalEmailVerified === true,
+        // ADR-0166 D1 rule 6: a provider that declares `linkByIdentity` is
+        // trusted, so the vendor's refusal of an untrusted provider that does
+        // not vouch for the address (`linkOAuthAccount`) does not refuse a
+        // placeholder. Trust also opens the vendor's implicit link, which the
+        // gate above closes again for such a provider (rule 2).
         trustedProviders: Array.from(new Set([
           PLATFORM_IDP_PROVIDER_ID,
           ...((this.config as any)?.account?.accountLinking?.trustedProviders ?? []),
+          ...linkByIdentityProviderIds(this.config),
         ])),
+        // ADR-0166 D1 rule 3: the vendor's option is ONE switch for every
+        // provider, so plugin-auth holds it, set AFTER the host's spread so no
+        // host value reaches the vendor (a host that sets it is refused at
+        // entry, `assertIdentityLinkConfig`). The address check it lifts is
+        // put back in the gate above, for every provider that does not
+        // declare `linkByIdentity`; the vendor's other reader of it, the
+        // id-token form of `/link-social`, is refused by the before-hook.
+        allowDifferentEmails: true,
       },
     },
+    // Every verification value is a `sys_verification` row: no host session
+    // store is accepted (`host-session-cache-retired.ts`), so better-auth keeps
+    // the `verification` model in the database, where the implicit-linking
+    // unlink records (`implicit-account-linking.ts`) must stay durable.
     verification: {
       ...AUTH_VERIFICATION_CONFIG,
-      // A host `secondaryStorage` would otherwise make the cache the ONLY
-      // home of every verification value (better-auth drops the
-      // `verification` model from the schema), and the implicit-linking
-      // unlink records (`implicit-account-linking.ts`) must be durable: an
-      // evicted record re-opens implicit re-linking without a sound. With
-      // `storeInDatabase` every verification value is a `sys_verification`
-      // row — exactly what it is when no `secondaryStorage` is configured,
-      // ObjectStack's default — and the cache only fronts it.
-      ...(this.config.secondaryStorage ? { storeInDatabase: true } : {}),
     },
 
     // Social / OAuth providers
@@ -782,27 +804,29 @@ export async function createAuthInstance(this: AuthInstanceHost): Promise<Auth<a
     //    from better-auth's reads (`session-tombstone.ts`). All of it is
     //    read-path enforcement, so for as long as the cookie answers, a
     //    revoked session keeps authenticating and nobody gets an error. Same
-    //    silent direction as `secondaryStorage` (see `secondary-storage.ts`).
+    //    silent direction as the retired host session store
+    //    (`host-session-cache-retired.ts`).
     //
     //  - ⭐ **The REACH is materially smaller, and saying so is the point.**
     //    Three differences, all measured, not inferred:
     //    1. The session of RECORD does not move. `cookieCache` is read-side
     //       only — `createSession` still writes the `sys_session` row, so
     //       admin session lists, the concurrent-cap count and D4's audit
-    //       trail all stay correct. `secondaryStorage` skips the row.
+    //       trail all stay correct. A host session store skipped the row,
+    //       which is why that option is retired.
     //    2. The staleness window is BOUNDED and per-client:
     //       `cookieCache.maxAge`, default 300s (`dist/cookies/index.mjs:50`,
     //       `:99`). It cannot be extended without a database read either —
     //       better-auth force-disables the stateless `refreshCache` whenever
     //       a `database` is configured, which ObjectStack always does
-    //       (`dist/context/create-context.mjs:149-165`). Under
-    //       `secondaryStorage` the cache IS the record and the window has no
+    //       (`dist/context/create-context.mjs:149-165`). Under a host
+    //       session store the cache WAS the record and the window had no
     //       bound at all.
     //    3. Sensitive operations already bypass it: better-auth's own
     //       `getAuthoritativeSessionFromCtx` / `sensitiveSessionMiddleware`
     //       re-read with `disableCookieCache: true` when a `database` is
-    //       configured (`dist/api/routes/session.mjs:270-280`). There is no
-    //       equivalent escape from `secondaryStorage`.
+    //       configured (`dist/api/routes/session.mjs:270-280`). A host
+    //       session store had no equivalent escape.
     //
     //  - **It is not reachable from ObjectStack config today, by
     //    construction rather than by refusal.** The spec's
@@ -813,9 +837,10 @@ export async function createAuthInstance(this: AuthInstanceHost): Promise<Auth<a
     //    `authInstance`, where the host has replaced this whole config.
     //
     // ⛔ So this is a disclosed cost on a door a host must build to reach —
-    // NOT a guard, and deliberately not one. The #4785 posture is opt-in with
-    // the cost stated (maintainer ruling 2026-08-27), the same posture
-    // `cacheSecondaryStorage()` is exported under. Plumbing `cookieCache`
+    // NOT a guard, and deliberately not one. The #4785 posture for this door is
+    // opt-in with the cost stated (maintainer ruling 2026-08-27); the sibling
+    // door, a host session store, was retired outright by the ruling of
+    // 2026-12-13 (`host-session-cache-retired.ts`). Plumbing `cookieCache`
     // through is therefore a decision that re-opens #4785, not a feature: it
     // would trade D4's revocation latency for request latency, and the trade
     // has to be made deliberately, by a maintainer, with the window written
@@ -830,28 +855,19 @@ export async function createAuthInstance(this: AuthInstanceHost): Promise<Auth<a
     // so better-auth keeps its own defaults otherwise. The settings bind
     // supplies stricter `customRules` for the auth endpoints.
     //
-    // Where the counters live, in precedence order:
-    //  1. a host-supplied `secondaryStorage` → better-auth's own
-    //     `storage: 'secondary-storage'` (unchanged behaviour);
-    //  2. otherwise `rateLimitStorage` → `customStorage`, the counters-only
-    //     seam AuthPlugin fills with the lazily-resolved kernel cache
-    //     (#4772). better-auth ignores `storage` when `customStorage` is set.
-    // Neither → better-auth's per-process 'memory' default.
-    ...(this.config.rateLimit || this.config.secondaryStorage || this.config.rateLimitStorage
+    // Where the counters live: `rateLimitStorage` → `customStorage`, the
+    // counters-only seam AuthPlugin fills with the lazily-resolved kernel cache
+    // (#4772). better-auth ignores `storage` when `customStorage` is set.
+    // Neither → better-auth's per-process 'memory' default. No session store
+    // is ever handed to better-auth (`host-session-cache-retired.ts`).
+    ...(this.config.rateLimit || this.config.rateLimitStorage
       ? {
           rateLimit: {
             ...(this.config.rateLimit ?? {}),
-            ...(this.config.secondaryStorage
-              ? { storage: 'secondary-storage' as const }
-              : this.config.rateLimitStorage
-                ? { customStorage: this.config.rateLimitStorage }
-                : {}),
+            ...(this.config.rateLimitStorage ? { customStorage: this.config.rateLimitStorage } : {}),
           },
         }
       : {}),
-
-    // ADR-0069 D2 — shared KV for cross-node rate-limit + session state.
-    ...(this.config.secondaryStorage ? { secondaryStorage: this.config.secondaryStorage } : {}),
 
     // better-auth plugins — registered based on AuthPluginConfig flags
     plugins,

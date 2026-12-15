@@ -125,6 +125,10 @@ export * from './pending-sso-users.js';
 
 // Direct sign-in: the `directSignIn` option's shape, for a host that sets it.
 export type { DirectSignInOptions, DirectSignInLocalPath, DirectSignInAfterSignOut } from './direct-sign-in.js';
+// [ADR-0166 D2] An `oidcProviders` entry as plugin-auth takes it: the spec
+// entry plus the three vendor functions and the `storeTokens` opt-in. Only the
+// type is published; the validation, mapping and token stop stay internal.
+export type { OidcProviderEntry } from './oidc-provider-entries.js';
 export * from './last-local-credential.js';
 export * from './placeholder-email.js';
 export * from './admin-import-users.js';
@@ -148,12 +152,10 @@ export * from './member-role-canonical.js';
 export * from './sys-user-writable-fields.js';
 export * from './otp-send-guard.js';
 // ADR-0069 D2 / #4772 — the cross-node rate-limit counter store (kernel cache,
-// resolved lazily) and the `cache` → better-auth `secondaryStorage` adapter.
-// The adapter is exported rather than auto-wired: it also relocates the SESSION
-// of record out of `sys_session`, which disables the ADR-0069 D4 session
-// controls, so a host opts into that trade explicitly or not at all.
+// resolved lazily). Sessions live in the database only: the host session store
+// option and its cache adapter are retired, and a host that still passes the
+// option is refused at boot (`host-session-cache-retired.ts`).
 export * from './rate-limit-storage.js';
-export * from './secondary-storage.js';
 export * from './register-sso-provider.js';
 // The closed list of causes an enterprise OIDC callback names when it refuses
 // the IdP's ID token (`error_description` on the redirect, and the log line),

@@ -81,7 +81,7 @@ const REPO_ROOT = new URL('../../', import.meta.url);
 // moves a row later says why in its body; the row carries a one-line comment
 // only when a reader needs the ruling at the row.
 export const CEILINGS = new Map([
-  ['.claude/skills/pm-dispatch/SKILL.md', 33348], // raised 33314 → 33348 (+34, the landed bytes) by ruling record 7509993518 (R2: 「同意」, the per-PR review follow-up card is dropped): the ACCEPT line names the four outcomes of a review item; before that: lowered 33318 → 33314 by the text-only delta carve-out (card #40346, built in the card #39862 PR): the one clause in 审核两级, measured +172, is paid by deletions in the same file, measured −176 (the opening line's restated red line and four guard-index glosses; the file's landed size, headroom 0); before that: lowered 33319 → 33318 by ruling record 7460122054, item 8 (「现在派发处理」): the split clause reads on a mixed governed diff only and the 3,000-line line says 不拆, reworded in place (the file's landed size, headroom 0); before that: lowered 33327 → 33319 by the seat-by-account nits PR (the `pm:blocked` row points at state-machine.md for who unlocks; the file's landed size, headroom 0); before that: lowered 33919 → 33351 by the entry-file slimming PR: five recommendation-order lines moved to references/decision-analysis.md (the declared cross-file move below); before that: lowered 33934 → 33872 by the re-basing PR's own edit; raised 33872 → 33881 (+9) by ruling record 7076338827, the addendum to 7076315104 (the simple-question exception is said on each of the three lines of 升级与决策 it qualifies: 「不一定要写成文件吧？简单的问题是不是直接和我沟通就可以」); raised 33881 → 33919 (+38) by ruling record 7076338827 (the simple-question exception on the decision-thread line; that it names seats and triage only is the seat's reading, the ruling's words do not say who asks)
+  ['.claude/skills/pm-dispatch/SKILL.md', 33563], // raised 33348 → 33563 (+215, the landed bytes) by ruling record 7698827294 (「上调上限,按 D 写进两处」): the path fork names the seven modules the guard, the register and the instruments import statically; before that: raised 33314 → 33348 (+34, the landed bytes) by ruling record 7509993518 (R2: 「同意」, the per-PR review follow-up card is dropped): the ACCEPT line names the four outcomes of a review item; before that: lowered 33318 → 33314 by the text-only delta carve-out (card #40346, built in the card #39862 PR): the one clause in 审核两级, measured +172, is paid by deletions in the same file, measured −176 (the opening line's restated red line and four guard-index glosses; the file's landed size, headroom 0); before that: lowered 33319 → 33318 by ruling record 7460122054, item 8 (「现在派发处理」): the split clause reads on a mixed governed diff only and the 3,000-line line says 不拆, reworded in place (the file's landed size, headroom 0); before that: lowered 33327 → 33319 by the seat-by-account nits PR (the `pm:blocked` row points at state-machine.md for who unlocks; the file's landed size, headroom 0); before that: lowered 33919 → 33351 by the entry-file slimming PR: five recommendation-order lines moved to references/decision-analysis.md (the declared cross-file move below); before that: lowered 33934 → 33872 by the re-basing PR's own edit; raised 33872 → 33881 (+9) by ruling record 7076338827, the addendum to 7076315104 (the simple-question exception is said on each of the three lines of 升级与决策 it qualifies: 「不一定要写成文件吧？简单的问题是不是直接和我沟通就可以」); raised 33881 → 33919 (+38) by ruling record 7076338827 (the simple-question exception on the decision-thread line; that it names seats and triage only is the seat's reading, the ruling's words do not say who asks)
   ['.claude/skills/pm-dispatch/references/dispatch-runbook.md', 20504], // lowered 20516 → 20504 by the sweep-card rule PR (ruling 3A of card #40328, 「同意」: the member card is closed `duplicate` at fold time, where the line said it keeps its labels; the file's landed size, headroom 0); before that: raised 20483 → 20516 (+33, to the landed bytes: the file grew +35, 2 of them headroom) by ruling record 7460122054, item 4 (「现在派发处理」): the ⛔ on `--session` holds where the container carries a session id, and the line points at rest-channel.md for a container that carries none; before that: raised 20070 → 20354 (+284) by ruling record 7075909669 (#36203 items 1-5: 「同意五条都改」): a card thread confirms Actions started after each push; the seat reads pr-state of every in-flight card PR; lowered 20354 → 20344 by the PR that moved the tier and effort values to the one home; raised 20344 → 20483 (+139) by ruling record 7076315104 (Q13, the decision card 「定一下：五条新增规则要不要写进技能」: 「五条都写」): the thread's first report carries the served tier and the seat writes it into the claim
   ['.claude/skills/pm-dispatch/references/state-machine.md', 4462], // raised 4243 → 4462 (+219, the landed bytes) by ruling record 7504246181 (「测量按 D」: option D, step 3): a hold whose Restart-when is a measurement names the measuring seat, baseline, pass line, both outcomes and a due date, its clock starts at the merge, and the line says why that clock is not H11's; before that: raised 4189 → 4243 (+54, the landed bytes) by the maintainer's ruling quoted in the body of the rule card and recorded by triage record 7254553088 (「立卡改技能，现在就派发」): lane seats unlock their own blocked cards every round and first-touch the cards they file
   ['.claude/skills/pm-dispatch/references/contract-review.md', 6986], // raised 6859 → 6986 (+127, the landed bytes; the 2 bytes of headroom this raise once left were spent by the row below) by ruling record 7509993518 (R2: 「同意」, the per-PR review follow-up card is dropped): a nit-only last round takes the four outcomes item by item, an accepted deviation recorded in Acceptance notes; before that: raised 6455 → 6859 (+404, to the landed bytes: the file grew +406, 2 of them headroom) by ruling record 7517891785 (the maintainer's 「文字返工改用 sonnet，剩用量的方案立车队技能卡」, given 2026-12-06 in the security seat's session, seat `security@sunhaolin`, and confirmed in force 2026-12-08; the record covers card #39862's rule text and its item-2 split, card #40346): a text-only delta's at-tier L2 delta record is its whole review, and it states text-only and the diff range; before that: raised 6420 → 6455 (+35, the landed bytes) by ruling record 7463159328 (「自述就够了」, 「同意」 to landing it first): on a host that keeps no transcript, a record's `Served-tier: CONTRACT_REVIEW_TIER` stands on the `Tier-evidence: declared` line `--template --declared` prints on request, which no no-human arm accepts (review 7463721907, S2/S3/N4), paid in part by deleting the clause 「席位开席即调 Skill 恒不合」 (implied by 「未调 Skill 才给本会话转录」); before that: raised 6419 → 6420 (+1) by ruling record 7249169754 (Q1 A: 「同意，立卡派发」): the hand-off line names its target seat `LANE@ACCOUNT`, the template `record-recognisers.mjs` holds verbatim
@@ -145,7 +145,7 @@ export const CEILINGS = new Map([
   ['.claude/skills/checklist-author/SKILL.md', 3574],
   ['.claude/skills/dogfood-verification/SKILL.md', 9513],
   ['.claude/skills/spec-property-retirement/SKILL.md', 26922],
-  ['AGENTS.md', 76761], // lowered 79188 → 76761 (−2,427 B, the bytes it freed; headroom 13 kept) by the slimming PR 1 under ruling record 7415367635 (「B: dupes+stale+moves (Rec.)」, 「Delete (Rec.)」): the stale Monorepo Layout and Protocol Domains sections with their Contents entries, post-task item 6 and PD4's namespace word deleted; before that: raised 79050 → 79188 (+138 B, rule 7 (c)'s www.objectos.ai single-post multilingual exception, less the Tier H landing restated from PD14) by ruling record www.objectos.ai#267 comment 7428239032 (the maintainer's 2026-12-05 ruling, its scope stated there): 「只是多语言文章、所以超过 3000 行」的 PR 以后都由你直接合并 → 「规则是不是应该写入 AGENTS.md」 → 「起草吧」; raised 78712 → 79050 (+338 B, PD12's at-rest load-posture sentence) by ruling record 7413403390 「A: raise limit +338 (Rec.)」 under ruling record 6184799323, letter B; raised 78401 → 78712 (+311 B, the volatile-counts rule less the counts it deleted) by ruling records 7233980615 「没用的统计数字直接删，不同步」 and 7234354812 (option A 「上调上限并删无用计数」) under ruling record 6184799323, letter B; raised 78106 → 78401 (+295 B, the merge-queue speed-budget sentence; 1050 → 1053 lines) by ruling record 7044162186 「抬到 1053,整句写进去」 under ruling record 6184799323, letter B
+  ['AGENTS.md', 76991], // raised 76761 → 76991 (+230, the landed bytes; headroom 13 kept) by ruling record 7698827294 (「上调上限,按 D 写进两处」): directive 14 names the seven modules the guard, the register and the instruments import statically; before that: lowered 79188 → 76761 (−2,427 B, the bytes it freed; headroom 13 kept) by the slimming PR 1 under ruling record 7415367635 (「B: dupes+stale+moves (Rec.)」, 「Delete (Rec.)」): the stale Monorepo Layout and Protocol Domains sections with their Contents entries, post-task item 6 and PD4's namespace word deleted; before that: raised 79050 → 79188 (+138 B, rule 7 (c)'s www.objectos.ai single-post multilingual exception, less the Tier H landing restated from PD14) by ruling record www.objectos.ai#267 comment 7428239032 (the maintainer's 2026-12-05 ruling, its scope stated there): 「只是多语言文章、所以超过 3000 行」的 PR 以后都由你直接合并 → 「规则是不是应该写入 AGENTS.md」 → 「起草吧」; raised 78712 → 79050 (+338 B, PD12's at-rest load-posture sentence) by ruling record 7413403390 「A: raise limit +338 (Rec.)」 under ruling record 6184799323, letter B; raised 78401 → 78712 (+311 B, the volatile-counts rule less the counts it deleted) by ruling records 7233980615 「没用的统计数字直接删，不同步」 and 7234354812 (option A 「上调上限并删无用计数」) under ruling record 6184799323, letter B; raised 78106 → 78401 (+295 B, the merge-queue speed-budget sentence; 1050 → 1053 lines) by ruling record 7044162186 「抬到 1053,整句写进去」 under ruling record 6184799323, letter B
   ['CLAUDE.md', 273],
 ]);
 
@@ -165,7 +165,13 @@ export const RULING_CITATION = '#14685 item 5 (comment 5520452691)';
  *   ruling   the authorising ruling — must name {@link RULING_CITATION}
  *   was      the destination's ceiling before the move, in bytes — its LITERAL
  *            pre-move value, never carried forward past a later ordinary raise
- *   sources  [path, ceiling-before-the-move] for every file that paid for it
+ *   sources  [path, ceiling-before-the-move] for every file that paid for it,
+ *            optionally [path, ceiling-before-the-move, { ruledRaises }]: one
+ *            record per ORDINARY ruled raise taken on that SOURCE since the
+ *            move, the destination's shape and bars below. Each is added back
+ *            to the source's decrease, so a ruled raise does not read as the
+ *            payment regrowing; every live source record must also match its
+ *            `CEILINGS` row comment (its delta and its ruling record id).
  *   ruledRaises
  *            optional; one `{ruling, date, delta}` record per ORDINARY ruled
  *            raise taken on the destination SINCE the move, `delta` in bytes,
@@ -198,7 +204,11 @@ export const CROSS_FILE_MOVES = new Map([
   ['.claude/skills/pm-dispatch/references/decision-analysis.md', {
     ruling: `five recommendation-order lines of SKILL.md 〈升级与决策〉 moved here verbatim — ${RULING_CITATION}`,
     was: 5023,
-    sources: [['.claude/skills/pm-dispatch/SKILL.md', 33919]],
+    sources: [['.claude/skills/pm-dispatch/SKILL.md', 33919, {
+      ruledRaises: [
+        { ruling: 'ruling record 7698827294 — 「上调上限,按 D 写进两处」: the path fork names the seven modules the guard, the register and the instruments import statically', date: '2026-12-14', delta: 215 },
+      ],
+    }]],
     ruledRaises: [
       { ruling: 'ruling record 7303021478 — 「升 p2，交 fleet 区现在做」: an at-tier, still-current analysis is presented as it stands, with a premise re-check', date: '2026-12-01', delta: 275 },
       { ruling: 'ruling record 7303021478 — 「升 p2，交 fleet 区现在做」: the tier-line gaps its scope left (#38874 — the sub-agent `Analysed-by:` value, the refused-transcript branch, the newest analysis governs and the refresh order)', date: '2026-12-03', delta: 291 },
@@ -426,14 +436,26 @@ const plural = (n) => (n === 1 ? '' : 's');
  * @returns {{ok: true, total: number} | {ok: false, msg: string}}
  */
 function ruledRaisesVerdict(dest, move) {
+  return ruledRecordsVerdict(dest, 'the destination', move?.ruledRaises ?? []);
+}
+
+/**
+ * The same bars for the records of one participant — the destination's, or a
+ * source's (`sources[i][2].ruledRaises`).
+ *
+ * @param {string} dest destination path, for the message
+ * @param {string} side `the destination`, or `source <path>`
+ * @param {unknown} records
+ * @returns {{ok: true, total: number} | {ok: false, msg: string}}
+ */
+function ruledRecordsVerdict(dest, side, records) {
   const bad = (msg) => ({ ok: false, msg });
-  const records = move?.ruledRaises ?? [];
   if (!Array.isArray(records)) {
-    return bad(`cross-file move into ${dest} states its ordinary ruled raises as something other than a list, so they cannot be measured — red, not a skip (#4690).`);
+    return bad(`cross-file move into ${dest} states ${side === 'the destination' ? 'its' : `${side}'s`} ordinary ruled raises as something other than a list, so they cannot be measured — red, not a skip (#4690).`);
   }
   let total = 0;
   for (const record of records) {
-    const where = `cross-file move into ${dest}: an ordinary ruled raise recorded against the destination`;
+    const where = `cross-file move into ${dest}: an ordinary ruled raise recorded against ${side}`;
     if (!Number.isInteger(record?.delta) || record.delta <= 0) {
       return bad(`${where} names no usable byte count ("delta"). A ruled raise is a positive number of bytes; lowering is always legitimate and is never recorded here.`);
     }
@@ -456,8 +478,17 @@ function ruledRaisesVerdict(dest, move) {
  * @param {{ruledRaises?: Array<{delta?: number}>}} move
  */
 function ruledRaiseSum(move) {
-  const records = Array.isArray(move?.ruledRaises) ? move.ruledRaises : [];
-  return records.reduce((sum, r) => sum + (Number.isInteger(r?.delta) && r.delta > 0 ? r.delta : 0), 0);
+  return recordSum(move?.ruledRaises);
+}
+
+/** The positive deltas of a list of ruled-raise records, summed; anything else counts 0. */
+function recordSum(records) {
+  return (Array.isArray(records) ? records : []).reduce((sum, r) => sum + (Number.isInteger(r?.delta) && r.delta > 0 ? r.delta : 0), 0);
+}
+
+/** A source entry's ordinary ruled raises: the optional third element's `ruledRaises`. */
+function sourceRuledRaises(entry) {
+  return entry?.[2]?.ruledRaises ?? [];
 }
 
 /**
@@ -490,8 +521,12 @@ export function crossFileMoveVerdict(dest, move, ceilings) {
     if (!ceilings.has(src)) return bad(`cross-file move into ${dest} names source ${src}, which carries no ceiling — red, not a skip (#4690).`);
     if (!Number.isInteger(wasSrc) || wasSrc <= 0) return bad(`cross-file move into ${dest} records no usable pre-move ceiling for source ${src}.`);
   }
+  for (const entry of sources) {
+    const verdict = ruledRecordsVerdict(dest, `source ${entry[0]}`, sourceRuledRaises(entry));
+    if (!verdict.ok) return verdict;
+  }
   const gross = ceilings.get(dest) - move.was;
-  const parts = sources.map(([src, wasSrc]) => `${src} ${wasSrc}→${ceilings.get(src)}`).join(', ');
+  let parts = sources.map(([src, wasSrc]) => `${src} ${wasSrc}→${ceilings.get(src)}`).join(', ');
   if (gross <= 0) {
     return { ok: true, msg: `cross-file move into ${dest} is paid down: its ceiling is ${ceilings.get(dest)}, at or below the ${move.was} it moved from (sources: ${parts}).` };
   }
@@ -505,7 +540,9 @@ export function crossFileMoveVerdict(dest, move, ceilings) {
   if (raise <= 0) {
     return { ok: true, msg: `cross-file move into ${dest} is paid down: its ceiling is ${ceilings.get(dest)}, and all ${gross} byte${plural(gross)} it stands above the ${move.was} it moved from are ordinary ruled raises recorded against it, so this move keeps none of them (sources: ${parts}).` };
   }
-  const decrease = sources.reduce((sum, [src, wasSrc]) => sum + (wasSrc - ceilings.get(src)), 0);
+  const sourceRuled = sources.reduce((sum, entry) => sum + recordSum(sourceRuledRaises(entry)), 0);
+  const decrease = sources.reduce((sum, [src, wasSrc]) => sum + (wasSrc - ceilings.get(src)), 0) + sourceRuled;
+  if (sourceRuled > 0) parts += `, plus ${sourceRuled} byte${plural(sourceRuled)} of ordinary ruled raise on the sources`;
   if (raise > decrease) {
     return bad(`cross-file move into ${dest} raises its ceiling ${move.was}→${ceilings.get(dest)}${less} (+${raise}) against a net source decrease of ${decrease} (${parts}). A move pays for itself by DELETION at the source, and a raise the sources do not cover is an ordinary raise, which needs the ruling of record that orders the text: its comment id and the measured byte delta quoted in the raising PR's body, the \`CEILINGS\` row moved in the same PR by at most that delta. If part of that rise IS such a raise, record it under \`ruledRaises\` with the ruling's own words instead of carrying \`was\` forward: an ordinary ruled raise and a move's raise are separate quantities, and this arithmetic measures only the second.`);
   }
@@ -527,7 +564,7 @@ export function crossFileMoveTotalVerdict(moves, ceilings) {
   const seen = new Map();
   let net = 0;
   for (const [dest, move] of moves) {
-    for (const [path, was] of [[dest, move.was + ruledRaiseSum(move)], ...(move.sources ?? [])]) {
+    for (const [path, was] of [[dest, move.was + ruledRaiseSum(move)], ...(move.sources ?? []).map((entry) => [entry[0], entry[1] + recordSum(sourceRuledRaises(entry))])]) {
       if (seen.has(path)) {
         return { ok: false, msg: `${path} is a participant in two cross-file moves (${seen.get(path)} and ${dest}). Declarations must be disjoint: one file's single decrease cannot pay for two raises, and counting it twice is how a total that grew reads as a total that did not.` };
       }
@@ -794,6 +831,14 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'ruled raise — a destination whose whole rise is ruled keeps none of it for the move, and reads as paid down': 1,
   'ruled raise — a declaration carrying no record behaves exactly as before (every case above this group is one)': 1,
   'every live ruled-raise record quotes its ruling, dates it, and names a positive byte count': 1,
+  'source ruled raise — a SOURCE that later took an ordinary ruled raise PASSES: the raise is added back to its decrease': 1,
+  '...and the verdict names the ruled bytes it added back, so the arithmetic can be read back': 1,
+  '...while the SAME tree with the raise unrecorded is still the re-opened move': 1,
+  'source ruled raise — the map-wide total adds it back too, and reads the corpus DOWN 2': 1,
+  'source ruled raise — a record quoting NO ruling is RED, and names the source it was recorded against': 1,
+  'source ruled raise — a record with no byte count, a negative one, or no ruling DATE is RED': 1,
+  'source ruled raise — records stated as something other than a list are RED, not a skip': 1,
+  'every live source ruled-raise record quotes its ruling, dates it, names a positive byte count, and matches its CEILINGS row comment': 1,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -810,8 +855,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // map denominated in bytes, the refusals speaking of bytes). Raised 114 → 116
 // by the contract review's S1: two scanTableRows rows that pin a fence and
 // front matter CLOSING, the job two retired line-rule scan rows used to do
-// for the shared advanceState.
-const SELF_TEST_BATTERY_FLOOR = 116;
+// for the shared advanceState. Raised 116 → 124 by ruling record 7698827294:
+// eight rows for an ordinary ruled raise booked on a move's SOURCE.
+const SELF_TEST_BATTERY_FLOOR = 124;
 
 // Returned by `selfTest()` only after its verdict is printed. The dispatch
 // refuses anything else: a `return` that leaves the function above that line
@@ -1090,6 +1136,23 @@ function selfTest() {
         ['ruled raise — a destination whose whole rise is ruled keeps none of it for the move, and reads as paid down', rr({ delta: 44 }).ok && rr({ delta: 44 }).msg.includes('paid down'), true],
         ['ruled raise — a declaration carrying no record behaves exactly as before (every case above this group is one)', mv(paid).ok && mv(paid).msg.includes('+5'), true],
         ['every live ruled-raise record quotes its ruling, dates it, and names a positive byte count', [...CROSS_FILE_MOVES.values()].every((m) => (m.ruledRaises ?? []).every((r) => VERBATIM_QUOTATION.test(String(r?.ruling ?? '')) && RULED_RAISE_DATE.test(String(r?.date ?? '')) && Number.isInteger(r?.delta) && r.delta > 0)), true],
+        // (11) An ORDINARY ruled raise on a SOURCE is not the payment regrowing.
+        ...(() => {
+          const srcRec = { ruling: 'maintainer, 2026-12-14, verbatim: 「上调上限」', date: '2026-12-14', delta: 6 };
+          const srcDecl = (over = {}) => ({ ...decl, sources: [['a.md', 30, { ruledRaises: [{ ...srcRec, ...over }] }], ['b.md', 20]] });
+          const own = readFileSync(new URL(import.meta.url), 'utf8');
+          const rowLine = (path) => own.split('\n').find((l) => l.startsWith(`  ['${path}', `)) ?? '';
+          return [
+            ['source ruled raise — a SOURCE that later took an ordinary ruled raise PASSES: the raise is added back to its decrease', mv(regrown, srcDecl()).ok, true],
+            ['...and the verdict names the ruled bytes it added back, so the arithmetic can be read back', mv(regrown, srcDecl()).msg.includes('plus 6 bytes of ordinary ruled raise on the sources') && mv(regrown, srcDecl()).msg.includes('decrease of 7'), true],
+            ['...while the SAME tree with the raise unrecorded is still the re-opened move', mv(regrown).ok, false],
+            ['source ruled raise — the map-wide total adds it back too, and reads the corpus DOWN 2', total(regrown, [['dest.md', srcDecl()]]).ok && total(regrown, [['dest.md', srcDecl()]]).msg.includes('down 2 bytes'), true],
+            ['source ruled raise — a record quoting NO ruling is RED, and names the source it was recorded against', !mv(regrown, srcDecl({ ruling: 'the raise, +6 bytes' })).ok && mv(regrown, srcDecl({ ruling: 'the raise, +6 bytes' })).msg.includes('recorded against source a.md') && mv(regrown, srcDecl({ ruling: 'the raise, +6 bytes' })).msg.includes('quotes no ruling'), true],
+            ['source ruled raise — a record with no byte count, a negative one, or no ruling DATE is RED', [{ delta: undefined }, { delta: -6 }, { date: undefined }].every((over) => !mv(regrown, srcDecl(over)).ok), true],
+            ['source ruled raise — records stated as something other than a list are RED, not a skip', mv(regrown, { ...decl, sources: [['a.md', 30, { ruledRaises: 'six' }], ['b.md', 20]] }).ok, false],
+            ['every live source ruled-raise record quotes its ruling, dates it, names a positive byte count, and matches its CEILINGS row comment', [...CROSS_FILE_MOVES.values()].every((m) => (m.sources ?? []).every((entry) => sourceRuledRaises(entry).every((r) => VERBATIM_QUOTATION.test(String(r?.ruling ?? '')) && RULED_RAISE_DATE.test(String(r?.date ?? '')) && Number.isInteger(r?.delta) && r.delta > 0 && rowLine(entry[0]).includes(`(+${r.delta}`) && /\d{7,}/.test(String(r.ruling)) && rowLine(entry[0]).includes(String(r.ruling).match(/\d{7,}/)[0])))) && [...CROSS_FILE_MOVES.values()].some((m) => (m.sources ?? []).some((entry) => sourceRuledRaises(entry).length > 0)), true],
+          ];
+        })(),
       ];
     })(),
   ].map((c) => (Array.isArray(c[1]) || (c[1] && typeof c[1] === 'object') ? [c[0], JSON.stringify(c[1]), JSON.stringify(c[2])] : c));

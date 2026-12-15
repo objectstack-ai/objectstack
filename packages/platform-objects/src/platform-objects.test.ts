@@ -453,6 +453,16 @@ describe('@objectstack/platform-objects', () => {
       expect(token.readonly).toBe(true);
     });
 
+    it('SysSession records how a session was signed in in an internal column with no default', () => {
+      // A default would be rendered as the column's physical DEFAULT, and every
+      // row an earlier version's node writes would then read as recorded.
+      const marker = SysSession.fields.sso_provider_recorded as { type?: unknown; internal?: unknown; readonly?: unknown; defaultValue?: unknown };
+      expect(marker.type).toBe('boolean');
+      expect(marker.internal).toBe(true);
+      expect(marker.readonly).toBe(true);
+      expect(marker.defaultValue).toBeUndefined();
+    });
+
     it('no identity action identifies its record by a field the server never serves', () => {
       // An action seeds `recordIdParam` from the ROW the console holds. An
       // `internal` field is omitted from every read, so it can never be on that
@@ -801,6 +811,7 @@ describe('feature-gate lowering matrix (#2874)', () => {
   // through `requiresFeature`, so this gate is authored in `visible` and both
   // lowerings compose after it.
   const MANAGED = 'features.cloudManaged != true';
+  const PLAIN_PAIR_ROW = '!(has(features.cloudManaged) && features.cloudManaged == true && !(has(record.principal_kind) && record.principal_kind == "agent"))';
   // ...and offers the two doors that add a pending person, there only.
   const MANAGED_ON = 'has(features.cloudManaged) && features.cloudManaged == true';
 
@@ -871,8 +882,11 @@ describe('feature-gate lowering matrix (#2874)', () => {
     // Ban / Unban / Unlock / Set Password carry no `admin` gate: their doors
     // work without the plugin, so nothing is lowered onto the hand-written
     // predicate.
-    ['SysUser', SysUser, 'ban_user', `${STANDING} && has(record.banned) && record.banned != true`],
-    ['SysUser', SysUser, 'unban_user', `${STANDING} && has(record.banned) && record.banned == true`],
+    // …and, on a cloud-managed environment, only on an AI service account's
+    // row: a person's row is offered the managed pair there (#41302; truth
+    // table in `identity/managed-user-lifecycle-visibility.test.ts`).
+    ['SysUser', SysUser, 'ban_user', `${STANDING} && has(record.banned) && record.banned != true && ${PLAIN_PAIR_ROW}`],
+    ['SysUser', SysUser, 'unban_user', `${STANDING} && has(record.banned) && record.banned == true && ${PLAIN_PAIR_ROW}`],
     ['SysUser', SysUser, 'unlock_user', `${STANDING} && ((has(record.locked_until) && record.locked_until != null) || (has(record.two_factor_enabled) && record.two_factor_enabled == true))`],
     // …and Set Password is not offered on a row SSO-only mode refuses (#34225;
     // truth table in `identity/sso-only-set-password-visibility.test.ts`).

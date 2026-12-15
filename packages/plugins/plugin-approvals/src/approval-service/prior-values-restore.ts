@@ -273,14 +273,36 @@ function outcomeOf(fields: RestoreFieldOutcomes, refusal?: string): ApprovalRest
   return { status: restored.length > 0 ? 'restored' : 'unchanged', restored, skipped };
 }
 
-/** [N1] A refused `restore` row's fixed `comment` for each platform cause. */
-const RESTORE_PLATFORM_REFUSED_NOTES: Readonly<Record<Exclude<RestoreRefusalCause, 'app'>, string>> = Object.freeze({
+/*
+ * STORED TEXT — the sentences below, and the parts the app's sentence is
+ * built from, are a stored format, not wording. {@link restoreRefusedNoteText}
+ * writes one of them once, as a refused `restore` row's `comment`; on every
+ * read of the trail, for rows of any age, {@link restoreRefusalCauseOfNote}
+ * and {@link restoreRefusedRuleOfNote} read the row's cause and rule back off
+ * that stored sentence (the actions route's `restore_refused_cause` and
+ * `restore_refused_rule`, the activity feed's refused entries). Rewording one
+ * in place changes what every row already stored answers: a row holding the
+ * old platform sentence then reads `app`, and a row holding the old app head
+ * or rule wrapping loses its rule. A new wording is a change of stored
+ * format: the readers keep reading every sentence a release has written.
+ * The test pinning this format (a ledger of every sentence written, in
+ * `prior-values-restore-40399.test.ts`) fails on any rewording.
+ */
+
+/** [N1] A refused `restore` row's fixed `comment` for each platform cause. STORED TEXT (above). */
+const RESTORE_PLATFORM_REFUSED_NOTES:Readonly<Record<Exclude<RestoreRefusalCause, 'app'>, string>> = Object.freeze({
   unreadable: 'The values before submission were not put back: the record could not be read.',
   kept_changing: 'The values before submission were not put back: the record kept changing through three attempts.',
   unguarded:
     'The values before submission were not put back: the record has no updated_at stamp and a value to put back '
     + 'is one no condition can name, so it was not written unguarded.',
 });
+
+/** The app-refusal sentence of {@link restoreRefusedNoteText}, up to its optional rule. STORED TEXT (above). */
+const APP_REFUSED_NOTE_HEAD = 'The values before submission were not put back: the write was refused';
+/** What wraps the rule's name in that sentence, when the refusal names one. STORED TEXT (above). */
+const APP_REFUSED_NOTE_RULE_OPEN = " by rule '";
+const APP_REFUSED_NOTE_RULE_CLOSE = "'";
 
 /**
  * A refused `restore` row's English `comment`: a fixed sentence for its
@@ -291,7 +313,7 @@ const RESTORE_PLATFORM_REFUSED_NOTES: Readonly<Record<Exclude<RestoreRefusalCaus
 export function restoreRefusedNoteText(err?: any, cause: RestoreRefusalCause = 'app'): string {
   if (cause !== 'app') return RESTORE_PLATFORM_REFUSED_NOTES[cause];
   const rule = [err?.constraint, ...(Array.isArray(err?.fields) ? err.fields : []).map((f: any) => f?.constraint)].find((c) => typeof c?.rule === 'string' && c.rule)?.rule;
-  return `The values before submission were not put back: the write was refused${rule ? ` by rule '${rule}'` : ''}.`;
+  return `${APP_REFUSED_NOTE_HEAD}${rule ? `${APP_REFUSED_NOTE_RULE_OPEN}${rule}${APP_REFUSED_NOTE_RULE_CLOSE}` : ''}.`;
 }
 
 /**
@@ -305,6 +327,21 @@ export function restoreRefusalCauseOfNote(comment: unknown): RestoreRefusalCause
     if (comment === note) return cause as RestoreRefusalCause;
   }
   return 'app';
+}
+
+/**
+ * The rule a refused `restore` row's app refusal names, read off its stored
+ * `comment` as {@link restoreRefusedNoteText} wrote it; `undefined` for a row
+ * not refused by the app, or refused by one that named no rule.
+ */
+export function restoreRefusedRuleOfNote(comment: unknown): string | undefined {
+  if (restoreRefusalCauseOfNote(comment) !== 'app') return undefined;
+  const open = `${APP_REFUSED_NOTE_HEAD}${APP_REFUSED_NOTE_RULE_OPEN}`;
+  const close = `${APP_REFUSED_NOTE_RULE_CLOSE}.`;
+  const note = comment as string;
+  if (!note.startsWith(open) || !note.endsWith(close)) return undefined;
+  const rule = note.slice(open.length, note.length - close.length);
+  return rule || undefined;
 }
 
 /**
@@ -509,6 +546,16 @@ export async function restorePriorValues(
 export function storedRestoreFields(raw: unknown): RestoreFieldOutcomes | undefined {
   const parsed = parseJson<unknown>(raw, undefined);
   return isPlainObject(parsed) ? (parsed as RestoreFieldOutcomes) : undefined;
+}
+
+/**
+ * [ADR-0019 amendment R5] Whether a restore whose stored record is `fields`
+ * put back no field: none of its members is `restored`. The one reading of
+ * "nothing was put back", for the activity feed's `unchanged` entry and the
+ * actions route's `restore_unchanged` alike.
+ */
+export function restorePutBackNothing(fields: RestoreFieldOutcomes): boolean {
+  return !Object.values(fields).includes('restored');
 }
 
 /** The field-keyed record of an outcome: each field it names, with what became of it. */

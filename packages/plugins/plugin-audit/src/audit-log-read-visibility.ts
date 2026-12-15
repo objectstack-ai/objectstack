@@ -34,8 +34,9 @@
  *    mirror's `create` / `update` / `delete` (`audit-writers.ts`), record-view
  *    `read` rows (`read-audit.ts`), plugin-auth's administrative `create` /
  *    `update` on a `sys_user`, the auth-event sink's `login` / `logout`,
- *    which name the session, and its `login_failed` / `account_locked`, which
- *    name the account's `sys_user` row (`auth-event-audit.ts`), and an
+ *    which name the session, and its `login_failed` / `account_locked` and
+ *    `identity_linked` / `identity_unlinked`, which name the account's
+ *    `sys_user` row (`auth-event-audit.ts`), and an
  *    `action_invocation` row whose action named a subject record
  *    (`action-invocation-audit.ts`), and service-settings' `config_change`,
  *    which names the stored settings row the write changed (`sys_setting`, or

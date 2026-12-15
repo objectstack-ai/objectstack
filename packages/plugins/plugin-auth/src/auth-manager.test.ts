@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { AuthProviderInfoSchema } from '@objectstack/spec/api';
 import { AuthManager, ipMatchesRange } from './auth-manager';
 import { vendorClientAddressOptions } from './client-address-vendor';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/objectql';
@@ -2692,24 +2693,6 @@ describe('AuthManager', () => {
         expect(cache.store.size).toBe(1);
       });
 
-      it('a host-supplied secondaryStorage keeps owning the budget', async () => {
-        const kv = new Map<string, string>();
-        const secondaryStorage = {
-          get: async (k: string) => kv.get(k) ?? null,
-          set: async (k: string, v: string) => { kv.set(k, v); },
-          delete: async (k: string) => { kv.delete(k); },
-        };
-        const cache = makeCache();
-        const { manager } = await bootOtp({
-          secondaryStorage,
-          sharedCounterStore: async () => cache as any,
-        });
-        manager.setSmsService(fakeSms().service);
-        await manager.assertPhoneOtpSendAllowed(PHONE);
-        expect(kv.size).toBe(1);
-        expect(cache.store.size).toBe(0);
-      });
-
       it('without any shared store the budget is per-manager — degraded, still enforced', async () => {
         const { manager: nodeA } = await bootOtp();
         const { manager: nodeB } = await bootOtp();
@@ -3198,6 +3181,36 @@ describe('AuthManager', () => {
   });
 
   describe('getPublicConfig', () => {
+    it('serves an OIDC provider\'s configured iconUrl on its public entry, and none when unset', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const manager = new AuthManager({
+        secret: 'test-secret-at-least-32-chars-long',
+        baseUrl: 'http://localhost:3000',
+        oidcProviders: [
+          {
+            providerId: 'corp_sso',
+            name: 'Corp SSO',
+            clientId: 'corp-client-id',
+            clientSecret: 'corp-client-secret',
+            iconUrl: 'https://idp.example.com/mark.svg',
+          },
+          { providerId: 'plain_sso', clientId: 'plain-client-id', clientSecret: 'plain-client-secret' },
+        ],
+      });
+      warnSpy.mockRestore();
+
+      const { socialProviders } = manager.getPublicConfig();
+
+      expect(socialProviders).toEqual([
+        { id: 'corp_sso', name: 'Corp SSO', enabled: true, type: 'oidc', iconUrl: 'https://idp.example.com/mark.svg' },
+        { id: 'plain_sso', name: 'Plain_sso', enabled: true, type: 'oidc' },
+      ]);
+      expect(socialProviders[1]).not.toHaveProperty('iconUrl');
+      // The served list is the public contract's shape, the new key included.
+      for (const entry of socialProviders) expect(AuthProviderInfoSchema.safeParse(entry).success).toBe(true);
+      expect(AuthProviderInfoSchema.parse(socialProviders[0]).iconUrl).toBe('https://idp.example.com/mark.svg');
+    });
+
     it('should return safe public configuration', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const manager = new AuthManager({
@@ -4580,34 +4593,33 @@ describe('AuthManager', () => {
       expect(captured).not.toHaveProperty('rateLimit');
     });
 
-    // ── ADR-0069 D2 — shared secondaryStorage → cross-node rate limiting ──
-    it('wires secondaryStorage and flips rateLimit.storage to "secondary-storage"', async () => {
-      let captured: any;
-      (betterAuth as any).mockImplementation((cfg: any) => { captured = cfg; return { handler: vi.fn(), api: {} }; });
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const ss = { get: vi.fn(), set: vi.fn(), delete: vi.fn() };
-      const m = new AuthManager({
-        secret: SECRET, baseUrl: 'http://localhost:3000',
-        rateLimit: { enabled: true, window: 60, max: 10 } as any,
-        secondaryStorage: ss as any,
-      });
-      await m.getAuthInstance();
-      warn.mockRestore();
-      expect(captured.secondaryStorage).toBe(ss);
-      expect(captured.rateLimit.storage).toBe('secondary-storage');
-      expect(captured.rateLimit).toMatchObject({ enabled: true, max: 10, window: 60 });
-    });
+    // ── Sessions live in the database: the host session store is retired ──
+    // The retired `secondaryStorage` option is refused at boot, by name, and
+    // on a config patch — never dropped (host-session-cache-retired.ts).
+    describe('the retired secondaryStorage option', () => {
+      const store = () => ({ get: vi.fn(), set: vi.fn(), delete: vi.fn() });
 
-    it('flips rateLimit.storage even when no explicit rateLimit config is given (secondaryStorage alone)', async () => {
-      let captured: any;
-      (betterAuth as any).mockImplementation((cfg: any) => { captured = cfg; return { handler: vi.fn(), api: {} }; });
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const ss = { get: vi.fn(), set: vi.fn(), delete: vi.fn() };
-      const m = new AuthManager({ secret: SECRET, baseUrl: 'http://localhost:3000', secondaryStorage: ss as any });
-      await m.getAuthInstance();
-      warn.mockRestore();
-      expect(captured.secondaryStorage).toBe(ss);
-      expect(captured.rateLimit.storage).toBe('secondary-storage');
+      it('refuses a constructor config that still passes it, naming the option and the remedy', () => {
+        expect(() => new AuthManager({
+          secret: SECRET, baseUrl: 'http://localhost:3000', secondaryStorage: store(),
+        } as any)).toThrow(/secondaryStorage option was retired[\s\S]*Remove secondaryStorage/);
+      });
+
+      it('refuses a config patch that carries it, before anything is applied', () => {
+        const m = new AuthManager({ secret: SECRET, baseUrl: 'http://localhost:3000' });
+        expect(() => m.applyConfigPatch({ secondaryStorage: store() } as any)).toThrow(/secondaryStorage option was retired/);
+        expect((m as any).config).not.toHaveProperty('secondaryStorage');
+      });
+
+      it('reads an explicit undefined as absent, and never hands better-auth a session store', async () => {
+        let captured: any;
+        (betterAuth as any).mockImplementation((cfg: any) => { captured = cfg; return { handler: vi.fn(), api: {} }; });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const m = new AuthManager({ secret: SECRET, baseUrl: 'http://localhost:3000', secondaryStorage: undefined } as any);
+        await m.getAuthInstance();
+        warn.mockRestore();
+        expect(captured).not.toHaveProperty('secondaryStorage');
+      });
     });
 
     // ── #4772 — counters-only store, no session relocation ────────────────
@@ -4624,9 +4636,8 @@ describe('AuthManager', () => {
       await m.getAuthInstance();
       warn.mockRestore();
       expect(captured.rateLimit.customStorage).toBe(rls);
-      // The session store is untouched: ADR-0069 D4 revokes by writing the
-      // `sys_session` row, which better-auth stops reading once it has a
-      // secondaryStorage snapshot to answer from.
+      // No session store is handed over: ADR-0069 D4 revokes by writing the
+      // `sys_session` row, the only home of a session.
       expect(captured).not.toHaveProperty('secondaryStorage');
     });
 
@@ -4645,24 +4656,6 @@ describe('AuthManager', () => {
       warn.mockRestore();
       expect(captured.rateLimit).toMatchObject({ enabled: true, window: 60, max: 10 });
       expect(captured.rateLimit.customStorage).toBe(rls);
-    });
-
-    it('a host-supplied secondaryStorage wins — no customStorage is added', async () => {
-      let captured: any;
-      (betterAuth as any).mockImplementation((cfg: any) => { captured = cfg; return { handler: vi.fn(), api: {} }; });
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const ss2 = { get: vi.fn(), set: vi.fn(), delete: vi.fn() };
-      const rls = { consume: vi.fn(async () => ({ allowed: true, retryAfter: null })) };
-      const m = new AuthManager({
-        secret: SECRET,
-        baseUrl: 'http://localhost:3000',
-        secondaryStorage: ss2 as any,
-        rateLimitStorage: rls as any,
-      });
-      await m.getAuthInstance();
-      warn.mockRestore();
-      expect(captured.rateLimit.storage).toBe('secondary-storage');
-      expect(captured.rateLimit.customStorage).toBeUndefined();
     });
 
     // A settings patch replaces `rateLimit` wholesale (bindAuthSettings builds

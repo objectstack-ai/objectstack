@@ -1,0 +1,306 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * A position's Members tab: add several people at once (mockup `addMem`).
+ * The people offered are the ones the server would accept as holders (the
+ * active organization's members who do not hold the position yet); each is
+ * added long-term or until an end day, that day included, with an optional
+ * department anchor and note. The write is the caller's; a refusal is shown
+ * here in the server's words and the dialog stays open.
+ */
+
+import * as React from 'react';
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  Label,
+  RadioGroup,
+  RadioGroupItem,
+} from '@object-ui/components';
+import { Loader2 } from 'lucide-react';
+import { useMembersCopy } from './membersCopy.js';
+import { dayOf, isPickableEndDay, matchesSearch } from './membersModel.js';
+import type { MemberCandidates, MemberUnit } from './membersReads.js';
+
+/** What one add writes, as the admin chose it. */
+export interface AddMembersChoice {
+  userIds: string[];
+  /** The inclusive end day (`YYYY-MM-DD`), or `null` for long-term. */
+  endDay: string | null;
+  businessUnitId: string | null;
+  reason: string;
+}
+
+export interface AddMembersDialogProps {
+  positionLabel: string;
+  /** The organization's zone and the clock, for the end-day picker. */
+  zone: string;
+  nowMs: number;
+  loadCandidates: () => Promise<MemberCandidates>;
+  /** Reads the departments an add may anchor at; absent where the composition has none. */
+  loadUnits?: () => Promise<MemberUnit[]>;
+  /** The people offered are the active organization's members. */
+  organizationMembersOnly: boolean;
+  /** Writes the add; answers the refusal text to show, or `null` when every person landed. */
+  onAdd: (choice: AddMembersChoice) => Promise<string | null>;
+  onClose: () => void;
+  /** The server's sentence out of a refused read. */
+  said: (err: unknown) => string;
+}
+
+const DEFAULT_END_OFFSET_DAYS = 90;
+
+export function AddMembersDialog({
+  positionLabel,
+  zone,
+  nowMs,
+  loadCandidates,
+  loadUnits,
+  organizationMembersOnly,
+  onAdd,
+  onClose,
+  said,
+}: AddMembersDialogProps): React.ReactElement {
+  const { c } = useMembersCopy();
+  const [candidates, setCandidates] = React.useState<MemberCandidates | null>(null);
+  const [candidatesFailed, setCandidatesFailed] = React.useState<string | null>(null);
+  const [units, setUnits] = React.useState<MemberUnit[] | null>(null);
+  const [unitsFailed, setUnitsFailed] = React.useState<string | null>(null);
+  const [query, setQuery] = React.useState('');
+  const [picked, setPicked] = React.useState<string[]>([]);
+  const [validity, setValidity] = React.useState<'longTerm' | 'until'>('longTerm');
+  const [endDay, setEndDay] = React.useState(() => dayOf(nowMs + DEFAULT_END_OFFSET_DAYS * 24 * 60 * 60 * 1000, zone));
+  const [anchor, setAnchor] = React.useState<'follow' | 'pick'>('follow');
+  const [unitId, setUnitId] = React.useState('');
+  const [reason, setReason] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  // The loaders are read once, when the dialog opens.
+  const loadCandidatesRef = React.useRef(loadCandidates);
+  const loadUnitsRef = React.useRef(loadUnits);
+  const saidRef = React.useRef(said);
+  React.useEffect(() => {
+    let cancelled = false;
+    loadCandidatesRef.current().then(
+      (answer) => !cancelled && setCandidates(answer),
+      (err) => !cancelled && setCandidatesFailed(saidRef.current(err)),
+    );
+    loadUnitsRef.current?.().then(
+      (answer) => !cancelled && setUnits(answer),
+      (err) => !cancelled && setUnitsFailed(saidRef.current(err)),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const shown = (candidates?.people ?? []).filter((p) =>
+    matchesSearch(query, [p.label, p.email, p.unitId ? candidates?.units.get(p.unitId) : null]),
+  );
+  const endDayValid = validity === 'longTerm' || isPickableEndDay(endDay, nowMs, zone);
+  const anchorValid = anchor === 'follow' || unitId !== '';
+  const canSubmit = picked.length > 0 && endDayValid && anchorValid && !busy;
+
+  const toggle = (id: string, on: boolean) =>
+    setPicked((prev) => (on ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((x) => x !== id)));
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const refusal = await onAdd({
+        userIds: picked,
+        endDay: validity === 'until' ? endDay : null,
+        businessUnitId: anchor === 'pick' ? unitId : null,
+        reason,
+      });
+      if (refusal === null) onClose();
+      else setError(refusal);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent className="sm:max-w-lg" data-testid="position-members-add-dialog">
+        <DialogHeader>
+          <DialogTitle>{c('add.title', { position: positionLabel })}</DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="position-members-add-search">{c('add.members')}</Label>
+            <Input
+              id="position-members-add-search"
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={c('search')}
+              data-testid="position-members-add-search"
+            />
+            <div className="max-h-56 overflow-auto rounded-md border p-1" data-testid="position-members-add-list">
+              {candidatesFailed !== null ? (
+                <p className="p-2 text-sm text-destructive" role="alert" data-testid="position-members-add-candidates-failed">
+                  {c('add.candidatesFailed', { reason: candidatesFailed })}
+                </p>
+              ) : candidates === null ? (
+                <p className="flex items-center gap-2 p-2 text-sm text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  {c('add.loading')}
+                </p>
+              ) : candidates.people.length === 0 ? (
+                <p className="p-2 text-sm text-muted-foreground" data-testid="position-members-add-none">
+                  {c('add.noCandidates')}
+                </p>
+              ) : shown.length === 0 ? (
+                <p className="p-2 text-sm text-muted-foreground">{c('add.noMatch')}</p>
+              ) : (
+                shown.map((p) => {
+                  const unit = p.unitId ? candidates.units.get(p.unitId) : undefined;
+                  return (
+                    <label
+                      key={p.id}
+                      className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted/50"
+                      data-testid="position-members-add-option"
+                      data-user={p.id}
+                    >
+                      <Checkbox checked={picked.includes(p.id)} onCheckedChange={(v) => toggle(p.id, v === true)} />
+                      <span className="min-w-0 truncate">{p.label}</span>
+                      {(unit || p.email) && (
+                        <span className="min-w-0 truncate text-xs text-muted-foreground">{unit ?? p.email}</span>
+                      )}
+                    </label>
+                  );
+                })
+              )}
+            </div>
+            {candidates?.truncated && (
+              <p className="text-xs text-muted-foreground">{c('add.truncated', { n: candidates.people.length })}</p>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label>{c('add.validity')}</Label>
+            <RadioGroup
+              value={validity}
+              onValueChange={(v) => setValidity(v as 'longTerm' | 'until')}
+              className="flex flex-wrap items-center gap-4"
+            >
+              <label className="flex items-center gap-1.5 text-sm">
+                <RadioGroupItem value="longTerm" data-testid="position-members-add-long-term" />
+                {c('add.longTerm')}
+              </label>
+              <label className="flex flex-wrap items-center gap-1.5 text-sm">
+                <RadioGroupItem value="until" data-testid="position-members-add-until" />
+                {c('add.until')}
+                <Input
+                  type="date"
+                  className="h-8 w-40"
+                  value={endDay}
+                  min={dayOf(nowMs, zone)}
+                  onChange={(e) => {
+                    setEndDay(e.target.value);
+                    setValidity('until');
+                  }}
+                  aria-label={c('add.until')}
+                  data-testid="position-members-add-end-day"
+                />
+                {c('add.untilSuffix')}
+              </label>
+            </RadioGroup>
+            {!endDayValid && (
+              <p className="text-xs text-destructive" role="alert">
+                {c('add.pickDay')}
+              </p>
+            )}
+          </div>
+
+          {loadUnits && (
+            <div className="space-y-1.5">
+              <Label>{c('add.department')}</Label>
+              <RadioGroup
+                value={anchor}
+                onValueChange={(v) => setAnchor(v as 'follow' | 'pick')}
+                className="flex flex-wrap items-center gap-4"
+              >
+                <label className="flex items-center gap-1.5 text-sm">
+                  <RadioGroupItem value="follow" data-testid="position-members-add-follow" />
+                  {c('add.departmentFollow')}
+                </label>
+                {units && units.length > 0 && (
+                  <label className="flex flex-wrap items-center gap-1.5 text-sm">
+                    <RadioGroupItem value="pick" data-testid="position-members-add-pick-unit" />
+                    {c('add.departmentPick')}
+                    <select
+                      className="h-8 rounded-md border bg-background px-2 text-sm"
+                      value={unitId}
+                      onChange={(e) => {
+                        setUnitId(e.target.value);
+                        setAnchor('pick');
+                      }}
+                      aria-label={c('add.departmentPick')}
+                      data-testid="position-members-add-unit"
+                    >
+                      <option value="" />
+                      {units.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </RadioGroup>
+              <p className="text-xs text-muted-foreground">{c('add.departmentHint')}</p>
+              {unitsFailed !== null && (
+                <p className="text-xs text-destructive" role="alert">
+                  {c('add.departmentsFailed', { reason: unitsFailed })}
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="position-members-add-note">{c('add.note')}</Label>
+            <Input
+              id="position-members-add-note"
+              value={reason}
+              maxLength={500}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder={c('add.notePlaceholder')}
+              data-testid="position-members-add-note"
+            />
+          </div>
+
+          <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            {c('add.where')}
+            {organizationMembersOnly ? c('add.whereOrganization') : ''}
+          </p>
+
+          {error && (
+            <p className="whitespace-pre-line text-sm text-destructive" role="alert" data-testid="position-members-add-error">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={busy}>
+            {c('cancel')}
+          </Button>
+          <Button disabled={!canSubmit} onClick={() => void submit()} data-testid="position-members-add-confirm">
+            {busy ? c('write.working') : c('add.confirm')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

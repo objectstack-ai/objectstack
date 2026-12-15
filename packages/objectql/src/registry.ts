@@ -4377,6 +4377,11 @@ export class SchemaRegistry {
     return ItemsFacet.packagelessActionEntryToRetire(collection, name);
   }
 
+  /** Docblock and body: `ItemsFacet.packagelessActionsAsideOf` in `registry-items.ts` (see `ItemsHost`). */
+  packagelessActionsAsideOf(name: string): unknown[] {
+    return ItemsFacet.packagelessActionsAsideOf.call(itemsHost.of(this), name);
+  }
+
   private retirePackagelessActionSlot(collection: Map<string, any>, name: string, key: string): void {
     // [#33949 codemod] The body moved to `registry-items.ts`, its docblock with it (see `ItemsHost`).
     return ItemsFacet.retirePackagelessActionSlot.call(itemsHost.of(this), collection, name, key);
@@ -4499,9 +4504,14 @@ export class SchemaRegistry {
    * ## Identity, expressed once
    *
    * Membership is the exact inverse of the construction in `registerItem`:
-   * that method stores under `${packageId}:${baseName}` (plus the `@<disc>`
-   * suffix for a discriminated type), so a key belongs to this package iff it
-   * starts with `${packageId}:`. The discriminator rides along at the end and
+   * that method stores a code item under `${packageId}:${baseName}` (plus the
+   * `@<disc>` suffix for a discriminated type), and a stored row bound to a
+   * package under that package's overlay slot (`storedRowPackage`, ADR-0150
+   * D4), so a key belongs to this package iff it starts with `${packageId}:`
+   * or is an overlay slot whose package is this one. [#41195] The slot was
+   * once left behind: the uninstalled package's row stayed a holder of its
+   * name, and another package's address could serve it, until a restart. The
+   * discriminator rides along at the end and
    * needs no special handling here — the whole bundle leaves with the package
    * that shipped it, which is the same "a name addresses the BUNDLE" rule
    * `unregisterItem` applies. The prefix relation assumes a package id
@@ -4510,7 +4520,9 @@ export class SchemaRegistry {
    *
    * ## ⛔ What this deliberately does NOT take, and why it says so out loud
    *
-   * BARE-key entries are left untouched. A bare key is the ADR-0005
+   * BARE-key entries are left untouched, whatever `_packageId` they carry: a
+   * bare entry's stamp can name the package its row customizes rather than
+   * the row's own package, so it is no proof of membership. A bare key is the ADR-0005
    * runtime/DB overlay slot — a tenant's own customization, rehydrated from
    * `sys_metadata` — and it carries no package provenance, so an uninstall
    * that deleted it would take a tenant's authored data along with the package

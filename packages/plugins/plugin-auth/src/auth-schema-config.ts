@@ -74,6 +74,24 @@ export const AUTH_SESSION_CONFIG = {
     ipAddress: 'ip_address',
     userAgent: 'user_agent',
   },
+  /**
+   * `sys_session.sso_provider_recorded`: whether the session records how it
+   * was signed in (`sso-session-provider.ts`, "The marker"). Declared here so
+   * the value the session `create.before` hook sets reaches the row in the
+   * same insert: better-auth's adapter writes only the fields its schema
+   * declares. Never client input and never in a session answer. ⛔ No
+   * `defaultValue`: the hook decides it, false for an SSO sign-in until its
+   * provider is written.
+   */
+  additionalFields: {
+    ssoProviderRecorded: {
+      type: 'boolean',
+      required: false,
+      input: false,
+      returned: false,
+      fieldName: 'sso_provider_recorded',
+    },
+  },
 } as const;
 
 // ---------------------------------------------------------------------------

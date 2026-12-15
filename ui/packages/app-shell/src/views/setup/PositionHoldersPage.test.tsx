@@ -1,19 +1,38 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Setup → People & organization → Position Members (ADR-0146 D7): pick a
- * position from the registry's catalog, then list, add and remove its holders
- * through the section the position's item page renders. The picked position
- * lives in the URL; a refused write is shown in the server's own words, the
- * delegated-administration gate's included; a failed catalog read is a
- * failure, never "no positions".
+ * objectstack#41278 — the retired Position Members page, by who opens it:
+ *
+ *  - a caller holding `studio.access` (the access directory's gate) lands on
+ *    the position page's Members tab: `?position=NAME` opens NAME's tab, no
+ *    position opens the positions list, and the redirect replaces the history
+ *    entry;
+ *  - a Setup administrator without it keeps the page as it was (ADR-0146 D7):
+ *    pick a position from the registry's catalog, then list, add and remove
+ *    its holders through the section the position's item page renders. The
+ *    picked position lives in the URL; a refused write is shown in the
+ *    server's own words; a failed catalog read is a failure, never "no
+ *    positions". Redirecting them would take holder management away, and
+ *    phase 1 changes no gate.
  */
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
+
+const SETUP_ONLY = ['setup.access'];
+const SETUP_AND_STUDIO = ['setup.access', 'studio.access'];
+/** The caller's capability answer, as `usePermissions` serves it. */
+const caps: { value: string[] | undefined } = { value: SETUP_AND_STUDIO };
+vi.mock('@object-ui/permissions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@object-ui/permissions')>();
+  return {
+    ...actual,
+    usePermissions: () => ({ ...actual.usePermissions(), systemPermissions: caps.value }),
+  };
+});
 
 let pickRecords: ((records: any[]) => void) | null = null;
 vi.mock('@object-ui/fields', async (importOriginal) => ({
@@ -70,22 +89,42 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 }));
 
 import { PositionHoldersPage } from './PositionHoldersPage';
+import { positionMembersAddress } from './positions/members/membersAddress';
+
+const OLD = '/apps/setup/component/security/position-holders';
 
 function LocationProbe() {
   const location = useLocation();
-  return <output data-testid="location">{location.search}</output>;
+  const navigation = useNavigationType();
+  return (
+    <output data-testid="location" data-navigation={navigation}>
+      {location.pathname}
+      {location.search}
+    </output>
+  );
 }
 
 function renderPage(search = '') {
   return render(
-    <MemoryRouter initialEntries={[`/apps/setup/component/security/position-holders${search}`]}>
-      <PositionHoldersPage />
-      <LocationProbe />
+    <MemoryRouter initialEntries={[`${OLD}${search}`]}>
+      <Routes>
+        <Route
+          path={OLD}
+          element={
+            <>
+              <PositionHoldersPage />
+              <LocationProbe />
+            </>
+          }
+        />
+        <Route path="*" element={<LocationProbe />} />
+      </Routes>
     </MemoryRouter>,
   );
 }
 
 beforeEach(() => {
+  caps.value = SETUP_AND_STUDIO;
   assignments = [{ id: 'up_1', user_id: 'u_1', position: 'auditor' }];
   typeStatus = 'ready';
   pickRecords = null;
@@ -98,7 +137,47 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-describe('Setup → Position Members', () => {
+describe('a caller with studio.access is sent to the Members tab', () => {
+  it("opens the named position's Members tab, the name encoded once", async () => {
+    renderPage('?position=sales%20rep');
+    const probe = await screen.findByTestId('location');
+    expect(probe).toHaveTextContent('/apps/setup/component/security/access-directory/position/sales%20rep/members');
+    expect(probe).toHaveAttribute('data-navigation', 'REPLACE');
+    expect(metadata.ensureType).not.toHaveBeenCalled();
+  });
+
+  it('opens the positions list when no position is named', async () => {
+    renderPage();
+    expect(await screen.findByTestId('location')).toHaveTextContent(
+      /^\/apps\/setup\/component\/security\/access-directory\/position$/,
+    );
+  });
+
+  it('builds the same addresses the redirect lands on', () => {
+    expect(positionMembersAddress('auditor')).toBe('/apps/setup/component/security/access-directory/position/auditor/members');
+    expect(positionMembersAddress('  ')).toBe('/apps/setup/component/security/access-directory/position');
+    expect(positionMembersAddress(null)).toBe('/apps/setup/component/security/access-directory/position');
+  });
+});
+
+describe('a Setup administrator without studio.access keeps the page, and manages holders on it', () => {
+  beforeEach(() => {
+    caps.value = SETUP_ONLY;
+  });
+
+  it('is not sent to the Members tab, whose address would refuse them', async () => {
+    renderPage('?position=auditor');
+    expect(await screen.findByText('Ada Auditor')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(`${OLD}?position=auditor`);
+  });
+
+  it('with no capability answer at all, keeps the page too (the directory would refuse it the same)', async () => {
+    caps.value = undefined;
+    renderPage('?position=auditor');
+    expect(await screen.findByText('Ada Auditor')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(`${OLD}?position=auditor`);
+  });
+
   it('lists the catalog positions and asks for a pick before reading any holder', async () => {
     renderPage();
     const list = await screen.findByRole('list', { name: 'Positions' });

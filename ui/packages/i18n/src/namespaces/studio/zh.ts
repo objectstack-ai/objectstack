@@ -207,28 +207,31 @@ const STUDIO_ZH: Record<string, string> = {
   'perm.readOnly.artifact': '只读（该权限集由代码包提供）',
   // objectui#5987 — 见 EN 表同键注释：裁定的路径（新建类似）放在最前。
   'perm.readOnly.artifact.hint':
-    '该权限集由代码包提供，因此在此处被锁定：在环境作用域下编辑它属于覆盖（overlay）已打包的条目，而元数据类型注册表对 permission 声明 allowEnvironmentOverlay 为 false（ADR-0131 D6 禁止对已打包权限集做环境覆盖：会造成权限静默漂移）。服务端会以 403 not_overridable 拒绝该写入。请「另存为新权限集」：服务端以新名称把副本存入存放你的修改的软件包（只读包则为其配对的 .custom 包），并说明存在哪里；你编辑副本，升级会继续流向这个基线。其他途径：修改源工件后重新部署，或新建一个运行时权限集。OS_METADATA_WRITABLE 逃生阀不会开放由包提供的权限集（ADR-0131 D6）。',
+    '这个权限集随应用安装，不能直接修改，应用升级时会更新它。需要调整时点「另存为新权限集」，在副本上修改，再把副本加到岗位上。',
   // objectui#5987 — 见 EN 表同键注释。
   'perm.clone.action': '另存为新权限集',
   'perm.clone.hint':
-    '以你指定的新名称复制该权限集。服务端把副本存放在这个基线旁、存放你的修改的软件包中，并说明存在哪里；升级会继续流向由包提供的基线。',
+    '用你起的新名称复制这个权限集。副本保存在本组织的定制里，可以随意修改；原来的权限集保持不变，继续随应用升级。',
   'perm.clone.guidance':
-    '已锁定：该权限集由代码包提供，不能在此处原地编辑（升级会继续流向它）。请「另存为新权限集」—— 服务端以新名称把副本存入存放你的修改的软件包，你编辑副本即可。',
+    '这个权限集随应用安装，不能在这里直接修改。点「另存为新权限集」得到一份可以修改的副本。',
   'perm.clone.dialogTitle': '另存为新权限集',
   'perm.clone.dialogBody': '以新的机器名和显示名复制 {name}。副本携带哪些内容由服务端决定，未复制的部分会由服务端说明。',
   'perm.clone.name': '新的机器名',
   'perm.clone.label': '新的显示名',
+  // objectstack#41215 — 副本的说明，由管理员自己写；留空则副本没有说明。
+  'perm.clone.description': '说明',
+  'perm.clone.descriptionHint': '可选：这个权限集是给谁、做什么用的',
   'perm.clone.confirm': '创建副本',
-  'perm.clone.failedHttp': '无法克隆该权限集（HTTP {status}）。',
-  'perm.clone.failed': '无法克隆该权限集。',
+  'perm.clone.failedHttp': '无法复制这个权限集，请稍后再试。',
+  'perm.clone.failed': '无法复制这个权限集。',
   'perm.clone.noName': '克隆已创建，但服务端的响应未给出其名称。请从权限集列表中打开它。',
   'perm.clone.done': '已克隆为 {name}。请从权限集列表中打开它进行编辑。',
   'perm.clone.notice.environmentWide':
-    '副本已在环境级保存，不属于任何软件包，与被复制的权限集一样。副本是在本系统中新建的权限集，与被复制的权限集没有任何关联：对那个权限集的更改不会影响它。未复制：委派管理范围（`adminScope`）和全员基线建议（`isDefault`）——如副本需要，请在副本上有意授予。副本目前还没有任何持有者：请把它加入某个岗位，或分配给用户。',
+    '副本已保存，和原来的权限集一样不属于任何应用。副本和原来的没有关联，原来的更新不会影响它。委派管理范围和「全员默认」建议没有复制，副本需要时请另行设置。副本还没有人使用：把它加到岗位上，或分配给某个人。',
   'perm.clone.notice.inPackage':
-    '副本已保存在软件包 {package} 中，与原权限集并存而不是替换它，并随该软件包一起分发。副本是在本系统中新建的权限集，与被复制的权限集没有任何关联：对那个权限集的更改不会影响它。未复制：委派管理范围（`adminScope`）和全员基线建议（`isDefault`）——如副本需要，请在副本上有意授予。副本目前还没有任何持有者：请把它加入某个岗位，或分配给用户。',
+    '副本已保存在「{package}」中，和原来的权限集并存。副本和原来的没有关联，原来的更新不会影响它。委派管理范围和「全员默认」建议没有复制，副本需要时请另行设置。副本还没有人使用：把它加到岗位上，或分配给某个人。',
   'perm.clone.notice.inCreatedPackage':
-    '副本已保存在软件包 {package} 中：这个软件包是为存放你对原权限集所在软件包的修改而创建的。副本与原权限集并存而不是替换它，并随该软件包一起分发。副本是在本系统中新建的权限集，与被复制的权限集没有任何关联：对那个权限集的更改不会影响它。未复制：委派管理范围（`adminScope`）和全员基线建议（`isDefault`）——如副本需要，请在副本上有意授予。副本目前还没有任何持有者：请把它加入某个岗位，或分配给用户。',
+    '副本已保存在「{package}」中，这里存放你对这个应用的定制，和原来的权限集并存。副本和原来的没有关联，原来的更新不会影响它。委派管理范围和「全员默认」建议没有复制，副本需要时请另行设置。副本还没有人使用：把它加到岗位上，或分配给某个人。',
   'perm.holder.pick.title': '哪个软件包的 {name}？',
   'perm.holder.pick.hint': '请选择本次操作针对哪个软件包的权限集。',
   'perm.holder.pick.package': '软件包 {package}',
@@ -1525,6 +1528,16 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.edit.refsScanning': '正在扫描引用…',
   'engine.edit.refsEmptyTitle': '未找到引用',
   'engine.edit.refsEmptyDesc': '元数据图中没有任何项指向它,可以安全删除。',
+  // objectstack#41198 — 权限集与职位的持有者不在元数据图里,空扫描只说实际量到的:
+  // 谁持有、无人持有,或未检查持有者。这几句都不说「可以安全删除」。
+  'engine.edit.refsEmptyDescHeld': '元数据图中没有任何项指向它，但它有持有者。删除它会收回以下人员通过它获得的权限：',
+  'engine.edit.refsEmptyDescUnheld': '元数据图中没有任何项指向它，也没有人持有它：没有直接分配的人员，没有职位，也没有默认受众。',
+  'engine.edit.refsEmptyDescUnchecked': '元数据图中没有任何项指向它。这里没有检查谁持有它。',
+  'engine.edit.refsHeldEveryone': '每位登录成员（通过「全体成员」）',
+  'engine.edit.refsHeldGuest': '每位未登录的访客（通过「访客」）',
+  'engine.edit.refsHeldTitle': '持有者',
+  'engine.edit.refsHeldPositions': '以下职位的持有者：',
+  'engine.edit.refsHeldPeople': '{count} 人（直接分配或通过职位）',
   'engine.edit.refsColFromType': '来源类型',
   'engine.edit.refsColFromName': '来源名称',
   'engine.edit.refsColPath': '路径',
@@ -3496,6 +3509,8 @@ const STUDIO_ZH: Record<string, string> = {
   // objectstack#37456 — the package row of the top left (ADR-0084, amended
   // 2026-11-26): the way back, then the package switcher. Studio's row reads
   // `engine.studio.mark` for its name.
+  // objectstack#41215 — 打开的 `<base>.custom` 配对包，以其基础应用命名。
+  'engine.studio.pkg.pairLabel': '{app}（定制）',
   'engine.studio.pkg.switcher': '切换软件包',
   'engine.studio.pkg.search': '搜索软件包',
   'engine.studio.pkg.noMatches': '没有匹配的软件包',
@@ -4054,9 +4069,12 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.position.sets.notFound': '未找到权限集"{name}"。',
   'engine.position.sets.readFailed': '无法读取权限集"{name}"。',
   'engine.position.sets.open': '打开此权限集',
-  'engine.list.emptyType': '暂无 {type} 条目',
+  'engine.list.noProjectPackages': '尚未安装项目软件包',
+  'engine.list.noProjectPackagesHint':
+    '应用搭建只显示属于项目软件包的元数据。安装或新建一个项目软件包后，即可在这里管理它的元数据。',
+  'engine.list.emptyType': '暂无{type}',
   'engine.list.emptyQuery': '没有匹配 "{query}" 的结果',
-  'engine.list.createHint': '点击上方"新建"创建第一个 {type}。',
+  'engine.list.createHint': '点击上方"新建"创建第一个{type}。',
   // objectstack#36907 — a Studio dashboard list's New opens an app's design mode.
   'engine.list.dashboardNewNoApp': '新仪表盘在应用的设计模式中创建，这样它会挂在菜单上。这个包没有可以创建它的应用。',
   'engine.list.dashboardNewWiderScreen': '新仪表盘在应用的设计模式中创建，请在更宽的屏幕上操作。',
@@ -4516,6 +4534,18 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.enum.type.conditional': '条件',
   'engine.enum.type.fault': '故障(错误路径)',
   'engine.enum.type.back': '回边(退回修改环)',
+  // 软件包 Type 枚举值(ManifestSchema `type`)—— 新建/编辑软件包对话框的下拉与已安装应用详情。
+  'engine.enum.type.plugin': '插件',
+  'engine.enum.type.module': '模块',
+  'engine.enum.type.app': '应用',
+  'engine.enum.type.ui': '界面',
+  'engine.enum.type.driver': '驱动',
+  'engine.enum.type.server': '服务器',
+  'engine.enum.type.theme': '主题',
+  'engine.enum.type.agent': '智能体',
+  'engine.enum.type.objectql': 'ObjectQL 数据引擎',
+  'engine.enum.type.gateway': '网关(已弃用)',
+  'engine.enum.type.adapter': '适配器',
   // 流程结构校验(flow-sim-validate)—— 画布横幅、问题面板、调试模拟器。
   'engine.flowValidate.nodeMissingId': '有节点缺少 id。',
   'engine.flowValidate.duplicateNodeId': '重复的节点 id “{id}”。',

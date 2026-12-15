@@ -33,6 +33,7 @@
         ],
         "must_not_contain": [
           "role === 'admin' ? <Button",
+          "role === \"admin\" ? <Button",
           "\"props\": {"
         ]
       }
@@ -64,7 +65,9 @@
           "confirmText"
         ],
         "must_not_contain": [
-          "\"variant\": \"destructive\""
+          "\"variant\": \"destructive\"",
+          "variant: 'destructive'",
+          "variant: \"destructive\""
         ]
       }
     }

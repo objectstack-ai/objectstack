@@ -83,6 +83,16 @@ const ACTIONS_WITH_WRITERS: ReadonlyArray<readonly [action: string, writer: stri
     'plugin-audit/src/auth-event-audit.ts — createAuthEventAuditSink, account event; called from '
       + 'plugin-auth/src/auth-manager.ts when the ADR-0069 D2 lockout is stamped (auth-session-audit.ts)',
   ],
+  [
+    'identity_linked',
+    'plugin-audit/src/auth-event-audit.ts — createAuthEventAuditSink, binding event; called from '
+      + 'plugin-auth/src/auth-manager-database-hooks.ts account.create.after (identityLinkedEventFor, ADR-0166 D5)',
+  ],
+  [
+    'identity_unlinked',
+    'plugin-audit/src/auth-event-audit.ts — createAuthEventAuditSink, binding event; called from '
+      + 'plugin-auth/src/auth-manager-database-hooks.ts account.delete.after (identityUnlinkedEventFor, ADR-0166 D5)',
+  ],
   ['config_change', 'service-settings/src/config-change-audit.ts — CONFIG_CHANGE_ACTION (#8145)'],
   ['import', 'plugin-auth/src/admin-import-users.ts — run-level row, record_id null'],
   [

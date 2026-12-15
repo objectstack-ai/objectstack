@@ -202,6 +202,21 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Benutzer entsperren",
         successMessage: "Benutzer entsperrt"
       },
+      deactivate_managed_user: {
+        label: "Benutzer deaktivieren",
+        description: "Diesen Benutzer deaktivieren? Er wird abgemeldet und aus der Hosting-Organisation entfernt, wodurch sein Platz frei wird; bei der Reaktivierung wird eine neue Einladung gesendet. Seine KI-Dienstkonten, OAuth-Apps und SCIM-Zugangsdaten werden ebenfalls deaktiviert und nicht wiederhergestellt.",
+        successMessage: "Benutzer deaktiviert",
+        params: {
+          banReason: {
+            label: "Grund"
+          }
+        }
+      },
+      reactivate_managed_user: {
+        label: "Reaktivieren (Einladung erneut senden)",
+        confirmText: "Diesen Benutzer reaktivieren und ihm eine neue Einladung in die Hosting-Organisation senden? Nach der Annahme kann er sich wieder anmelden.",
+        successMessage: "Benutzer reaktiviert"
+      },
       unlock_user: {
         label: "Konto entsperren",
         successMessage: "Konto entsperrt"
@@ -307,6 +322,17 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Remove Pending User",
         confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
         successMessage: "Pending user removed"
+      },
+      resend_sso_invitation: {
+        label: "Einladung erneut senden",
+        resultDialog: {
+          title: "Einladung erneut gesendet",
+          acknowledge: "Fertig",
+          fields: {
+            email: "E-Mail",
+            "host.reason": "Einladung nicht gesendet"
+          }
+        }
       },
       set_user_password: {
         label: "Passwort festlegen",
@@ -519,6 +545,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       sso_provider_id: {
         label: "SSO-Anbieter",
         help: "Der SSO-Anbieter, über den diese Sitzung angemeldet wurde, falls vorhanden. Das Löschen dieses Anbieters beendet die Sitzung. Vom System verwaltet."
+      },
+      sso_provider_recorded: {
+        label: "Anmeldung erfasst",
+        help: "Ob diese Sitzung erfasst, wie sie angemeldet wurde (ihren SSO-Anbieter oder keinen). Vom System verwaltet; wird nie ausgeliefert."
       },
       active_organization_id: {
         label: "Aktive Organisation"

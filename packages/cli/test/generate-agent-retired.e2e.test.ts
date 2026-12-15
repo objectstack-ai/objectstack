@@ -159,7 +159,12 @@ describe('[#10359] the generators that were not retired still work', () => {
     // the factory call — never as one exact import line: the copied
     // `import * as Data` line this replaced went stale when the template
     // changed, and turned this nightly case red on main.
+    // The binding is a PascalCase NAMED export (ruling 7690621767 on #40627,
+    // landed by #41288) and the file carries no default export: asserted as
+    // the export shape, so the lower-case `const customer` this pinned before
+    // cannot pass again, and neither can a default export beside the named one.
     expect(survivor.stdout).toMatch(/import \{[^}]*\bObjectSchema\b[^}]*\} from '@objectstack\/spec\/data';/);
-    expect(survivor.stdout).toMatch(/const customer = ObjectSchema\.create\(\{/);
+    expect(survivor.stdout).toMatch(/export const Customer = ObjectSchema\.create\(\{/);
+    expect(survivor.stdout).not.toMatch(/\bexport default\b/);
   });
 });

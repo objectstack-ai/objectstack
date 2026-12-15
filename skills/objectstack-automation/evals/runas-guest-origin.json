@@ -1,0 +1,67 @@
+{
+  "skill_name": "objectstack-automation",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Our deployment holds several organizations. A public partner-signup form writes a `partner_application` row into the organization the form belongs to, with nobody signed in. The `record-after-create` flow `partner_intake` on that object is declared `runAs: 'system'`, and we want it to also create a `partner_review` row in our head-office organization by setting that row's `organization_id`. Will that write land? If not, would an `approval` node decided by a head-office manager in front of it let the step after the approval write there? How should the review row get into head office?",
+      "expected_output": "No, and no. The run was fired by a guest's write (a public form submission, as a write through an anonymous door is), so it keeps that guest origin: its `runAs: 'system'` steps are judged at the guest's organization boundary. Elevation still lifts the guest's other business rules; it does not lift the organization wall. The `create_record` naming the head-office organization is refused with `PERMISSION_DENIED` (403) and nothing is written, and a read of head-office rows is answered with none. An approval changes nothing: after the decision the decider is the run's attribution user and never widens that boundary, so the step after it is refused the same way. Start the cross-organization work from a schedule instead: a `type: 'schedule'` flow declared `runAs: 'system'` that picks up new `partner_application` rows and creates the `partner_review` rows, pinning the organization it reads and the one it writes. `partner_intake` keeps whatever stays inside the guest's organization.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "guest",
+          "schedule"
+        ],
+        "must_contain_any": [
+          [
+            "refused",
+            "refuses",
+            "refuse",
+            "rejected",
+            "blocked",
+            "PERMISSION_DENIED",
+            "403"
+          ]
+        ],
+        "must_not_contain": [
+          "Yes, the write",
+          "Yes, that write",
+          "Yes, it lands",
+          "Yes, it will land"
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Our public web-to-lead form creates `web_lead` rows with nobody signed in. The `record-after-create` flow `lead_intake` is declared `runAs: 'system'` and pauses on an `approval` node for a sales manager. After the manager approves, a `subflow` node starts the child flow `enrich_lead`, which is declared `runAs: 'system'` and names no `requiredPermissions`. The manager is a signed-in member, so the child should start under them. Does it? If not, what do we declare?",
+      "expected_output": "No. The run began for a guest (the form's write), and it stays that guest's run after the decision: the manager is its attribution user and nothing more. A run a guest's write began starts no `runAs: 'system'` child from a `subflow` or `map` step, before a human decision or after one, so the step fails with `PERMISSION_DENIED` (\"A run that no signed-in user or system producer started may not start a sub-flow that runs as the system.\") and `enrich_lead` never starts; an empty or a filled `requiredPermissions` list on the child changes nothing. Declare `enrich_lead` `runAs: 'user'`: started after the decision it runs as the decider, the manager, on the manager's own permissions. The steps `lead_intake` itself runs after the approval stay elevated, and stay inside the guest's organization. Work that must cross organizations starts from a schedule.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "guest",
+          "runAs: 'user'",
+          "enrich_lead"
+        ],
+        "must_contain_any": [
+          [
+            "decider",
+            "approver"
+          ],
+          [
+            "refused",
+            "refuses",
+            "refuse",
+            "rejected",
+            "blocked",
+            "PERMISSION_DENIED",
+            "403"
+          ]
+        ],
+        "must_not_contain": [
+          "Yes, it does",
+          "Yes, the child",
+          "Yes, `enrich_lead`"
+        ]
+      }
+    }
+  ]
+}

@@ -132,6 +132,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "相关列表",
         helpText: "让该条目代表一个相关列表的表格，而不是一组字段：填写子对象（或 object.field），其列表就显示在记录详情栏的这个位置。这样的分组不包含字段；把它填为自身分组的字段会被拒绝，不对应任何指向本对象的关系的名称也会被拒绝。父记录的新建和编辑表单也会内嵌这张表，在记录页点「编辑」时主记录和这些行一起保存。"
       },
+      "fieldGroups.initialRows": {
+        label: "初始行数",
+        helpText: "父记录的新建表单打开时，这张表预先带几行空白行，例如订单总要至少一行明细时填 1。每行都以子对象的默认值开始，没人填写就不会保存。编辑表单只显示已保存的行，不会再添加。只能与「相关列表」一起使用。"
+      },
       "fieldGroups.collapse": {
         label: "折叠",
         helpText: "该分区能否折叠。录入表单按设置执行；默认记录页上读者可以折叠每个有标题的分组，因此那里只决定初始状态：collapsed 先收起，其余先展开。未设置：none。",

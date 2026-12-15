@@ -11,7 +11,7 @@ import { useState, useRef, useMemo, useCallback } from 'react';
 import type { DataSource } from '@object-ui/types';
 import { useMetadata } from '@object-ui/react';
 import { createIdentityImportDataSource, IDENTITY_IMPORT_OBJECT, type IdentityPasswordPolicy } from './identityImport.js';
-import { MANAGED_USERS_OBJECT, UnauthorizedUserMarker, UserGrantLoader, isManagedEnvironment } from './managedEnvironmentUsers.js';
+import { MANAGED_USERS_OBJECT, ManagedUserRowMarkers, RosterStateLoader, UserGrantLoader, isManagedEnvironment, rosterStateReadVia } from './managedEnvironmentUsers.js';
 import { useExpressionContext } from '../providers/ExpressionProvider.js';
 import type { ConsoleActionRuntime } from '../hooks/useConsoleActionRuntime.js';
 
@@ -50,7 +50,12 @@ export function useObjectViewIdentity({ objectDef, isAdmin, dataSource, refreshK
     const metadataStore = useMetadata();
     const metadataStoreRef = useRef(metadataStore);
     metadataStoreRef.current = metadataStore;
-    const grantLoaderRef = useRef<{ refreshKey: number; source: unknown; loader: UserGrantLoader } | null>(null);
+    // objectstack#41302 — the roster state the host reports for each row
+    // (「邀请已失效」, 「已移出组织 · 已停用」), read through its own loader,
+    // rebuilt with the grant loader, so a reconciliation shows on the next load.
+    const authFetchRef = useRef(actionRuntime.authFetch);
+    authFetchRef.current = actionRuntime.authFetch;
+    const grantLoaderRef = useRef<{ refreshKey: number; source: unknown; loader: UserGrantLoader; roster: RosterStateLoader } | null>(null);
     if (
         managedUsers &&
         dataSource &&
@@ -62,16 +67,20 @@ export function useObjectViewIdentity({ objectDef, isAdmin, dataSource, refreshK
             loader: new UserGrantLoader(dataSource as any, {
                 ensureType: (type: string) => metadataStoreRef.current.ensureType(type),
             }),
+            roster: new RosterStateLoader(
+                rosterStateReadVia((url, init) => authFetchRef.current(url, init), import.meta.env.VITE_SERVER_URL || ''),
+            ),
         };
     }
     const grantLoader = managedUsers ? grantLoaderRef.current?.loader : undefined;
+    const rosterLoader = managedUsers ? grantLoaderRef.current?.roster : undefined;
     const managedUserMarker = useCallback(
         (row: Record<string, unknown>) => {
             const id = row?.id ?? row?._id;
             if (!grantLoader || id === undefined || id === null || id === '') return null;
-            return <UnauthorizedUserMarker loader={grantLoader} userId={String(id)} t={t} />;
+            return <ManagedUserRowMarkers grantLoader={grantLoader} rosterLoader={rosterLoader} row={row} t={t} />;
         },
-        [grantLoader, t],
+        [grantLoader, rosterLoader, t],
     );
     const [identityPasswordPolicy, setIdentityPasswordPolicy] = useState<IdentityPasswordPolicy>('auto');
     const identityPolicyRef = useRef<IdentityPasswordPolicy>('auto');

@@ -8,7 +8,7 @@
 
 import * as React from 'react';
 import { cn, Badge, Button, useIsMobile } from '@object-ui/components';
-import { Stamp, Loader2, Send } from 'lucide-react';
+import { Stamp, Loader2, Send, UserRoundX } from 'lucide-react';
 import { toast } from 'sonner';
 import { useObjectTranslation } from '@object-ui/react';
 import { getCellRenderer } from '@object-ui/fields';
@@ -20,6 +20,7 @@ import {
   type ApprovalActionLite,
   type ApprovalRequestLite,
 } from '../hooks/useRecordApprovals.js';
+import { isActingApprover } from '../utils/approvalDecisionFold.js';
 import {
   approverCopyFrom,
   approverDisplay,
@@ -257,6 +258,73 @@ export function stepDisplayText(
 }
 
 /**
+ * Does this pending request wait only on the organization's administrators
+ * because its step's approvers named no one (a position nobody holds, for
+ * one)? The server's `admin_rescue` and nothing else, on a pending request:
+ * the record header's tag and this panel's notice both read it here, so the
+ * two cannot disagree about it.
+ */
+export function waitsOnAdministratorsOnly(request: ApprovalRequestLite | null | undefined): boolean {
+  return request?.status === 'pending' && request.admin_rescue === true;
+}
+
+/**
+ * May this viewer hand the request on: one of its approvers (an administrator
+ * the empty step opened it on), or an administrator the server lets override
+ * it. The server's `viewer` block decides, strictly; the levers themselves are
+ * the server-declared actions, authorized server-side.
+ */
+function mayHandOn(request: ApprovalRequestLite): boolean {
+  return isActingApprover(request) || request.viewer?.can_override === true;
+}
+
+type TagTranslate = (key: string, opts: Record<string, unknown>) => unknown;
+
+/**
+ * The record header's approval tag on a request {@link waitsOnAdministratorsOnly}
+ * flags, or `undefined` for any other request (the header keeps its own tag).
+ * The acting administrator reads that the step's approvers were not found; every
+ * other reader, the submitter included, reads that the request went to the
+ * administrators, after the step it waits at when there is one.
+ */
+export function adminRescueTagText(
+  t: TagTranslate,
+  request: ApprovalRequestLite | null | undefined,
+  step: string,
+): string | undefined {
+  if (!request || !waitsOnAdministratorsOnly(request)) return undefined;
+  if (isActingApprover(request)) {
+    return String(t('detail.approvalAdminRescueYours', { defaultValue: 'Awaiting your approval · approvers not found' }));
+  }
+  return step
+    ? String(t('detail.approvalAdminRescueStep', { step, defaultValue: 'In approval · {{step}} · passed to administrators' }))
+    : String(t('detail.approvalAdminRescue', { defaultValue: 'In approval · passed to administrators' }));
+}
+
+/** Stands in for the step while the tag's translated sentence is split around it. */
+const STEP_SLOT = '__os_approval_step__';
+
+/**
+ * The submitter's tag of {@link adminRescueTagText} cut around its step: the
+ * text before the step, the step, and the text after it. The header draws the
+ * step as the one part that truncates, so on a narrow screen a long step name
+ * gives way and 「· passed to administrators」 stays in view. `undefined` where
+ * the tag names no step (the acting administrator's, or a step-less one), or
+ * where a translation dropped the step.
+ */
+export function adminRescueTagParts(
+  t: TagTranslate,
+  request: ApprovalRequestLite | null | undefined,
+  step: string,
+): { lead: string; step: string; tail: string } | undefined {
+  if (!step || !request || !waitsOnAdministratorsOnly(request) || isActingApprover(request)) return undefined;
+  const sentence = String(t('detail.approvalAdminRescueStep', { step: STEP_SLOT, defaultValue: 'In approval · {{step}} · passed to administrators' }));
+  const at = sentence.indexOf(STEP_SLOT);
+  if (at < 0) return undefined;
+  return { lead: sentence.slice(0, at), step, tail: sentence.slice(at + STEP_SLOT.length) };
+}
+
+/**
  * Merge the per-request action threads into one chronological (oldest-first)
  * timeline. Explicit sort — the panel must not depend on per-request server
  * order once several requests' rows are concatenated.
@@ -448,6 +516,36 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
             (unanimous / quorum approvals, per-group countersign), drawn by
             the shared indicator and never re-derived client-side. */}
         {dp && <DecisionProgressIndicator progress={dp} eligibleApprovers={eligible} />}
+
+        {/* The step's approvers named no one, so the request waits on the
+            organization's administrators: said to every reader where the
+            panel says who it waits on, with the administrators' next step for
+            a reader who may hand it on. Why is the timeline's own note. */}
+        {pendingRequest && waitsOnAdministratorsOnly(pendingRequest) && (
+          <div
+            role="status"
+            data-testid="approval-admin-rescue-notice"
+            className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+          >
+            <UserRoundX className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <div className="min-w-0 space-y-1">
+              <p>
+                {tr(
+                  'adminRescueNotice',
+                  "No approver this step names could be found, so the request went to the organization's administrators. The activity below says why.",
+                )}
+              </p>
+              {mayHandOn(pendingRequest) && (
+                <p data-testid="approval-admin-rescue-hint">
+                  {tr(
+                    'adminRescueHint',
+                    'Give the step its approvers (a holder for a position, for one) so later requests reach them, and hand this one to the right person with Reassign.',
+                  )}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Who the pending step waits on — THE read this panel exists for:
             server-resolved names (group approvers labeled with their group),

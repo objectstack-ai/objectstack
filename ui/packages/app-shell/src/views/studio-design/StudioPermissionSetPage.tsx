@@ -152,7 +152,12 @@ export function StudioPermissionSetPage({
   // The set's label as the matrix last drew it, for the discard's question.
   const titleRef = React.useRef(name);
 
-  const hasDraft = !readOnly && !!read?.drafts.has(name);
+  // A draft is discarded through the metadata door's reset, which refuses a
+  // caller who may not author (objectstack-ai/objectstack#41230: the author
+  // answer, Studio's entry set) as it refuses a save: neither Discard is
+  // offered to that caller, the person's own nor the AI's.
+  const canDiscard = !readOnly && canAuthor;
+  const hasDraft = canDiscard && !!read?.drafts.has(name);
   // Who wrote the pending draft, as the matrix's load read it.
   const [draftChanges, setDraftChanges] = React.useState<DraftChange[] | null>(null);
   const aiDraft = (draftChanges ?? []).some((change) => isAgentDraftSurface(change.by));
@@ -250,7 +255,9 @@ export function StudioPermissionSetPage({
   // The status place: what a save does here, or, read-only, the link that
   // says why nothing is saved. A set of a base's pair lists the base's objects
   // too (objectstack#29674), so its note names the base, by its label once the
-  // package list (one shared read, `packages-io.ts`) has said it.
+  // package list (one shared read, `packages-io.ts`) has said it. A caller the
+  // door refuses a save (objectstack-ai/objectstack#41230: the author answer,
+  // Studio's entry set) is told nothing about what a save does.
   const pairBase = customizationPairBaseOf(packageId);
   const [pairBaseLabel, setPairBaseLabel] = React.useState<{ id: string; label: string } | null>(null);
   React.useEffect(() => {
@@ -268,14 +275,15 @@ export function StudioPermissionSetPage({
     };
   }, [pairBase]);
   const baseShown = pairBase === null ? '' : pairBaseLabel?.id === pairBase ? pairBaseLabel.label : pairBase;
-  const status: StudioItemStatus | undefined = readOnly
-    ? undefined
-    : pairBase !== null
-      ? {
-          label: tFormat('engine.studio.access.bannerPair', locale, { package: baseShown }),
-          title: tFormat('engine.studio.access.bannerTitlePair', locale, { package: baseShown }),
-        }
-      : { label: t('engine.studio.access.banner', locale), title: t('engine.studio.access.bannerTitle', locale) };
+  const status: StudioItemStatus | undefined =
+    readOnly || !canAuthor
+      ? undefined
+      : pairBase !== null
+        ? {
+            label: tFormat('engine.studio.access.bannerPair', locale, { package: baseShown }),
+            title: tFormat('engine.studio.access.bannerTitlePair', locale, { package: baseShown }),
+          }
+        : { label: t('engine.studio.access.banner', locale), title: t('engine.studio.access.bannerTitle', locale) };
 
   const renderHeader = (parts: PermissionStudioHeaderParts): React.ReactNode => {
     titleRef.current = parts.title;
@@ -328,24 +336,28 @@ export function StudioPermissionSetPage({
             </button>
           </div>
         }
+        // No ⋯ of the page's own where it holds no item (a reader on a
+        // writable package): the header then draws one only for folded chips.
         menu={
-          <>
-            {readOnly && (
-              <DropdownMenuItem
-                data-testid="access-new-similar"
-                disabled={newSimilarBlocked !== null || newSimilarOpen}
-                title={newSimilarBlocked ?? t('perm.clone.hint', locale)}
-                onSelect={() => {
-                  setStrip(null);
-                  setNewSimilarOpen(true);
-                }}
-              >
-                <Copy className="mr-2 h-3.5 w-3.5" />
-                {t('perm.clone.action', locale)}
-              </DropdownMenuItem>
-            )}
-            {parts.menuItems}
-          </>
+          readOnly || parts.menuItems ? (
+            <>
+              {readOnly && (
+                <DropdownMenuItem
+                  data-testid="access-new-similar"
+                  disabled={newSimilarBlocked !== null || newSimilarOpen}
+                  title={newSimilarBlocked ?? t('perm.clone.hint', locale)}
+                  onSelect={() => {
+                    setStrip(null);
+                    setNewSimilarOpen(true);
+                  }}
+                >
+                  <Copy className="mr-2 h-3.5 w-3.5" />
+                  {t('perm.clone.action', locale)}
+                </DropdownMenuItem>
+              )}
+              {parts.menuItems}
+            </>
+          ) : undefined
         }
         tabs={
           <>
@@ -392,7 +404,7 @@ export function StudioPermissionSetPage({
         <StudioAiDraftNotice
           locale={locale}
           published={read === null ? undefined : read.published.has(name)}
-          onDiscard={readOnly ? undefined : () => void discardAiDraft()}
+          onDiscard={canDiscard ? () => void discardAiDraft() : undefined}
           busy={discarding}
           className="mx-3 mt-2"
         />

@@ -132,6 +132,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Lista relacionada",
         helpText: "Faz desta entrada a tabela de uma lista relacionada em vez de uma seção de campos: nomeie o objeto filho (ou objeto.campo) cuja lista é desenhada nesta posição na coluna de detalhes do registro. Esse grupo não contém campos; um campo que o nomeia como seu grupo é recusado, assim como um nome que não corresponde a nenhum relacionamento que aponte para este objeto. Os formulários de criação e edição do pai também exibem a tabela embutida, e \"Editar\" na página do registro salva o registro e suas linhas juntos."
       },
+      "fieldGroups.initialRows": {
+        label: "Linhas iniciais",
+        helpText: "Quantas linhas em branco a tabela traz quando o formulário de criação do registro pai é aberto, por exemplo 1 para um pedido que sempre precisa de uma linha. Cada linha começa com os valores padrão do objeto filho e só é salva quando alguém a preenche. O formulário de edição mostra as linhas salvas e não adiciona nenhuma. Permitido somente com \"Lista relacionada\"."
+      },
       "fieldGroups.collapse": {
         label: "Recolher",
         helpText: "Se a seção pode ser recolhida. O formulário de entrada segue a configuração. Na página de registro padrão, o leitor pode recolher qualquer grupo com título, então ali ela define só o estado inicial: Collapsed começa recolhida e as demais, abertas. Não definido: nenhuma.",

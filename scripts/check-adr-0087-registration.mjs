@@ -452,9 +452,11 @@
 //
 // Equal or ABOVE passes: 717 entries were filed under 18 ahead of the 17 -> 18 bump,
 // correctly. The cost of a low prefix differs by directory: a `semantic/` note is
-// never replayed for `--from` its major; a `retired-keys/` or `retired-defs/` row
-// dates the retirement `build-schemas.ts` ages tombstones from, so its clock starts
-// a major early. The one case that may sit lower is a BACKFILL -- a note for a change
+// never replayed for `--from` its major; a `retired-keys/` row dates the retirement
+// `build-schemas.ts` ages tombstones from, so its clock starts a major early; a
+// `retired-defs/` row has no clock (its consumer folds every major into one set),
+// so it only misdates the def's retirement to a major whose releases still
+// published it. The one case that may sit lower is a BACKFILL -- a note for a change
 // that already shipped in a released lower major, filed late. It is declared, not
 // inferred, in a changeset the diff adds or edits, one line per entry, printed as an
 // exemption on every run:
@@ -462,8 +464,10 @@
 //   <!-- adr-0087-backfill: <entry path> <reason naming the release, 40+ characters> -->
 //
 // The reason must name a release of the entry's own major in digits (`18.4.0`).
-// The example the refusal prints carries placeholders (`MINOR`, `PATCH`, `WHY`) that
-// `backfillReasonFaults` refuses, so a line pasted from the red unedited stays red.
+// The example the refusal prints carries placeholders (`MINOR.PATCH` as the release,
+// `because WHY` as the reason) that `backfillReasonFaults` refuses in exactly those
+// spellings -- the same words anywhere else (the HTTP verb `PATCH`) are prose --
+// so a line pasted from the red unedited stays red.
 //
 // A separate marker rather than a disposition: a backfill is not a breaking change
 // and owes no `adr-0087:` marker, and a changeset carries exactly one of those.
@@ -578,7 +582,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'V3: the real repository is the case that matters -- this gate\'s own vocabulary': 10,
   'W1-W6 (#22485): the parser-rot witness is GENERATED at head, never read from a committed copy': 9,
   'GR1-GR7 (#22554): the migration ledger is GENERATED at build, read from its template and entry files': 13,
-  'EM (#38240): an entry this PR adds is filed at or above PROTOCOL_MAJOR': 50,
+  'EM (#38240): an entry this PR adds is filed at or above PROTOCOL_MAJOR': 58,
   'CR1-CR3 (#29987): the conversions ledger is split per entry, read from registry.ts and its modules': 3,
   'Unit pins on the two pattern-shaped judgements': 29,
   'the floors: what the new vocabulary must refuse': 9,
@@ -2655,6 +2659,14 @@ export function backfillExampleReason(major) {
 }
 
 /**
+ * The placeholders `backfillExampleReason` prints, in the spellings it prints them:
+ * the release slot `MINOR.PATCH` and the reason slot `because WHY`. Narrow on
+ * purpose -- the bare words are ordinary prose elsewhere (a reason about the HTTP
+ * verb `PATCH` holds).
+ */
+const BACKFILL_EXAMPLE_PLACEHOLDER_RE = /\bMINOR\.PATCH\b|\bbecause WHY\b/;
+
+/**
  * What is wrong with a backfill line's reason for an entry under `major`, as
  * clauses for the refusal; empty when it holds. It must reach the length floor,
  * name a release of the entry's own major in digits (`18.4.0`, a prerelease
@@ -2670,8 +2682,8 @@ export function backfillReasonFaults(why, major) {
   if (!new RegExp(`(?:^|[^0-9.])${major}\\.\\d+\\.\\d+(?:-[0-9A-Za-z.]+)?(?![0-9])`).test(why)) {
     faults.push(`names no released version of major ${major} in digits (${major}.MINOR.PATCH)`);
   }
-  if (/\bMINOR\b|\bPATCH\b|\bWHY\b/.test(why)) {
-    faults.push('still carries a placeholder from the printed example (MINOR, PATCH or WHY)');
+  if (BACKFILL_EXAMPLE_PLACEHOLDER_RE.test(why)) {
+    faults.push('still carries a placeholder from the printed example (MINOR.PATCH or because WHY)');
   }
   return faults;
 }
@@ -7081,6 +7093,7 @@ export function scan({ cwd, base, head = 'HEAD' }) {
       }
       const renamed = `${e.dir}/${protocolMajor}.${e.key}`;
       const isSemantic = e.dir === MIGRATION_LEDGER_ENTRY_DIRS[0];
+      const isRetiredDef = e.dir === MIGRATION_LEDGER_ENTRY_DIRS[2];
       problems.push({
         file: e.path,
         message:
@@ -7090,7 +7103,12 @@ export function scan({ cwd, base, head = 'HEAD' }) {
             ? '      The filename prefix alone decides which upgrade step lists an entry, and\n' +
               '      `os migrate meta --from N` replays only the steps above N. An entry filed below the current\n' +
               `      major is never shown to a project upgrading from ${e.major}, the readers it was written for.\n`
-            : '      The filename prefix dates the retirement: `packages/spec/scripts/build-schemas.ts` reads the\n' +
+            : isRetiredDef
+              ? '      The filename prefix records the major the def left the published schema set in. A retired def\n' +
+                '      has no tombstone and no aging clock (`build-schemas.ts` folds every major into one set), so\n' +
+                '      nothing is deleted early; filed below the current major, the row dates the retirement to a\n' +
+                '      major whose releases still published the def, and every later reader takes that date on trust.\n'
+              : '      The filename prefix dates the retirement: `packages/spec/scripts/build-schemas.ts` reads the\n' +
               '      major of this row as the one the key or def was retired in, and lets its tombstone be deleted\n' +
               '      once it is one major old. Filed below the current major, that clock starts a major early, so\n' +
               '      the tombstone -- and the prescription it shows an upgrading author -- can go a major too soon.\n') +
@@ -7107,7 +7125,9 @@ export function scan({ cwd, base, head = 'HEAD' }) {
           `${e.path} is filed under protocol major ${e.major}, below PROTOCOL_MAJOR ${protocolMajor}: ` +
           (isSemantic
             ? `\`os migrate meta --from ${e.major}\` never shows it.`
-            : 'its tombstone starts aging a major early and can be deleted a major too soon.') +
+            : isRetiredDef
+              ? 'it dates the def\'s retirement to a major whose releases still published it.'
+              : 'its tombstone starts aging a major early and can be deleted a major too soon.') +
           ` Rename it to ${renamed}, or declare a backfill (see this step's log).`,
       });
     }
@@ -11343,6 +11363,19 @@ function selfTest() {
       `EM-R5b: a retired-keys refusal names the tombstone aging cost, not the semantic one -- got:\n${r5text}`,
     );
 
+    // EM-R9: `retired-defs/` is refused the same way, with ITS reason: a retired def
+    // has no tombstone and no aging clock, so the refusal must not claim one.
+    const DEFS = MIGRATION_LEDGER_ENTRY_DIRS[2];
+    const r9 = em({ head: { [`${DEFS}/18.ui__GoneDef.ts`]: "export const entry = 'ui/GoneDef';\n" } });
+    red('EM-R9 an added retired-defs/18.* under PROTOCOL_MAJOR 19 is refused, with the retired-def reason', r9, [
+      new RegExp(`git mv \\S+ ${DEFS}/19\\.ui__GoneDef\\.ts`), /no tombstone and no aging clock/,
+    ]);
+    const r9text = r9.problems.map((p) => `${p.message}\n${p.annotation}`).join('\n');
+    assert(
+      !/a major too soon|starts aging/.test(r9text) && !/os migrate meta --from/.test(r9text),
+      `EM-R9b: a retired-defs refusal states neither the tombstone aging cost nor the semantic one -- got:\n${r9text}`,
+    );
+
     // EM-R6 (round 2, L2 S1): the backfill line the refusal PRINTS, pasted as
     // printed, stays red -- its placeholders are what the reader refuses.
     const printed = r1.problems.map((p) => p.message).join('\n').match(/<!-- adr-0087-backfill: [^\n]*-->/)?.[0] ?? null;
@@ -11405,6 +11438,25 @@ function selfTest() {
     assert(faults('first shipped in @objectstack/spec 18.0.0-next.2, filed late') === 0, 'EM-U2: a prerelease of the major holds');
     assert(faults('first shipped in the spec package at 19.0.0, filed late here') > 0, 'EM-U2: a release of ANOTHER major is refused');
     assert(faults('first shipped in the spec package at 118.4.0, filed late here') > 0, 'EM-U2: 118.4.0 is not a release of 18');
+
+    // EM-U3: the placeholder clause refuses the printed example's placeholders and
+    // nothing wider -- the same words as prose hold, a half edit still faults.
+    assert(
+      faults('the PATCH body change first shipped in @objectstack/spec 18.4.0, filed late') === 0,
+      'EM-U3: a reason about the HTTP verb PATCH holds',
+    );
+    assert(
+      faults('a MINOR fix first shipped in @objectstack/spec 18.4.0; WHY it was late: missed') === 0,
+      'EM-U3: the bare words MINOR and WHY as prose hold',
+    );
+    assert(
+      faults(backfillExampleReason(18).replace('MINOR.PATCH', '4.0')) === 1,
+      'EM-U3: the release filled in and `because WHY` left is still refused, by the placeholder clause alone',
+    );
+    assert(
+      faults(backfillExampleReason(18).replace('WHY', 'the note was missed at the time')) === 2,
+      'EM-U3: the reason filled in and `MINOR.PATCH` left is still refused (no release, a placeholder)',
+    );
 
     // EM-G6: the same for `retired-keys/`, where the key is the ONLY guard (no
     // `id:` line, so no `ledgerAdded` to fall back on).

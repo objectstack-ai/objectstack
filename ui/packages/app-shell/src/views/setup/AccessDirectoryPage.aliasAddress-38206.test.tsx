@@ -8,8 +8,9 @@
  * so Positions → New rendered a blank page instead of opening the editor.
  *
  * At both addresses:
- *  1. A create (`position/new`) opens in Studio, on the environment scope's
- *     editor.
+ *  1. A create (`sharing_rule/new`) opens in Studio, on the environment scope's
+ *     editor. (A position's and a permission set's create are Setup's own
+ *     pages, objectstack#41277 / #41280.)
  *  2. A type's list outside the environment scope gets it, and the list renders.
  *     The scoped address is spelled at the `setup` alias, as
  *     `accessDirectoryLocation` spells it (kept as is); the shell serves the
@@ -21,6 +22,7 @@
 import '@testing-library/jest-dom/vitest';
 // The page's source reach loads this lazily; pay that load during collection (check:test-source-alias).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
@@ -34,6 +36,14 @@ function PageStub({ page }: { page: string }) {
 vi.mock('../metadata-admin/index.js', () => ({
   MetadataDirectoryPage: () => <PageStub page="directory" />,
   MetadataResourceListPage: () => <PageStub page="list" />,
+}));
+
+vi.mock('./positions/SetupPositionsPage.js', () => ({
+  SetupPositionsPage: () => <div data-testid="positions-page" />,
+}));
+
+vi.mock('./permission-sets/SetupPermissionSetsPage.js', () => ({
+  SetupPermissionSetsPage: () => <div data-testid="permission-sets-page" />,
 }));
 
 vi.mock('@object-ui/permissions', async (importOriginal) => ({
@@ -76,16 +86,34 @@ const ADDRESSES = [
 
 describe.each(ADDRESSES)('at %s (objectstack#38206)', (_label, base) => {
   it('a create opens in Studio, on the environment scope\'s editor', async () => {
-    mount(`${base}/position/new?scope=environment`);
+    mount(`${base}/sharing_rule/new?scope=environment`);
     expect(await screen.findByTestId('studio')).toBeInTheDocument();
-    expect(where()).toBe('/studio/~all/metadata/position/new?scope=environment');
+    expect(where()).toBe('/studio/~all/metadata/sharing_rule/new?scope=environment');
   });
 
   it('a list outside the environment scope gets it, and the list renders', async () => {
-    mount(`${base}/position`);
+    mount(`${base}/sharing_rule`);
     const el = await screen.findByTestId('area-page');
     expect(el.getAttribute('data-page')).toBe('list');
-    expect(el.getAttribute('data-type')).toBe('position');
-    expect(where()).toBe(`${SETUP}/position?scope=environment`);
+    expect(el.getAttribute('data-type')).toBe('sharing_rule');
+    expect(where()).toBe(`${SETUP}/sharing_rule?scope=environment`);
+  });
+});
+
+describe.each(ADDRESSES)('permission sets at %s (objectstack#41280)', (_label, base) => {
+  it('a permission set\'s create is Setup\'s own page, never Studio', async () => {
+    mount(`${base}/permission/new?scope=environment`);
+    expect(await screen.findByTestId('permission-sets-page')).toBeInTheDocument();
+    expect(where()).toBe(`${base}/permission/new?scope=environment`);
+    expect(screen.queryByTestId('studio')).toBeNull();
+  });
+});
+
+describe.each(ADDRESSES)('positions at %s (objectstack#41277)', (_label, base) => {
+  it('a position\'s create is Setup\'s own page, never Studio', async () => {
+    mount(`${base}/position/new?scope=environment`);
+    expect(await screen.findByTestId('positions-page')).toBeInTheDocument();
+    expect(where()).toBe(`${base}/position/new?scope=environment`);
+    expect(screen.queryByTestId('studio')).toBeNull();
   });
 });

@@ -271,8 +271,11 @@ export interface MetadataListOptions {
    * position's `_holderCount` and `_grantedPermissionSets`, read where the
    * authorization resolver enforces them (objectstack#25333). A server that
    * predates it, or a type it does not apply to, serves the list unchanged.
+   * `'usage'` on the `permission` list adds each set's `_usedByPositions`,
+   * `_holderCount` and `_directHolderCount`, read the same way
+   * (objectstack#41280).
    */
-  include?: 'grants';
+  include?: 'grants' | 'usage';
 }
 
 /**

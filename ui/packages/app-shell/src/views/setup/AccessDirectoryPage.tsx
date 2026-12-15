@@ -25,6 +25,10 @@
  *
  * Studio's directory keeps its own title and face.
  *
+ * Positions are Setup's own pages (objectstack#41277): the `position` list's
+ * address serves the searchable positions list, and each position opens on
+ * its page below it, never in Studio (`SetupPositionsPage`).
+ *
  * Gated by {@link ACCESS_DIRECTORY_CAPABILITY}, read exactly as Studio's entry
  * gate reads it (`holdsAccessDirectoryCapability`): opening the directory from
  * Setup must not widen who sees it (objectstack#37565). Without it the page
@@ -43,6 +47,8 @@ import { t, tFormat, useMetadataLocale } from '../metadata-admin/i18n.js';
 import {
   ACCESS_DIRECTORY_CAPABILITY,
   ACCESS_DIRECTORY_PATH,
+  SETUP_PERMISSION_SETS_TYPE,
+  SETUP_POSITIONS_TYPE,
   accessDirectoryLocation,
   holdsAccessDirectoryCapability,
 } from './accessDirectory.js';
@@ -52,6 +58,13 @@ const MetadataDirectoryPage = React.lazy(() =>
 );
 const MetadataResourceListPage = React.lazy(() =>
   import('../metadata-admin/index.js').then((m) => ({ default: m.MetadataResourceListPage })),
+);
+// objectstack#41277 — the positions list and each position's page.
+const SetupPositionsPage = React.lazy(() =>
+  import('./positions/SetupPositionsPage.js').then((m) => ({ default: m.SetupPositionsPage })),
+);
+const SetupPermissionSetsPage = React.lazy(() =>
+  import('./permission-sets/SetupPermissionSetsPage.js').then((m) => ({ default: m.SetupPermissionSetsPage })),
 );
 
 /** The host the pages read: the cross-package leg's shape, rooted here. */
@@ -114,6 +127,8 @@ export function AccessDirectoryPage(): React.ReactElement {
               index
               element={<MetadataDirectoryPage title={title} setupFace />}
             />
+            <Route path={`${SETUP_POSITIONS_TYPE}/*`} element={<SetupPositionsPage />} />
+            <Route path={`${SETUP_PERMISSION_SETS_TYPE}/*`} element={<SetupPermissionSetsPage />} />
             <Route path=":type" element={<MetadataResourceListPage />} />
           </Routes>
         </React.Suspense>

@@ -167,7 +167,7 @@ export const de: PlatformTranslationData = {
       keys: {
         timezone: {
           label: 'Standard-Zeitzone',
-          help: 'Bestimmt, was „heute“ in Formeln bedeutet, wie Berichte Datumswerte gruppieren und wie Datum und Uhrzeit angezeigt werden. Dies ist die für die Organisation geltende Zeitzone: Das Feld „Zeitzone“ im Organisationsdatensatz ändert sie nicht. Akzeptiert jeden IANA-Zeitzonennamen (z. B. Europe/Berlin).',
+          help: 'Bestimmt, was „heute“ in Formeln bedeutet, wie Berichte Datumswerte gruppieren und wie Datum und Uhrzeit angezeigt werden. Akzeptiert jeden IANA-Zeitzonennamen (z. B. Europe/Berlin).',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) Los Angeles',

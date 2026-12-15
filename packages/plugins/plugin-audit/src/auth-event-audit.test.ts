@@ -432,6 +432,49 @@ describe('a refused sign-in and a lockout each land as a ledger row about the ac
     });
   });
 
+  it('binding events (ADR-0166 D5) are rows about the person, crediting the person unless another actor is named', async () => {
+    const { engine } = await boot();
+    const sink = createAuthEventAuditSink({ getEngine: () => engine as any });
+
+    await sink.recordAuthEvent({
+      action: 'identity_linked',
+      userId: 'usr_1',
+      sessionId: 'ses_ignored',
+      context: { provider_id: 'corp-im', endpoint: '/callback/:id' },
+    });
+    await sink.recordAuthEvent({
+      action: 'identity_unlinked',
+      userId: 'usr_1',
+      context: { provider_id: 'corp-im', endpoint: '/unlink-account' },
+    });
+    // An administrator's unlink names a different actor than its subject (the O5 route).
+    await sink.recordAuthEvent({
+      action: 'identity_unlinked',
+      userId: 'usr_1',
+      actor: 'usr_admin',
+      context: { provider_id: 'corp-im', endpoint: '/admin/unlink-account' },
+    });
+
+    const [linked] = await ledgerRows(engine, { action: 'identity_linked' });
+    expect(linked.user_id).toBe('usr_1');
+    expect(linked.object_name).toBe('sys_user');
+    expect(linked.record_id).toBe('usr_1');
+    expect(linked.actor).toBe('usr_1');
+    expect(JSON.parse(String(linked.metadata))).toEqual({ provider_id: 'corp-im', endpoint: '/callback/:id' });
+    const unlinked = await ledgerRows(engine, { action: 'identity_unlinked' });
+    expect(unlinked.map((r: any) => [r.object_name, r.record_id, r.actor]).sort()).toEqual([
+      ['sys_user', 'usr_1', 'usr_1'],
+      ['sys_user', 'usr_1', 'usr_admin'],
+    ]);
+  });
+
+  it('a binding event without a subject writes no row', async () => {
+    const { engine } = await boot();
+    const sink = createAuthEventAuditSink({ getEngine: () => engine as any });
+    await sink.recordAuthEvent({ action: 'identity_linked', context: { provider_id: 'corp-im' } });
+    expect(await ledgerRows(engine, { action: 'identity_linked' })).toHaveLength(0);
+  });
+
   it('a session event still names its session and credits its subject', async () => {
     // The account target must not leak onto the session class.
     const { engine } = await boot();

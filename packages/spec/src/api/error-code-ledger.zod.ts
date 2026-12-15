@@ -665,6 +665,7 @@ export const ERROR_CODE_LEDGER = {
     'INVALID_REQUEST',
   ],
   '@objectstack/plugin-auth': [
+    'ACCOUNT_LINK_ID_TOKEN_REFUSED', // 400 on POST /link-social whose body carries `idToken`, for every provider, before the vendor's handler runs (ADR-0166 D1 rule 5, `identity-link.ts`): the id-token form of an explicit link never asks the validateUserInfo gate that compares addresses, so only the redirect form is served; `details.location` is `body.idToken`
     'ACCOUNT_LOCKED',
     'ASYNC_NOT_SUPPORTED',
     'AUTH_CONFIG_ERROR',
@@ -1578,6 +1579,14 @@ export const ERROR_CODE_LEDGER = {
     // Its own code because the consumer's branch is its own: retrying with a
     // permitted mode helps, and no edit of the package is needed.
     'INSTALL_MODE_NOT_PERMITTED',
+    // [#41204] install-local refused a managed install whose agent the save
+    // door's agent schema refuses (step 1c-agent-bounds,
+    // `marketplace-install-local-agent-bounds.ts` `agentSpecInstallRefusal`),
+    // 422, by the plugin's OWN Hono route, before any write; `details.failedItem`
+    // and `details.path` name the agent. The code the unmanaged install's
+    // copy answers the same agent with (through the save door), registered
+    // under `@objectstack/metadata-protocol`: provenance, not identity.
+    'INVALID_METADATA',
     'INVALID_REQUEST',
     'MANIFEST_CONFLICT',             // manifest_id already defined by local code
     'MARKETPLACE_PROXY_FAILED',

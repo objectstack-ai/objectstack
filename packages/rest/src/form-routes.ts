@@ -77,7 +77,7 @@ import {
 import { isEmptyForRequired, isMissing } from '@objectstack/core';
 import type { CreateDataRequest, GetMetaItemsRequest, PublicFormSubmitResponse } from '@objectstack/spec/api';
 import { isPublicFormServedField, PUBLIC_FORM_SERVER_MANAGED_FIELDS } from '@objectstack/spec/security';
-import { renderValidationMessage } from '@objectstack/spec/system';
+import { renderValidationMessage, resolveBundleLocale } from '@objectstack/spec/system';
 import {
     formIntakeLayer,
     openFormAt,
@@ -179,6 +179,59 @@ function formBodyOf(item: unknown): any {
         body[key] = value;
     }
     return body;
+}
+
+/**
+ * The shape a visitor locale must have to be used by the submit door: a 2- or
+ * 3-letter primary language subtag, then subtags of 1 to 8 letters or digits,
+ * so a singleton (an extension's `u`, a private use `x`) and the sequence it
+ * opens keep the tag: `en-US-u-ca-gregory` and `de-DE-x-foo` are kept.
+ */
+const VISITOR_LOCALE_SHAPE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
+const VISITOR_LOCALE_MAX_LENGTH = 35;
+
+/**
+ * Normalise the visitor locale: `requested` (the first `Accept-Language` tag
+ * or `?locale=`) is kept only when it is BCP-47 shaped and at most 35
+ * characters long; otherwise the deployment's default locale
+ * (`getDefaultLocale()`, feature-detected) answers, else no locale at all.
+ */
+function normalisedVisitorLocale(requested: string | undefined, i18n: any): string | undefined {
+    if (typeof requested === 'string' && requested.length <= VISITOR_LOCALE_MAX_LENGTH
+        && VISITOR_LOCALE_SHAPE.test(requested)) return requested;
+    try {
+        const def = typeof i18n?.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined;
+        return typeof def === 'string' && def.length > 0 ? def : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * The locale the door's own refusals are rendered in: `locale` negotiated
+ * through `resolveBundleLocale` against what the i18n service's
+ * `getLocales()` reports it holds, the question the engine's
+ * `negotiatedMessageLocale` (`engine-validation-messages.ts`) asks for the
+ * write's refusals. A served adapter's `t()` resolves a locale exactly and
+ * then falls to its declared fallback, so an un-negotiated `es-MX` would read
+ * an `en` override where the engine reads the `es` one. `locale` passes
+ * through untouched when there is nothing to negotiate against (no service,
+ * no `getLocales`, an empty, non-array or throwing answer) or no match.
+ */
+function negotiatedDoorLocale(locale: string | undefined, i18n: any): string | undefined {
+    if (!locale || typeof i18n?.getLocales !== 'function') return locale;
+    let available: unknown;
+    try {
+        available = i18n.getLocales();
+    } catch {
+        return locale;
+    }
+    if (!Array.isArray(available) || available.length === 0) return locale;
+    const offered: Record<string, true> = {};
+    for (const code of available) {
+        if (typeof code === 'string' && code.length > 0) offered[code] = true;
+    }
+    return resolveBundleLocale(offered, locale) ?? locale;
 }
 
 /**
@@ -770,11 +823,54 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                 // context, so it reaches every context an app-authored hook
                 // or action body elevates from this one, and the organization
                 // wall judges such an elevated body as the guest entry.
+                //
+                // `locale` is the visitor's: `extractLocale` over the request,
+                // then the deployment's default, as the form's GET reads it,
+                // then normalised (`normalisedVisitorLocale`): a tag that is
+                // malformed or over 35 characters is replaced by the
+                // deployment's default locale, where the GET keeps the raw
+                // tag. A well-formed tag is kept as the GET reads it, so a
+                // validation rule's refusal is rendered from the bundle in the
+                // language the form's labels were served in, as the record
+                // door renders it for a signed-in caller. It says how to
+                // speak, not who is speaking: the engine builds no hook
+                // session from a locale alone. A service that cannot be
+                // resolved leaves the request's own parse, normalised the same
+                // way with no default to fall to.
+                //
+                // [#41375] The door's own refusals below (`required`, the file
+                // field's `public_form_file_refused`, `invalid_option`) speak
+                // the same locale: rendered from the catalog
+                // (`renderValidationMessage`) with the service's `t` as the
+                // deployment's override hook, both asked in `messageLocale`,
+                // the visitor locale negotiated against the service's
+                // `getLocales()` (`negotiatedDoorLocale`) as the engine
+                // negotiates before it renders the object-level refusal of the
+                // same code. The write's `context.locale` stays the
+                // un-negotiated tag: the engine negotiates that itself.
+                let visitorLocale: string | undefined;
+                let messageI18n: any;
+                try {
+                    messageI18n = await this.resolveI18nService(environmentId, req);
+                    visitorLocale = normalisedVisitorLocale(this.extractLocale(req, messageI18n), messageI18n);
+                } catch {
+                    messageI18n = undefined;
+                    visitorLocale = normalisedVisitorLocale(this.extractLocale(req), undefined);
+                }
+                const messageLocale = negotiatedDoorLocale(visitorLocale, messageI18n);
+                const doorT = typeof messageI18n?.t === 'function' ? messageI18n.t : undefined;
+                const doorMessageOptions = {
+                    ...(messageLocale ? { locale: messageLocale } : {}),
+                    ...(doorT
+                        ? { translate: (key: string, locale: string) => doorT.call(messageI18n, key, locale) as string }
+                        : {}),
+                };
                 const context: any = {
                     publicFormGrant: { object: match.object },
                     permissions: ['guest_portal'],
                     anonymous: true,
                     principalKind: 'guest',
+                    ...(visitorLocale ? { locale: visitorLocale } : {}),
                 };
 
                 const p = await this.resolveProtocol(environmentId, req);
@@ -885,7 +981,7 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                         refused.push({
                             field: name,
                             code: 'required',
-                            message: renderValidationMessage({ messageKey: 'required', label, field: name, params: {} }),
+                            message: renderValidationMessage({ messageKey: 'required', label, field: name, params: {} }, doorMessageOptions),
                             label,
                         });
                     }
@@ -897,8 +993,7 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                         refused.push({
                             field: name,
                             code: 'invalid_value',
-                            message: `${label} cannot take a file here: an anonymous public-form submission carries no file. `
-                                + 'Leave it empty, or sign in and provide the file from your account.',
+                            message: renderValidationMessage({ messageKey: 'public_form_file_refused', label, field: name, params: {} }, doorMessageOptions),
                             label,
                         });
                     }
@@ -927,8 +1022,8 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                                     label,
                                     field: name,
                                     params: { allowed, value: String(elements[outside]) },
-                                })
-                                : renderValidationMessage({ messageKey: 'invalid_option', label, field: name, params: { allowed } }),
+                                }, doorMessageOptions)
+                                : renderValidationMessage({ messageKey: 'invalid_option', label, field: name, params: { allowed } }, doorMessageOptions),
                             label,
                             constraint: { allowed },
                             // The offending element, as the engine's multi-valued

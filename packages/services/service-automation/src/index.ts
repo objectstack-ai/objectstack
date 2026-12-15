@@ -267,6 +267,17 @@ export {
 } from './runtime-identity.js';
 export type { RunDataContext, RunIdentityContext } from './runtime-identity.js';
 
+// The vendor app-credential token exchange (ADR-0143 D2.2, open tier): one
+// stateless call that trades an app id and secret for a vendor token. Exported
+// for hosts that keep their own token cache in front of it; the per-dispatch
+// handle that the connector runtime uses stays internal.
+export { APP_CREDENTIAL_EXCHANGES, requestAppCredentialToken } from './oauth2-grant/app-credential.js';
+export type {
+    AppCredentialExchange,
+    AppCredentialToken,
+    AppCredentialTokenRequest,
+} from './oauth2-grant/app-credential.js';
+
 // Built-in node executors (ADR-0018). These are seeded by AutomationServicePlugin
 // and exported for advanced hosts that build a custom engine. They are functions,
 // not plugins — the platform's foundational nodes are built in, not installed.

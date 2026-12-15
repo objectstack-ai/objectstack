@@ -9,7 +9,9 @@
  * `logout` audit rows, the principal-session renewal hold and the ADR-0151 D2
  * refusal of a session or a sign-in credential for an AI service account — and the
  * `sys_user.source` provenance stamp (cloud ADR-0024 D4) that
- * `account.create.after` runs, moved out of `auth-manager.ts` whole.
+ * `account.create.after` runs, moved out of `auth-manager.ts` whole. Added
+ * since the move: the ADR-0166 D2 token stop, on `account.create.before` and
+ * on `account.update.before` (`oidc-provider-entries.ts`).
  *
  * A MOVE, not a redesign. Each function below is the body of the
  * `AuthManager` method of the same name as it stood, re-indented one level
@@ -56,7 +58,7 @@ import {
 } from './implicit-account-linking.js';
 import { withSystemReadContext } from './objectql-adapter.js';
 import { firstPasswordMark, noteAccountCreatedInRequest } from './credential-change-ends-prior-access.js';
-import { emitAuthSessionAuditEvent, loginEventFor, logoutEventFor, signInClientFingerprint } from './auth-session-audit.js';
+import { emitAuthSessionAuditEvent, identityLinkedEventFor, identityUnlinkedEventFor, loginEventFor, logoutEventFor, signInClientFingerprint } from './auth-session-audit.js';
 import { ipAllowListRefusalEventFor, ipRefusalAuditBoundFor } from './ip-allow-list-refusal-audit.js';
 import { sessionPolicyHoldFor, withSessionPolicyHold } from './session-policy-hold.js';
 import { holdPrincipalSessionExpiry } from './principal-session-mint.js';
@@ -70,9 +72,10 @@ import { LOCKED_ACCOUNT_ROW_FIELDS, refuseLockedAccountSession } from './auth-ma
 import { refuseDevSeedCredentialSession, stampDevSeedCredential } from './dev-seed-credential.js';
 import { PLATFORM_IDP_PROVIDER_ID } from './implicit-account-linking.js';
 import { PENDING_SSO_SOURCE } from './pending-sso-marker.js';
-import { settleSsoSignInProvider } from './sso-session-provider.js';
+import { markSessionSignInRecording, settleSsoSignInProvider } from './sso-session-provider.js';
 import { endRegistrationsBeforeAccountDelete, RemovedAccountRegistrationsNotEnded } from './removed-account-registrations.js';
 import { resolveAttributedUserId } from './auth-actor-attribution.js';
+import { withheldTokenColumns } from './oidc-provider-entries.js';
 
 /**
  * The `AuthManager` members the functions below read — every one of them, and
@@ -125,6 +128,9 @@ export function composeDatabaseHooks(
   };
   const stamp = async (account: any, ctx: any) => {
     await clearUnlink(account, ctx);
+    // ADR-0166 D5: every binding a person gains is audited (`identity_linked`,
+    // never the password row). Never throws: the sink reports a lost row.
+    await emitAuthSessionAuditEvent(this.config.getAuditSink?.(), identityLinkedEventFor(account, ctx));
     await this.stampIdentitySource(account, ctx);
     // The development seed's stamp, on the password credential of an account
     // the seed creates (`dev-seed-credential.ts`). Never throws.
@@ -148,7 +154,25 @@ export function composeDatabaseHooks(
     if (hostResult === false) return false;
     const hostData = hostResult && typeof hostResult === 'object' && 'data' in hostResult ? (hostResult as any).data : undefined;
     const mark = await firstPasswordMark({ ...account, ...(hostData ?? {}) }, ctx);
+    // [ADR-0166 D2, D6 T4] A binding of a provider whose function `getToken`
+    // answers the tokens stores none of them unless its entry opts in
+    // (`oidc-provider-entries.ts`). Last, so nothing written before it puts a
+    // token back.
+    const withheld = withheldTokenColumns(this.config.oidcProviders, { ...account, ...(hostData ?? {}) });
+    if (withheld) return { data: { ...(hostData ?? {}), ...(mark ?? {}), ...withheld } };
     return mark ? { data: { ...(hostData ?? {}), ...mark } } : hostResult;
+  };
+  // The same stop on the vendor's `updateAccount`: a later link or sign-in of
+  // an existing binding writes its tokens there, with `providerId` in the
+  // update data. Every token column is written NULL, so a token stored before
+  // the stop applied is cleared rather than kept.
+  const hostAccountUpdateBefore = (host as any)?.account?.update?.before;
+  const accountUpdateBefore = async (update: any, ctx: any) => {
+    const hostResult = hostAccountUpdateBefore ? await hostAccountUpdateBefore(update, ctx) : undefined;
+    if (hostResult === false) return false;
+    const hostData = hostResult && typeof hostResult === 'object' && 'data' in hostResult ? (hostResult as any).data : undefined;
+    const withheld = withheldTokenColumns(this.config.oidcProviders, { ...update, ...(hostData ?? {}) });
+    return withheld ? { data: { ...(hostData ?? {}), ...withheld } } : hostResult;
   };
   const hostAccountAfter = (host as any)?.account?.create?.after;
   const after = hostAccountAfter
@@ -182,6 +206,16 @@ export function composeDatabaseHooks(
       );
       throw e;
     }
+    return result;
+  };
+
+  // ADR-0166 D5: a person's own unlink (`/unlink-account`) is audited AFTER
+  // the row is gone, so a refused or failed unlink records nothing
+  // (`identity_unlinked`). Never throws: the sink reports a lost row.
+  const hostAccountDeleteAfter = (host as any)?.account?.delete?.after;
+  const accountDeleteAfter = async (account: any, ctx: any) => {
+    const result = hostAccountDeleteAfter ? await hostAccountDeleteAfter(account, ctx) : undefined;
+    await emitAuthSessionAuditEvent(this.config.getAuditSink?.(), identityUnlinkedEventFor(account, ctx));
     return result;
   };
 
@@ -444,7 +478,7 @@ export function composeDatabaseHooks(
   // impersonation or minted session gets a session for one, whatever runs
   // after it. See service-account-identity.ts.
   const SESSION_USER_ROW_FIELDS = [...SESSION_ADMISSION_ROW_FIELDS, ...LOCKED_ACCOUNT_ROW_FIELDS];
-  const sessionBefore = async (session: any, ctx: any) => {
+  const judgeSessionCreate = async (session: any, ctx: any) => {
     // [#33181] The same one read of the row carries the columns the next
     // refusal judges: a pending person holds no session but the platform
     // sign-in's, and a ban holds on a kernel without the vendor admin plugin
@@ -479,6 +513,15 @@ export function composeDatabaseHooks(
     await refuseUnadmittedScoping(final?.userId, final?.activeOrganizationId, ctx, final);
     if (hasData || candidates) return { data: final };
     return captured === session ? result : { data: captured };
+  };
+  // Every session this version opens records how it was signed in, in the
+  // same insert (`sso-session-provider.ts`, "The marker"): stamped on what the
+  // judgement above admitted, after every host hook, so no hook drops it.
+  const sessionBefore = async (session: any, ctx: any) => {
+    const result = await judgeSessionCreate(session, ctx);
+    if (result === false) return false;
+    const admitted = result && typeof result === 'object' && 'data' in result ? { ...session, ...(result as any).data } : session;
+    return { data: markSessionSignInRecording(admitted, ctx) };
   };
 
   // [#8144] The `login` / `logout` audit writers (#7675 sub-issue A). See
@@ -652,9 +695,14 @@ export function composeDatabaseHooks(
         before: accountBefore,
         after,
       },
+      update: {
+        ...((host as any)?.account?.update ?? {}),
+        before: accountUpdateBefore,
+      },
       delete: {
         ...((host as any)?.account?.delete ?? {}),
         before: accountDeleteBefore,
+        after: accountDeleteAfter,
       },
     },
     user: {

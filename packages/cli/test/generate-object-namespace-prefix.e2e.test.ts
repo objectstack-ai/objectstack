@@ -102,7 +102,9 @@ beforeAll(async () => {
   );
   writeFileSync(
     join(dirs.broken, 'src', 'objects', 'index.ts'),
-    read(join(dirs.broken, 'src', 'objects', 'index.ts')) + "export { default as legacy } from './legacy.object';\n",
+    // The copied file still declares the starter's binding; it is re-exported
+    // under a name of its own, beside the starter object's own line.
+    read(join(dirs.broken, 'src', 'objects', 'index.ts')) + "export { MyAppItem as Legacy } from './legacy.object.js';\n",
   );
 
   // Sequential on purpose: cold CLI starts in a container several agents share.
