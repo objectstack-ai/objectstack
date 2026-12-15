@@ -270,11 +270,15 @@ function resolveAll(entryFiles: string[]): { files: string[]; missing: string[] 
       if (!visited.has(dep)) queue.push(dep);
     }
   }
-  // Only `src/**/*.zod.ts` ships in the published package (`files` allowlist in
-  // package.json) — a pointer to any other src file 404s in a consumer's
-  // node_modules (#skills-review: lazy-schema.ts, visibility.ts,
-  // public-auth-features.ts all leaked through transitive imports). Traverse
-  // through non-shipping files (they may import shipping ones) but never list them.
+  // Skill pointers name `src/**/*.zod.ts` sources only. The published package's
+  // `files` allowlist ships every one of them plus a short, file-by-file list of
+  // zod-free neighbours they import (the #40029 enum twins and helper modules),
+  // and nothing else of src/ — a pointer to any other src file 404s in a
+  // consumer's node_modules (#skills-review: lazy-schema.ts, visibility.ts,
+  // public-auth-features.ts all leaked through transitive imports). A neighbour
+  // is reached by following its `*.zod.ts` file's import, so it is never listed
+  // either. Traverse through non-pointer files (they may import shipping ones)
+  // but never list them.
   const shipped = [...visited].filter((rel) => rel.endsWith('.zod.ts'));
   return { files: shipped.sort(), missing };
 }

@@ -3376,6 +3376,14 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "回写字段",
         helpText: "运行结果写入的对象及其文本、多行文本或 Markdown 字段。对象或字段不存在、或字段为其他类型时，发布会被拒绝。"
       },
+      "writeBack.object": {
+        label: "对象",
+        helpText: "运行结果写入其记录的对象。"
+      },
+      "writeBack.field": {
+        label: "字段",
+        helpText: "运行结果写入的该对象字段：文本、多行文本或 Markdown 字段。请先选择对象，列表中会列出它的字段。"
+      },
       trigger: {
         label: "触发器",
         helpText: "代理何时在后台运行：回写对象的记录新建（create）、修改（update）或两者之一（write）时，且可选的 CEL 条件（基于 record 和 previous）成立。需要先设置回写目标。只改了回写字段的编辑不会触发运行。仅在部署提供后台运行服务时生效。"

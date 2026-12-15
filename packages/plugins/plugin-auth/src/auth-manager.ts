@@ -27,6 +27,7 @@ import {
 import {
   type LinkingAuthContext,
 } from './implicit-account-linking.js';
+import { providerDisplayName, SOCIAL_PROVIDER_NAMES } from './provider-display-name.js';
 import { IdpLocaleSync, type IdpLocaleClaim } from './idp-locale-claim.js';
 import type { IDataEngine } from '@objectstack/core';
 import {
@@ -6112,22 +6113,10 @@ export class AuthManager {
     if (this.config.socialProviders) {
       for (const [id, providerConfig] of Object.entries(this.config.socialProviders)) {
         if (providerConfig.enabled !== false) {
-          // Map provider ID to friendly name
-          const nameMap: Record<string, string> = {
-            google: 'Google',
-            github: 'GitHub',
-            microsoft: 'Microsoft',
-            apple: 'Apple',
-            facebook: 'Facebook',
-            twitter: 'Twitter',
-            discord: 'Discord',
-            gitlab: 'GitLab',
-            linkedin: 'LinkedIn',
-          };
-
           socialProviders.push({
             id,
-            name: nameMap[id] || id.charAt(0).toUpperCase() + id.slice(1),
+            // The provider's friendly name (`provider-display-name.ts`).
+            name: SOCIAL_PROVIDER_NAMES[id] || id.charAt(0).toUpperCase() + id.slice(1),
             enabled: true,
             type: 'social' as const,
           });
@@ -8192,5 +8181,10 @@ export class AuthManager {
    */
   public getDataEngine(): IDataEngine | undefined {
     return this.config.dataEngine;
+  }
+
+  /** The name a person reads for sign-in provider `providerId` (`provider-display-name.ts`). */
+  public getProviderDisplayName(providerId: string): string {
+    return providerDisplayName(providerId, this.config.oidcProviders);
   }
 }

@@ -61,11 +61,11 @@ function rig(extra: Partial<Record<string, any[]>> = {}) {
       ],
       sys_user_permission_set: [
         // A direct grant to a person who already holds the set through a position: counted once.
-        { user_id: 'u2', permission_set: 'crm_sales_mgr', organization_id: ALPHA },
-        { user_id: 'u3', permission_set: 'region_export', organization_id: ALPHA, valid_until: '2026-12-31T00:00:00Z' },
+        { user_id: 'u2', permission_set: 'crm_sales_mgr', organization_id: ALPHA, granted_by: 'admin' },
+        { user_id: 'u3', permission_set: 'region_export', organization_id: ALPHA, valid_until: '2026-12-31T00:00:00Z', granted_by: 'admin' },
         // Expired direct grant.
-        { user_id: 'u1', permission_set: 'region_export', organization_id: ALPHA, valid_until: '2026-12-01T00:00:00Z' },
-        { user_id: 'u9', permission_set: 'region_export', organization_id: BETA },
+        { user_id: 'u1', permission_set: 'region_export', organization_id: ALPHA, valid_until: '2026-12-01T00:00:00Z', granted_by: 'admin' },
+        { user_id: 'u9', permission_set: 'region_export', organization_id: BETA, granted_by: 'admin' },
         ...(extra.sys_user_permission_set ?? []),
       ],
       ...(extra.sys_metadata_activation ? { sys_metadata_activation: extra.sys_metadata_activation } : {}),
@@ -109,7 +109,7 @@ describe('describePermissionSetReach (objectstack#41280)', () => {
   it('judges a direct grant by the holder it resolves to, as §6b does', async () => {
     // A grant naming a set no catalog body answers confers nothing: not counted.
     const unresolved = await describePermissionSetReach(
-      rig({ sys_user_permission_set: [{ user_id: 'u1', permission_set: 'ghost_set', organization_id: ALPHA }] }),
+      rig({ sys_user_permission_set: [{ user_id: 'u1', permission_set: 'ghost_set', organization_id: ALPHA, granted_by: 'admin' }] }),
       ALPHA,
       { nowMs: NOW },
     );
@@ -118,7 +118,7 @@ describe('describePermissionSetReach (objectstack#41280)', () => {
 
     // A grant with no package column resolves to the package that holds the
     // set; that holder's switch-off is the one asked.
-    const grant = { user_id: 'u1', permission_set: 'acme_export', organization_id: ALPHA };
+    const grant = { user_id: 'u1', permission_set: 'acme_export', organization_id: ALPHA, granted_by: 'admin' };
     const on = await describePermissionSetReach(rig({ sys_user_permission_set: [grant] }), ALPHA, { nowMs: NOW });
     expect(on.directHolders?.get('acme_export')).toBe(1);
     const off = await describePermissionSetReach(
@@ -136,7 +136,7 @@ describe('describePermissionSetReach (objectstack#41280)', () => {
   it('withholds a stale-column grant beside a grant bound to the holder it reads, as §6b does', async () => {
     // The column names a package that no longer serves the set: read as a null
     // one, it lands on com.acme.app, the package u1's other grant is bound to.
-    const stale = { user_id: 'u1', permission_set: 'acme_export', permission_set_package: 'com.acme.gone', organization_id: ALPHA };
+    const stale = { user_id: 'u1', permission_set: 'acme_export', permission_set_package: 'com.acme.gone', organization_id: ALPHA, granted_by: 'admin' };
     // The bound grant's window is closed: it grants nothing, and the stale grant does not grant in its place.
     const boundClosed = { ...stale, permission_set_package: 'com.acme.app', valid_until: '2026-12-01T00:00:00Z' };
     const withheld = await describePermissionSetReach(rig({ sys_user_permission_set: [stale, boundClosed] }), ALPHA, { nowMs: NOW });
@@ -145,5 +145,24 @@ describe('describePermissionSetReach (objectstack#41280)', () => {
     // CONTROL: beside no bound grant the stale grant reads as before.
     const alone = await describePermissionSetReach(rig({ sys_user_permission_set: [stale] }), ALPHA, { nowMs: NOW });
     expect(alone.directHolders?.get('acme_export')).toBe(1);
+  });
+
+  it('counts a grant the platform maintains in the reach, never as a personal exception (objectstack#41281)', async () => {
+    const reach = await describePermissionSetReach(
+      rig({
+        sys_user_permission_set: [
+          // Written by the system: `granted_by` null (ADR-0118 D1).
+          { user_id: 'u1', permission_set: 'acme_export', organization_id: ALPHA, granted_by: null },
+          // The reconcile's marker typed into the reason of a set the reconcile never grants: just text, an exception.
+          { user_id: 'u2', permission_set: 'acme_export', organization_id: ALPHA, granted_by: 'u9', reason: 'auto-org-admin-grant: granted from membership grade' },
+          // Given by hand: an exception.
+          { user_id: 'u3', permission_set: 'acme_export', organization_id: ALPHA, granted_by: 'admin', reason: 'Q4 audit' },
+        ],
+      }),
+      ALPHA,
+      { nowMs: NOW },
+    );
+    expect(reach.holders?.get('acme_export')).toBe(3);
+    expect(reach.directHolders?.get('acme_export')).toBe(2);
   });
 });

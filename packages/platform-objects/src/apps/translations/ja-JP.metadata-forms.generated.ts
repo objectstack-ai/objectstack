@@ -3376,6 +3376,14 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "書き戻し先",
         helpText: "実行結果を書き込むオブジェクトと、そのテキスト・テキストエリア・Markdown 項目。存在しないオブジェクトや項目、他の型の項目を指定すると公開は拒否されます。"
       },
+      "writeBack.object": {
+        label: "オブジェクト",
+        helpText: "実行結果をレコードに書き込むオブジェクト。"
+      },
+      "writeBack.field": {
+        label: "項目",
+        helpText: "実行結果を書き込む、そのオブジェクトの項目（テキスト・テキストエリア・Markdown 項目）。先にオブジェクトを選ぶと、その項目が一覧に表示されます。"
+      },
       trigger: {
         label: "トリガー",
         helpText: "エージェントがバックグラウンドで実行されるタイミング：書き戻し先オブジェクトのレコードの作成（create）、更新（update）、またはそのいずれか（write）のとき、任意の CEL 条件（record と previous が対象）が成り立つ場合。書き戻し先の設定が必要です。書き戻し項目だけを変更した編集では実行されません。デプロイメントがバックグラウンド実行環境を提供している場合にのみ動作します。"

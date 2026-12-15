@@ -63,7 +63,7 @@ import {
 } from '@objectstack/spec';
 import { SystemObjectName } from '@objectstack/spec/system';
 import type { AuthzPosture, TenancyPosture } from '@objectstack/spec/security';
-import { postureEnforcesWall } from '@objectstack/spec/security';
+import { isSystemPermissionSetGrant, postureEnforcesWall } from '@objectstack/spec/security';
 import { isValueDomainMember } from '@objectstack/spec/shared';
 import type { AuthSessionApi, EffectivePermissionSetOrigin } from '@objectstack/spec/contracts';
 
@@ -2150,7 +2150,9 @@ export async function countPositionHolders(
  *    stale column beside a bound grant dropped, and switched off asked at the
  *    holder it resolved to ({@link permissionSetSwitchedOff}). A person reached
  *    both ways is counted once.
- *  - `directHolders` — the people the direct grants alone reach.
+ *  - `directHolders` — the people a personal exception reaches: a direct grant
+ *    an administrator gave by hand, never one the platform maintains
+ *    (`isSystemPermissionSetGrant`, objectstack#41281).
  *
  * Both counts are `null` when no count is a fact: no active organization, or a
  * read that came back at its limit (a truncated read is not a count). A set is
@@ -2185,7 +2187,7 @@ export async function describePermissionSetReach(
   const [members, userPositionRows, grantRows] = await Promise.all([
     tryFind(ql, 'sys_member', { organization_id: tenantId }, limit, undefined, MEMBER_HOLDER_ROW_COLUMNS),
     tryFind(ql, 'sys_user_position', { organization_id: tenantId }, limit),
-    tryFind(ql, 'sys_user_permission_set', { organization_id: tenantId }, limit, undefined, ['user_id', ...GRANT_ROW_COLUMNS]),
+    tryFind(ql, 'sys_user_permission_set', { organization_id: tenantId }, limit, undefined, ['user_id', 'granted_by', 'reason', ...GRANT_ROW_COLUMNS]),
   ]);
   if (members.length >= limit || userPositionRows.length >= limit || grantRows.length >= limit) {
     return { positionsBySet, holders: null, directHolders: null };
@@ -2222,6 +2224,10 @@ export async function describePermissionSetReach(
   };
   const boundByUser = new Map([...group(grantRows)].map(([userId, rows]) => [userId, boundGrantPackages(rows)]));
   const grantsByUser = new Map<string, string[]>();
+  // [objectstack#41281] The sets each person holds by a grant an administrator
+  // gave by hand: the personal exceptions. A grant the platform maintains
+  // (`isSystemPermissionSetGrant`) still reaches its holder, and is never one.
+  const exceptionsByUser = new Map<string, string[]>();
   for (const row of directGrants) {
     const userId = userOf(row);
     if (!userId) continue;
@@ -2230,6 +2236,7 @@ export async function describePermissionSetReach(
     if (staleGrantBesideBoundGrant(row, body.packageId, boundByUser.get(userId) ?? new Map())) continue;
     if (permissionSetSwitchedOff(disabled, body.packageId, body.name)) continue;
     grantsByUser.set(userId, [...(grantsByUser.get(userId) ?? []), body.name]);
+    if (!isSystemPermissionSetGrant(row)) exceptionsByUser.set(userId, [...(exceptionsByUser.get(userId) ?? []), body.name]);
   }
   const reached = new Map<string, Set<string>>();
   const direct = new Map<string, Set<string>>();
@@ -2245,10 +2252,8 @@ export async function describePermissionSetReach(
     for (const position of held) {
       for (const set of inForce.get(position) ?? []) add(reached, set, userId);
     }
-    for (const set of grantsByUser.get(userId) ?? []) {
-      add(reached, set, userId);
-      add(direct, set, userId);
-    }
+    for (const set of grantsByUser.get(userId) ?? []) add(reached, set, userId);
+    for (const set of exceptionsByUser.get(userId) ?? []) add(direct, set, userId);
   }
   const counts = (from: Map<string, Set<string>>) => new Map([...from].map(([set, users]) => [set, users.size]));
   return { positionsBySet, holders: counts(reached), directHolders: counts(direct) };

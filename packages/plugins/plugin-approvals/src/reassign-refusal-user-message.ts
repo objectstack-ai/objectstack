@@ -73,3 +73,29 @@ export function reassignSubmitterRefusalUserMessage(
   const inReader = render ? compose((key, params) => render(approvalMessageKey(key), params)) : undefined;
   return inReader ?? compose((key, params) => interpolate(enMessages[key], params))!;
 }
+
+/**
+ * The end user's half of the reassign door's refusal of a target already
+ * pending on the request's step (`reassign` in `approval-service.ts`): the
+ * thrown `VALIDATION_FAILED` error's `userMessage`, beside a `message` that
+ * keeps its English, the target's address included, for the developer and
+ * the log.
+ *
+ * `target.position` is the label of the position the target addresses;
+ * absent, the target names a person, and `target.person` is that person's
+ * display name. With neither (no name could be read, or the target is an
+ * address that names no person or position), the sentence says "the person
+ * you chose" and names no one, never the id or the address. With `render`,
+ * the reader's language; a pack that lacks the sentence answers it in English.
+ */
+export function reassignAlreadyPendingUserMessage(
+  target: { person?: string; position?: string },
+  render?: ApprovalSentenceRender,
+): string {
+  const [id, params]: [ApprovalMessageId, Record<string, string>] = target.position !== undefined
+    ? ['approvalReassignRefusedAlreadyPendingPosition', { position: target.position }]
+    : target.person
+      ? ['approvalReassignRefusedAlreadyPending', { person: target.person }]
+      : ['approvalReassignRefusedAlreadyPendingUnnamed', {}];
+  return (render ? render(approvalMessageKey(id), params) : undefined) ?? interpolate(enMessages[id], params);
+}
