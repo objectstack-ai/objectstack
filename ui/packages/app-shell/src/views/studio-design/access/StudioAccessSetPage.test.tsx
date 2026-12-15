@@ -16,6 +16,8 @@
 
 import '@testing-library/jest-dom/vitest';
 import '@objectstack/spec/security';
+// The closure hook loads this lazily; pay that load during collection (check:test-source-alias).
+import '@objectstack/lint';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';

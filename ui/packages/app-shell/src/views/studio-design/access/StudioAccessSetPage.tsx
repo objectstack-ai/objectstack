@@ -217,8 +217,12 @@ export function StudioAccessSetPage({
   }
 
   const item: StudioAccessItem = { name, body: current, draft: loaded.fromDraft, published: listed?.published ?? true };
-  const label = accessLabelOf(item);
-  const description = accessDescriptionOf(item);
+  // The header reads the list's (translated) label and description until the edit changes them;
+  // the editor's buffer is the untranslated authored body, which is what a save writes.
+  const editedText = !!edit && (edit.label !== base.label || edit.description !== base.description);
+  const shown = !editedText && listed ? listed : item;
+  const label = accessLabelOf(shown);
+  const description = accessDescriptionOf(shown);
   const used = packagePositionsUsing(name, data.positions);
   const suggestionBlock = suggestionBlockOf(current, declared);
   const suggested = isSuggested(current);
@@ -412,8 +416,8 @@ export function StudioAccessSetPage({
       )}
       {dialog === 'edit' && (
         <EditSetDialog
-          label={label}
-          description={description}
+          label={accessLabelOf(item)}
+          description={accessDescriptionOf(item)}
           onClose={() => setDialog(null)}
           onDone={(nextLabel, nextDescription) => {
             const next: SetDefinition = { ...current, label: nextLabel };

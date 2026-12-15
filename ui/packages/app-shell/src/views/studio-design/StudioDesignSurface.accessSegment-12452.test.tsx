@@ -27,6 +27,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The surface's reach loads this lazily; pay that load during collection (check:test-source-alias).
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
