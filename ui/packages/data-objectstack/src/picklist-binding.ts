@@ -1,5 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { FieldType as SpecFieldType, REFERENCE_VALUE_TYPES } from '@objectstack/spec/data';
+
 /**
  * The served form of a picklist-bound field, turned back into the authored
  * form before a writer that seeded its body from a served read PUTs it
@@ -31,8 +33,10 @@
  * EVERY field that names a picklist leaves without `options` — not only the one
  * the author edited, because the whole document is re-sent and any bound field
  * in it is refused. A field that names no picklist is not touched at all: its
- * inline `options` stay byte-identical. No other key of any field, and no key of
- * the document, is touched.
+ * inline `options` stay byte-identical. One other key is dropped, for the same
+ * reason — a stray `reference` on a field whose type reads none (see
+ * {@link withoutStrayReference}). No other key of any field, and no key of the
+ * document, is touched.
  *
  * "Names a picklist" is the spec's own test, `picklist !== undefined` (the
  * `FieldSchema` refinement), so this drops `options` on exactly the fields the
@@ -70,7 +74,7 @@ export function dropServedPicklistOptions<T extends Record<string, unknown>>(bod
   if (Array.isArray(fields)) {
     let changed = false;
     const next = fields.map((def) => {
-      const stripped = withoutServedOptions(def);
+      const stripped = toAuthoredField(def);
       if (stripped !== def) changed = true;
       return stripped;
     });
@@ -83,7 +87,7 @@ export function dropServedPicklistOptions<T extends Record<string, unknown>>(bod
     // and drop it (the hazard `MetadataService.toFieldsMap` documents).
     const next = Object.fromEntries(
       Object.entries(fields as Record<string, unknown>).map(([name, def]) => {
-        const stripped = withoutServedOptions(def);
+        const stripped = toAuthoredField(def);
         if (stripped !== def) changed = true;
         return [name, stripped];
       }),
@@ -93,6 +97,11 @@ export function dropServedPicklistOptions<T extends Record<string, unknown>>(bod
   return body;
 }
 
+/** One field in its authored form — the same reference when there is nothing to drop. */
+function toAuthoredField(def: unknown): unknown {
+  return withoutStrayReference(withoutServedOptions(def));
+}
+
 /** One field without its served `options` — the same reference when there is nothing to drop. */
 function withoutServedOptions(def: unknown): unknown {
   if (!def || typeof def !== 'object' || Array.isArray(def)) return def;
@@ -100,5 +109,53 @@ function withoutServedOptions(def: unknown): unknown {
   if (record.picklist === undefined) return def;
   if (!Object.prototype.hasOwnProperty.call(record, 'options')) return def;
   const { options: _served, ...authored } = record;
+  return authored;
+}
+
+const SPEC_FIELD_TYPES: ReadonlySet<string> = new Set(SpecFieldType.options);
+
+/**
+ * Does a `reference` mean anything on a field of this type? The same set the
+ * Studio field designer's `readsReference` answers (`@object-ui/app-shell`,
+ * `views/metadata-admin/previews/object-fields-io.ts`): the four types whose
+ * value names a record (`REFERENCE_VALUE_TYPES`, read from the installed
+ * contract) and `summary`, whose `reference` names its child object to the
+ * roll-up checks. Spelled here rather than imported because `app-shell`
+ * depends on this package, not the other way round; the app-shell pin
+ * `ObjectFieldInspector.referenceNameVisible-29629.test.tsx` holds the two
+ * answers equal over every spec field type.
+ */
+function readsReference(type: string): boolean {
+  return REFERENCE_VALUE_TYPES.has(type) || type === 'summary';
+}
+
+/**
+ * One field without a stray `reference` — the same reference when there is
+ * nothing to drop.
+ *
+ * A shipped build of the field inspector kept `reference` on a retype (a
+ * `lookup` retyped to `text` saved as text with the old target on it). The
+ * publish gate refuses such a key (`field/reference-on-non-reference-type`)
+ * whatever the edit, and the designer neither shows nor clears it on those
+ * types. The designer's read door (`readFields`) already drops it, but only a
+ * body whose `fields` were written back through it; an object-level edit (an
+ * OWD change, a relabel of the object) re-sends the stored field as it was
+ * served. Dropping it here, on the conversion every object save path applies,
+ * makes such a save come out publishable. Nothing is lost: on these types the
+ * key linked no record.
+ *
+ * Judged only on a type the spec declares: an undeclared or retired type
+ * string is left as it is (the parse refuses it first, and its `reference` may
+ * be what a migration needs). A `user` field naming an object other than
+ * `sys_user` is NOT this case — `user` reads a reference, and the spec leaves
+ * that repair to the author.
+ */
+function withoutStrayReference(def: unknown): unknown {
+  if (!def || typeof def !== 'object' || Array.isArray(def)) return def;
+  const record = def as Record<string, unknown>;
+  if (!Object.prototype.hasOwnProperty.call(record, 'reference')) return def;
+  const type = record.type;
+  if (typeof type !== 'string' || !SPEC_FIELD_TYPES.has(type) || readsReference(type)) return def;
+  const { reference: _stray, ...authored } = record;
   return authored;
 }
