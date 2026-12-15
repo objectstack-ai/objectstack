@@ -366,8 +366,10 @@ export function PageHeader({
             ))}
             {column ? (
               // Location, not a heading: the column holds the page's `h1`.
+              // Muted, regular weight: a location line under which the
+              // column's 24px title is the page's name (aesthetic review).
               <span
-                className="min-w-0 max-w-full shrink-0 truncate text-sm font-medium leading-5 text-foreground"
+                className="min-w-0 max-w-full shrink-0 truncate text-sm leading-5 text-muted-foreground"
                 data-testid="page-header-name"
               >
                 {title}

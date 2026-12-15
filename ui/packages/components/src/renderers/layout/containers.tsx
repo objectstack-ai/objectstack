@@ -3790,7 +3790,7 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
       {...headerAria}
     >
       <div className="flex items-center justify-between gap-4">
-        <div className="flex flex-col">
+        <div className="flex flex-col gap-1">
           {explicitTitle && (titleDemoted ? (
             <h2 className="text-2xl font-semibold tracking-tight">{explicitTitle}</h2>
           ) : (
