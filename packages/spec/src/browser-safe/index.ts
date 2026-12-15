@@ -116,6 +116,8 @@ export {
   countAuthorableFields,
   deriveRecordFlowSurface,
   deriveRecordSurface,
+  type RecordFlowSurface,
+  type RecordSurface,
 } from '../data/record-surface';
 export {
   fieldGroupsPlaceRelationship,
@@ -146,7 +148,12 @@ export {
 } from '../identity/membership-role';
 
 // ── kernel ──────────────────────────────────────────────────────────────────
-export { customizationBasePackageId, customizationPackageId } from '../kernel/customization-package';
+export {
+  customizationBasePackageId,
+  customizationPackageId,
+  type CustomizationDerivation,
+  type CustomizationPackageIdRefusal,
+} from '../kernel/customization-package';
 export { INSTALL_MODES } from '../kernel/install-modes';
 export { stripReadDecorations } from '../kernel/metadata-read-decorations';
 export { deriveNamespaceFromPackageId, validateObjectNamespacePrefix } from '../kernel/namespace-prefix';
