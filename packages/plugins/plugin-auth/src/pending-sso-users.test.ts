@@ -2088,3 +2088,48 @@ describe('[#34651] the import result table reads members of a real row answer', 
     expect(unanswered, `row answers: ${JSON.stringify(rows)}`).toEqual([]);
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [#41302] admin/roster-states: the host's roster states, mounted and gated
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('[#41302] admin/roster-states answers what the host reports, behind the platform-admin gate', () => {
+  const LAPSED = { state: 'invitation_lapsed', since: '2026-12-14T10:00:00.000Z' } as const;
+  const reportingHost = (asked: string[][]): EnvironmentUserHost => ({
+    userAdded: () => {},
+    userDeactivated: () => {},
+    userReactivated: () => {},
+    readRosterStates: async (ids) => {
+      asked.push([...ids]);
+      return { [ids[0]!]: LAPSED, usr_not_asked: { state: 'removed_from_organization', since: LAPSED.since } };
+    },
+  });
+
+  it('managed: a platform administrator reads the states of the ids they name', async () => {
+    const asked: string[][] = [];
+    const s = await managedStage({ host: reportingHost(asked) });
+    const res = await s.fire('/admin/roster-states', { userIds: [s.ids.member, s.ids.idp] }, s.bearers.admin);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, data: { states: { [s.ids.member]: LAPSED } } });
+    expect(asked).toEqual([[s.ids.member, s.ids.idp]]);
+  });
+
+  it('a caller without platform-admin standing is refused and no host is asked', async () => {
+    const asked: string[][] = [];
+    const s = await managedStage({ host: reportingHost(asked) });
+    const v = await verdict(await s.fire('/admin/roster-states', { userIds: [s.ids.member] }, s.bearers.member));
+    expect(v.status).toBe(403);
+    expect(asked).toEqual([]);
+  });
+
+  it('CONTROL: off a managed environment, or with no host, the answer is no states', async () => {
+    const asked: string[][] = [];
+    const s = await stage({ host: reportingHost(asked) });
+    const res = await s.fire('/admin/roster-states', { userIds: [s.ids.member] }, s.bearers.admin);
+    expect(await res.json()).toEqual({ success: true, data: { states: {} } });
+    expect(asked).toEqual([]);
+    const bare = await managedStage({ host: 'none' });
+    const none = await bare.fire('/admin/roster-states', { userIds: [bare.ids.member] }, bare.bearers.admin);
+    expect(await none.json()).toEqual({ success: true, data: { states: {} } });
+  });
+});
