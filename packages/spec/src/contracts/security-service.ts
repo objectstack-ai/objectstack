@@ -172,7 +172,12 @@ export interface PermissionSetUsageSummary {
    * `sys_user_permission_set`).
    */
   holderCount: number | null;
-  /** How many of them hold it by a direct grant; `null` exactly when `holderCount` is. */
+  /**
+   * How many of them hold it by a personal exception: a direct grant an
+   * administrator gave by hand. A grant the platform maintains
+   * (`isSystemPermissionSetGrant`) reaches its holder and is in `holderCount`,
+   * never here. `null` exactly when `holderCount` is.
+   */
   directHolderCount: number | null;
 }
 

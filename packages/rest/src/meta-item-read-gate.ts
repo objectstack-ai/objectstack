@@ -5008,7 +5008,8 @@ async function describeMetaPositionList(sources: MetaListAnswerSources, list: an
  *  - `_holderCount` — how many distinct people it reaches in the caller's
  *    active organization, through those positions or a direct grant, or
  *    `null` when no count is a fact for this caller;
- *  - `_directHolderCount` — how many of them hold it by a direct grant.
+ *  - `_directHolderCount` — how many of them hold it by a personal exception:
+ *    a direct grant an administrator gave, not one the platform maintains.
  *
  * All three are the security service's answer (`describePermissionSetUsage`),
  * read where the resolver enforces them; this step only places them. Opt-in,

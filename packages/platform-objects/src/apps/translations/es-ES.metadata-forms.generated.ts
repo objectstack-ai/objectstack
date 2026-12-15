@@ -3376,6 +3376,14 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Destino de escritura",
         helpText: "El objeto y el campo de texto, área de texto o markdown donde se escribe la respuesta de una ejecución. La publicación rechaza un objeto o campo que no existe, y un campo de cualquier otro tipo."
       },
+      "writeBack.object": {
+        label: "Objeto",
+        helpText: "El objeto en cuyos registros una ejecución escribe su respuesta."
+      },
+      "writeBack.field": {
+        label: "Campo",
+        helpText: "El campo de ese objeto en el que se escribe la respuesta: un campo de texto, área de texto o markdown. Elija primero el objeto; la lista ofrece sus campos."
+      },
       trigger: {
         label: "Disparador",
         helpText: "Cuándo se ejecuta el agente en segundo plano: al crear (create), actualizar (update) o cualquiera de los dos (write) un registro del objeto de escritura, si se cumple la condición CEL opcional sobre record y previous. Requiere un destino de escritura. Una edición que solo cambia el campo de escritura nunca inicia una ejecución. Solo funciona donde la implantación ofrece un ejecutor en segundo plano."
