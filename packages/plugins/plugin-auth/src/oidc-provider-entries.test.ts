@@ -10,6 +10,10 @@
  */
 
 import { describe, expect, it } from 'vitest';
+// The manager reaches `@objectstack/core/egress` through a lazy import on the
+// request path; its first load is paid here, at module load, never inside a
+// clocked case (`check:test-source-alias`).
+import '@objectstack/core/egress';
 import { RESERVED_AUTHORIZATION_PARAMS } from '@better-auth/core/oauth2';
 import { AuthManager } from './auth-manager.js';
 import {
