@@ -124,12 +124,22 @@
  * ViewItem record's `config`, `list`, each `listViews.<key>`, bound by its own
  * `data.object` before the entry's `objectName` / `object`), and on each
  * `object-grid`, `object-kanban` and `list-view` page block (bound by the
- * block's `dataSource.object` before its own `objectName`, or a `list-view`
- * block's `data.object`, the bindings `validate-sortable-fields.ts` reads).
- * The same reading and exclusions as above. Not judged: an object's own
- * `listViews` (the object door, outside this ruling's doors), a block bound
- * to no object of its own, and a report (its `conditionalFormatting` is not a
- * key: the parse refuses it).
+ * block's `dataSource.object` before its own position: `objectName` on a grid,
+ * as `validate-sortable-fields.ts` reads it, `objectName` on a board, as
+ * `ObjectKanbanPropsSchema` declares it, and `data.object` on a `list-view`
+ * block). An `api` `dataSource` names no object, so the block's own position
+ * binds it: the renderer mounts that binding's answer as the expression root
+ * `data` and still fetches the rows from the object.
+ * The same reading and exclusions as above. Not judged: a list view or block
+ * handed rows of its own, which are not the object's stored records and may
+ * hold the label itself (a list view's `data.provider` stated as anything but
+ * `object`, the same skip as `validate-list-view-field-refs.ts` and
+ * `validate-preset-comparands.ts`; an `object-grid`'s value-provider `data`,
+ * bare `data` array or, with no `data`, `staticData`, the rungs of
+ * `resolveRecordSourceConfig`; an `object-kanban`'s `data` cards, which bypass
+ * the object query), an object's own `listViews` (the object door, outside
+ * this ruling's doors), a block bound to no object of its own, and a report
+ * (its `conditionalFormatting` is not a key: the parse refuses it).
  */
 
 import { referenceTargetOf } from '@objectstack/spec/data';
@@ -565,8 +575,10 @@ const CONDITIONAL_FORMATTING_CONSEQUENCE = [
 /**
  * [#40293] The page blocks that paint rows through a list view's
  * `conditionalFormatting`, and the position in `properties` that names the
- * object each binds when no `dataSource.object` does (the bindings
- * `validate-sortable-fields.ts` reads for the same blocks).
+ * object each binds when no `dataSource.object` does: a grid's as
+ * `validate-sortable-fields.ts` reads it, a board's as
+ * `ObjectKanbanPropsSchema.objectName` declares it, a `list-view` block's as
+ * its `ListViewSchema` `data.object`.
  */
 const FORMATTING_BLOCK_OBJECT_PROP: Readonly<Record<string, readonly string[]>> = {
   'object-grid': ['objectName'],
@@ -579,6 +591,26 @@ const nameOf = (v: unknown): string | undefined => (typeof v === 'string' && v.l
 /** A list view's own object binding: `data: { provider: 'object', object }`. */
 const listViewObject = (listView: AnyRec): string | undefined =>
   isRec(listView.data) ? nameOf(listView.data.object) : undefined;
+
+/**
+ * Whether a list view or page block hands the renderer rows of its own, so
+ * the rows its rules style are not the bound object's stored records and may
+ * hold an option's label as written. A list view (and a `list-view` block):
+ * `data.provider` stated as anything but `object`. An `object-grid`: `data`
+ * on any provider but `object`, a bare `data` array (the props channel lifts
+ * it to value rows), or, with no `data`, a `staticData` array — the rungs of
+ * `resolveRecordSourceConfig`. An `object-kanban`: any `data`, which replaces
+ * the board's own fetch. Such rows are never judged.
+ */
+function handsItsOwnRows(listView: AnyRec, blockType: string | undefined): boolean {
+  const data = listView.data;
+  if (blockType === 'object-kanban') return Boolean(data);
+  if (blockType === 'object-grid') {
+    if (Array.isArray(data)) return true;
+    if (!data) return Array.isArray(listView.staticData);
+  }
+  return isRec(data) && data.provider !== undefined && data.provider !== 'object';
+}
 
 /** One list view a `views[]` entry carries, with its binding and location. */
 interface ListViewSite {
@@ -601,7 +633,7 @@ function viewListSites(stack: AnyRec): ListViewSite[] {
     const label = nameOf(view.name) ?? nameOf(view.objectName) ?? `#${vi}`;
     const fallback = nameOf(view.objectName) ?? nameOf(view.object);
     const add = (listView: unknown, where: string, basePath: string) => {
-      if (!isRec(listView)) return;
+      if (!isRec(listView) || handsItsOwnRows(listView, undefined)) return;
       sites.push({ listView, objectName: listViewObject(listView) ?? fallback, where, basePath });
     };
     if (view.viewKind === 'list' && !isRec(view.config)) add(view, `view '${label}'`, `views[${vi}]`);
@@ -628,6 +660,7 @@ function pageBlockSites(stack: AnyRec): ListViewSite[] {
       const objectProp = type === undefined ? undefined : FORMATTING_BLOCK_OBJECT_PROP[type];
       if (!objectProp || !isRec(component.properties)) continue;
       const props = component.properties;
+      if (handsItsOwnRows(props, type)) continue;
       let bound: unknown = props;
       for (const key of objectProp) bound = isRec(bound) ? bound[key] : undefined;
       const dataSource = isRec(component.dataSource) ? component.dataSource : undefined;
@@ -650,9 +683,13 @@ function pageBlockSites(stack: AnyRec): ListViewSite[] {
  * are those of the object the list view binds, read from the stack's
  * `objects` (at the publish door, the objects the runtime gate carries beside
  * the written view or page). A binding to no object this stack holds is not
- * judged. The `conditional-formatting-option-label` half of
- * {@link validateValidationRuleOptionLabels}, alone. Pure `(stack) => findings`;
- * never throws.
+ * judged, nor a list view or block handed rows of its own (a non-`object`
+ * `data.provider`, a grid's `staticData`, a board's `data` cards): those rows
+ * are not the object's stored records. The `conditional-formatting-option-label`
+ * half of {@link validateValidationRuleOptionLabels}, alone. Pure
+ * `(stack) => findings`; never throws. A test seam: exported from this module
+ * for the tests, kept off the package's `index.ts`, where the rule ships
+ * through the entry and the `CONDITIONAL_FORMATTING_OPTION_LABEL` id.
  */
 export function validateConditionalFormattingOptionLabels(stack: unknown): ValidationRuleOptionLabelFinding[] {
   const findings: ValidationRuleOptionLabelFinding[] = [];

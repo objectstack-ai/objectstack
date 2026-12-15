@@ -184,11 +184,14 @@ export const CONDITIONAL_FORMATTING_OPTION_LABEL_EXPLANATION: RuleExplanation = 
       'is true on every row: it styles every row and no rule after it is ever reached.',
     'Reported in each `conditionalFormatting[].condition` of a view\'s list views (`list`, each `listViews` entry, ' +
       'and a flattened list view) and of an `object-grid`, `object-kanban` or `list-view` page block, against the ' +
-      'options of the object the list view or block binds (its `data.object` or `dataSource.object`, then the ' +
-      'view\'s or block\'s `objectName`). Only when the label is the comparand of that field: `F == \'L\'`, ' +
+      'options of the object the list view or block binds: a list view by its `data.object`, then the view\'s ' +
+      '`objectName` or `object`; a block by its `dataSource.object`, then its `objectName` (a `list-view` block: ' +
+      'its `data.object`). Only when the label is the comparand of that field: `F == \'L\'`, ' +
       '`F != \'L\'`, `\'L\' == F`, `\'L\' != F`, or a member of `F in [...]`, with `F` read as `record.F`. The ' +
       'membership spelling `\'L\' in F` on a multiselect or checkboxes field is not read.',
-    'Not reported: an object\'s own `listViews`, a block bound to no object of its own, a label that is also some ' +
+    'Not reported: a list view or block handed rows of its own, which are not the object\'s stored records (a ' +
+      '`data.provider` other than `object`, an `object-grid`\'s `staticData`, an `object-kanban`\'s `data` cards), ' +
+      'an object\'s own `listViews`, a block bound to no object of its own, a label that is also some ' +
       'option\'s value, a literal that is neither a label nor a value (a stored value may lie outside the ' +
       'options), a readonly field, a field whose options come from a shared picklist or that two object ' +
       'extensions both declare, a label holding a quote or a backslash, and a predicate in a dialect other than ' +

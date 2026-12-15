@@ -991,6 +991,73 @@ describe('#40293 — a list view\'s conditionalFormatting comparing a choice fie
       expect(validateConditionalFormattingOptionLabels(stack)).toEqual([]);
     });
 
+    /**
+     * L2 S1 on PR #41376: rows a list view or block is handed are not the
+     * bound object's stored records and may hold the label as written, so a
+     * label rule there styles them today. Each case is paired with the same
+     * site bound to the object's store, which is refused, so a pin cannot
+     * pass by judging nothing.
+     */
+    describe('#40293 — a list view or block handed rows of its own is not judged', () => {
+      const ROWS = [{ name: 'A', status: 'Confirmed' }];
+      const paths = (stack: Record<string, unknown>) => validateConditionalFormattingOptionLabels({ objects: [ORDER, TASK], ...stack }).map((f) => f.path);
+
+      it('a view\'s list view on data.provider value: list, a listViews entry and a flattened list view', () => {
+        const value = { provider: 'value', items: ROWS };
+        const views = [
+          view(LABEL, { list: { type: 'grid', data: value, conditionalFormatting: cf(LABEL) } }),
+          view(VALUE, { listViews: { inline: { label: 'Inline', data: value, conditionalFormatting: cf(LABEL) } } }),
+          { name: 'fx_flat', objectName: 'fx_order', viewKind: 'list', data: value, conditionalFormatting: cf(LABEL) },
+        ];
+        expect(paths({ views })).toEqual([]);
+        const v = atViewDoor(views[0]);
+        expect(cfFindings(v.errors), dump(v)).toEqual([]);
+        // Control: the same list view on the object provider is refused.
+        expect(paths({ views: [view(LABEL, { list: { type: 'grid', data: { provider: 'object', object: 'fx_order' }, conditionalFormatting: cf(LABEL) } })] })).toEqual([
+          'views[0].list.conditionalFormatting[0].condition',
+        ]);
+      });
+
+      it('an object-grid on value-provider data, on a bare data array, or on staticData with no data', () => {
+        const blocks = [
+          block('object-grid', LABEL, { objectName: 'fx_order', data: { provider: 'value', items: ROWS } }),
+          block('object-grid', LABEL, { objectName: 'fx_order', data: ROWS }),
+          block('object-grid', LABEL, { objectName: 'fx_order', staticData: ROWS }),
+        ];
+        expect(paths({ pages: [page(...blocks)] })).toEqual([]);
+        const p = atPageDoor(page(...blocks));
+        expect(cfFindings(p.errors), dump(p)).toEqual([]);
+        // Control: object-provider data outranks staticData (the first rung wins), so those rows are the store's.
+        expect(paths({ pages: [page(block('object-grid', LABEL, { objectName: 'fx_order', data: { provider: 'object', object: 'fx_order' }, staticData: ROWS }))] })).toEqual([
+          'pages[0].regions[0].components[0].properties.conditionalFormatting[0].condition',
+        ]);
+      });
+
+      it('an object-kanban with static data cards', () => {
+        const kanban = block('object-kanban', LABEL, { objectName: 'fx_order', data: ROWS });
+        expect(paths({ pages: [page(kanban)] })).toEqual([]);
+        const p = atPageDoor(page(kanban));
+        expect(cfFindings(p.errors), dump(p)).toEqual([]);
+      });
+
+      it('a list-view block on data.provider value, even beside a dataSource.object', () => {
+        const listBlock = block('list-view', LABEL, { data: { provider: 'value', items: ROWS } }, { dataSource: { object: 'fx_order' } });
+        expect(paths({ pages: [page(listBlock)] })).toEqual([]);
+      });
+    });
+
+    it('⭐ an api dataSource beside objectName is judged: its answer is the expression root data, and the rows still come from the object', () => {
+      const api = { provider: 'api', read: { url: '/api/v1/orders/summary' } };
+      const p = atPageDoor(page(
+        block('object-grid', LABEL, { objectName: 'fx_order' }, { dataSource: api }),
+        block('object-kanban', LABEL, { objectName: 'fx_order' }, { dataSource: api }),
+      ));
+      expect(cfFindings(p.errors).map((f) => f.path), dump(p)).toEqual([
+        'pages[0].regions[0].components[0].properties.conditionalFormatting[0].condition',
+        'pages[0].regions[0].components[1].properties.conditionalFormatting[0].condition',
+      ]);
+    });
+
     it('another block type, and an object\'s own listViews (the object door, not this ruling\'s), are not judged', () => {
       const stack = {
         objects: [{ ...ORDER, listViews: { all: { label: 'All', conditionalFormatting: cf(LABEL) } } }],

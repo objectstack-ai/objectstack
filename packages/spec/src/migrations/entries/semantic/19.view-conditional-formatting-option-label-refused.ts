@@ -19,7 +19,9 @@ export const entry: SemanticMigration = {
     + 'member of FIELD in [...], in: a view\'s list, each listViews entry and a flattened list view, bound by its '
     + 'data.object, then the view\'s objectName or object; and an object-grid, object-kanban or list-view page '
     + 'block, bound by its dataSource.object, then its objectName (a list-view block: its data.object). Not the '
-    + 'shape: an object\'s own listViews, a field\'s own conditionalFormatting, a block bound to no object of its '
+    + 'shape: a list view or block handed rows of its own, which are not the object\'s stored records (a '
+    + 'data.provider other than object, an object-grid\'s staticData or bare data array, an object-kanban\'s data '
+    + 'cards), an object\'s own listViews, a field\'s own conditionalFormatting, a block bound to no object of its '
     + 'own, the membership spelling \'L\' in FIELD, a label that is also some option\'s value, a literal that is '
     + 'neither, a readonly field, a field bound to a shared picklist, a field two object extensions both declare, a '
     + 'label holding a quote or a backslash, a predicate in a dialect other than CEL',
