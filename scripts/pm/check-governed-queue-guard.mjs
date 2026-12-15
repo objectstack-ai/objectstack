@@ -3466,8 +3466,13 @@ export async function ruledNarrowingArm({ body, paths, repo, stage, recordBody =
   const ref = readOneBareLine(body, RULING_REF_KEY, null);
   if (ref.state === 'missing') reasons.push(`the PR body carries no \`${RULING_REF_KEY}:\` line quoting the maintainer's words that chose this narrowing`);
   else if (ref.state !== 'read') reasons.push(`the PR body's \`${RULING_REF_KEY}:\` line is unreadable: ${ref.reason ?? 'no reason recorded'}`);
-  const governed = Array.isArray(paths) ? governedPathsIn(paths, repo) : null;
-  if (governed === null) reasons.push('its paths were not read, so a governed path cannot be ruled out');
+  let governed;
+  try {
+    governed = Array.isArray(paths) ? governedPathsIn(paths, repo) : 'its paths were not read, so a governed path cannot be ruled out';
+  } catch (error) {
+    governed = `its paths could not be judged against the governed register (${String(error?.message ?? error).split('\n')[0]})`;
+  }
+  if (typeof governed === 'string') reasons.push(governed);
   else if (governed.length > 0) reasons.push(`it touches a governed path (${governed.flatMap((s) => s.files ?? []).slice(0, 3).join(', ')}), which lands by its own tier and never on this arm`);
   reasons.push(...lowRiskRecordLineReasons(stage));
   if (stage?.measured === true && stage.located === 'found') {
