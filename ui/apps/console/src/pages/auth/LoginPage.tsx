@@ -107,6 +107,7 @@ import { useHandoffClientName } from './handoffClientName';
 // share ONE implementation — objectui#4181. Behaviour here is unchanged.
 import { withConsoleBase } from '../../utils/consoleBase';
 import { holdLinkRefusalForLanding } from '../../components/LinkRefusalNotice';
+import { SIGNUP_DISABLED, signupDisabledLanding, signupDisabledMessage } from './signupDisabledArrival';
 
 /** The auth API base the direct sign-in door lives under (`main.tsx`'s `AUTH_URL`). */
 const AUTH_URL = `${import.meta.env.VITE_SERVER_URL || ''}/api/v1/auth`;
@@ -258,7 +259,9 @@ export function LoginPage() {
     if (!code) return null;
     const description = params.get('error_description');
     const reason = params.get(REFUSAL_REASON_PARAM);
-    return { code, description, reason };
+    // ADR-0166 D3 — the refused provider, beside `signup_disabled`.
+    const link = params.get('link');
+    return { code, description, reason, link };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -384,6 +387,9 @@ export function LoginPage() {
     // (`../../components/LinkRefusalNotice`); a code without a sentence of its
     // own is not carried.
     holdLinkRefusalForLanding(callbackError?.code);
+    // A `signup_disabled` arrival goes on to Linked Accounts to link the refused method.
+    const landing = signupDisabledLanding(callbackError?.code, callbackError?.link)
+      ?? (isSafeRedirect(redirect) ? redirect : '/');
 
     // 3. Auto-select a single org so post-login redirect doesn't bounce
     //    off `RequireOrganization`.
@@ -399,7 +405,7 @@ export function LoginPage() {
       if (organizations.length === 0) {
         // No org yet — let the Console pick (CreateWorkspaceDialog or the
         // org list, depending on `multiOrgEnabled`). Send to root.
-        window.location.assign(withConsoleBase(isSafeRedirect(redirect) ? redirect : '/'));
+        window.location.assign(withConsoleBase(landing));
         return;
       }
       // Multiple orgs, no active selection — surface the picker.
@@ -409,7 +415,7 @@ export function LoginPage() {
 
     if (autoSelectingOrg) return;
 
-    window.location.assign(withConsoleBase(isSafeRedirect(redirect) ? redirect : '/'));
+    window.location.assign(withConsoleBase(landing));
   }, [
     user,
     activeOrganization,
@@ -480,7 +486,11 @@ export function LoginPage() {
           // server's description are written for administrators, so they sit
           // behind a toggle the person can open and pass on.
           <div className="flex flex-col gap-1.5" data-testid="sso-callback-refusal">
-            <AuthErrorBanner message={ssoCallbackRefusalMessage(t, callbackError.code, callbackError.reason)} />
+            <AuthErrorBanner
+              message={callbackError.code === SIGNUP_DISABLED
+                ? signupDisabledMessage(t, callbackError.link, authConfig)
+                : ssoCallbackRefusalMessage(t, callbackError.code, callbackError.reason)}
+            />
             {refusalExits ? <AccessDeniedActions exits={refusalExits} /> : null}
             <details className="px-1 text-xs text-muted-foreground">
               <summary className="cursor-pointer select-none">
