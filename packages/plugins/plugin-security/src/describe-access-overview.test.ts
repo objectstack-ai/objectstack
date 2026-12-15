@@ -179,6 +179,15 @@ describe('[#41282] describeAccessOverview — per object, who reads it', () => {
     expect(exceptions).toEqual({ account: 0, forecast: 1, invoice: 0, note: 0, opportunity: 0 });
   });
 
+  it('a hand-given exception holder who is not a platform administrator is still counted', async () => {
+    const data = tables();
+    // u2 also holds admin_full_access in another organization: no platform standing.
+    data.sys_user_permission_set.push({ user_id: 'u2', organization_id: 'org_b', permission_set: 'admin_full_access', granted_by: 'u9' });
+    const { svc } = await boot(data);
+    const out = await svc.describeAccessOverview!(ADMIN);
+    expect(out.objects.find((o) => o.object === 'forecast')?.exceptionHolderCount).toBe(1);
+  });
+
   it('M1: one predicate — a platform-maintained grant is in neither count, a hand-given one in both', async () => {
     const data = tables();
     // Only two people: u2 (hand-given) and u6 (platform-maintained), both members, no position.

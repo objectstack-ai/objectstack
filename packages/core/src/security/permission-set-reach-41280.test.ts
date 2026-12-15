@@ -71,10 +71,11 @@ function rig(extra: Partial<Record<string, any[]>> = {}) {
       ],
       ...(extra.sys_metadata_activation ? { sys_metadata_activation: extra.sys_metadata_activation } : {}),
       ...(extra.sys_user ? { sys_user: extra.sys_user } : {}),
+      ...(extra.sys_organization ? { sys_organization: extra.sys_organization } : {}),
     }),
     {
       ...definitions,
-      permissions: [...definitions.permissions, { name: 'acme_export', _packageId: 'com.acme.app' }],
+      permissions: [...definitions.permissions, { name: 'acme_export', _packageId: 'com.acme.app' }, { name: 'admin_full_access' }],
     },
   );
 }
@@ -171,6 +172,7 @@ describe('describePermissionSetReach (objectstack#41280)', () => {
   describe('exceptionPeople (objectstack#41282)', () => {
     afterEach(() => {
       delete process.env.OS_PLATFORM_OWNER_EMAIL;
+      delete process.env.OS_TENANCY_POSTURE;
       resetPlatformAdminEmailMemo();
     });
 
@@ -200,6 +202,31 @@ describe('describePermissionSetReach (objectstack#41280)', () => {
       });
       const { exceptionPeople } = await describePermissionSetReach(ql, ALPHA, { nowMs: NOW, exceptionPeople: true });
       expect([...exceptionPeople!.keys()]).toEqual([]);
+    });
+
+    it('leaves out a holder of an anchoring admin_full_access grant, and only them', async () => {
+      process.env.OS_TENANCY_POSTURE = 'single';
+      const ql = rig({
+        sys_organization: [{ id: ALPHA, slug: 'default' }, { id: BETA, slug: 'beta' }],
+        sys_user_permission_set: [
+          // u2: the platform's admin_full_access in the Default Organization anchors standing.
+          { user_id: 'u2', permission_set: 'admin_full_access', organization_id: ALPHA, granted_by: 'admin' },
+          // u3: admin_full_access in another organization anchors nothing — still a person with an exception.
+          { user_id: 'u3', permission_set: 'admin_full_access', organization_id: BETA, granted_by: 'admin' },
+        ],
+      });
+      const { exceptionPeople } = await describePermissionSetReach(ql, ALPHA, { nowMs: NOW, exceptionPeople: true });
+      expect([...exceptionPeople!.keys()]).toEqual(['u3']);
+
+      // An expired anchoring grant confers no standing either: u2 is counted again.
+      const expired = rig({
+        sys_organization: [{ id: ALPHA, slug: 'default' }],
+        sys_user_permission_set: [
+          { user_id: 'u2', permission_set: 'admin_full_access', organization_id: ALPHA, granted_by: 'admin', valid_until: '2026-12-01T00:00:00Z' },
+        ],
+      });
+      const again = await describePermissionSetReach(expired, ALPHA, { nowMs: NOW, exceptionPeople: true });
+      expect([...again.exceptionPeople!.keys()]).toEqual(['u2', 'u3']);
     });
 
     it('is null without an organization, and absent unless asked', async () => {
