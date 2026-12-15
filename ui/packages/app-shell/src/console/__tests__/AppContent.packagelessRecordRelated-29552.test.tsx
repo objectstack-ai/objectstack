@@ -378,11 +378,13 @@ describe('the related lists keep the registry’s order (objectstack#29552)', ()
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('crm_lead'));
     await settle();
 
+    // objectstack#41409 — discovery order: the children as the registry lists
+    // them, each child's FKs in field order, whatever the relationship's type.
     expect(registryRelated('crm_account')).toEqual([
-      'crm_opportunity.account',
       'crm_activity.what',
       'crm_contact.account',
       'crm_lead.account',
+      'crm_opportunity.account',
       'crm_opportunity.partner',
     ]);
     expect(drawnRelated()).toEqual(registryRelated('crm_account'));
@@ -480,12 +482,13 @@ describe('a packaged app’s record route with no declared record page reads its
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('ops_visit'));
     await settle();
 
+    // objectstack#41409 — discovery order, as above.
     expect(registryRelated('crm_account')).toEqual([
-      'crm_opportunity.account',
       'crm_activity.what',
       'ops_visit.account',
       'crm_contact.account',
       'crm_lead.account',
+      'crm_opportunity.account',
       'crm_opportunity.partner',
     ]);
     expect(drawnRelated()).toEqual(registryRelated('crm_account'));
