@@ -159,12 +159,12 @@ template iteration" below.
 > |---|---|---|
 > | `data` bound to the adapter, which has no `status` member | `false` | `false` |
 > | `data` present and `undefined` | `false` | `false` |
-> | no `data` root at all — what you get now unless you publish one | **fails soft to `true`** | **the template's own source characters are printed on screen** |
+> | no `data` root at all — what you get now unless you publish one | **faults: node not rendered** | **the template's own source characters are printed on screen** |
 >
-> Read both columns. The predicate layer fails soft, so
+> Read both columns. A node gate that faults fails closed, so
 > `"visible": "${data.status == 'draft'}"` written against the old wiring was
-> **hidden on every row** and is now **shown on every row**; spelled `"hidden"`
-> it flips the other way. The interpolation layer does not fail soft to
+> **hidden on every row** and still is; spelled `"hidden"` it was shown and
+> is now hidden too. The interpolation layer does not fail soft to
 > anything — it hands back the characters you typed, so a `content` built from
 > a missing root renders the literal text `${data.status == 'draft'}` to the
 > user. The node-gate diagnostic warns about the predicate case.
