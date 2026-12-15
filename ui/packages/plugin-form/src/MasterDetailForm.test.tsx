@@ -679,3 +679,59 @@ describe('MasterDetailForm — a create form starts with initialRows blank lines
     expect(cell(container, 1, 0)).toBeNull();
   });
 });
+
+/**
+ * A starting line left on a non-zero default amount is not saved, so it is not
+ * added either: the on-screen subtotal and the parent `totalField` written in
+ * the create batch both equal the lines the save writes.
+ */
+describe('MasterDetailForm — an untouched starting line adds nothing to the subtotal or the stored total', () => {
+  const taxedParent = { name: 'po', fields: { ref: { type: 'text', label: 'Ref' }, tax_rate: { type: 'number', label: 'Tax Rate' }, total: { type: 'number', label: 'Total' } } };
+  const lineSchema = {
+    name: 'po_line',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      amount: { type: 'number', label: 'Amount', defaultValue: 10 },
+      po: { type: 'master_detail', label: 'PO', reference: 'po' },
+    },
+  };
+  const columns = [
+    { name: 'name', label: 'Name', type: 'text' },
+    { name: 'amount', label: 'Amount', type: 'number' },
+  ];
+  const cell = (container: HTMLElement, row: number, col: number) =>
+    container.querySelector(`[data-cell="${row}-${col}"]`) as HTMLInputElement | null;
+  const digits = (id: string) => (screen.getByTestId(id).textContent ?? '').replace(/[^0-9.]/g, '');
+
+  it('two seeded lines on amount 10, one edited to 25: subtotal and total_field read 25', async () => {
+    const batchTransaction = vi.fn().mockResolvedValue({ results: [{ id: 'po1' }, { id: 'l1' }] });
+    const onSuccess = vi.fn();
+    const ds = makeDataSource({
+      getObjectSchema: vi.fn(async (name: string) => (name === 'po_line' ? lineSchema : taxedParent)),
+      batchTransaction,
+    });
+    const { container } = render(
+      <MasterDetailForm
+        schema={{
+          objectName: 'po',
+          mode: 'create',
+          fields: ['ref', 'tax_rate'],
+          onSuccess,
+          details: [{ childObject: 'po_line', relationshipField: 'po', columns, amountField: 'amount', totalField: 'total', initialRows: 2 }],
+        } as any}
+        dataSource={ds}
+      />,
+    );
+    await waitFor(() => expect(cell(container, 1, 1)?.value).toBe('10'));
+    // Seeded lines nobody touched: nothing is added yet.
+    await waitFor(() => expect(digits('md-subtotal')).toBe('0.00'));
+    fireEvent.change(cell(container, 0, 0)!, { target: { value: 'Bolts' } });
+    fireEvent.change(cell(container, 0, 1)!, { target: { value: '25' } });
+    await waitFor(() => expect(digits('md-subtotal')).toBe('25.00'));
+    fireEvent.click(screen.getByTestId('md-form-submit'));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    const ops = batchTransaction.mock.calls[0][0] as Array<{ object: string; action: string; data?: Record<string, unknown> }>;
+    expect(ops.filter((op) => op.object === 'po_line').map((op) => op.data?.amount)).toEqual([25]);
+    expect(ops[0]).toEqual(expect.objectContaining({ object: 'po', action: 'create', data: expect.objectContaining({ total: 25 }) }));
+  });
+});
