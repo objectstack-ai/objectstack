@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { overviewReturnOf } from './PositionPage.js';
+import { overviewReturnOf } from './overviewReturn.js';
 
 describe('[#41282] the crumb back to the access overview', () => {
   it('reads the overview the page was opened from', () => {

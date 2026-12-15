@@ -46,7 +46,10 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useAdapter: () => held.adapter,
 }));
-vi.mock('@object-ui/permissions', () => ({ usePermissions: () => ({ systemPermissions: held.permissions }) }));
+vi.mock('@object-ui/permissions', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  usePermissions: () => ({ systemPermissions: held.permissions }),
+}));
 vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => held.canWrite }));
 vi.mock('../../metadata-admin/AccessExplainPanel.js', () => ({
   AccessExplainPanel: ({ open }: { open: boolean }) => (open ? <div data-testid="explain-panel" /> : null),
