@@ -305,16 +305,18 @@ describe('the Localization page states what uses the currency', () => {
       type: 'info_banner',
       id: SETTINGS_LIVE_STATUS_BANNER_ID,
       label: 'Default currency locked: USD',
-      bannerText:
-        'In use by 1 object (Invoice) and 1 exchange rate. Converted amounts are stored in this currency. ' +
-        'It can change again only once no exchange rate is recorded and no object declares a home-currency amount.',
       bannerSeverity: 'info',
     });
+    // The way out that follows is the next describe's (#39802).
+    expect(en.bannerText.startsWith(
+      'In use by 1 object (Invoice) and 1 exchange rate. Converted amounts are stored in this currency. ' +
+        'It can change again only once no exchange rate is recorded and no object declares a home-currency amount. ',
+    )).toBe(true);
     const zh = (await call('GET', { 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' })).body.data.manifest.specifiers[0];
     expect(zh.label).toBe('默认币种已锁定：USD');
-    expect(zh.bannerText).toBe(
+    expect(zh.bannerText.startsWith(
       '已被 1 个对象（Invoice）和 1 条汇率使用。换算后的金额都以该币种存储。只有在不再有任何汇率记录、也没有任何对象声明本位币金额之后，才能修改。',
-    );
+    )).toBe(true);
   });
 
   it('warns while the currency is unset and something already needs it', async () => {
@@ -357,13 +359,15 @@ describe('the Localization page says what lifts the lock', () => {
     installSamples(rates, objects);
     const banner = (await call('GET', {})).body.data.manifest.specifiers[0];
     expect(banner).toMatchObject({ id: SETTINGS_LIVE_STATUS_BANNER_ID, label: 'Default currency locked: USD', bannerSeverity: 'info' });
+    const { clearRates, clearObjects } = CURRENCY_LOCK_COPY.en;
     expect(banner.bannerText).toBe(
-      `In use by 1 object (Invoice) and 4 exchange rates. Converted amounts are stored in this currency. ${LIFTS_EN}`,
+      'In use by 1 object (Invoice) and 4 exchange rates. Converted amounts are stored in this currency. ' +
+        `${LIFTS_EN} ${clearRates} ${clearObjects}`,
     );
     const refused = await call('PUT', {}, { currency: 'EUR' });
     expect(refused.status).toBe(400);
     expect(refused.body.error.code).toBe('SETTINGS_VALIDATION');
-    expect(refused.body.error.details.fields[0].message.endsWith(LIFTS_EN)).toBe(true);
+    expect(refused.body.error.details.fields[0].message.endsWith(`${LIFTS_EN} ${clearRates} ${clearObjects}`)).toBe(true);
   });
 
   it('every language: the banner and the refusal carry the same lifting condition', () => {
@@ -407,6 +411,80 @@ describe('the Localization page says what lifts the lock', () => {
     expect((await tenant.call('GET', {})).body.data.manifest.specifiers).toEqual(localizationSettingsManifest.specifiers);
     const pinned = pageRig({ env: { OS_LOCALIZATION_CURRENCY: 'USD' } });
     expect((await pinned.call('GET', {})).body.data.manifest.specifiers).toEqual(localizationSettingsManifest.specifiers);
+  });
+});
+
+/**
+ * objectstack#39802 — on a fresh showcase-shaped instance the sample rows lock
+ * the currency, and the statement said only that the lock lifts "once no
+ * exchange rate is recorded and no object declares a home-currency amount":
+ * no way out. After the condition, the page and the refusal now say how to
+ * clear each kind of use that is present: where the rate rows (sample rows
+ * included) are deleted, and that an object's declaration belongs to the app
+ * that defines it. Whether sample rows should count at all is not changed here.
+ */
+describe('the lock says how to clear what holds it', () => {
+  async function lockedBy(use: { rates: number; invoice: boolean }) {
+    const page = pageRig();
+    await page.svc.set('localization', 'currency', 'USD', ctx);
+    if (use.invoice) page.objects.push(INVOICE);
+    for (let i = 0; i < use.rates; i++) page.rates.push({ organization_id: ORG, currency: 'EUR' });
+    const statement = async (headers: Record<string, string>) =>
+      (await page.call('GET', headers)).body.data.manifest.specifiers[0].bannerText as string;
+    const refusal = async (headers: Record<string, string>) => {
+      const refused = await page.call('PUT', headers, { currency: 'CNY' });
+      expect(refused.status).toBe(400);
+      expect(refused.body.error.code).toBe('SETTINGS_VALIDATION');
+      return refused.body.error.details.fields[0].message as string;
+    };
+    return { statement, refusal };
+  }
+
+  it('rate rows and a declaring object: the page and the refusal end with the same way out, in the caller’s language', async () => {
+    const { statement, refusal } = await lockedBy({ rates: 4, invoice: true });
+    for (const [headers, copy] of [
+      [{}, CURRENCY_LOCK_COPY.en],
+      [{ 'accept-language': 'zh-CN' }, CURRENCY_LOCK_COPY['zh-CN']],
+    ] as const) {
+      const wayOut = [copy.lifts, copy.clearRates, copy.clearObjects].join(copy.sentenceGap);
+      expect((await statement(headers)).endsWith(wayOut)).toBe(true);
+      expect((await refusal(headers)).endsWith(wayOut)).toBe(true);
+    }
+  });
+
+  it('only rate rows: it says where they are deleted, and says nothing about objects', async () => {
+    const { statement, refusal } = await lockedBy({ rates: 2, invoice: false });
+    const { lifts, clearRates, clearObjects } = CURRENCY_LOCK_COPY.en;
+    for (const text of [await statement({}), await refusal({})]) {
+      expect(text.endsWith(`${lifts} ${clearRates}`)).toBe(true);
+      expect(text).not.toContain(clearObjects);
+    }
+  });
+
+  it('only a declaring object: it names the app as what removes it, and says nothing about deleting rates', async () => {
+    const { statement, refusal } = await lockedBy({ rates: 0, invoice: true });
+    const { lifts, clearRates, clearObjects } = CURRENCY_LOCK_COPY.en;
+    for (const text of [await statement({}), await refusal({})]) {
+      expect(text.endsWith(`${lifts} ${clearObjects}`)).toBe(true);
+      expect(text).not.toContain(clearRates);
+    }
+  });
+
+  it('every language: the rate sentence names the page where the rows are deleted', () => {
+    for (const [locale, copy] of Object.entries(CURRENCY_LOCK_COPY)) {
+      expect(copy.clearRates, locale).toContain('→');
+      expect(copy.clearObjects.trim(), locale).not.toBe('');
+      expect([' ', ''], locale).toContain(copy.sentenceGap);
+    }
+  });
+
+  it('CONTROL: an environment pin still names the pin, with no way out an admin cannot take', async () => {
+    const { rates, objects, call } = pageRig({ env: { OS_LOCALIZATION_CURRENCY: 'USD' } });
+    objects.push(INVOICE);
+    rates.push({ organization_id: ORG, currency: 'EUR' });
+    const text = (await call('GET', {})).body.data.manifest.specifiers[0].bannerText as string;
+    expect(text).not.toContain(CURRENCY_LOCK_COPY.en.clearRates);
+    expect(text).not.toContain(CURRENCY_LOCK_COPY.en.clearObjects);
   });
 });
 
