@@ -1190,6 +1190,8 @@ identity to that account automatically (an *implicit* link) only under these rul
   again explicitly from account settings (`POST /api/v1/auth/link-social` while signed in),
   which also ends the refusal. If the unlink cannot be recorded, the unlink itself fails and
   the provider stays linked.
+  An administrator who removes a person's linked provider
+  (`POST /api/v1/auth/admin/unlink-account`) records the same unlink, so the same holds.
 
 An explicit link from account settings does not depend on whether the signed-in user's
 email is verified. It still requires the provider to vouch for the email (a trusted

@@ -1450,6 +1450,97 @@
       ]
     },
     {
+      "id": "identity-auth.admin-unlink-account",
+      "title": "A platform administrator removes another person's linked sign-in method: the binding goes, the provider is recorded as unlinked, no session ends, one audit row names the administrator and the person is told; the password, the platform sign-in and the last sign-in way are refused",
+      "since": "v19",
+      "status": "active",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "api",
+      "personas": [
+        "a platform administrator removing a wrong binding from another person",
+        "the person whose binding was removed",
+        "a signed-in member who is not a platform administrator"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a person (not the administrator) with a password AND one linked social/OIDC identity: link it through identity-auth.linked-accounts-social's local OIDC provider fixture (fixtures.requires[1] there), signed in as that person",
+          "a second person whose ONLY sys_account row is a linked identity (no password row), for the last-sign-in-way clause: sign them up through the same local provider with sign-up allowed on the provider, or remove their password row below the data API in a scratch database",
+          "the person holds a sys_member row (an organization membership), so the notice has an organization to be stamped with; the notice clause reads sys_notification / the person's inbox"
+        ],
+        "knownGaps": [
+          "no console surface calls this route in the open edition: its first caller is the hosted Setup admin page, so the item drives the route directly (surface: api)",
+          "the email half of the notice needs a mail transport; without one, read the sys_notification row and the person's inbox row and record the email delivery as the transport's own outcome"
+        ]
+      },
+      "steps": [
+        "as the person, read GET /api/v1/auth/list-accounts and note the linked identity's row id (accountId) and the password row's id",
+        "as a member who is not a platform administrator, POST /api/v1/auth/admin/unlink-account { userId: the person, accountId: the linked row } — expect 403 PERMISSION_DENIED and the row still listed",
+        "as the platform administrator, POST the same body — expect 200 { userId, accountId, providerId, notified }",
+        "as the person, with the SAME session cookie as before, read GET /api/v1/auth/get-session (still signed in) and GET /api/v1/auth/list-accounts (the linked row is gone, the password row stays)",
+        "read the newest sys_audit_log row with action identity_unlinked for the person: actor = the administrator, context names the provider and endpoint /admin/unlink-account",
+        "read the person's inbox: one notice naming the provider by the name its sign-in button shows",
+        "sign in again through the same provider as the person: it does not link the person again on its own (refused, account_not_linked or the provider's own refusal), until the person links it again from their account settings",
+        "refusals, each changing nothing: the administrator's own row (400 INVALID_REQUEST, details.reason self); another person's row id under this person's userId (404 RESOURCE_NOT_FOUND, the same answer as an unknown id); the password row (409 RESOURCE_CONFLICT, details.reason password); the second person's only row (409, details.reason last_sign_in_method)"
+      ],
+      "acceptance": [
+        {
+          "clause": "only a platform administrator reaches the route; a member is refused before the body is read",
+          "oracle": "api",
+          "verify": "the member's call answers 403 PERMISSION_DENIED and list-accounts still shows the row; packages/qa/dogfood/test/admin-route-nonadmin-refusal.dogfood.test.ts and admin-platform-admin-standing.dogfood.test.ts pin the gate on both sides",
+          "evidence": "the two responses and the follow-up read"
+        },
+        {
+          "clause": "the administrator's unlink removes exactly the named binding and keeps the password row and every session",
+          "oracle": "api",
+          "verify": "list-accounts no longer shows the linked row and still shows the password row; get-session with the person's pre-unlink cookie still answers the person",
+          "evidence": "the unlink response, the list-accounts and get-session reads"
+        },
+        {
+          "clause": "the provider is recorded as unlinked, so it does not link the person again on its own",
+          "oracle": "api",
+          "verify": "the next sign-in through the provider does not bind the person; a sys_verification row with identifier account-unlinked:USER_ID:PROVIDER_ID exists",
+          "evidence": "the sign-in redirect and the sys_verification read"
+        },
+        {
+          "clause": "one identity_unlinked audit row names the administrator as actor, and the person is told which sign-in method was removed",
+          "oracle": "api",
+          "verify": "exactly one new sys_audit_log identity_unlinked row for the person, actor = the administrator, context.provider_id and context.endpoint /admin/unlink-account, no address or token; one sys_notification row of topic auth.identity_unlinked to the person, and the answer's notified true",
+          "evidence": "the audit and notification reads"
+        },
+        {
+          "clause": "the password row, the platform sign-in (objectstack-cloud), the person's last sign-in way and the administrator's own row are refused, nothing changed",
+          "oracle": "api",
+          "verify": "each answers the code, status and details.reason the steps name; list-accounts unchanged and no audit row written for any of them",
+          "evidence": "each refusal body and the follow-up reads"
+        }
+      ],
+      "negative": [
+        "a success that ends the person's sessions is a FAIL: a binding is a way to sign in, not a session",
+        "a success after which the same provider links the person again on its next sign-in is a FAIL: the unlink record is missing",
+        "two identity_unlinked rows for one unlink (the vendor hook writing its own beside the route's) is a FAIL",
+        "a 404 for another person's row that reads differently from a 404 for an unknown id is a FAIL: it tells the administrator whose row it is"
+      ],
+      "traps": [
+        "wrong-persona"
+      ],
+      "source": [
+        "packages/plugins/plugin-auth/src/admin-unlink-account.ts#runAdminUnlinkAccount (the route: refusals, unlink record before the delete, audit, notice)",
+        "packages/plugins/plugin-auth/src/identity-unlink-notice.ts#sendIdentityUnlinkNotice (topic auth.identity_unlinked, inbox + email, organization stamp)",
+        "packages/plugins/plugin-auth/src/implicit-account-linking.ts#writeUnlinkTombstone (the unlink record, shared with a person's own unlink)",
+        "packages/plugins/plugin-auth/src/__tests__/admin-unlink-account.real-store.test.ts (the route over a real store)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-15",
+          "change": "new item: the administrator's unlink route (ADR-0166 D5, implementation split row O5)",
+          "ref": "#41398"
+        }
+      ]
+    },
+    {
       "id": "identity-auth.identity-import-wizard",
       "title": "Admin CSV identity import: password-policy auto/temporary drive per-row credentials, imported users sign in, non-admins denied",
       "since": "v17",
