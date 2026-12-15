@@ -12,7 +12,8 @@
  *  1. two rows on two members each show only their own member's inputs, and
  *     the discriminator's control offers every member;
  *  2. a sub-field's `visibleWhen` is judged against its own row;
- *  3. a derived sub-field shows no schema `.describe()` prose as help;
+ *  3. a derived sub-field, and what it nests, shows no schema `.describe()`
+ *     prose as help;
  *  4. an unset optional object sub-field draws no required marker for the
  *     sub-fields it requires.
  */
@@ -29,6 +30,7 @@ import '@objectstack/lint';
 afterEach(cleanup);
 
 const DEV_PROSE = 'Resolved through translateApp at the /meta boundary';
+const NESTED_PROSE = 'Binds one same-origin API endpoint';
 
 const navItems = {
   oneOf: [
@@ -62,7 +64,7 @@ const navItems = {
           title: 'Data Source',
           required: ['provider', 'read'],
           properties: {
-            provider: { type: 'string', title: 'Provider' },
+            provider: { type: 'string', title: 'Provider', description: NESTED_PROSE },
             read: {
               type: 'object',
               title: 'Read',
@@ -146,6 +148,9 @@ describe('repeater rows resolve their own union member (objectstack#41504)', () 
     render(<Harness initial={[{ id: 'docs', type: 'url', url: '/x' }]} />);
     openRow(1);
     expect(screen.queryByText(DEV_PROSE)).toBeNull();
+    // Nor does a sub-field of an object sub-field (the nested Data Source form).
+    expect(screen.getByText('Provider')).toBeInTheDocument();
+    expect(screen.queryByText(NESTED_PROSE)).toBeNull();
   });
 
   it('an unset optional object sub-field draws no required markers; a required row key does', () => {

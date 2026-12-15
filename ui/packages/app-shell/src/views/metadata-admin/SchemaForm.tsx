@@ -2005,6 +2005,14 @@ function fieldHostId(path: string): string {
 
 /* ----- inner field row ---------------------------------------------------- */
 
+/**
+ * Set by a repeater row whose sub-fields were DERIVED from the item schema
+ * (objectstack#41504): every row drawn beneath it — the nested form of an
+ * object sub-field included — shows no schema description as help, only
+ * curated help.
+ */
+const NoSchemaHelpContext = React.createContext(false);
+
 function FieldRow({
   name,
   idPath,
@@ -2019,7 +2027,6 @@ function FieldRow({
   widgetContext,
   formData,
   inactiveRetained,
-  schemaHelp = true,
   onChange,
 }: {
   name: string;
@@ -2055,18 +2062,14 @@ function FieldRow({
    * to read what is kept before clearing it.
    */
   inactiveRetained?: boolean;
-  /**
-   * Whether the schema's own `description` may stand in as help when the field
-   * spec carries no `helpText`. Off for a repeater row's DERIVED sub-field
-   * (objectstack#41504): with no form declaring it, its description is the
-   * spec's `.describe()` prose — written for developers, in English in every
-   * locale — so the row shows the curated localized help or none.
-   */
-  schemaHelp?: boolean;
   onChange: (v: unknown) => void;
 }) {
   const locale = useMetadataLocale();
   const hostScope = usePredicateScope();
+  // A derived repeater row's sub-fields (and what they nest) take no schema
+  // description as help: with no form declaring them it is the spec's
+  // `.describe()` prose, written for developers and English in every locale.
+  const helpFromSchema = !React.useContext(NoSchemaHelpContext);
   // `add10d8f9` — validation-display timing. `touched` flips on the first
   // focusout anywhere in this row (React's onBlur IS focusout, so it bubbles
   // out of every widget, including the composite ones that never emit a DOM
@@ -2100,7 +2103,7 @@ function FieldRow({
     prettify(name);
   const description =
     (fieldSpec?.helpText as string | undefined) ||
-    translateSchemaFieldHelp(name, schemaHelp ? (schema?.description as string | undefined) : undefined, locale);
+    translateSchemaFieldHelp(name, helpFromSchema ? (schema?.description as string | undefined) : undefined, locale);
   // This row's own path — its id, and the ancestor path every nested row this
   // field renders builds on (objectui#5062).
   const path = joinIdPath(idPath, name);
@@ -3391,6 +3394,7 @@ function RepeaterField({
               )}
             </div>
             {isOpen && (
+              <NoSchemaHelpContext.Provider value={!fieldsDeclared}>
               <div className="p-3 space-y-3">
                 {shown.map(({ spec: s, sub, retained }) => (
                   <FieldRow
@@ -3402,7 +3406,6 @@ function RepeaterField({
                     required={Boolean(s.required)}
                     readOnly={readOnly || s.readonly}
                     fieldSpec={s}
-                    schemaHelp={fieldsDeclared}
                     widgetContext={widgetContext}
                     formData={row}
                     inactiveRetained={retained}
@@ -3410,6 +3413,7 @@ function RepeaterField({
                   />
                 ))}
               </div>
+              </NoSchemaHelpContext.Provider>
             )}
           </div>
         );
