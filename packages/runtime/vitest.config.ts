@@ -37,7 +37,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 import { memoryBackedTmpEnv } from '../../scripts/vitest-memory-tmp.mjs';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { parseCLI, type TestUserConfig } from 'vitest/node';
+import { parseCLI } from 'vitest/node';
 import {
   exactAndGlobPopulations,
   runFilterPreflight,
@@ -112,10 +112,15 @@ runProjectCliOverridePreflight({
 // variable there and that task runs whole; ci.yml's slice leg runs `test:repo`
 // on exactly one slice (`SLICE_REPO_TASK_INDEX` in the partitioner, whose
 // `--self-test` reads it back), so the repo project runs once per run, not
-// once per slice and not never. Spread and typed against `TestUserConfig` for
-// the reason the CLI's config gives (`shard` is a CLI option, not an
-// `InlineConfig` key); the partitioner's `--self-test` looks for the read in
-// code position, at its use site in the `test` block below.
+// once per slice and not never. Spread for the reason the CLI's config gives
+// (`shard` is a CLI option, not an `InlineConfig` key), and NOT typed with the
+// CLI's `satisfies`: neither of this package's tsconfig programs compiles this
+// file, so a type assertion here would be checked by nothing. `shard` is a
+// run-level option, so it sits in the ROOT block, unlike the per-project
+// options below: measured on vitest 4.1.12, `vitest run --project local
+// src/observability/` ran its 5 files whole, 3 at `OS_TEST_SHARD=1/2` and the
+// other 2 at `2/2`. The partitioner's `--self-test` looks for the read in code
+// position, at its use site in the `test` block below.
 
 export default defineConfig({
   resolve: {
@@ -293,8 +298,8 @@ export default defineConfig({
   },
   test: {
     // The file-level slice, when Test Core runs one — see the section above
-    // `export default` for why it is spread and typed this way.
-    ...({ shard: process.env.OS_TEST_SHARD } satisfies Pick<TestUserConfig, 'shard'>),
+    // `export default` for why it is spread and sits here.
+    ...{ shard: process.env.OS_TEST_SHARD },
     // Each project re-declares the root block's test options: a ROOT-level
     // value is inert for a project run (measured on vitest 4.1.10, see
     // check-registry-log-declared / check-console-intercept-disarm).
