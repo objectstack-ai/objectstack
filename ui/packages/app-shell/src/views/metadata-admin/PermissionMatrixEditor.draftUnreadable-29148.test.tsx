@@ -34,16 +34,29 @@ interface Server {
   refused: boolean;
   draftReads: unknown[][];
   savedOpts: Array<Record<string, unknown> | undefined>;
+  /** objectstack#41348 — the load's draft read fails (a 5xx); the reads after it answer. */
+  failFirstRead?: boolean;
+  /** objectstack#41348 — the draft pending at the package: what the reads after the first serve. */
+  pending?: Record<string, unknown> | null;
+  /** objectstack#41348 — the layers' `draft` key: omitted when `undefined`. */
+  layersDraft?: Record<string, unknown> | null;
 }
+const UPSTREAM = 'The metadata service is unavailable.';
 
 // `withPreviewDrafts` answers the client itself, not a promise (objectstack#26840).
 type FakeClient = Record<string, (...args: never[]) => unknown>;
 
 function makeClient(server: Server): FakeClient {
   return {
-    layered: async () => LAYERED,
+    layered: async () => (server.layersDraft === undefined ? LAYERED : { ...LAYERED, draft: server.layersDraft }),
     getDraft: async (...args: unknown[]) => {
       server.draftReads.push(args);
+      if (server.failFirstRead && server.draftReads.length === 1) {
+        throw Object.assign(new Error(UPSTREAM), { status: 502 });
+      }
+      if (server.pending) {
+        return { type: 'permission', name: 'sales_perms', item: server.pending, version: 'hmac-sha256:pending' };
+      }
       if (server.refused) {
         throw Object.assign(new Error(GATE_REFUSAL), {
           status: 403,
@@ -144,5 +157,53 @@ describe('the package door opens no matrix over a draft the server refuses to re
     await waitFor(() => expect(server.savedOpts).toHaveLength(1), AUTOSAVE);
     expect(server.savedOpts[0]).toMatchObject({ mode: 'draft', packageId: 'app.a', ifNoneMatch: '*' });
     expect(server.savedOpts[0]).not.toHaveProperty('ifMatch');
+  });
+});
+
+describe('the package door pins its save after a failed draft read only where the layers say no draft is pending (objectstack#41348)', () => {
+  /** Another administrator's pending draft of the set. */
+  const ELSEWHERE = { ...PUBLISHED, label: 'Sales (pending elsewhere)', objects: { a_account: { allowRead: true } } };
+
+  it('layers that serve a pending draft beside a failed read open no matrix, and no save is sent over that draft', async () => {
+    const server: Server = { refused: false, draftReads: [], savedOpts: [], failFirstRead: true, pending: ELSEWHERE, layersDraft: ELSEWHERE };
+    clientImpl = makeClient(server);
+    renderDoor();
+
+    // Red on base: the failure was read as "no draft", the published set was
+    // installed with no pin, and its autosave went out unpinned over the draft.
+    const strip = await screen.findByTestId('perm-draft-unreadable', undefined, { timeout: 8000 });
+    expect(strip).toHaveTextContent(UPSTREAM);
+    // A failure is not worded as a draft withheld from this author.
+    expect(strip).not.toHaveTextContent(t('engine.studio.refusal.draftUnreadable', 'en-US'));
+    expect(screen.queryByText('a_account')).toBeNull();
+    await pastTheAutosave();
+    expect(server.savedOpts).toEqual([]);
+  });
+
+  it('layers that serve `draft: null` stand in for the failed read, and the autosave is pinned to "no draft row"', async () => {
+    const server: Server = { refused: false, draftReads: [], savedOpts: [], failFirstRead: true, pending: null, layersDraft: null };
+    clientImpl = makeClient(server);
+    renderDoor();
+
+    await screen.findByText('a_account', undefined, { timeout: 8000 });
+    expect(screen.queryByTestId('perm-draft-unreadable')).toBeNull();
+    const row = screen.getByText('a_account').closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'None' }));
+    await waitFor(() => expect(server.savedOpts).toHaveLength(1), AUTOSAVE);
+    // Red on base: the failed read pinned nothing, and the save went out unpinned.
+    expect(server.savedOpts[0]).toMatchObject({ mode: 'draft', packageId: 'app.a', ifNoneMatch: '*' });
+    expect(server.savedOpts[0]).not.toHaveProperty('ifMatch');
+  });
+
+  it('CONTROL: a draft read that succeeds still pins the autosave to the version it served', async () => {
+    const server: Server = { refused: false, draftReads: [], savedOpts: [], pending: ELSEWHERE, layersDraft: ELSEWHERE };
+    clientImpl = makeClient(server);
+    renderDoor();
+
+    await screen.findByText('a_account', undefined, { timeout: 8000 });
+    const row = screen.getByText('a_account').closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'None' }));
+    await waitFor(() => expect(server.savedOpts).toHaveLength(1), AUTOSAVE);
+    expect(server.savedOpts[0]).toMatchObject({ mode: 'draft', packageId: 'app.a', ifMatch: 'hmac-sha256:pending' });
   });
 });
