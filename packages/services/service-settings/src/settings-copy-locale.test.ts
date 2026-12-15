@@ -57,7 +57,7 @@ const TABLES = [
 ];
 
 /** Separators that are legitimately the same in English and another language. */
-const SHARED_PUNCTUATION = new Set(['and', 'listSeparator']);
+const SHARED_PUNCTUATION = new Set(['and', 'listSeparator', 'sentenceGap']);
 
 describe.each(TABLES)('$name copy carries the eleven platform languages', ({ table, lookup }) => {
   it('has exactly one entry per platform locale table language', () => {

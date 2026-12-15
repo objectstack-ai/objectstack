@@ -124,6 +124,15 @@ interface CurrencyLockCopy {
    * both say it, so the two never disagree on whether the lock can lift.
    */
   lifts: string;
+  /**
+   * How to clear each kind of use, said after `lifts` for the kinds present
+   * (see {@link liftsFor}): where the exchange rates are deleted, sample rows
+   * included, and who removes an object's home-currency amount.
+   */
+  clearRates: string;
+  clearObjects: string;
+  /** What joins two sentences: a space, or nothing where sentences end in a full-width stop. */
+  sentenceGap: string;
   refusal(current: string, usage: string, lifts: string): string;
   lockedLabel(current: string): string;
   lockedText(usage: string, lifts: string): string;
@@ -147,6 +156,11 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     and: ' and ',
     listSeparator: ', ',
     lifts: 'It can change again only once no exchange rate is recorded and no object declares a home-currency amount.',
+    clearRates: 'Exchange rates, sample rows included, are deleted under Currency & Units → Exchange Rates.',
+    clearObjects:
+      "An object's home-currency amount is declared by the app that defines the object, and goes away only when that app no " +
+      'longer declares it.',
+    sentenceGap: ' ',
     refusal: (current, usage, lifts) =>
       `The default currency is locked at ${current} because it is in use by ${usage}. ` +
       `Changing it would relabel every amount already converted into it. ${lifts}`,
@@ -166,6 +180,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     and: '和 ',
     listSeparator: '、',
     lifts: '只有在不再有任何汇率记录、也没有任何对象声明本位币金额之后，才能修改。',
+    clearRates: '汇率记录（包括示例数据）可在「货币与单位 → 汇率」中删除。',
+    clearObjects:
+      '对象的本位币金额由定义该对象的应用声明，只有该应用不再声明时才会解除。',
+    sentenceGap: '',
     refusal: (current, usage, lifts) =>
       `默认币种已锁定为 ${current}：它已被 ${usage}使用。修改它会给所有已换算成该币种的金额换上错误的币种。${lifts}`,
     lockedLabel: (current) => `默认币种已锁定：${current}`,
@@ -181,6 +199,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     and: 'と ',
     listSeparator: '、',
     lifts: '為替レートが 1 件もなく、基準通貨の金額を宣言するオブジェクトもなくなった場合にのみ変更できます。',
+    clearRates: '為替レートは、サンプルデータも含めて「通貨と単位 → 為替レート」で削除できます。',
+    clearObjects:
+      'オブジェクトの基準通貨の金額はそのオブジェクトを定義するアプリが宣言しており、そのアプリが宣言しなくなった場合にのみ解除されます。',
+    sentenceGap: '',
     refusal: (current, usage, lifts) =>
       `既定の通貨は ${current} でロックされています。${usage}で使用されているためです。` +
       `変更すると、この通貨に換算済みのすべての金額に誤った通貨が付きます。${lifts}`,
@@ -201,6 +223,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     listSeparator: ', ',
     lifts:
       'Solo podrá cambiarse cuando no quede ningún tipo de cambio y ningún objeto declare un importe en la moneda principal.',
+    clearRates: 'Los tipos de cambio, incluidos los de ejemplo, se eliminan en Monedas y unidades → Tipos de cambio.',
+    clearObjects:
+      'El importe en la moneda principal de un objeto lo declara la aplicación que define el objeto, y solo desaparece cuando esa aplicación deja de declararlo.',
+    sentenceGap: ' ',
     refusal: (current, usage, lifts) =>
       `La moneda predeterminada está bloqueada en ${current} porque está en uso en ${usage}. ` +
       `Cambiarla volvería a etiquetar todos los importes ya convertidos a ella. ${lifts}`,
@@ -220,6 +246,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     and: '和 ',
     listSeparator: '、',
     lifts: '只有在不再有任何匯率紀錄、也沒有任何物件宣告本位幣金額之後，才能修改。',
+    clearRates: '匯率紀錄（包括範例資料）可在「貨幣與單位 → 匯率」中刪除。',
+    clearObjects:
+      '物件的本位幣金額由定義該物件的應用程式宣告，只有該應用程式不再宣告時才會解除。',
+    sentenceGap: '',
     refusal: (current, usage, lifts) =>
       `預設幣別已鎖定為 ${current}：它已被 ${usage}使用。修改它會讓所有已換算成該幣別的金額標上錯誤的幣別。${lifts}`,
     lockedLabel: (current) => `預設幣別已鎖定：${current}`,
@@ -238,6 +268,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     listSeparator: '، ',
     lifts:
       'لا يمكن تغييرها مجددًا إلا عندما لا يبقى أي سعر صرف مسجّل ولا يعلن أي كائن عن مبلغ بالعملة الأساسية.',
+    clearRates: 'تُحذف أسعار الصرف، بما فيها أسعار الأمثلة، من العملات والوحدات → أسعار الصرف.',
+    clearObjects:
+      'يعلن التطبيق الذي يعرّف الكائن عن مبلغه بالعملة الأساسية، ولا يزول هذا المبلغ إلا عندما يتوقف ذلك التطبيق عن إعلانه.',
+    sentenceGap: ' ',
     refusal: (current, usage, lifts) =>
       `العملة الافتراضية مقفلة على ${current} لأنها مستخدمة في ${usage}. تغييرها سيُعيد تسمية كل المبالغ التي ` +
       `حُوّلت إليها بالفعل. ${lifts}`,
@@ -259,6 +293,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     lifts:
       'Elle ne pourra changer à nouveau qu’une fois qu’aucun taux de change n’est enregistré et qu’aucun objet ne ' +
       'déclare de montant en devise principale.',
+    clearRates: 'Les taux de change, exemples compris, se suppriment dans Devises et unités → Taux de change.',
+    clearObjects:
+      'Le montant en devise principale d’un objet est déclaré par l’application qui définit cet objet, et ne disparaît que lorsque cette application cesse de le déclarer.',
+    sentenceGap: ' ',
     refusal: (current, usage, lifts) =>
       `La devise par défaut est verrouillée sur ${current}, car elle est utilisée par ${usage}. ` +
       `La changer réétiquetterait tous les montants déjà convertis dans cette devise. ${lifts}`,
@@ -282,6 +320,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     lifts:
       'Ela só poderá ser alterada novamente quando não houver nenhuma taxa de câmbio registrada e nenhum objeto ' +
       'declarar um valor na moeda principal.',
+    clearRates: 'As taxas de câmbio, inclusive as de exemplo, são excluídas em Moedas e unidades → Taxas de câmbio.',
+    clearObjects:
+      'O valor na moeda principal de um objeto é declarado pelo aplicativo que define o objeto, e só deixa de existir quando esse aplicativo para de declará-lo.',
+    sentenceGap: ' ',
     refusal: (current, usage, lifts) =>
       `A moeda padrão está bloqueada em ${current} porque está em uso por ${usage}. ` +
       `Alterá-la trocaria a moeda de todos os valores já convertidos para ela. ${lifts}`,
@@ -305,6 +347,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     lifts:
       'Изменить её снова можно будет только тогда, когда не останется ни одного записанного обменного курса и ни ' +
       'один объект не будет объявлять сумму в базовой валюте.',
+    clearRates: 'Обменные курсы, включая примеры, удаляются в разделе «Валюты и единицы → Курсы валют».',
+    clearObjects:
+      'Сумму в базовой валюте объявляет приложение, которое определяет объект, и она исчезнет, только когда это приложение перестанет её объявлять.',
+    sentenceGap: ' ',
     refusal: (current, usage, lifts) =>
       `Валюта по умолчанию зафиксирована как ${current}, потому что она используется: ${usage}. ` +
       `Её смена переименовала бы валюту всех сумм, уже пересчитанных в неё. ${lifts}`,
@@ -326,6 +372,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     lifts:
       'Sie kann erst wieder geändert werden, wenn kein Wechselkurs mehr erfasst ist und kein Objekt einen Betrag in ' +
       'der Hauswährung deklariert.',
+    clearRates: 'Wechselkurse, auch Beispieldaten, löschen Sie unter Währungen & Einheiten → Wechselkurse.',
+    clearObjects:
+      'Den Betrag in der Hauswährung deklariert die App, die das Objekt definiert; er entfällt erst, wenn diese App ihn nicht mehr deklariert.',
+    sentenceGap: ' ',
     refusal: (current, usage, lifts) =>
       `Die Standardwährung ist auf ${current} festgelegt, weil sie in Gebrauch ist: ${usage}. ` +
       `Eine Änderung würde jedem bereits in sie umgerechneten Betrag eine andere Währung zuschreiben. ${lifts}`,
@@ -346,6 +396,10 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     and: ' 및 ',
     listSeparator: ', ',
     lifts: '기록된 환율이 하나도 없고 기본 통화 금액을 선언하는 오브젝트도 없어야 다시 변경할 수 있습니다.',
+    clearRates: '예시 데이터를 포함한 환율은 "통화 및 단위 → 환율"에서 삭제할 수 있습니다.',
+    clearObjects:
+      '오브젝트의 기본 통화 금액은 그 오브젝트를 정의하는 앱이 선언하므로, 해당 앱이 더 이상 선언하지 않을 때에만 해제됩니다.',
+    sentenceGap: ' ',
     refusal: (current, usage, lifts) =>
       `기본 통화가 ${current}(으)로 잠겨 있습니다. ${usage}에서 사용 중이기 때문입니다. ` +
       `변경하면 이미 이 통화로 환산된 모든 금액의 통화 표시가 바뀝니다. ${lifts}`,
@@ -389,6 +443,18 @@ export function describeCurrencyUsage(copy: CurrencyLockCopy, usage: CurrencyUsa
   return parts.join(copy.and);
 }
 
+/**
+ * What lifts the lock, then how to clear each kind of use present: the rate
+ * rows (sample rows count like any other) and the objects' declarations. The
+ * refusal and the page both say it, so the two never disagree.
+ */
+export function liftsFor(copy: CurrencyLockCopy, usage: CurrencyUsage): string {
+  const parts = [copy.lifts];
+  if (usage.exchangeRates > 0) parts.push(copy.clearRates);
+  if (usage.objects.length > 0) parts.push(copy.clearObjects);
+  return parts.join(copy.sentenceGap);
+}
+
 /** The discrete values a refusal carries (`FieldError.constraint`). */
 function usageConstraint(usage: CurrencyUsage): Record<string, unknown> {
   return {
@@ -414,7 +480,7 @@ export function localizationCurrencyWritePredicate(
     if (!isUsed(usage)) return undefined;
     const copy = currencyLockCopy(locale);
     return {
-      message: copy.refusal(String(current), describeCurrencyUsage(copy, inLocale(usage, objectLabel, locale)), copy.lifts),
+      message: copy.refusal(String(current), describeCurrencyUsage(copy, inLocale(usage, objectLabel, locale)), liftsFor(copy, usage)),
       constraint: usageConstraint(usage),
     };
   };
@@ -456,7 +522,7 @@ export function localizationCurrencyLiveStatus(
     if (isUnset(current.value)) {
       return { label: copy.unsetLabel, bannerText: copy.unsetText(described), bannerSeverity: 'warning' };
     }
-    const bannerText = current.source === 'env' ? copy.pinnedText(described) : copy.lockedText(described, copy.lifts);
+    const bannerText = current.source === 'env' ? copy.pinnedText(described) : copy.lockedText(described, liftsFor(copy, usage));
     return { label: copy.lockedLabel(String(current.value)), bannerText, bannerSeverity: 'info' };
   };
 }

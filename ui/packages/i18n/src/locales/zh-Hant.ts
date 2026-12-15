@@ -2549,7 +2549,7 @@ const zhHant = {
       platformManagedTitle: '此項由平台託管',
       platformManagedBody: '託管平台為此環境提供並配置此項，因此無需在此設定。',
       notFoundTitle: '沒有這個設定頁面',
-      notFoundBody: '找不到名為「{{namespace}}」的設定頁面。請檢查地址，或從系統設定的選單進入。',
+      notFoundBody: '找不到名為「{{namespace}}」的設定頁面。請檢查網址，或從系統設定的選單進入。',
       aiProviderManaged: 'AI 提供商、模型與憑據由平台託管。',
       cryptoRefusalSubjectSuffix: '被宣告為加密欄位，因此未寫入任何內容。',
       cryptoRefusalNoSubject: '宣告為加密的值被拒絕，因此未寫入任何內容。',
