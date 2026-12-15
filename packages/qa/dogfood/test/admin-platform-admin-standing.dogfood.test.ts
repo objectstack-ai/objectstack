@@ -253,6 +253,13 @@ const ADMITTED = [
   // moves; the withdraw's effect is pinned in
   // `authorized-client-withdraw.dogfood.test.ts`.
   'POST /api/v1/auth/admin/authorized-clients/withdraw',
+  // ADR-0166 D5 — remove another person's linked sign-in method: an
+  // ObjectStack raw mount whose FIRST statement is the ADR-0068 gate, then the
+  // `{ userId, accountId }` body. The probe names a binding the target does
+  // not hold, so the admin reaches the handler and gets 404 and nothing moves;
+  // the unlink's effect is pinned in plugin-auth's
+  // `admin-unlink-account.real-store.test.ts`.
+  'POST /api/v1/auth/admin/unlink-account',
   'POST /api/v1/auth/admin/unlock-user',
   'POST /api/v1/auth/admin/import-users',
   // #33181 — add pending, SSO-only people: ObjectStack raw mounts whose FIRST
@@ -764,6 +771,9 @@ describe('#9482: what an ObjectStack platform admin gets from every /admin/ rout
         body: { format: 'json', rows: [{ email: 'standing.sweep.imported@example.com', name: 'Sweep Imported' }] },
       },
       'POST /api/v1/auth/admin/unlock-user': { body: { userId: targetUserId } },
+      // ADR-0166 D5. Both keys are required; the binding named is not the
+      // target's, so the handler answers 404 and removes nothing.
+      'POST /api/v1/auth/admin/unlink-account': { body: { userId: targetUserId, accountId: 'standing-probe-account' } },
       // #33181. A valid add body, so a managed boot would reach the handler too.
       'POST /api/v1/auth/admin/add-sso-user': { body: { email: 'standing.sweep.pending@example.com', name: 'Sweep Pending' } },
       'POST /api/v1/auth/admin/import-sso-users': {
