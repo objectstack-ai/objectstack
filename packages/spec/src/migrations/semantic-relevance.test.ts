@@ -129,6 +129,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:master-detail-related-list-tab-by-default': ['objects', 'objectExtensions'],
   '19:nav-keywords-empty-list-refused': ['apps', 'translations'],
   '19:navigation-mode-record-open-deprecated': ['views', 'viewItems', 'objects'],
+  '19:object-display-positions-option-label-refused': ['objects', 'objectExtensions'],
   '19:object-extension-place-and-cross-package-lists': ['objects', 'objectExtensions'],
   '19:object-grid-single-click-edit-retired': ['pages'],
   '19:package-skill-tool-wildcard-refused': ['skills'],

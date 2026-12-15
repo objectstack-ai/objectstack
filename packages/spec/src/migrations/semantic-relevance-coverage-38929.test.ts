@@ -343,6 +343,7 @@ const FIELD = [
   'field-inline-edit-boolean-retired',
   'field-rule-option-label-refused',
   'display-rule-option-label-refused',
+  'object-display-positions-option-label-refused',
   'field-option-value-repeated-refused',
   'field-precision-zero-refused',
   'lookup-depends-on-param-computed-field-refused',

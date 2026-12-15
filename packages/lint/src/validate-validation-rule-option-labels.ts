@@ -100,6 +100,25 @@
  * (another door, the next section) and a field's own `conditionalFormatting`
  * (no reader: its route is enforce-or-remove).
  *
+ * [#40293] Widened at the same door (ruling 7690647748 item 2, option A, step
+ * 1) to the object-definition positions the console reads and this rule did
+ * not: a field's `uiReadonlyWhen` read as `parent.F` (the line grid carries the
+ * field's hand lock onto its column and binds the header as `parent`; judged
+ * against the options of the one object every grid-drawing relationship of
+ * the line references, `isGroupPlaceableRelationship`); a line-grid column
+ * that declares its own choice options (`type: 'select'` or `'multiselect'`
+ * opts it out of hydration, so `record.NAME` in that grid's column predicates
+ * reads the column's options, not the child field's); the `inlineColumns` of
+ * a `relatedList: 'primary'` lookup, on both roots (the one lookup whose
+ * columns reach a grid, `attachInlineSubforms`); and the `visibleWhen` /
+ * `disabledWhen` of a `userActions` row CRUD override on `edit`, `delete` and
+ * `transfer` (`useRowPredicate` → `evalRowPredicate`, this object's row as
+ * `record`). Not judged: a `create` or `import` override (evaluated against
+ * the host record of a related list, another object's row), a lookup that
+ * draws no grid, a `parent.F` where the line's grids have no single header,
+ * and a `parent.F` in a `settledWhen` (`parent` is unbound there for every
+ * spelling: a root-binding defect, not a label one).
+ *
  * ## [#40293] Row formatting rules — `conditional-formatting-option-label`
  *
  * The same mistake in a list view's `conditionalFormatting[].condition`, at
@@ -158,7 +177,8 @@ export const FIELD_RULE_OPTION_LABEL = 'field-rule-option-label';
 /**
  * [#39792] The same comparand in a rule the console evaluates to draw a record:
  * `uiReadonlyWhen` (object and field), `settledWhen`, `fieldGroups[].visibleWhen`,
- * `inlineColumns[].readonlyWhen` / `.requiredWhen`.
+ * `inlineColumns[].readonlyWhen` / `.requiredWhen`; [#40293] and a row CRUD
+ * override's `visibleWhen` / `disabledWhen`.
  */
 export const DISPLAY_RULE_OPTION_LABEL = 'display-rule-option-label';
 
@@ -537,8 +557,8 @@ function relationTargetOf(field: AnyRec): string | undefined {
 /**
  * [#40293] object name → the header its line grid binds as `parent`, for each
  * served object whose grid-drawing relationship fields (a `master_detail`
- * field, a `relatedList: 'primary'` lookup: `isGroupPlaceableRelationship`)
- * all reference ONE object. The grid binds the header it is drawn under, so
+ * field with no `relatedList` or `'primary'`, a `'primary'` lookup:
+ * `isGroupPlaceableRelationship`) all reference ONE object. The grid binds the header it is drawn under, so
  * with two different headers a `parent.F` read names no single object and is
  * left unjudged, as is an object one such field of which two extensions tie on
  * (which definition is served is registration order).
