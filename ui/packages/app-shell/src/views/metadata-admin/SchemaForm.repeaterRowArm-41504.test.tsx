@@ -15,12 +15,16 @@
  *  3. a derived sub-field, and what it nests, shows no schema `.describe()`
  *     prose as help;
  *  4. an unset optional object sub-field draws no required marker for the
- *     sub-fields it requires.
+ *     sub-fields it requires;
+ *  5. moving a filled row to another member keeps only the keys the new
+ *     member declares, so a closed member accepts the row;
+ *  6. the discriminator is the first input of a union row.
  */
 
 import { useState } from 'react';
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
+import { NavigationItemSchema } from '@objectstack/spec/ui';
 import { SchemaForm } from './SchemaForm';
 // The form reaches both behind dynamic imports (the tool-binding widget, the
 // CEL condition builder); paid here at collection, never inside a case's clock.
@@ -87,9 +91,73 @@ const form = {
   sections: [{ label: 'Navigation', fields: [{ field: 'navigation', type: 'repeater' }] }],
 } as never;
 
-function Harness({ initial }: { initial: Array<Record<string, unknown>> }) {
+function Harness({
+  initial,
+  formSchema = schema,
+  onValue,
+}: {
+  initial: Array<Record<string, unknown>>;
+  formSchema?: Record<string, unknown>;
+  onValue?: (v: Record<string, unknown>) => void;
+}) {
   const [val, setVal] = useState<Record<string, unknown>>({ navigation: initial });
-  return <SchemaForm schema={schema} form={form} value={val} onChange={setVal} />;
+  return (
+    <SchemaForm
+      schema={formSchema as never}
+      form={form}
+      value={val}
+      onChange={(v) => { setVal(v); onValue?.(v); }}
+    />
+  );
+}
+
+/**
+ * The page and group members of an app navigation entry as `GET /meta/types`
+ * serves them: closed objects, `type` pinned per member, `id` / `label` shared.
+ */
+const pageGroupSchema = {
+  type: 'object',
+  properties: {
+    navigation: {
+      type: 'array',
+      items: {
+        oneOf: [
+          {
+            type: 'object',
+            additionalProperties: false,
+            required: ['id', 'type', 'pageName'],
+            properties: {
+              id: { type: 'string', title: 'ID' },
+              label: { type: 'string', title: 'Label' },
+              type: { type: 'string', const: 'page', title: 'Type' },
+              pageName: { type: 'string', title: 'Page Name' },
+              params: { type: 'object', title: 'Params', additionalProperties: {} },
+            },
+          },
+          {
+            type: 'object',
+            additionalProperties: false,
+            required: ['id', 'type', 'children'],
+            properties: {
+              id: { type: 'string', title: 'ID' },
+              label: { type: 'string', title: 'Label' },
+              type: { type: 'string', const: 'group', title: 'Type' },
+              expanded: { type: 'boolean', title: 'Expanded', default: true },
+              children: { type: 'array', title: 'Children', items: { type: 'object' } },
+            },
+          },
+        ],
+      },
+    },
+  },
+};
+
+/** Pick `option` in the row's discriminator select (a Radix combobox). */
+function pickKind(row: HTMLElement, option: string) {
+  const trigger = within(row).getByRole('combobox', { name: /^Type/ });
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  const listbox = screen.getByRole('listbox');
+  fireEvent.click(within(listbox).getByRole('option', { name: option }));
 }
 
 /** Open card row `n` (1-based) and return its body. */
@@ -168,5 +236,36 @@ describe('repeater rows resolve their own union member (objectstack#41504)', () 
     const body = openRow(1);
     const group = within(body).getByRole('group', { name: /Data Source/ });
     expect(group.querySelectorAll('[data-required-marker="true"]').length).toBeGreaterThan(0);
+  });
+
+  it('moving a filled page row to group keeps only the keys the group member declares', () => {
+    let emitted: Record<string, unknown> | undefined;
+    render(
+      <Harness
+        formSchema={pageGroupSchema}
+        onValue={(v) => { emitted = v; }}
+        initial={[{ id: 'home', label: 'Home', type: 'page', pageName: 'home_page', params: { tab: 'a' } }]}
+      />,
+    );
+    const body = openRow(1);
+    expect(labels(body)).toEqual(expect.arrayContaining(['Page Name']));
+    pickKind(body, 'group');
+
+    const row = (emitted?.navigation as Array<Record<string, unknown>>)[0];
+    expect(row).toEqual({ id: 'home', label: 'Home', type: 'group' });
+    // The group's own inputs are drawn, the page's are gone.
+    const after = labels(screen.getByRole('button', { name: /^#1\b/ }).closest('div.rounded-md') as HTMLElement);
+    expect(after).toEqual(expect.arrayContaining(['Children']));
+    expect(after).not.toContain('Page Name');
+    // The closed contract accepts the row once the author adds the children a
+    // group requires; the page keys it carried before would be refused.
+    expect(NavigationItemSchema.safeParse({ ...row, children: [] }).success).toBe(true);
+    const stale = NavigationItemSchema.safeParse({ ...row, pageName: 'home_page', params: { tab: 'a' }, children: [] });
+    expect(stale.success).toBe(false);
+  });
+
+  it('draws the discriminator first in a union row', () => {
+    render(<Harness initial={[{ id: 'accounts', type: 'object', objectName: 'account' }]} />);
+    expect(labels(openRow(1))[0]).toBe('Type');
   });
 });

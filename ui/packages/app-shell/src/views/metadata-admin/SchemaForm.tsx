@@ -3116,6 +3116,8 @@ function RepeaterField({
   const specs = fields.map(normaliseField);
   const [openIdx, setOpenIdx] = React.useState<number | null>(null);
   const unionRows = Boolean(itemUnion && unionMembers(itemUnion));
+  // The key that picks a union row's member (`type` on a navigation entry).
+  const disc = unionRows ? unionDiscriminator(itemUnion) : undefined;
 
   /**
    * What ONE row renders (objectstack#41504): its own item schema — the union
@@ -3131,13 +3133,18 @@ function RepeaterField({
     const rowParent = { ...schema, items: rowItems } as JsonSchema;
     const rowProps = (rowItems.properties ?? {}) as Record<string, JsonSchema>;
     const rowRequired = Array.isArray(rowItems.required) ? (rowItems.required as string[]) : [];
-    const own: FormFieldSpec[] = fieldsDeclared
+    const listed: FormFieldSpec[] = fieldsDeclared
       ? specs.filter((s) => !unionRows || s.field in rowProps)
       : derivePropertyNames(rowItems).map((f) => {
           const node = rowProps[f];
           const required = rowRequired.includes(f) && !(node && typeof node === 'object' && 'default' in node);
           return required ? { field: f, required: true } : { field: f };
         });
+    // The discriminator decides every other input the row shows, so it is
+    // drawn first rather than after the members' shared inputs.
+    const own = disc
+      ? [...listed.filter((s) => s.field === disc.key), ...listed.filter((s) => s.field !== disc.key)]
+      : listed;
     const data = row ?? {};
     const shown = own.flatMap((s) => {
       const sub = pickSubSchema(rowParent, 'repeater', s.field);
@@ -3174,8 +3181,24 @@ function RepeaterField({
   const cellId = (idx: number, field: string) => fieldHostId(joinIdPath(joinIdPath(idPath, idx), field));
   const columnHeaderId = (field: string) => `${fieldHostId(joinIdPath(idPath, field))}-col`;
 
+  /**
+   * Moving a union row to another member (its discriminator changed) keeps only
+   * the keys the NEW member declares: the old member's own keys (a page entry's
+   * `pageName` / `params`) are no longer drawn, so the row could not clear them,
+   * and a closed member refuses them at save. Switching back does not restore
+   * them.
+   */
   const update = (i: number, patch: Record<string, unknown>) => {
-    const next = rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r));
+    const next = rows.map((r, idx) => {
+      if (idx !== i) return r;
+      const merged = { ...r, ...patch };
+      const kind = disc && disc.key in patch ? patch[disc.key] : undefined;
+      // Only a value that names a member moves the row; anything else is merged.
+      if (!disc || kind === r?.[disc.key] || !disc.values.includes(kind)) return merged;
+      const member = repeaterRowSchema(itemUnion, { [disc.key]: kind });
+      const declared = (member.properties ?? {}) as Record<string, unknown>;
+      return Object.fromEntries(Object.entries(merged).filter(([k]) => k in declared));
+    });
     onChange(next);
   };
   const remove = (i: number) => onChange(rows.filter((_, idx) => idx !== i));
