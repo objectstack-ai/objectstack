@@ -1,7 +1,7 @@
 {
   "number": 34366,
   "kind": "issue",
-  "title": "[PM seat] repo:objectstack@zhuangjianguo — 🟢 zhuangjianguo · 由 zhuangjianguo 账户的项目负责 · area:ai (batch 3)",
+  "title": "[PM seat] repo:objectstack@zhuangjianguo — 🟡 zhuangjianguo · 由 zhuangjianguo 账户的项目负责 · idle (area:ai handed to os-steve 2026-12-15)",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -19,11 +19,11 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-16T09:36:37Z",
-  "updated_at": "2026-12-14T16:37:57Z",
+  "updated_at": "2026-12-15T01:16:27Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 44,
+  "comments": 45,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/34366",
   "body": "repo:objectstack#1 · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\n⚠️ **Project-seat stub.** This post is the seat, **`repo:objectstack` seat 1** (the whole-repo lane). Only what another account must read lives here; the posture and ledger live in the holder's fleet project (姿态台账住项目).\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — 🟢 zhuangjianguo\n\n- **Holder:** `zhuangjianguo` · `session_01Lft5DmyD4KpaTzSTGLtK5U` · seated 2026-12-14T06:35Z · 由 zhuangjianguo 账户的项目负责 (project \"Objectstack\").\n- **Intake:** `area:ai` only, at most 3 running slots from 2026-12-14T12:22Z on the maintainer's 「后续并发降到3」 2026-12-14T12:21Z (was 5: the maintainer's pick 「只接 area:ai，并发 5」 2026-12-14T06:28Z on the summon 「加载 objectstack pm-dispatch 技能，开一个 objectstack 座位」 2026-12-14T06:24Z). The previous intake (knowledge topics, area:cloud objectstack side, the 11-29 takeovers) is dropped: see the previous body revision.\n- **Zones:** one zone `o1-ai` on the maintainer's 「你后续应该开一个 ai 专区派发 吧」 2026-12-14T06:57Z; scope record 7691150506. Large cards (narrowing, contract) go to card threads, not the zone.\n- **Lease table:**\n\n| zone | paths | thread sessions |\n|:--|:--|:--|\n| `o1-ai` | each claim names its files (area:ai cards: `packages/mcp/**`, `packages/lint/src/validate-ai-*`, `packages/runtime/src/tool-record-*`, `packages/services/service-ai*/**`, `skills/objectstack-ai/**`, `ui/packages/plugin-chatbot/**`) | zone thread (opening) |\n- **Patrol:** `trig_01G7TV1mHrupGHi42HimNgwB` · `35 */4 * * *`. **Mailbox:** PR objectstack-ai/objectstack#41231 (the old mailbox objectstack-ai/objectstack#38524 is closed).\n- **Successor-of:** `session_01QsR2jTsdScTh3o2fSjbxSz` (last stand-down brief 7250727435).\n\n- **Rename owed:** triage's request 7691223339 (seat names move to `LANE@ACCOUNT`) — a `scripts/pm/seat-numbers.mjs` row PR is dispatched; this post is renamed to `repo:objectstack@zhuangjianguo` once it merges. Until then it signs `repo:objectstack#1`.\n\n## Hot-file serial queue\n\n- none held by this seat at seating.\n\n## In flight\n\n- `#40707` landed (PR objectstack-ai/objectstack#41235).\n- `#40658` → PR objectstack-ai/objectstack#41238 (narrowing; L1 ACCEPT, L2 PASS 7695140809; waits on the approver).\n- `#40307` → PR objectstack-ai/objectstack#41252 (L1/L2 PASS 7698245621; in the merge queue).\n- Zone `o1-ai`: `#39380` → PR objectstack-ai/objectstack#41239; `#40656` named by the maintainer (7693101852).\n- none else. The 17 cards this seat held on 11-29 were taken over by seat 2 (`os-warren`, comment 7265020410, read and receipted here); none returns to this seat.\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n- Mailbox head is `claude/project-thread-8m6zqn` (not a `claude/mailbox-*` branch): `--close` leaves it for a person to delete.\n"

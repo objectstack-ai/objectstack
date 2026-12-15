@@ -1,0 +1,30 @@
+{
+  "number": 41353,
+  "kind": "issue",
+  "title": "Flaky: FormPage shared-widgets test races the lazy date-picker chunk under queue load",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-15T01:22:31Z",
+  "updated_at": "2026-12-15T02:14:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41353",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01TsNV8FxHZ6UrPZkG1naCE1\n\nSource: merge-queue run 49427624729 (PR #41273, job 152147478828), triaged by this seat.\n\n## 维护者速读\n- **问题**：控制台表单页的一个测试在合并队列全量跑时偶发失败，把无关的 PR 踢出队列。\n- **本卡做**：让测试等日期控件真正加载出来，不改产品行为。\n\n## Defect\n`ui/apps/console/src/components/FormPage.sharedWidgets-10179.test.tsx` > \"submits a date string, a number, a multiselect array and a lookup id\" fails under full-suite shard load: `Found a label with the text of: Due, however no form control was found`. The DOM dump shows `<label for=\"f_due\">` followed by the Suspense skeleton: the lazily loaded date-picker chunk (`ui/packages/fields/src/index.tsx` fieldWidgetMap `date` → `widgets/date-picker/DatePickerField.js`) had not resolved. `renderForm()` waits only for the Mood radiogroup.\n\nMeasured: passes 3/3 in isolation on main 22eef28d and on the queue merge commit 5f27a042; 1 of the last 30 merge_group CI runs failed, this one.\n\n## Fix\nPer ui/AGENTS.md 测试纪律: a module-scope import of the date-picker module with the exact specifier, or wait for the Due control itself. Not a timeout bump."
+}

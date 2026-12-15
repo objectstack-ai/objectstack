@@ -2,8 +2,8 @@
   "number": 40656,
   "kind": "issue",
   "title": "test(skills): close the remaining forbidden-literal false greens and false reds in skill evals",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:ai",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -21,9 +20,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-10T12:47:03Z",
-  "updated_at": "2026-12-14T20:11:00Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-15T01:11:26Z",
+  "closed_at": "2026-12-15T01:05:05Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 8,
   "locked": false,

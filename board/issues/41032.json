@@ -2,8 +2,8 @@
   "number": 41032,
   "kind": "issue",
   "title": "Action predicate fault face: the objectui skill and a ledger row still describe the pre-#11212 soft face",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:ai",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -21,9 +20,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-11T22:15:15Z",
-  "updated_at": "2026-12-14T19:33:53Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-15T01:11:23Z",
+  "closed_at": "2026-12-15T01:10:02Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 4,
   "locked": false,

@@ -1,0 +1,36 @@
+{
+  "number": 41345,
+  "kind": "pull_request",
+  "title": "fix(spec): give the true reason a url landing entry is refused",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ui",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T20:45:21Z",
+  "updated_at": "2026-12-14T21:54:17Z",
+  "closed_at": "2026-12-14T21:54:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-14T21:54:15Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41345",
+  "body": "Fixes #41311\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 应用作者在文档和校验报错里读到的落地页说明更准确了;行为不变,用户无感。\n- 属于 AI 专区的文案收口:链接类菜单项现在也能指向应用内路径,旧说法“只能打开外部地址”已不成立。\n- 出错也只是一句说明不够准,可直接撤回,不影响任何应用的打开方式。\n- 无\n\n## What changes\nA `url` navigation entry may name an in-app path (`/apps/crm/lead`) since the in-app path form was admitted, so the stated reason for refusing a `url` landing (\"opens an external address\", \"opens nothing inside the app\", \"leaves it\") was false of main. The reason the code actually has: the console's landing resolver (`buildItemRoute` in `ui/packages/app-shell/src/console/AppContent.tsx`) answers no route for any `url` entry, because its address is opened as written (possibly another app or outside the console), never as a route of this app, while the app-root landing is a redirect to a route of this app. The refusal itself is unchanged.\n\n- `packages/spec/src/ui/app.zod.ts`: the `AppLandingEntrySchema` docblock, the `item` `.describe`, the `LANDING_TARGET_REFUSED_TYPES` docblock, and the refusal message for a `url` item (now its own sentence; the `group` / `separator` / `action` message is byte-identical).\n- `content/docs/ui/apps.mdx`: the landing refusal list splits the `url` case out with the true reason.\n- `content/docs/references/ui/app.mdx`: regenerated (`gen:docs`) from the new `.describe`.\n- `packages/spec/src/ui/app-landing.test.ts`: the pin comment and the `it.each` title. The assertion (`a \\`url\\` navigation entry`) is unchanged.\n- Patch changeset for `@objectstack/spec` (the description and refusal text ship).\n\nRead first: `packages/spec/src/ui/app.zod.ts`, the refusal message ternary in `checkAppLandingItems` (the only runtime-visible text change).\n\n## Tests\n- `vitest run src/ui/app-landing.test.ts src/ui/app.test.ts`: 2 files, 119 tests passed.\n- `pnpm --filter @objectstack/spec typecheck`: OK.\n- `pnpm --filter @objectstack/spec check:docs`: 254 generated files in sync.\n- `pnpm --filter @objectstack/spec check:authorable-surface`: exit 0.\n- Everything else is left to CI.\n\n## Acceptance notes\n- Whether an in-app `url` entry should stay refused as a landing target is not decided here, per the card. The refusal reads as coherent: a landing redirect stays inside this app and the sidebar highlights the landed entry, and a `url` path is site-rooted and may point at another app. Not reported as wrong.\n- Out of scope, same stale wording, left untouched: the docblock of `resolveLandingRoute` in `ui/packages/app-shell/src/console/AppContent.tsx` says `url` entries \"address nothing inside the app\", and the v18 migration entry `packages/spec/src/migrations/entries/semantic/18.app-landing-url-item-refused.ts` says \"a `url` entry opens an external address\". The migration text was true when v18 shipped; the console comment is internal. carrier: none.\n\n## Verification\n`node -e` parse of an app whose `landing[0].item` names a `url` entry: expect one issue at `landing.0.item` whose message says the address \"is opened as written rather than as a route of this app\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DmAvEFTRSQS5M33mMx\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmAvEFTRSQS5M33mMx -->\n\nClaim: the seat's claim on #41311 names branch `claude/project-thread-14ud2v`.\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U -->\n"
+}

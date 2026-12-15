@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ai",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-14T15:38:13Z",
-  "updated_at": "2026-12-14T19:39:11Z",
+  "updated_at": "2026-12-15T01:35:32Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41313",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DntVZUD9s3n37kAk5x\n\nFiling gate: ① (eval precision: a wrong answer grades green) · Source: fleet — noted in the maintainer-ruling record 7701979752 on PR #41269 (\"Not ruled, noted for a new card\"), from the L1/L2 of that PR.\nGrading: area:ai · Task · p3.\nIf-never-done: eval — an answer that writes a forbidden key with double quotes or as JSON (`runAs: \"system\"`, `sharingModel: \"public_read_write\"`, `mode: \"page\"`) passes the `must_not_contain` check written for the single-quoted spelling, two security cases included, so those cases read green for the wrong reason.\n\n## What is owed\n- Census every `skills/*/evals/*.json` case whose `must_not_contain` lists a value literal in one quote style only; for each, add the other spellings an answer can write (double quotes; a JSON key/value form where the case's answer may be JSON), probed with the grader's substring rule (`packages/qa/scenarios/src/skill-evals/grade.ts` ~42).\n- Include the two security cases the ruling names and `skills/objectstack-ui/evals/views-apps-actions-pages.json` cases 37/38 (PR #41289).\n- No case loses a shape it refuses today; a right answer that quotes the trap still passes.\n\n## Done when\n- [ ] The census is listed in the PR body (file, case, literal, spellings added) with base→head probe counts.\n- [ ] `ui/scripts/check-skill-eval-tokens.mjs` and the token ratchet stay green; evals only, no skill text.\n\nBlocked-by: #41289\nSerial: PR #41269 (card #40656) holds five eval files and PR #41309 the formula eval file; the overlap check orders this behind whichever is open.\nReader who acts: the area:ai zone of seat repo:objectstack@zhuangjianguo.\nDedupe: `is:issue double-quoted must_not_contain` → 5 (#40656 single-quote shapes only, #27455 and #38941 closed, older); none covers the quote-style census."

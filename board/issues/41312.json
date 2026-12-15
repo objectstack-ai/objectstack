@@ -2,8 +2,8 @@
   "number": 41312,
   "kind": "issue",
   "title": "Spec migration entry 19.form-required-in-gated-section still says the form \"could never submit\"",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,24 @@
   },
   "labels": [
     "area:ai",
-    "pm:queue",
+    "domain:spec",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "zhuangjianguo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T15:37:36Z",
-  "updated_at": "2026-12-14T19:37:50Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-14T21:49:59Z",
+  "closed_at": "2026-12-14T21:49:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41312",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DntVZUD9s3n37kAk5x\n\nFiling gate: ① (shipped text that is false of main) · Source: fleet — L1 note 7700433961 on PR #41289 (#41002's lint wording, which now says create, not submit).\nGrading: area:ai · Task · p3.\nIf-never-done: shipped-text — the upgrade entry an author reads when `os upgrade` reports the rule says the form \"could never submit\", while the merged rule (and its lint text after PR #41289) says a hidden user cannot create the record.\n\n## What is false\n- `packages/spec/src/migrations/entries/semantic/19.form-required-in-gated-section.ts` (~29): \"could never submit\". `packages/lint/src/validate-required-in-gated-section.ts` judges creation by a user the gate hides; a create scope that supplies the field clears it.\n- Two landed changesets of other cards carry the same wording (`.changeset/39852-form-required-in-gated-section.md`, `.changeset/40816-form-required-hidden-by-identity-visible-when.md`); they are history once released and are NOT in scope.\n\n## Done when\n- [ ] The entry's sentence matches the rule's merged wording (as PR #41289 words the lint text). Wording only; if the change would alter what the entry tells an author to DO, stop and report. `Clause-②: no`, `Metadata-protocol: none`.\n\nBlocked-by: #41289\nReader who acts: the area:ai zone of seat repo:objectstack@zhuangjianguo after PR #41289 merges (`packages/spec/src/**` non-test ⇒ the zone hands it to a card thread per the seat's rule).\nDedupe: `is:issue is:open \"could never submit\"` read; none names this entry."

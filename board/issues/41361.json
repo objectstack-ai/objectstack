@@ -1,0 +1,32 @@
+{
+  "number": 41361,
+  "kind": "pull_request",
+  "title": "fix(app-shell): name both people on an out-of-office substitution row",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T02:24:50Z",
+  "updated_at": "2026-12-15T02:25:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41361",
+  "body": "Fixes #41349\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 审批时间线上「已转交外出代理」这一行，过去只写两个用户编号，现在写出外出的审批人和代理人的名字，原因照旧显示在下面。\n- 属于审批体验的收尾：替所有查看审批记录的人看清楚是谁把审批交给了谁。\n- 读不到某个人的名字时，这一行照旧显示原来存的那段文字，不报错；改动只在界面一侧，可以直接撤回。\n- 无\n\n## What changes\n\nThe approvals service stores an `ooo_substitute` row's note as the two user ids and the reason (`FROM → TO — REASON`, in `approval-service.ts`, which deliberately keeps ids in the audit row). The timeline drew that note as written.\n\n`ApprovalActionTimeline` now:\n\n- reads the note back into `{ from, to, reason }` (`parseOooSubstituteNote`, exported for the pin; any other shape or kind is `null`);\n- looks both people up through `useApproverDirectory` as `user:ID` references, the same `sys_user` directory read (`full_name`, `name`, `display_name`, `email`) that names approvers elsewhere on the record page and the approval request page, with its page-session cache; a timeline with no such row asks for nothing;\n- draws `from {{from}} to {{to}}` (the existing `approvalsInbox.reassignFromTo` key, already in all 11 packs, so no new key) with the stored note on hover, and the reason as the row's italic note;\n- keeps the stored note as written when the note does not parse or either person has no readable name (no row, or the read refused).\n\nNo server change (the producer row is held by another card), no spec change, no new i18n key.\n\n## Tests\n\nPins added as a top-level `describe` in the timeline's shared harness file `ApprovalActionTimeline.systemNote-35418.test.tsx` (\"the out-of-office substitution row names both people\"): the parser (ids, reason, reason containing the dash, other shape, null, other kind); English and zh names with the reason; no-reason row; refused directory read falls back to the stored note; a person with no row falls back; an off-shape note is drawn as written and costs no directory read.\n\n<details><summary>Test run and ablations (head 762c13ce)</summary>\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/app-shell/src/views/approval-progress/ApprovalActionTimeline.systemNote-35418.test.tsx` → `Test Files 1 passed (1)`, `Tests 71 passed (71)`.\n- Ablation 1 (`scripts/ablation-replace.mjs`, name resolution made to return null): mutation landed (anchor 1 → 0), `Tests 3 failed | 68 passed`: the English, zh and no-reason cases. Restored: blob == HEAD, `git diff HEAD` empty.\n- Ablation 2 (the both-names condition `from && to` widened to `from || to`): `Tests 1 failed | 70 passed`: \"a person the directory has no row for leaves the stored note as written\". Restored: blob == HEAD.\n- eslint on the two files: 0 errors (one `react-refresh/only-export-components` warning on the new exported parser, the same warning the file's two existing exported predicates carry).\n- `type-check` of `@object-ui/app-shell`: NOT MEASURED locally (the ui dependency closure is not built in this shared container); CI's Type Check UI owns it.\n\n</details>\n\n## Screenshots\n\nThe real `ApprovalActionTimeline` rendered on the console's Vite dev server (console `index.css`, light theme) with a fake `sys_user` directory: row 2 names both people, row 3 has an unknown user and keeps the stored note. Not the live app: no backend run.\n\n- 1280, light, en: `ooo-timeline-en-1280.png`\n- 390, light, en: `ooo-timeline-en-390.png`\n- 1280, light, zh-Hans: `ooo-timeline-zh-Hans-1280.png`\n- 390, light, zh-Hans: `ooo-timeline-zh-Hans-390.png`\n\n(stored with the seat at `objectstack-seat-os-steve/card-41349/screenshots/`)\n\n## Acceptance notes\n\n- Read first: `ApprovalActionTimeline.tsx`, `parseOooSubstituteNote` (the regex must match the producer's note shape exactly) and `oooSubstituteNames` (fallback when either name is missing).\n- Two-minute check: run the vitest command above; expect 71 passed, and the six new cases under \"the out-of-office substitution row names both people\".\n- A partly readable pair (one name, one id) falls back to the whole stored note by design, so a line never mixes a name with an id.\n\n## Verification\n\nLocal subset of the derived gate list run on head 762c13ce; CI runs the full set.\n\n<details><summary>dispatch-gates --ran reconciliation (head 762c13ce)</summary>\n\n- `dispatch-gates --ran`: 38 derived families accounted for: 35 run, every one exit 0; 3 NOT MEASURED.\n- NOT MEASURED: `node scripts/check-comment-mask-corpus.mjs` and `pnpm check:query-options-erasure` (each passed a 280 s per-gate timeout on the shared box, exit 124); `pnpm --dir ui exec vitest run scripts/` (the ui scripts suite, which the diff does not touch). CI runs all three.\n- NOT MEASURED: `@object-ui/app-shell` type-check (CI Type Check UI).\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmTTLQZUCz7ZpknTgG4)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmTTLQZUCz7ZpknTgG4\n"
+}

@@ -2,9 +2,9 @@
   "number": 41271,
   "kind": "pull_request",
   "title": "feat(service-automation): export the app-credential token exchange from the package entry",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-14T10:41:48Z",
-  "updated_at": "2026-12-14T11:54:38Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-12-15T00:38:58Z",
+  "closed_at": "2026-12-15T00:38:56Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-15T00:38:56Z",
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41271",
   "body": "Fixes #41261\nPart of objectstack-ai/cloud#5729\n\nClause-②: yes (widening) — the package entry of @objectstack/service-automation now exports requestAppCredentialToken, APP_CREDENTIAL_EXCHANGES and the types AppCredentialExchange, AppCredentialToken, AppCredentialTokenRequest; nothing is removed or renamed\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:企业版集成包的开发者现在能直接从开源自动化包拿到「应用凭证换 token」这一步,行为不变。\n- 属于企微接入专项,替企微、钉钉、飞书的企业版包解决重复实现换 token 的问题。\n- 只新增导出、不改逻辑,出错也只影响新的调用方,可直接撤回。\n- 无\n\n## What changes\n\n`@objectstack/service-automation` now exports, from its package entry, `requestAppCredentialToken` and `APP_CREDENTIAL_EXCHANGES` (plus the three types their signatures use: `AppCredentialExchange`, `AppCredentialToken`, `AppCredentialTokenRequest`). Both were already defined and exported from `src/oauth2-grant/app-credential.ts`, but only reachable inside the package. No behaviour change; the per-dispatch handle and the multi-node token cache are untouched (the cache stays in cloud).\n\nFiles: `packages/services/service-automation/src/index.ts` (the re-export), `packages/services/service-automation/src/oauth2-grant/app-credential.test.ts` (a new top-level `describe` importing from the package entry), `.changeset/41261-export-app-credential-exchange.md` (`patch`, kind `none`).\n\nRead first: `packages/services/service-automation/src/index.ts`, the last hunk (the only source change).\n\n## Tests\n\nAt head 6c296a37:\n\n- `pnpm --filter @objectstack/service-automation test`: Test Files 312 passed (312), Tests 4826 passed (4826). The new block asserts the package-entry bindings are the very module bindings (`toBe`), that the exchange table holds `dingtalk`, `feishu`, `wecom`, and runs one Feishu exchange through the package-entry binding.\n- `pnpm --filter @objectstack/service-automation typecheck`: exit 0 (includes `check:test-typecheck`, which reaches the test file).\n- `pnpm --filter @objectstack/service-automation build`: DTS build success; built `dist/index.js` loaded in node answers `typeof requestAppCredentialToken === 'function'` and exchange keys `feishu, dingtalk, wecom`; `dist/index.d.ts` names both symbols.\n\n## Acceptance notes\n\n- Exported the three types alongside the two values because the values' signatures reference them; an importer typing its own cache needs them. Type-only, no runtime surface beyond the two names.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/service-automation exec vitest run --maxWorkers=2 src/oauth2-grant/app-credential.test.ts` — expect the `the package entry exports the exchange` describe to pass with its two tests.\n\n<details><summary>Local derived gates (dispatch-gates --commands, 68 families)</summary>\n\n64 exit 0. Four NOT MEASURED locally, left to CI: `check-plugin-teardown-shape.mjs --self-test` (exit 3, shallow clone prerequisite), `check:dual-build-cjs-loads` (exit 3, needs a full workspace build), `check:query-options-erasure` and `check:type-check-debt` (exit 124, local 200 s per-gate bound; the former's self-test line printed green before the bound). `--ran` reconciliation: 68 derived, 68 run, 0 UNRUN.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01TsNV8FxHZ6UrPZkG1naCE1\n\n<!-- signed: repo:cloud@zhuangjianguo · zhuangjianguo · session_01TsNV8FxHZ6UrPZkG1naCE1 -->"
