@@ -214,7 +214,7 @@ Keys that merely hide/re-arrange correct information (`hideRelatedTab`, `showRef
 > stands" with this note.
 >
 > **Note (2026-12-15, [#41075](https://github.com/objectstack-ai/objectstack/issues/41075), ruling of
-> record `7725445217`, option A).** One sentence of the 2026-12-01 note no longer holds: the parse
+> record [`7725445217`](https://github.com/objectstack-ai/objectstack/issues/41075#issuecomment-7725445217), option A).** One sentence of the 2026-12-01 note no longer holds: the parse
 > no longer refuses "a group that places a related list". The maintainer's principle, verbatim:
 > 「问题一，关于子表放在哪里，属于布局，不应该定义在字段上。」 A field tab may name a field group whose
 > `relatedList` places a child (`fieldGroups[].relatedList`). The parent's create and edit forms
