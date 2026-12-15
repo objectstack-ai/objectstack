@@ -44,6 +44,34 @@
  * by review, not by this gate. Purple, indigo, teal and the greys are not status
  * hues at all.
  *
+ * The seven status hues are read the other way round: as status by default,
+ * because that is what they mean in nearly every place the tree uses them
+ * (callouts, badges, "expiring soon", error text). A use where the hue is a
+ * CATEGORY instead -- one colour of a palette an author picks per option, or a
+ * named accent that stands beside the tone of the same colour (`orange` next to
+ * `warning`) -- is not a status and has no token to move to. That case, and an
+ * `h1` that is not a page title, is the next section.
+ *
+ * ## The reviewed exemption: `EXEMPT`, below
+ *
+ * Two of the rules have a reading the regex cannot see:
+ *
+ * - `raw-status-colour` on a CATEGORICAL colour: a palette an author picks
+ *   from (a select option's colour), or a variant that is its own colour name
+ *   beside the status tones. Exempted per file AND per hue, so the same file's
+ *   status uses (its `warning` amber, its `danger` rose) are still counted.
+ * - `hand-written-h1` on an `h1` that is not this page's title: a standalone
+ *   HTML document the code writes out (an export, an email body), or a
+ *   renderer that maps markdown `#` onto its own element.
+ *
+ * Such a site is an entry in `EXEMPT`: one exact file, one rule, the hues for
+ * the colour rule, and the reason in words. It is reviewed in the change that
+ * adds it, like a baseline entry, and the failure text names this path. ⛔ No
+ * directory, glob or package entry, no entry for the two type-size rules (a
+ * size has no categorical reading), and no entry for a status use: a status
+ * colour writes its token. An entry that no longer matches anything is red
+ * (stale), so the list cannot outlive the code it excuses.
+ *
  * ## What it reads
  *
  * Every `.ts` / `.tsx` file under `ui/`, minus `node_modules` and build output
@@ -63,7 +91,9 @@
  * directions:
  *
  * - a file holds MORE of a rule than its entry (or has no entry): a new
- *   occurrence. Write the replacement the failure names. ⛔ Never raise an entry.
+ *   occurrence. Write the replacement the failure names, or, for the two
+ *   readings above only, add an `EXEMPT` entry with its reason. ⛔ Never raise
+ *   a baseline entry.
  * - a file holds FEWER than its entry: the baseline is stale. Run
  *   `node scripts/ui-style-ratchet.mjs --shrink` and commit the file. A ratchet
  *   that kept the old number would let the next change put one back unseen.
@@ -190,6 +220,7 @@ export const RULES = [
       'g',
     ),
     advise: (m) => statusTokenFor(m[1], m[2], Number(m[3])),
+    hueOf: (m) => m[2],
   },
   {
     id: 'hand-written-h1',
@@ -199,6 +230,87 @@ export const RULES = [
       "the page frame draws the page's one `h1` (the page renderer from the page's `label`, or app-shell's `PageHeader`, ADR-0167 D3); a heading inside a page starts at `<h2`",
   },
 ];
+
+/** The two rules an `EXEMPT` entry may name (header: "The reviewed exemption"). */
+export const EXEMPTABLE_RULES = new Set(['raw-status-colour', 'hand-written-h1']);
+
+/**
+ * The reviewed exemptions: a site whose class or tag the regex matches but
+ * whose meaning is not the rule's (header). Each entry is one exact file under
+ * `ui/`, one rule, for `raw-status-colour` the hues it covers, and the reason.
+ * An exempted occurrence is not counted against the baseline; an entry that
+ * matches nothing is stale and red. A new entry is reviewed with the change
+ * that adds it.
+ *
+ * @type {ReadonlyArray<{ file: string, rule: string, hues?: string[], reason: string }>}
+ */
+export const EXEMPT = [
+  // Categorical colours: the hue is a category, not a status tone.
+  {
+    file: 'packages/plugin-dashboard/src/colorVariants.ts',
+    rule: 'raw-status-colour',
+    hues: ['orange'],
+    reason:
+      "`orange` is a metric variant of its own beside `warning` (amber); the file's success/warning/danger variants stay status and stay counted",
+  },
+  {
+    file: 'packages/fields/src/OptionBadge.tsx',
+    rule: 'raw-status-colour',
+    hues: ['red', 'orange', 'yellow', 'green'],
+    reason:
+      'the colour an author declares on a select option, one of a named palette beside blue, indigo, purple and pink; no tone token stands in for it',
+  },
+  // h1 tags that are not the page's title.
+  {
+    file: 'packages/plugin-report/src/ReportExportEngine.ts',
+    rule: 'hand-written-h1',
+    reason: 'the title of a standalone HTML document the report export writes out, not a page of the app',
+  },
+  {
+    file: 'apps/console/src/preview-samples.ts',
+    rule: 'hand-written-h1',
+    reason: "a sample email template's `bodyHtml` string, a document of its own",
+  },
+  {
+    file: 'packages/plugin-chatbot/src/elements/message.tsx',
+    rule: 'hand-written-h1',
+    reason: "the markdown renderer's element for a `#` heading inside a chat answer",
+  },
+];
+
+/**
+ * Problems in an exemption list: a malformed entry, or a duplicate. Empty when
+ * every entry is one exact `.ts`/`.tsx` file, an exemptable rule, hues (for the
+ * colour rule only) that are status hues, and a reason of at least a few words.
+ */
+export function checkExemptions(list = EXEMPT) {
+  const problems = [];
+  const seen = new Set();
+  for (const e of list) {
+    const at = `${e.file} -- ${e.rule}`;
+    if (typeof e.file !== 'string' || !/\.(ts|tsx)$/.test(e.file) || /[*?{}[\]]/.test(e.file) || e.file.startsWith('/')) {
+      problems.push(`${at}: one exact .ts/.tsx file relative to ui/, no glob or directory`);
+    }
+    if (!EXEMPTABLE_RULES.has(e.rule)) problems.push(`${at}: only ${[...EXEMPTABLE_RULES].join(' and ')} take an exemption`);
+    if (e.rule === 'raw-status-colour') {
+      if (!Array.isArray(e.hues) || e.hues.length === 0) problems.push(`${at}: name the hues the entry covers`);
+      else for (const h of e.hues) if (!(h in STATUS_HUES)) problems.push(`${at}: ${h} is not a status hue`);
+    } else if (e.hues !== undefined) {
+      problems.push(`${at}: hues belong to raw-status-colour only`);
+    }
+    if (typeof e.reason !== 'string' || e.reason.trim().split(/\s+/).length < 5) problems.push(`${at}: the reason, in words`);
+    if (seen.has(at)) problems.push(`${at}: listed twice`);
+    seen.add(at);
+  }
+  return problems;
+}
+
+/** The entry of `list` that excuses `hit` in `rel`, or undefined. */
+export function exemptionFor(rel, hit, list = EXEMPT) {
+  return list.find(
+    (e) => e.file === rel && e.rule === hit.rule && (e.rule !== 'raw-status-colour' || (e.hues ?? []).includes(hit.hue)),
+  );
+}
 
 /** Is `rel` (posix, relative to `ui/`) a file this gate reads? */
 export function isScannedFile(rel) {
@@ -229,7 +341,7 @@ export function listSourceFiles(root = uiRoot()) {
 /**
  * Every occurrence in one source text, comments blanked first.
  *
- * @returns {{ rule: string, line: number, text: string, advice: string }[]}
+ * @returns {{ rule: string, line: number, text: string, advice: string, hue?: string }[]}
  */
 export function scanText(source) {
   const masked = maskComments(source);
@@ -248,26 +360,43 @@ export function scanText(source) {
   const hits = [];
   for (const rule of RULES) {
     for (const m of masked.matchAll(rule.regex)) {
-      hits.push({ rule: rule.id, line: lineOf(m.index), text: m[0], advice: rule.advise(m) });
+      const hit = { rule: rule.id, line: lineOf(m.index), text: m[0], advice: rule.advise(m) };
+      if (rule.hueOf) hit.hue = rule.hueOf(m);
+      hits.push(hit);
     }
   }
   return hits;
 }
 
-/** Count per rule per file over the whole tree. */
-export function measure(root = uiRoot()) {
+/**
+ * Count per rule per file over the whole tree. An occurrence an `EXEMPT` entry
+ * excuses is not counted (nor listed in `hits`); `exemptUse` is how many each
+ * entry excused, by its index in `exempt`, so an entry at zero reads as stale.
+ */
+export function measure(root = uiRoot(), exempt = EXEMPT) {
   const files = listSourceFiles(root);
   /** @type {Record<string, Record<string, number>>} */
   const counts = Object.fromEntries(RULES.map((r) => [r.id, {}]));
   /** @type {Record<string, ReturnType<typeof scanText>>} */
   const hits = {};
+  const exemptUse = exempt.map(() => 0);
   for (const rel of files) {
-    const found = scanText(readFileSync(path.join(root, rel), 'utf8'));
+    const found = scanText(readFileSync(path.join(root, rel), 'utf8')).filter((h) => {
+      const e = exemptionFor(rel, h, exempt);
+      if (!e) return true;
+      exemptUse[exempt.indexOf(e)] += 1;
+      return false;
+    });
     if (found.length === 0) continue;
     hits[rel] = found;
     for (const h of found) counts[h.rule][rel] = (counts[h.rule][rel] ?? 0) + 1;
   }
-  return { files: files.length, counts, hits };
+  return { files: files.length, counts, hits, exemptUse };
+}
+
+/** The `EXEMPT` entries that excused nothing in the tree: stale, to be deleted. */
+export function staleExemptions(exemptUse, exempt = EXEMPT) {
+  return exempt.filter((_, i) => exemptUse[i] === 0);
 }
 
 export function readBaseline(root = uiRoot()) {
@@ -316,7 +445,7 @@ export function shrink(baseline, counts) {
 }
 
 /** The failure text for one comparison: every new occurrence's file, line and replacement. */
-export function formatReport({ grown, stale }, hits) {
+export function formatReport({ grown, stale }, hits, staleExempt = []) {
   const lines = [];
   if (grown.length) {
     lines.push(
@@ -324,6 +453,15 @@ export function formatReport({ grown, stale }, hits) {
         'New hand-written type sizes, raw status colours and page h1s are refused; write the replacement named on each line. ' +
         `Never raise ${BASELINE_REL}.`,
     );
+    if (grown.some((g) => EXEMPTABLE_RULES.has(g.rule))) {
+      lines.push(
+        '  Not a status and not a page title? A CATEGORICAL colour (a palette an author picks from, or a variant that is ' +
+          'its own colour beside the status tones) or an h1 that is not the page title (a standalone HTML document, an ' +
+          'email body, a markdown renderer) has no replacement: add an entry to EXEMPT in scripts/ui-style-ratchet.mjs -- ' +
+          'one exact file, the rule, the hues for a colour, and the reason -- reviewed with this change. A status use is ' +
+          'never exempt: it writes its token.',
+      );
+    }
     for (const g of grown) {
       const rule = RULES.find((r) => r.id === g.rule);
       lines.push(`\n  ${g.file} -- ${rule?.title}: ${g.found} found, ${g.allowed} allowed`);
@@ -340,12 +478,26 @@ export function formatReport({ grown, stale }, hits) {
     );
     for (const s of stale) lines.push(`  ${s.file} -- ${s.rule}: ${s.found} found, ${s.allowed} in the baseline`);
   }
+  if (staleExempt.length) {
+    lines.push(
+      `\nui-style-ratchet: ${staleExempt.length} EXEMPT entr${staleExempt.length === 1 ? 'y excuses' : 'ies excuse'} nothing ` +
+        'in the tree any more (the file moved, or its occurrences went). Delete the entry from scripts/ui-style-ratchet.mjs, ' +
+        'or move it to the renamed file in the same change.',
+    );
+    for (const e of staleExempt) lines.push(`  ${e.file} -- ${e.rule}${e.hues ? ` (${e.hues.join(', ')})` : ''}`);
+  }
   return lines.join('\n');
 }
 
 function main(argv) {
   const root = uiRoot();
-  const { counts, hits, files } = measure(root);
+  const problems = checkExemptions();
+  if (problems.length) {
+    console.error(`ui-style-ratchet: the EXEMPT list is malformed:\n  ${problems.join('\n  ')}`);
+    return 1;
+  }
+  const { counts, hits, files, exemptUse } = measure(root);
+  const staleExempt = staleExemptions(exemptUse);
   if (argv.includes('--print')) {
     process.stdout.write(`${JSON.stringify({ rules: counts }, null, 2)}\n`);
     return 0;
@@ -364,8 +516,8 @@ function main(argv) {
     return 0;
   }
   const result = compare(counts, baseline);
-  if (result.grown.length || result.stale.length) {
-    console.error(formatReport(result, hits));
+  if (result.grown.length || result.stale.length || staleExempt.length) {
+    console.error(formatReport(result, hits, staleExempt));
     return 1;
   }
   console.log(`ui-style-ratchet: ${files} files read, every count at or under its baseline and none below it.`);

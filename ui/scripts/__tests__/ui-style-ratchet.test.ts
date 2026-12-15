@@ -17,16 +17,24 @@
  *   - a file shrank -> run `node scripts/ui-style-ratchet.mjs --shrink` from `ui/`.
  */
 
-import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import { afterAll, describe, expect, it } from 'vitest';
 
 import {
+  checkExemptions,
   compare,
+  EXEMPT,
+  exemptionFor,
   formatReport,
   measure,
   readBaseline,
   RULES,
   scanText,
   shrink,
+  staleExemptions,
 } from '../ui-style-ratchet.mjs';
 
 const rulesOf = (source: string): string[] => scanText(source).map((h) => h.rule);
@@ -47,11 +55,75 @@ describe('ui-style ratchet: the tree against its baseline', () => {
     }
   });
 
-  it('holds no file above its baseline and none below it', () => {
+  it('holds no file above its baseline and none below it, and no EXEMPT entry that excuses nothing', () => {
     const result = compare(tree.counts, baseline);
-    const report = formatReport(result, tree.hits);
+    const staleExempt = staleExemptions(tree.exemptUse);
+    const report = formatReport(result, tree.hits, staleExempt);
     expect(result.grown, report).toEqual([]);
     expect(result.stale, report).toEqual([]);
+    expect(staleExempt, report).toEqual([]);
+  });
+
+  it('keeps the EXEMPT list well formed, and no exempted site in the baseline', () => {
+    expect(checkExemptions()).toEqual([]);
+    for (const e of EXEMPT) {
+      // An exempted hue is never counted, so a baseline entry for it could only
+      // be the status half of the same file (colorVariants keeps amber/emerald/rose).
+      if (e.rule === 'hand-written-h1') expect(baseline.rules[e.rule][e.file], e.file).toBeUndefined();
+    }
+  });
+});
+
+// A scratch ui/ root with one file in it: the exemption path end to end, through
+// the same walk and comparison the tree gets.
+describe('ui-style ratchet: the reviewed exemption', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'ui-style-ratchet-'));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  const rel = 'packages/new-place/src/Palette.tsx';
+  mkdirSync(path.join(root, 'packages/new-place/src'), { recursive: true });
+  writeFileSync(
+    path.join(root, rel),
+    'export const P = { orange: "bg-orange-50", warning: "bg-amber-50" };\nexport const D = "<h1>Doc</h1>";\n',
+  );
+  const empty = { rules: Object.fromEntries(RULES.map((r) => [r.id, {}])) };
+  const orange = { file: rel, rule: 'raw-status-colour', hues: ['orange'], reason: 'its own metric variant beside warning' };
+  const doc = { file: rel, rule: 'hand-written-h1', reason: 'the title of an exported HTML document' };
+
+  it('is red with no entry, and the failure names the EXEMPT path', () => {
+    const m = measure(root, []);
+    const result = compare(m.counts, empty);
+    expect(result.grown).toEqual([
+      { rule: 'hand-written-h1', file: rel, allowed: 0, found: 1 },
+      { rule: 'raw-status-colour', file: rel, allowed: 0, found: 2 },
+    ]);
+    expect(formatReport(result, m.hits)).toContain('add an entry to EXEMPT in scripts/ui-style-ratchet.mjs');
+  });
+
+  it('excuses exactly the entry: its file, its rule and its hues, and still counts the status amber', () => {
+    const m = measure(root, [orange, doc]);
+    expect(compare(m.counts, empty).grown).toEqual([{ rule: 'raw-status-colour', file: rel, allowed: 0, found: 1 }]);
+    expect(m.exemptUse).toEqual([1, 1]);
+    expect(exemptionFor(rel, { rule: 'raw-status-colour', hue: 'amber' }, [orange])).toBeUndefined();
+    expect(exemptionFor('packages/other/src/Palette.tsx', { rule: 'raw-status-colour', hue: 'orange' }, [orange])).toBeUndefined();
+  });
+
+  it('reads an entry that excuses nothing as stale', () => {
+    const gone = { ...doc, file: 'packages/new-place/src/Gone.tsx' };
+    const m = measure(root, [orange, gone]);
+    expect(staleExemptions(m.exemptUse, [orange, gone])).toEqual([gone]);
+    expect(formatReport({ grown: [], stale: [] }, m.hits, [gone])).toContain('excuses nothing');
+  });
+
+  it('refuses a glob, a directory, a size rule, a colour entry without hues and an entry without a reason', () => {
+    const bad = [
+      { file: 'packages/fields/src/*.tsx', rule: 'hand-written-h1', reason: 'every file of the package at once' },
+      { file: 'packages/fields', rule: 'hand-written-h1', reason: 'the whole package, as a directory' },
+      { file: rel, rule: 'pixel-font-size', reason: 'a size has no categorical reading at all' },
+      { file: rel, rule: 'raw-status-colour', reason: 'no hues named for this colour entry' },
+      { file: rel, rule: 'raw-status-colour', hues: ['blue'], reason: 'blue is not a status hue here' },
+      { file: 'packages/x/src/A.tsx', rule: 'hand-written-h1', reason: 'because' },
+    ];
+    expect(bad.map((e) => checkExemptions([e]).length > 0)).toEqual(Array(bad.length).fill(true));
   });
 });
 
