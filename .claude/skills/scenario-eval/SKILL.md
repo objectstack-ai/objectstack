@@ -52,7 +52,7 @@ metadata:
   `order_to_cash`、`travel_expense`),⛔ 不凭记忆列。只跑 `--modes ask --template F`:不搭建、不评 Build、不 iterate。
   `F` 是该卡入库的已验证构建 `docs/qa/scenarios/builds/ID.json`(卡库 README〈Verified builds〉),命名空间与卡不符的
   会被跳过,所以一卡一条命令(`--only ID`);同一份构建跨轮复用,换了构建(只经 PR),Reading 点名这一变量。
-- **问数日轮的节奏**:每天一轮 `--ask-repeats 1`,每周一轮 `--ask-repeats 5`;操作回合不重复,只跑一次(README〈Repeats〉)。
+- **问数日轮的节奏**:每周一轮 `--ask-repeats 5`(维护者裁定 7750238591,取代每天一轮 `--ask-repeats 1`:1 次重复只读趋势);操作回合不重复,只跑一次(README〈Repeats〉)。
 - **问数日轮的开跑条件**:日轮在 #34911(ask 模式遇 `422 UNMANAGED_INSTALL_UNCOPYABLE` 改走托管安装)与 #34882
   (`asked-back` 不把候选个数、单写的年份算作数字)都合并之后开跑;开跑前查一次两者已合并,未合并就不开跑。
   缘由:非托管安装拒收带 `capability` 项的包(`capability` 是 `allowRuntimeCreate: false`),#34687 线程实测
