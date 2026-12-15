@@ -2991,8 +2991,29 @@ export class AppPlugin implements Plugin {
             return;
         }
 
+        // [#41089] Through the slot's `replacePackageTranslations` seam when it
+        // has one, under the app's id: the install door replaces a package's
+        // rows under that same id, so an app booted here and then reinstalled
+        // or upgraded over the running server serves only the new version's
+        // keys, and an uninstall withdraws them. Rows loaded with a bare
+        // `loadTranslations` belong to no package and could never be taken
+        // out again. The seam takes the list as it is, in order, each bundle
+        // by reference. A slot without it is loaded as before.
         let loadedLocales = 0;
-        for (const bundle of bundles) {
+        const replacePackageTranslations = (i18nService as { replacePackageTranslations?: unknown }).replacePackageTranslations;
+        if (typeof replacePackageTranslations === 'function') {
+            try {
+                replacePackageTranslations.call(i18nService, appId, bundles);
+                for (const bundle of bundles) {
+                    for (const data of Object.values(bundle)) if (data && typeof data === 'object') loadedLocales++;
+                }
+            } catch (err: any) {
+                ctx.logger.warn('[i18n] Failed to load translations', { appId, error: err?.message ?? String(err) });
+                return;
+            }
+        }
+
+        for (const bundle of typeof replacePackageTranslations === 'function' ? [] : bundles) {
             // Each bundle is a TranslationBundle: Record<locale, TranslationData>
             for (const [locale, data] of Object.entries(bundle)) {
                 if (data && typeof data === 'object') {

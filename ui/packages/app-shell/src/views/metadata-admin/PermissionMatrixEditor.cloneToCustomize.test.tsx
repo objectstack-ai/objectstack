@@ -320,27 +320,15 @@ describe('PermissionMatrixEditPage — the locked editor offers Save as new (obj
     expect(screen.getByRole('note')).toHaveTextContent(/Save as new/);
   });
 
-  it('the artifact badge hint names cloning FIRST; the former remedies follow as secondary routes', async () => {
+  it('[objectstack#41215] the artifact badge hint names Save as new, in an administrator\'s words', async () => {
     await renderRouted();
 
     const badge = screen.getByText(/provided by a code package/);
     const hint = badge.getAttribute('title') ?? '';
-    const clone = hint.indexOf('Save as new');
-    expect(clone).toBeGreaterThan(-1);
-    for (const secondary of ['redeploy', 'new runtime set']) {
-      const at = hint.indexOf(secondary);
-      expect(at, `"${secondary}" must be in the hint`).toBeGreaterThan(-1);
-      expect(clone, `cloning must come before "${secondary}"`).toBeLessThan(at);
-    }
-    // objectui#12141 — the env hatch is no longer a route: ADR-0131 D6 seals
-    // what a package ships, so the hint names it only to say it does not open
-    // this set, and never as something to ask an operator for.
-    expect(hint).toContain('OS_METADATA_WRITABLE escape hatch does not open a set a package ships');
-    expect(hint).not.toMatch(/ask an operator for the documented OS_METADATA_WRITABLE/);
-    // The server's own reason and code are still stated (objectui#4518's pins
-    // on this hint are unchanged).
-    expect(hint).toContain('allowEnvironmentOverlay');
-    expect(hint).toContain('not_overridable');
+    expect(hint).toContain('Save as new');
+    // No ADR number, HTTP status, registry flag, refusal code or variable:
+    // the reasoning behind the lock lives in the code comments, not the hint.
+    expect(hint).not.toMatch(/ADR-\d|\b403\b|allowEnvironmentOverlay|not_overridable|OS_METADATA_WRITABLE/);
   });
 
   it('zh-CN: the same primary action and guidance', async () => {
@@ -354,7 +342,8 @@ describe('PermissionMatrixEditPage — the locked editor offers Save as new (obj
     const badge = screen.getByText('只读（该权限集由代码包提供）', { exact: true });
     const hint = badge.getAttribute('title') ?? '';
     expect(hint.indexOf('另存为新权限集')).toBeGreaterThan(-1);
-    expect(hint.indexOf('另存为新权限集')).toBeLessThan(hint.indexOf('重新部署'));
+    // objectstack#41215 — no developer text in the zh hint either.
+    expect(hint).not.toMatch(/ADR-\d|\b403\b|allowEnvironmentOverlay|not_overridable|OS_METADATA_WRITABLE|覆盖/);
   });
 });
 
@@ -372,7 +361,7 @@ describe('PermissionMatrixEditPage — New similar calls the clone door with a n
 
     await waitFor(() => expect(calls).toHaveLength(1));
     // The one request this clone makes: no record read, no record action.
-    expect(calls[0]).toEqual({ url: DOOR, method: 'POST', body: { name: CLONE_NAME, label: CLONE_LABEL } });
+    expect(calls[0]).toEqual({ url: DOOR, method: 'POST', body: { name: CLONE_NAME, label: CLONE_LABEL, description: '' } });
   });
 
   it('the copy opens writable, in the same scope, with the server\'s notice shown as sent', async () => {
@@ -455,14 +444,14 @@ describe('PermissionMatrixEditPage — the door\'s refusals are shown as sent (o
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(NO_CAPABILITY);
   });
 
-  it('a refusal with no message names the HTTP status, and only then', async () => {
+  it('[objectstack#41215] a refusal with no message says the copy failed, with no HTTP status', async () => {
     doorAnswer = refusal(503, 'SERVICE_UNAVAILABLE');
     await renderRouted();
     const dialog = await fillDialog();
     fireEvent.click(createCopy());
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'Could not clone this permission set (HTTP 503).',
+      'Could not copy this permission set. Please try again later.',
     );
   });
 });

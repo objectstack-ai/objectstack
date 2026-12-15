@@ -137,6 +137,11 @@ export interface MetaReadGatePermissionSetResolver {
      * `position` list's `?include=grants` step ({@link describeMetaPositionList}).
      */
     describePositionGrants?(positions: readonly string[], context: any): Promise<unknown> | unknown;
+    /**
+     * [objectstack#41280] `ISecurityService.describePermissionSetUsage` — read by
+     * the `permission` list's `?include=usage` step ({@link describeMetaPermissionList}).
+     */
+    describePermissionSetUsage?(permissionSets: readonly string[], context: any): Promise<unknown> | unknown;
 }
 
 /** How a transport reads the caller (the audience half of the ports). */
@@ -4996,6 +5001,46 @@ async function describeMetaPositionList(sources: MetaListAnswerSources, list: an
 }
 
 /**
+ * [objectstack#41280] The `permission` list's `?include=usage` step: each listed
+ * permission set gains, as served decorations beside `_packageId`,
+ *
+ *  - `_usedByPositions` — the positions whose definition grants it in force;
+ *  - `_holderCount` — how many distinct people it reaches in the caller's
+ *    active organization, through those positions or a direct grant, or
+ *    `null` when no count is a fact for this caller;
+ *  - `_directHolderCount` — how many of them hold it by a direct grant.
+ *
+ * All three are the security service's answer (`describePermissionSetUsage`),
+ * read where the resolver enforces them; this step only places them. Opt-in,
+ * absent-is-absent and fault-propagating exactly as the position list's
+ * `?include=grants` step ({@link describeMetaPositionList}).
+ */
+async function describeMetaPermissionList(sources: MetaListAnswerSources, list: any[]): Promise<any[]> {
+    const service = await sources.resolveSecurityService();
+    if (!service || typeof service.describePermissionSetUsage !== 'function') return list;
+    const caller = await sources.resolveCaller();
+    if (!caller) return list;
+    const names = list
+        .map((it) => (it && typeof it === 'object' ? (it as { name?: unknown }).name : undefined))
+        .filter((n): n is string => typeof n === 'string' && n !== '');
+    const summaries = await service.describePermissionSetUsage([...new Set(names)], caller);
+    const byName = new Map<string, any>();
+    for (const s of Array.isArray(summaries) ? summaries : []) {
+        if (s && typeof s === 'object' && typeof (s as any).permissionSet === 'string') byName.set((s as any).permissionSet, s);
+    }
+    return list.map((it) => {
+        const summary = it && typeof it === 'object' ? byName.get((it as any).name) : undefined;
+        if (!summary) return it;
+        return {
+            ...it,
+            _usedByPositions: Array.isArray(summary.positions) ? summary.positions : [],
+            _holderCount: typeof summary.holderCount === 'number' ? summary.holderCount : null,
+            _directHolderCount: typeof summary.directHolderCount === 'number' ? summary.directHolderCount : null,
+        };
+    });
+}
+
+/**
  * [#20320] THE answer of one `/meta/:type` LIST read, after the store read —
  * one chain, called by both transports that serve that read.
  *
@@ -5078,6 +5123,8 @@ async function describeMetaPositionList(sources: MetaListAnswerSources, list: an
  *     is left out.
  *  8. `position` — `?include=grants`: each position as the resolver enforces
  *     it for a holder ({@link describeMetaPositionList}).
+ *  8b. `permission` — `?include=usage`: each permission set by whom it
+ *     reaches, as the resolver enforces it ({@link describeMetaPermissionList}).
  *  8a. [#36894] The store's `changedAt` (`GetMetaItemsResponseSchema`) keeps
  *     only the names of which every item the store listed is still listed
  *     ({@link withChangedAtOfListedNames}): the gate and the filters above
@@ -5273,6 +5320,15 @@ export function createMetaListAnswer(
             const list = listItemsOf(visible);
             if (list && list.length > 0) {
                 const described = await describeMetaPositionList(sources, list);
+                if (described !== list) visible = withItems(visible, described);
+            }
+        }
+
+        // 8b. [objectstack#41280] `permission` — `?include=usage`.
+        if (metaType === 'permission' && query?.include === 'usage') {
+            const list = listItemsOf(visible);
+            if (list && list.length > 0) {
+                const described = await describeMetaPermissionList(sources, list);
                 if (described !== list) visible = withItems(visible, described);
             }
         }

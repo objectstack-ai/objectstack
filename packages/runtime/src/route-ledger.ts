@@ -462,7 +462,8 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
   { route: 'POST /security/permission-sets/:name/clone', domain: '/security', disposition: 'server-only',
     note: "ADR-0126 §7.1 — copy a permission set's whole definition under a NEW machine name: the sanctioned way to customize a "
       + "packaged set whose base is locked (the lock-and-clone rule), and the clone that keeps working once no `sys_permission_set` "
-      + "row exists. Body `{ name, label, package? }`, `name` and `label` mandatory, closed; the name must meet the metadata name rule (snake_case), else 400. "
+      + "row exists. Body `{ name, label, package?, description? }`, `name` and `label` mandatory, closed; the name must meet the metadata name rule (snake_case), else 400; "
+      + "`description` absent keeps the source's, blank removes it, a non-string is 400. "
       + "The SOURCE is read through the security catalog the resolver reads (registry first, then the metadata service) — ⛔ never a "
       + "`sys_permission_set` row; unknown 404, no catalog bound or an unreadable one 503. A target name the catalog holds (the "
       + "source's own included) answers 409 `RESOURCE_CONFLICT`, and the save is create-only (`parentVersion: null`), so a row "

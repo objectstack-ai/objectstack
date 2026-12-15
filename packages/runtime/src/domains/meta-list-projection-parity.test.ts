@@ -398,6 +398,13 @@ const securityFor = (caller: Caller) => ({
             ? [{ name: 'crm_sales_user', via: 'definition' }]
             : [{ name: 'forecasting', via: 'definition' }],
     })),
+    // [#41280] The permission-set list's usage: counts only for a caller who may read who holds what.
+    describePermissionSetUsage: async (sets: readonly string[]) => sets.map((permissionSet) => ({
+        permissionSet,
+        positions: permissionSet === 'crm_sales_user' ? ['sales_rep'] : [],
+        holderCount: caller.holdings.length > 0 ? (permissionSet === 'crm_sales_user' ? 2 : 0) : null,
+        directHolderCount: caller.holdings.length > 0 ? 0 : null,
+    })),
 });
 
 const i18nDouble = {
@@ -591,6 +598,8 @@ const PARAM_PROBES: ReadonlyArray<{ label: string; param?: string; query: Record
     { label: '?include=content', param: 'include', query: { include: 'content' } },
     // [#25333] The position list's opt-in description.
     { label: '?include=grants', param: 'include', query: { include: 'grants' } },
+    // [#41280] The permission-set list's opt-in usage.
+    { label: '?include=usage', param: 'include', query: { include: 'usage' } },
     { label: '?locale=zh-CN', param: 'locale', query: { locale: 'zh-CN' } },
     { label: 'Accept-Language: zh-CN', query: {}, headers: { 'accept-language': 'zh-CN' } },
     { label: '?package=crm', param: 'package', query: { package: 'crm' } },
@@ -856,6 +865,13 @@ describe('[#20320] row A: the reference moves — each probe changes RestServer\
         ]);
         expect(text(await read('/meta/positions'))).not.toContain('_holderCount');
         expect((await bootRest('non-holder').read('/meta/position', { include: 'grants' })).items?.[0]?._holderCount).toBeNull();
+        // [#41280] `?include=usage` describes each permission set; without it the list is untouched.
+        const used = (await read('/meta/permission', { include: 'usage' })).items;
+        expect(used?.map((p: any) => [p.name, p._usedByPositions, p._holderCount, p._directHolderCount])).toEqual([
+            ['crm_sales_user', ['sales_rep'], 2, 0],
+        ]);
+        expect(text(await read('/meta/permission'))).not.toContain('_usedByPositions');
+        expect((await bootRest('non-holder').read('/meta/permission', { include: 'usage' })).items?.[0]?._holderCount).toBeNull();
         // [#25652] The security catalog is translated like every other translatable type.
         const zhPositions = await read('/meta/positions', {}, { 'accept-language': 'zh-CN' });
         expect(zhPositions.items?.find((p: any) => p.name === 'sales_rep')?.label).toBe('销售代表');
