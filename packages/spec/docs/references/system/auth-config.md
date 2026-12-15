@@ -138,6 +138,7 @@ OIDC / Generic OAuth2 provider configuration for enterprise SSO
 | **scopes** | `string[]` | optional | Requested scopes (default: openid email profile) |
 | **pkce** | `boolean` | optional | Enable PKCE (recommended for public clients) |
 | **iconUrl** | `string` | optional | Absolute URL of the image drawn on this provider's sign-in button (e.g. an https: or data: URL of an SVG or square raster; drawn at 16 px). Served unchanged in the public auth config; when absent the button draws its default mark. The Console serves only https: or data: images here: its content security policy blocks a plain http: URL on another origin, and the button then draws its default mark. |
+| **linkByIdentity** | `boolean` | optional | Let a signed-in person link this provider's identity to their own account even when the identity carries another email address, or none (a placeholder). Only an explicit link from the person's own session binds; an implicit link through this provider is always refused, and it signs in only the person a binding names. Requires disableSignUp: true on the same entry (refused at start otherwise), and the provider is trusted automatically. Every other provider keeps the rule that a linked identity has the account's own address. |
 
 ### Nested Shape: `AuthConfig.emailAndPassword`
 
@@ -314,6 +315,7 @@ OIDC / Generic OAuth2 provider configuration for enterprise SSO
 | **scopes** | `string[]` | optional | Requested scopes (default: openid email profile) |
 | **pkce** | `boolean` | optional | Enable PKCE (recommended for public clients) |
 | **iconUrl** | `string` | optional | Absolute URL of the image drawn on this provider's sign-in button (e.g. an https: or data: URL of an SVG or square raster; drawn at 16 px). Served unchanged in the public auth config; when absent the button draws its default mark. The Console serves only https: or data: images here: its content security policy blocks a plain http: URL on another origin, and the button then draws its default mark. |
+| **linkByIdentity** | `boolean` | optional | Let a signed-in person link this provider's identity to their own account even when the identity carries another email address, or none (a placeholder). Only an explicit link from the person's own session binds; an implicit link through this provider is always refused, and it signs in only the person a binding names. Requires disableSignUp: true on the same entry (refused at start otherwise), and the provider is trusted automatically. Every other provider keeps the rule that a linked identity has the account's own address. |
 
 
 ---
