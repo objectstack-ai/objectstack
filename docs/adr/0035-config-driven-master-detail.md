@@ -270,16 +270,18 @@ a self-referential FK surfaces a "children" list.
 > declared. The relationship's type orders nothing, so a `lookup` child
 > served before a `master_detail` child has its list first. The maintainer's
 > principle of that date, as the card records it: 「这种还是应该以主动声明为准」.
-> An order read off a field's type is not a declaration; a parent that wants
-> a particular order declares `relatedLists`. Read "in the derived order"
-> wherever these notes say it as this order, the fourth note's "an undeclared
-> or empty `relatedLists` shows every list in the derived order" included.
-> The lists a declared `relatedLists` names are unaffected: they come first,
-> in its order. The lists it does not name but still keeps follow them in the
-> same discovery order, where they used to follow owned first: a body table
-> no entry names (the fourth note), a list another package brings
-> ([ADR-0085](./0085-object-semantic-roles-over-surface-hint-blocks.md)'s
-> note of 2026-11-22) and the lists the environment's tab list keeps shown
+> Layout derived from a field's type gives way to an explicit declaration,
+> so a parent that wants a particular order declares `relatedLists`. Read "in
+> the derived order" wherever these notes say it as this order, the fourth
+> note's "an undeclared or empty `relatedLists` shows every list in the
+> derived order" included. The lists a declared `relatedLists` names are
+> unaffected: they come first, in its order. The lists it does not name but
+> still keeps follow them in the same discovery order, where they used to
+> follow owned first: a body table no entry names (the fourth note), a list
+> another package brings (kept since
+> [ADR-0085](./0085-object-semantic-roles-over-surface-hint-blocks.md)'s note
+> of 2026-11-22; read the fourth note's "it is hidden until the parent names
+> it" with that note) and the lists the environment's tab list keeps shown
 > ([ADR-0146](./0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md#d10)
 > D10's note of 2026-11-24). Unchanged: which lists show, `false` suppressing
 > a list, where a body table is drawn, and a list's title and columns.
