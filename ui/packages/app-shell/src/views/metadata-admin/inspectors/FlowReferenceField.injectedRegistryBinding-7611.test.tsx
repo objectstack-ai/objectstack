@@ -26,7 +26,7 @@ const state = vi.hoisted(() => {
   return { metaList, metadataClient: { list: metaList } };
 });
 
-vi.mock('@objectstack/spec/automation', async (importOriginal) => {
+vi.mock('@objectstack/spec/browser-safe', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   const sources = actual.APPROVER_VALUE_SOURCES as Record<string, unknown>;
   return {

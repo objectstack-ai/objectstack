@@ -94,8 +94,11 @@
  * nothing to read.
  */
 
-import { anonymousFormIntakeSlug, formExplicitlyWithdraws } from '@objectstack/spec/ui';
-import { recordChangeTriggerHookEvents } from '@objectstack/spec/automation';
+import {
+  anonymousFormIntakeSlug,
+  formExplicitlyWithdraws,
+  recordChangeTriggerHookEvents,
+} from '@objectstack/spec/browser-safe';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { errorCodeIs } from '@object-ui/types';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';

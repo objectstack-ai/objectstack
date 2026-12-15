@@ -24,7 +24,7 @@ import type { SchemaFormIssue } from './SchemaForm.js';
 import type { SchemaIssueDetail } from './i18n.js';
 import { lintCelPredicate } from './celAuthoring.js';
 import { readFields, type FieldsView } from './previews/object-fields-io.js';
-import { isMultiValueField } from '@objectstack/spec/data';
+import { isMultiValueField } from '@objectstack/spec/browser-safe';
 
 /**
  * The structural slice of a Zod issue this module reads.

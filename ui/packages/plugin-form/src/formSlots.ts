@@ -25,7 +25,7 @@
  * AGENTS.md #0.1).
  */
 
-import { fieldGroupsPlaceRelationship } from '@objectstack/spec/data';
+import { fieldGroupsPlaceRelationship } from '@objectstack/spec/browser-safe';
 import type { FormField } from '@object-ui/types';
 
 /** The row type the form renderer draws as an empty slot element. */

@@ -44,7 +44,7 @@ import {
   type AppMenuSaveTexts,
 } from '../../layout/designModeMenuSave.js';
 import { withEntryIds, type Menu, type MenuEntry } from '../../layout/designModeMenuModel.js';
-import { customizationBasePackageId } from '@objectstack/spec/kernel';
+import { customizationBasePackageId } from '@objectstack/spec/browser-safe';
 import type { I18nLabel } from '@objectstack/spec/ui';
 
 /** What adding the new item to its package's app menu came to. */

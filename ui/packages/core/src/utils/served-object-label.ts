@@ -23,7 +23,7 @@
  * @module
  */
 
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 
 /**
  * A metadata label (plain string or inline locale map) as display text, or

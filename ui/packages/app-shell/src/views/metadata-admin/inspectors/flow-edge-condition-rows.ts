@@ -72,7 +72,8 @@
  */
 
 import { operatorsForField, isFilterValueComplete } from '@object-ui/components';
-import { expandEmptyOperator, type EmptyOperatorArm } from '@objectstack/spec/data';
+import { expandEmptyOperator } from '@objectstack/spec/browser-safe';
+import type { EmptyOperatorArm } from '@objectstack/spec/data';
 import { FILTER_DATE_LIKE_TYPES, FILTER_LOOKUP_LIKE_TYPES, FILTER_NUMBER_LIKE_TYPES, FILTER_SELECT_LIKE_TYPES } from '@object-ui/types';
 import { listMembershipCel, listSubjectOperators, readListMembership } from './cel-list-membership.js';
 
