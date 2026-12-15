@@ -4,7 +4,7 @@
 
 fix(plugin-detail)!: a markdown, rich-text or HTML field draws in its group on the record page; it gets a tab of its own only where the object declares one
 
-Clause-②: yes (narrowing) — removes four published `@object-ui/plugin-detail` exports (`buildLongTextTabItems`, `longTextTabFields`, `RecordPageLongTextTab`, `DefaultPageColumns.longTextTabs`); no metadata key is added or narrowed, `fieldTabs` exists since #37802
+Clause-②: no (narrowing) — removes four published `@object-ui/plugin-detail` exports (`buildLongTextTabItems`, `longTextTabFields`, `RecordPageLongTextTab`, `DefaultPageColumns.longTextTabs`); no metadata key is added or narrowed, `fieldTabs` exists since #37802
 Metadata-protocol: none
 
 <!-- adr-0087: not-required (runtime-export-retired @object-ui/plugin-detail#buildLongTextTabItems, @object-ui/plugin-detail#longTextTabFields, @object-ui/plugin-detail#RecordPageLongTextTab, @object-ui/plugin-detail#DefaultPageColumns.longTextTabs) Published renderer helpers and a host-facing partition member of plugin-detail with no metadata surface: no Zod schema, no spec declaration, no stored row, so there is nothing for objectstack migrate meta to rewrite; the compiler carries the break. -->
@@ -28,3 +28,4 @@ Who sees it: anyone opening a record whose object has a `markdown`, `richtext` o
 
 - FROM `buildLongTextTabItems(def)` / `longTextTabFields(def)` TO nothing: delete the call. The synthesized page emits no long-text tab, so there is nothing to build; declare a field tab with `fieldTabs` instead.
 - FROM the `RecordPageLongTextTab` type and `DefaultPageColumns.longTextTabs` TO nothing: delete the reference. A declared tab arrives in `DefaultPageColumns.fieldTabs`, as every field tab does.
+- FROM `buildDefaultPageColumns(page)` laying out a page that carries a `field:FIELD` tab TO `null`: such a page (for example a Studio seed taken from a 19.0.0 synthesized page) is drawn as written, not in columns. Remove the `field:FIELD` tab from the stored page, and declare the field's group in `fieldTabs` if it should keep a tab.

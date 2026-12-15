@@ -142,4 +142,22 @@ describe('RecordPageColumns — a long-text field draws in its group unless a ta
     expect(selectedTab()).toBe('fields:content');
     expect(fieldTab(opened.container, 'fields:content')?.textContent).toContain(BODY_TEXT);
   });
+
+  // A stored address from the 19.0.0 window names the retired derived tab
+  // (`field:body`). The page has no such tab, so the address opens none: the
+  // overview on a narrow page, the first tab of a pinned row. The control is a
+  // declared tab's address, which does open.
+  it('an address naming a retired field:FIELD tab falls back to the overview (narrow) and the first tab (pinned)', () => {
+    const narrow = draw(article, { open: 'field:body' });
+    expect(tabIds()).toEqual(['overview', 'task.article_id']);
+    expect(selectedTab()).toBe('overview');
+    expect(detailsColumn(narrow.container)!.textContent).toContain(BODY_TEXT);
+    cleanup();
+    width = 1600;
+    draw(article, { open: 'field:body' });
+    expect(selectedTab()).toBe('task.article_id');
+    cleanup();
+    draw(declared, { open: 'fields:content' });
+    expect(selectedTab()).toBe('fields:content');
+  });
 });
