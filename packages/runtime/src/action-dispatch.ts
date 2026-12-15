@@ -58,7 +58,7 @@ import {
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, type ObjectKernel,
 } from '@objectstack/core';
 import { readNamespacePositionSegment } from '@objectstack/spec/kernel';
-import { actionsDoorAnswerOf, earnedAnswerOf, staleSummaryAnswerLines, type SummaryRecomputeRefusal } from '@objectstack/types';
+import { actionsDoorAnswerOf, declaredUserMessage, earnedAnswerOf, staleSummaryAnswerLines, type SummaryRecomputeRefusal } from '@objectstack/types';
 import { standardErrorCodeForHttpStatus } from '@objectstack/spec/api';
 import type { AIActionConfirmation, ActionConfirmationPending } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -1028,9 +1028,18 @@ export function restAnswerOf(
             // [#27738] An enveloped refusal is relayed WHOLE: its code and
             // sentence, and every member beside them as the target wrote them.
             const members = actionExec.apiActionRefusalMembers(forward);
+            // A flat `{ code, error, userMessage }` refusal (the approvals
+            // routes) carries its producer-marked end-user text at the top
+            // level, beside the code and sentence read from the same shape
+            // above. It rides the envelope's declared `userMessage` slot,
+            // present only when `declaredUserMessage` reads a marking.
+            const flatUserMessage = members ? undefined : declaredUserMessage(forward.body);
             const refused = members
                 ? apiErrorResponse({ message: refusal.message, httpStatus: forward.status, code: (refusal as any).code, extra: members })
-                : deps.error(refusal.message, forward.status, { code: (refusal as any).code });
+                : deps.error(
+                    refusal.message, forward.status, { code: (refusal as any).code },
+                    flatUserMessage !== undefined ? { userMessage: flatUserMessage } : undefined,
+                );
             return { handled: true, response: { ...refused, ...relayed } };
         }
         case 'thrown': {
