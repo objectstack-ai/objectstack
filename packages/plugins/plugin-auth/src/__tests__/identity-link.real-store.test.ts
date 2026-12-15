@@ -9,9 +9,9 @@
  *
  * Two generic-OAuth providers: `plain-idp`, which does not declare
  * `linkByIdentity`, and `corp-im`, which does (with `disableSignUp: true`).
- * Their runtime `getToken` / `getUserInfo` are merged into the entries the
- * manager builds, at the `better-auth/plugins/generic-oauth` import, as the
- * S2 probe does.
+ * Each entry carries its runtime `getToken` / `getUserInfo` (ADR-0166 D2),
+ * which plugin-auth forwards to the vendor as it does for a host's entry;
+ * each case sets what they answer.
  *
  * The OAuth state the gate reads is the vendor's `getOAuthState`, reached
  * through `better-auth/api`; the cases that make it unreadable, or strip the
@@ -26,7 +26,8 @@
  * address refused. And for a declaring provider: an explicit link with a
  * placeholder binds and leaves the address alone, and the binding then signs
  * that person in; an implicit link with a vouched, matching address is
- * refused. The audit of a link and of a person's unlink.
+ * refused; an identity bound to no one creates nobody, whatever address it
+ * carries. The audit of a link and of a person's unlink.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -49,27 +50,11 @@ import { authIdentityObjects } from '../manifest.js';
 import { LINK_SOCIAL_ID_TOKEN_REFUSED } from '../identity-link.js';
 
 const runtime = vi.hoisted(() => ({
+  /** What each provider's runtime functions answer, set per case by `provide`. */
   fields: {} as Record<string, Record<string, unknown>>,
   /** How the gate's `getOAuthState` answers: as the vendor does, without the link, or by throwing. */
   state: 'vendor' as 'vendor' | 'strip-link' | 'throw',
 }));
-
-vi.mock('better-auth/plugins/generic-oauth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('better-auth/plugins/generic-oauth')>();
-  return {
-    ...actual,
-    genericOAuth: (options: { config: Array<{ providerId: string }> }) =>
-      actual.genericOAuth({
-        ...options,
-        config: options.config.map((entry) => ({
-          ...entry,
-          getToken: (data: unknown) => (runtime.fields[entry.providerId]!.getToken as (d: unknown) => unknown)(data),
-          getUserInfo: (tokens: unknown) =>
-            (runtime.fields[entry.providerId]!.getUserInfo as (t: unknown) => unknown)(tokens),
-        })),
-      } as never),
-  };
-});
 
 vi.mock('better-auth/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('better-auth/api')>();
@@ -124,6 +109,8 @@ const provider = (providerId: string, extra: Record<string, unknown> = {}) => ({
   clientSecret: `${providerId}-secret`,
   authorizationUrl: `${IDP}/${providerId}/authorize`,
   pkce: false,
+  getToken: (data: unknown) => (runtime.fields[providerId]!.getToken as (d: unknown) => unknown)(data),
+  getUserInfo: (tokens: unknown) => (runtime.fields[providerId]!.getUserInfo as (t: unknown) => unknown)(tokens),
   ...extra,
 });
 
@@ -350,6 +337,47 @@ describe('a provider that declares linkByIdentity (D1 rules 1, 2, 6)', () => {
     const signIn = await roundTrip(manager, DECLARING, 'sign-in/social');
     expect(signIn.location.searchParams.get('error')).toBe('account_not_linked');
     expect(await accountRows(knex, DECLARING)).toEqual([]);
+  });
+
+  it('an identity bound to no one creates nobody: a placeholder address, error=signup_disabled', async () => {
+    const { manager, knex, events } = await boot();
+    provide(DECLARING, { id: 'member-4', email: placeholderEmail('member-4') });
+
+    const signIn = await roundTrip(manager, DECLARING, 'sign-in/social');
+    expect(signIn.location.searchParams.get('error')).toBe('signup_disabled');
+    expect(await sessionUser(manager, signIn.cookies)).toBeNull();
+    expect(await knex('sys_user').count({ n: '*' })).toEqual([{ n: 0 }]);
+    expect(await accountRows(knex, DECLARING)).toEqual([]);
+    expect(bindingEvents(events)).toEqual([]);
+  });
+
+  it('an identity bound to no one creates nobody: a vouched address that matches no person, error=signup_disabled', async () => {
+    const { manager, knex } = await boot();
+    const user = await existingUser(manager, 'someone-else@acme.example.test');
+    provide(DECLARING, { id: 'member-5', email: 'newcomer@acme.example.test', emailVerified: true });
+
+    const signIn = await roundTrip(manager, DECLARING, 'sign-in/social');
+    expect(signIn.location.searchParams.get('error')).toBe('signup_disabled');
+    expect((await knex('sys_user').select('id')).map((r: any) => r.id)).toEqual([user.id]);
+    expect(await accountRows(knex, DECLARING)).toEqual([]);
+  });
+
+  it('a binding signs in only its own person: another member of the same provider is not let in by it', async () => {
+    const { manager, knex } = await boot();
+    const user = await existingUser(manager, 'bound@acme.example.test');
+    provide(DECLARING, { id: 'member-6', email: placeholderEmail('member-6') });
+    await roundTrip(manager, DECLARING, 'link-social', user.cookies);
+
+    provide(DECLARING, { id: 'member-7', email: placeholderEmail('member-6') });
+    const other = await roundTrip(manager, DECLARING, 'sign-in/social');
+    expect(other.location.searchParams.get('error')).toBe('signup_disabled');
+    expect(await sessionUser(manager, other.cookies)).toBeNull();
+
+    provide(DECLARING, { id: 'member-6', email: placeholderEmail('member-6') });
+    const bound = await roundTrip(manager, DECLARING, 'sign-in/social');
+    expect(await sessionUser(manager, bound.cookies)).toMatchObject({ id: user.id });
+    expect((await accountRows(knex, DECLARING)).map((r: any) => r.account_id)).toEqual(['member-6']);
+    expect(await knex('sys_user').count({ n: '*' })).toEqual([{ n: 1 }]);
   });
 
   it('a person unlinking their own binding is audited as identity_unlinked, the person as actor', async () => {
