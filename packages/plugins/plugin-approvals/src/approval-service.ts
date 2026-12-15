@@ -53,6 +53,7 @@ import {
   refuseDelegatedSendBack,
   requestDelegationOf,
 } from './approval-service/decision-delegation.js';
+import { deciderCredentialOf, deciderCredentialOfJournal, withDeciderCredential } from './approval-service/decider-credential.js';
 import { DecisionAdmissions } from './decision-admission.js';
 import type { IWorkCalendarService } from '@objectstack/spec/contracts';
 import type { EngineQueryOptions, ObjectCapabilitiesParsed } from '@objectstack/spec/data';
@@ -4592,6 +4593,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // segment bounded as that delegation: the decider's delegation, off the
       // decision request's own context, only beside a decider.
       const delegation = decider ? decisionDelegationOf(context) : undefined;
+      // [ADR-0165 D6] Which credential admitted the decider, as the door marked it.
+      const deciderCredential = decider ? deciderCredentialOf(context) : undefined;
       let outcome: Awaited<ReturnType<ApprovalRuns['resumeRecordedOutcome']>>;
       try {
         outcome = await this.runs.resumeRecordedOutcome(
@@ -4607,6 +4610,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             ...(decider ? { resumedBy: decider } : {}),
             ...(impersonatedBy ? { impersonatedBy } : {}),
             ...(delegation ?? {}),
+            ...(deciderCredential ? { deciderCredential } : {}),
           },
           result.decision,
         );
@@ -5960,7 +5964,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       decision: res.token.action,
       actorId: res.token.approver_id,
       comment: rejecting ? (input!.comment as string) : 'Via action link',
-    }, person ? { isSystem: true, userId: person, ...(requestOrg ? { tenantId: requestOrg } : {}) } : SYSTEM_CTX);
+    }, person
+      ? withDeciderCredential({ isSystem: true, userId: person, ...(requestOrg ? { tenantId: requestOrg } : {}) }, 'action_link')
+      : SYSTEM_CTX);
     return { ok: true, action: res.token.action, request: out.request, approverId: res.token.approver_id };
   }
 
@@ -7011,6 +7017,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // replayed segment is bounded exactly as the decision's own was.
           ...(typeof signal.resumedBy === 'string' && signal.resumedBy && signal.onBehalfOf
             ? delegationMembersOf(signal) : {}),
+          // [ADR-0165 D6] And the journalled credential, so the replay ends the agent chain as the decision did.
+          ...(typeof signal.resumedBy === 'string' && signal.resumedBy && deciderCredentialOfJournal(signal.deciderCredential)
+            ? { deciderCredential: signal.deciderCredential } : {}),
         },
         signal.decision,
       );

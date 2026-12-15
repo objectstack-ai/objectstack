@@ -36,6 +36,7 @@ import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecided
 import { refuseNode } from './guard-refusal.js';
 import { boundAsDecisionDelegation, decisionDelegationOf } from './run-decision-delegation.js';
 import { carryResumedChildEnding, decidingSignalOf, journalledRunOf, withChildEndingContext } from './run-parent-delegation.js';
+import { decisionEndsAgentChain } from './run-agent-chain.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { carriedRefusalOfResult, readCarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
@@ -487,9 +488,14 @@ async function deciderSegmentContext(
     // [ADR-0090 D10] A decision a delegated agent makes moves the run to a
     // segment bounded as that delegation (`run-decision-delegation.ts`).
     const delegation = decisionDelegationOf(decided);
+    // [ADR-0165 D6] A person's decision (a signed-in session or an action
+    // link, not a key, not a delegated agent) ends the run's agent chain,
+    // whether or not the decider is already the run's user (`run-agent-chain.ts`).
+    const endsChain = decisionEndsAgentChain(decided) && context?.agentChain !== undefined;
     if (context?.userId === decider) {
-        if (context.impersonatedBy === impersonatedBy && !delegation) return context;
+        if (context.impersonatedBy === impersonatedBy && !delegation && !endsChain) return context;
         const same: AutomationContext = { ...context };
+        if (endsChain) delete same.agentChain;
         if (impersonatedBy) same.impersonatedBy = impersonatedBy;
         else delete same.impersonatedBy;
         if (!delegation) return same;
@@ -532,6 +538,8 @@ async function deciderSegmentContext(
     // who made THIS decision while impersonating the decider.
     delete switched.impersonatedBy;
     if (impersonatedBy) switched.impersonatedBy = impersonatedBy;
+    // [ADR-0165 D6] The chain ends at a person's decision (see `endsChain`).
+    if (endsChain) delete switched.agentChain;
     // The trigger user's email is theirs too: kept under the decider's id,
     // it would admit the decider to every row an email-keyed policy grants
     // the submitter. Removed on both postures, and seeded for the decider

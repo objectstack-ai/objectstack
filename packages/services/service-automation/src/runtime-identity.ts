@@ -6,6 +6,7 @@ import type { ExecutionContext, PermissionSetAddressParsed } from '@objectstack/
 import { markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, type RunCaller } from '@objectstack/core';
 import { markGuardRefusal } from './guard-refusal.js';
 import { readRootRun } from './root-run.js';
+import { runAgentChain } from './run-agent-chain.js';
 
 /**
  * [ADR-0090 D10] The delegation a run started by an OAuth-delegated agent
@@ -201,6 +202,16 @@ export interface RunIdentityContext {
    * neither widens nor narrows what the run may touch.
    */
   impersonatedBy?: string;
+  /**
+   * [ADR-0165 D6] The agent chain the write that started this run descended
+   * from ({@link AutomationContext.agentChain}), carried as the kernel
+   * `ExecutionContext.agentChain` onto every data operation of the run, on
+   * both arms, so a write the run makes is known as one an agent run led to.
+   * Provenance only, like {@link flowRunId}: it neither widens nor narrows
+   * what the run may touch. Absent on a run no chained write started, and on
+   * every segment a person's decision resumed.
+   */
+  agentChain?: AutomationContext['agentChain'];
 }
 
 /**
@@ -689,6 +700,9 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
   // [ADR-0090 D10 rule 4] The agent's client beside that delegation, on both
   // arms — see RunIdentityContext.performedBy.
   const performedBy = runPerformedBy(context);
+  // [ADR-0165 D6] The agent chain the run's trigger carried, onto every write
+  // the run makes, on both arms — see RunIdentityContext.agentChain.
+  const agentChain = runAgentChain(context);
   if (context?.runAs === 'system') {
     // Name the flow as the acting service principal (`svc:flow:<name>`,
     // ADR-0014 D2) — the audit writer falls back to `session.actor` when
@@ -802,6 +816,7 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
       ...(flowRootRunId ? { flowRootRunId } : {}),
       ...(locale ? { locale } : {}),
       ...(impersonatedBy ? { impersonatedBy } : {}),
+      ...(agentChain !== undefined ? { agentChain } : {}),
     });
     // Wherever the run's own user is not its caller — a decided segment (its
     // user is the decider, attribution only), a run recorded as begun for no
@@ -860,6 +875,7 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
   if (flowRootRunId) out.flowRootRunId = flowRootRunId;
   if (locale) out.locale = locale;
   if (impersonatedBy) out.impersonatedBy = impersonatedBy;
+  if (agentChain !== undefined) out.agentChain = agentChain;
   return out;
 }
 
