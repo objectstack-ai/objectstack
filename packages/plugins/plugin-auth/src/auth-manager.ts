@@ -2589,7 +2589,7 @@ export class AuthManager {
     // result, so a patch can neither set `allowDifferentEmails` nor bring a
     // `linkByIdentity` entry that would create people. Refused loudly and the
     // standing config keeps ruling.
-    if ('oidcProviders' in patch || 'account' in patch) {
+    if ('oidcProviders' in patch || 'socialProviders' in patch || 'account' in patch) {
       assertIdentityLinkConfig(next as IdentityLinkConfig);
     }
 

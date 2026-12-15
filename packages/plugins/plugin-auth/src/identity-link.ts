@@ -34,8 +34,10 @@
  *     that does not vouch for the address does not refuse a placeholder), and
  *     an entry that declares `linkByIdentity` without `disableSignUp: true` is
  *     refused when the server starts. So is a declaring id that more than one
- *     entry carries: the trust and the exemption go by id, and the vendor
- *     serves the first entry of an id, which need not be the declaring one.
+ *     entry carries, or that is also a `socialProviders` key: the trust and
+ *     the exemption go by id, and the vendor serves the first entry of an id
+ *     (which need not be the declaring one), or the built-in provider of that
+ *     id when the entry could not be built.
  *
  * ## The vendor's readers of the option (better-auth 1.7.29)
  *
@@ -112,6 +114,7 @@ interface IdentityLinkEntry {
 /** The slice of the auth manager's options this module reads. */
 export interface IdentityLinkConfig {
   oidcProviders?: ReadonlyArray<unknown> | null;
+  socialProviders?: unknown;
   account?: unknown;
 }
 
@@ -192,10 +195,28 @@ export function assertIdentityLinkConfig(config: IdentityLinkConfig | undefined)
     const carriers = entries.filter((entry) => entry.providerId === providerId).length;
     if (carriers > 1) {
       throw new Error(
-        `[auth] oidcProviders: ${carriers} entries carry the id "${providerId}", and one of them declares ` +
+        `[auth] oidcProviders: ${carriers} entries carry the id "${providerId}", and at least one of them declares ` +
           `linkByIdentity (${IDENTITY_LINK_DECISION}, rule 6). The sign-in flow serves only the first entry of an id, ` +
           'so the declaration and its disableSignUp: true may not be the entry that runs. Keep one entry for this id.',
       );
+    }
+  }
+  // A built-in social provider of the same id is the other carrier: the vendor
+  // puts generic providers first (a shadow only warns), so the declaring entry
+  // normally hides it, but an entry whose discovery fails is not built and the
+  // built-in provider of that id then serves, under the declaring id, exempt
+  // from the address check and trusted. Refused here.
+  const social = config?.socialProviders;
+  if (social && typeof social === 'object') {
+    for (const providerId of linkByIdentityProviderIds(config)) {
+      if (Object.prototype.hasOwnProperty.call(social, providerId)) {
+        throw new Error(
+          `[auth] oidcProviders entry "${providerId}" declares linkByIdentity, and socialProviders also carries the ` +
+            `id "${providerId}" (${IDENTITY_LINK_DECISION}, rules 4 and 6). When the entry cannot be built, the ` +
+            'built-in provider of that id serves under it, trusted and free of the address check. Give the entry ' +
+            'an id that no socialProviders key uses.',
+        );
+      }
     }
   }
 }

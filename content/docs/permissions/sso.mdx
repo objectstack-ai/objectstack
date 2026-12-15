@@ -1231,7 +1231,7 @@ Through that provider, and only through it:
 - **It creates no one.** A sign-in by an identity that no one has linked, whose email matches no
   account, is refused with `error=signup_disabled`. An entry that declares `linkByIdentity`
   without `disableSignUp: true` refuses to start, and so does a configuration with more than one
-  entry of that provider's id. The provider is trusted automatically, so its identity need not
+  entry of that provider's id, or with a `socialProviders` key of the same id. The provider is trusted automatically, so its identity need not
   vouch for an email.
 
 Every other provider keeps the same-email rule above. `account.accountLinking.allowDifferentEmails`

@@ -28,7 +28,7 @@ oidcProviders: [
 
 - **Only an explicit link binds.** A signed-in person's `link-social` (redirect form) binds the provider's account id to them whatever address the provider reports, and the person's own address is left as it was. A sign-in through the provider with no binding is refused: with `account_not_linked` when its address matches an account (even a verified one the provider vouches for), and with `signup_disabled` when it matches no one.
 - **Auto-trusted.** A declaring provider joins `accountLinking.trustedProviders`.
-- **Refused at start.** `linkByIdentity` without `disableSignUp: true`, a non-boolean `linkByIdentity`, `linkByIdentity` on the platform IdP (`objectstack-cloud`), and a declaring provider id that more than one `oidcProviders` entry carries are refused when the auth manager is built and when a config patch is applied.
+- **Refused at start.** `linkByIdentity` without `disableSignUp: true`, a non-boolean `linkByIdentity`, `linkByIdentity` on the platform IdP (`objectstack-cloud`), a declaring provider id that more than one `oidcProviders` entry carries, and a declaring provider id that is also a `socialProviders` key are refused when the auth manager is built and when a config patch is applied.
 
 **BREAKING** accept-set narrowing of plugin-auth's account linking, for hosts and API callers:
 

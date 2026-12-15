@@ -102,7 +102,7 @@ describe('assertIdentityLinkConfig — start-time refusals (D1 rules 3 and 6)', 
 
   describe('a declaring provider id carried by more than one entry (the vendor serves the first)', () => {
     const base = { secret: 'test-secret-at-least-32-chars-long-identity', baseUrl: 'http://localhost:3000' };
-    const DUPLICATE = /2 entries carry the id "corp-im", and one of them declares linkByIdentity.*rule 6/;
+    const DUPLICATE = /2 entries carry the id "corp-im", and at least one of them declares linkByIdentity.*rule 6/;
 
     it('is refused whichever entry declares, and two ids that differ are not', () => {
       expect(() => assertIdentityLinkConfig({ oidcProviders: [entry(), DECLARING] })).toThrow(DUPLICATE);
@@ -125,6 +125,41 @@ describe('assertIdentityLinkConfig — start-time refusals (D1 rules 3 and 6)', 
       expect((manager as unknown as { config: { oidcProviders: unknown[] } }).config.oidcProviders).toEqual([
         DECLARING,
       ]);
+    });
+  });
+
+  describe('a declaring provider id that is also a socialProviders key (the built-in serves when the entry is not built)', () => {
+    const base = { secret: 'test-secret-at-least-32-chars-long-identity', baseUrl: 'http://localhost:3000' };
+    const SHADOW = /declares linkByIdentity, and socialProviders also carries the id "corp-im".*rules 4 and 6/;
+    const social = (id: string) => ({ [id]: { clientId: 'social-id', clientSecret: 'social-secret' } });
+
+    it('is refused, and a socialProviders key of another id, or a plain entry of the same id, is not', () => {
+      expect(() => assertIdentityLinkConfig({ oidcProviders: [DECLARING], socialProviders: social('corp-im') })).toThrow(
+        SHADOW,
+      );
+      expect(() =>
+        assertIdentityLinkConfig({ oidcProviders: [DECLARING], socialProviders: social('github') }),
+      ).not.toThrow();
+      expect(() =>
+        assertIdentityLinkConfig({ oidcProviders: [entry()], socialProviders: social('corp-im') }),
+      ).not.toThrow();
+    });
+
+    it('the auth manager refuses it at construction', () => {
+      expect(
+        () => new AuthManager({ ...base, oidcProviders: [DECLARING], socialProviders: social('corp-im') } as never),
+      ).toThrow(SHADOW);
+    });
+
+    it('the auth manager refuses it on a patch that carries either list, and the standing config keeps ruling', () => {
+      const manager = new AuthManager({ ...base, oidcProviders: [DECLARING] } as never);
+      expect(() => manager.applyConfigPatch({ socialProviders: social('corp-im') } as never)).toThrow(SHADOW);
+      const standing = (manager as unknown as { config: { socialProviders?: unknown } }).config;
+      expect(standing.socialProviders).toBeUndefined();
+
+      const withSocial = new AuthManager({ ...base, socialProviders: social('corp-im') } as never);
+      expect(() => withSocial.applyConfigPatch({ oidcProviders: [DECLARING] } as never)).toThrow(SHADOW);
+      expect((withSocial as unknown as { config: { oidcProviders?: unknown } }).config.oidcProviders).toBeUndefined();
     });
   });
 });
