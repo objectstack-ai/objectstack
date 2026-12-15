@@ -23,7 +23,7 @@ fieldTabs: [{ key: 'demand', groups: ['demand'] }],
 
 - The parent's forms still inline the child at the group, as before.
 - The record page draws the child's table in that field tab, at the group's position among the tab's groups, and no longer in the overview.
-- The child keeps one tab: its own related-list tab merges into the field tab, which carries the child's count. A `relatedLists` entry naming the child supplies the table's title and columns and never adds a second tab; field tabs stay ahead of the related-list tabs.
+- The child keeps one tab: its own related-list tab merges into the field tab, which carries the child's count when it holds that one table. A `relatedLists` entry naming the child supplies the table's title and columns and never adds a second tab; field tabs stay ahead of the related-list tabs.
 - The tab is titled by the placing group's label (the table's title when the group has none).
 - Whether the wide full page pins its details is judged on the overview after the move, so a page whose tables all sit in field tabs pins again.
 - The table is still one of the record's body tables: the record's Edit state edits it in place, and its ⤢ opens it as a tab of its own.

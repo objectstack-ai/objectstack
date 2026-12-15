@@ -32,7 +32,7 @@ import { usePermissions } from '@object-ui/permissions';
 import { dropFieldPredicateHidden, fieldGroupPredicateVisible, lazyPredicateRecord } from './fieldPredicateVisibility';
 import { LongTextFieldTabContext } from './LongTextFieldTabFace';
 import { useDetailTranslation } from './useDetailTranslation';
-import { RecordBodyTablesContext, RelatedEnlargeContext, RelatedListEnlargedContext } from './relatedListCompact';
+import { RecordBodyTableEditorSlotContext, RecordBodyTablesContext, RelatedEnlargeContext, RelatedListEnlargedContext } from './relatedListCompact';
 import { ApprovalBandOnceScope, DefaultRecordPageContext, DetailsColumnCapContext, FieldTabTitledGroupContext } from './defaultRecordPage';
 import { RECORD_TAB_OVERVIEW, RecordTabRow, type RecordTab, type RecordTabArrangeEdit } from './RecordTabRow';
 import {
@@ -628,6 +628,9 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     () => new Set([...relatedListIdsIn(columns.details), ...(columns.fieldTabs ?? []).flatMap((tab) => tab.tables ?? [])]),
     [columns.details, columns.fieldTabs],
   );
+  // objectstack#41075 — the edit state's body-table editors (set only while
+  // the record's edit state is open).
+  const editorSlot = React.useContext(RecordBodyTableEditorSlotContext);
   const [bodyFields] = React.useState(createRecordBodyFields);
   // objectstack#36147 — the field area is one list: its groups fold every
   // empty row into the list's last row, shown or not by the reader's one
@@ -836,6 +839,27 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
       <SchemaRenderer schema={toRenderableSchema(node)} />
     </EnlargedFace>
   );
+  // objectstack#41075 — while the edit state is open, a field tab holding a
+  // body table it edits stays mounted, hidden while another tab is open: its
+  // editor keeps the edited lines in its own state and leaves the save when it
+  // unmounts, and the field tabs are now the path between the record's fields
+  // and its lines, so changing tab must not drop them. Outside the edit state
+  // only the open tab is drawn, as before.
+  const keptFieldTabs = editorSlot
+    ? fieldTabs.filter((tab) => (tab.tables ?? []).some((id) => editorSlot.ids.has(id)))
+    : [];
+  const keptFaces = keptFieldTabs.map((tab) => {
+    const open = tab.id === openTab;
+    return (
+      <div key={tab.id} className={open ? 'contents' : undefined} hidden={!open} data-record-field-tab-kept={tab.id}>
+        <EnlargedFace id={tab.id} title={fieldTabTitle(tab)} onClose={open ? closeFace : undefined}>
+          <FieldTabBody tab={tab} fieldList={fieldList} />
+        </EnlargedFace>
+      </div>
+    );
+  });
+  const keptOpen = keptFieldTabs.some((tab) => tab.id === openTab);
+
   let face: React.ReactNode = null;
   if (openTab === RECORD_PAGE_TIMELINE_PANEL) {
     face = (
@@ -852,6 +876,8 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
         <LongTextTabBody key={tab.id} tab={tab} />
       </EnlargedFace>
     );
+  } else if (openTab && keptFieldTabs.some((tab) => tab.id === openTab)) {
+    // Drawn below, among the kept field tabs.
   } else if (openTab && fieldTabs.some((tab) => tab.id === openTab)) {
     const tab = fieldTabs.find((t) => t.id === openTab)!;
     face = (
@@ -987,6 +1013,7 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
           {defaultChangedHint}
           {probesTimelineCount && <RecordTimelineCountProbe nodes={columns.timeline} onCount={reportTimelineCount} />}
           {face}
+          {keptFaces}
         </div>
       </div>
     );
@@ -996,13 +1023,14 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
         {tabRow}
         {defaultChangedHint}
         {probesTimelineCount && <RecordTimelineCountProbe nodes={columns.timeline} onCount={reportTimelineCount} />}
-        {face ?? (
+        {face ?? (keptOpen ? null : (
           <div className="grid grid-cols-1 items-start gap-6" data-record-columns="" data-record-columns-shown="details">
             <div className={COLUMN_STACK} data-record-column="details">
               {details}
             </div>
           </div>
-        )}
+        ))}
+        {keptFaces}
       </>
     );
   }

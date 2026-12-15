@@ -896,7 +896,7 @@ export interface FieldTabPlacement {
  * A section belongs to a group by `group` (the spec's reference form, which the
  * host and the synthesizer write) or by `name` (a resolved section a caller
  * passes). Read at runtime, not judged (the object's parse refuses an
- * unknown group, a group two tabs name and a body-table group): a group no
+ * unknown group and a group two tabs name): a group no
  * section draws — undeclared, empty, or replaced by a `.custom` package's
  * `fieldGroups` — is skipped, a group an earlier tab took is not drawn twice,
  * and a tab left with nothing to draw is not drawn.
@@ -1186,11 +1186,15 @@ function synthTabs(
   // (`bodyTablePlacement`).
   const related = Array.isArray(options.related) ? options.related : [];
   const isBody = (rel: (typeof related)[number]) => rel.isBody ?? rel.isPrimary === true;
-  // objectstack#41075 (ruling 7725445217) — the lists a field group's entry
-  // names (`relatedListEntryNames`, the one reading), in the order passed.
+  // objectstack#41075 (ruling 7725445217) — the body tables a field group's
+  // entry names (`relatedListEntryNames`, the one reading), in the order
+  // passed: only a list the overview would draw as a body table moves, so the
+  // overview and the field tab read the same lists.
   const listsNamedBy = (entry: string) =>
-    related.filter((rel) =>
-      relatedListEntryNames(entry, { childObject: rel.objectName, referenceField: rel.relationshipField, byFieldOnly: rel.byFieldOnly }),
+    related.filter(
+      (rel) =>
+        isBody(rel) &&
+        relatedListEntryNames(entry, { childObject: rel.objectName, referenceField: rel.relationshipField, byFieldOnly: rel.byFieldOnly }),
     );
   // objectstack#37802 — the object's field tabs (`fieldTabs`, ADR-0085's Note
   // of 2026-11-27) take their groups' sections out of the overview, and sit
