@@ -69,6 +69,7 @@ import { resolveInitialRecord } from './initialRecord';
 import { sectionEntryName } from './sectionFields';
 import { deriveDetail, lockColumnsByParentHandLock } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
+import { initialRowsFor } from './initialRows';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
 // objectui#11428 — the per-row form's offer test is the spec's rule.
 import { isInlineRowFormOffered } from '@objectstack/spec/data';
@@ -124,6 +125,8 @@ import type { ObjectMasterDetailFormProps } from '@objectstack/spec/ui';
  *   field group that places it, else the child's plural label, else `Line
  *   Items` (objectstack#41075, `collectionHeading.ts`);
  *   `minRows`, `maxRows` and `addLabel` reach the grid under the same names.
+ * - `initialRows` is how many blank lines a grid collection starts with on a
+ *   create form, capped at `maxRows` (objectstack#41374, `initialRows.ts`).
  */
 export type MasterDetailDetailConfig = Omit<
   NonNullable<ObjectMasterDetailFormProps['details']>[number],
@@ -1768,9 +1771,16 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   // are read at render. It lands once, in the render the lines' own load lands
   // in, and the header <ObjectForm>'s props do not depend on it.
   const [childSchemas, setChildSchemas] = useState<Record<string, { fields?: Record<string, any> }>>({});
+  // objectstack#41374 — whether the child schemas' read has answered (each
+  // child with its schema or without), so a create form's starting lines are
+  // seeded once, on the defaults that answer carries.
+  const [childSchemasSettled, setChildSchemasSettled] = useState(false);
   useEffect(() => {
     const ds: any = dataSource;
-    if (!ds || typeof ds.getObjectSchema !== 'function') return;
+    if (!ds || typeof ds.getObjectSchema !== 'function') {
+      setChildSchemasSettled(true);
+      return;
+    }
     let cancelled = false;
     const objects = Array.from(new Set(rawDetails.map((d) => d.childObject).filter(Boolean)));
     (async () => {
@@ -1785,6 +1795,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
       for (const [obj, sch] of entries) if (sch) next[obj] = sch;
       childSchemasRef.current = next;
       setChildSchemas(next);
+      setChildSchemasSettled(true);
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1824,6 +1835,31 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   // Bumped after a successful CREATE to remount the parent <ObjectForm> (which
   // owns react-hook-form state) so its fields clear for the next entry.
   const [formKey, setFormKey] = useState(0);
+
+  /**
+   * objectstack#41374 — a create form's collection starts with the blank lines
+   * its entry's `initialRows` asks for (`initialRows.ts`): once per collection,
+   * when its columns are resolved and the child's defaults have answered, and
+   * again for the next record after a create empties the lines. A collection
+   * that already holds lines keeps them. An edit form seeds nothing.
+   */
+  const seededEntriesRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (isEdit || !childSchemasSettled) return;
+    const seeded: Record<string, RowState> = {};
+    for (const e of entries) {
+      if (e.status !== 'ready' || seededEntriesRef.current.has(e.id)) continue;
+      seededEntriesRef.current.add(e.id);
+      const rows = initialRowsFor(e.config, newRowValuesByChild[e.config.childObject]);
+      if (rows.length > 0) seeded[e.id] = { rows, original: [] };
+    }
+    if (Object.keys(seeded).length === 0) return;
+    setRowState((prev) => {
+      const next = { ...prev };
+      for (const [id, state] of Object.entries(seeded)) if (!prev[id]?.rows.length) next[id] = state;
+      return next;
+    });
+  }, [isEdit, childSchemasSettled, entries, newRowValuesByChild, formKey]);
   /**
    * The save guard: set from the moment a save is asked for until its OUTCOME
    * (objectui#10631). While it is set, Save and Cancel are disabled and the
@@ -2219,6 +2255,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
         // record is the same statement the per-detail rebuild made, without
         // re-deriving it from positions.
         setRowState({});
+        seededEntriesRef.current.clear();
         setFormKey((k) => k + 1);
       }
       await schema.onSuccess?.(parent);

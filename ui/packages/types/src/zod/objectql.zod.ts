@@ -1098,6 +1098,8 @@ export const ObjectFormSchema = BaseSchema.extend({
     addLabel: z.string().optional(),
     minRows: z.number().optional(),
     maxRows: z.number().optional(),
+    initialRows: z.number().int().min(1).optional()
+      .describe('Blank lines the collection starts with on a create form, each on the child defaults and skipped by the save until edited; ignored on an edit form and by a collection drawn as a list with a per-row form'),
   })).optional().describe('Inline child collections: renders a master-detail form persisted in one transaction'),
   // ⭐ `8d50bc2bf` — five keys the REGISTERED `object-form` renderer reads off
   // the authored document while this arm declared none of them. `BaseSchema` is
