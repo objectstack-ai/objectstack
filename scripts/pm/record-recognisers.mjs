@@ -144,11 +144,14 @@ import {
 // The governed-rules face is the governed register itself — the same function the queue guard
 // classifies a merge group's paths with. `dispatch-gates.mjs` already imports this module at module
 // scope, so the edge adds no new module to this file's graph and no cycle.
-import { RULE_CHANGE_VALUES, RULE_CHANGE_VERIFIED_KEY, SELF_REPO_ID, governedPathsIn, lowRiskRowHit, readRuleChangeVerified, ruleChangeRowHit } from './check-governed-merges.mjs';
+import { RULE_CHANGE_VALUES, RULE_CHANGE_VERIFIED_KEY, RULING_REF_VERIFIED_KEY, RULING_REF_VERIFIED_VALUES, SELF_REPO_ID, governedPathsIn, lowRiskRowHit, readRuleChangeVerified, readRulingRefVerified, ruleChangeRowHit } from './check-governed-merges.mjs';
 // The record's `Rule-change-verified:` line — the declaration split's machine line (`.claude/**`, maintainer ruling
 // 2026-11-19 on #35321). Its key and its reader are the register's own, re-exported so the template below prints
 // exactly what the queue guard takes, ⛔ never a second spelling.
 export { RULE_CHANGE_VERIFIED_KEY, readRuleChangeVerified };
+// The record's `Ruling-ref-verified:` line — the queue guard's ruled-narrowing arm's machine line (maintainer ruling
+// 2026-12-15 on #41122). Its key and its reader are the register's own, re-exported on the same rule.
+export { RULING_REF_VERIFIED_KEY, readRulingRefVerified };
 // How an unreadable `Served-tier:` line is quoted back — the declaration
 // line's own quoting helper, one spelling for both. The narrowing face is read
 // with the fleet's ONE reader of that line, imported, ⛔ never a second parser.
@@ -2173,6 +2176,47 @@ export function recordCarriesRuleChangeVerified(face, tierName, scopeHits) {
 export const RECORD_RULE_CHANGE_VERIFIED_DEFAULT = RULE_CHANGE_VALUES[2];
 
 /**
+ * Does the record printed for this face carry the `Ruling-ref-verified:` line — the ruled-narrowing arm's machine
+ * line (`ruledNarrowingArm`, the queue guard; maintainer ruling 2026-12-15 on #41122)? That arm reads it beside
+ * `Security-touching:`, so where this says yes the record prints BOTH. The arm clears only a pull with no governed
+ * path: with the `hits` known, exactly when none of them is on the governed register (a published schema, or a
+ * narrowing with no schema path); with none known, on every at-tier face but the rules face, which is the governed
+ * register's own. ⛔ Never below tier. Pure.
+ */
+export function recordCarriesRulingRefVerified(face, tierName, scopeHits) {
+  if (tierName !== CONTRACT_REVIEW_TIER_NAME) return false;
+  if (scopeHits !== undefined) return governedPathsIn(scopeHits, SELF_REPO_ID).length === 0;
+  return face?.id !== 'rules';
+}
+
+/**
+ * The value the printed record ships on that line: `no`. It PARSES through the reader that judges the real thing and
+ * fails closed — a record pasted with it left in clears nothing on the arm, so `yes` is only ever a reviewer's own
+ * statement.
+ */
+export const RECORD_RULING_REF_VERIFIED_DEFAULT = RULING_REF_VERIFIED_VALUES[1];
+
+/**
+ * The reviewer's duty on that line: the one wording the template legend and the brief both print. The quotation is
+ * checked, never re-ruled — the same stance as `Rule-change: ruled`.
+ */
+export const RULING_REF_VERIFIED_DUTY = Object.freeze([
+  `  Write \`${RULING_REF_VERIFIED_KEY}: yes\` ONLY when the PR body's one \`Ruling-ref:\` line quotes the maintainer's own words that chose`,
+  '  THIS narrowing — on a decision card or its ruling record — names what is taken away, and says where and when they were',
+  '  said; check the diff takes away no more than the quoted words chose, do not re-rule it. Otherwise `no`: the pull',
+  '  request then waits for the maintainer. A standing principle or a rule cited as the ruling is `no`.',
+]);
+
+const RULING_REF_VERIFIED_LEGEND = Object.freeze([
+  `  · ${RULING_REF_VERIFIED_KEY}  read by the queue guard's ruled-narrowing arm on a pull request that declares a`,
+  '                    narrowing and touches no governed path: it lands on this record with no human approval only when',
+  `                    this line reads \`yes\` AND its \`${CONTRACT_REVIEW_SECURITY_TOUCHING_KEY}:\` line reads \`no\`.`,
+  ...RULING_REF_VERIFIED_DUTY.map((line) => `                  ${line}`),
+  '                    A missing line, a second line, a quoted, fenced or code-indented line, or anything after the value',
+  `                    does not verify. The template ships \`${RECORD_RULING_REF_VERIFIED_DEFAULT}\`, so an unedited paste never lands the pull request.`,
+]);
+
+/**
  * The record itself — the lines a seat copies, and nothing else.
  *
  * ⭐ Rendered from the same constants the readers compare against
@@ -2221,6 +2265,9 @@ export const RECORD_RULE_CHANGE_VERIFIED_DEFAULT = RULE_CHANGE_VALUES[2];
  * the queue guard lands a `.claude/**` pull request on this record only when the line equals the
  * `Rule-change:` value the PR body declares (`none` or `ruled`). It ships `yes`, so an unedited paste fails closed.
  *
+ * ⭐ `Ruling-ref-verified:` rides last in the block, where `recordCarriesRulingRefVerified` says so, and pulls
+ * `Security-touching:` in with it: the ruled-narrowing arm reads both. It ships `no`, so an unedited paste fails closed.
+ *
  * @param {{headSha?: string, implementedBy?: string, reviewedBy?: string, tierName?: string, scopeHits?: string[], faceId?: string}} values
  * @returns {string[]}
  */
@@ -2247,8 +2294,9 @@ export function contractReviewRecordLines(values = {}) {
     `Head-sha: \`${headSha}\``,
     'Local-runs: none',
     ...(tierName === CONTRACT_REVIEW_TIER_NAME ? [`Scope: ${scopeHits} + ${RECORD_SCOPE_PLACEHOLDERS.cited}`] : []),
-    ...(recordCarriesSecurityTouching(face, tierName, values.scopeHits) ? [`${CONTRACT_REVIEW_SECURITY_TOUCHING_KEY}: ${RECORD_SECURITY_TOUCHING_DEFAULT}`] : []),
+    ...(recordCarriesSecurityTouching(face, tierName, values.scopeHits) || recordCarriesRulingRefVerified(face, tierName, values.scopeHits) ? [`${CONTRACT_REVIEW_SECURITY_TOUCHING_KEY}: ${RECORD_SECURITY_TOUCHING_DEFAULT}`] : []),
     ...(recordCarriesRuleChangeVerified(face, tierName, values.scopeHits) ? [`${RULE_CHANGE_VERIFIED_KEY}: ${RECORD_RULE_CHANGE_VERIFIED_DEFAULT}`] : []),
+    ...(recordCarriesRulingRefVerified(face, tierName, values.scopeHits) ? [`${RULING_REF_VERIFIED_KEY}: ${RECORD_RULING_REF_VERIFIED_DEFAULT}`] : []),
     '',
     '### ① Derived judgments',
     '',
@@ -2587,8 +2635,8 @@ export function contractReviewTemplateLines(values = {}) {
     '                    face the floor is every path of the diff outside the prose faces: no path is a remainder,',
     '                    and `+` names every file those hunks make a claim about, read in the cited code.',
     ...(recordCarriesSecurityTouching(face, tierName, scopeHits) ? [
-      `  · ${CONTRACT_REVIEW_SECURITY_TOUCHING_KEY}  read by the low-risk skills arm alone (skill wording, add-only ADR notes): that arm`,
-      '                    lands a PR on this record with no human approval, and only when this line reads `no`.',
+      `  · ${CONTRACT_REVIEW_SECURITY_TOUCHING_KEY}  read by the low-risk skills arm (skill wording, add-only ADR notes) and the ruled-narrowing arm:`,
+      '                    each lands a PR on this record with no human approval, and only when this line reads `no`.',
       '                    Write `no` ONLY when no changed hunk teaches permission, sharing, credential, token,',
       '                    authentication or other security behaviour, whatever the path is called; else `yes`. A missing',
       '                    line, `yes`, a second line, the key inside a code span, a quoted, fenced or code-indented line,',
@@ -2596,6 +2644,7 @@ export function contractReviewTemplateLines(values = {}) {
       '                    never lands on the arm: the seat adds the `security` label only once the reviewer confirms a `yes` was meant.',
     ] : []),
     ...(recordCarriesRuleChangeVerified(face, tierName, scopeHits) ? RULE_CHANGE_VERIFIED_LEGEND : []),
+    ...(recordCarriesRulingRefVerified(face, tierName, scopeHits) ? RULING_REF_VERIFIED_LEGEND : []),
     '  · ③ Boundary flags  every dev flag and every `open_questions` entry answered, or escalated; and on',
     '                    every face the SQL push-down check:',
     ...TEMPLATE_PUSH_DOWN_LINES,
@@ -2798,6 +2847,13 @@ export function contractReviewBriefLines(values = {}) {
     ...RULE_CHANGE_VERIFIED_DUTY,
     '',
   ];
+  // A declared narrowing with no governed path lands on this record alone when the maintainer already chose it (#41122).
+  const ruledNarrowingLines = !recordCarriesRulingRefVerified(face, tierName, scopeHits) ? [] : [
+    'Ruled narrowing — if the pull declares a narrowing: the record says on two lines whether it may land with no human approval.',
+    ...RULING_REF_VERIFIED_DUTY,
+    ...securityLine,
+    '',
+  ];
   const lowRiskLines = !recordCarriesSecurityTouching(face, tierName, scopeHits) ? [] : scopeHits !== undefined ? [
     'Security — a `hits` path sits on the low-risk skills arm: when the change teaches security, auth or permission',
     securityDuty,
@@ -2831,6 +2887,7 @@ export function contractReviewBriefLines(values = {}) {
     ...scopeLines,
     ...lowRiskLines,
     ...ruleChangeLines,
+    ...ruledNarrowingLines,
     '⛔ READ-ONLY. No worktree, no checkout, no build, no test run, no gate re-run, no ablation: the check-runs',
     '   on the head already answered every derived gate family, and a local run costs more than it returns.',
     "   If ONE probe is unavoidable, the record's `Local-runs:` line says `probe — REASON`; otherwise `none`.",
@@ -3377,7 +3434,7 @@ export async function selfTest() {
   t('⛔ …and a brief whose `hits` are known and off the arm carries none, nor does the declaration or the narrowing face', [contractReviewBriefLines({ paths: MIXED }), contractReviewBriefLines({ face: 'declaration' }), contractReviewBriefLines({ face: 'narrowing' })].every((b) => !says(b.join('\n'), SECURITY_DUTY)));
   const SECURITY_LINE_DUTY = 'The record says so on its `Security-touching:` line, and the arm lands on `no` alone: write `no` ONLY when no changed';
   t('⭐ the brief names WHERE the record says so — its `Security-touching:` line, `no` only when no changed hunk teaches security behaviour — on every brief that hands the duty, the CLI included', [contractReviewBriefLines({ paths: ['skills/objectstack-data/SKILL.md'] }), contractReviewBriefLines(), contractReviewBriefLines({ face: 'rules' }), contractReviewBriefLines({ face: 'schema' })].every((b) => says(b.join('\n'), SECURITY_LINE_DUTY) && says(b.join('\n'), 'hunk teaches permission, sharing, credential, token, authentication or other security behaviour, else `yes`.')) && says(faceCli(['--brief-template', '--paths', 'skills/objectstack-data/SKILL.md']).stdout, SECURITY_LINE_DUTY));
-  t('⛔ …and a brief never asks for a line its record does not carry: off the arm, on the narrowing face and on the declaration face neither names `Security-touching`', [{ paths: MIXED }, { face: 'declaration' }, { face: 'narrowing' }].every((v) => !says(contractReviewBriefLines(v).join('\n'), 'Security-touching') && !says(contractReviewTemplateLines(v).join('\n'), 'Security-touching')) && [{}, { face: 'rules' }, { paths: ['skills/objectstack-data/SKILL.md'] }].every((v) => says(contractReviewBriefLines(v).join('\n'), 'Security-touching') && says(fenced(contractReviewTemplateLines(v)), 'Security-touching: yes')));
+  t('⛔ …and a brief never asks for a line its record does not carry: off both arms (a mixed governed diff) and on the declaration face neither names `Security-touching`; the narrowing face carries it for the ruled-narrowing arm (#41122)', [{ paths: MIXED }, { face: 'declaration' }].every((v) => !says(contractReviewBriefLines(v).join('\n'), 'Security-touching') && !says(contractReviewTemplateLines(v).join('\n'), 'Security-touching')) && [{}, { face: 'rules' }, { face: 'narrowing' }, { paths: ['skills/objectstack-data/SKILL.md'] }].every((v) => says(contractReviewBriefLines(v).join('\n'), 'Security-touching') && says(fenced(contractReviewTemplateLines(v)), 'Security-touching: yes')));
   t('⭐ `--template --paths` and `--brief-template --paths` print exactly the function output and exit 0', (() => { const a = faceCli(['--template', '--paths', ...MIXED]); const b = faceCli(['--brief-template', '--paths', ...MIXED]); return a.status === 0 && a.stdout === `${contractReviewTemplateLines({ paths: MIXED }).join('\n')}\n` && b.status === 0 && b.stdout === `${contractReviewBriefLines({ paths: MIXED }).join('\n')}\n`; })());
   t('⛔ `--paths` naming no path, or beside `--face` in either order, is REFUSED with the usage, exit 1', [['--template', '--paths'], ['--template', '--paths', RULES_PATH, '--face', 'rules'], ['--brief-template', '--face', 'rules', '--paths', RULES_PATH], ['--template', '--paths', '']].every((args) => { const r = faceCli(args); return r.status === 1 && says(r.stderr, 'usage:'); }));
   t('…and the usage names the flag, the face it reads and the line it fills', ['--paths PATH...', '`reviewFace`', '`Scope:`'].every((s) => usageLines().join('\n').includes(s)));
@@ -4118,12 +4175,18 @@ export async function selfTest() {
   const stOf = (text) => contractReviewRecordReading(text)?.securityTouching;
   const ARM_PATHS = [['skills', 'objectstack-data', 'SKILL.md'].join('/'), ['ui', 'skills', 'objectui-forms', 'SKILL.md'].join('/'), ['docs', 'adr', '0001-x.md'].join('/')];
   const OFF_ARM_PATH = ['.claude', 'agents', 'os-dev.md'].join('/');
-  t('⭐ the bare record carries ONE `Security-touching:` line, right after `Scope:`, and it ships `yes` — read by the fleet\'s record reader as `yes`, never as `no`', (() => { const rec = contractReviewRecordLines(); const i = rec.indexOf(ST_LINE('yes')); return i > 0 && rec[i - 1].startsWith('Scope: ') && rec[i + 1] === RV_LINE('yes') && rec[i + 2] === '' && rec.filter((l) => l.startsWith('Security-touching')).length === 1 && JSON.stringify(stOf(TPL_RECORD)) === '{"state":"read","value":"yes"}' && RECORD_SECURITY_TOUCHING_DEFAULT === 'yes'; })());
+  t('⭐ the bare record carries ONE `Security-touching:` line, right after `Scope:`, and it ships `yes` — read by the fleet\'s record reader as `yes`, never as `no`', (() => { const rec = contractReviewRecordLines(); const i = rec.indexOf(ST_LINE('yes')); return i > 0 && rec[i - 1].startsWith('Scope: ') && rec[i + 1] === RV_LINE('yes') && rec[i + 2] === 'Ruling-ref-verified: no' && rec[i + 3] === '' && rec.filter((l) => l.startsWith('Security-touching')).length === 1 && JSON.stringify(stOf(TPL_RECORD)) === '{"state":"read","value":"yes"}' && RECORD_SECURITY_TOUCHING_DEFAULT === 'yes'; })());
   t('⭐ the WHOLE printed template reads that one line too — the legend around the fence carries no second declaration, on any face that prints it', [{}, { face: 'rules' }, { face: 'schema' }, ...ARM_PATHS.map((path) => ({ paths: [path] }))].every((v) => JSON.stringify(stOf(contractReviewTemplateLines(v).join('\n'))) === '{"state":"read","value":"yes"}'));
   t('…and a reviewer who writes `no` over it is read as `no` — the one value the arm stands on', JSON.stringify(stOf(TPL_RECORD.replace(ST_LINE('yes'), ST_LINE('no')))) === '{"state":"read","value":"no"}' && TPL_RECORD.includes(`\n${ST_LINE('yes')}\n`));
-  t('⛔ the line prints exactly where an arm PR can sit: with the `hits` known, under a low-risk row (skills, ui/skills, an ADR) and nowhere else; with none known, on the bare, rules and schema faces — never the narrowing or declaration face', ARM_PATHS.every((path) => fenced(contractReviewTemplateLines({ paths: [path] })).includes(`\n${ST_LINE('yes')}\n`)) && !contractReviewTemplateLines({ paths: [OFF_ARM_PATH] }).join('\n').includes('Security-touching') && !contractReviewTemplateLines({ paths: MIXED }).join('\n').includes('Security-touching') && ['rules', 'schema'].every((id) => contractReviewRecordLines({ faceId: id }).includes(ST_LINE('yes'))) && ['narrowing', 'declaration'].every((id) => !contractReviewTemplateLines({ face: id }).join('\n').includes('Security-touching')) && !contractReviewRecordLines({ tierName: TIER_DEFAULT_NAME }).join('\n').includes('Security-touching'));
+  const SPEC_PATH = ['packages', 'spec', 'src', 'data', 'field.zod.ts'].join('/');
+  t('⛔ the line prints exactly where an arm PR can sit: with the `hits` known, under a low-risk row (skills, ui/skills, an ADR) or with no governed hit (the ruled-narrowing arm, #41122) and nowhere else; with none known, on the bare, rules, schema and narrowing faces — never the declaration face', ARM_PATHS.every((path) => fenced(contractReviewTemplateLines({ paths: [path] })).includes(`\n${ST_LINE('yes')}\n`)) && fenced(contractReviewTemplateLines({ paths: [SPEC_PATH] })).includes(`\n${ST_LINE('yes')}\n`) && !contractReviewTemplateLines({ paths: [OFF_ARM_PATH] }).join('\n').includes('Security-touching') && !contractReviewTemplateLines({ paths: MIXED }).join('\n').includes('Security-touching') && ['rules', 'schema', 'narrowing'].every((id) => contractReviewRecordLines({ faceId: id }).includes(ST_LINE('yes'))) && !contractReviewTemplateLines({ face: 'declaration' }).join('\n').includes('Security-touching') && !contractReviewRecordLines({ tierName: TIER_DEFAULT_NAME }).join('\n').includes('Security-touching'));
+  // -- the `Ruling-ref-verified:` line: the ruled-narrowing arm's machine line (maintainer ruling 2026-12-15 on #41122) --
+  const RR_LINE = (value) => `Ruling-ref-verified: ${value}`;
+  t('⭐ the line prints where a ruled narrowing can sit — no governed hit known, or the bare, schema and narrowing faces — ships `no`, and reads `no` through the register\'s own reader', fenced(contractReviewTemplateLines({ paths: [SPEC_PATH] })).includes(`\n${RR_LINE('no')}\n`) && ['schema', 'narrowing'].every((id) => contractReviewRecordLines({ faceId: id }).includes(RR_LINE('no'))) && contractReviewRecordLines().includes(RR_LINE('no')) && RECORD_RULING_REF_VERIFIED_DEFAULT === 'no' && RULING_REF_VERIFIED_KEY === 'Ruling-ref-verified' && readRulingRefVerified(contractReviewRecordLines({ faceId: 'narrowing' }).join('\n')).value === 'no' && recordCarriesRulingRefVerified(null, CONTRACT_REVIEW_TIER_NAME, undefined) && recordCarriesRulingRefVerified(reviewFaceById('narrowing'), CONTRACT_REVIEW_TIER_NAME, []));
+  t('⛔ …and nowhere a governed path sits or below tier: a governed hit (skills, an ADR, `.claude/**`, a mixed diff), the rules face, the declaration face, `TIER_DEFAULT`', [...ARM_PATHS, OFF_ARM_PATH].every((path) => !contractReviewTemplateLines({ paths: [path] }).join('\n').includes('Ruling-ref-verified')) && !contractReviewTemplateLines({ paths: MIXED }).join('\n').includes('Ruling-ref-verified') && !contractReviewRecordLines({ faceId: 'rules' }).join('\n').includes('Ruling-ref-verified') && !contractReviewTemplateLines({ face: 'declaration' }).join('\n').includes('Ruling-ref-verified') && !contractReviewRecordLines({ tierName: TIER_DEFAULT_NAME }).join('\n').includes('Ruling-ref-verified') && !recordCarriesRulingRefVerified(reviewFaceById('rules'), CONTRACT_REVIEW_TIER_NAME, undefined) && !recordCarriesRulingRefVerified(null, TIER_DEFAULT_NAME, []));
+  t('the legend and the brief hand the SAME duty where the record carries the line — the quoted words that chose THIS narrowing, checked not re-ruled, `no` the fail-closed value — and neither names it where it does not', RULING_REF_VERIFIED_DUTY.every((line) => says(contractReviewTemplateLines({ face: 'narrowing' }).join('\n'), line) && says(contractReviewBriefLines({ face: 'narrowing' }).join('\n'), line) && says(contractReviewBriefLines({ paths: [SPEC_PATH] }).join('\n'), line)) && says(contractReviewTemplateLines({ face: 'narrowing' }).join('\n'), "· Ruling-ref-verified  read by the queue guard's ruled-narrowing arm") && says(contractReviewTemplateLines({ face: 'narrowing' }).join('\n'), 'The template ships `no`') && [{ face: 'rules' }, { face: 'declaration' }, { paths: [OFF_ARM_PATH] }].every((v) => !says(contractReviewBriefLines(v).join('\n'), 'Ruling-ref-verified') && !says(contractReviewTemplateLines(v).join('\n'), 'Ruling-ref-verified')));
   t('the predicate is ONE function over face, tier and hits — below tier never, a narrowing never, known hits by the register\'s own low-risk row test', recordCarriesSecurityTouching(null, CONTRACT_REVIEW_TIER_NAME, undefined) && !recordCarriesSecurityTouching(null, TIER_DEFAULT_NAME, undefined) && !recordCarriesSecurityTouching(reviewFaceById('narrowing'), CONTRACT_REVIEW_TIER_NAME, undefined) && recordCarriesSecurityTouching(reviewFaceById('rules'), CONTRACT_REVIEW_TIER_NAME, [ARM_PATHS[0]]) && !recordCarriesSecurityTouching(reviewFaceById('rules'), CONTRACT_REVIEW_TIER_NAME, [OFF_ARM_PATH]) && !recordCarriesSecurityTouching(null, TIER_DEFAULT_NAME, [ARM_PATHS[0]]));
-  t('the notes explain the line where the record carries it — who reads it, when `no` may be written, what keeps Tier H — and the key and values are the reader\'s own constants', ['· Security-touching  read by the low-risk skills arm alone', 'only when this line reads `no`', 'Write `no` ONLY when no changed hunk teaches permission, sharing, credential, token,', 'the key inside a code span', 'keeps the PR at Tier H', 'The template ships `yes`', 'adds the `security` label only once the reviewer confirms a `yes` was meant'].every((frag) => says(TPL_TEXT, frag)) && CONTRACT_REVIEW_SECURITY_TOUCHING_KEY === 'Security-touching' && CONTRACT_REVIEW_SECURITY_TOUCHING_VALUES.join() === 'no,yes');
+  t('the notes explain the line where the record carries it — who reads it, when `no` may be written, what keeps Tier H — and the key and values are the reader\'s own constants', ['· Security-touching  read by the low-risk skills arm (skill wording, add-only ADR notes) and the ruled-narrowing arm', 'only when this line reads `no`', 'Write `no` ONLY when no changed hunk teaches permission, sharing, credential, token,', 'the key inside a code span', 'keeps the PR at Tier H', 'The template ships `yes`', 'adds the `security` label only once the reviewer confirms a `yes` was meant'].every((frag) => says(TPL_TEXT, frag)) && CONTRACT_REVIEW_SECURITY_TOUCHING_KEY === 'Security-touching' && CONTRACT_REVIEW_SECURITY_TOUCHING_VALUES.join() === 'no,yes');
   // -- the `Rule-change-verified:` line: the `.claude/**` declaration split's machine line (maintainer ruling 2026-11-19 on #35321) --
   t('⭐ the bare record carries ONE `Rule-change-verified:` line, in the header block, and it ships `yes` — read by the register\'s own reader as `yes`, never as a value that verifies', (() => { const rec = contractReviewRecordLines(); return rec.filter((l) => l.startsWith('Rule-change-verified')).length === 1 && rec.indexOf(RV_LINE('yes')) < rec.indexOf('### ① Derived judgments') && rvOf(TPL_RECORD) === '{"state":"read","value":"yes"}' && RECORD_RULE_CHANGE_VERIFIED_DEFAULT === 'yes' && RULE_CHANGE_VERIFIED_KEY === 'Rule-change-verified'; })());
   t('⭐ the WHOLE printed template reads that one line too, on every face that prints it, and a reviewer who writes `none` or `ruled` over it is read as that', [{}, { face: 'rules' }, { face: 'schema' }, { paths: [RULE_PATH] }].every((v) => rvOf(contractReviewTemplateLines(v).join('\n')) === '{"state":"read","value":"yes"}') && ['none', 'ruled'].every((value) => rvOf(TPL_RECORD.replace(RV_LINE('yes'), RV_LINE(value))) === `{"state":"read","value":"${value}"}`));
