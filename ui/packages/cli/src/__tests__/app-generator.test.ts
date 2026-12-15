@@ -1896,4 +1896,16 @@ describe('generated stylesheet carries the library status colours, value for val
       expect(statusValuesIn(css, '.dark'), `${shape} dark`).toEqual(libraryDark);
     }
   });
+
+  it('declares the prose line heights with the library\'s values', () => {
+    const PROSE = /^\s*(--leading-(?:sm|xs)-prose)\s*:\s*([^;]+);/gm;
+    const proseIn = (css: string) => {
+      const block = /@theme\s*\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
+      return Object.fromEntries([...block.matchAll(PROSE)].map((m) => [m[1], m[2].trim()]));
+    };
+    expect(proseIn(library)).toEqual({ '--leading-sm-prose': '1.375rem', '--leading-xs-prose': '1.125rem' });
+    for (const [shape, files] of Object.entries({ plain: plainFiles(), routed: routedFiles() })) {
+      expect(proseIn(files['src/index.css']), shape).toEqual(proseIn(library));
+    }
+  });
 });

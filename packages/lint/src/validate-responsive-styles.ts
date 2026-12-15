@@ -61,6 +61,9 @@ export const SDUI_DESIGN_TOKENS: readonly string[] = Object.freeze([
   // Type scale: 30 / 24 / 16 / 14 / 12 / 11 px, each with its paired line height.
   'font-size-3xl', 'font-size-2xl', 'font-size-base', 'font-size-sm', 'font-size-xs', 'font-size-2xs',
   'line-height-3xl', 'line-height-2xl', 'line-height-base', 'line-height-sm', 'line-height-xs', 'line-height-2xs',
+  // Prose line heights: 14px and 12px text that wraps to two or more lines (descriptions,
+  // callouts) takes 22px / 18px; single-line text keeps line-height-sm / line-height-xs.
+  'line-height-sm-prose', 'line-height-xs-prose',
   // Base theme tokens (shadcn) — usually wrapped as hsl(var(--x)).
   'background', 'foreground', 'card', 'card-foreground', 'popover', 'popover-foreground',
   'primary', 'primary-foreground', 'secondary', 'secondary-foreground',

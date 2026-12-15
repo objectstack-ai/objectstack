@@ -200,6 +200,15 @@
   --text-2xs--line-height: calc(0.875 / 0.6875);
   --text-3xs: 0.625rem;
   --text-3xs--line-height: calc(0.875 / 0.625);
+
+  /* Prose leading: the line height for 14px and 12px text that wraps to two
+     or more lines (descriptions, callouts, help text). Chinese glyphs fill the
+     em box, so 20px / 16px read dense once text wraps; single-line UI (pills,
+     cells, labels, buttons) keeps text-sm / text-xs' own 20 / 16. Write
+     `text-sm leading-sm-prose` (14 / 22) or `text-xs leading-xs-prose`
+     (12 / 18). */
+  --leading-sm-prose: 1.375rem;
+  --leading-xs-prose: 1.125rem;
 }
 
 /* CSS custom properties for theme.
@@ -348,6 +357,12 @@
     --line-height-xs: 1rem;
     --font-size-2xs: 0.6875rem;
     --line-height-2xs: 0.875rem;
+
+    /* Prose line heights for 14px and 12px text that wraps to two or more
+       lines (descriptions, callouts): 22px and 18px. Single-line text keeps
+       line-height-sm / line-height-xs. */
+    --line-height-sm-prose: 1.375rem;
+    --line-height-xs-prose: 1.125rem;
   }
 
   .dark {

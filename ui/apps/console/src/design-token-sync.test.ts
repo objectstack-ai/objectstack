@@ -14,7 +14,11 @@
  *  - the values are the ruled ones (topic #41429): the type scale
  *    30 / 24 / 16 / 14 / 12 / 11 px with its line heights, and the five light
  *    status pairs; the 10px step is a framework-only Tailwind class
- *    (`text-3xs`) and no table token reaches it;
+ *    (`text-3xs`) and no table token reaches it; and the two prose line
+ *    heights (maintainer's ruling on #41465: 14 / 22 and 12 / 18 for text that
+ *    wraps, the seven sizes unchanged), as `leading-sm-prose` /
+ *    `leading-xs-prose` classes and `line-height-sm-prose` /
+ *    `line-height-xs-prose` table tokens;
  *  - every status pair's text clears 4.5:1 on its own background and on the
  *    page and card surfaces, in both themes.
  */
@@ -78,6 +82,15 @@ const TYPE_SCALE: Record<string, [number, number]> = {
   sm: [14, 20],
   xs: [12, 16],
   '2xs': [11, 14],
+};
+
+/**
+ * Ruled prose line heights (#41465): the px line height multi-line text at a
+ * step takes. Only the 14px and 12px steps carry one.
+ */
+const PROSE_LEADING: Record<string, [number, number]> = {
+  sm: [14, 22],
+  xs: [12, 18],
 };
 
 /** Ruled light status pairs (topic #41429): background, text. */
@@ -157,6 +170,9 @@ describe('the SDUI token table and both theme sheets agree (#41432)', () => {
     expect(theme.get('text-2xs--line-height')).toBe('calc(0.875 / 0.6875)');
     expect(theme.get('text-3xs')).toBe('0.625rem');
     expect(theme.get('text-3xs--line-height')).toBe('calc(0.875 / 0.625)');
+    for (const [step, [, leading]] of Object.entries(PROSE_LEADING)) {
+      expect(px(theme.get(`leading-${step}-prose`)), `${sheet} leading-${step}-prose`).toBe(leading);
+    }
   });
 });
 
@@ -169,6 +185,17 @@ describe('the ruled values (topic #41429)', () => {
     }
     const offered = SDUI_DESIGN_TOKENS.filter((t) => t.startsWith('font-size-'));
     expect(offered.sort()).toEqual(Object.keys(TYPE_SCALE).map((s) => `font-size-${s}`).sort());
+  });
+
+  it('the prose line heights are 22 px at 14 px and 18 px at 12 px, beside the single-line 20 / 16', () => {
+    const root = vars('console', ':root');
+    for (const [step, [size, leading]] of Object.entries(PROSE_LEADING)) {
+      expect(px(root.get(`font-size-${step}`)), `font-size-${step}`).toBe(size);
+      expect(px(root.get(`line-height-${step}-prose`)), `line-height-${step}-prose`).toBe(leading);
+      expect(px(root.get(`line-height-${step}`)), `line-height-${step} stays single-line`).toBe(TYPE_SCALE[step][1]);
+    }
+    const prose = SDUI_DESIGN_TOKENS.filter((t) => t.endsWith('-prose'));
+    expect(prose.sort()).toEqual(Object.keys(PROSE_LEADING).map((s) => `line-height-${s}-prose`).sort());
   });
 
   it('no table token resolves to the framework-only 10px step', () => {
@@ -237,11 +264,13 @@ describe('the Tailwind classes compile from each @theme (#41432)', () => {
   }
   const rule = (css: string, cls: string) => css.match(new RegExp(`\\.${cls}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
 
-  it.each(SHEET_NAMES)('text-2xs, text-3xs and the status-pair classes in the %s sheet', async (sheet) => {
-    const out = await build(sheet, ['text-2xs', 'text-3xs', ...TONES.flatMap((t) => [`bg-${t}-subtle`, `text-${t}-subtle-foreground`])]);
+  it.each(SHEET_NAMES)('text-2xs, text-3xs, the prose leadings and the status-pair classes in the %s sheet', async (sheet) => {
+    const out = await build(sheet, ['text-2xs', 'text-3xs', 'leading-sm-prose', 'leading-xs-prose', ...TONES.flatMap((t) => [`bg-${t}-subtle`, `text-${t}-subtle-foreground`])]);
     expect(rule(out, 'text-2xs')).toContain('font-size: var(--text-2xs)');
     expect(rule(out, 'text-2xs')).toContain('line-height: var(--tw-leading, var(--text-2xs--line-height))');
     expect(rule(out, 'text-3xs')).toContain('font-size: var(--text-3xs)');
+    expect(rule(out, 'leading-sm-prose')).toContain('line-height: var(--leading-sm-prose)');
+    expect(rule(out, 'leading-xs-prose')).toContain('line-height: var(--leading-xs-prose)');
     for (const tone of TONES) {
       expect(rule(out, `bg-${tone}-subtle`)).toContain(`var(--color-${tone}-subtle)`);
       expect(rule(out, `text-${tone}-subtle-foreground`)).toContain(`var(--color-${tone}-subtle-foreground)`);

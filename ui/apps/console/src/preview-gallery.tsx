@@ -559,6 +559,16 @@ const TYPE_STEPS: ReadonlyArray<{ cls: string; size: string; use: string }> = [
   { cls: 'text-3xs', size: '10 / 14', use: 'Dense framework UI only, not offered to page metadata' },
 ];
 
+/**
+ * Prose leading: the same two-line Chinese paragraph at the single-line line
+ * height and at the prose one, per step that carries one.
+ */
+const PROSE_SAMPLE = '这段说明文字会换成两行以上：描述、提示条和帮助文字里的中文段落，行距太紧时读起来会显得拥挤。';
+const PROSE_STEPS: ReadonlyArray<{ step: string; single: { cls: string; size: string }; prose: { cls: string; size: string } }> = [
+  { step: '14 px', single: { cls: 'text-sm', size: '14 / 20' }, prose: { cls: 'text-sm leading-sm-prose', size: '14 / 22' } },
+  { step: '12 px', single: { cls: 'text-xs', size: '12 / 16' }, prose: { cls: 'text-xs leading-xs-prose', size: '12 / 18' } },
+];
+
 const STATUS_TONES: ReadonlyArray<{ tone: string; label: string; pill: string; text: string }> = [
   { tone: 'neutral', label: 'Draft', pill: 'bg-neutral-subtle text-neutral-subtle-foreground', text: 'text-neutral-subtle-foreground' },
   { tone: 'info', label: 'In review', pill: 'bg-info-subtle text-info-subtle-foreground', text: 'text-info-subtle-foreground' },
@@ -581,6 +591,24 @@ function DesignTokensSpecimen() {
                 <span className="text-xs text-muted-foreground">{size}</span>
               </div>
               <p className={`${cls} min-w-0 truncate text-foreground`}>{use}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="space-y-2">
+        <code className="rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">prose leading (single-line line height, then the prose one, for text that wraps)</code>
+        <div className="divide-y rounded-md border bg-background" data-testid="design-tokens-prose-leading">
+          {PROSE_STEPS.map(({ step, single, prose }) => (
+            <div key={step} className="grid gap-4 px-4 py-3 sm:grid-cols-2">
+              {[single, prose].map(({ cls, size }) => (
+                <div key={cls} className="min-w-0 space-y-1">
+                  <div className="flex items-baseline gap-2">
+                    <code className="text-xs text-foreground">{cls}</code>
+                    <span className="text-xs text-muted-foreground">{size}</span>
+                  </div>
+                  <p className={`${cls} max-w-xs text-foreground`}>{PROSE_SAMPLE}</p>
+                </div>
+              ))}
             </div>
           ))}
         </div>

@@ -470,6 +470,11 @@ const APP_THEME_TOKENS = `@theme {
   --text-2xs--line-height: calc(0.875 / 0.6875);
   --text-3xs: 0.625rem;
   --text-3xs--line-height: calc(0.875 / 0.625);
+
+  /* Prose leading for 14px / 12px text that wraps (descriptions, callouts):
+     leading-sm-prose (22px) and leading-xs-prose (18px) */
+  --leading-sm-prose: 1.375rem;
+  --leading-xs-prose: 1.125rem;
 }`;
 
 /**
