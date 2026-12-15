@@ -1,6 +1,9 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { z } from 'zod';
+// The strip event's `reason` values, declared zod-free so `@objectstack/spec/browser-safe`
+// can serve them (#40029); re-exported here so `./data` serves the same array.
+import { DROPPED_FIELDS_REASONS } from './dropped-fields-reasons';
 import { FilterConditionSchema, FilterArraySchema, parseFilterAST } from './filter.zod';
 import type { FilterArray, FilterCondition } from './filter.zod';
 import { SortNodeSchema, QuerySchema, FullTextSearchSchema, FieldNodeSchema, AggregationNodeSchema, GroupByNodeSchema, QUERY_CURSOR_REMOVED, QUERY_DISTINCT_REMOVED } from './query.zod';
@@ -287,6 +290,8 @@ export const EngineUpdateOptionsSchema = lazySchema(() => BaseEngineOptionsSchem
 // Write observability: silently-dropped write fields (#3407)
 // --------------------------------------------------------------------------
 
+export { DROPPED_FIELDS_REASONS } from './dropped-fields-reasons';
+
 /**
  * One strip event on a write path: the engine dropped caller-supplied field(s)
  * from the payload for a LEGAL reason — a read-only lock (static `readonly`
@@ -373,7 +378,7 @@ export const DroppedFieldsEventSchema = lazySchema(() => z.object({
    * naming what happened to the value (`recomputed`, `overwritten`), so it
    * stays true whatever the engine does with a caller's value for such a field.
    */
-  reason: z.enum(['readonly', 'readonly_when', 'primary_key', 'computed', 'stored_expression']).describe('Why the fields were dropped: static readonly, a TRUE readonlyWhen predicate, the primary-key strip of a payload id the engine ruled is not an identifier, a computed (formula) field no driver has a column for, or a stored field whose declared expression the engine computes on every write, so the caller\'s different value was replaced by the computed one'),
+  reason: z.enum(DROPPED_FIELDS_REASONS).describe('Why the fields were dropped: static readonly, a TRUE readonlyWhen predicate, the primary-key strip of a payload id the engine ruled is not an identifier, a computed (formula) field no driver has a column for, or a stored field whose declared expression the engine computes on every write, so the caller\'s different value was replaced by the computed one'),
 }).describe('A write-path strip event: caller-supplied fields legally dropped from the payload, or written with the engine\'s computed value in place of the caller\'s'));
 
 // --------------------------------------------------------------------------

@@ -1,6 +1,9 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { z } from 'zod';
+// The install modes, declared zod-free so `@objectstack/spec/browser-safe` can serve
+// them (#40029); re-exported below so `./kernel` serves the same array.
+import { INSTALL_MODES } from './install-modes';
 import { CORE_PLUGIN_TYPES } from './plugin.zod';
 import { PROTOCOL_MAJOR } from './protocol-version';
 import { SEMVER_2_0_0_VERSION_PATTERN } from './version-grammar';
@@ -401,28 +404,7 @@ export function manifestIdRefusal(key: string, input: unknown): string {
   return base;
 }
 
-/**
- * [ADR-0131 D6] The two ways a package reaches a deployment — its INSTALL MODES.
- *
- *  - `managed`: the package is registered as code and stays the authority. It
- *    upgrades, and no door edits what it ships; the customer customises BESIDE
- *    it (an environment overlay, disable + clone, extend).
- *  - `unmanaged`: every metadata item is copied ONCE into the environment
- *    ledger, under a new writable base whose id differs from the package's.
- *    From then on it is the environment's own metadata and the next save
- *    edits it; it follows no upgrade. The package's protection lock is not
- *    copied, in either spelling (`_lock`, ADR-0010 §3.3, or a `protection`
- *    block, Phase 4.3): the import's answer names each lock it dropped, with
- *    the package's reason (the ruling on the D6 lock fork, record
- *    6119681934). A deployment whose tenancy posture walls organizations
- *    (`group`, `isolated`) refuses it, whatever the package permits.
- *
- * The spelling is the maintainer's ruling B on the D6 execution card
- * (2026-10-11): `managed` and `unmanaged` are the two states of one property,
- * whether the package stays the authority — the names Salesforce and Power
- * Platform give the same two states.
- */
-export const INSTALL_MODES = ['managed', 'unmanaged'] as const;
+export { INSTALL_MODES } from './install-modes';
 
 /** One install mode — see {@link INSTALL_MODES}. */
 export const InstallModeSchema = z.enum(INSTALL_MODES)
