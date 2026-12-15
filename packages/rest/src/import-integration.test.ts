@@ -643,18 +643,18 @@ describe('import route — named mapping artifact (#2611)', () => {
       await route.handler({ params: { object: 'user' }, body: { format: 'csv', csv, mappingName } } as any, res);
       return res;
     };
-    const csv = ['Email,Name', 'ZHANG@X.COM,张三丰', 'Li@X.com,李四光', 'zhang@x.com,张三'].join('\n');
-
-    const res = await importUsers('user_by_email', csv);
-    expect(res._json).toMatchObject({ total: 3, ok: 3, errors: 0, created: 0, updated: 3 });
-    const users = await engine.find('user', { where: {} });
-    expect(users.map((u: any) => [u.id, u.email, u.name]).sort()).toEqual([
-      ['u1', 'zhang@x.com', '张三'],
-      ['u2', 'li@x.com', '李四光'],
-    ]);
+    // One import per letter case of the same stored key: two rows of one file
+    // that fold to one key are an in-file duplicate, refused as such.
+    for (const [email, name] of [['ZHANG@X.COM', '张三丰'], ['Zhang@X.Com', '张三二'], ['zhang@x.com', '张三']]) {
+      const res = await importUsers('user_by_email', ['Email,Name', `${email},${name}`].join('\n'));
+      expect(res._json, email).toMatchObject({ total: 1, ok: 1, errors: 0, created: 0, updated: 1 });
+      expect(await engine.findOne('user', { where: { id: 'u1' } }), email).toMatchObject({ email: 'zhang@x.com', name });
+    }
+    expect(await engine.find('user', { where: {} })).toHaveLength(2);
 
     const control = await importUsers('user_by_email_raw', ['Email,Name', 'Li@X.com,李四光'].join('\n'));
     expect(control._json).toMatchObject({ ok: 1, created: 1, updated: 0 });
+    expect(await engine.find('user', { where: {} })).toHaveLength(3);
   });
 
   it('400s when the payload format contradicts the artifact sourceFormat', async () => {
