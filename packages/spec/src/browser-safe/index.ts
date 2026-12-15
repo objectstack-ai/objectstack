@@ -29,7 +29,9 @@
  *   SAME object its home subpath serves (`browser-safe-entry.test.ts` pins the
  *   identity for each one). A helper declared inside a `*.zod.ts` file joins
  *   this list by MOVING its declaration to a zod-free module that the
- *   `*.zod.ts` file then re-exports — never by copying it.
+ *   `*.zod.ts` file then re-exports — never by copying it. An enum's values
+ *   join the same way: as the plain `as const` array its `*.zod.ts` file
+ *   builds the enum from (`z.enum(FIELD_TYPES)`), never as the enum itself.
  * - **Additive.** Nothing leaves its home subpath; existing imports keep
  *   working.
  * - **Nameable.** A type the declaration emitter has to write out for one of
@@ -43,6 +45,10 @@
  * the gate refuses it, and it would put the schema graph back on every page
  * load that imports from here.
  */
+
+// ── api ─────────────────────────────────────────────────────────────────────
+export { BULK_DATA_EVENT_TYPES, DATA_EVENT_TYPES } from '../api/data-event-types';
+export { STANDARD_ERROR_CODES } from '../api/standard-error-codes';
 
 // ── automation ──────────────────────────────────────────────────────────────
 export { flowDecisionEdgeBranch, isFlowTechnicalNodeType, type FlowDecisionEdgeBranch } from '../automation/flow-altitude';
@@ -65,8 +71,11 @@ export {
   isDateRangePresetName,
 } from '../data/date-range-presets';
 export { isCurrentUserDefaultToken, isRuntimeDefaultToken } from '../data/default-value-tokens';
+export { DROPPED_FIELDS_REASONS } from '../data/dropped-fields-reasons';
+export { FEED_FILTER_MODES, FEED_ITEM_TYPES } from '../data/feed-vocabulary';
 export { FIELD_GROUP_SYSTEM_FIELDS, deriveFieldGroupLayout, type FieldGroupSection } from '../data/field-group-layout';
 export { resolveFieldScale } from '../data/field-scale';
+export { FIELD_TYPES } from '../data/field-types';
 export {
   NUMERIC_VALUE_TYPES,
   STRUCTURED_JSON_TYPES,
@@ -115,6 +124,7 @@ export {
 } from '../identity/membership-role';
 
 // ── kernel ──────────────────────────────────────────────────────────────────
+export { INSTALL_MODES } from '../kernel/install-modes';
 export { stripReadDecorations } from '../kernel/metadata-read-decorations';
 
 // ── meta-spelling ───────────────────────────────────────────────────────────
@@ -135,6 +145,7 @@ export {
 } from '../system/platform-locales';
 
 // ── ui ──────────────────────────────────────────────────────────────────────
+export { ACTION_LOCATIONS, PAGE_COMPONENT_ACTION_LOCATIONS } from '../ui/action-locations';
 export { anonymousFormIntakeSlug, publicFormSlug } from '../ui/anonymous-form-intake';
 export { chartAggregateCategoryKey, chartAggregateValueKey } from '../ui/chart-aggregate';
 export { defaultRecordPageObject } from '../ui/default-record-page';

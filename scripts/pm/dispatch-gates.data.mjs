@@ -2790,7 +2790,7 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
   Object.freeze({ schema: 'appTranslationDataShape', path: 'packages/spec/src/system/translation.zod.ts', declares: 'appTranslationDataShape', call: '=> ', argument: 0 }),
   Object.freeze({ schema: 'BulkActionOperationSchema', path: 'packages/spec/src/ui/bulk-action.zod.ts', declares: 'BulkActionOperationSchema', call: 'z.enum', argument: 0 }),
   Object.freeze({ schema: 'ColumnSummarySchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'ColumnSummarySchema', call: 'z.enum', argument: 0 }),
-  Object.freeze({ schema: 'FieldType', path: 'packages/spec/src/data/field.zod.ts', declares: 'FieldType', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'FieldType', path: 'packages/spec/src/data/field-types.ts', declares: 'FIELD_TYPES', call: null, argument: 0 }),
   Object.freeze({ schema: 'ChartTypeSchema', path: 'packages/spec/src/ui/chart.zod.ts', declares: 'ChartTypeSchema', call: 'z.enum', argument: 0 }),
   Object.freeze({ schema: 'ChartAggregateFunctionSchema', path: 'packages/spec/src/ui/chart.zod.ts', declares: 'ChartAggregateFunctionSchema', call: 'z.enum', argument: 0 }),
   Object.freeze({ schema: 'ReportType', path: 'packages/spec/src/ui/report.zod.ts', declares: 'ReportType', call: 'z.enum', argument: 0 }),
@@ -2899,8 +2899,8 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
   }),
   // The enums no row read before the enum census (measured by run): each one a value added reds a holder of.
   Object.freeze({ schema: 'InvitationStatus', path: 'packages/spec/src/identity/organization.zod.ts', declares: 'InvitationStatus', call: 'z.enum', argument: 0 }),
-  Object.freeze({ schema: 'DataEventType', path: 'packages/spec/src/api/events.zod.ts', declares: 'DataEventType', call: 'z.enum', argument: 0 }),
-  Object.freeze({ schema: 'BulkDataEventType', path: 'packages/spec/src/api/events.zod.ts', declares: 'BulkDataEventType', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'DataEventType', path: 'packages/spec/src/api/data-event-types.ts', declares: 'DATA_EVENT_TYPES', call: null, argument: 0 }),
+  Object.freeze({ schema: 'BulkDataEventType', path: 'packages/spec/src/api/data-event-types.ts', declares: 'BULK_DATA_EVENT_TYPES', call: null, argument: 0 }),
   Object.freeze({ schema: 'DateGranularity', path: 'packages/spec/src/data/query.zod.ts', declares: 'DateGranularity', call: 'z.enum', argument: 0 }),
   Object.freeze({ schema: 'HookBodyCapability', path: 'packages/spec/src/data/hook-body.zod.ts', declares: 'HookBodyCapability', call: 'z.enum', argument: 0 }),
   Object.freeze({ schema: 'AggregationMetricType', path: 'packages/spec/src/data/analytics.zod.ts', declares: 'AggregationMetricType', call: 'enumWithRetiredValues', argument: 0 }),
@@ -2916,7 +2916,7 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
   // ActionType's live values and the action locations are const arrays the enums read (the array after the `=`); the
   // quick-actions location enum is the location enum less an `.exclude()` list, its own row.
   Object.freeze({ schema: 'ActionType', path: 'packages/spec/src/ui/action.zod.ts', declares: 'ACTION_TYPE_VALUES', call: null, argument: 0 }),
-  Object.freeze({ schema: 'ActionLocationSchema', path: 'packages/spec/src/ui/action.zod.ts', declares: 'ACTION_LOCATIONS', call: null, argument: 0 }),
+  Object.freeze({ schema: 'ActionLocationSchema', path: 'packages/spec/src/ui/action-locations.ts', declares: 'ACTION_LOCATIONS', call: null, argument: 0 }),
   Object.freeze({ schema: 'RecordQuickActionsLocationSchema', path: 'packages/spec/src/ui/action.zod.ts', declares: 'RecordQuickActionsLocationSchema', call: 'exclude', argument: 0 }),
 ]);
 
