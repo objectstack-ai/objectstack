@@ -18,6 +18,10 @@
  */
 
 export const zhCNGeneratedSourceHashes: Readonly<Record<string, string>> = {
+  "metadataForms.agent.fields.writeBack.field.helpText": "11e1928c01d6a4ea",
+  "metadataForms.agent.fields.writeBack.field.label": "e21c314685cd95ca",
+  "metadataForms.agent.fields.writeBack.object.helpText": "189425d984c9e9e1",
+  "metadataForms.agent.fields.writeBack.object.label": "d0c49032d95ebb36",
   "objects.sys_email.fields.message_id.label": "14cd089a4062f4b1",
   "objects.sys_email_template.fields.id.label": "00b0385c9c152888",
   "objects.sys_exchange_rate.fields.id.label": "00b0385c9c152888",
