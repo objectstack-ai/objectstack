@@ -221,4 +221,26 @@ describe('[#41279] describePositionObjectAccess — what one position grants, pe
     (plugin as any).ql.find = async () => { throw new Error('store down'); };
     await expect(svc.describePositionObjectAccess!('sales_rep', {}, ADMIN)).rejects.toThrow();
   });
+
+  it('admits only a system caller or a studio.access holder; setup.access alone is refused 403 before anything is read', async () => {
+    const { svc, plugin } = await boot();
+    const reads = vi.fn();
+    const find = (plugin as any).ql.find;
+    (plugin as any).ql.find = async (...a: any[]) => { reads(...a); return find(...a); };
+    const refused = [
+      undefined,
+      { tenantId: ORG },
+      { userId: 'u_member', tenantId: ORG, systemPermissions: [] },
+      { userId: 'u_org_admin', tenantId: ORG, systemPermissions: ['setup.access', 'manage_users'] },
+    ];
+    for (const caller of refused) {
+      await expect(svc.describePositionObjectAccess!('sales_rep', {}, caller as any))
+        .rejects.toMatchObject({ code: 'PERMISSION_DENIED', statusCode: 403 });
+    }
+    expect(reads).not.toHaveBeenCalled();
+
+    const admitted = { userId: 'u_access_admin', tenantId: ORG, systemPermissions: ['studio.access'] } as any;
+    expect(await svc.describePositionObjectAccess!('sales_rep', {}, admitted))
+      .toEqual(await svc.describePositionObjectAccess!('sales_rep', {}, ADMIN));
+  });
 });

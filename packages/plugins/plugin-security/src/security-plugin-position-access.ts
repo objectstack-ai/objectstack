@@ -34,6 +34,15 @@
  *
  * No holder is read or counted, and no grant row: the description is the
  * position's, not a person's.
+ *
+ * ## Who may ask
+ *
+ * Only a holder of {@link ACCESS_ADMINISTRATION_CAPABILITY} (`studio.access`,
+ * the capability the Setup access pages ask), or a system caller
+ * ({@link assertAccessAdministrator}). The answer lists every registered
+ * object a position reaches, including objects the caller's own registry read
+ * would withhold, so it is an access administrator's read, not a catalog read
+ * (ruling on M1, #41282). `setup.access` alone does not admit it.
  */
 
 import { buildEffectiveObjectPermissions, readPositionGrantsInForce } from '@objectstack/core';
@@ -47,6 +56,7 @@ import type {
 import { objectPermissionGrants, type EffectiveObjectPermission, type PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
+import { PermissionDeniedError } from './errors.js';
 
 /**
  * The `SecurityPlugin` members this module reads — every one of them, and no
@@ -199,6 +209,35 @@ export async function describeObjectAccessOfSets(
   return entries;
 }
 
+/**
+ * The capability that admits a caller to the access administrator's reads in
+ * this module: the one the Setup access pages ask (`requiredPermissions`).
+ */
+export const ACCESS_ADMINISTRATION_CAPABILITY = 'studio.access';
+
+/**
+ * Refuse, with a {@link PermissionDeniedError} (`403 PERMISSION_DENIED`), a
+ * caller who is neither a system caller nor a holder of
+ * {@link ACCESS_ADMINISTRATION_CAPABILITY}. Asked before anything is read, so
+ * a refused caller learns nothing about which positions or objects exist.
+ */
+export function assertAccessAdministrator(context: any, action: string): void {
+  if (context?.isSystem === true) return;
+  if (typeof context?.userId !== 'string' || context.userId === '') {
+    throw new PermissionDeniedError(
+      `[Security] Access denied: ${action} requires an authenticated caller holding \`${ACCESS_ADMINISTRATION_CAPABILITY}\`.`,
+    );
+  }
+  const capabilities = context.systemPermissions;
+  if (!Array.isArray(capabilities) || !capabilities.includes(ACCESS_ADMINISTRATION_CAPABILITY)) {
+    throw new PermissionDeniedError(
+      `[Security] Access denied: ${action} requires the \`${ACCESS_ADMINISTRATION_CAPABILITY}\` capability, `
+        + 'the one the Setup access pages ask; `setup.access` alone does not admit it.',
+      { userId: context.userId },
+    );
+  }
+}
+
 /** The body of `SecurityPlugin#describePositionObjectAccess`; the spec member's docblock is its contract. */
 export async function describePositionObjectAccess(
   this: PositionAccessHost,
@@ -206,6 +245,7 @@ export async function describePositionObjectAccess(
   options?: { includeEveryone?: boolean },
   context?: any,
 ): Promise<PositionObjectAccess> {
+  assertAccessAdministrator(context, 'describing what a position grants');
   const name = typeof position === 'string' ? position : '';
   const { includesEveryone, sets } = name === ''
     ? { includesEveryone: false, sets: [] as PositionAccessSetResolved[] }

@@ -636,6 +636,15 @@ describe('GET /security/positions/:name/object-access (#41279)', () => {
     }
   });
 
+  it("the service's refusal of a caller without studio.access is 403 PERMISSION_DENIED", async () => {
+    const refusal = Object.assign(new Error(
+      '[Security] Access denied: describing what a position grants requires the `studio.access` capability.',
+    ), { name: 'PermissionDeniedError', code: 'PERMISSION_DENIED', status: 403, statusCode: 403 });
+    const res = await door(async () => ({ describePositionObjectAccess: vi.fn().mockRejectedValue(refusal) })).call('sales_rep');
+    expect(res.statusCode).toBe(403);
+    expect(res.body.error.code).toBe('PERMISSION_DENIED');
+  });
+
   it('a classified refusal keeps its status; an unclassified fault is 500 in the nested envelope', async () => {
     const classified = Object.assign(new Error('this filter cannot be evaluated'), { code: 'INVALID_FILTER', status: 400 });
     const refused = await door(async () => ({ describePositionObjectAccess: vi.fn().mockRejectedValue(classified) })).call('sales_rep');

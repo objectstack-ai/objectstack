@@ -574,9 +574,11 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
      *
      * Relays the security service's `describePositionObjectAccess`, the spec
      * member whose docblock is the contract: the door decides no access of
-     * its own. It describes the position and permission-set catalogs, which
-     * every authenticated caller of `/meta` already reads, so it insists only
-     * on an authenticated caller, as those reads do.
+     * its own. The service admits only a holder of `studio.access` (the
+     * capability the Setup access pages ask) and refuses anyone else with a
+     * `PermissionDeniedError`, answered here `403 PERMISSION_DENIED`; the
+     * answer lists objects a caller's own registry read may withhold, so it
+     * is no catalog read. The door adds only the authenticated-caller `401`.
      *
      * `includeEveryone` is the one query parameter (AGENTS.md route rule 5),
      * `true` or `false`; anything else is refused `400 VALIDATION_ERROR`, never
@@ -620,6 +622,9 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
         } catch (error: any) {
             if (respondUnresolvable(res, error)) return;
             const msg = String(error?.message ?? error ?? '');
+            if (error?.code === 'PERMISSION_DENIED' || error?.name === 'PermissionDeniedError') {
+                return respondError(res, 403, 'PERMISSION_DENIED', msg.slice(0, 1000));
+            }
             // A refusal the service classified (the permission store's own
             // `503` among them), classified as the arms above classify it.
             const refusal = classifiedRefusalAnswer(error);
