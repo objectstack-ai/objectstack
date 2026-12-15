@@ -45,11 +45,20 @@ export const STUDIO_ACCESS_POSITION_PARAM = 'position';
 export const STUDIO_ACCESS_POSITION_TABS = ['definition', 'what'] as const;
 export type StudioAccessPositionTab = (typeof STUDIO_ACCESS_POSITION_TABS)[number];
 
+/** The access overview's section: per object of the package, who can use it and who sees its records. */
+export const STUDIO_ACCESS_OVERVIEW_SECTION = 'access-overview';
+
 /** Every section the Access group draws. */
 export const STUDIO_ACCESS_SECTIONS: readonly string[] = Object.freeze([
+  STUDIO_ACCESS_OVERVIEW_SECTION,
   STUDIO_ACCESS_SETS_SECTION,
   STUDIO_ACCESS_POSITIONS_SECTION,
 ]);
+
+/** The package's access overview. */
+export function studioAccessOverviewPath(packageId: string): string {
+  return studioPillarPath(packageId, STUDIO_ACCESS_OVERVIEW_SECTION);
+}
 
 /** The package's permission-set list. */
 export function studioAccessSetsPath(packageId: string): string {

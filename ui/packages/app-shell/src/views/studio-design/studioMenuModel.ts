@@ -29,8 +29,11 @@
  *
  * And two entries that open no type's list, each in the group of what it
  * holds (the amendment's "Entries that are not a type"):
- *  - the organization-wide default sharing overview, under Access, on its own
- *    route (`/studio/<package>/owd`, objectstack#36905);
+ *  - 访问总览 Access overview, the Access group's first row, 常用 (objectstack#41283,
+ *    mockup `ao`): the package's objects, who can use them and who sees their
+ *    records by default; its 修改 opens the next one on that object;
+ *  - the organization-wide default sharing overview, under Access, 高级, on
+ *    its own route (`/studio/<package>/owd`, objectstack#36905);
  *  - diagnostics, under Platform.
  * Two more left the menu. The cross-package environment directory went to
  * Setup → Access control (ADR-0084, amended 2026-11-26, question 5;
@@ -96,10 +99,12 @@ import {
 } from './studioAddress.js';
 import { studioPackageOverviewPath } from './studioOverviewAddress.js';
 import {
+  STUDIO_ACCESS_OVERVIEW_SECTION,
   STUDIO_ACCESS_POSITIONS_SECTION,
   STUDIO_ACCESS_POSITIONS_TYPE,
   STUDIO_ACCESS_SETS_SECTION,
   STUDIO_ACCESS_SETS_TYPE,
+  studioAccessOverviewPath,
   studioAccessPositionsPath,
   studioAccessSetsPath,
 } from './access/studioAccessAddress.js';
@@ -144,7 +149,7 @@ export const STUDIO_MENU_ALWAYS_TYPES: readonly string[] = Object.freeze(
   STUDIO_MENU_PLACEMENT.filter((row) => row.tier === 'common').map((row) => row.type),
 );
 
-export type StudioMenuEntryKind = 'type' | 'owd' | 'diagnostics' | 'allTypes';
+export type StudioMenuEntryKind = 'type' | 'accessOverview' | 'owd' | 'diagnostics' | 'allTypes';
 
 export interface StudioMenuEntry {
   /** Unique within the menu: `type:<type>` for a type, the kind otherwise. */
@@ -239,6 +244,12 @@ export function buildStudioMenu(input: {
       to: studioMetadataAreaAddress(scope.packageId, '_diagnostics'),
       tier: 'advanced',
     });
+    groups.get('security')!.unshift({
+      key: 'accessOverview',
+      kind: 'accessOverview',
+      to: studioAccessOverviewPath(scope.packageId),
+      tier: 'common',
+    });
     groups.get('security')!.push({
       key: 'owd',
       kind: 'owd',
@@ -318,7 +329,7 @@ export function studioMenuTiers(menu: readonly StudioMenuGroupModel[]): Record<S
  *    directory — 全部类型 All types on a package (objectstack#37360); the
  *    cross-package leg's root is none, since it draws no page (it redirects to
  *    Setup's directory, objectstack#37565);
- *  - the sharing overview's route: the OWD overview;
+ *  - the access overview: 访问总览; the sharing overview's route: the OWD overview;
  *  - Access's permission-set and position sections: the `permission` and
  *    `position` types' rows (objectstack#41283);
  *  - the package's own page: 概览 Overview (objectstack#37454);
@@ -338,6 +349,7 @@ export function studioMenuCurrentKey(input: { segment: string; pathname: string;
   const raw = pathname.startsWith(prefix) ? pathname.slice(prefix.length) : '';
   const section = raw.split('/')[0];
   if (section === STUDIO_OWD_SECTION) return 'owd';
+  if (section === STUDIO_ACCESS_OVERVIEW_SECTION) return 'accessOverview';
   if (section === STUDIO_ACCESS_SETS_SECTION) return `type:${STUDIO_ACCESS_SETS_TYPE}`;
   if (section === STUDIO_ACCESS_POSITIONS_SECTION) return `type:${STUDIO_ACCESS_POSITIONS_TYPE}`;
   return section === STUDIO_OVERVIEW_SECTION ? STUDIO_MENU_OVERVIEW_KEY : null;

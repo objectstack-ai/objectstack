@@ -21,7 +21,12 @@ import { StudioMetadataArea } from './StudioMetadataArea.js';
 import { StudioOwdOverviewPage } from './StudioOwdOverviewPage.js';
 import { StudioAccessSetsSection } from './access/StudioAccessSetsSection.js';
 import { StudioAccessPositionsSection } from './access/StudioAccessPositionsSection.js';
-import { STUDIO_ACCESS_POSITIONS_SECTION, STUDIO_ACCESS_SETS_SECTION } from './access/studioAccessAddress.js';
+import { StudioAccessOverviewSection } from './access/StudioAccessOverviewSection.js';
+import {
+  STUDIO_ACCESS_OVERVIEW_SECTION,
+  STUDIO_ACCESS_POSITIONS_SECTION,
+  STUDIO_ACCESS_SETS_SECTION,
+} from './access/studioAccessAddress.js';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
 import { DraftChangesPanel } from '../../preview/DraftChangesPanel.js';
 import { STUDIO_OVERVIEW_SECTION, STUDIO_OWD_SECTION } from './studioAddress.js';
@@ -183,6 +188,9 @@ export function StudioSurfacePage({
         />
       }
     />
+  ) : tab === STUDIO_ACCESS_OVERVIEW_SECTION ? (
+    // objectstack#41283 — Access → Access overview: the package's objects, who can use them, who sees their records.
+    <StudioAccessOverviewSection key={packageId} packageId={packageId} readOnly={readOnly} publishNonce={publishNonce} />
   ) : tab === STUDIO_ACCESS_SETS_SECTION ? (
     // objectstack#41283 — Access → Permission sets: the package's own
     // sets, edited as drafts the top bar's Publish publishes.

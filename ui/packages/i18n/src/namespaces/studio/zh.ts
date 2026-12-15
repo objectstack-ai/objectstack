@@ -3450,6 +3450,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.menu.collapse': '收起菜单',
   'engine.studio.menu.itemCount': '{count} 项',
   'engine.studio.menu.owd': '默认共享',
+  'engine.studio.menu.accessOverview': '访问总览',
   'engine.studio.menu.diagnostics': '诊断',
   'engine.studio.menu.environment': '岗位与权限',
   'engine.setup.accessDirectory.notAllowed': '打开此页需要 {capability} 权限，即进入应用搭建所需的权限。',
