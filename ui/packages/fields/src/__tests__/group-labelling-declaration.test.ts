@@ -112,6 +112,58 @@ const CONTROL_LABELLED = [
   'select',
 ] as const;
 
+/**
+ * Field widgets ANOTHER package registers with a `group` / `display`
+ * declaration, each audited where it is registered and named here with its
+ * registering package.
+ *
+ * Why a separate table, and not one more entry in the lists above: the
+ * `ComponentRegistry` is process-wide, and the ui `unit` project runs its files
+ * with `isolate: false`, so whether another package's registrations are in the
+ * registry when this file runs depends on which files shared its worker. A
+ * foreign entry in an exact list would therefore make this file red or green by
+ * file order — which is exactly how `record-pointer` reddened the nightly
+ * coverage shard while every pull-request run stayed green. So the two "no
+ * more" assertions below read this package's OWN widgets exactly (they are
+ * always registered, by `registerAllFields` in `beforeAll`), and hold every
+ * foreign declaration that happens to be present to this table — an unaudited
+ * one is red whenever its package is loaded alongside.
+ *
+ * The deterministic pin of each foreign entry lives beside its registration,
+ * in a test that loads that package itself:
+ *   • `record-pointer` — `ui/packages/plugin-form/src/__tests__/record-pointer-labelling-declaration.test.ts`.
+ *     The record form's control for a `referenceVia` pointer pair: a record face
+ *     and a button, never one input a `<label for>` could reach.
+ */
+const AUDITED_ELSEWHERE: Readonly<
+  Record<string, { readonly labelling: 'group' | 'display'; readonly registeredBy: string }>
+> = {
+  'record-pointer': { labelling: 'display', registeredBy: '@object-ui/plugin-form' },
+};
+
+/** The widgets this package registers — `registerAllFields` registers exactly these. */
+const OWN_WIDGETS: ReadonlySet<string> = new Set(Object.keys(FIELD_WIDGET_LABELLING));
+
+/**
+ * Every registered `field:` widget declaring `labelling`, split into this
+ * package's own widgets and the ones another package registered.
+ */
+function declaredLabelling(labelling: 'group' | 'display') {
+  const declared = ComponentRegistry.getKnownTypes()
+    .filter((key) => key.startsWith('field:'))
+    .map((key) => key.slice('field:'.length))
+    .filter((type) => ComponentRegistry.getMeta(type, 'field')?.labelling === labelling);
+  return {
+    own: declared.filter((type) => OWN_WIDGETS.has(type)).sort(),
+    foreign: declared.filter((type) => !OWN_WIDGETS.has(type)).sort(),
+  };
+}
+
+/** A foreign declaration that is not audited, or is audited as the other value. */
+function unauditedForeign(labelling: 'group' | 'display', foreign: readonly string[]) {
+  return foreign.filter((type) => AUDITED_ELSEWHERE[type]?.labelling !== labelling);
+}
+
 beforeAll(() => {
   registerAllFields();
 });
@@ -141,28 +193,30 @@ describe('field widgets declare how their label must be associated (objectui#396
     // (objectui#3952's "every label resolves to a real control") go red rather
     // than this list quietly growing. This assertion is the other direction: it
     // fails if someone declares a widget `group` without an audited group
-    // container to carry the name.
-    const declared = ComponentRegistry.getKnownTypes()
-      .filter((key) => key.startsWith('field:'))
-      .filter((key) => ComponentRegistry.getMeta(key.slice('field:'.length), 'field')?.labelling === 'group')
-      .map((key) => key.slice('field:'.length))
-      .sort();
+    // container to carry the name — here or, while its package is loaded, in
+    // another package (`AUDITED_ELSEWHERE`).
+    const { own, foreign } = declaredLabelling('group');
 
-    expect(declared).toEqual([...GROUP_LABELLED].sort());
+    expect(own).toEqual([...GROUP_LABELLED].sort());
+    expect(
+      unauditedForeign('group', foreign),
+      'a field widget another package registers as `group` must be audited in AUDITED_ELSEWHERE',
+    ).toEqual([]);
   });
 
   it('declares display labelling for exactly the audited set — no more (objectui#4857)', () => {
     // Same both-directions discipline as the group set: a widget declared
     // `'display'` without actually BEING a pure display would have the host
     // wrap a live control inside a group and drop its `for` — so growth of this
-    // set must be a deliberate, audited act.
-    const declared = ComponentRegistry.getKnownTypes()
-      .filter((key) => key.startsWith('field:'))
-      .filter((key) => ComponentRegistry.getMeta(key.slice('field:'.length), 'field')?.labelling === 'display')
-      .map((key) => key.slice('field:'.length))
-      .sort();
+    // set must be a deliberate, audited act — here, and in any other package
+    // whose registrations share this worker (`AUDITED_ELSEWHERE`).
+    const { own, foreign } = declaredLabelling('display');
 
-    expect(declared).toEqual([...DISPLAY_LABELLED].sort());
+    expect(own).toEqual([...DISPLAY_LABELLED].sort());
+    expect(
+      unauditedForeign('display', foreign),
+      'a field widget another package registers as `display` must be audited in AUDITED_ELSEWHERE',
+    ).toEqual([]);
   });
 });
 

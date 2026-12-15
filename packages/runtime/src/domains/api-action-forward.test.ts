@@ -431,6 +431,85 @@ describe('door 1 — REST `POST /actions/:object/:action` forwards a same-origin
         expect(injected[0].init.method).toBe('DELETE');
         expect(injected[0].init.body).toBeUndefined();
     });
+
+    // [#41301] `${ctx.browserTimeZone}` — only the browser holds the zone, so
+    // the console sends it as the body's `browserTimeZone` and the door fills
+    // the declared target's hole from it. A non-UTC zone: `Asia/Singapore`.
+    const CREATE_WORKSPACE = {
+        name: 'create_workspace', label: 'Create workspace', objectName: OBJECT, type: 'api', method: 'POST',
+        target: '/api/v1/auth/organization/create?timezone=${ctx.browserTimeZone}',
+        params: [{ name: 'name', label: 'Name', type: 'text', required: true }],
+    };
+
+    it('[#41301] fills `${ctx.browserTimeZone}` from the body\'s `browserTimeZone`, percent-encoded', async () => {
+        const { dispatcher, injected } = boot({ extraActions: [CREATE_WORKSPACE] });
+
+        const res = await dispatcher.handleActions(
+            `/${OBJECT}/${CREATE_WORKSPACE.name}`, 'POST',
+            { params: { name: 'Acme' }, browserTimeZone: 'Asia/Singapore' }, CTX(),
+        );
+
+        expect(statusOf(res)).toBe(200);
+        expect(injected).toHaveLength(1);
+        expect(injected[0].url).toBe('http://app.example.test/api/v1/auth/organization/create?timezone=Asia%2FSingapore');
+        // The zone is not a param: the forwarded body carries the form fields (and the auth route's org), nothing else.
+        expect(JSON.parse(String(injected[0].init.body))).toEqual({ name: 'Acme', organizationId: 'org_1' });
+    });
+
+    it('[#41301] a call that sends no zone is refused 400 naming the hole, and the target is never called', async () => {
+        const { dispatcher, injected } = boot({ extraActions: [CREATE_WORKSPACE] });
+
+        const res = await dispatcher.handleActions(`/${OBJECT}/${CREATE_WORKSPACE.name}`, 'POST', { params: { name: 'Acme' } }, CTX());
+
+        expect(statusOf(res)).toBe(400);
+        expect(messageOf(res)).toContain('${ctx.browserTimeZone}');
+        expect(injected).toHaveLength(0);
+    });
+
+    it('[#41301] a `browserTimeZone` that is not a string is refused as an invalid body, before any forward', async () => {
+        const { dispatcher, injected } = boot({ extraActions: [CREATE_WORKSPACE] });
+
+        const res = await dispatcher.handleActions(
+            `/${OBJECT}/${CREATE_WORKSPACE.name}`, 'POST', { params: { name: 'Acme' }, browserTimeZone: 8 }, CTX(),
+        );
+
+        expect(statusOf(res)).toBe(400);
+        expect(messageOf(res)).toContain('browserTimeZone');
+        expect(injected).toHaveLength(0);
+    });
+
+    it.each([
+        ['a dot segment', '..'],
+        ['a path walk', 'Asia/../../admin'],
+        ['a query', 'UTC?x=1'],
+        ['a leading slash', '/Asia/Singapore'],
+        ['a space', 'Asia/Ho Chi Minh'],
+        ['over 64 characters', 'A'.repeat(65)],
+    ])('[#41301] a `browserTimeZone` that is not IANA-shaped (%s) is refused as an invalid body, before any forward', async (_case, zone) => {
+        const { dispatcher, injected } = boot({ extraActions: [CREATE_WORKSPACE] });
+
+        const res = await dispatcher.handleActions(
+            `/${OBJECT}/${CREATE_WORKSPACE.name}`, 'POST', { params: { name: 'Acme' }, browserTimeZone: zone }, CTX(),
+        );
+
+        expect(statusOf(res)).toBe(400);
+        expect(messageOf(res)).toContain('browserTimeZone');
+        expect(injected).toHaveLength(0);
+    });
+
+    it.each(['UTC', 'Etc/GMT+5', 'America/Argentina/Buenos_Aires', 'America/Port-au-Prince'])(
+        '[#41301] an IANA-shaped zone (%s) is admitted and filled',
+        async (zone) => {
+            const { dispatcher, injected } = boot({ extraActions: [CREATE_WORKSPACE] });
+
+            const res = await dispatcher.handleActions(
+                `/${OBJECT}/${CREATE_WORKSPACE.name}`, 'POST', { params: { name: 'Acme' }, browserTimeZone: zone }, CTX(),
+            );
+
+            expect(statusOf(res)).toBe(200);
+            expect(injected[0].url).toBe(`http://app.example.test/api/v1/auth/organization/create?timezone=${encodeURIComponent(zone)}`);
+        },
+    );
 });
 
 describe('[#38894] a target\'s 2xx `Content-Disposition: attachment` answer: the REST door relays the file, MCP keeps the 502', () => {

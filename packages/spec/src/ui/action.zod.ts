@@ -96,6 +96,7 @@ import { NOTICES_WITHOUT_DIALOG_REFUSAL, actionNoticesSchema, declaresNoticesWit
 // [#40960] The toast tone per outcome, beside `outcomeMessages`: its own module (ruling B, record 7636978050).
 import { ACTION_OUTCOME_SEVERITY_DESCRIBE, ActionOutcomeSeveritySchema, refuseStrayOutcomeSeverity } from './action-outcome-severity';
 import { navigationTargetRefusal } from './navigation-target';
+import { misspeltBrowserTimeZoneHole, misspeltBrowserTimeZoneHoleRefusal } from './action-target-context';
 // [#31840] The same-origin read rule an action's `preflight` reads under — the
 // one a page element's `api` data source reads under too (`page.zod.ts`). An
 // import-free leaf, so it cannot close a cycle back to `ui/`.
@@ -1612,7 +1613,11 @@ const actionObject = () => strictObject({
    * resolve them just before invocation:
    * - `${param.X}` — value collected from the action's params dialog.
    * - `${ctx.X}` — values from the action context: `ctx.origin`
-   *   (window.origin), `ctx.recordId`, `ctx.user.id`, `ctx.org.id`, etc.
+   *   (window.origin), `ctx.recordId`, `ctx.user.id`, `ctx.org.id`,
+   *   `ctx.browserTimeZone` (the viewer's IANA zone, #41301), etc. — the
+   *   member list is `ACTION_TARGET_CONTEXT_MEMBERS`
+   *   (`./action-target-context.ts`). A misspelt zone member
+   *   (`${ctx.timezone}`) is refused at parse.
    * Renderers MUST `encodeURIComponent` interpolated values before
    * substituting them into URL query positions.
    *
@@ -1628,7 +1633,7 @@ const actionObject = () => strictObject({
    * takes — a record is `/apps/APP/OBJECT/record/ID`; what `APP` is, and why
    * the path carries it, is written once on `onSuccess` below.
    */
-  target: z.string().optional().describe("URL, Script Name, Flow ID, or API Endpoint. Supports ${param.X} and ${ctx.X} interpolation. For type:'url': an http:// or https:// URL, a mailto: address, or an in-app path starting with / or ./ (a console route; a record is /apps/APP/OBJECT/record/ID, APP being the app's route segment — see onSuccess.navigate) — every other scheme and a protocol-relative //host are refused."),
+  target: z.string().optional().describe("URL, Script Name, Flow ID, or API Endpoint. Supports ${param.X} and ${ctx.X} interpolation (ctx: origin, apiBase, user, org, recordId, record, selection, browserTimeZone — the viewer's IANA zone, e.g. ?timezone=${ctx.browserTimeZone}). For type:'url': an http:// or https:// URL, a mailto: address, or an in-app path starting with / or ./ (a console route; a record is /apps/APP/OBJECT/record/ID, APP being the app's route segment — see onSuccess.navigate) — every other scheme and a protocol-relative //host are refused."),
 
   /**
    * For `type:'url'` — where to open `target`. A simple, declarative new-tab
@@ -2612,8 +2617,8 @@ const actionObject = () => strictObject({
    *
    * - `${param.X}` — value collected by the action's params dialog.
    * - `${ctx.X}` — the action context: `ctx.origin`, `ctx.apiBase`,
-   *   `ctx.user.*`, `ctx.org.*`, `ctx.recordId`, `ctx.selection` (the same
-   *   scope `target` interpolates today).
+   *   `ctx.user.*`, `ctx.org.*`, `ctx.recordId`, `ctx.selection`,
+   *   `ctx.browserTimeZone` (the same scope `target` interpolates today).
    * - `${result.X}` — **NEW with this key**: the action's server response
    *   payload. For a `type:'api'` action, the response body of the `target`
    *   call; for a `type:'script'` action, the handler's return value; for a
@@ -2859,6 +2864,28 @@ function refuseUnopenableUrlTarget(subject: string) {
     if (data.type !== 'url' || typeof data.target !== 'string' || data.target === '') return;
     const refusal = navigationTargetRefusal(data.target, subject);
     if (refusal !== undefined) ctx.addIssue({ code: 'custom', path: ['target'], message: refusal });
+  };
+}
+
+/**
+ * [#41301] A `${ctx.X}` hole in `target` that misspells `${ctx.browserTimeZone}`
+ * (`${ctx.timezone}`, `${ctx.tz}`, …) is refused here, naming the member: the
+ * console blanks a `ctx` hole it cannot fill and the action door refuses it at
+ * the click, so the misspelling would otherwise surface only as a request that
+ * carries no zone. A host may extend the `${ctx.*}` scope (`context.ctx`), so a
+ * host's own member of one of these names is refused too and must be renamed;
+ * every other hole, an unknown root included, is left alone. The member list
+ * and the near-miss set are `./action-target-context.ts`; the page-block rows
+ * (`action:button`, `action:icon`, `action:group` / `action:menu` members)
+ * take the same judgment in `component.zod.ts`.
+ */
+function refuseMisspeltBrowserTimeZoneHole(subject: string) {
+  return (data: { target?: string }, ctx: z.core.$RefinementCtx): void => {
+    if (typeof data.target !== 'string') return;
+    const root = misspeltBrowserTimeZoneHole(data.target);
+    if (root !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['target'], message: misspeltBrowserTimeZoneHoleRefusal(subject, root) });
+    }
   };
 }
 
@@ -3243,7 +3270,9 @@ export const ActionSchema = lazySchema(() => actionObject().refine((data) => {
 }, {
   message: "Action 'target' is required when type is 'url', 'flow', 'modal', 'api', or 'form'.",
   path: ['target'],
-}).superRefine(refuseUnopenableUrlTarget("A `type: 'url'` action's `target`")).refine((data) => {
+}).superRefine(refuseUnopenableUrlTarget("A `type: 'url'` action's `target`")).superRefine(
+  refuseMisspeltBrowserTimeZoneHole("An action's `target`"),
+).refine((data) => {
   // A `script` action must be *executable*: it needs either an inline `body`
   // (the runtime invokes it in the sandbox) or a `target` naming a registered
   // bundle function. With neither, AppPlugin registers no engine handler and
@@ -3683,7 +3712,7 @@ export const InlineActionSchema = lazySchema(() => z.preprocess(
     DOUBLED_POST_SUCCESS_NAVIGATION_REFUSAL,
   ).superRefine(refuseUnopenableUrlTarget(
     "An inline `type: 'url'` action's `target` (or its legacy spelling `to`)",
-  )),
+  )).superRefine(refuseMisspeltBrowserTimeZoneHole("An inline action's `target`")),
 ));
 
 /**
