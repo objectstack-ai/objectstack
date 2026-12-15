@@ -356,6 +356,10 @@ export const InvoiceLine = ObjectSchema.create({
       // Thin, high-volume line items → the editable grid form factor.
       inlineEdit: 'grid',
       inlineTitle: 'Line Items',
+      // The grid's totals line and the tax stack under it sum this column. A
+      // total is drawn only where it is declared, never derived from the
+      // columns (ruling 7720512413).
+      inlineAmountField: 'amount',
       /**
        * The inline grid's columns, declared EXPLICITLY rather than auto-derived
        * — and the declaration is load-bearing, not decoration.

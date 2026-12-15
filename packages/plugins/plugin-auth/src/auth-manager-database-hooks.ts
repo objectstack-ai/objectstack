@@ -58,7 +58,7 @@ import {
 } from './implicit-account-linking.js';
 import { withSystemReadContext } from './objectql-adapter.js';
 import { firstPasswordMark, noteAccountCreatedInRequest } from './credential-change-ends-prior-access.js';
-import { emitAuthSessionAuditEvent, loginEventFor, logoutEventFor, signInClientFingerprint } from './auth-session-audit.js';
+import { emitAuthSessionAuditEvent, identityLinkedEventFor, identityUnlinkedEventFor, loginEventFor, logoutEventFor, signInClientFingerprint } from './auth-session-audit.js';
 import { ipAllowListRefusalEventFor, ipRefusalAuditBoundFor } from './ip-allow-list-refusal-audit.js';
 import { sessionPolicyHoldFor, withSessionPolicyHold } from './session-policy-hold.js';
 import { holdPrincipalSessionExpiry } from './principal-session-mint.js';
@@ -128,6 +128,9 @@ export function composeDatabaseHooks(
   };
   const stamp = async (account: any, ctx: any) => {
     await clearUnlink(account, ctx);
+    // ADR-0166 D5: every binding a person gains is audited (`identity_linked`,
+    // never the password row). Never throws: the sink reports a lost row.
+    await emitAuthSessionAuditEvent(this.config.getAuditSink?.(), identityLinkedEventFor(account, ctx));
     await this.stampIdentitySource(account, ctx);
     // The development seed's stamp, on the password credential of an account
     // the seed creates (`dev-seed-credential.ts`). Never throws.
@@ -203,6 +206,16 @@ export function composeDatabaseHooks(
       );
       throw e;
     }
+    return result;
+  };
+
+  // ADR-0166 D5: a person's own unlink (`/unlink-account`) is audited AFTER
+  // the row is gone, so a refused or failed unlink records nothing
+  // (`identity_unlinked`). Never throws: the sink reports a lost row.
+  const hostAccountDeleteAfter = (host as any)?.account?.delete?.after;
+  const accountDeleteAfter = async (account: any, ctx: any) => {
+    const result = hostAccountDeleteAfter ? await hostAccountDeleteAfter(account, ctx) : undefined;
+    await emitAuthSessionAuditEvent(this.config.getAuditSink?.(), identityUnlinkedEventFor(account, ctx));
     return result;
   };
 
@@ -689,6 +702,7 @@ export function composeDatabaseHooks(
       delete: {
         ...((host as any)?.account?.delete ?? {}),
         before: accountDeleteBefore,
+        after: accountDeleteAfter,
       },
     },
     user: {

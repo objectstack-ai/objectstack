@@ -65,7 +65,7 @@ import {
   ToggleGroupItem,
   cn,
 } from '@object-ui/components';
-import { useMetadataLocale, t, tFormat } from './i18n.js';
+import { useMetadataLocale, t, tFormat, translateEnumOption } from './i18n.js';
 import { useMetadataClient } from './useMetadata.js';
 import { newAppStep } from '../studio-design/newAppDoor.js';
 import { PackageFormDialog } from './PackageFormDialog.js';
@@ -730,7 +730,9 @@ export function PackageDetailSheet({
 
         <div className="mt-4">
           <DetailRow label={t('engine.packages.col.version', locale)}>{pkg.manifest.version || '—'}</DetailRow>
-          <DetailRow label={t('engine.packages.detail.type', locale)}>{pkg.manifest.type || '—'}</DetailRow>
+          <DetailRow label={t('engine.packages.detail.type', locale)}>
+            {pkg.manifest.type ? translateEnumOption('type', pkg.manifest.type, locale) : '—'}
+          </DetailRow>
           <DetailRow label={t('engine.packages.col.scope', locale)}>
             <ScopeBadge pkg={pkg} />
           </DetailRow>

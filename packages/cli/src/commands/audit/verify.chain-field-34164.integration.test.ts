@@ -1,4 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+// test-budget: 60 — spawns the real producer once per single-cause fixture: one sealing child, then three serial spawns of the source CLI's os audit verify --org (the clean chain, the tampered row, the other organization), each a distinct cause the 4 tests read; slowest CI reading 42.86 s (run 49508667129) of the eight merge_group CI runs 49490260321, 49493146447, 49494201215, 49494204781, 49499359427, 49501756127, 49503385619, 49508667129, x 1.25, rounded up
 
 /**
  * `os audit verify --org` (ADR-0154 D9) over a sealed object whose

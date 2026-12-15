@@ -76,6 +76,7 @@ import { ACTION_TARGET_ALIASES } from './action-target-aliases';
 import { ON_SUCCESS_EXECUTORS, onSuccessBesideExecutorRefusal } from './action-on-success-executor';
 import { refuseDeclarativeUpdateContradictions } from './action-declarative-update';
 import { navigationTargetRefusal } from './navigation-target';
+import { misspeltBrowserTimeZoneHole, misspeltBrowserTimeZoneHoleRefusal } from './action-target-context';
 import { listViewColumnsUnionError } from './list-columns-mix';
 import {
   ACTION_CONFIRM_TEXT_TEMPLATE_DESCRIBE,
@@ -3765,6 +3766,26 @@ function refuseUnopenableRowUrlTarget(executorKey: 'actionType' | 'type', owner:
 }
 
 /**
+ * [#41301] A page action row's `target` is forwarded to the console's runner,
+ * which fills its `${ctx.X}` holes and blanks one it cannot fill. A row is the
+ * undeclared click, so it never reaches the action door's loud 400: a hole that
+ * misspells `${ctx.browserTimeZone}` would send an empty value with no error
+ * anywhere. It is refused here as on `ActionSchema` / `InlineActionSchema`
+ * (`action.zod.ts`), with the same sentence. A host's own `ctx` member of one
+ * of those names is refused too. Beside `operation: 'update'` the
+ * declarative-update judge already refuses `target` whole, so this stands down.
+ */
+function refuseMisspeltRowBrowserTimeZoneHole(owner: string) {
+  return (row: { target?: string; operation?: unknown }, ctx: z.RefinementCtx): void => {
+    if (row.operation === 'update' || typeof row.target !== 'string') return;
+    const root = misspeltBrowserTimeZoneHole(row.target);
+    if (root !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['target'], message: misspeltBrowserTimeZoneHoleRefusal(`${owner} \`target\``, root) });
+    }
+  };
+}
+
+/**
  * The url executor's one spelling on a page action row. The console's action
  * runner keeps `'navigation'` as a local alias of `'url'`: its built-in table
  * sends the alias to `executeNavigation`, which reads `to || target ||
@@ -4166,6 +4187,7 @@ export const ActionButtonPropsSchema = lazySchema(() => strictObject({
     .describe('Object the action acts on, forwarded to the runner — the console dispatches to it instead of the page\'s object. Omit to act on the page\'s object'),
 }).superRefine(rowDeclarativeUpdate('actionType', "An `action:button`'s"))
   .superRefine(refuseUnopenableRowUrlTarget('actionType', "An `action:button`'s"))
+  .superRefine(refuseMisspeltRowBrowserTimeZoneHole("An `action:button`'s"))
   .superRefine(refuseRowUrlExecutorAlias('actionType', "An `action:button`'s `actionType: 'navigation'`"))
   .superRefine(refuseRowRetiredAskAi('actionType'))
   .superRefine(refuseRowOnSuccessBesideExecutor('actionType', "An `action:button`'s"))
@@ -4274,6 +4296,7 @@ export const ActionIconPropsSchema = lazySchema(() => strictObject({
     .describe('Object the action acts on, forwarded to the runner — the console dispatches to it instead of the page\'s object. Omit to act on the page\'s object'),
 }).superRefine(rowDeclarativeUpdate('actionType', "An `action:icon`'s"))
   .superRefine(refuseUnopenableRowUrlTarget('actionType', "An `action:icon`'s"))
+  .superRefine(refuseMisspeltRowBrowserTimeZoneHole("An `action:icon`'s"))
   .superRefine(refuseRowUrlExecutorAlias('actionType', "An `action:icon`'s `actionType: 'navigation'`"))
   .superRefine(refuseRowRetiredAskAi('actionType'))
   .superRefine(refuseRowOnSuccessBesideExecutor('actionType', "An `action:icon`'s"))
@@ -4518,6 +4541,7 @@ function buildActionGroupMember() {
   }).superRefine(rowDeclarativeUpdate('type', "An `action:group` member's"))
     .superRefine(actionContainerMemberParamsFitType('action:group'))
     .superRefine(refuseUnopenableRowUrlTarget('type', "An `action:group` member's"))
+    .superRefine(refuseMisspeltRowBrowserTimeZoneHole("An `action:group` member's"))
     .superRefine(refuseRowUrlExecutorAlias('type', "An `action:group` member's `type: 'navigation'`"))
     .superRefine(refuseRowRetiredAskAi('type'))
     .superRefine(refuseRowOnSuccessBesideExecutor('type', "An `action:group` member's"))
@@ -4550,6 +4574,7 @@ function buildActionMenuMember() {
   }, actionContainerMemberShape()).superRefine(rowDeclarativeUpdate('type', "An `action:menu` member's"))
     .superRefine(actionContainerMemberParamsFitType('action:menu'))
     .superRefine(refuseUnopenableRowUrlTarget('type', "An `action:menu` member's"))
+    .superRefine(refuseMisspeltRowBrowserTimeZoneHole("An `action:menu` member's"))
     .superRefine(refuseRowUrlExecutorAlias('type', "An `action:menu` member's `type: 'navigation'`"))
     .superRefine(refuseRowRetiredAskAi('type'))
     .superRefine(refuseRowOnSuccessBesideExecutor('type', "An `action:menu` member's"))
@@ -7524,7 +7549,7 @@ function masterDetailDetailEntry() {
     columns: z.array(InlineGridColumnSchema).optional().describe("Editable grid columns (derived from the child object when omitted). Each entry is the strict, name-keyed inline grid column a relationship field's `inlineColumns` takes ({ name, label?, type?, … } — objectui GridColumn); identity-only entries ({ name }) hydrate everything else from the child object's fields. Unknown keys and the retired `field` spelling are refused at parse."),
     formFields: z.array(z.string()).optional().describe("Child field names for the per-row expand form. When omitted they are derived from the child object's fields — except on an entry that names both `relationshipField` and at least one column, which is kept as authored: nothing is derived, and the per-row form is offered only when `inlineMode` is 'form', where it draws the child object's full field list"),
     inlineMode: z.enum(['grid', 'form']).optional().describe("Inline-edit form factor: 'grid' = editable cells; 'form' = read-only list + per-row full form. When omitted it is resolved from the relationship field's `inlineEdit`, else from the child object's shape — except on an entry that names both `relationshipField` and at least one column, which is kept as authored: nothing is resolved, the collection renders as a grid, and the per-row form is offered only when `formFields` lists more fields than `columns`"),
-    amountField: z.string().optional().describe("Numeric child column summed for the running total and the `totalField` rollup. When omitted it is picked from the grid's number and currency columns: a computed one, else one named `amount`, `total`, `subtotal`, `line_total`, `line_amount` or `net_amount`, else the last currency column, else the last numeric one — except on an entry that names `relationshipField` and at least one column and gives every column a `type`. The renderer keeps that entry exactly as authored, so nothing is picked. With no `amountField` authored or picked, the sums read a child column named `amount`, and the grid shows a running total only when `totalField` is set"),
+    amountField: z.string().optional().describe("Numeric child column summed for the running total and the `totalField` rollup. A running total is drawn only where one is declared; nothing is derived from the grid's columns — not by a column's name, not by a computed column, not by the last currency or numeric column. When omitted, the renderer reads the `inlineAmountField` the child's relationship field declares — except on an entry that names `relationshipField` and at least one column and gives every column a `type`, which the renderer keeps exactly as authored and reads no declaration for. With neither declared, no tax stack is drawn, and a running total shows only when `totalField` is set, summing a child column named `amount`"),
     // A tombstone: the line-position field is derived from the child object,
     // never authored — see MASTER_DETAIL_DETAIL_SORT_FIELD_RETIRED above.
     sortField: retiredKey(MASTER_DETAIL_DETAIL_SORT_FIELD_RETIRED),

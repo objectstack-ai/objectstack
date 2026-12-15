@@ -20,7 +20,7 @@ The **complete** set of `type` discriminators accepted by `ValidationRuleSchema`
 | `json_schema` | Validate JSON field | When JSON doesn't match schema | Write payload only — an omitted field is never judged |
 | `conditional` | Apply nested rule when a predicate holds | When nested rule fails | Its `when` on the merged record; the nested rule as its own type |
 
-There is no other type. In particular:
+In particular:
 
 - **No `unique` type** — enforce uniqueness with a **unique index**
   ([see below](#uniqueness--use-unique-indexes)).
@@ -52,10 +52,13 @@ Every condition compares a choice field with its option `value`
   `visibleWhen`, a line's header (`parent.F`) too (`field-rule-option-label`).
 - `uiReadonlyWhen`, `settledWhen`, a field group's `visibleWhen` and
   `master_detail` `inlineColumns` (`display-rule-option-label`).
+- a list view's `conditionalFormatting`, in a view or an `object-grid`,
+  `object-kanban` or `list-view` page block
+  (`conditional-formatting-option-label`), but not over rows handed to it
+  (a `value` provider, `staticData`, a board's `data`).
 
 Accepted, silently unmatched: `parent.F` in `uiReadonlyWhen`, a `userActions`
-override, `lookup` `inlineColumns`, a view's or page block's
-`conditionalFormatting`, a form's or page's `visibleWhen`.
+override, `lookup` `inlineColumns`, a form's or page's `visibleWhen`.
 
 ## Script Validation
 
@@ -137,7 +140,6 @@ values are option `value`s, never labels:
 
 ```typescript
 validations: [
-  // Built-in formats
   {
     name: 'email_format',
     type: 'format',
@@ -151,7 +153,7 @@ validations: [
     name: 'sku_format',
     type: 'format',
     field: 'sku',
-    regex: '^[A-Z]{3}-\\d{4}$',  // e.g., ABC-1234
+    regex: '^[A-Z]{3}-\\d{4}$',
     message: 'SKU must be format: XXX-0000',
   },
 ]
@@ -298,14 +300,14 @@ have been a warning.
 ### Events
 
 ```typescript
-events: ['insert']              // Only on create
-events: ['update']              // Only on update
+events: ['insert']
+events: ['update']
 events: ['insert', 'update']    // On create and update (default)
 ```
 
-> Validation rules run only on the insert/update write path — there is no `'delete'`
-> event (a delete carries no record payload to validate). To block or guard a deletion,
-> use a `beforeDelete` lifecycle hook instead (see `references/data-hooks.md`).
+> There is no `'delete'` event (a delete carries no record payload to validate).
+> To guard a deletion, use a `beforeDelete` lifecycle hook instead (see
+> `references/data-hooks.md`).
 
 ### Priority
 

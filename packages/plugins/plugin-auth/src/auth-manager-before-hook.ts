@@ -61,6 +61,7 @@
 
 import { ACCEPT_INVITATION_ONE_STEP_PATH } from './invitation-mailbox-proof.js';
 import { isCloudManaged } from '@objectstack/core';
+import { refuseIdTokenLinkSocial } from './identity-link.js';
 import { VENDOR_ROLE_SCALAR_ADMIN_PATHS } from './admin-impersonate-endpoint.js';
 import { completeAdminUpdateUserBanExpiry } from './admin-update-user-ban-expiry.js';
 import { setAuthActorResolver } from './auth-actor-attribution.js';
@@ -272,6 +273,14 @@ export async function globalBeforeHook(
   // read nothing, so they keep their place. `one-account-per-request.ts`
   // states the rule and how each credential is read.
   await refuseRequestNamingDifferentAccounts(ctx);
+
+  // ── ADR-0166 D1 rule 5: no id-token form of `/link-social` ──────────
+  // The vendor's id-token link reads `allowDifferentEmails`, which plugin-auth
+  // pins on, and never asks the `validateUserInfo` gate that puts the address
+  // check back. So a `/link-social` carrying `idToken` is refused here, 400,
+  // for every provider, before the vendor's handler runs; the redirect form
+  // is untouched (`identity-link.ts`). Reads nothing.
+  await refuseIdTokenLinkSocial(ctx);
 
   // ── ADR-0069 D2: what this request is, for the lock at session creation ──
   // Its path, and the session of record it presents, read from the store

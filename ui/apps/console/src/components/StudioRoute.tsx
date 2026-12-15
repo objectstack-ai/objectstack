@@ -46,6 +46,7 @@ import {
   STUDIO_ALL_PACKAGES_SEGMENT,
   STUDIO_METADATA_AREA,
   StudioEntryPermissionsProvider,
+  getProductName,
   holdsSetupAccess,
   retiredOrgScopeTarget,
   studioMetadataAreaPath,
@@ -180,8 +181,34 @@ export function RequireStudioAccess({
   );
 }
 
+/**
+ * The browser tab's title for the whole `/studio` subtree (objectstack#41095
+ * item 6): `App Studio — PRODUCT` (`应用搭建 — ObjectOS` in a zh Console), the
+ * console's `APP — PRODUCT` shape with Studio as the app.
+ *
+ * `/studio/*` mounts outside `ConsoleLayout`, whose `AppShell` is the tab
+ * title's writer everywhere else (`useAppShellBranding`), so without this the
+ * tab kept the bare product name `main.tsx` wrote at boot on every Studio page.
+ * Scoped the same way as that writer: it captures what the tab said, writes
+ * over it while Studio is mounted, and puts the captured title back on leave,
+ * so the next page's own writer starts from the title it expects.
+ */
+export function useStudioTabTitle(): void {
+  const { t } = useObjectTranslation();
+  const title = `${t('console.studio.title', { defaultValue: 'App Studio' })} — ${getProductName()}`;
+  useEffect(() => {
+    const previous = document.title;
+    document.title = title;
+    return () => {
+      document.title = previous;
+    };
+    // Keyed on the composed string, so a language switch re-writes it.
+  }, [title]);
+}
+
 /** Route element for the `/studio` subtree: auth, then entry capability, then children. */
 export function StudioRoute() {
+  useStudioTabTitle();
   return (
     <ProtectedRoute>
       <RequireStudioAccess>

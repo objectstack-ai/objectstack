@@ -407,11 +407,8 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
       <div className="flex-1 overflow-auto p-6 space-y-6">
         {!host && projectPackages?.length === 0 && (
           <Empty>
-            <EmptyTitle>No project packages installed</EmptyTitle>
-            <EmptyDescription>
-              Studio only shows metadata that belongs to a project software package.
-              Install or create a project package to manage its metadata here.
-            </EmptyDescription>
+            <EmptyTitle>{t('engine.list.noProjectPackages', locale)}</EmptyTitle>
+            <EmptyDescription>{t('engine.list.noProjectPackagesHint', locale)}</EmptyDescription>
           </Empty>
         )}
         {(host || (projectPackages?.length ?? 0) > 0) && filtered.length === 0 && (

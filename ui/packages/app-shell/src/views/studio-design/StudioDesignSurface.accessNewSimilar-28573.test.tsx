@@ -260,7 +260,7 @@ describe('objectstack#28573 — New similar on a read-only base permission set',
     await fillAndCreate();
 
     await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0]).toEqual({ url: DOOR, method: 'POST', body: { name: COPY_NAME, label: COPY_LABEL } });
+    expect(calls[0]).toEqual({ url: DOOR, method: 'POST', body: { name: COPY_NAME, label: COPY_LABEL, description: '' } });
 
     // The copy's own address, in the pair.
     await waitFor(() => expect(new URL(route(), 'http://x').pathname).toBe(copyAt(CUSTOM_PKG)));
@@ -291,7 +291,7 @@ describe('objectstack#28573 — New similar on a read-only base permission set',
     await fillAndCreate();
     await waitFor(() => expect(calls).toHaveLength(1));
     // CONTROL (the case above): one holder posts to the door by the name alone.
-    expect(calls[0]).toEqual({ url: `${DOOR}?package=${BASE_PKG}`, method: 'POST', body: { name: COPY_NAME, label: COPY_LABEL } });
+    expect(calls[0]).toEqual({ url: `${DOOR}?package=${BASE_PKG}`, method: 'POST', body: { name: COPY_NAME, label: COPY_LABEL, description: '' } });
   });
 
   for (const pkg of ['absent', null] as const) {
