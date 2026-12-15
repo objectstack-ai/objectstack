@@ -100,7 +100,9 @@ function memberEngine(rows: Array<Record<string, unknown>>, opts: { fails?: bool
     findOne: async (object: string, query: { where: Record<string, unknown> }) => {
       reads.push({ object, ...query.where });
       if (opts.fails) throw new Error('store down');
-      return rows.find((r) => Object.entries(query.where).every(([k, v]) => r[k] === v)) ?? null;
+      const clauses = Object.entries(query.where);
+      if (clauses.some(([field]) => field.startsWith('$'))) throw new Error('memberEngine: WHERE combinators are not implemented');
+      return rows.find((r) => clauses.every(([k, v]) => r[k] === v)) ?? null;
     },
   };
 }
