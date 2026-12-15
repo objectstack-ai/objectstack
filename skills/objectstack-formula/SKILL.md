@@ -25,8 +25,8 @@ value or a condition is **CEL**. Dialects: `cel`, `cron`, `template`; there is n
 
 1. **Version.** Where the installed `@objectstack/spec` version differs from this skill's
    `compatibility` line, the installed contract is right.
-2. **Read first**: the object's declared fields (every `record.<field>` must be one, and whether
-   it is nullable decides its guard) and the contract of the key that takes the expression
+2. **Read first**: the object's declared fields (every `record.<field>` must be one) and the
+   contract of the key that takes the expression
    ([references/_index.md](./references/_index.md)). Never recall a function: the list below
    is the advertised bare-callable set; an unknown name fails `os build`.
 3. **Bare CEL under a tag**: `F` for a formula field's `expression`, `P` for a predicate,
@@ -75,11 +75,13 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
    `readonlyWhen`, option `visibleWhen`, hook `condition`, a record-triggered flow) reads a
    record total over the declared fields: an empty one is `null`, `has(record.f)` is always
    true, and the guard is `!= null` or `!isBlank()`.
-   The build refuses a validation, hook or record-triggered flow predicate with an ordering or
-   arithmetic operator on a nullable field (no `required`, no default) and no such test in the
-   same branch. In a flow condition a bare `budget` is `record.budget` unless a flow variable
-   or node id holds it; spell the guard `record.budget != null && record.budget > 200000`, or
-   a null fails the run after the write that fired it has landed.
+   The build refuses a validation, `requiredWhen`, hook or record-triggered flow predicate with
+   an ordering or arithmetic operator on a nullable field (no `required`, no default, or
+   injected `organization_id`, `owner_id`, `created_by`, `updated_by`,
+   `owning_business_unit_id`, `queue`) and no such test in the same branch. In a flow condition
+   a bare `budget` is `record.budget` unless a flow variable or node id holds it; write
+   `record.budget != null && record.budget > 200000`, or a null fails the run once the write has
+   landed.
 2. **Action `visible` / `disabled` are the exception.** They read the row the client holds,
    where a key can be absent and reading it faults: the action is hidden, or left refused,
    silently. Guard `has(record.x) && record.x != null`, one `has()` per segment of a nested
@@ -87,10 +89,9 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
 3. **A transition compares `previous`.** `record` is the state after the write, true on every
    later update too. `previous` is that row's pre-write row, per row on a bulk
    (`multi: true`) write (hooks in both phases, validation, record-change triggers); on
-   insert it is `null`, so `previous.x` faults: write `previous != null && …`. A hook
-   `condition` that cannot evaluate (a typo'd key, a read off a null `previous`) ABORTS the
-   write with no `onError` escape. Above 10 000 matched rows a predicate write on an object
-   with per-row hooks is refused: paginate.
+   insert it is `null`, so `previous.x` faults. A hook `condition` that cannot evaluate (a
+   typo'd key, a read off a null `previous`) ABORTS the write with no `onError` escape. Above
+   10 000 matched rows a predicate write on an object with per-row hooks is refused: paginate.
 4. **A list field never `==` a scalar.** `record.tags == 'vip'` is refused (`list-equality`) for
    `multiselect` / `checkboxes` / `tags` and any `multiple: true` field. Test membership,
    null-guarded and parenthesised, per site:
@@ -101,19 +102,21 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
 5. **A `date` / `datetime` field is its ISO text.** The build refuses it in a timestamp-only
    call or method (`date-text-call`); wrap it in `date()` first, as above and in
    `date(record.start_date).getFullYear()`. `daysBetween`, `addDays` and `addMonths` take it
-   as is. `timestamp(s)` parses a full instant, never a `date` field. The build refuses date
-   arithmetic (`end - start`, `date + n`) and a date ordered against a number (`date > 5`): days
-   remaining is `daysBetween(today(), record.due)`, `n` days ahead `daysFromNow(n)`, hours
+   as is. The build refuses date arithmetic (`end - start`, `date + n`) and a date ordered
+   against a number (`date > 5`): days remaining is `daysBetween(today(), record.due)`, hours
    `double((datetime(record.end_at) - datetime(record.start_at)).getMinutes()) / 60.0`, a
-   sub-day offset `now() + duration("3h")`.
+   sub-day offset `now() + duration("3h")`, `n` whole days ahead `daysFromNow(n)`, back
+   `daysAgo(n)`. That `n` is an int, never a field: a numeric one (`day-offset-number-field`) is
+   `daysFromNow(int(record.n))` or `addDays(today(), record.n)` (`-record.n` for `daysAgo`);
+   any other (`day-offset-field`), an int literal or `int(…)`.
 6. **`label()` and the working-day functions are for a formula or a stored field's
    `expression`.** `label(record.kind)` reads a select value's option label in the reader's
    locale, `''` for null; on a `multiple: true` select, every selected label in stored order
    joined with `, `; a stored field stores the declared label. In a predicate it faults:
-   compare the option value, never its label (✅ `record.kind == 'urgent'` ❌ `== 'Urgent'`,
-   which a field rule refuses: `field-rule-option-label`). The working-day functions (calendar
-   `code` a quoted literal) are refused anywhere else; with no default calendar, or a count past its maintained span, they
-   read null.
+   any condition, `parent.F` too, compares the option value, never its label: refused or
+   silently unmatched (**objectstack-data** `rules/validation.md`).
+   The working-day functions (calendar `code` a quoted literal) are refused anywhere else; with
+   no default calendar, or a count past its maintained span, they read null.
 7. **A dynamic seed value is `` cel`…` ``, never a JavaScript date**: that is evaluated at
    build, so every customer gets the author's clock and two builds differ.
 8. **A `template` is not CEL.** It is `{{ path }}` or `{{ path | formatter[:arg] }}`: double

@@ -41,6 +41,7 @@ import type { EngineAggregateOptions, EngineQueryOptions } from '@objectstack/sp
 import { AuditPlugin } from './audit-plugin.js';
 import { ACTIVITY_QUERY_GUARD, AUDIT_LOG_QUERY_GUARD, withheldSearchColumns } from './parent-field-query-guard.js';
 import { singlePostureTenancy } from './__tests__/single-posture-tenancy.js';
+import { USER_STAND_IN } from './__tests__/system-stand-ins.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
 const ACTIVITY = 'sys_activity';
@@ -122,6 +123,7 @@ async function boot(withSecurity: boolean) {
   await driver.connect();
   engine.registerDriver(driver, true);
   engine.registry.registerObject(itemObject as any, HARNESS_PACKAGE);
+  engine.registry.registerObject(USER_STAND_IN as any, HARNESS_PACKAGE);
   await engine.syncSchemas();
   await installDefaultOrganization(engine);
 

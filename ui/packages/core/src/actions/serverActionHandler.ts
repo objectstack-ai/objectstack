@@ -141,6 +141,43 @@ export interface ServerActionHandlerConfig {
    * (`refreshAfter !== false`) — wire your data invalidation here.
    */
   onRefresh?: () => void;
+  /**
+   * objectstack#41301 — the viewer's IANA time zone, sent as the
+   * `browserTimeZone` member of the `/actions` body beside `recordId` and
+   * `params`. The action door fills a declared api target's
+   * `${ctx.browserTimeZone}` hole from it (it rebuilds the target from the
+   * declaration, and the browser is the zone's only holder). Read per
+   * dispatch; an empty or absent answer sends no member. Omitted, the body
+   * stays `{ recordId, params }`. Pass {@link readBrowserTimeZone}.
+   */
+  browserTimeZone?: () => string | undefined;
+}
+
+/**
+ * The shape of an IANA time zone name, as the action door admits it: slash-joined
+ * segments of letters, digits, `_`, `+` and `-`, at most 64 characters.
+ */
+const IANA_TIME_ZONE_SHAPE = /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/;
+
+/**
+ * The viewer's IANA time zone as the browser reports it
+ * (`Intl.DateTimeFormat().resolvedOptions().timeZone`, for example
+ * `Asia/Singapore`), or `undefined` when it reports none — the value an action
+ * target's `${ctx.browserTimeZone}` hole is filled with (objectstack#41301).
+ * A value not shaped like an IANA name (ECMA-402 also allows an offset such as
+ * `+01:00`) is withheld: the console sends this on every action-door click, and
+ * the door refuses a malformed one, so sending it would cost the viewer every
+ * door action, not only those that read the zone.
+ */
+export function readBrowserTimeZone(): string | undefined {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return typeof zone === 'string' && zone.length > 0 && zone.length <= 64 && IANA_TIME_ZONE_SHAPE.test(zone)
+      ? zone
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -287,12 +324,17 @@ export function createServerActionHandler(config: ServerActionHandlerConfig): Se
     try {
       const baseUrl = typeof config.baseUrl === 'function' ? config.baseUrl() : (config.baseUrl ?? '');
       const objectName = action.objectName || resolveObject?.(action, context) || 'global';
+      const browserTimeZone = config.browserTimeZone?.();
       const res = await dispatchFetch(
         `${baseUrl}/api/v1/actions/${encodeURIComponent(objectName)}/${encodeURIComponent(actionName)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ recordId, params }),
+          body: JSON.stringify(
+            typeof browserTimeZone === 'string' && browserTimeZone !== ''
+              ? { recordId, params, browserTimeZone }
+              : { recordId, params },
+          ),
         },
       );
       const json = await res.json().catch(() => null);

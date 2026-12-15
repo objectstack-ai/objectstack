@@ -6147,10 +6147,10 @@
     },
     {
       "id": "records-forms.import-transform-matrix",
-      "title": "Import mapping TransformType matrix: each of the 7 declared transforms does exactly its documented conversion, javascript is refused loudly at the door (no sandbox), format mismatch is a named 400",
+      "title": "Import mapping TransformType matrix: each of the 10 declared transforms does exactly its documented conversion, javascript is refused loudly at the door (no sandbox), format mismatch is a named 400",
       "since": "v16",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -6163,7 +6163,7 @@
           "scratch mappings for the remaining transforms, authored over the metadata channel (PUT /api/v1/meta/mapping/<name>) against showcase_inquiry or a scratch object"
         ],
         "knownGaps": [
-          "only none + map are stock-drivable (the shipped mapping); constant / lookup / split / join / javascript each need a scratch mapping authored inline — score those legs blocked(fixture) if metadata authoring is unavailable on the boot under test",
+          "only none + map are stock-drivable (the shipped mapping); constant / lookup / split / join / javascript / trim / uppercase / lowercase each need a scratch mapping authored inline — score those legs blocked(fixture) if metadata authoring is unavailable on the boot under test",
           "the unknown-transform runtime refusal (import-mapping.ts) guards rows that arrive AROUND the parse seam — spec parse rejects an unknown value at authoring, so it is not HTTP-drivable end-to-end; it lives in the negative list, not a clause"
         ]
       },
@@ -6174,7 +6174,10 @@
         "split — one source string split by params.separator into MULTIPLE targets, parts trimmed",
         "join — multiple sources joined by the separator, null/undefined/'' members dropped",
         "javascript — declared by the spec, REFUSED by the import door: 400, no server-side sandbox (#2611)",
-        "map — params.valueMap translates known values; an unmapped raw value passes through UNCHANGED"
+        "map — params.valueMap translates known values; an unmapped raw value passes through UNCHANGED",
+        "trim — a non-blank text cell loses its leading and trailing whitespace",
+        "uppercase — a non-blank text cell is upper-cased",
+        "lowercase — a non-blank text cell is lower-cased BEFORE the upsertKey match, so a key the object stores lower-cased matches a cell typed in any letter case"
       ],
       "steps": [
         "POST /api/v1/data/showcase_inquiry/import with mappingName 'showcase_inquiry_feed' and a CSV whose Channel column carries one mapped code ('Webform') and one unmapped string; read back the created rows",
@@ -6184,7 +6187,7 @@
       ],
       "acceptance": [
         {
-          "clause": "PER-VARIANT: each supported transform lands exactly its documented output on the created rows — none copies; constant writes params.value ignoring the source; map translates valueMap hits AND passes an unmapped raw value through unchanged; split distributes trimmed parts across its target list; join concatenates with the separator dropping empty members",
+          "clause": "PER-VARIANT: each supported transform lands exactly its documented output on the created rows — none copies; constant writes params.value ignoring the source; map translates valueMap hits AND passes an unmapped raw value through unchanged; split distributes trimmed parts across its target list; join concatenates with the separator dropping empty members; trim / uppercase / lowercase rewrite a non-blank text cell and leave a blank or nullValues cell as it is",
           "oracle": "api",
           "verify": "per-variant row re-reads against the switch arms in packages/core/src/utils/import-mapping.ts — one observed conversion per variant, none inferred from a sibling",
           "evidence": "the vector files + per-variant row reads"
@@ -6220,10 +6223,10 @@
       "enumSource": {
         "file": "packages/spec/src/data/mapping.zod.ts",
         "export": "TransformType",
-        "expect": 7
+        "expect": 10
       },
       "source": [
-        "packages/spec/src/data/mapping.zod.ts#TransformType (TransformType — none/constant/lookup/split/join/javascript/map, 7 members, named export pinned above)",
+        "packages/spec/src/data/mapping.zod.ts#TransformType (TransformType — none/constant/lookup/split/join/javascript/map/trim/uppercase/lowercase, 10 members, named export pinned above)",
         "packages/rest/src/import-mapping.ts#resolveNamedMapping (format guard + the javascript refusal naming #2611), packages/core/src/utils/import-mapping.ts#transform (the per-transform switch + around-the-seam unknown-transform refusal)",
         "examples/app-showcase/src/data/mappings/index.ts#showcase_inquiry_feed (showcase_inquiry_feed — the stock none+map carrier)",
         "cross-ref: records-forms.named-import-mapping (header mapping, idempotence, unknown-name refusal — kept there; this item is the transform axis)",
@@ -6237,7 +6240,8 @@
           "ref": "#sweep-2026-08-30"
         },
         { "revision": 2, "date": "2026-10-02", "change": "clause 2 no longer requires the refusal to name framework#2611: f115b1f (#21188) made REST refusals state each decision in words instead of a tracker number, and on 17.6.0 the UNSUPPORTED_TRANSFORM message names the missing sandbox without it (measured by the release-verification run, 0 rows landed). Step 3 notes the javascript transform is authored bare", "ref": "#21330" },
-        { "revision": 3, "date": "2026-11-01", "change": "negative[3] moved to source[4]: it was a scope note naming the items that own the neighbouring surfaces, which no run can decide, so it could only score skipped. Its text is unchanged. Ruling 6545938831 item ① on #28345 (scope notes leave negative[], which keeps only decidable entries; the #27651 precedent). No clause changed. Wave anchor #27377", "ref": "#28345" }
+        { "revision": 3, "date": "2026-11-01", "change": "negative[3] moved to source[4]: it was a scope note naming the items that own the neighbouring surfaces, which no run can decide, so it could only score skipped. Its text is unchanged. Ruling 6545938831 item ① on #28345 (scope notes leave negative[], which keeps only decidable entries; the #27651 precedent). No clause changed. Wave anchor #27377", "ref": "#28345" },
+        { "revision": 4, "date": "2026-12-15", "change": "TransformType gained trim, uppercase and lowercase (the inline entry's text transforms, one shared implementation, applied before the upsertKey match): three variants added, the PER-VARIANT clause names them, enumSource expect 7 → 10", "ref": "#41343" }
       ]
     },
     {

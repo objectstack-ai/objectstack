@@ -1202,7 +1202,25 @@ export const CEILINGS = new Map([
   // measurement, under the note of record 7216253348 (a PR's own legitimate change, at most 10
   // tokens over).
   //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 20) / 4) == ceil(9007 / 4)
-  ['skills/objectstack-formula/SKILL.md', 2252], //     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090), then -3845 (was 6088), then +9 (was 2243)
+  // 2252 -> 2309 (#40988, #41003), by the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B) as ruled for these two cards in record 7701941824, which caps
+  // the remainder at 57 tokens. Trap 5 teaches that `daysFromNow` / `daysAgo` take whole days
+  // as an int and never a field, with both refusal codes (`day-offset-number-field`,
+  // `day-offset-field`) and both rewrites; trap 1's refusal sentence names `requiredWhen` and
+  // the six injected system columns a write can hold null in. PAID DOWN FIRST, by deleting
+  // restatement IN THIS FILE: first check 2's clause on a nullable field and its guard (trap 1
+  // defines both), trap 3's `previous != null && …` spelling (the checked block's transition
+  // line carries it) and trap 5's `timestamp(s)` sentence (the paragraph's first sentence
+  // refuses a date field in a timestamp-only call). One sentence is tightened and is NOT
+  // counted as restatement: trap 1's flow sentence. Bytes against `main`'s 9028 (9008 priced,
+  // the 20-byte release-stamp line unpriced, headroom 0): the two texts add 395 (trap 5: 266,
+  // trap 1: 129), the three restatements remove 145 with their line wraps and the tightening
+  // 25, so the LANDED file is 9253 bytes (9233 priced) -> ceil(9233 / 4) = 2309; the row moves
+  // +57, the measured remainder only, pinned AT the measurement. The entry is past the 9 KB
+  // router target (decision record 6943107981, S3 = A) by record 7701941824 and by no more than
+  // it.
+  //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 20) / 4) == ceil(9233 / 4)
+  ['skills/objectstack-formula/SKILL.md', 2309], //     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090), then -3845 (was 6088), then +9 (was 2243), then +57 (was 2252)
   // 6333 -> 6315: the top-level group list gains `packages` (`name` / `description` by
   // `manifest.id`, the `os lint` warning `i18n/missing-package` and what clears it), and the
   // `_relatedLists` row's remedy names both routes under a `.custom` arrangement (the owner's
@@ -2311,7 +2329,20 @@ export const CEILINGS = new Map([
   // remainder is the whole delta. Raise path 「A:先削重复,余额按实测提高」 (ruling record
   // 6513306068), the deletions being this PR's earlier commits to the same file.
   //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18437 / 4)
-  ['skills/objectstack-data/rules/validation.md', 4610],
+  // 4610 -> 4746 (card #40293 item 3, the maintainer's ceiling ruling
+  // objectstack-ai/objectstack#issuecomment-7720076103, option B): § Expression Syntax GAINS
+  // "Option Values": every condition compares a choice field with its option value, the
+  // positions where `os validate` and publish refuse a label, each with its rule id
+  // (`validation-condition-option-label`, `field-rule-option-label`,
+  // `display-rule-option-label`), and the positions that accept one with no finding. The
+  // ruling puts these lists here so that the two entry files (`objectstack-data/SKILL.md`,
+  // `objectstack-formula/SKILL.md`) carry one sentence each at zero net tokens; their rows do
+  // not move. The section replaces the one paragraph on the validation-rule refusal, whose
+  // text it keeps; nothing else in the file restates it. 18437 -> 18984 bytes (+547) -> 4746
+  // tokens, no headroom to absorb any of it, ceiling +136, the measured amount, pinned AT the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18984 / 4)
+  ['skills/objectstack-data/rules/validation.md', 4746],
 
   // objectstack-platform
   ['skills/objectstack-platform/references/plugin-hooks.md', 2413], // -215 to the measurement (was 2628)

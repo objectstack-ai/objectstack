@@ -1601,6 +1601,29 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
   }).optional().describe('Places a related list\'s body table at this position in the record\'s details column instead of a section of fields: names one inbound relationship, as a relatedLists entry does (child object, or object.field when that child has more than one relationship to this object). A group with relatedList holds no fields: a field that names it as its group is refused, and so is a fields list on it. The name is judged as a relatedLists entry is: refused when its child is in the stack with no inbound lookup / master_detail field, or exists nowhere (by os validate / os build, which leave a sys_ / cloud_ / ai_ name to the runtime, and by a metadata write that names no package); a write into a package stores it, and the record page places nothing for it. It names a body table only (a FK declaring relatedList: \'primary\', or a master_detail FK that declares no relatedList, which is a tab unless a group places it; placed, it is drawn here, and the parent\'s entry form inlines it here too, or below its fields when the form\'s sections name no field group): a group naming a side card or a list hidden by relatedList: false draws nothing, so it is refused where the child\'s fields are known (os validate / os build and the metadata write door), naming the FK and the remedy (set relatedList: \'primary\' on it, name only the body table as object.field when a bare child name also names a side card, or remove the group\'s relatedList).').meta({ title: 'Related List' }),
 
   /**
+   * [#41374] How many blank lines the related list this group places starts
+   * with on the parent's CREATE form: a sales order whose every order needs a
+   * line opens with one ready to fill, instead of "No items yet" and an Add
+   * click. Each line starts on the child's static defaults, as a line Add
+   * starts (#35940), and stays an untouched line until the user edits a cell
+   * of it: an untouched line is neither saved nor flagged for an empty
+   * required cell, so a starting line the user leaves alone costs nothing.
+   *
+   * The edit form shows the stored lines and adds none, and the record page's
+   * edit state is an edit. A form that draws the lines as a list with a
+   * per-row form (`inlineEdit: 'form'`) starts empty: its lines open in the
+   * row editor, which a blank list row cannot.
+   *
+   * On the placing group, not on the child's relationship field: the group is
+   * what inlines the child in the form (ADR-0035 as amended 2026-11-20), and
+   * how a form opens a placed grid is form layout, which sits with the
+   * placement (the maintainer, 2026-12-15, #41075: 「子表放在哪里属于布局，
+   * 不应该定义在字段上」). A group without `relatedList` places no lines, so
+   * it may not write `initialRows`.
+   */
+  initialRows: z.number().int().min(1).optional().describe('How many blank lines the related list this group places (relatedList) starts with on the parent\'s create form, e.g. 1 for a sales order whose every order needs a line. Each starts on the child\'s defaults and is neither saved nor flagged until the user edits a cell of it. Create form only: the edit form shows the stored lines and adds none, and a collection drawn as a list with a per-row form (inlineEdit: \'form\') starts empty. Absent: no starting lines. Refused on a group without relatedList.').meta({ title: 'Initial Rows' }),
+
+  /**
    * [ADR-0085 §5] Section visibility predicate — CEL, the ADR-0089 canonical
    * spelling shared with field/action predicates. Evaluated by the form
    * renderer's section-gating contract against the record in scope: FALSE (or
@@ -1686,6 +1709,17 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
       message:
         `Field group '${group.key}' places the related list '${group.relatedList}' (its \`relatedList\`), so it draws `
         + 'a table and no fields: `columns` has nothing to lay out. Remove `columns`, or set it on a group of fields.',
+    });
+  }
+  // [#41374] Starting lines belong to a placed related list; a group of fields
+  // has none to start, so the count would be stored and read by nothing.
+  if (group.relatedList === undefined && group.initialRows !== undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['initialRows'],
+      message:
+        `Field group '${group.key}' places no related list (it has no \`relatedList\`), so it has no lines to start: `
+        + '`initialRows` has nothing to seed. Remove `initialRows`, or set it on the group whose `relatedList` places the child.',
     });
   }
   return lowerRequiresFeature(group, ctx, 'visibleWhen');

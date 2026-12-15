@@ -267,10 +267,16 @@ export const SysSession = ObjectSchema.create({
       // `sso_provider_deleted`: the SSO provider the session was signed in
       // through (`sso_provider_id`) was deleted, which ends the sessions a
       // sign-in through it opened (`plugin-auth/sso-provider-lifecycle.ts`).
+      // `sso_sign_in_renewal`: on a deployment that uses single sign-on, a
+      // session that does not record how it was signed in
+      // (`sso_provider_recorded` not set, no `sso_provider_id`: opened before
+      // sessions recorded it, or by an earlier version's node during an
+      // upgrade) was ended at a boot or at a provider delete, so its owner
+      // signs in once more (`plugin-auth/sso-sign-in-renewal.ts`).
       description:
         'Why the session was revoked (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, '
         + 'admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, '
-        + 'sso_provider_deleted, …).',
+        + 'sso_provider_deleted, sso_sign_in_renewal, …).',
     }),
 
     // ── How the session was obtained ─────────────────────────────
@@ -285,6 +291,30 @@ export const SysSession = ObjectSchema.create({
       group: 'Session',
       description:
         'The SSO provider this session was signed in through, if any. Deleting that provider ends the session. System-managed.',
+    }),
+
+    // Written by plugin-auth when the session is opened, never afterwards by
+    // anyone else: `true` says this session records how it was signed in, its
+    // SSO provider in `sso_provider_id` or none there (a password or any other
+    // sign-in). Unset on a session an earlier version opened, including one an
+    // earlier version's node opens during a rolling upgrade, and on an SSO
+    // sign-in until its provider is written. On a deployment that uses single
+    // sign-on, such a session is ended at every boot and at a provider delete
+    // (`plugin-auth/sso-sign-in-renewal.ts`).
+    // ⛔ No `defaultValue`: the schema sync would render it as the column's
+    // physical DEFAULT, and every row an earlier version's node writes would
+    // then read as marked.
+    // `internal`: no read path serves it; plugin-auth filters on it under the
+    // system context only.
+    sso_provider_recorded: Field.boolean({
+      label: 'Sign-in Recorded',
+      required: false,
+      readonly: true,
+      hidden: true,
+      internal: true,
+      group: 'Session',
+      description:
+        'Whether this session records how it was signed in (its SSO provider, or none). System-managed; never served.',
     }),
 
     // ── Active context (multi-org/team) ──────────────────────────

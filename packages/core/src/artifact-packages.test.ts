@@ -20,7 +20,11 @@
 
 import { describe, it, expect } from 'vitest';
 import { ArtifactPackageSchema } from '@objectstack/spec';
-import { FLOW_CONCURRENT_PAUSE_RULE_ID, FLOW_SEQUENTIAL_PAUSE_RULE_ID } from '@objectstack/spec/automation';
+import {
+  BOOK_INCLUDE_QUESTION_MARK_RULE_ID,
+  FLOW_CONCURRENT_PAUSE_RULE_ID,
+  FLOW_SEQUENTIAL_PAUSE_RULE_ID,
+} from '@objectstack/spec/automation';
 import { resolveArtifactPackageEntries, resolveArtifactPackageOrder, type ArtifactPackageError } from './artifact-packages';
 
 const manifest = { id: 'com.example.a', name: 'A', version: '1.0.0', type: 'app' };
@@ -256,3 +260,43 @@ describe('#39282 — an at-rest read loads an entry past the durable-pause rules
   });
 });
 
+
+/**
+ * A book group's `include` pattern holding a `?` is refused at publish and
+ * loaded at rest: the `at-rest` posture loads the entry with a finding, the
+ * `strict` posture refuses it.
+ */
+describe('a book `include` pattern holding `?`: loaded at rest with a finding, refused strict', () => {
+  const book = (include: string) => ({
+    name: 'ops_manual', label: 'Ops', audience: { permissionSet: 'ops' }, groups: [{ key: 'g', label: 'G', include }],
+  });
+  const artifact = (include: string) => ({
+    packages: [
+      { manifest: { id: 'com.example.core', name: 'Core', version: '1.0.0', type: 'app' } },
+      { manifest: { id: 'com.example.docs', name: 'Docs', version: '1.0.0', type: 'app', books: [book(include)] } },
+    ],
+  });
+
+  it('at rest every package loads, the finding rides on packages[1] only', () => {
+    const input = artifact('guides?');
+    const entries = resolveArtifactPackageEntries(input, { posture: 'at-rest' });
+    expect(entries.map((e) => (e.manifest as { id: string }).id)).toEqual(['com.example.core', 'com.example.docs']);
+    expect(entries[0].findings).toBeUndefined();
+    expect(entries[1].findings?.map((f) => [f.ruleId, f.path.join('.')])).toEqual([
+      [BOOK_INCLUDE_QUESTION_MARK_RULE_ID, 'manifest.books.0.groups.0.include'],
+    ]);
+  });
+
+  it('strict refuses the artifact with INVALID_ARTIFACT_PACKAGE_ENTRY / 422 at packages[1]', () => {
+    const refused = refusalOf(artifact('guides?'));
+    expect(refused?.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
+    expect(refused?.status).toBe(422);
+    expect(refused?.message).toContain('`packages[1]`');
+  });
+
+  it('CONTROL: the same artifact with `guide*` loads strict, with no finding', () => {
+    expect(refusalOf(artifact('guide*'))).toBeUndefined();
+    const entries = resolveArtifactPackageEntries(artifact('guide*'), { posture: 'at-rest' });
+    expect(entries.every((e) => !('findings' in e))).toBe(true);
+  });
+});

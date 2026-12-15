@@ -78,10 +78,11 @@
 //   it covers the weight; the one way a task's depth can fall below its
 //   package's is a window whose runs straddle a commit that added or removed
 //   the package's `test:repo` task, where that task is medianed over the runs
-//   that carried it. ⛔ NOTHING READS `taskSeconds` YET: no slicing rule, shard
-//   width, pin or `serialFloorOf` reads it, and `packages` is byte-for-byte
-//   what it was without it. The seat judges per-task shard floors against the
-//   refresh that first writes it; a reader lands only through its own ruling.
+//   that carried it. ONE READER, `serialFloorOf` in partition-test-shards.mjs
+//   (#36646, A1+ PR 2, ruling records 7511834794 and 7528888514): a whole
+//   package's heaviest task is its serial floor, which NEEDED and pin 3c judge
+//   on. No ceiling, shard width or density cap reads it, and `packages` is
+//   byte-for-byte what it was without it.
 //
 //   `.github/workflows/shard-timings-refresh.yml` does all of this on a weekly
 //   timer and opens the PR.
@@ -3524,8 +3525,10 @@ function selfTest() {
     }
   });
   check(() => {
-    if (!/nothing reads it yet/.test(TASK_SECONDS_PROVENANCE)) {
-      throw new Error('per-task provenance: the text no longer says nothing reads the field (ruling record 7528888514)');
+    // The provenance names the field's one reader (#36646, A1+ PR 2), so a
+    // dataset never says it is unread while the partitioner reads it.
+    if (!/Read by the partitioner's serialFloorOf\(\)/.test(TASK_SECONDS_PROVENANCE) || /nothing reads it/.test(TASK_SECONDS_PROVENANCE)) {
+      throw new Error('per-task provenance: the text does not name its reader, serialFloorOf() (ruling records 7511834794, 7528888514)');
     }
   });
 

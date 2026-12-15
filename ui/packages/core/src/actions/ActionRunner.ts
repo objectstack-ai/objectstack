@@ -31,6 +31,7 @@ import { warnOnDeprecatedObjectParams, warnOnUnknownActionKeys } from './actionK
 import { readActionPayload } from './actionResponse.js';
 import { declaredOutcomeSeverity } from './outcomeSeverity.js';
 import { classifyNavigationTarget, isServerPath } from './navigationTarget.js';
+import { readBrowserTimeZone } from './serverActionHandler.js';
 import { toPredicateRecord, type FieldContainerLike } from '../utils/predicate-record.js';
 
 /**
@@ -3406,8 +3407,10 @@ export class ActionRunner {
 
   /**
    * Assemble the `ctx` namespace exposed to target interpolation.
-   * Built-in keys: origin, user, org, recordId. Anything the consumer
-   * placed under context.ctx is merged on top.
+   * Built-in keys: origin, apiBase, user, org, recordId, selection,
+   * browserTimeZone (the member list is the spec's
+   * `ACTION_TARGET_CONTEXT_MEMBERS`). Anything the consumer placed under
+   * context.ctx is merged on top.
    *
    * The record is the one the dispatch runs against, the rule
    * `templateEvaluatorFor` applies to copy templates (objectui#12967). A row
@@ -3449,6 +3452,12 @@ export class ActionRunner {
           ? this.context.selectedRecords.length
           : 0,
       },
+      // objectstack#41301 — the viewer's IANA zone (`Asia/Singapore`), so a
+      // page action can hand it to its target (`?timezone=${ctx.browserTimeZone}`).
+      // `''` when the browser reports none, like every other unfilled member.
+      // A target the action door forwards is filled there instead, from the
+      // `browserTimeZone` member of the door's body (`apiActionDoor`).
+      browserTimeZone: readBrowserTimeZone() ?? '',
     };
     if (this.context.ctx && typeof this.context.ctx === 'object') {
       Object.assign(ctx, this.context.ctx);

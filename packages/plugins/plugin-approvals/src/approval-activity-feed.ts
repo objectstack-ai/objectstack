@@ -143,6 +143,7 @@ import {
 } from './reader-locale-labels.js';
 import { enMessages, type ApprovalMessageId } from './translations/messages.js';
 import {
+  restorePutBackNothing,
   restoreRefusalCauseOfNote,
   storedRestoreFields,
   RESTORE_ACTION_KIND,
@@ -357,7 +358,7 @@ function restoreActivityVariant(action: Record<string, unknown>): ApprovalActivi
   const cause = restoreRefusalCauseOfNote(action.comment);
   if (cause) return cause === 'app' ? 'refused' : `refused_${cause}`;
   const fields = storedRestoreFields(action[RESTORE_OUTCOME_COLUMN]);
-  if (fields && !Object.values(fields).includes('restored')) return 'unchanged';
+  if (fields && restorePutBackNothing(fields)) return 'unchanged';
   return undefined;
 }
 

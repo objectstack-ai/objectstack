@@ -90,7 +90,7 @@ objects.{object}: label, pluralLabel, description
   _milestones.{field}.{value}.summary, _validations.{rule}.message
 globalActions.{action}: the _actions keys (an action with no objectName)
 apps.{app}: label, description, navigation.{id}.{label,keywords[]} (at least one)
-picklists.{picklist}: label, description, options.{value}
+picklists.{picklist}: label, description, options.{value} (options required, {} if none)
 reports, positions, datasets, permissions (as the stack's permissions[]):
   {name}.label, {name}.description
 reports.{report}.blocks.{block_name}.label
@@ -111,8 +111,7 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
   read them from the served app.
 - `inlineTitle` (the grid a `master_detail` or `lookup` field draws on its parent's form) and
   `relatedListTitle` (its related list on the parent's record page) are keys of the CHILD
-  object. Untranslated, the authored text shows, never the child's
-  plural label.
+  object. Untranslated, the authored text shows, never the child's plural label.
 - A form's `sections` are read before `_sections`, key by key.
 - `columns` is a sibling of `fields`: a `format: 'table'` field's `path`, then a column's
   (`resultDialog: { columns: { rows: { email: '邮箱', 'error.message': '原因' } } }`).
@@ -129,16 +128,15 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
 
 1. **An option key is the stored `value`, never the label.** For
    `{ value: 'direct_mail', label: 'Direct Mail' }` write `options: { direct_mail: '直邮' }`;
-   `'Direct Mail'` and `'direct-mail'` resolve to nothing and only warn.
-2. **Double braces only.** `t()` fills `{{variable}}`; a single-brace `{variable}` is left
+   `'Direct Mail'` and `'direct-mail'` resolve to nothing, only warn.
+2. **Double braces only.** `t()` fills `{{variable}}`; a single `{variable}` is left
    as written (a milestone `summary` keeps its `{field}` tokens). No ICU
    MessageFormat: pick the plural form in code before `t()`.
 3. **`os i18n extract --locales=ja --out=./src/translations` writes `objects` /
    `globalActions` only** (`--objects-only` defaults on) while `os i18n check` asks for
    every group: pass `--no-objects-only` and author `messages` by hand.
-4. **Coverage is not freshness.** A renamed label leaves `os i18n check` at 100% while a
-   committed `*.generated.ts` goes stale; `os i18n extract … --out=… --check` writes nothing
-   and names each stale file.
+4. **Coverage is not freshness.** A renamed label leaves `os i18n check` at 100% while a committed
+   `*.generated.ts` goes stale; `os i18n extract … --out=… --check` only names stale files.
 5. **A generated module exports an `objects` subtree, not a `TranslationData`**: wrap it,
    and pass `withSourceFallback` (`@objectstack/platform-objects/apps`) the `--source-hashes`
    companion 4th, or a leaf whose source moved serves the superseded fill under a green check.

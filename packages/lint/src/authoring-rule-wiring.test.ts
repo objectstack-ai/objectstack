@@ -520,6 +520,9 @@ describe('authoring-rule registry wiring (#4409)', () => {
         'validateStackExpressions',
         'validatePresetComparands',
         'validateReferenceIntegrity',
+        // #40293 — a list view's `conditionalFormatting` option-label comparand,
+        // read against the bound object's options carried beside the write.
+        'validateValidationRuleOptionLabels',
       ]);
       // The form-only rules moved with the form. This is the whole `form`
       // dispatch, in registry order, so a rule joining or leaving it goes

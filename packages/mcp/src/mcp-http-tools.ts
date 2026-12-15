@@ -160,6 +160,8 @@ import {
   judgeRelatedLists,
   relatedListWhere,
 } from './mcp-relation-reads.js';
+// The object-name guard's refusals, coded (ADR-0112): shared by both guards.
+import { objectGuardRefusal, type ObjectGuardRefusal } from './mcp-object-guard.js';
 
 export interface McpObjectSummary {
   name: string;
@@ -4118,14 +4120,12 @@ export function registerObjectTools(
   const canRead = !scopes || scopes.includes(MCP_OAUTH_SCOPE_DATA_READ);
   const canWrite = !scopes || scopes.includes(MCP_OAUTH_SCOPE_DATA_WRITE);
 
-  /** Fail-closed object-name guard shared by every object-scoped tool. */
-  const guard = (objectName: string): string | undefined => {
-    if (!objectName || typeof objectName !== 'string') return 'objectName is required';
-    if (!allowSystem && isSystemObject(objectName)) {
-      return `Object "${objectName}" is a system object and is not exposed via MCP`;
-    }
-    return undefined;
-  };
+  /**
+   * Fail-closed object-name guard shared by every object-scoped tool, answered
+   * as a coded refusal ({@link objectGuardRefusal}).
+   */
+  const guard = (objectName: string): ObjectGuardRefusal | undefined =>
+    objectGuardRefusal(objectName, allowSystem, isSystemObject);
   /**
    * [#32442] Does the bridge attest this system object's read opt-in
    * ({@link McpDataBridge.aiReadExposed})? Fail-closed: no member, or a throw,
@@ -4145,11 +4145,18 @@ export function registerObjectTools(
    * that a `sys_*` object the bridge attests as AI-readable is admitted. Every
    * write tool keeps {@link guard}, so no declaration opens a system write.
    */
-  const readGuard = async (objectName: string): Promise<string | undefined> => {
+  const readGuardRefusal = async (objectName: string): Promise<ObjectGuardRefusal | undefined> => {
     const bad = guard(objectName);
     if (bad === undefined || !isSystemObject(objectName)) return bad;
     return (await attestsAiRead(objectName)) ? undefined : bad;
   };
+  /**
+   * {@link readGuardRefusal} as the sentence the relation reads and the
+   * record-context door take (`McpReadGuard`): each renders a refusal of
+   * its own around it.
+   */
+  const readGuard = async (objectName: string): Promise<string | undefined> =>
+    (await readGuardRefusal(objectName))?.message;
 
   if (canRead) {
     server.registerTool(
@@ -4240,8 +4247,8 @@ export function registerObjectTools(
         annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       async ({ objectName }) => {
-        const bad = await readGuard(objectName);
-        if (bad) return errorResult(bad);
+        const bad = await readGuardRefusal(objectName);
+        if (bad) return codedErrorResult(bad);
         try {
           const def = await bridge.describeObject(objectName);
           if (!def) return errorResult(`Object "${objectName}" not found`);
@@ -4339,7 +4346,7 @@ export function registerObjectTools(
       },
       async ({ objectName, expression, site, severity, triggerKind, sweepObject, startCondition, field, variables }) => {
         const bad = guard(objectName);
-        if (bad) return errorResult(bad);
+        if (bad) return codedErrorResult(bad);
         // [#29959] Each input describes one site; on another it would be
         // silently meaningless, so it is refused instead.
         if (severity !== undefined && site !== 'validation') {
@@ -4565,8 +4572,8 @@ export function registerObjectTools(
         annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       async ({ objectName, where, fields, limit, offset, orderBy, latestPer, expand }) => {
-        const bad = await readGuard(objectName);
-        if (bad) return errorResult(bad);
+        const bad = await readGuardRefusal(objectName);
+        if (bad) return codedErrorResult(bad);
         try {
           // [#35145] Every expanded field's target is judged by the read guard
           // as `objectName` was, before anything is read; a refused one
@@ -4748,8 +4755,8 @@ export function registerObjectTools(
           annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
         },
         async ({ objectName, aggregations, groupBy, where, timezone, orderBy, limit }) => {
-          const bad = await readGuard(objectName);
-          if (bad) return errorResult(bad);
+          const bad = await readGuardRefusal(objectName);
+          if (bad) return codedErrorResult(bad);
           try {
             // [#35138] Read off the object as the caller is served it: the
             // declared option order of a select group key, and the one
@@ -4921,8 +4928,8 @@ export function registerObjectTools(
         annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       async ({ objectName, recordId, related }) => {
-        const bad = await readGuard(objectName);
-        if (bad) return errorResult(bad);
+        const bad = await readGuardRefusal(objectName);
+        if (bad) return codedErrorResult(bad);
         // A related list's refusal is the whole call's, rendered against the
         // child object it was read on.
         let refusedOn: string | undefined;
@@ -5004,8 +5011,8 @@ export function registerObjectTools(
         async (args: { objectName: string; recordId: string; context?: string; anchor?: string }) => {
           // The root's read guard first, as `get_record` asks it: a caller it
           // refuses gets `get_record`'s answer, whether or not a pack exists.
-          const bad = await readGuard(args.objectName);
-          if (bad) return errorResult(bad);
+          const bad = await readGuardRefusal(args.objectName);
+          if (bad) return codedErrorResult(bad);
           try {
             return textResult(await readContext(args, { readGuard }));
           } catch (err) {
@@ -5038,7 +5045,7 @@ export function registerObjectTools(
       },
       async ({ objectName, data }) => {
         const bad = guard(objectName);
-        if (bad) return errorResult(bad);
+        if (bad) return codedErrorResult(bad);
         try {
           return textResult(await bridge.create(objectName, data));
         } catch (err) {
@@ -5072,7 +5079,7 @@ export function registerObjectTools(
       },
       async ({ objectName, recordId, data }) => {
         const bad = guard(objectName);
-        if (bad) return errorResult(bad);
+        if (bad) return codedErrorResult(bad);
         try {
           return textResult(await bridge.update(objectName, recordId, data));
         } catch (err) {
@@ -5118,7 +5125,7 @@ export function registerObjectTools(
       async (args) => {
         const { objectName, recordId } = args;
         const bad = guard(objectName);
-        if (bad) return errorResult(bad);
+        if (bad) return codedErrorResult(bad);
         // The gate, before the bridge: a refused call reaches no bridge, so
         // nothing is read or deleted whichever bridge serves this server.
         const unconfirmed = recordDeleteConfirmationRefusal(objectName, recordId, args);
@@ -5216,7 +5223,7 @@ export function registerObjectTools(
         async (args) => {
           const { objectName, where, recordIds } = args;
           const bad = guard(objectName);
-          if (bad) return errorResult(bad);
+          if (bad) return codedErrorResult(bad);
           if ((where === undefined) === (recordIds === undefined)) {
             return errorResult(
               where === undefined
@@ -5640,13 +5647,8 @@ export function registerFileTools(
   const scopes = options.grantedScopes;
   const canRead = !scopes || scopes.includes(MCP_OAUTH_SCOPE_DATA_READ);
   const canWrite = !scopes || scopes.includes(MCP_OAUTH_SCOPE_DATA_WRITE);
-  const guard = (objectName: string): string | undefined => {
-    if (!objectName || typeof objectName !== 'string') return 'objectName is required';
-    if (!allowSystem && isSystemObject(objectName)) {
-      return `Object "${objectName}" is a system object and is not exposed via MCP`;
-    }
-    return undefined;
-  };
+  const guard = (objectName: string): ObjectGuardRefusal | undefined =>
+    objectGuardRefusal(objectName, allowSystem, isSystemObject);
 
   if (canRead && typeof bridge.readRecordFile === 'function') {
     const readFn = bridge.readRecordFile.bind(bridge);
@@ -5690,7 +5692,7 @@ export function registerFileTools(
       },
       async ({ objectName, recordId, field, fileId, attachmentId }) => {
         const bad = guard(objectName);
-        if (bad) return errorResult(bad);
+        if (bad) return codedErrorResult(bad);
         if (field !== undefined && attachmentId !== undefined) {
           return errorResult('Name one file: either field (with fileId for a multi-file field) or attachmentId, not both.');
         }
@@ -5792,7 +5794,7 @@ export function registerFileTools(
         // [#32747] Listed only where a link can name no record; validated by the listed schema.
         const count = (rest as { count?: number }).count;
         const bad = guard(objectName);
-        if (bad) return errorResult(bad);
+        if (bad) return codedErrorResult(bad);
         if ((field === undefined) === (attachments === undefined)) {
           return errorResult('Say where the upload lands: either field (a file field of the record) or attachments: true.');
         }

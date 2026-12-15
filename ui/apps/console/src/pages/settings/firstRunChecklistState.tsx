@@ -156,7 +156,8 @@ const FirstRunChecklistContext = createContext<FirstRunChecklistData | null>(nul
 
 /**
  * The checklist for this session, or `null` when it is not shown to it: a
- * member, a session whose answers have not arrived, or no provider mounted.
+ * member, a session whose answers have not all arrived, or no provider
+ * mounted.
  */
 export function useFirstRunChecklist(): FirstRunChecklistData | null {
   return useContext(FirstRunChecklistContext);
@@ -185,12 +186,16 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
   const recordKey = userId && orgId ? dismissRecordKey(orgId, userId) : null;
 
   const [loaded, setLoaded] = useState<{ identity: string; settings: ChecklistSettingsState } | null>(null);
-  const [invited, setInvited] = useState<{ identity: string; colleagues: boolean } | null>(null);
+  // `colleagues: null` is a read that failed: settled, and the row left out.
+  const [invited, setInvited] = useState<{ identity: string; colleagues: boolean | null } | null>(null);
   const [hiddenKey, setHiddenKey] = useState<string | null>(null);
   // `null` until the auth config answers: drawing the self-hosted rows first
   // and the host's a moment later would move the list under the reader.
   const [profile, setProfile] = useState<FirstRunChecklistProfile | null>(null);
-  const [firstRecord, setFirstRecord] = useState<{ key: string; created: boolean } | null>(null);
+  // `created: null` is a read that failed: settled, and the row left out.
+  const [firstRecord, setFirstRecord] = useState<{ key: string; created: boolean | null } | null>(null);
+  // The identity whose readings have all answered once (see `settled` below).
+  const [settledFor, setSettledFor] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -237,6 +242,7 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
           })
           .catch(() => {
             // Members or invitations unreadable: the invite row is left out.
+            if (!cancelled) setInvited({ identity, colleagues: null });
           });
       })
       .catch(() => {
@@ -252,7 +258,8 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
   }, [identity]);
 
   const settings = loaded && loaded.identity === identity ? loaded.settings : null;
-  const colleagues = invited && invited.identity === identity ? invited.colleagues : undefined;
+  const colleaguesRead = invited && invited.identity === identity ? invited : null;
+  const colleagues = colleaguesRead?.colleagues ?? undefined;
   const dismissed = recordKey !== null && (hiddenKey === recordKey || wasDismissed(deviceStorage(), recordKey));
 
   // Connect an AI Assistant: whether this administrator has connected one is
@@ -278,6 +285,7 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
       })
       .catch(() => {
         // Unreadable (no activity feed, or a refused read): the row is left out.
+        if (!cancelled) setFirstRecord({ key: firstRecordKey, created: null });
       });
     return () => {
       cancelled = true;
@@ -285,13 +293,32 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
     // `recordObjects` and `dataSource` are carried by the key's content.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firstRecordKey]);
-  const recordCreated = firstRecord && firstRecord.key === firstRecordKey ? firstRecord.created : undefined;
+  const firstRecordRead = firstRecord && firstRecord.key === firstRecordKey ? firstRecord : null;
+  const recordCreated = firstRecordRead?.created ?? undefined;
+
+  // objectstack#40303 — one count, wherever it is drawn. A row is drawn only
+  // once its reading has answered (`checklistRows`), so handing the checklist
+  // out before every reading is in drew a count that grew in place after each
+  // full page load (0/2, then 1/4) and read differently from page to page.
+  // The checklist is handed out once every reading it will draw has settled:
+  // answered, or failed (a failed reading leaves its row out, as before).
+  // Latched per identity, so a later re-read (an assistant connected, a
+  // localization save) never takes the pill away while it reads again.
+  const settled =
+    settings !== null &&
+    profile !== null &&
+    colleaguesRead !== null &&
+    (!assistantPath || assistant.state !== 'loading') &&
+    !launcher.pending &&
+    (!profile.addedRows.includes('first_record') || firstRecordKey === null || firstRecordRead !== null);
+  if (settled && identity && settledFor !== identity) setSettledFor(identity);
+  const shown = settled || (identity !== null && settledFor === identity);
 
   const organizationName = activeOrganization?.name ?? '';
   // Computed on every render, from the answers above; nothing downstream keys
   // on this object's identity (AGENTS.md #10).
   const data = ((): FirstRunChecklistData | null => {
-    if (!settings || !profile || !orgId || !recordKey) return null;
+    if (!settings || !profile || !orgId || !recordKey || !shown) return null;
     const { manifest, values } = settings.localization;
     const readings: ChecklistReadings = {
       profile,

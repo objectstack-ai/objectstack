@@ -132,6 +132,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Liste associée",
         helpText: "Fait de cette entrée le tableau d’une liste associée au lieu d’une section de champs : indiquez l’objet enfant (ou object.field) dont la liste est dessinée à cette position dans la colonne de détails de l’enregistrement. Un tel groupe ne contient aucun champ ; un champ qui le désigne comme groupe est refusé, de même qu’un nom qui ne correspond à aucune relation pointant vers cet objet. Les formulaires de création et de modification du parent intègrent aussi le tableau en ligne, et « Modifier » sur la page de l’enregistrement sauvegarde l’enregistrement et ses lignes en une seule fois."
       },
+      "fieldGroups.initialRows": {
+        label: "Lignes initiales",
+        helpText: "Nombre de lignes vides dont le tableau dispose à l’ouverture du formulaire de création de l’enregistrement parent, par exemple 1 pour une commande qui a toujours besoin d’une ligne. Chaque ligne part des valeurs par défaut de l’objet enfant et n’est enregistrée que si quelqu’un la remplit. Le formulaire de modification affiche les lignes enregistrées et n’en ajoute aucune. Autorisé uniquement avec « Liste associée »."
+      },
       "fieldGroups.collapse": {
         label: "Réduire",
         helpText: "Indique si la section peut être réduite. Le formulaire de saisie applique le réglage tel quel. Sur la page d’enregistrement par défaut, le lecteur peut réduire chaque groupe titré ; le réglage n’y fixe que l’état initial : Collapsed commence réduit, les autres ouverts. Non défini : non.",

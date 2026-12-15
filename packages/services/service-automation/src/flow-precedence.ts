@@ -57,6 +57,19 @@
 // same resolver (`refusalOf`) and, when it refuses, says no definition is
 // armed.
 //
+// [#34402 ruling A 7666203447, #41306] A PACKAGE'S OWN STORED FLOW IS A SLOT TOO.
+//
+// A stored row of package hr, which ships no flow of the name, beside crm's
+// shipped flow of it is hr's own item (the one verdict the reads and the
+// registry hydration ask, handed in as `ownItemOf`). hr then holds the name
+// beside crm, so each gets its own slot and both are armed; hr's is armed as
+// the environment-authored row it is (`runtime`). Before, the one-owner
+// precedence below met a name the resolver refuses and armed neither. A row
+// the verdict declines (a co-owner of crm's namespace, a dependent, a
+// package with no namespace, one declaring `overrides`) never reaches this
+// decision [#41341]: the registry hydration does not register it, so it is
+// no second holder of the name and crm's flow is armed alone.
+
 // [#20864, ADR-0126 §2 / §7.3] WHICH CONTENDER IS PACKAGED IS THE LOADER'S SET.
 //
 // For a flow, "packaged" means exactly "loaded by the loader from a managed
@@ -112,6 +125,17 @@ import type { FlowContender, FlowShadowingRecord, PackagedFlowSource } from './e
  */
 export type FlowNameRefusalReader = (name: string) => string | undefined;
 
+/**
+ * [#34402 ruling A 7666203447, #41306] The package whose OWN item a flow
+ * contender of `name` is — a stored row of a package that ships no flow of
+ * the name, beside another package's shipped flow of it — or `undefined` for
+ * every other contender. The automation plugin builds it from the one
+ * own-item verdict the reads and the registry hydration ask
+ * (`isOwnPackageItem`, `@objectstack/metadata-protocol`), so a row the reads
+ * serve as hr's own item is armed as hr's, and a row they decline is not.
+ */
+export type FlowOwnItemReader = (name: string, item: unknown) => string | undefined;
+
 /** One flow name's resolved winner, plus the receipt when it displaced others. */
 export interface FlowPrecedenceWinner {
     name: string;
@@ -146,15 +170,44 @@ function slotOwners(
     members: ReadonlyArray<{ definition: unknown }>,
     name: string,
     packagedFlowOwner: PackagedFlowSource | undefined,
+    ownItems: ReadonlyMap<unknown, string>,
 ): string[] {
     if (!packagedFlowOwner) return [];
     const candidates = new Set<string>();
     for (const { definition } of members) {
+        // [#41306] An own item's body is no loader's body, whatever it is stamped.
+        if (ownItems.has(definition)) continue;
         const packageId = (definition as { _packageId?: unknown } | null | undefined)?._packageId;
         if (typeof packageId === 'string' && packageId !== '' && isCodeArtifactBody(definition)) candidates.add(packageId);
     }
-    if (candidates.size < 2) return [];
-    return [...candidates].filter((packageId) => packagedFlowOwner(name, packageId) === packageId).sort();
+    const ownHolders = new Set(ownItems.values());
+    if (candidates.size + ownHolders.size < 2) return [];
+    const loaderOwners = [...candidates].filter((packageId) => packagedFlowOwner(name, packageId) === packageId);
+    // [#34402 ruling A, #41306] A package's own stored item beside a package
+    // that ships the name is a holder of its own: one slot each. With no
+    // shipper armed beside it, the one-owner precedence answers, as before.
+    if (ownHolders.size === 0 || loaderOwners.length === 0) return loaderOwners.sort();
+    return [...new Set([...loaderOwners, ...ownHolders])].sort();
+}
+
+/**
+ * [#34402 ruling A, #41306] The contenders of `name` that are a package's own
+ * stored item ({@link FlowOwnItemReader}), by body, with that package. Asked
+ * only where the name has two or more contenders: a lone contender is armed
+ * as before.
+ */
+function ownItemsOf(
+    members: ReadonlyArray<{ definition: unknown }>,
+    name: string,
+    ownItemOf: FlowOwnItemReader | undefined,
+): Map<unknown, string> {
+    const ownItems = new Map<unknown, string>();
+    if (!ownItemOf || members.length < 2) return ownItems;
+    for (const { definition } of members) {
+        const packageId = ownItemOf(name, definition);
+        if (typeof packageId === 'string' && packageId !== '') ownItems.set(definition, packageId);
+    }
+    return ownItems;
 }
 
 /**
@@ -172,10 +225,21 @@ function resolveSlotPrecedence(
     owners: readonly string[],
     logger: { warn(message: string, meta?: unknown): void } | undefined,
     installed: InstalledManifestLookup,
+    ownItems: ReadonlyMap<unknown, string>,
 ): FlowPrecedenceWinner[] {
     const slots = new Map<string, Array<{ definition: unknown; index: number; contender: FlowContender }>>();
     const overlays: FlowContender[] = [];
     for (const member of members) {
+        // [#34402 ruling A, #41306] A package's own stored item is armed in
+        // its own package's slot, as the environment-authored row it is
+        // (`runtime`: no loader's body, no activation-ledger switch).
+        const ownPackage = ownItems.get(member.definition);
+        if (ownPackage !== undefined && owners.includes(ownPackage)) {
+            const slot = slots.get(ownPackage) ?? [];
+            slot.push({ ...member, contender: { source: 'runtime', packageId: ownPackage } });
+            slots.set(ownPackage, slot);
+            continue;
+        }
         let placed = false;
         for (const owner of owners) {
             const contender = classifyContender(member.definition, owner, installed);
@@ -460,6 +524,10 @@ function undeclaredRemedy(owner: string | undefined, installed: InstalledManifes
  *                           (the question `registerFlow` asks before it arms),
  *                           or `undefined` when it serves the name. Absent,
  *                           nothing is refused and every line reads as before.
+ * @param ownItemOf          [#34402 ruling A, #41306] the package whose own
+ *                           stored item a contender is ({@link FlowOwnItemReader});
+ *                           such a package holds the name beside its shipper,
+ *                           one slot each. Absent, no contender is one.
  */
 export function resolveFlowPrecedence(
     items: readonly unknown[],
@@ -467,6 +535,7 @@ export function resolveFlowPrecedence(
     packagedFlowOwner: PackagedFlowSource | undefined,
     installed: InstalledManifestLookup,
     refusalOf?: FlowNameRefusalReader,
+    ownItemOf?: FlowOwnItemReader,
 ): FlowPrecedenceWinner[] {
     // Group by bare name, remembering arrival order for a stable tie-break.
     const groups = new Map<string, Array<{ definition: unknown; index: number }>>();
@@ -487,9 +556,12 @@ export function resolveFlowPrecedence(
     for (const name of order) {
         const members = groups.get(name)!;
         // [ADR-0150 D4, #31696] Two or more packages hold the name: one slot each.
-        const owners = slotOwners(members, name, packagedFlowOwner);
+        // [#34402 ruling A, #41306] A package's own stored item of a name
+        // another package ships is one of them.
+        const ownItems = ownItemsOf(members, name, ownItemOf);
+        const owners = slotOwners(members, name, packagedFlowOwner, ownItems);
         if (owners.length >= 2) {
-            winners.push(...resolveSlotPrecedence(name, members, owners, logger, installed));
+            winners.push(...resolveSlotPrecedence(name, members, owners, logger, installed, ownItems));
             continue;
         }
         const owner = loaderSetOwner(packagedFlowOwner, name);

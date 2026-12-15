@@ -76,7 +76,10 @@ async function loadScaffold(type: string, object: ScaffoldObjectBinding): Promis
   const file = path.join(dir, metadataFileName(type, STEM) ?? 'unnamed.ts');
   fs.writeFileSync(file, gen.generate(STEM, undefined, { object }), 'utf8');
   const { mod } = await bundleRequire({ filepath: file, external: BUNDLE_REQUIRE_EXTERNALS });
-  return ((mod as { default?: unknown }).default ?? mod) as Record<string, unknown>;
+  // A scaffold exports exactly one binding, by name (`scaffoldBinding`): that one.
+  const exported = Object.keys(mod as object);
+  if (exported.length !== 1) throw new Error(`a scaffold exports one binding; this one exports: ${exported.join(', ') || 'none'}`);
+  return (mod as Record<string, unknown>)[exported[0]] as Record<string, unknown>;
 }
 
 describe('`os generate permission` and `os generate dataset` are on the roster, where the starter wires them', () => {

@@ -328,6 +328,7 @@
     "api/AuthFeaturesConfig:turnstileSiteKey",
     "api/AuthFeaturesConfig:twoFactor",
     "api/AuthProviderInfo:enabled",
+    "api/AuthProviderInfo:iconUrl",
     "api/AuthProviderInfo:id",
     "api/AuthProviderInfo:name",
     "api/AuthProviderInfo:type",

@@ -387,6 +387,12 @@ export type { StoredFormApplyResult, StoredFormRemoved, StoredFormRowKey, Stored
 // read by the automation boot pull, which judges a flow override on the
 // column (`isServedOverrideRowOf`), ⛔ never on the body's `_packageId`.
 export { bindStoredRow, storedRowBindingOf } from './stored-row-binding.js';
+// [#34402 ruling A 7666203447] "Is this stored row its package's OWN item,
+// beside an unrelated package's shipped item of the name": the one verdict the
+// reads, the lists and the registry hydration ask, exported so the automation
+// boot pull and re-sync arm such a flow in its own package's slot by the same
+// verdict. ⛔ No second spelling.
+export { isOwnPackageItem } from './protocol-own-package-item.js';
 
 // [#31575, ADR-0150 D3] A package's declared dependency closure: the ONE
 // function the save door's write scope (`resolveWritePackageScope`) and

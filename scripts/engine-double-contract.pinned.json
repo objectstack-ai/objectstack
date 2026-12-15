@@ -3367,6 +3367,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/objectql/src/hook-bare-read-two-shippers.integration.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/objectql/src/hook-run-as.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3463,7 +3468,17 @@
     },
     {
       "file": "packages/objectql/src/package-scoped-exact-qualifier.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/objectql/src/package-scoped-exact-qualifier.test.ts",
       "verb": "findOne",
+      "pinned": 2
+    },
+    {
+      "file": "packages/objectql/src/package-scoped-exact-qualifier.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {
@@ -4402,6 +4417,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-auth/src/credential-change-ends-reset-tokens.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-auth/src/credential-change-ends-reset-tokens.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-auth/src/default-org-bootstrap-once.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -4538,6 +4563,16 @@
     },
     {
       "file": "packages/plugins/plugin-auth/src/membership-policy-setting.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-auth/src/objectql-adapter.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-auth/src/objectql-adapter.test.ts",
       "verb": "findOne",
       "pinned": 1
     },
@@ -5083,6 +5118,36 @@
     },
     {
       "file": "packages/plugins/plugin-security/src/package-own-item-reads.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/package-own-item-seal.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/package-own-item-seal.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/package-own-item-seal.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/package-uninstall-same-name-reads.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/package-uninstall-same-name-reads.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/package-uninstall-same-name-reads.test.ts",
       "verb": "update",
       "pinned": 1
     },

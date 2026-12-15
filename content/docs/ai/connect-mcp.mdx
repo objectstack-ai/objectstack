@@ -539,7 +539,11 @@ usable on an app with hundreds of objects. Which objects and actions that spine
 can reach is the **default exposure policy (v1)**:
 
 - **Objects are exposed automatically** — except `sys_*` system objects, which
-  are blocked fail-closed. A system object whose author declared
+  are blocked fail-closed: a tool called on one is refused with
+  `PERMISSION_DENIED` (status 403) before anything is read, and a call with an
+  empty `objectName` with `MISSING_REQUIRED_FIELD` (status 400), each in the
+  `{ "error": { code, message, status } }` envelope every coded tool error
+  uses. A system object whose author declared
   `enable.aiReadable: true` is open to the read tools only (`list_objects`,
   `describe_object`, `query_records`, `get_record`, `aggregate_records`), read
   as you under every gate a read already runs (your permissions, row-level

@@ -21,7 +21,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ObjectStackDefinitionSchema } from '@objectstack/spec';
-import { FLOW_CONCURRENT_PAUSE_RULE_ID, FLOW_SEQUENTIAL_PAUSE_RULE_ID } from '@objectstack/spec/automation';
+import {
+    BOOK_INCLUDE_QUESTION_MARK_RULE_ID,
+    FLOW_CONCURRENT_PAUSE_RULE_ID,
+    FLOW_SEQUENTIAL_PAUSE_RULE_ID,
+} from '@objectstack/spec/automation';
 import { MetadataPlugin } from './plugin.js';
 // Pay the plugin's dynamic `@objectstack/metadata-fs` load during collection, never inside a case.
 import '@objectstack/metadata-fs';
@@ -142,4 +146,35 @@ it('a clean artifact loads with no finding (the lit control)', async () => {
     await expect(started).resolves.toBeUndefined();
     expect(await plugin.manager.get('flow', 'quote_generation')).toBeTruthy();
     expect(findings()).toEqual([]);
+});
+
+describe('a book `include` pattern holding `?` at the metadata artifact door', () => {
+    const book = (include: string) => ({
+        name: 'ops_manual', label: 'Ops', audience: { permissionSet: 'ops' }, groups: [{ key: 'g', label: 'G', include }],
+    });
+    const artifact = (include: string) => ({
+        manifest: manifestOf('app.docs'),
+        packages: [
+            { manifest: manifestOf('app.docs.core') },
+            { manifest: manifestOf('app.docs.manual', { books: [book(include)] }) },
+        ],
+    });
+
+    it('premise: the strict whole-artifact parse refuses the same artifact', () => {
+        expect(ObjectStackDefinitionSchema.safeParse(artifact('guides?')).success).toBe(false);
+    });
+
+    it('loads, and warns once naming the rule and the path', async () => {
+        const { started, findings } = await boot(artifact('guides?'));
+        await expect(started).resolves.toBeUndefined();
+        expect(findings()).toHaveLength(1);
+        expect(findings()[0]).toContain(BOOK_INCLUDE_QUESTION_MARK_RULE_ID);
+        expect(findings()[0]).toContain('packages.1.manifest.books.0.groups.0.include');
+    });
+
+    it('CONTROL: the same artifact with `guide*` loads with no finding', async () => {
+        const { started, findings } = await boot(artifact('guide*'));
+        await expect(started).resolves.toBeUndefined();
+        expect(findings()).toEqual([]);
+    });
 });

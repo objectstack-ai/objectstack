@@ -22,7 +22,7 @@ import {
 import { validateScaffold } from '../utils/scaffold-validate.js';
 import { makeDirectorySync } from '../utils/make-directory.js';
 import { summarizeTree, describeEntry } from 'create-objectstack/created-summary';
-import { GENERATOR_SCAFFOLD_TARGETS, barrelExportLine, barrelModuleSpecifier } from './generate.js';
+import { GENERATOR_SCAFFOLD_TARGETS, barrelExportLine, barrelModuleSpecifier, scaffoldBinding } from './generate.js';
 
 // ─── Version resolution ──────────────────────────────────────────────
 //
@@ -865,9 +865,18 @@ function wiredBarrelExporting(
 // with it. That is the shape `create-objectstack`'s blank starter uses for the
 // same files, so the two scaffolders do not teach two ways to bind an object.
 
+/**
+ * The binding the starter object is declared and exported under: the one
+ * `os g object <namespace>_item` would write ({@link scaffoldBinding}), so
+ * `os init` and `os generate` name an object one way.
+ */
+function starterObjectBinding(namespace: string): string {
+  return scaffoldBinding('object', `${namespace}_item`);
+}
+
 /** The object a template's starter files bind: its module and binding name. */
 function starterObjectImport(namespace: string): string {
-  return `import ${toCamelCase(namespace)}Item from '${barrelModuleSpecifier(`../objects/${namespace}_item.object.ts`)}';`;
+  return `import { ${starterObjectBinding(namespace)} } from '${barrelModuleSpecifier(`../objects/${namespace}_item.object.ts`)}';`;
 }
 
 /**
@@ -883,15 +892,15 @@ function starterObjectExport(namespace: string): string {
 /**
  * The comment above the starter object's declaration. The object is written
  * in the style `os g object` writes (#32393): `Field.*` builders, and the
- * binding exported by name. The default export stays beside it — the starter
- * app and list view import it, and `scaffold-object-declaration-shape.test.ts`
- * holds every `*.object.ts` door to a default export of the declared binding.
+ * binding exported by name and only by name, the way every starter file is
+ * (maintainer ruling 7690621767); `scaffold-object-declaration-shape.test.ts`
+ * holds every `*.object.ts` door to that one shape.
  */
 function starterObjectExportsNote(importers: readonly string[]): string {
   return [
     '// Exported by name, the binding src/objects/index.ts re-exports, the way',
-    '// `objectstack generate object` exports each object it writes. The default',
-    `// export at the bottom is the one ${importers.length === 1 ? 'this file imports' : 'these files import'}:`,
+    '// `objectstack generate object` exports each object it writes. The same',
+    `// name is the one ${importers.length === 1 ? 'this file imports' : 'these files import'}:`,
     ...importers.map((file) => `//   ${file}`),
   ].join('\n');
 }
@@ -907,7 +916,7 @@ function starterObjectPlural(namespace: string): string {
  * generator lists them) and `note` as the comment saying where it is opened.
  */
 function renderStarterListView(namespace: string, fields: readonly string[], note: readonly string[]): string {
-  const binding = `${toCamelCase(namespace)}Item`;
+  const object = starterObjectBinding(namespace);
   return `import * as UI from '@objectstack/spec/ui';
 ${starterObjectImport(namespace)}
 
@@ -915,11 +924,11 @@ ${starterObjectImport(namespace)}
  * ${toTitleCase(`${namespace}_item`)} Views
  */
 ${note.map((line) => `// ${line}`.trimEnd()).join('\n')}
-const ${binding}Views: UI.View = {
+export const ${scaffoldBinding('view', `${namespace}_item`)}: UI.View = {
   // A views container is registered under the object it binds to: \`object\`
   // is its identity, so it declares no \`name\` or \`label\` of its own. The
   // label people see is the list view's, below.
-  object: ${binding}.name,
+  object: ${object}.name,
   list: {
     label: 'All ${starterObjectPlural(namespace)}',
     type: 'grid',
@@ -930,14 +939,12 @@ ${fields.map((field) => `      { field: '${field}' },`).join('\n')}
     pagination: { pageSize: 25 },
   },
 };
-
-export default ${binding}Views;
 `;
 }
 
 /** The views barrel line `os g view <namespace>_item` appends. */
 function starterViewExport(namespace: string): string {
-  return `export { default as ${toCamelCase(namespace)}Item } from '${barrelModuleSpecifier(`${namespace}_item.view.ts`)}';`;
+  return barrelExportLine('view', `${namespace}_item`, barrelModuleSpecifier(`${namespace}_item.view.ts`)).line;
 }
 
 /**
@@ -1069,7 +1076,7 @@ describe('this app', () => {
       'src/objects/__name___item.object.ts': (_name, namespace) => `import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 ${starterObjectExportsNote(['src/apps/main.app.ts', `src/views/${namespace}_item.view.ts`])}
-export const ${toCamelCase(namespace)}Item = ObjectSchema.create({
+export const ${starterObjectBinding(namespace)} = ObjectSchema.create({
   name: '${namespace}_item',
   label: '${toTitleCase(namespace)} Item',
   fields: {
@@ -1114,15 +1121,13 @@ export const ${toCamelCase(namespace)}Item = ObjectSchema.create({
   // widen access safely: https://objectstack.ai/docs/permissions/sharing-rules
   sharingModel: 'private',
 });
-
-export default ${toCamelCase(namespace)}Item;
 `,
       // The starter app: what the Console lists beside the platform's own
       // apps, with the starter object as its one navigation entry. The bytes
       // `os g app main --object <namespace>_item` writes, the object bound by
       // import instead of by its typed-out name.
       'src/apps/index.ts': wiredBarrelExporting('app', () => [
-        `export { default as main } from '${barrelModuleSpecifier('main.app.ts')}';`,
+        barrelExportLine('app', 'main', barrelModuleSpecifier('main.app.ts')).line,
       ]),
       'src/apps/main.app.ts': (name, namespace) => `import * as UI from '@objectstack/spec/ui';
 ${starterObjectImport(namespace)}
@@ -1141,20 +1146,18 @@ ${starterObjectImport(namespace)}
 // The object is referenced through its import, never as a typed-out name, so
 // renaming it moves this entry with it. When you delete the starter object,
 // delete its entry below too.
-const mainApp: UI.App = {
+export const ${scaffoldBinding('app', 'main')}: UI.App = {
   name: '${namespace}_starter_app',
   label: '${toTitleCase(name)}',
   navigation: [
     {
-      id: \`\${${toCamelCase(namespace)}Item.name}_nav\`,
+      id: \`\${${starterObjectBinding(namespace)}.name}_nav\`,
       type: 'object',
       label: '${starterObjectPlural(namespace)}',
-      objectName: ${toCamelCase(namespace)}Item.name,
+      objectName: ${starterObjectBinding(namespace)}.name,
     },
   ],
 };
-
-export default mainApp;
 `,
       // The starter object's list view: what the app's entry above opens.
       'src/views/index.ts': wiredBarrelExporting('view', (_name, namespace) => [starterViewExport(namespace)]),
@@ -1230,7 +1233,7 @@ ${renderWiredStackKeys()}
       'src/objects/__name___item.object.ts': (_name, namespace) => `import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 ${starterObjectExportsNote([`src/views/${namespace}_item.view.ts`])}
-export const ${toCamelCase(namespace)}Item = ObjectSchema.create({
+export const ${starterObjectBinding(namespace)} = ObjectSchema.create({
   name: '${namespace}_item',
   label: '${toTitleCase(namespace)} Item',
   fields: {
@@ -1249,8 +1252,6 @@ export const ${toCamelCase(namespace)}Item = ObjectSchema.create({
   // widen access safely: https://objectstack.ai/docs/permissions/sharing-rules
   sharingModel: 'private',
 });
-
-export default ${toCamelCase(namespace)}Item;
 `,
       // The starter object's list view, and no app (#32212). A view travels
       // with its object: a host that lists the object in its own navigation
@@ -1387,10 +1388,6 @@ describe('this project', () => {
     },
   },
 };
-
-function toCamelCase(str: string): string {
-  return str.replace(/[-_]([a-z])/g, (_, c) => c.toUpperCase());
-}
 
 function toTitleCase(str: string): string {
   return str.replace(/[-_]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());

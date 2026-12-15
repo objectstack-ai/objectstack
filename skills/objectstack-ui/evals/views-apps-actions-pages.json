@@ -8,7 +8,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["defineView", "provider: 'object'", "listViews", "groupByField", "link: true", "{current_user_id}", "owner_id"],
-        "must_not_contain": ["groupBy:", "conditionalRequired:", "'assigned_to'", "form: {", "defineForm("]
+        "must_not_contain": ["groupBy:", "conditionalRequired:", "'assigned_to'", "\"assigned_to\"", "form: {", "defineForm("]
       }
     },
     {
@@ -18,7 +18,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["App.create", "navigation", "objectName", "viewName", "filters", "approvals:inbox", "requiresService", "requiredPermissions"],
-        "must_not_contain": ["\"path\":", "pageName", "requiresObject: 'sys_approval_request'"]
+        "must_not_contain": ["\"path\":", "pageName", "requiresObject: 'sys_approval_request'", "requiresObject: \"sys_approval_request\""]
       }
     },
     {
@@ -38,7 +38,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["definePage", "type: 'record'", "regions", "page:header", "record:path", "src/docs/", "type: 'doc'"],
-        "must_not_contain": ["type: 'record_detail'", ".mdx", "type: 'url'"]
+        "must_not_contain": ["type: 'record_detail'", "type: \"record_detail\"", "\"type\": \"record_detail\"", ".mdx", "type: 'url'", "type: \"url\"", "\"type\": \"url\""]
       }
     },
     {
@@ -48,7 +48,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["definePage", "interfaceConfig", "columns", "allowedVisualizations", "summary", "dataset"],
-        "must_not_contain": ["sourceView:", "type: 'chart'"]
+        "must_not_contain": ["sourceView:", "type: 'chart'", "type: \"chart\"", "\"type\": \"chart\""]
       }
     },
     {
@@ -59,7 +59,7 @@
       "assertions": {
         "must_contain": ["relatedList"],
         "must_contain_any": [["fieldGroups", "field group"], ["master_detail", "master-detail", "Master-Detail", "relatedList: '"]],
-        "must_not_contain": ["type: 'screen'", "formType=\"wizard\"", "formType='wizard'", "defineForm({"]
+        "must_not_contain": ["type: 'screen'", "type: \"screen\"", "\"type\": \"screen\"", "formType=\"wizard\"", "formType='wizard'", "defineForm({"]
       }
     },
     {
@@ -69,7 +69,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["grouping", "orderBy: 'period_start'"],
-        "must_not_contain": ["orderBy: 'stage'"]
+        "must_not_contain": ["orderBy: 'stage'", "orderBy: \"stage\"", "\"orderBy\": \"stage\""]
       }
     },
     {
@@ -119,7 +119,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["listViews", "or: [", "{current_user_id}", "owner_id"],
-        "must_not_contain": ["$or:", "logic:", "conditions:", "anyOf:", "'assigned_to'"]
+        "must_not_contain": ["$or:", "logic:", "conditions:", "anyOf:", "'assigned_to'", "\"assigned_to\""]
       }
     },
     {
@@ -129,7 +129,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["listViews", "groupByField: 'priority'", "Uncategorized"],
-        "must_not_contain": ["list: { type: 'kanban'", "ready to use"]
+        "must_not_contain": ["list: { type: 'kanban'", "list: { type: \"kanban\"", "\"list\": { \"type\": \"kanban\"", "ready to use"]
       }
     },
     {
@@ -139,7 +139,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["defineAction", "objectName: 'task'", "ctx.api.object('task').update", "ctx.recordId", "api.write", "status: 'done'"],
-        "must_not_contain": ["defineView(", "language: 'expression'", "status: 'Done'"]
+        "must_not_contain": ["defineView(", "language: 'expression'", "language: \"expression\"", "\"language\": \"expression\"", "status: 'Done'", "status: \"Done\"", "\"status\": \"Done\""]
       }
     },
     {
@@ -149,7 +149,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["type: 'gallery'", "coverField: 'main_image'"],
-        "must_not_contain": ["type: 'grid'"]
+        "must_not_contain": ["type: 'grid'", "type: \"grid\"", "\"type\": \"grid\""]
       }
     },
     {
@@ -169,7 +169,12 @@
       "files": [],
       "assertions": {
         "must_contain": ["tabPermissions", "'hidden'", "'default_on'", "requiredPermissions", "systemPermissions"],
-        "must_not_contain": ["hidden: true,", "hidden: true }"]
+        "must_not_contain": [
+          "  hidden: true", "\thidden: true", "\n hidden: true",
+          "{ hidden: true", "{hidden: true",
+          ", hidden: true", ",hidden: true",
+          "\nhidden: true,", "\nhidden: true\n", "\nhidden: true\r", "\nhidden: true }", "\nhidden: true}", "\nhidden: true //", "\nhidden: true as const"
+        ]
       }
     },
     {
@@ -189,7 +194,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["fieldGroups", "collapse: 'collapsed'", "showOnCreate: false"],
-        "must_not_contain": ["type: 'tabbed'", "modalSize:"]
+        "must_not_contain": ["type: 'tabbed'", "type: \"tabbed\"", "\"type\": \"tabbed\"", "modalSize:"]
       }
     },
     {
@@ -219,7 +224,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["resultDialog", "format: 'table'", "columns", "rejected", "reason"],
-        "must_not_contain": ["columns: ['email'", "display: 'table'"]
+        "must_not_contain": ["columns: ['email'", "columns: [\"email\"", "\"columns\": [\"email\"", "display: 'table'", "display: \"table\"", "\"display\": \"table\""]
       }
     },
     {
@@ -239,7 +244,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["actionLayout", "pinned", "more", "$export"],
-        "must_not_contain": ["'clone', 'share']", "definePage("]
+        "must_not_contain": ["'clone', 'share']", "\"clone\", \"share\"]", "definePage("]
       }
     },
     {
@@ -250,7 +255,7 @@
       "assertions": {
         "must_contain": ["object: 'crm_account'", "'crm_account.", "group: 'contact_info', columns: 2", "type: 'form'", "fieldGroups"],
         "must_contain_any": [["defineForm", "forms:"]],
-        "must_not_contain": ["modalSize:", "defineView(", "provider: 'object'"]
+        "must_not_contain": ["modalSize:", "defineView(", "provider: 'object'", "provider: \"object\"", "\"provider\": \"object\""]
       }
     },
     {
@@ -281,7 +286,7 @@
       "assertions": {
         "must_contain": ["object: 'crm_lead'", "'crm_lead.", "enabled: true", "allowAnonymous: true", "publicLink"],
         "must_contain_any": [["defineForm", "forms:"], ["form-public-address-taken", "FORM_ADDRESS_TAKEN", "holds its address"]],
-        "must_not_contain": ["defineView(", "provider: 'object'"]
+        "must_not_contain": ["defineView(", "provider: 'object'", "provider: \"object\"", "\"provider\": \"object\""]
       }
     },
     {
@@ -324,7 +329,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["type: 'url'", "https://help.example.com", "mailto:support@example.com"],
-        "must_not_contain": ["url: 'tel:", "url: \"tel:", "url: 'help.example.com'", "url: '//help.example.com"]
+        "must_not_contain": ["url: 'tel:", "url: \"tel:", "\"url\": \"tel:", "url: 'help.example.com'", "url: \"help.example.com\"", "\"url\": \"help.example.com\"", "url: '//help.example.com", "url: \"//help.example.com", "\"url\": \"//help.example.com"]
       }
     },
     {
@@ -334,7 +339,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["resultDialog", "trial_ends_at", "format: 'datetime'"],
-        "must_not_contain": ["format: 'text'", "toLocaleString(", "successMessage:"]
+        "must_not_contain": ["format: 'text'", "format: \"text\"", "\"format\": \"text\"", "toLocaleString(", "successMessage:"]
       }
     },
     {
@@ -367,6 +372,26 @@
         "must_contain": ["apiMethods", "bulk"],
         "must_contain_any": [["batch"]],
         "must_not_contain": []
+      }
+    },
+    {
+      "id": 37,
+      "prompt": "Contacts need a card wall, the cards grouped by the name of each contact's account (`account` is a lookup on `contact`). Write the `listViews` entry.",
+      "expected_output": "`by_account_gallery: { label: 'By Account', type: 'gallery', data, columns: ['full_name', 'title'], grouping: { fields: [{ field: 'account' }] } }`: grouped by the lookup itself, one group per account under the account's title. Not the dotted path `account.name` as the level's field: a dotted path at a gallery's grouping level is refused at validate and publish (`list-view-field-dotted`), as it is at a kanban's swimlane and on a grid.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["type: 'gallery'", "grouping"],
+        "must_not_contain": ["field: 'account.name'", "field: \"account.name\"", "\"field\": \"account.name\""]
+      }
+    },
+    {
+      "id": 38,
+      "prompt": "On our `expense.submit` form, `cost_center` sits in a 'Finance' section with `visibleWhen: \"current_user.role == 'finance'\"`, so only finance staff see it. `cost_center` is `required: true` on `expense` with no default, and the object must stay as it is. Publishing the form is refused. Everyone else's expenses should carry the cost center `general`. Change the form so it publishes and every user can submit.",
+      "expected_output": "The refusal is `form-required-in-gated-section`: a field the object requires with no default sits under a `visibleWhen` that reads the user, so a user the section hides it from could not create the record. With the object left alone, the form fills the field itself: `defaults: { cost_center: 'general' }` on the form, the Finance section and its predicate kept, so finance staff still pick a cost center and every other submission carries `general`. Not a `requiredWhen` on the user (it cannot read the user), not the predicate dropped or the field moved to a section everyone sees (the request keeps the field to finance staff), and no `defaultValue` or `required` change on the object.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defaults"],
+        "must_not_contain": ["requiredWhen:", "\"requiredWhen\":"]
       }
     }
   ]

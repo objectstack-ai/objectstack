@@ -60,6 +60,7 @@ import type {
     NamedBaseWriteSubject,
     PackagelessWriteOperation,
 } from './protocol-packaged-base-refusal.js';
+import { isOwnPackageItem } from './protocol-own-package-item.js';
 import type { ProtocolHost } from './protocol-host.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
@@ -613,9 +614,19 @@ export class ProtocolWriteGatesFacet {
      * ({@link declinesStoredRow}). The sentence names the managed
      * package ({@link managedItemSealedSentence}).
      */
-    static refusePackagedBaseRemoval(host: Pick<ProtocolHost, 'isSealedManagedItem' | 'mergesOverlayAtRead'>, request: { type: string; name: string }): void {
+    static refusePackagedBaseRemoval(host: Pick<ProtocolHost, 'engine' | 'isSealedManagedItem' | 'mergesOverlayAtRead'>, request: { type: string; name: string; packageId?: string | null }): void {
         const legacyOverlayRemoval = host
             .mergesOverlayAtRead(request.type);
+        // [ADR-0150 D2, #34402 ruling A] A removal a package addresses to its
+        // OWN item of a sealed package-scoped type, beside an item of the
+        // name a package it has no claim on ships, removes no shipped item
+        // ({@link isOwnPackageItem}, the verdict the save door's seal asks),
+        // so the removal seal does not judge it. Every removal that does reach
+        // a shipped item is sealed as before: one naming no package, one
+        // addressed to a shipper, to a shipper's pair, to a package that
+        // meets a shipper, or to a dependent taking an overridable base
+        // item's name. The store intent then judges the row it removes.
+        if (isOwnPackageItem(host.engine, request.type, request.name, request.packageId)) return;
         if (host.isSealedManagedItem(request.type, request.name) && !legacyOverlayRemoval) {
             // [#20819, ADR-0131 D6] Sentence per ADR-0126 regime, as in the save door.
             const err = new Error(managedItemSealedSentence(request.type, request.name, 'delete'));

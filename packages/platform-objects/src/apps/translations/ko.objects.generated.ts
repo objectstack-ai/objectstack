@@ -202,6 +202,21 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "사용자 차단 해제",
         successMessage: "사용자 차단 해제됨"
       },
+      deactivate_managed_user: {
+        label: "사용자 비활성화",
+        description: "이 사용자를 비활성화할까요? 즉시 로그아웃되고 호스팅 조직에서 제거되어 좌석이 해제됩니다. 다시 활성화하면 새 초대가 전송됩니다. 이 사용자가 소유한 AI 서비스 계정, OAuth 앱, SCIM 자격 증명도 비활성화되며 복원되지 않습니다.",
+        successMessage: "사용자를 비활성화했습니다",
+        params: {
+          banReason: {
+            label: "사유"
+          }
+        }
+      },
+      reactivate_managed_user: {
+        label: "다시 활성화(초대 재전송)",
+        confirmText: "이 사용자를 다시 활성화하고 호스팅 조직으로 새 초대를 보낼까요? 초대를 수락하면 다시 로그인할 수 있습니다.",
+        successMessage: "사용자를 다시 활성화했습니다"
+      },
       unlock_user: {
         label: "계정 잠금 해제",
         successMessage: "계정 잠금 해제됨"
@@ -307,6 +322,17 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "Remove Pending User",
         confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
         successMessage: "Pending user removed"
+      },
+      resend_sso_invitation: {
+        label: "초대 재전송",
+        resultDialog: {
+          title: "초대를 다시 보냈습니다",
+          acknowledge: "완료",
+          fields: {
+            email: "이메일",
+            "host.reason": "초대가 전송되지 않음"
+          }
+        }
       },
       set_user_password: {
         label: "비밀번호 설정",
@@ -519,6 +545,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       sso_provider_id: {
         label: "SSO 공급자",
         help: "이 세션이 로그인할 때 거친 SSO 공급자(있는 경우)입니다. 해당 공급자를 삭제하면 세션이 종료됩니다. 시스템에서 관리합니다."
+      },
+      sso_provider_recorded: {
+        label: "로그인 기록됨",
+        help: "이 세션이 로그인 방식(SSO 공급자 또는 없음)을 기록하는지 여부입니다. 시스템에서 관리하며 제공되지 않습니다."
       },
       active_organization_id: {
         label: "활성 조직"

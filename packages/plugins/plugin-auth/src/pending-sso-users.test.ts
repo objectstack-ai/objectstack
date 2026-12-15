@@ -1139,16 +1139,21 @@ function actionCall(name: string, userId: string, collected: Record<string, unkn
 // `target`. CONTROL: an action whose door needs the plugin stays hidden there.
 
 describe('[#33759] Ban / Unban are offered and work without the admin plugin', () => {
+  // [#41302] On a managed kernel a person's row is offered the managed pair
+  // (Deactivate User / Reactivate (Resend Invitation)), the same two doors in
+  // words that name the hosting organization; the plain pair is hidden there.
   it.each([
-    ['unmanaged', false],
-    ['managed', true],
-  ] as const)('%s kernel: Ban is offered and refuses the next session, then Unban is offered and restores it', async (_kind, managed) => {
+    ['unmanaged', false, 'ban_user', 'unban_user'],
+    ['managed', true, 'deactivate_managed_user', 'reactivate_managed_user'],
+  ] as const)('%s kernel: deactivation is offered and refuses the next session, then reactivation is offered and restores it', async (_kind, managed, banName, unbanName) => {
     const s = managed ? await managedStage() : await stage();
     expect((s.manager.getPublicConfig() as any).features.admin, 'this kernel serves features.admin off').toBe(false);
 
-    expect(offeredOn(s, 'ban_user', s.row(EMAILS.member)!)).toBe(true);
-    expect(offeredOn(s, 'unban_user', s.row(EMAILS.member)!)).toBe(false);
-    const ban = actionCall('ban_user', s.ids.member, { banReason: 'left the company' });
+    expect(offeredOn(s, banName, s.row(EMAILS.member)!)).toBe(true);
+    expect(offeredOn(s, unbanName, s.row(EMAILS.member)!)).toBe(false);
+    if (managed) expect(offeredOn(s, 'ban_user', s.row(EMAILS.member)!), 'the plain pair is hidden on a managed person').toBe(false);
+    const ban = actionCall(banName, s.ids.member, { banReason: 'left the company' });
+    expect(ban.path).toBe('/admin/ban-user');
     const banned = await s.fire(ban.path, ban.body, s.bearers.admin);
     expect(banned.status, await banned.clone().text()).toBe(200);
     expect(s.row(EMAILS.member)!.banned).toBe(true);
@@ -1158,9 +1163,11 @@ describe('[#33759] Ban / Unban are offered and work without the admin plugin', (
     expect(refused.code).toBe(BANNED_USER_SESSION_REFUSAL.code);
     expect(s.rowsOf('sys_session', s.ids.member)).toHaveLength(0);
 
-    expect(offeredOn(s, 'unban_user', s.row(EMAILS.member)!)).toBe(true);
-    expect(offeredOn(s, 'ban_user', s.row(EMAILS.member)!)).toBe(false);
-    const unban = actionCall('unban_user', s.ids.member);
+    expect(offeredOn(s, unbanName, s.row(EMAILS.member)!)).toBe(true);
+    expect(offeredOn(s, banName, s.row(EMAILS.member)!)).toBe(false);
+    if (managed) expect(offeredOn(s, 'unban_user', s.row(EMAILS.member)!), 'the plain pair is hidden on a managed person').toBe(false);
+    const unban = actionCall(unbanName, s.ids.member);
+    expect(unban.path).toBe('/admin/unban-user');
     const unbanned = await s.fire(unban.path, unban.body, s.bearers.admin);
     expect(unbanned.status, await unbanned.clone().text()).toBe(200);
     expect(s.row(EMAILS.member)!.banned).toBe(false);
@@ -2086,5 +2093,50 @@ describe('[#34651] the import result table reads members of a real row answer', 
       .map((path) => path.split('.')[0]!)
       .filter((member) => !rows.some((row) => Object.hasOwn(row, member)));
     expect(unanswered, `row answers: ${JSON.stringify(rows)}`).toEqual([]);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [#41302] admin/roster-states: the host's roster states, mounted and gated
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('[#41302] admin/roster-states answers what the host reports, behind the platform-admin gate', () => {
+  const LAPSED = { state: 'invitation_lapsed', since: '2026-12-14T10:00:00.000Z' } as const;
+  const reportingHost = (asked: string[][]): EnvironmentUserHost => ({
+    userAdded: () => {},
+    userDeactivated: () => {},
+    userReactivated: () => {},
+    readRosterStates: async (ids) => {
+      asked.push([...ids]);
+      return { [ids[0]!]: LAPSED, usr_not_asked: { state: 'removed_from_organization', since: LAPSED.since } };
+    },
+  });
+
+  it('managed: a platform administrator reads the states of the ids they name', async () => {
+    const asked: string[][] = [];
+    const s = await managedStage({ host: reportingHost(asked) });
+    const res = await s.fire('/admin/roster-states', { userIds: [s.ids.member, s.ids.idp] }, s.bearers.admin);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, data: { states: { [s.ids.member]: LAPSED } } });
+    expect(asked).toEqual([[s.ids.member, s.ids.idp]]);
+  });
+
+  it('a caller without platform-admin standing is refused and no host is asked', async () => {
+    const asked: string[][] = [];
+    const s = await managedStage({ host: reportingHost(asked) });
+    const v = await verdict(await s.fire('/admin/roster-states', { userIds: [s.ids.member] }, s.bearers.member));
+    expect(v.status).toBe(403);
+    expect(asked).toEqual([]);
+  });
+
+  it('CONTROL: off a managed environment, or with no host, the answer is no states', async () => {
+    const asked: string[][] = [];
+    const s = await stage({ host: reportingHost(asked) });
+    const res = await s.fire('/admin/roster-states', { userIds: [s.ids.member] }, s.bearers.admin);
+    expect(await res.json()).toEqual({ success: true, data: { states: {} } });
+    expect(asked).toEqual([]);
+    const bare = await managedStage({ host: 'none' });
+    const none = await bare.fire('/admin/roster-states', { userIds: [bare.ids.member] }, bare.bearers.admin);
+    expect(await none.json()).toEqual({ success: true, data: { states: {} } });
   });
 });

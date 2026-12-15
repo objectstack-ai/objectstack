@@ -407,6 +407,7 @@ import type {
     IFieldFileService, IMetadataService, IObjectQLEngine, ISecurityService,
 } from '@objectstack/spec/contracts';
 import { FIELD_FILE_SERVICE } from '@objectstack/spec/contracts';
+import type { II18nService } from '@objectstack/spec/contracts';
 import { EVERYONE_POSITION } from '@objectstack/spec/identity';
 import type {
     DeletePackageRequest,
@@ -430,7 +431,7 @@ import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 // [ADR-0164 D1, point 1] Step 1c-agent-bounds: every agent the install would
 // register, judged by the customer-agent bounds the package build and the
 // publish gate run.
-import { agentBoundsInstallRefusals, deliveredAgents, retiredAgentKeyInstallRefusals } from './marketplace-install-local-agent-bounds.js';
+import { agentBoundsInstallRefusals, agentSpecInstallRefusal, deliveredAgents, retiredAgentKeyInstallRefusals } from './marketplace-install-local-agent-bounds.js';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
@@ -912,6 +913,25 @@ type UnmanagedCopySeedNameStore = Pick<IObjectQLEngine, 'find'>;
  * which the import writes each dataset as.
  */
 const UNMANAGED_COPY_SEED_TYPE = 'seed';
+
+/** The i18n slots already warned about by {@link warnNoPackageTranslationSeam}. */
+const warnedNoPackageTranslationSeam = new WeakSet<object>();
+
+/**
+ * [#41089] Said once per i18n slot: the registered engine has no
+ * `replacePackageTranslations`, so an install can only merge a package's
+ * translations over its earlier ones, and an uninstall cannot withdraw them.
+ */
+function warnNoPackageTranslationSeam(ctx: PluginContext, i18nService: object, packageId: string): void {
+    if (warnedNoPackageTranslationSeam.has(i18nService)) return;
+    warnedNoPackageTranslationSeam.add(i18nService);
+    ctx.logger?.warn?.(
+        `[MarketplaceInstallLocal] the registered i18n service has no replacePackageTranslations, so "${packageId}" `
+        + 'and every later package install only ADDS translations: a key a new version drops, and every key of an '
+        + 'uninstalled package, is still served until the runtime restarts. The built-in engines '
+        + '(@objectstack/service-i18n, the core in-memory fallback) replace them at once. Said once for this service.',
+    );
+}
 
 /** [#30808] The uninstall cleanup that removes the door's record of a copy ({@link UnmanagedCopyRecord}). */
 const UNMANAGED_COPY_RECORD_UNINSTALL_CLEANUP = 'install-local:unmanaged-copy-record';
@@ -2589,6 +2609,31 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     };
 
     /**
+     * [#41089] Take an uninstalled package's translations out of the i18n
+     * slot, through its `replacePackageTranslations` seam with nothing to put
+     * back. A slot without the seam cannot withdraw them: they are served
+     * until the next restart, and the warning says so. Never throws — the
+     * uninstall has already happened.
+     */
+    private withdrawTranslations = (ctx: PluginContext, manifestId: string): void => {
+        let i18nService: (II18nService & { replacePackageTranslations?(id: string, byLocale: Record<string, never>): void }) | undefined;
+        try { i18nService = ctx.getService<II18nService>('i18n'); } catch { return; /* no slot — nothing was loaded */ }
+        if (!i18nService) return;
+        try {
+            if (typeof i18nService.replacePackageTranslations === 'function') {
+                i18nService.replacePackageTranslations(manifestId, {});
+            } else {
+                warnNoPackageTranslationSeam(ctx, i18nService, manifestId);
+            }
+        } catch (err: any) {
+            ctx.logger?.warn?.(
+                `[MarketplaceInstallLocal] uninstalled ${manifestId}, but its translations are still served until the next restart. `
+                + `Cause: ${err?.message ?? err}`,
+            );
+        }
+    };
+
+    /**
      * Fallback for {@link mergeSeedDatasetsIntoKernel} when the runtime helper is
      * unavailable (older build / mocked module). Same register-once-then-mutate:
      * read the live list through the context's OWN resolver first — a standard
@@ -3488,7 +3533,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     would refuse it later.
         //     ADR-0087 D2 — converted forward ONCE here
         //     ({@link convertPackageBodyForward}): the converted body is also
-        //     what the access check compares (2c), what registers (3), what
+        //     what [#41203] the unrunnable-code judgements (1d), the datasource
+        //     holder (2a) and the D5e gate (2b) read through the artifact
+        //     resolver, so a composed artifact's older entry is judged as it
+        //     registers, never refused raw; what the access check compares
+        //     (2c), what registers (3), what
         //     the binder binds (4c) and what the side effects replay (5). The
         //     ledger entry (4) keeps the body as installed, and rehydrate
         //     converts it again at every boot.
@@ -3533,6 +3582,27 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                             details: { refusals },
                         },
                     }, UNRUNNABLE_REFUSAL_STATUS);
+                }
+                // [#41204] Managed only: the registration stores an agent body
+                // unparsed, so each delivered agent is parsed whole here by the
+                // save door's agent schema and refused with the save door's
+                // code and status, as the unmanaged copy (which writes through
+                // that door, and is not judged here) is refused.
+                const invalid = installMode === 'unmanaged' ? undefined : agentSpecInstallRefusal(delivered);
+                if (invalid !== undefined) {
+                    return c.json({
+                        success: false,
+                        error: {
+                            code: 'INVALID_METADATA',
+                            message: `Package '${manifestId}' cannot be installed: ${invalid.message}`
+                                + `${/[.!?]$/.test(invalid.message) ? '' : '.'} Nothing was installed or written.`,
+                            details: {
+                                failedItem: { type: 'agent', name: invalid.agent },
+                                path: invalid.path,
+                                ...(invalid.packageId !== undefined ? { packageId: invalid.packageId } : {}),
+                            },
+                        },
+                    }, 422);
                 }
             }
         }
@@ -3613,7 +3683,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     undeclared throw stays a throw.
         let unrunnable: UnrunnableCode;
         try {
-            unrunnable = await this.unrunnableCode(ctx, manifest, manifestId);
+            unrunnable = await this.unrunnableCode(ctx, converted, manifestId);
         } catch (err: unknown) {
             const refused = declaredRefusalAnswer(manifestId, err);
             if (!refused) throw err;
@@ -3779,7 +3849,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     undeclared throw stays a throw.
         let heldDatasource: Awaited<ReturnType<MarketplaceInstallLocalPlugin['findHeldDatasourceName']>>;
         try {
-            heldDatasource = await this.findHeldDatasourceName(ctx, manifest, manifestId);
+            heldDatasource = await this.findHeldDatasourceName(ctx, converted, manifestId);
         } catch (err: unknown) {
             const refused = declaredRefusalAnswer(manifestId, err);
             if (!refused) throw err;
@@ -3850,7 +3920,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     undeclared throw stays a throw.
         let gate: ReturnType<MarketplaceInstallLocalPlugin['evaluateGlobalUniqueGate']>;
         try {
-            gate = this.evaluateGlobalUniqueGate(manifest, previousEntry, body, userId);
+            gate = this.evaluateGlobalUniqueGate(converted, previousEntry, body, userId);
         } catch (err: unknown) {
             const refused = declaredRefusalAnswer(manifestId, err);
             if (!refused) throw err;
@@ -4565,7 +4635,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const seeded = entries
             .map((entry) => {
                 try {
-                    return { entry, datasets: seedDatasetsOf(entry.manifest) };
+                    // [#41203] Converted as the reseed converts it: the ledger
+                    // keeps the body as installed (ADR-0087 D2).
+                    return { entry, datasets: seedDatasetsOf(this.convertPackageBodyForward(ctx, entry.manifest)) };
                 } catch (err: any) {
                     unreadBodies.push({ manifestId: entry.manifestId, why: `its seed datasets could not be read: ${err?.message ?? err}` });
                     return { entry, datasets: [] as PurgeSeedDataset[] };
@@ -4798,6 +4870,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // withdrawal: the package stays loaded until the restart, its datasets
         // with it.
         if (!withdrawal) await this.withdrawSeedDatasets(ctx, manifestId);
+        // [#41089] …and its translations leave the i18n slot, under the id the
+        // install loaded them under ({@link applySideEffects}), so its labels,
+        // help texts and option names stop being served with no restart. Never
+        // on a refused withdrawal, for the same reason as the datasets.
+        if (!withdrawal) this.withdrawTranslations(ctx, manifestId);
         const copies: UninstallCleanupOutcome[] = [];
         for (const memberId of withdrawn) {
             const kept = await this.withdrawObjectCopies(ctx, memberId);
@@ -7165,7 +7242,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         attempted: string,
     ): { datasets: PurgeSeedDataset[] } | { response: Response } => {
         try {
-            return { datasets: seedDatasetsOf(entry.manifest) };
+            // [#41203] Converted as the reseed converts it: the ledger keeps
+            // the body as installed (ADR-0087 D2).
+            return { datasets: seedDatasetsOf(this.convertPackageBodyForward(ctx, entry.manifest)) };
         } catch (cause) {
             return {
                 response: this.unreadableLedgerEntry(c, ctx, manifestId, { file: this.ledger.fileNameOf(manifestId), cause }, attempted),
@@ -8256,39 +8335,52 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // top-level `translations`, and the top-level read loaded none of its
         // labels. A resolver refusal lands in this step's catch, as any other
         // failure of it does.
+        //
+        // [#41089] The bundles REPLACE what this package loaded before, through
+        // the slot's `replacePackageTranslations` seam: a key an upgrade or a
+        // reinstall dropped stops resolving at once, instead of staying under
+        // the deep-merge until a restart. Not behind "the package ships
+        // bundles": a version that ships none withdraws the previous one's.
+        // A slot without the seam (a third-party engine) is loaded as before
+        // and warned about once.
         try {
             const bundles: Array<Record<string, unknown>> = [];
             bundles.push(...(resolveStackCollection(manifest, 'translations') as Array<Record<string, unknown>>));
 
-            if (bundles.length > 0) {
-                let i18nService: any;
-                try { i18nService = ctx.getService('i18n'); } catch { /* not registered */ }
-                if (!i18nService) {
-                    try {
-                        const mod = await import('@objectstack/core');
-                        const createMemoryI18n = (mod as any).createMemoryI18n;
-                        if (typeof createMemoryI18n === 'function') {
-                            i18nService = createMemoryI18n();
-                            (ctx as any).registerService?.('i18n', i18nService);
-                            ctx.logger?.info?.(`[MarketplaceInstallLocal] auto-registered in-memory i18n fallback for "${appId}"`);
-                        }
-                    } catch { /* fallback unavailable */ }
+            let i18nService: any;
+            try { i18nService = ctx.getService('i18n'); } catch { /* not registered */ }
+            if (!i18nService && bundles.length > 0) {
+                try {
+                    const mod = await import('@objectstack/core');
+                    const createMemoryI18n = (mod as any).createMemoryI18n;
+                    if (typeof createMemoryI18n === 'function') {
+                        i18nService = createMemoryI18n();
+                        (ctx as any).registerService?.('i18n', i18nService);
+                        ctx.logger?.info?.(`[MarketplaceInstallLocal] auto-registered in-memory i18n fallback for "${appId}"`);
+                    }
+                } catch { /* fallback unavailable */ }
+            }
+            if (typeof i18nService?.replacePackageTranslations === 'function') {
+                for (const bundle of bundles) {
+                    for (const data of Object.values(bundle ?? {})) if (data && typeof data === 'object') translationsLoaded++;
                 }
-                if (i18nService?.loadTranslations) {
-                    for (const bundle of bundles) {
-                        for (const [locale, data] of Object.entries(bundle)) {
-                            if (data && typeof data === 'object') {
-                                try {
-                                    i18nService.loadTranslations(locale, data as Record<string, unknown>);
-                                    translationsLoaded++;
-                                } catch (err: any) {
-                                    ctx.logger?.warn?.(`[MarketplaceInstallLocal] failed to load ${appId} translations for ${locale}: ${err?.message ?? err}`);
-                                }
+                i18nService.replacePackageTranslations(appId, bundles);
+                ctx.logger?.info?.(`[MarketplaceInstallLocal] loaded ${translationsLoaded} locale bundle(s) for ${appId}, replacing its earlier ones`);
+            } else if (bundles.length > 0 && i18nService?.loadTranslations) {
+                warnNoPackageTranslationSeam(ctx, i18nService, appId);
+                for (const bundle of bundles) {
+                    for (const [locale, data] of Object.entries(bundle)) {
+                        if (data && typeof data === 'object') {
+                            try {
+                                i18nService.loadTranslations(locale, data as Record<string, unknown>);
+                                translationsLoaded++;
+                            } catch (err: any) {
+                                ctx.logger?.warn?.(`[MarketplaceInstallLocal] failed to load ${appId} translations for ${locale}: ${err?.message ?? err}`);
                             }
                         }
                     }
-                    ctx.logger?.info?.(`[MarketplaceInstallLocal] loaded ${translationsLoaded} locale bundle(s) for ${appId}`);
                 }
+                ctx.logger?.info?.(`[MarketplaceInstallLocal] loaded ${translationsLoaded} locale bundle(s) for ${appId}`);
             }
         } catch (err: any) {
             ctx.logger?.warn?.(`[MarketplaceInstallLocal] i18n side-effect failed for ${appId}: ${err?.message ?? err}`);

@@ -76,6 +76,7 @@ import { ACTION_TARGET_ALIASES } from './action-target-aliases';
 import { ON_SUCCESS_EXECUTORS, onSuccessBesideExecutorRefusal } from './action-on-success-executor';
 import { refuseDeclarativeUpdateContradictions } from './action-declarative-update';
 import { navigationTargetRefusal } from './navigation-target';
+import { misspeltBrowserTimeZoneHole, misspeltBrowserTimeZoneHoleRefusal } from './action-target-context';
 import { listViewColumnsUnionError } from './list-columns-mix';
 import {
   ACTION_CONFIRM_TEXT_TEMPLATE_DESCRIBE,
@@ -3765,6 +3766,26 @@ function refuseUnopenableRowUrlTarget(executorKey: 'actionType' | 'type', owner:
 }
 
 /**
+ * [#41301] A page action row's `target` is forwarded to the console's runner,
+ * which fills its `${ctx.X}` holes and blanks one it cannot fill. A row is the
+ * undeclared click, so it never reaches the action door's loud 400: a hole that
+ * misspells `${ctx.browserTimeZone}` would send an empty value with no error
+ * anywhere. It is refused here as on `ActionSchema` / `InlineActionSchema`
+ * (`action.zod.ts`), with the same sentence. A host's own `ctx` member of one
+ * of those names is refused too. Beside `operation: 'update'` the
+ * declarative-update judge already refuses `target` whole, so this stands down.
+ */
+function refuseMisspeltRowBrowserTimeZoneHole(owner: string) {
+  return (row: { target?: string; operation?: unknown }, ctx: z.RefinementCtx): void => {
+    if (row.operation === 'update' || typeof row.target !== 'string') return;
+    const root = misspeltBrowserTimeZoneHole(row.target);
+    if (root !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['target'], message: misspeltBrowserTimeZoneHoleRefusal(`${owner} \`target\``, root) });
+    }
+  };
+}
+
+/**
  * The url executor's one spelling on a page action row. The console's action
  * runner keeps `'navigation'` as a local alias of `'url'`: its built-in table
  * sends the alias to `executeNavigation`, which reads `to || target ||
@@ -4166,6 +4187,7 @@ export const ActionButtonPropsSchema = lazySchema(() => strictObject({
     .describe('Object the action acts on, forwarded to the runner — the console dispatches to it instead of the page\'s object. Omit to act on the page\'s object'),
 }).superRefine(rowDeclarativeUpdate('actionType', "An `action:button`'s"))
   .superRefine(refuseUnopenableRowUrlTarget('actionType', "An `action:button`'s"))
+  .superRefine(refuseMisspeltRowBrowserTimeZoneHole("An `action:button`'s"))
   .superRefine(refuseRowUrlExecutorAlias('actionType', "An `action:button`'s `actionType: 'navigation'`"))
   .superRefine(refuseRowRetiredAskAi('actionType'))
   .superRefine(refuseRowOnSuccessBesideExecutor('actionType', "An `action:button`'s"))
@@ -4274,6 +4296,7 @@ export const ActionIconPropsSchema = lazySchema(() => strictObject({
     .describe('Object the action acts on, forwarded to the runner — the console dispatches to it instead of the page\'s object. Omit to act on the page\'s object'),
 }).superRefine(rowDeclarativeUpdate('actionType', "An `action:icon`'s"))
   .superRefine(refuseUnopenableRowUrlTarget('actionType', "An `action:icon`'s"))
+  .superRefine(refuseMisspeltRowBrowserTimeZoneHole("An `action:icon`'s"))
   .superRefine(refuseRowUrlExecutorAlias('actionType', "An `action:icon`'s `actionType: 'navigation'`"))
   .superRefine(refuseRowRetiredAskAi('actionType'))
   .superRefine(refuseRowOnSuccessBesideExecutor('actionType', "An `action:icon`'s"))
@@ -4518,6 +4541,7 @@ function buildActionGroupMember() {
   }).superRefine(rowDeclarativeUpdate('type', "An `action:group` member's"))
     .superRefine(actionContainerMemberParamsFitType('action:group'))
     .superRefine(refuseUnopenableRowUrlTarget('type', "An `action:group` member's"))
+    .superRefine(refuseMisspeltRowBrowserTimeZoneHole("An `action:group` member's"))
     .superRefine(refuseRowUrlExecutorAlias('type', "An `action:group` member's `type: 'navigation'`"))
     .superRefine(refuseRowRetiredAskAi('type'))
     .superRefine(refuseRowOnSuccessBesideExecutor('type', "An `action:group` member's"))
@@ -4550,6 +4574,7 @@ function buildActionMenuMember() {
   }, actionContainerMemberShape()).superRefine(rowDeclarativeUpdate('type', "An `action:menu` member's"))
     .superRefine(actionContainerMemberParamsFitType('action:menu'))
     .superRefine(refuseUnopenableRowUrlTarget('type', "An `action:menu` member's"))
+    .superRefine(refuseMisspeltRowBrowserTimeZoneHole("An `action:menu` member's"))
     .superRefine(refuseRowUrlExecutorAlias('type', "An `action:menu` member's `type: 'navigation'`"))
     .superRefine(refuseRowRetiredAskAi('type'))
     .superRefine(refuseRowOnSuccessBesideExecutor('type', "An `action:menu` member's"))
@@ -7436,7 +7461,7 @@ const MASTER_DETAIL_DETAIL_HISTORY =
 
 /**
  * One `object-master-detail-form` detail collection (#20928) — STRICT, and
- * exactly the eleven keys objectui's `MasterDetailForm` reads off an entry
+ * exactly the keys objectui's `MasterDetailForm` reads off an entry
  * (its `MasterDetailDetailConfig` and every `d.<key>` read in the file; read
  * points recorded in `liveness/page.json`, row `regions`), plus the
  * `sortField` tombstone ({@link MASTER_DETAIL_DETAIL_SORT_FIELD_RETIRED}).
@@ -7533,6 +7558,10 @@ function masterDetailDetailEntry() {
     minRows: z.number().optional().describe('Minimum number of rows'),
     maxRows: z.number().optional().describe('Maximum number of rows'),
     addLabel: z.string().optional().describe('Add-row button label'),
+    // [#41374] The same key and meaning as `fieldGroups[].initialRows` on the
+    // parent object: the console hands a placing group's count to the form
+    // through this entry.
+    initialRows: z.number().int().min(1).optional().describe("How many blank lines the collection starts with when the form creates a record: each starts on the child object's defaults and is neither saved nor flagged until the user edits a cell of it. Read in `create` mode only (an edit shows the stored lines and adds none), and only by a collection drawn as a grid: one drawn as a list with a per-row form ('form') starts empty. Absent: no starting lines. The console fills it from the parent's placing field group (`fieldGroups[].initialRows`)"),
   });
 }
 

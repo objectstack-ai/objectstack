@@ -10,6 +10,7 @@ import {
     requestAppCredentialToken,
     retryOnVendorTokenRefusal,
 } from './app-credential.js';
+import * as packageEntry from '../index.js';
 
 const SECRET = 'app-secret-value-0123';
 
@@ -194,5 +195,21 @@ describe('the refresh-once rule on a vendor\'s in-body token refusal — WeCom e
         const handlers = { request: async () => accepted };
         expect(retryOnVendorTokenRefusal('lark', 'feishu', handleSpy().handle, handlers)).toBe(handlers);
         expect(retryOnVendorTokenRefusal('ding', 'dingtalk', handleSpy().handle, handlers)).toBe(handlers);
+    });
+});
+
+describe('the package entry exports the exchange (ADR-0143 D2.2, open tier)', () => {
+    it('serves requestAppCredentialToken and APP_CREDENTIAL_EXCHANGES from the package entry, the same bindings as the module', () => {
+        expect(packageEntry.requestAppCredentialToken).toBe(requestAppCredentialToken);
+        expect(packageEntry.APP_CREDENTIAL_EXCHANGES).toBe(APP_CREDENTIAL_EXCHANGES);
+        expect(Object.keys(packageEntry.APP_CREDENTIAL_EXCHANGES).sort()).toEqual(['dingtalk', 'feishu', 'wecom']);
+    });
+
+    it('runs an exchange through the package-entry binding', async () => {
+        const { impl } = fetchAnswering(() => json({ code: 0, access_token: 't-entry', expires_in: 7200, token_type: 'Bearer' }));
+        const token = await packageEntry.requestAppCredentialToken({
+            connector: 'lark', exchange: packageEntry.APP_CREDENTIAL_EXCHANGES.feishu, appId: 'cli_a1', appSecret: SECRET, fetch: impl, now: () => 1_000,
+        });
+        expect(token.accessToken).toBe('t-entry');
     });
 });

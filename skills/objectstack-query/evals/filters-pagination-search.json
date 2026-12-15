@@ -28,7 +28,13 @@
       "files": [],
       "assertions": {
         "must_contain": ["engine.aggregate(", "groupBy", "aggregations", "count_distinct", "alias"],
-        "must_not_contain": ["distinct: true,", "distinct: true }", "orderBy:"]
+        "must_not_contain": [
+          "  distinct: true", "\tdistinct: true", "\n distinct: true",
+          "{ distinct: true", "{distinct: true",
+          ", distinct: true", ",distinct: true",
+          "\ndistinct: true,", "\ndistinct: true\n", "\ndistinct: true\r", "\ndistinct: true }", "\ndistinct: true}", "\ndistinct: true //", "\ndistinct: true as const",
+          "orderBy:"
+        ]
       }
     },
     {
@@ -38,7 +44,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["searchFields", "expand", "fields", "stored", "owner_id"],
-        "must_not_contain": ["'project_id.name'", "fuzzy:"]
+        "must_not_contain": ["'project_id.name'", "\"project_id.name\"", "fuzzy:"]
       }
     },
     {
@@ -58,7 +64,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["$now: true", "addDays", "$field: 'grace_days_offset'", "$lt"],
-        "must_not_contain": ["subDays:", "type: 'formula'"]
+        "must_not_contain": ["subDays:", "type: 'formula'", "type: \"formula\""]
       }
     },
     {
@@ -98,7 +104,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["plan_week: '{current_iso_week}'", "{current_week_start}", "{current_week_end}"],
-        "must_not_contain": ["{current_week}", "ship_date: '{current_iso_week}'"]
+        "must_not_contain": ["{current_week}", "ship_date: '{current_iso_week}'", "ship_date: \"{current_iso_week}\""]
       }
     }
   ]

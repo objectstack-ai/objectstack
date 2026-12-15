@@ -281,7 +281,9 @@ See `ui/AGENTS.md` for the app-id / localStorage / auth gotchas.
     `docs/NORTH-STAR.md`, `.claude/**`, `skills/**`, `AGENTS.md`, `CLAUDE.md`, `.github/workflows/**`, under `ui/`
     `ui/docs/adr/**`, `ui/.claude/**`, `ui/skills/**`, `ui/AGENTS.md`, `ui/CLAUDE.md` and `ui/.github/workflows/**`, and
     the guard itself: `scripts/pm/check-governed-queue-guard.mjs`, `scripts/pm/record-recognisers.mjs`,
-    `scripts/pm/dispatch-gates.mjs` and the register, `GOVERNED_SURFACES` in `scripts/pm/check-governed-merges.mjs`,
+    `scripts/pm/dispatch-gates.mjs`, `scripts/pm/governed-instruments.mjs`, `scripts/pm/clause2-line.mjs`,
+    `scripts/pm/git-history.mjs`, `scripts/git-env.mjs`, `scripts/invoked-as.mjs`, `scripts/import-prerequisite.mjs`,
+    `scripts/cli-build-prerequisite.mjs` and the register, `GOVERNED_SURFACES` in `scripts/pm/check-governed-merges.mjs`,
     each row carrying its tier; adding a surface is an edit *there*, never here (`pnpm check:pm-governed-prose` pins the
     list). A fork PR (head repo ≠ base repo) is a proposal, never a delivery, whatever its paths: no AI seat readies,
     queues, arms auto-merge on or approves it; the owning seat adopts the diff onto an internal branch and lands that.

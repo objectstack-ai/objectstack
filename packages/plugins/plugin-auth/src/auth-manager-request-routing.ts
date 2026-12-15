@@ -266,7 +266,8 @@ export async function handleRequest(this: Pick<RequestRoutingHost, 'config' | 'b
   // means something because "deleteManyWithHooks" occurs 8 times in it, so
   // the search does reach the text. (The session call is now conditional on
   // `!secondaryStorage || storeSessionInDatabase`; ObjectStack wires no
-  // `secondaryStorage` — deliberately, see `session-tombstone.ts` — so all
+  // `secondaryStorage` — the host option is retired, see
+  // `host-session-cache-retired.ts` — so all
   // three fire here.) Anything
   // that refuses the LAST of those three leaves the first two committed: the
   // credential rows are gone, the `sys_user` row is not, and the deployment

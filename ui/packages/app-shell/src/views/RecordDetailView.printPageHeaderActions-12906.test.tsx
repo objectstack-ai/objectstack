@@ -270,7 +270,7 @@ describe('RecordDetailView — a print page draws the record’s header actions 
     // resolves the target's `{id}` from the record named here (objectstack#27611).
     expect(onPrintPage.url.endsWith(`/api/v1/actions/${OBJECT_NAME}/submit_signoff`)).toBe(true);
     expect(onPrintPage.method).toBe('POST');
-    expect(onPrintPage.body).toEqual({ recordId: RECORD_ID, params: {} });
+    expect(onPrintPage.body).toEqual({ recordId: RECORD_ID, params: {}, browserTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
 
     cleanup();
     await mountRecordPage([]);

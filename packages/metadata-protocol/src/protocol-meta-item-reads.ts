@@ -27,6 +27,7 @@ import {
 } from '@objectstack/core';
 import { isPairOf, isSecurityCatalogType, itemDiscriminator } from '@objectstack/metadata-core';
 import { boundObjectOf, storedItemPackageId } from '@objectstack/metadata/stored-item-package';
+import { isOwnPackageItem } from './protocol-own-package-item.js';
 import type { FlowRegistration } from '@objectstack/spec/api';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { pluralToSingular } from '@objectstack/spec/shared';
@@ -490,14 +491,20 @@ export function serviceCopyOfAnotherPackage(
  * When X holds no item of the name, a read (`options.refuse`) is refused
  * `409 not-held-by-qualifier` naming each package that holds it (ruling
  * 6917064203 on #34398), as the exact qualifier refuses the covered types; X
- * need not be an installed package. Any other caller (the save's credential
- * carry-forward) gets nothing, so it carries nothing.
+ * need not be an installed package.
  *
- * Before, a package that holds no item of the name answered `getItem`'s last
- * tier, the first composite across packages: another package's item, under
- * X's envelope. Unchanged: an item bound to no package (the environment's
- * entry, which answers first), an item stamped X, a customization pair's
- * item, a stamp the registry does not know, and an `object`.
+ * The read's history: before this rule, a read naming a package that holds
+ * no item of the name answered `getItem`'s last tier, the first composite
+ * across packages: another package's item, under X's envelope. Unchanged for
+ * a read: an item bound to no package (the environment's entry, which answers
+ * first), an item stamped X, a customization pair's item, a stamp the
+ * registry does not know, and an `object`.
+ *
+ * The save's credential carry-forward asks it too, at a package address of
+ * any type, with no `options.refuse`: where X holds no item of the name it
+ * gets nothing, so it carries nothing. It then applies its own stricter test
+ * (`codeLayerOfAnotherPackage`), under which a stamp the registry does not
+ * know counts as another package's.
  *
  * ⛔ Not a security catalog type (`position`, `capability`; ADR-0131 D3):
  * the registry keeps one package holder of such a name, resolved by name
@@ -1643,6 +1650,18 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             request.type, request.name, envelopePackageId(request.packageId, item), bundleMemberOf(request.type, item),
             artifactOwner,
         );
+    // [#34402 ruling A, R2] …and a package's own item of a name another
+    // package ships ({@link isOwnPackageItem}) wears no other package's
+    // envelope. An action read naming no package that serves hr's own item
+    // (crm, the shipper, disabled) asked the artifact lookup at hr, whose
+    // by-name fallback answers crm's artifact; the item went out under crm's
+    // `_packageId` and the served face withheld it as a disabled package's.
+    const ownItemPackage = exactAddress === undefined ? storedItemPackageId(item) : undefined;
+    const envelopeArtifact = artifactItem !== undefined && ownItemPackage !== undefined
+        && (artifactItem as { _packageId?: unknown } | null)?._packageId !== ownItemPackage
+        && isOwnPackageItem(host.engine, request.type, request.name, ownItemPackage, item)
+        ? undefined
+        : artifactItem;
     // [#21738] The lock is the one item-lock resolution's, over the layers
     // this read resolved from its address: [#21803] every installed
     // package that ships the name ({@link artifactLockLayerAt}), never the
@@ -1662,7 +1681,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     let decorated = serveItem(
         host.governServedObject(
             request.type,
-            mergeArtifactProtection(request.type, item, artifactItem, itemLock),
+            mergeArtifactProtection(request.type, item, envelopeArtifact, itemLock),
         ),
     );
     // ADR-0047 — list views additionally get reference-integrity
@@ -1709,8 +1728,9 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // [#21738] The lock is the one item-lock resolution's (above), over the
     // layers this read resolved — never the served document's `_lock`.
     const artifactBacked = host.isArtifactBacked(request.type, request.name);
+    // [#34402] …at the address this read names ({@link servedLockState}).
     const lockState = host.servedLockState(
-        request.type, request.name, decorated, artifactBacked, itemLock, storedRowServed,
+        request.type, request.name, decorated, artifactBacked, itemLock, storedRowServed, request.packageId,
     );
     // [#23316] Beside `lock`, never inside `item`: the automation engine's
     // verdict on this flow ({@link resolveFlowRegistrationReader}), for an

@@ -98,6 +98,7 @@ import { refuseUserInfoForBannedUser } from './oauth-token-read-ban-refusal.js';
 import { buildTurnstileSignUpPlugin, reportHalfConfiguredTurnstile, resolveTurnstileKeys } from './turnstile-sign-up.js';
 import { readMountDoor, readRequestClientAddress } from './request-client-address.js';
 import { insecureRedirectAllowanceForBoot } from './oauth-insecure-redirect-allowance.js';
+import { toGenericOAuthConfig } from './oidc-provider-entries.js';
 
 /**
  * The `AuthManager` members the function below reads — every one of them, and
@@ -562,18 +563,9 @@ export async function buildPluginList(this: PluginListHost): Promise<any[]> {
     await this.addOptionalPlugin(plugins, 'genericOAuth', async () => {
     const { genericOAuth } = await import('better-auth/plugins/generic-oauth');
     return genericOAuth({
-      config: oidcProviders.map(p => ({
-        providerId: p.providerId,
-        ...(p.discoveryUrl ? { discoveryUrl: p.discoveryUrl } : {}),
-        ...(p.issuer ? { issuer: p.issuer } : {}),
-        ...(p.authorizationUrl ? { authorizationUrl: p.authorizationUrl } : {}),
-        ...(p.tokenUrl ? { tokenUrl: p.tokenUrl } : {}),
-        ...(p.userInfoUrl ? { userInfoUrl: p.userInfoUrl } : {}),
-        clientId: p.clientId,
-        clientSecret: p.clientSecret,
-        ...(p.scopes ? { scopes: p.scopes } : {}),
-        ...(p.pkce != null ? { pkce: p.pkce } : {}),
-      })),
+      // [ADR-0166 D2] The static fields plus the five forwarded vendor fields,
+      // picked by name (`oidc-provider-entries.ts`).
+      config: oidcProviders.map(toGenericOAuthConfig),
     });
     });
   }

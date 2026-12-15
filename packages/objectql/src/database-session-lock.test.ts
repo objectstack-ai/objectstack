@@ -20,7 +20,7 @@ import {
   databaseSessionLockPgKey,
   tryDatabaseSessionLock,
 } from './database-session-lock.js';
-import { SCHEMA_MIGRATION_LOCK_NAME, SCHEMA_MIGRATION_PG_LOCK_KEY } from './schema-migration-lock.js';
+import { acquireSchemaMigrationLock, SCHEMA_MIGRATION_LOCK_NAME, SCHEMA_MIGRATION_PG_LOCK_KEY } from './schema-migration-lock.js';
 
 interface Statement {
   sql: string;
@@ -28,7 +28,7 @@ interface Statement {
   connection: unknown;
 }
 
-/** A driver whose knex records every statement and the session it ran on, answered by `answer`. */
+/** A driver whose knex records every statement and the session it ran on, answered by `answer` (a promise answers when it settles). */
 function fakeDriver(dialect: string, answer: (sql: string, bindings: readonly unknown[]) => unknown) {
   const statements: Statement[] = [];
   const connection = { id: 'raw-1' };
@@ -45,6 +45,8 @@ function fakeDriver(dialect: string, answer: (sql: string, bindings: readonly un
         statements.push({ sql, bindings, connection: c });
         const out = answer(sql, bindings);
         if (out instanceof Error) throw out;
+        // An answer that comes later — or, for a stalled session, never.
+        if (out instanceof Promise) return out.then(shape);
         return shape(out);
       },
     }),
@@ -339,6 +341,181 @@ describe('a stalled session never hangs its holder: the probe, the release and t
     expect(await answerWithin(f.lock.release(), 0)).toBeUndefined();
     expect(f.statements).toEqual(['select pg_try_advisory_lock(?::bigint) as locked', 'select 1 as held', 'select pg_advisory_unlock(?::bigint)']);
     expect(f.closes).toEqual([f.connection]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('a stalled session never hangs its taker: each statement sent to take the lock is bounded (#35782)', () => {
+  // A connection stalled half-open — no reply and no reset — never fails a statement: it never answers at all.
+  const NEVER = () => new Promise<never>(() => {});
+  const SEEN = /^select (exists \(select 1 from pg_locks|IS_USED_LOCK)/;
+  /** The line a stalled taker throws: the lock's session, by dialect and lock name, and the statement it never answered. */
+  const stalledLine = (dialect: 'Postgres' | 'MySQL', name: string, step: string, ms: number) =>
+    `The ${dialect} session opened to take the lock '${name}' stopped answering: ${step} had no answer after ${ms} ms`;
+
+  type Settled<T> = { value: T } | { error: Error } | 'still waiting';
+  /** How `step` settled by `ms` of fake time from now: its value, its error, or 'still waiting'. */
+  async function settledWithin<T>(step: Promise<T>, ms: number): Promise<Settled<T>> {
+    let settled: Settled<T> = 'still waiting';
+    step.then((value) => { settled = { value }; }, (error: Error) => { settled = { error }; });
+    await vi.advanceTimersByTimeAsync(ms);
+    return settled;
+  }
+  /** `step` is still waiting at one millisecond short of `ms`, and has failed with a line starting `line` at `ms`. */
+  async function stallsFor(step: Promise<unknown>, ms: number, line: string): Promise<void> {
+    expect(await settledWithin(step, ms - 1)).toBe('still waiting');
+    const settled = await settledWithin(step, 1);
+    expect(settled).not.toBe('still waiting');
+    expect(settled).not.toHaveProperty('value');
+    expect((settled as { error: Error }).error.message.startsWith(line)).toBe(true);
+    expect((settled as { error: Error }).error.message).toMatch(/The lock was NOT taken, the session was closed/);
+  }
+
+  /** The run's own lock on another datasource, taken with a marker on a live session. */
+  async function ownLock(dialect: 'postgres' | 'mysql') {
+    const first = fakeDriver(dialect, (sql) => (sql.endsWith('as marked') ? { marked: dialect === 'mysql' ? 1 : true } : { locked: dialect === 'mysql' ? 1 : true }));
+    const own = await tryDatabaseSessionLock(first.driver, NAME, { ownLocks: [] });
+    if (own === null || own === 'held') throw new Error('expected a lock');
+    return own;
+  }
+
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  for (const [dialect, label, free, taken] of [['postgres', 'Postgres', false, true], ['mysql', 'MySQL', 0, 1]] as const) {
+    it(`${dialect}: a try the session never answers fails once the bound runs out — never "free", never "held" — and its session is closed`, async () => {
+      const f = fakeDriver(dialect, (sql) => (sql.endsWith('as locked') ? NEVER() : {}));
+      await stallsFor(tryDatabaseSessionLock(f.driver, NAME), DATABASE_SESSION_LOCK_ANSWER_MS, stalledLine(label, NAME, 'the try for the lock', DATABASE_SESSION_LOCK_ANSWER_MS));
+      expect(f.destroyed).toEqual([f.connection]);
+    });
+
+    it(`${dialect}: the run's marker the session never answers fails the same way, before any try`, async () => {
+      const f = fakeDriver(dialect, (sql) => (sql.endsWith('as marked') ? NEVER() : { locked: taken }));
+      await stallsFor(tryDatabaseSessionLock(f.driver, NAME, { ownLocks: [] }), DATABASE_SESSION_LOCK_ANSWER_MS, stalledLine(label, NAME, 'the run\'s marker', DATABASE_SESSION_LOCK_ANSWER_MS));
+      expect(f.statements.map((s) => s.sql).filter((sql) => sql.endsWith('as locked'))).toEqual([]);
+      expect(f.destroyed).toEqual([f.connection]);
+    });
+
+    it(`${dialect}: the check that the run already holds the lock there, unanswered, fails the try and the acquire alike — no wait line`, async () => {
+      const own = await ownLock(dialect);
+      const answer = (sql: string) => (sql.endsWith('as marked') ? { marked: taken } : SEEN.test(sql) ? NEVER() : { locked: free });
+      const tried = fakeDriver(dialect, answer);
+      const step = 'the check whether this run already holds the lock there';
+      await stallsFor(tryDatabaseSessionLock(tried.driver, NAME, { ownLocks: [own] }), DATABASE_SESSION_LOCK_ANSWER_MS, stalledLine(label, NAME, step, DATABASE_SESSION_LOCK_ANSWER_MS));
+      expect(tried.destroyed).toEqual([tried.connection]);
+      const acquired = fakeDriver(dialect, answer);
+      const onWait = vi.fn();
+      const refuse = vi.fn(() => new Error('refused'));
+      await stallsFor(
+        acquireDatabaseSessionLock(acquired.driver, { name: NAME, waitMs: 1_000, onWait, refuse, ownLocks: [own] }),
+        DATABASE_SESSION_LOCK_ANSWER_MS,
+        stalledLine(label, NAME, step, DATABASE_SESSION_LOCK_ANSWER_MS),
+      );
+      expect(onWait).not.toHaveBeenCalled();
+      expect(refuse).not.toHaveBeenCalled();
+      expect(acquired.destroyed).toEqual([acquired.connection]);
+    });
+
+    it(`${dialect}: acquire's try, unanswered, fails before the wait line`, async () => {
+      const f = fakeDriver(dialect, (sql) => (sql.endsWith('as locked') && !sql.includes('?, ?') ? NEVER() : {}));
+      const onWait = vi.fn();
+      await stallsFor(
+        acquireDatabaseSessionLock(f.driver, { name: NAME, waitMs: 1_000, onWait, refuse: () => new Error('refused') }),
+        DATABASE_SESSION_LOCK_ANSWER_MS,
+        stalledLine(label, NAME, 'the try for the lock', DATABASE_SESSION_LOCK_ANSWER_MS),
+      );
+      expect(onWait).not.toHaveBeenCalled();
+      expect(f.destroyed).toEqual([f.connection]);
+    });
+  }
+
+  it('postgres: the setting of the wait, unanswered, fails after the one wait line and sends no wait', async () => {
+    const f = fakeDriver('postgres', (sql) => (sql.startsWith('select pg_try') ? { locked: false } : sql.startsWith('set lock_timeout') ? NEVER() : {}));
+    const onWait = vi.fn();
+    await stallsFor(
+      acquireDatabaseSessionLock(f.driver, { name: NAME, waitMs: 1_000, onWait, refuse: () => new Error('refused') }),
+      DATABASE_SESSION_LOCK_ANSWER_MS,
+      stalledLine('Postgres', NAME, 'the setting of its wait', DATABASE_SESSION_LOCK_ANSWER_MS),
+    );
+    expect(onWait).toHaveBeenCalledTimes(1);
+    expect(f.statements.map((s) => s.sql)).not.toContain('select pg_advisory_lock(?::bigint)');
+    expect(f.destroyed).toEqual([f.connection]);
+  });
+
+  it('postgres: the blocking wait keeps its own timeout, and is bounded on top of it by the wait plus the bound — then fails, never as the caller\'s refusal', async () => {
+    const waitMs = 30_000;
+    const f = fakeDriver('postgres', (sql) => (sql.startsWith('select pg_try') ? { locked: false } : sql.startsWith('select pg_advisory_lock') ? NEVER() : {}));
+    const refuse = vi.fn(() => new Error('refused'));
+    await stallsFor(
+      acquireDatabaseSessionLock(f.driver, { name: NAME, waitMs, onWait: () => {}, refuse }),
+      waitMs + DATABASE_SESSION_LOCK_ANSWER_MS,
+      stalledLine('Postgres', NAME, `the wait for the lock (up to ${waitMs} ms)`, waitMs + DATABASE_SESSION_LOCK_ANSWER_MS),
+    );
+    // The database still decides the wait: its own timeout is set exactly as before.
+    expect(f.statements.map((s) => s.sql)).toContain(`set lock_timeout = ${waitMs}`);
+    expect(refuse).not.toHaveBeenCalled();
+    expect(f.destroyed).toEqual([f.connection]);
+  });
+
+  it('mysql: the blocking wait is bounded by GET_LOCK\'s own whole seconds plus the bound', async () => {
+    const f = fakeDriver('mysql', (_sql, bindings) => (bindings.length === 2 ? NEVER() : { locked: 0 }));
+    const refuse = vi.fn(() => new Error('refused'));
+    // 1.5 s rounds up to GET_LOCK's 2 s, as before.
+    await stallsFor(
+      acquireDatabaseSessionLock(f.driver, { name: NAME, waitMs: 1_500, onWait: () => {}, refuse }),
+      2_000 + DATABASE_SESSION_LOCK_ANSWER_MS,
+      stalledLine('MySQL', NAME, 'the wait for the lock (up to 2 s)', 2_000 + DATABASE_SESSION_LOCK_ANSWER_MS),
+    );
+    expect(f.statements.map((s) => s.bindings)).toContainEqual([NAME, 2]);
+    expect(refuse).not.toHaveBeenCalled();
+    expect(f.destroyed).toEqual([f.connection]);
+  });
+
+  it('the schema-migration lock rides on it: a migrator whose lock session stalls fails naming that lock, and changes nothing', async () => {
+    const f = fakeDriver('postgres', (sql) => (sql.startsWith('select pg_try') ? NEVER() : {}));
+    const warn = vi.fn();
+    await stallsFor(
+      acquireSchemaMigrationLock(f.driver, { database: 'the primary', warn }),
+      DATABASE_SESSION_LOCK_ANSWER_MS,
+      stalledLine('Postgres', SCHEMA_MIGRATION_LOCK_NAME, 'the try for the lock', DATABASE_SESSION_LOCK_ANSWER_MS),
+    );
+    expect(warn).not.toHaveBeenCalled();
+    expect(f.destroyed).toEqual([f.connection]);
+  });
+
+  it('a live session is unchanged: a wait the database answers late, inside its own timeout, still takes the lock', async () => {
+    const waitMs = 30_000;
+    const late = (ms: number) => new Promise((resolve) => setTimeout(() => resolve({}), ms));
+    const f = fakeDriver('postgres', (sql) => (sql.startsWith('select pg_try') ? { locked: false } : sql.startsWith('select pg_advisory_lock') ? late(waitMs - 1) : {}));
+    const settled = await settledWithin(acquireDatabaseSessionLock(f.driver, { name: NAME, waitMs, onWait: () => {}, refuse: () => new Error('refused') }), waitMs);
+    expect(settled).toHaveProperty('value');
+    expect(f.destroyed).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a wait longer than a timer keeps is never cut at once: the bound is held to the longest delay, not fired', async () => {
+    const waitMs = 40 * 24 * 60 * 60_000;
+    const late = new Promise((resolve) => setTimeout(() => resolve({}), 1_000));
+    const f = fakeDriver('postgres', (sql) => (sql.startsWith('select pg_try') ? { locked: false } : sql.startsWith('select pg_advisory_lock') ? late : {}));
+    const settled = await settledWithin(acquireDatabaseSessionLock(f.driver, { name: NAME, waitMs, onWait: () => {}, refuse: () => new Error('refused') }), 1_000);
+    expect(settled).toHaveProperty('value');
+  });
+
+  it('a live session is unchanged: the try, the marker, the check and the acquire answer with no time passing, and leave no timer', async () => {
+    const own = await ownLock('postgres');
+    const f = fakeDriver('postgres', (sql) => (sql.endsWith('as marked') ? { marked: true } : SEEN.test(sql) ? { seen: false } : { locked: true }));
+    const lock = await settledWithin(tryDatabaseSessionLock(f.driver, NAME, { ownLocks: [own] }), 0);
+    expect(lock).toHaveProperty('value');
+    const contended = fakeDriver('postgres', (sql) => (sql.endsWith('as marked') ? { marked: true } : SEEN.test(sql) ? { seen: false } : sql.startsWith('select pg_try') ? { locked: false } : {}));
+    const waited = await settledWithin(acquireDatabaseSessionLock(contended.driver, { name: NAME, waitMs: 1_000, onWait: () => {}, refuse: () => new Error('refused'), ownLocks: [own] }), 0);
+    expect(waited).toHaveProperty('value');
+    expect(contended.statements.map((s) => s.sql.slice(0, 32))).toEqual([
+      'select pg_try_advisory_lock(?::b',
+      'select pg_try_advisory_lock(?::b',
+      'select exists (select 1 from pg_',
+      'set lock_timeout = 1000',
+      'select pg_advisory_lock(?::bigin',
+    ]);
     expect(vi.getTimerCount()).toBe(0);
   });
 });

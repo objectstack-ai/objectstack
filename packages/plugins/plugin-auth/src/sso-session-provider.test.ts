@@ -13,6 +13,9 @@ import { describe, expect, it, vi } from 'vitest';
 import '@objectstack/core/egress';
 import { createMemoryEngine } from './impersonation-bearer-rotation.test';
 import {
+  markSessionSignInRecording,
+  SESSION_PROVIDER_RECORDED_FIELD,
+  SESSION_PROVIDER_RECORDED_KEY,
   SESSION_SSO_PROVIDER_FIELD,
   settleSsoSignInProvider,
   ssoSignInProviderOf,
@@ -52,6 +55,8 @@ describe('the session an SSO sign-in mints records its provider', () => {
     const error = vi.fn();
     await settleSsoSignInProvider({ id: 'ses_1' }, ctx, engine as never, error);
     expect(row(engine, 'ses_1')[SESSION_SSO_PROVIDER_FIELD]).toBe('acme-entra');
+    // The provider and the marker land in one write.
+    expect(row(engine, 'ses_1')[SESSION_PROVIDER_RECORDED_FIELD]).toBe(true);
     expect(error).not.toHaveBeenCalled();
 
     // The staged entry is spent: a second session of the same request names nothing.
@@ -83,5 +88,31 @@ describe('the session an SSO sign-in mints records its provider', () => {
     expect(error).toHaveBeenCalledTimes(1);
     expect(error.mock.calls[0]![0]).toContain("'acme-okta'");
     expect(error.mock.calls[0]![0]).toContain('ses_1');
+  });
+});
+
+describe('every session this version opens records how it was signed in', () => {
+  it('a sign-in that is not SSO is marked at create; an SSO sign-in is marked only once its provider is written', () => {
+    const password = markSessionSignInRecording({ userId: 'usr_1' }, {});
+    expect(password).toEqual({ userId: 'usr_1', [SESSION_PROVIDER_RECORDED_KEY]: true });
+    expect(markSessionSignInRecording({ userId: 'usr_1' }, undefined)[SESSION_PROVIDER_RECORDED_KEY]).toBe(true);
+
+    const ctx = {};
+    stageSsoSignInProvider({ source: { method: 'sso-oidc', sso: { providerId: 'acme-okta' } } }, ctx);
+    expect(markSessionSignInRecording({ userId: 'usr_1' }, ctx)[SESSION_PROVIDER_RECORDED_KEY]).toBe(false);
+  });
+
+  it('an SSO sign-in whose provider cannot be written keeps no marker', async () => {
+    const engine = createMemoryEngine();
+    await engine.insert('sys_session', { id: 'ses_1', user_id: 'usr_1', token: 'tok_ses_1', [SESSION_PROVIDER_RECORDED_FIELD]: false });
+    const ctx = {};
+    stageSsoSignInProvider({ source: { method: 'sso-oidc', sso: { providerId: 'acme-okta' } } }, ctx);
+    const failing = { ...engine, update: async () => { throw new Error('driver unavailable'); } };
+    const error = vi.fn();
+    await settleSsoSignInProvider({ id: 'ses_1' }, ctx, failing as never, error);
+    const stored = engine.tables.get('sys_session')!.find((r: any) => r.id === 'ses_1');
+    expect(stored[SESSION_PROVIDER_RECORDED_FIELD]).toBe(false);
+    expect(stored[SESSION_SSO_PROVIDER_FIELD]).toBeUndefined();
+    expect(error).toHaveBeenCalledTimes(1);
   });
 });

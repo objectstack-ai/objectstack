@@ -93,6 +93,7 @@ import { HistoryPanel } from '../item-tools/ResourceHistoryPage.js';
 import { useMetadataClient, useMetadataTypes, type RichMetadataTypeEntry } from './useMetadata.js';
 // objectui#11773 — the package door's draft save sends the version it was built on.
 import { readDraftForSave, useDraftSaveGuard } from './DraftConflictDialog.js';
+import { settleDraftRead } from './draftVersionGuard.js';
 import { DraftReviewSheet } from './DraftReviewSheet.js';
 import { useDraftReviewArrival } from './useDraftReviewArrival.js';
 // objectstack#26858 — the served verdict the RLS clause editors read at their paths.
@@ -589,7 +590,7 @@ export interface PermissionStudioHeaderParts {
   meta?: string;
   /** The page's own actions: the save status, the environment's Save, the artifact tier's Clone. */
   actions: React.ReactNode;
-  /** The page's own ⋯ items (`DropdownMenuItem`s): the name and label editor. */
+  /** The page's own ⋯ items (`DropdownMenuItem`s): the name and label editor; `null` where the set cannot be saved. */
   menuItems: React.ReactNode;
   /** The five section tabs (`StudioTab`s), none active while {@link PermissionStudioFrame.toolOpen}. */
   sectionTabs: React.ReactNode;
@@ -1067,7 +1068,10 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   // is installed over it, so nothing is shown to edit and the autosave has
   // nothing to send: one seeded from the published set would be saved over
   // the draft, dropping every change it holds. Held as thrown, worded at render.
-  const [draftRefused, setDraftRefused] = React.useState<{ error: unknown } | null>(null);
+  // objectstack#41348 — `failed`: the read did not reach the row at all (a
+  // network fault, a 5xx) and the layers could not stand in; worded as the
+  // load's failure, never as a withheld draft.
+  const [draftRefused, setDraftRefused] = React.useState<{ error: unknown; failed?: true } | null>(null);
   // objectui#9484 — the ENVIRONMENT door's post-save baseline re-read REJECTED.
   // The write itself has already landed when that read runs, so this is an
   // advisory notice about the DISPLAY being un-refreshed, and it deliberately
@@ -1232,7 +1236,18 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
           setDraftRefused({ error: pendingRead.refused });
           return;
         }
-        const pendingDraft = pendingRead?.answer ?? null;
+        // objectstack#41348 — nor is a draft read that FAILED: it stands for
+        // "no draft" only where the layers, read at the same package, say none
+        // is pending (`settleDraftRead`, pinned "no draft row"). Otherwise no
+        // matrix is installed, as above: the autosave would send one seeded
+        // from the published set unpinned over a draft nobody read.
+        const settledRead = pendingRead && settleDraftRead(pendingRead, lay, layeredPackageId === packageId);
+        if (pendingRead && !settledRead) {
+          forgetSetVersion();
+          setDraftRefused({ error: pendingRead.failed, failed: true });
+          return;
+        }
+        const pendingDraft = settledRead?.answer ?? null;
         hadDraftRef.current = !!pendingDraft;
         onDraftChangesReadRef.current?.(pendingDraft ? readDraftChanges(pendingDraft) : null);
         verdictReadSeq.current += 1;
@@ -1304,7 +1319,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
         // objectui#11773 — the package door's next draft save is pinned to what
         // the draft read served. The environment door reads no draft and its
         // live write is not pinned.
-        if (pendingRead && packageId) recordSetRead(type, name, packageId, pendingRead.pin);
+        if (settledRead && packageId) recordSetRead(type, name, packageId, settledRead.pin);
         else forgetSetVersion();
         // A draft-only set has no served row and keeps its draft label.
         const holdingShown = await holdingRead;
@@ -2170,7 +2185,9 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       className="m-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
     >
       <p role="alert" className="whitespace-pre-line">
-        {t('engine.studio.refusal.draftUnreadable')}
+        {draftRefused.failed
+          ? tFormat('engine.edit.loadFailed', locale, { type, name, message: formatMetadataError(draftRefused.error) })
+          : t('engine.studio.refusal.draftUnreadable')}
       </p>
       <details className="mt-1">
         <summary className="cursor-pointer select-none opacity-80">{t('engine.studio.refusal.details')}</summary>
@@ -2600,7 +2617,10 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
                 {lockedByArtifactTier && cloneButton}
               </>
             ),
-            menuItems: basicsItemEl,
+            // objectstack-ai/objectstack#41230 — the name and label editor
+            // only where they can be saved: `writable` holds the author
+            // answer, so a Studio reader is offered no edit the door refuses.
+            menuItems: writable ? basicsItemEl : null,
             sectionTabs: sectionTabsEl,
           })
         ) : (

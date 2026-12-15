@@ -74,6 +74,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '18:permission-restore-purge-bits-retired': ['permissions'],
   '19:action-body-regexp-literal-token-refused': ['actions', 'objects'],
   '19:action-locations-page-parts-retired': ['actions', 'objects', 'pages'],
+  '19:action-target-browser-time-zone-misspelling-refused': ['actions', 'objects', 'pages'],
   '19:agent-access-permissions-retired': ['agents'],
   '19:agent-model-provider-retired': ['agents'],
   '19:app-skill-text-over-cap-refused': ['skills'],
@@ -81,6 +82,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:body-regexp-pattern-refused': ['actions', 'objects', 'hooks', 'jobs'],
   '19:body-table-currency-total-needs-sum-roll-up': ['objects', 'objectExtensions'],
   '19:book-audience-two-gates-and-catch-all-claim-refused': ['books'],
+  '19:book-include-question-mark-refused': ['books'],
   '19:book-public-reaches-own-docs-or-names': ['books'],
   '19:cel-equality-ahead-of-a-mismatch-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
@@ -169,6 +171,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:validation-rule-message-template-holes': ['objects', 'objectExtensions', 'translations'],
   '19:validation-rule-required-when-injected-column-null-guard': ['objects', 'objectExtensions'],
   '19:view-bulk-actions-declared-on-the-action': ['views', 'objects', 'pages'],
+  '19:view-conditional-formatting-option-label-refused': ['views', 'pages'],
 };
 
 /** The keys the evaluation reads as carriers of other definitions, never as a family. */

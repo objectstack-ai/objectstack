@@ -623,6 +623,40 @@ describe('import route — named mapping artifact (#2611)', () => {
     expect(res._json.code).toBe('UNSUPPORTED_TRANSFORM');
   });
 
+  // A saved mapping keyed on a column the object stores lower-cased: with
+  // `transform: 'lowercase'` every letter case of the key updates the stored
+  // record, as the inline entry's `lowercase` already allowed; the control
+  // (`none`) shows the same rows miss the key and create duplicates.
+  it('a lowercase transform lets an upsert key match the stored lower-cased value in any letter case', async () => {
+    const keyedOnEmail = (name: string, transform: 'lowercase' | 'none') => ({
+      name, targetObject: 'user', sourceFormat: 'csv',
+      fieldMapping: [
+        { source: 'Email', target: 'email', transform },
+        { source: 'Name', target: 'name', transform: 'none' },
+      ],
+      mode: 'upsert', upsertKey: ['email'],
+    });
+    engine.registry.registerItem('mapping', keyedOnEmail('user_by_email', 'lowercase') as any, 'name');
+    engine.registry.registerItem('mapping', keyedOnEmail('user_by_email_raw', 'none') as any, 'name');
+    const importUsers = async (mappingName: string, csv: string) => {
+      const res = makeRes();
+      await route.handler({ params: { object: 'user' }, body: { format: 'csv', csv, mappingName } } as any, res);
+      return res;
+    };
+    // One import per letter case of the same stored key: two rows of one file
+    // that fold to one key are an in-file duplicate, refused as such.
+    for (const [email, name] of [['ZHANG@X.COM', '张三丰'], ['Zhang@X.Com', '张三二'], ['zhang@x.com', '张三']]) {
+      const res = await importUsers('user_by_email', ['Email,Name', `${email},${name}`].join('\n'));
+      expect(res._json, email).toMatchObject({ total: 1, ok: 1, errors: 0, created: 0, updated: 1 });
+      expect(await engine.findOne('user', { where: { id: 'u1' } }), email).toMatchObject({ email: 'zhang@x.com', name });
+    }
+    expect(await engine.find('user', { where: {} })).toHaveLength(2);
+
+    const control = await importUsers('user_by_email_raw', ['Email,Name', 'Li@X.com,李四光'].join('\n'));
+    expect(control._json).toMatchObject({ ok: 1, created: 1, updated: 0 });
+    expect(await engine.find('user', { where: {} })).toHaveLength(3);
+  });
+
   it('400s when the payload format contradicts the artifact sourceFormat', async () => {
     const res = await call(route, { format: 'csv', csv: 'ID\nx', mappingName: 'task_json_mapping' });
     expect(res._status).toBe(400);

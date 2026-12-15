@@ -261,7 +261,7 @@ describe('[ADR-0160 D4] get_record_context — the gates the record tools put be
       arguments: { objectName: 'sys_note', recordId: 'n1' },
     });
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain('system object');
+    expect(JSON.parse(result.content[0].text).error).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
     expect(getRecordContext).not.toHaveBeenCalled();
   });
 

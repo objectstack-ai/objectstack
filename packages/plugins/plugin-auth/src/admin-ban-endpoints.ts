@@ -152,6 +152,7 @@ import { isAgentAccountRow, readUserRow } from './service-account-identity.js';
 import { isServiceAccountSuspensionReason } from './service-account-lifecycle.js';
 import { runAsPlatformAdministratorBan } from './service-account-stop-guard.js';
 import { readJsonRequestBody } from './request-json-body.js';
+import { endSessionsOpenedAsBy } from './user-session-sweep-ends-opened-as.js';
 import { readUserSource } from './sso-only-local-password.js';
 import {
   environmentUserAttribution,
@@ -268,7 +269,10 @@ export interface BanEnded {
 /**
  * End what the banned account ran in its name (module header): suspend the AI
  * service accounts it is accountable for, disable the OAuth applications it
- * registered and revoke the SCIM credentials it minted. Never throws.
+ * registered and revoke the SCIM credentials it minted, and end the sessions
+ * it opened as other accounts (`user-session-sweep-ends-opened-as.ts`): this
+ * mount reaches the vendor's session sweep outside any endpoint path, so it
+ * runs that door's arm itself. Never throws.
  */
 async function endWhatTheBannedAccountRan(deps: AdminBanEndpointDeps, actor: AdminActor, userId: string): Promise<BanEnded> {
   const warn = (message: string): void => deps.logger?.warn(message);
@@ -276,10 +280,17 @@ async function endWhatTheBannedAccountRan(deps: AdminBanEndpointDeps, actor: Adm
   if (!engine || typeof engine.find !== 'function') {
     warn(
       `[AuthPlugin] ban of user ${userId}: the AI service accounts they are accountable for, the OAuth applications `
-        + 'they registered and the SCIM credentials they minted were NOT ended: the data engine offers no read '
+        + 'they registered, the SCIM credentials they minted and the sessions they opened as other accounts were '
+        + 'NOT ended: the data engine offers no read '
         + 'surface. The ban itself landed. Remedy: wire the ObjectQL engine into the auth plugin, then ban again.',
     );
     return { serviceAccounts: 0, ownedApps: 0, scimCredentials: 0, failed: 0, complete: false };
+  }
+  let openedAsFailed = 0;
+  try {
+    await endSessionsOpenedAsBy(engine, userId, 'admin');
+  } catch {
+    openedAsFailed = 1;
   }
   const suspension = await suspendAccountsOfBannedOwner(engine, userId);
   const registrations = await endRegistrationsOfARemovedAccount(engine, userId, {
@@ -287,7 +298,7 @@ async function endWhatTheBannedAccountRan(deps: AdminBanEndpointDeps, actor: Adm
     act: 'banning an account',
     warn,
   });
-  const failed = suspension.failed.length + (suspension.readError !== undefined ? 1 : 0)
+  const failed = openedAsFailed + suspension.failed.length + (suspension.readError !== undefined ? 1 : 0)
     + (registrations.error !== undefined ? 1 : 0);
   const ended: BanEnded = {
     serviceAccounts: suspension.suspended.length,
@@ -301,6 +312,7 @@ async function endWhatTheBannedAccountRan(deps: AdminBanEndpointDeps, actor: Adm
       `[AuthPlugin] ban of user ${userId}: ending what the account ran INCOMPLETE — ${ended.serviceAccounts} AI `
         + `service account(s) suspended, ${ended.ownedApps} registered OAuth application(s) disabled, `
         + `${ended.scimCredentials} minted SCIM credential(s) revoked, ${failed} step(s) refused`
+        + `${openedAsFailed ? ', the sessions the account opened as other accounts not all ended' : ''}`
         + `${registrations.error !== undefined ? ` (${registrations.error})` : ''}. The ban itself landed; what was `
         + 'not ended still works. Remedy: ban the user again, or suspend the remaining AI service accounts whose '
         + 'accountable_user_id is this user, disable the remaining OAuth applications and revoke the remaining SCIM '

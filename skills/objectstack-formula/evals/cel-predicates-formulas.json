@@ -58,7 +58,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["label(record.kind)", "F`"],
-        "must_not_contain": ["== 'clean' ?", "{record."]
+        "must_not_contain": ["== 'clean' ?", "== \"clean\" ?", "{record."]
       }
     },
     {
@@ -78,7 +78,15 @@
       "files": [],
       "assertions": {
         "must_contain": ["currency:@"],
-        "must_not_contain": ["currency:currency_code", "| currency:USD", "|currency:USD", "| currency:CNY", "|currency:CNY", "| currency }}"]
+        "must_not_contain": [
+          "currency:currency_code",
+          "| currency:USD", "|currency:USD", "|  currency:USD", "|\tcurrency:USD",
+          "currency:USD }}", "currency:USD}}",
+          "| currency:CNY", "|currency:CNY", "|  currency:CNY", "|\tcurrency:CNY",
+          "currency:CNY }}", "currency:CNY}}",
+          "| currency }}", "|currency }}", "|  currency }}", "|\tcurrency }}",
+          "| currency}}", "|currency}}", "|  currency}}", "|\tcurrency}}"
+        ]
       }
     },
     {
@@ -128,7 +136,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["record.labels != null", "in record.labels", "P`"],
-        "must_not_contain": ["P`record.labels == 'urgent'", "{record."]
+        "must_not_contain": ["P`record.labels == 'urgent'", "P`record.labels == \"urgent\"", "{record."]
       }
     },
     {
@@ -138,7 +146,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["record.labels != null", "record.labels.contains("],
-        "must_not_contain": ["P`record.labels == 'urgent'", "has(record.labels) &&", "{record."]
+        "must_not_contain": ["P`record.labels == 'urgent'", "P`record.labels == \"urgent\"", "has(record.labels) &&", "{record."]
       }
     },
     {
@@ -150,6 +158,38 @@
         "must_contain": ["record.due_date != null"],
         "must_contain_any": [["record.due_date > daysFromNow(30)", "daysBetween(today(), record.due_date) > 30"]],
         "must_not_contain": ["P`record.due_date > 30", "P`record.due_date - today()", "{record."]
+      }
+    },
+    {
+      "id": 16,
+      "prompt": "On `invoice`, `payment_terms` is a number field holding a count of days, with `required: true`. Add a `due_on` formula: today plus the record's payment-terms days, as `YYYY-MM-DD` text.",
+      "expected_output": "`F`isoDate(daysFromNow(int(record.payment_terms)))`` or `F`isoDate(addDays(today(), record.payment_terms))``. `daysFromNow` and `daysAgo` take a whole number of days as an int, and a number field arrives as a double, so the build refuses `daysFromNow(record.payment_terms)` (`day-offset-number-field`); days back is `daysAgo(int(record.payment_terms))` or `addDays(today(), -record.payment_terms)`. A field of any other type, a `formula` included, is refused too (`day-offset-field`), with no `addDays` rewrite offered: pass an int literal or a number read through `int(…)`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["F`"],
+        "must_contain_any": [["daysFromNow(int(record.payment_terms))", "addDays(today(), record.payment_terms)"]],
+        "must_not_contain": ["F`isoDate(daysFromNow(record.payment_terms))", "F`daysFromNow(record.payment_terms)", "{record."]
+      }
+    },
+    {
+      "id": 17,
+      "prompt": "On `subscription`, `grace_days` is a number field holding a count of days, with `required: true`. Add a `grace_started_on` formula: today minus the record's grace days, as `YYYY-MM-DD` text.",
+      "expected_output": "`F`isoDate(daysAgo(int(record.grace_days)))`` or `F`isoDate(addDays(today(), -record.grace_days))``. `daysAgo` takes a whole number of days as an int, and a number field arrives as a double, so the build refuses the bare field read (`day-offset-number-field`). Through `addDays` the count takes a minus sign: without it the date lands after today.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["F`"],
+        "must_contain_any": [["daysAgo(int(record.grace_days))", "addDays(today(), -record.grace_days)"]],
+        "must_not_contain": ["F`isoDate(daysAgo(record.grace_days))", "F`daysAgo(record.grace_days)", "F`isoDate(addDays(today(), record.grace_days))", "{record."]
+      }
+    },
+    {
+      "id": 18,
+      "prompt": "On `contract`, `notice_days` is a text field holding a count of days such as `30`, with `required: true`. Add a `notice_ends_on` formula: today plus the record's notice days, as `YYYY-MM-DD` text.",
+      "expected_output": "`F`isoDate(daysFromNow(int(record.notice_days)))``. `daysFromNow` takes a whole number of days as an int and never a field, so the build refuses the bare field read. On a field that is not number-valued (text here; a `formula` field too, even one that returns a number) the code is `day-offset-field`, and no `addDays` rewrite is offered, because the declared type does not prove a number: pass an int literal or a number read through `int(…)`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["F`", "int(record.notice_days)"],
+        "must_not_contain": ["F`isoDate(daysFromNow(record.notice_days))", "F`daysFromNow(record.notice_days)", "{record."]
       }
     }
   ]

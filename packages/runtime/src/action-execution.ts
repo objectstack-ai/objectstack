@@ -1629,7 +1629,9 @@ export function perRecordActionRecordIdRefusal(action: any, recordId: unknown): 
  * (`useConsoleActionRuntime.tsx` `apiHandler`, kept in step by #27611):
  *
  *  1. `target` interpolation: `${param.X}` from the params bag, `${ctx.X}` from
- *     the caller (`ctx.recordId`, `ctx.user.id`, `ctx.org.id`; `ctx.origin` /
+ *     the caller (`ctx.recordId`, `ctx.user.id`, `ctx.org.id`, and
+ *     `ctx.browserTimeZone` from the request's `browserTimeZone` member, #41301,
+ *     which only the browser holds; `ctx.origin` /
  *     `ctx.apiBase` are `''` on the server, as they are for a same-origin
  *     console), values percent-encoded; then `{field}` from the subject row.
  *     A record token neither can fill — no `recordId` given (an empty one is
@@ -1657,6 +1659,8 @@ export function buildApiActionRequest(
         record?: Record<string, unknown> | null;
         params: Record<string, unknown>;
         ec: any;
+        /** [#41301] The caller's browser time zone, the `/actions` body's `browserTimeZone`. */
+        browserTimeZone?: string;
     },
 ): ApiActionRequest | ApiActionRequestRefusal {
     const name: string = action?.name ?? 'unknown';
@@ -1683,6 +1687,10 @@ export function buildApiActionRequest(
             recordId: routedRecordId,
             user: { id: ec.userId, email: ec.email },
             org: { id: organizationId },
+            // [#41301] Only the browser holds it: filled from the body member
+            // the console sends; a call that sends none leaves the hole in
+            // place and is refused below, naming it.
+            ...(input.browserTimeZone ? { browserTimeZone: input.browserTimeZone } : {}),
         },
     });
     if (/\{[a-z_][a-z0-9_]*\}/i.test(path)) {
@@ -1709,7 +1717,8 @@ export function buildApiActionRequest(
             message:
                 `Action '${name}' has a \`target\` ('${target}') carrying a token this door cannot resolve ` +
                 `(the server interpolates \`\${param.*}\`, \`\${ctx.recordId}\`, \`\${ctx.user.id}\`, ` +
-                `\`\${ctx.org.id}\` and \`{field}\` from the subject row; a selection or page-variable token ` +
+                `\`\${ctx.org.id}\` and \`{field}\` from the subject row, and \`\${ctx.browserTimeZone}\` from the ` +
+                `request's \`browserTimeZone\` member when it carries one; a selection or page-variable token ` +
                 `exists only in the browser). Pass the value as a param, or call the target from the console.`,
         };
     }

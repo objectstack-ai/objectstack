@@ -202,6 +202,21 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Lever le bannissement",
         successMessage: "Bannissement levé"
       },
+      deactivate_managed_user: {
+        label: "Désactiver l’utilisateur",
+        description: "Désactiver cet utilisateur ? Il est déconnecté et retiré de l’organisation d’hébergement, ce qui libère sa place ; le réactiver envoie une nouvelle invitation. Ses comptes de service IA, applications OAuth et identifiants SCIM sont aussi désactivés et ne sont pas restaurés.",
+        successMessage: "Utilisateur désactivé",
+        params: {
+          banReason: {
+            label: "Motif"
+          }
+        }
+      },
+      reactivate_managed_user: {
+        label: "Réactiver (renvoyer l’invitation)",
+        confirmText: "Réactiver cet utilisateur et lui envoyer une nouvelle invitation à l’organisation d’hébergement ? Il pourra se reconnecter une fois l’invitation acceptée.",
+        successMessage: "Utilisateur réactivé"
+      },
       unlock_user: {
         label: "Déverrouiller le compte",
         successMessage: "Compte déverrouillé"
@@ -307,6 +322,17 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Remove Pending User",
         confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
         successMessage: "Pending user removed"
+      },
+      resend_sso_invitation: {
+        label: "Renvoyer l’invitation",
+        resultDialog: {
+          title: "Invitation renvoyée",
+          acknowledge: "Terminé",
+          fields: {
+            email: "E-mail",
+            "host.reason": "Invitation non envoyée"
+          }
+        }
       },
       set_user_password: {
         label: "Définir le mot de passe",
@@ -519,6 +545,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       sso_provider_id: {
         label: "Fournisseur SSO",
         help: "Le fournisseur SSO par lequel cette session a été ouverte, le cas échéant. Supprimer ce fournisseur met fin à la session. Géré par le système."
+      },
+      sso_provider_recorded: {
+        label: "Connexion enregistrée",
+        help: "Indique si cette session enregistre comment la connexion a été faite (son fournisseur SSO, ou aucun). Géré par le système ; jamais servi."
       },
       active_organization_id: {
         label: "Organisation active"

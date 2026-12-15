@@ -170,7 +170,10 @@ async function loadScaffold(type: string, source: string): Promise<Record<string
   const file = path.join(TMP_ROOT, `${type}-${fileSeq++}.scaffold.ts`);
   fs.writeFileSync(file, source, 'utf8');
   const { mod } = await bundleRequire({ filepath: file, external: BUNDLE_REQUIRE_EXTERNALS });
-  return ((mod as { default?: unknown }).default ?? mod) as Record<string, unknown>;
+  // A scaffold exports exactly one binding, by name (`scaffoldBinding`): that one.
+  const exported = Object.keys(mod as object);
+  if (exported.length !== 1) throw new Error(`a scaffold exports one binding; this one exports: ${exported.join(', ') || 'none'}`);
+  return (mod as Record<string, unknown>)[exported[0]] as Record<string, unknown>;
 }
 
 /** A project's stack: a namespaced manifest, the scaffolds' collections, the union of what they require. */
@@ -413,9 +416,11 @@ describe('[#32153] the generators write the starter\'s style, and each new varia
     expect(source).toContain("import { ObjectSchema, Field } from '@objectstack/spec/data';");
     expect(source).toMatch(/name: Field\.text\(\{/);
     expect(source).not.toMatch(/type: 'text'/);
-    // …a named export (the barrel re-exports it by name)…
-    expect(source).toContain(`export const probeTarget = ObjectSchema.create({`);
-    expect(target('object').exportsByName).toBe(true);
+    // …a named export in the starter's casing, and no default export (the
+    // barrel re-exports it by name)…
+    expect(source).toContain(`export const ProbeTarget = ObjectSchema.create({`);
+    expect(target('object').binding(PREREQUISITE_STEM.object)).toBe('ProbeTarget');
+    expect(source).not.toMatch(/^export default /m);
     // …and the field placed in a declared group the way the starter places
     // it: named in the group's `fields` list, with no per-field `group`.
     const artifact = (await loadScaffold('object', source)) as {
