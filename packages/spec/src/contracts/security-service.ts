@@ -1191,8 +1191,8 @@ export interface ISecurityService {
    * access pages ask — or a system caller, and refuses anyone else before
    * reading anything (`PermissionDeniedError`, `403 PERMISSION_DENIED` at the
    * REST door); `setup.access` alone does not admit it. The answer lists
-   * every registered object the position reaches, including objects the
-   * caller's own registry read may withhold, so it is an access
+   * every object the position reaches, registered or not, including objects
+   * the caller's own registry read may withhold, so it is an access
    * administrator's read, not a catalog read. A name that names no position
    * is described like any other: no sets, no objects.
    *

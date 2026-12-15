@@ -39,9 +39,9 @@
  *
  * Both reads admit only a holder of {@link ACCESS_ADMINISTRATION_CAPABILITY}
  * (`studio.access`, the capability the Setup access pages ask), or a system
- * caller ({@link assertAccessAdministrator}). The answer lists every registered
- * object a position reaches, including objects the caller's own registry read
- * would withhold, so it is an access administrator's read, not a catalog read
+ * caller ({@link assertAccessAdministrator}). The answer lists every object a
+ * position reaches, registered or not, including objects the caller's own
+ * registry read would withhold, so it is an access administrator's read, not a catalog read
  * (ruling on M1, #41282). `setup.access` alone does not admit it.
  *
  * ## The overview (`describeAccessOverview`)
