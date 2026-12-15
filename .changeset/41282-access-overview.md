@@ -1,5 +1,6 @@
 ---
 '@objectstack/spec': patch
+'@objectstack/core': patch
 '@objectstack/plugin-security': patch
 '@objectstack/rest': patch
 '@objectstack/client': patch
@@ -16,6 +17,7 @@ A new Setup page, 访问总览 / "Access Overview", first under Access & Sharing
 
 The chips and counts come from one new server read, built on the computation behind the position page's tab, so a chip and the tab it opens cannot disagree:
 
-- **`ISecurityService.describeAccessOverview(context?)`** (optional member, `@objectstack/spec/contracts`, with the `AccessOverview` types). Each position's objects are `describePositionObjectAccess`'s `allowRead` rows for it. The holder counts are `describePositionGrants`' counts, served only to a caller who may read `sys_user_position`. The exception count covers people whose own grants (the resolver's `direct` channel) read the object while they hold none of its listed positions, members of the organization only, platform administrators and AI service accounts excluded, served only to a caller who may read `sys_user_permission_set`. Any count the caller may not see, or that could not be read whole, is `null`, never `0`.
+- **`ISecurityService.describeAccessOverview(context?)`** (optional member, `@objectstack/spec/contracts`, with the `AccessOverview` types). Each position's objects are `describePositionObjectAccess`'s `allowRead` rows for it. The holder counts are `describePositionGrants`' counts, served only to a caller who may read `sys_user_position`. The exception count covers people whose personal exceptions read the object while they hold none of its listed positions: the same hand-given grants the permission-set list's `directHolderCount` counts, by the same one rule (`isSystemPermissionSetGrant`), so a grant the platform maintains is in neither count. Members of the organization only, platform administrators and AI service accounts excluded, served only to a caller who may read `sys_user_permission_set`. Any count the caller may not see, or that could not be read whole, is `null`, never `0`.
 - **`GET /api/v1/security/access-overview`**, with an empty closed query set. It admits only callers holding `studio.access`, as the per-position read does; anyone else, an organization administrator with `setup.access` alone included, is refused `403 PERMISSION_DENIED`. Each count is further served only to a caller who may read the rows it counts. It answers `501` when the security service lacks the member.
 - **`client.security.describeAccessOverview()`** in `@objectstack/client`.
+- **`describePermissionSetReach(ql, tenantId, { exceptionPeople: true })`** in `@objectstack/core` also answers, per person its `directHolders` counts who is a member, neither an AI service account nor a platform administrator, the positions they hold and the sets their personal exceptions confer, read for the whole organization in a fixed number of reads. The overview groups people by their exceptions and resolves each combination once.

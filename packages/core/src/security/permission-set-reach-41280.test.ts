@@ -5,8 +5,9 @@
 // rules (positions held by `heldPositionNames` and the `everyone` anchor, direct
 // grants by organization, validity window and the ledger), each person once.
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import { describePermissionSetReach } from './resolve-authz-context.js';
+import { resetPlatformAdminEmailMemo } from './platform-admin.js';
 import { bindStaticSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
 const ALPHA = 'org_alpha';
@@ -69,6 +70,7 @@ function rig(extra: Partial<Record<string, any[]>> = {}) {
         ...(extra.sys_user_permission_set ?? []),
       ],
       ...(extra.sys_metadata_activation ? { sys_metadata_activation: extra.sys_metadata_activation } : {}),
+      ...(extra.sys_user ? { sys_user: extra.sys_user } : {}),
     }),
     {
       ...definitions,
@@ -164,5 +166,46 @@ describe('describePermissionSetReach (objectstack#41280)', () => {
     );
     expect(reach.holders?.get('acme_export')).toBe(3);
     expect(reach.directHolders?.get('acme_export')).toBe(2);
+  });
+
+  describe('exceptionPeople (objectstack#41282)', () => {
+    afterEach(() => {
+      delete process.env.OS_PLATFORM_OWNER_EMAIL;
+      resetPlatformAdminEmailMemo();
+    });
+
+    it('answers each member a personal exception reaches: held positions and exception sets', async () => {
+      const ql = rig({
+        sys_user_permission_set: [{ user_id: 'u1', permission_set: 'acme_export', permission_set_package: 'com.acme.app', organization_id: ALPHA, granted_by: null }],
+      });
+      const { exceptionPeople, directHolders } = await describePermissionSetReach(ql, ALPHA, { nowMs: NOW, exceptionPeople: true });
+      // u1's only grant is the platform's: in the reach, never an exception.
+      expect([...exceptionPeople!.keys()]).toEqual(['u2', 'u3']);
+      expect(exceptionPeople!.get('u2')!.positions).toEqual(expect.arrayContaining(['sales_manager', 'everyone']));
+      expect(exceptionPeople!.get('u2')!.sets).toEqual([{ packageId: null, name: 'crm_sales_mgr' }]);
+      expect(exceptionPeople!.get('u3')!.positions).not.toContain('sales_rep');
+      // The same people directHolders counts, set by set.
+      expect(directHolders!.get('crm_sales_mgr')).toBe(1);
+      expect(directHolders!.get('region_export')).toBe(1);
+    });
+
+    it('leaves out an AI service account and a configured platform administrator', async () => {
+      process.env.OS_PLATFORM_OWNER_EMAIL = 'owner@example.com';
+      resetPlatformAdminEmailMemo();
+      const ql = rig({
+        sys_user: [
+          { id: 'u2', principal_kind: 'agent' },
+          { id: 'u3', email: 'owner@example.com', email_verified: true },
+        ],
+      });
+      const { exceptionPeople } = await describePermissionSetReach(ql, ALPHA, { nowMs: NOW, exceptionPeople: true });
+      expect([...exceptionPeople!.keys()]).toEqual([]);
+    });
+
+    it('is null without an organization, and absent unless asked', async () => {
+      const ql = rig();
+      expect((await describePermissionSetReach(ql, undefined, { exceptionPeople: true })).exceptionPeople).toBeNull();
+      expect('exceptionPeople' in (await describePermissionSetReach(ql, ALPHA, { nowMs: NOW }))).toBe(false);
+    });
   });
 });

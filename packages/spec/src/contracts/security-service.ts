@@ -281,12 +281,18 @@ export interface AccessOverviewObject {
    */
   positions: string[];
   /**
-   * How many people read the object through a DIRECT grant (a permission set
-   * assigned to them, ADR-0090 D6 `direct`) while holding none of
-   * {@link AccessOverviewObject.positions}. Members of the organization only;
-   * a platform administrator and an AI service account are not counted. `null` when the caller may not read the
-   * grant rows, with no active organization, or when the rows or the people
-   * were too many to read whole — never `0` for an unknown.
+   * How many people read the object through a personal exception while
+   * holding none of {@link AccessOverviewObject.positions}. A personal
+   * exception is the grant {@link PermissionSetUsageSummary.directHolderCount}
+   * counts — a direct grant (ADR-0090 D6 `direct`) an administrator gave by
+   * hand, never one the platform maintains (`isSystemPermissionSetGrant`,
+   * objectstack#41281) — asked by the same one predicate in the same read, so
+   * a person reached only by a platform-maintained grant is in neither count
+   * and a person with a hand-given grant is in both. Members of the
+   * organization only; a platform administrator and an AI service account are
+   * not counted. `null` when the caller may not read the grant rows, with no
+   * active organization, or when a read came back at its limit — never `0`
+   * for an unknown.
    */
   exceptionHolderCount: number | null;
 }

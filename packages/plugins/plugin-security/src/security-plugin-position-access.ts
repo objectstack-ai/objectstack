@@ -61,10 +61,11 @@
 import {
   buildEffectiveObjectPermissions,
   countPositionHolders,
+  describePermissionSetReach,
+  permissionSetAddressKey,
   readPositionGrantsInForce,
-  resolveUserAuthzGrants,
   securityCatalogReaderOf,
-  vetOrganizationClaim,
+  type PermissionSetExceptionHolder,
 } from '@objectstack/core';
 import { BUILTIN_IDENTITY_PLATFORM_ADMIN, EVERYONE_POSITION, GUEST_POSITION } from '@objectstack/spec';
 import type {
@@ -284,27 +285,22 @@ export async function describePositionObjectAccess(
 const PLATFORM_ADMIN_POSITION = BUILTIN_IDENTITY_PLATFORM_ADMIN;
 
 /**
- * Grant rows read per organization for the exception count. A read that comes
- * back at this size is truncated, and a truncated read is not a count.
+ * Rows read per table for the exception count. A read that comes back at this
+ * size is truncated, and a truncated read is not a count.
  */
 export const ACCESS_OVERVIEW_GRANT_ROW_LIMIT = 5000;
 
 /**
- * People resolved per overview for the exception count: each is one grant
- * resolution. Past it the count is unknown (`null`), never an undercount.
- */
-export const ACCESS_OVERVIEW_EXCEPTION_USER_LIMIT = 200;
-
-/** The id on a grant row, or `undefined`. */
-function userIdOf(row: any): string | undefined {
-  const id = row?.user_id ?? row?.userId;
-  return typeof id === 'string' && id !== '' ? id : undefined;
-}
-
-/**
- * Per object, how many people read it through their own grants while holding
- * none of the positions `chips` lists for it. `undefined` when the answer is
- * not a count (see {@link AccessOverviewObject.exceptionHolderCount}).
+ * Per object, how many people read it through their personal exceptions while
+ * holding none of the positions `chips` lists for it. `undefined` when the
+ * answer is not a count (see {@link AccessOverviewObject.exceptionHolderCount}).
+ *
+ * The people are `describePermissionSetReach`'s `exceptionPeople` — the same
+ * read, and the same one predicate (`isSystemPermissionSetGrant`), that the
+ * permission-set list's `directHolderCount` counts: a person reached only by a
+ * grant the platform maintains is in neither count; a person with a grant an
+ * administrator gave by hand is in both. No per-person resolution: people who
+ * hold the same exceptions share one set resolution and one object answer.
  */
 async function countExceptionHolders(
   this: PositionAccessHost,
@@ -312,41 +308,34 @@ async function countExceptionHolders(
   chips: ReadonlyMap<string, ReadonlySet<string>>,
   context?: any,
 ): Promise<Map<string, number> | undefined> {
-  const ql: any = this.ql;
-  if (!ql || typeof ql.find !== 'function') return undefined;
-  let rows = await ql.find('sys_user_permission_set', {
-    where: { organization_id: tenantId },
+  const { exceptionPeople } = await describePermissionSetReach(this.ql, tenantId, {
     limit: ACCESS_OVERVIEW_GRANT_ROW_LIMIT,
-    fields: ['user_id'],
-    context: { isSystem: true, tenantId },
+    exceptionPeople: true,
   });
-  if (rows && (rows as any).value) rows = (rows as any).value;
-  if (!Array.isArray(rows) || rows.length >= ACCESS_OVERVIEW_GRANT_ROW_LIMIT) return undefined;
-  const users = [...new Set(rows.map(userIdOf).filter((id): id is string => id !== undefined))].sort();
-  if (users.length > ACCESS_OVERVIEW_EXCEPTION_USER_LIMIT) return undefined;
+  if (!exceptionPeople) return undefined;
+  // One answer per distinct combination of exceptions.
+  const byCombination = new Map<string, { sets: PermissionSetExceptionHolder['sets']; people: string[][] }>();
+  for (const person of exceptionPeople.values()) {
+    if (person.sets.length === 0) continue;
+    const key = person.sets.map((a) => permissionSetAddressKey(a.packageId, a.name)).sort().join('\u0001');
+    const entry = byCombination.get(key) ?? { sets: person.sets, people: [] };
+    entry.people.push(person.positions);
+    byCombination.set(key, entry);
+  }
   const counts = new Map<string, number>();
-  const nowMs = Date.now();
-  for (const userId of users) {
-    const grants = await resolveUserAuthzGrants(ql, userId, { tenantId, nowMs });
-    // Not a member here: the organization's grants do not apply to them.
-    if (vetOrganizationClaim(tenantId, grants.accessible_org_ids ?? [], this.tenancyPosture) !== tenantId) continue;
-    if (grants.principalKind === 'agent' || grants.positions.includes(PLATFORM_ADMIN_POSITION)) continue;
-    const direct = [...new Set(grants.directPermissions ?? [])];
-    if (direct.length === 0) continue;
-    const addresses = (grants.permissionSetAddresses ?? []).filter((a) => direct.includes(a.name));
+  for (const { sets: addresses, people } of byCombination.values()) {
     const sets = await this.permissionEvaluator.resolvePermissionSets(
-      direct,
+      [...new Set(addresses.map((a) => a.name))],
       this.metadata,
       this.bootstrapPermissionSets,
       undefined,
       { catalogLoader: this.dbLoaderForContext(context), logger: this.logger, addresses },
     );
-    const held = new Set(grants.positions);
     for (const entry of await describeObjectAccessOfSets.call(this, sets)) {
       if (!entry.allowRead) continue;
       const listed = chips.get(entry.object);
-      if (listed && [...listed].some((position) => held.has(position))) continue;
-      counts.set(entry.object, (counts.get(entry.object) ?? 0) + 1);
+      const count = people.filter((held) => !(listed && held.some((position) => listed.has(position)))).length;
+      if (count > 0) counts.set(entry.object, (counts.get(entry.object) ?? 0) + count);
     }
   }
   return counts;

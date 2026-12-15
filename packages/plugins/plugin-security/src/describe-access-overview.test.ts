@@ -11,9 +11,11 @@
  *    `describePositionObjectAccess` for that position (the 能做什么 tab the
  *    chip opens);
  *  - each holder count is `describePositionGrants`' count for the position;
- *  - the exception count is the people whose DIRECT grants
- *    (`describeEffectiveAccess`' `direct` origin) read the object while they
- *    hold none of its chip positions, members of the organization only;
+ *  - the exception count is the people whose personal exceptions — the
+ *    grants `describePermissionSetUsage`'s `directHolderCount` counts, by the
+ *    one predicate `isSystemPermissionSetGrant` — read the object while they
+ *    hold none of its chip positions, members of the organization only, no
+ *    AI service account;
  *  - every count is `null`, never `0`, for a caller who may not read the rows
  *    it counts.
  */
@@ -22,7 +24,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { SecurityPlugin } from './security-plugin.js';
 import type { PermissionSet } from '@objectstack/spec/security';
 import type { ISecurityService } from '@objectstack/spec/contracts';
-import { ACCESS_OVERVIEW_EXCEPTION_USER_LIMIT } from './security-plugin-position-access.js';
+import { ACCESS_OVERVIEW_GRANT_ROW_LIMIT } from './security-plugin-position-access.js';
 
 const ORG = 'org_a';
 
@@ -58,21 +60,28 @@ const OBJECTS = [
 
 function tables(): Record<string, Array<Record<string, unknown>>> {
   return {
-    sys_member: ['u1', 'u2', 'u3', 'u5'].map((user_id) => ({ user_id, organization_id: ORG, role: 'member' })),
+    sys_member: ['u1', 'u2', 'u3', 'u5', 'u6', 'u7'].map((user_id) => ({ user_id, organization_id: ORG, role: 'member' })),
     sys_user_position: [
       { user_id: 'u1', organization_id: ORG, position: 'sales_rep' },
       { user_id: 'u3', organization_id: ORG, position: 'sales_manager' },
       { user_id: 'u5', organization_id: ORG, position: 'sales_rep' },
     ],
+    sys_user: [
+      { id: 'u7', principal_kind: 'agent' },
+    ],
     sys_user_permission_set: [
       // u2 holds no position but everyone: forecasting is an exception on forecast.
-      { user_id: 'u2', organization_id: ORG, permission_set: 'forecasting' },
+      { user_id: 'u2', organization_id: ORG, permission_set: 'forecasting', granted_by: 'u9' },
       // u3 already reads forecast as a sales manager: not an exception.
-      { user_id: 'u3', organization_id: ORG, permission_set: 'forecasting' },
+      { user_id: 'u3', organization_id: ORG, permission_set: 'forecasting', granted_by: 'u9' },
       // u4 is not a member of the organization: the grant does not apply.
-      { user_id: 'u4', organization_id: ORG, permission_set: 'forecasting' },
+      { user_id: 'u4', organization_id: ORG, permission_set: 'forecasting', granted_by: 'u9' },
       // u5 is a sales rep with a create-only grant: no READ, so no exception.
-      { user_id: 'u5', organization_id: ORG, permission_set: 'opportunity_creator' },
+      { user_id: 'u5', organization_id: ORG, permission_set: 'opportunity_creator', granted_by: 'u9' },
+      // u6 is reached only by a grant the platform maintains (no granter): no exception.
+      { user_id: 'u6', organization_id: ORG, permission_set: 'forecasting', granted_by: null },
+      // u7 is an AI service account: not a person, never counted.
+      { user_id: 'u7', organization_id: ORG, permission_set: 'forecasting', granted_by: 'u9' },
     ],
     sys_metadata_activation: [
       { metadata_type: 'position', name: 'switched_off', package_id: null, active: false },
@@ -122,7 +131,7 @@ async function boot(data = tables(), opts: { failOn?: string } = {}) {
   await plugin.init(ctx);
   await plugin.start(ctx);
   const svc = ctx.registerService.mock.calls.find((c: any[]) => c[0] === 'security')?.[1] as ISecurityService;
-  return { svc, plugin };
+  return { svc, plugin, ql };
 }
 
 const ADMIN = { isSystem: true, tenantId: ORG } as any;
@@ -165,8 +174,50 @@ describe('[#41282] describeAccessOverview — per object, who reads it', () => {
     const { svc } = await boot();
     const out = await svc.describeAccessOverview!(ADMIN);
     const exceptions = Object.fromEntries(out.objects.map((o) => [o.object, o.exceptionHolderCount]));
-    // u2 only: u3 holds sales_manager, u4 is no member, u5's grant reads nothing.
+    // u2 only: u3 holds sales_manager, u4 is no member, u5's grant reads
+    // nothing, u6's is the platform's, u7 is an AI service account.
     expect(exceptions).toEqual({ account: 0, forecast: 1, invoice: 0, note: 0, opportunity: 0 });
+  });
+
+  it('M1: one predicate — a platform-maintained grant is in neither count, a hand-given one in both', async () => {
+    const data = tables();
+    // Only two people: u2 (hand-given) and u6 (platform-maintained), both members, no position.
+    data.sys_member = ['u2', 'u6'].map((user_id) => ({ user_id, organization_id: ORG, role: 'member' }));
+    data.sys_user_position = [];
+    data.sys_user = [];
+    data.sys_user_permission_set = data.sys_user_permission_set.filter((r) => r.user_id === 'u2' || r.user_id === 'u6');
+    const { svc } = await boot(data);
+    const [usage] = await svc.describePermissionSetUsage!(['forecasting'], ADMIN);
+    const overview = await svc.describeAccessOverview!(ADMIN);
+    const forecast = overview.objects.find((o) => o.object === 'forecast');
+    expect(usage.holderCount).toBe(2);
+    expect(usage.directHolderCount).toBe(1);
+    expect(forecast?.exceptionHolderCount).toBe(1);
+
+    // The platform's grant handed over by hand: both counts move together.
+    data.sys_user_permission_set = data.sys_user_permission_set.map((r) => ({ ...r, granted_by: 'u9' }));
+    const { svc: handed } = await boot(data);
+    const [usage2] = await handed.describePermissionSetUsage!(['forecasting'], ADMIN);
+    const overview2 = await handed.describeAccessOverview!(ADMIN);
+    expect(usage2.directHolderCount).toBe(2);
+    expect(overview2.objects.find((o) => o.object === 'forecast')?.exceptionHolderCount).toBe(2);
+  });
+
+  it('S1: no per-person resolution — the reads do not grow with the people counted', async () => {
+    const reads = async (people: number) => {
+      const data = tables();
+      const ids = Array.from({ length: people }, (_, i) => `p${i}`);
+      data.sys_member = ids.map((user_id) => ({ user_id, organization_id: ORG, role: 'member' }));
+      data.sys_user_position = [];
+      data.sys_user = [];
+      data.sys_user_permission_set = ids.map((user_id) => ({ user_id, organization_id: ORG, permission_set: 'forecasting', granted_by: 'u9' }));
+      const { svc, ql } = await boot(data);
+      const find = vi.spyOn(ql, 'find');
+      const out = await svc.describeAccessOverview!(ADMIN);
+      expect(out.objects.find((o) => o.object === 'forecast')?.exceptionHolderCount).toBe(people);
+      return find.mock.calls.length;
+    };
+    expect(await reads(300)).toBe(await reads(3));
   });
 
   it('a caller who may not read the rows is told null, never 0; a truncated read is null', async () => {
@@ -185,8 +236,8 @@ describe('[#41282] describeAccessOverview — per object, who reads it', () => {
 
     const data = tables();
     data.sys_member = [];
-    data.sys_user_permission_set = Array.from({ length: ACCESS_OVERVIEW_EXCEPTION_USER_LIMIT + 1 }, (_, i) => ({
-      user_id: `x${i}`, organization_id: ORG, permission_set: 'forecasting',
+    data.sys_user_permission_set = Array.from({ length: ACCESS_OVERVIEW_GRANT_ROW_LIMIT }, (_, i) => ({
+      user_id: `x${i}`, organization_id: ORG, permission_set: 'forecasting', granted_by: 'u9',
     }));
     const { svc: crowded } = await boot(data);
     const many = await crowded.describeAccessOverview!(ADMIN);
