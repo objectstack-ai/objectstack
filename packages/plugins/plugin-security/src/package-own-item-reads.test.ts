@@ -569,9 +569,15 @@ describe("disabling one package moves only its own item (#34402 R2)", () => {
  * is judged as on `main` (measured, every type): the boot census names it,
  * its address serves nothing of it, and the read naming no package answers as
  * before. [#34402 R2] What moves is the registry slot only: a declined row no
- * longer stands in crm's (see {@link DECLINED_ROW_UNSERVED}).
+ * longer stands in crm's (see {@link DECLINED_ROW_UNSERVED}). [#41341] One
+ * declined row moves at its address too: a `flow` row bound to a package that
+ * neither ships the name nor is crm's pair (a co-owner's, an override the reads
+ * do not serve, a dependent's, a package with no namespace or one the registry
+ * does not list). On `main` its own address served the row's body and the read
+ * naming no package refused naming both; now its address serves nothing of it
+ * and the bare read serves crm's item (see {@link DECLINED_STRANGER_ROW_UNSERVED}).
  */
-describe("CONTROL: a row that is no package's own item is judged as before (#34402 R1)", () => {
+describe("CONTROL: a row that is no package's own item is judged as before, a declined bound flow row excepted (#34402 R1, #41341)", () => {
   /** `atOwn`: what the row's own address answers, as on `main` (a pair reads its base's item). */
   const CONTROLS: ReadonlyArray<{ what: string; packageId: string | null; atOwn?: Answer; extra?: Row; applies?: (type: string) => boolean }> = [
     { what: "a package of crm's namespace (a co-owner, ADR-0150 D2)", packageId: CRM_TWO, atOwn: 'null' },

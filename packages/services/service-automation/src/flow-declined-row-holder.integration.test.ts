@@ -291,6 +291,23 @@ describe("[#41341] a stored flow row the own-item verdict declines is no holder:
                 expect((await protocol.getMetaItem({ type: 'flow', name: FLOW }))?.item?.label, 'the read naming no package').toBe('CRM');
                 expect((await protocol.getMetaItem({ type: 'flow', name: FLOW, packageId: CRM }))?.item?.label, '?package=crm').toBe('CRM');
                 expect((await protocol.getMetaItem({ type: 'flow', name: FLOW, packageId: rowPackage }))?.item ?? null, "the row's own address").toBeNull();
+                // The other reads at the row's own address (in-process; the HTTP routes call these). `/layers`:
+                // FROM code, overlay and effective all the row's body TO no code and no effective item (the
+                // overlay still reports the stored row). The execution read: FROM the row's body TO no item.
+                // The list at the row's package: [] before and after (positive control).
+                const reads = protocol as unknown as {
+                    getMetaItemLayered(r: { type: string; name: string; packageId?: string }): Promise<{ code?: { label?: string } | null; overlay?: { label?: string } | null; effective?: { label?: string } | null }>;
+                    getMetaItemForExecution(r: { type: string; name: string; packageId?: string }): Promise<{ item?: unknown }>;
+                    getMetaItems(r: { type: string; packageId?: string }): Promise<{ items?: Array<{ name?: string }> }>;
+                };
+                const layers = await reads.getMetaItemLayered({ type: 'flow', name: FLOW, packageId: rowPackage });
+                expect(layers.code ?? null, "/layers at the row's address: code").toBeNull();
+                expect(layers.effective ?? null, "/layers at the row's address: effective").toBeNull();
+                expect(layers.overlay?.label, "/layers at the row's address: the stored overlay").toBe(rowLabel);
+                const crmLayers = await reads.getMetaItemLayered({ type: 'flow', name: FLOW, packageId: CRM });
+                expect([crmLayers.code?.label, crmLayers.effective?.label], '/layers at crm: code and effective').toEqual(['CRM', 'CRM']);
+                expect((await reads.getMetaItemForExecution({ type: 'flow', name: FLOW, packageId: rowPackage })).item ?? null, "the execution read at the row's address").toBeNull();
+                expect(((await reads.getMetaItems({ type: 'flow', packageId: rowPackage })).items ?? []).filter((i) => i.name === FLOW), "the list at the row's package").toEqual([]);
                 // The execution view serves crm's flow alone (positive control), and no registry entry of X
                 // carries the row's body or its package's stamp.
                 expect(booted.served).toEqual(['CRM']);
