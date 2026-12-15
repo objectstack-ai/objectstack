@@ -8,7 +8,8 @@
  * crm's flow. That row is no holder of X: crm's shipped flow is armed in its
  * slot and dispatches at the boot pull, after `kernel:ready` and after a
  * `metadata:reloaded` re-sync, whichever package registers first, and the row
- * stays unarmed and unserved.
+ * stays unarmed, and no read serves it any more: its own address answers no
+ * item (a narrowing, declared in the changeset).
  *
  * ## What was broken (measured on `main` 22fbd34a)
  *
@@ -21,7 +22,9 @@
  * step: no slot armed, no insert fired, "arming neither" at the boot pull and
  * a refusal naming both packages at each of the three steps. The protocol's
  * flow view already served crm's flow alone, so the second holder was the
- * registry's count, never flow precedence's.
+ * registry's count, never flow precedence's. The protocol reads followed the
+ * holders: the read naming no package refused 409 naming both, and the row's
+ * own address (`?package=` its package) served the declined row's body.
  *
  * ## Controls
  *
@@ -279,8 +282,17 @@ describe("[#41341] a stored flow row the own-item verdict declines is no holder:
                 expect(booted.automation.getShadowedFlows()).toEqual([]);
                 // The bare read answers what it answers for crm alone.
                 await expect(booted.automation.getFlow(FLOW)).resolves.toMatchObject({ label: 'CRM' });
-                // Unserved, as before: the protocol's flow view serves crm's flow alone (positive control),
-                // and no registry entry of X carries the row's body or its package's stamp.
+                // The protocol reads. The read naming no package: FROM the two-holder refusal (409
+                // RESOURCE_CONFLICT naming crm and the row's package) TO crm's flow. The row's own address
+                // (`?package=` the row's package): FROM the declined row's body (the package was a holder,
+                // so the address was admitted and served its bare-slot entry) TO no item. `?package=crm`:
+                // crm's flow, before and after.
+                const protocol = booted.kernel.getService<{ getMetaItem(r: { type: string; name: string; packageId?: string }): Promise<{ item?: { label?: string } | null }> }>('protocol');
+                expect((await protocol.getMetaItem({ type: 'flow', name: FLOW }))?.item?.label, 'the read naming no package').toBe('CRM');
+                expect((await protocol.getMetaItem({ type: 'flow', name: FLOW, packageId: CRM }))?.item?.label, '?package=crm').toBe('CRM');
+                expect((await protocol.getMetaItem({ type: 'flow', name: FLOW, packageId: rowPackage }))?.item ?? null, "the row's own address").toBeNull();
+                // The execution view serves crm's flow alone (positive control), and no registry entry of X
+                // carries the row's body or its package's stamp.
                 expect(booted.served).toEqual(['CRM']);
                 const entries = [...((booted.ql as unknown as { registry: { metadata: Map<string, Map<string, unknown>> } })
                     .registry.metadata.get('flow') ?? new Map()).entries()]

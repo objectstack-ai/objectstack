@@ -451,9 +451,11 @@ describe("a declined row beside hr's own item of the same name answers what a re
  * The types whose declined stored row neither the registry nor a package
  * slot serves: their reads answer from the shipped item alone, so a declined
  * row's address, crm's address and the bare read are pinned exactly. A
- * `flow`'s tenant row still registers as it is (the boot pull reports it,
- * #20913), and a `permission` row is read per package (#34224), never
- * declined, so neither is pinned here.
+ * package-less `flow` row and a `flow` row of crm's pair still register as
+ * they are (the boot pull reports the first, #20913), so for `flow` only the
+ * declined STRANGER rows are pinned ({@link DECLINED_STRANGER_ROW_UNSERVED});
+ * a `permission` row is read per package (#34224), never declined, so it is
+ * not pinned here.
  *
  * [#34402 R2, #41151] FROM (R1, and `main`): for action, hook, webhook,
  * connector, analytics_cube, tool, skill, ai_context, knowledge_source and
@@ -466,6 +468,15 @@ describe("a declined row beside hr's own item of the same name answers what a re
  * row was not (#32568), and crm's address serves crm's item.
  */
 const DECLINED_ROW_UNSERVED = { has: (type: string) => type !== 'flow' && type !== 'permission' };
+/**
+ * [#41341] …and a declined row bound to a package that neither ships the name
+ * nor is a shipper's pair, which for `flow` is no longer registered either.
+ * FROM: the flow row stood in the bare slot under its own package, which the
+ * registry counted as a second holder, so its own address served the row's
+ * body and the read naming no package refused naming both. TO: as the ten
+ * types above.
+ */
+const DECLINED_STRANGER_ROW_UNSERVED = { has: (type: string) => DECLINED_ROW_UNSERVED.has(type) || type === 'flow' };
 /** The five types whose declined row no slot served on `main` either: there a shipper's pair's row is declined too. */
 const DECLINED_PAIR_ROW_UNSERVED = new Set(['mapping', 'app', 'page', 'dataset', 'book']);
 const OVERRIDABLE = (type: string) => getOverrideTypeClassification(type)?.disposition === 'overridable';
@@ -587,7 +598,7 @@ describe("CONTROL: a row that is no package's own item is judged as before (#344
         if (control.packageId === CRM_PAIR && DECLINED_ROW_UNSERVED.has(type) && !DECLINED_PAIR_ROW_UNSERVED.has(type)) {
           // [#32692] Kept: a shipper's pair's row registers as that shipper's item, so crm's address serves it.
           expect(await read(booted.protocol, { type, name: X, packageId: CRM }), '?package=crm').toBe('CONTROL');
-        } else if (DECLINED_ROW_UNSERVED.has(type)) {
+        } else if (control.packageId === null || control.packageId === CRM_PAIR ? DECLINED_ROW_UNSERVED.has(type) : DECLINED_STRANGER_ROW_UNSERVED.has(type)) {
           if (control.packageId !== null) {
             expect(await read(booted.protocol, { type, name: X, packageId: control.packageId }), `?package=${control.packageId}`).toBe(control.atOwn);
           }

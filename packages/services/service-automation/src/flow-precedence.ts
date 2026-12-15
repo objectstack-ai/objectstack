@@ -66,9 +66,9 @@
 // the environment-authored row it is (`runtime`). Before, the one-owner
 // precedence below met a name the resolver refuses and armed neither. A row
 // the verdict declines (a co-owner of crm's namespace, a dependent, a
-// package with no namespace, one declaring `overrides`) is judged as before.
-// [#41341] Such a row never reaches this decision: the registry hydration
-// does not register it, so it is no second holder and crm's flow is armed.
+// package with no namespace, one declaring `overrides`) never reaches this
+// decision [#41341]: the registry hydration does not register it, so it is
+// no second holder of the name and crm's flow is armed alone.
 
 // [#20864, ADR-0126 §2 / §7.3] WHICH CONTENDER IS PACKAGED IS THE LOADER'S SET.
 //
