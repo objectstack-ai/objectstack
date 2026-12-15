@@ -222,9 +222,12 @@ export {
 } from './agent-account-run-context.js';
 
 // [ADR-0165 D6] The agent chain's shared rules: reading one off an envelope
-// (no chain, a chain, or a malformed value every reader fails closed on), and
-// starting or continuing one for a run.
-export { readAgentChain, continueAgentChain, type AgentChainReading, type AgentChainRun } from './agent-chain.js';
+// (no chain, a chain, or a malformed value every reader fails closed on),
+// starting or continuing one for a run, and whether a decision ends one.
+export {
+  readAgentChain, continueAgentChain, decisionEndsAgentChain,
+  type AgentChainReading, type AgentChainRun, type AgentChainDecision,
+} from './agent-chain.js';
 
 // [#16013] The ONE try/catch CLASSIFICATION every admission seam performs on
 // the `tenancy` read that feeds `effectiveTenancyPosture` above -- branded

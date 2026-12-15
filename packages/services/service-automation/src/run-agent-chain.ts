@@ -21,9 +21,10 @@
  * 7636830308 and 7640870663): after a person decides a paused step, the
  * approved write starts agents again as the first run of a new chain. So the
  * segment a person's decision resumes carries no chain
- * ({@link decisionEndsAgentChain}, asked by `deciderSegmentContext` in
- * `run-resume.ts`), and neither does anything that segment later pauses,
- * persists or starts.
+ * (`decisionEndsAgentChain` in `@objectstack/core`, asked by
+ * `deciderSegmentContext` in `run-resume.ts`, and by the approvals service of
+ * the same decision for its own writes on the record), and neither does
+ * anything that segment later pauses, persists or starts.
  *
  * Which decisions are a person's is the credential that admitted the
  * decision, which the owning service names beside the decider
@@ -38,10 +39,7 @@
  * parent's chain either; the child's own later writes carry none.
  */
 
-import type { AutomationContext, DeciderCredential, ResumeSignal } from '@objectstack/spec/contracts';
-
-/** The credentials that admit a person's decision, which ends the run's chain. */
-const PERSON_CREDENTIALS: ReadonlySet<DeciderCredential> = new Set<DeciderCredential>(['session', 'action_link']);
+import type { AutomationContext } from '@objectstack/spec/contracts';
 
 /**
  * The agent chain a run context carries, as the value to stamp on the run's
@@ -54,19 +52,4 @@ export function runAgentChain(context: AutomationContext | undefined): Automatio
   const chain = context?.agentChain;
   if (chain === undefined) return undefined;
   return chain !== null && typeof chain === 'object' && !Array.isArray(chain) ? { ...chain } : chain;
-}
-
-/**
- * Does the decision `decided` — the signal whose decider a resumed segment
- * honours (`decidingSignalOf`) — end the run's agent chain? `true` only for a
- * decision that names a decider, whose credential the owning service named
- * as a signed-in session or an action link, and that no OAuth-delegated agent
- * made.
- */
-export function decisionEndsAgentChain(decided: ResumeSignal | undefined): boolean {
-  if (!decided) return false;
-  if (typeof decided.resumedBy !== 'string' || decided.resumedBy === '') return false;
-  if (decided.onBehalfOf !== undefined && decided.onBehalfOf !== null) return false;
-  const credential = decided.deciderCredential;
-  return typeof credential === 'string' && PERSON_CREDENTIALS.has(credential);
 }

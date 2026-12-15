@@ -27,8 +27,17 @@
  * `agentId`. Any other run starts one: `rootRunId` is its own id and `length`
  * is 1. Either way `runId` and `agentId` are the run's own, the values its
  * `performedBy` names (ADR-0165 D6, point 2).
+ *
+ * ## Ending (`decisionEndsAgentChain`)
+ *
+ * Ruled (ADR-0165 D6, "A person's decision ends the chain"; ruling records
+ * 7636830308 and 7640870663): a person's decision on a paused step ends the
+ * chain, and nothing else does. The automation engine asks it of the signal
+ * that resumes the step; the approvals service asks it of the same decision
+ * for its own writes on the record, so the two never disagree.
  */
 
+import type { DeciderCredential } from '@objectstack/spec/contracts';
 import type { AgentChain } from '@objectstack/spec/kernel';
 
 /** What {@link readAgentChain} found. */
@@ -88,4 +97,32 @@ export function continueAgentChain(previous: unknown, run: AgentChainRun): Agent
   }
   if (reading.kind === 'none') return { rootRunId: run.runId, runId: run.runId, agentId: run.agentId, length: 1 };
   return { rootRunId: reading.chain.rootRunId, runId: run.runId, agentId: run.agentId, length: reading.chain.length + 1 };
+}
+
+/** The members of a decision's resume signal that say whose decision it was (`ResumeSignal`). */
+export interface AgentChainDecision {
+  /** The decider (`ResumeSignal.resumedBy`). */
+  readonly resumedBy?: unknown;
+  /** The person an OAuth-delegated agent decided for (`ResumeSignal.onBehalfOf`). */
+  readonly onBehalfOf?: unknown;
+  /** The credential that admitted the decider (`ResumeSignal.deciderCredential`). */
+  readonly deciderCredential?: unknown;
+}
+
+/** The credentials that admit a person's decision, which ends the run's chain. */
+const PERSON_CREDENTIALS: ReadonlySet<unknown> = new Set<DeciderCredential>(['session', 'action_link']);
+
+/**
+ * Does the decision `decided` end the agent chain of the run it decides?
+ * `true` only for a decision that names a decider, whose credential the
+ * owning service named as a signed-in session or an action link, and that no
+ * OAuth-delegated agent made. An API key, an unnamed credential, a delegated
+ * decision and a decision that names no decider (an SLA auto-decision, a
+ * timer, a continuation) all keep it.
+ */
+export function decisionEndsAgentChain(decided: AgentChainDecision | undefined): boolean {
+  if (!decided) return false;
+  if (typeof decided.resumedBy !== 'string' || decided.resumedBy === '') return false;
+  if (decided.onBehalfOf !== undefined && decided.onBehalfOf !== null) return false;
+  return PERSON_CREDENTIALS.has(decided.deciderCredential);
 }

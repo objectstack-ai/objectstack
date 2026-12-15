@@ -54,6 +54,9 @@ import {
   requestDelegationOf,
 } from './approval-service/decision-delegation.js';
 import { deciderCredentialOf, deciderCredentialOfJournal, withDeciderCredential } from './approval-service/decider-credential.js';
+import {
+  AGENT_CHAIN_ENDED_KEY, decisionEndsRequestChain, requestAgentChain, stampRequestAgentChain, withAgentChain,
+} from './approval-service/agent-chain-carry.js';
 import { DecisionAdmissions } from './decision-admission.js';
 import type { IWorkCalendarService } from '@objectstack/spec/contracts';
 import type { EngineQueryOptions, ObjectCapabilitiesParsed } from '@objectstack/spec/data';
@@ -1055,6 +1058,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * caller refuses the opening itself, reported by
    * {@link reportRefusedMirror}. On every other field the write keeps its
    * best-effort `warn`, as before.
+   *
+   * **The write carries the run's agent chain (ADR-0165 D6).** `agentChain`
+   * is the chain of the run the request belongs to, as each caller reads it
+   * (`requestAgentChain`), or `undefined` where the run had none or a
+   * person's decision ended it (`approval-service/agent-chain-carry.ts`).
    */
   private async mirrorStatusField(
     object: string,
@@ -1063,6 +1071,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     status: string,
     actorId: string | null,
     requestOrg: string | null | undefined,
+    agentChain: unknown,
     abandoned?: { payloadJson: unknown },
     about?: MirrorRequestRef,
   ): Promise<MirrorRefusal | undefined> {
@@ -1087,9 +1096,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         );
         return undefined;
       }
-      const context = actorId
-        ? await this.attributedMirrorContext(object, recordId, actorId, requestOrg)
-        : SYSTEM_CTX;
+      // [ADR-0165 D6] With the run's agent chain, as the caller names it
+      // (`approval-service/agent-chain-carry.ts`).
+      const context = withAgentChain(
+        actorId ? await this.attributedMirrorContext(object, recordId, actorId, requestOrg) : SYSTEM_CTX,
+        agentChain,
+      );
       await this.engine.update(object, { id: recordId, [field]: value }, { context });
       return undefined;
     } catch (err: any) {
@@ -1327,7 +1339,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           : await this.deciderOf(latest);
         const refusal = await this.mirrorStatusField(
           latest.object_name, latest.record_id, field!, String(latest.status), actor,
-          latest.organization_id ?? null, undefined, { request: latest, step: latest.flow_node_id ?? latest.current_step ?? null },
+          latest.organization_id ?? null, requestAgentChain(latest), undefined,
+          { request: latest, step: latest.flow_node_id ?? latest.current_step ?? null },
         );
         // [ruling 3 on #37767] The outcome and the administrators' notice in
         // one stroke. A refused write keeps the marks and sends no notice
@@ -2111,7 +2124,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       left = `The record's ${field} was left as it is: the request '${String(other.id)}' of another approval is open on it.`;
     } else {
       refusal = await this.mirrorStatusField(
-        object, recordId, field, 'recalled', null, org,
+        object, recordId, field, 'recalled', null, org, requestAgentChain(latest),
         { payloadJson: latest.payload_json }, { request: latest, step },
       );
       if (refusal) {
@@ -2130,7 +2143,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     // [ADR-0019 amendment R1 ▲11, R4, #40399] Abandoned between two steps:
     // put back off the latest request (a retry restores nothing twice).
-    await this.noticeRefusedRestore(latest, await this.restoreAt({ request: latest, movedTest: true, actorId: null }));
+    await this.noticeRefusedRestore(latest, await this.restoreAt({ request: latest, movedTest: true, actorId: null }, requestAgentChain(latest)));
 
     try {
       // A put-back the reconciler tries again leaves its line once.
@@ -3539,6 +3552,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#35863] Root run or child run, as the executor said; nothing when it
     // did not say ({@link attachFlowRoute} reads absence as "not known").
     if (typeof input.runRoot === 'boolean') configSnapshot.__runRoot = input.runRoot;
+    // [ADR-0165 D6] The run's agent chain, which the approval's writes on the
+    // record carry; kept here so a decision after a restart carries it too.
+    stampRequestAgentChain(configSnapshot, context);
     // ADR-0044 round numbering: rounds of a revise loop share the run — count
     // this (run, node)'s prior requests; the new one is round N+1. Stamped on
     // the snapshot (precedent: __flowLabel), so no schema migration.
@@ -3672,7 +3688,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const opening = await this.isFirstRequestOfApproval(row);
       const refusal = await this.mirrorStatusField(
         input.object, input.recordId, mirrorField!, 'pending',
-        row.submitter_id ?? null, requestOrg, undefined, { request: row, step: input.nodeId, opening },
+        row.submitter_id ?? null, requestOrg, requestAgentChain(row), undefined, { request: row, step: input.nodeId, opening },
       );
       if (refusal && opening) {
         await this.voidRefusedOpening(row, refusal, requestOrg);
@@ -3749,7 +3765,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // first-party path.
       await this.mirrorStatusField(
         input.object, input.recordId, input.config.approvalStatusField, 'pending',
-        row.submitter_id ?? null, requestOrg,
+        row.submitter_id ?? null, requestOrg, requestAgentChain(row),
       );
     }
 
@@ -4312,26 +4328,37 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       acceptedOutputs || (config as any).__decisionOutputs
         ? { ...((config as any).__decisionOutputs ?? {}), ...(acceptedOutputs ?? {}) }
         : undefined;
+    // [ADR-0165 D6] A person's decision ends the run's agent chain, by the
+    // test the engine asks of the segment it resumes: this decision's writes
+    // on the record carry none, and the request keeps that it ended, so a
+    // write the door holds back until the approval is judged carries none
+    // either (`approval-service/agent-chain-carry.ts`).
+    const endsChain = decisionEndsRequestChain(context) && requestAgentChain(raw) !== undefined;
+    const agentChain = endsChain ? undefined : requestAgentChain(raw);
     // [ADR-0162 Execution item 8] The decision leaves the mark on a request of
     // an approval the check stamped, in the update that records it.
     await this.engine.update('sys_approval_request', {
       id: requestId, status: finalStatus, pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
       ...(stampOf(raw) !== undefined ? { unjudged_since: now } : {}),
-      ...(mergedOutputs ? {
-        node_config_json: JSON.stringify({ ...config, __decisionOutputs: mergedOutputs }),
+      ...(mergedOutputs || endsChain ? {
+        node_config_json: JSON.stringify({
+          ...config,
+          ...(mergedOutputs ? { __decisionOutputs: mergedOutputs } : {}),
+          ...(endsChain ? { [AGENT_CHAIN_ENDED_KEY]: true } : {}),
+        }),
       } : {}),
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(requestId, [], org, now);
     if (config.approvalStatusField && !this.holdsBackDecision(raw, config.approvalStatusField)) {
       await this.mirrorStatusField(
         raw.object_name, raw.record_id, config.approvalStatusField, finalStatus,
-        actingUserId(context), org, undefined, { request: raw, step: nodeId },
+        actingUserId(context), org, agentChain, undefined, { request: raw, step: nodeId },
       );
     }
     // [ADR-0019 amendment R1 ▲1, #40399] A reject puts the record back, with
     // the mirror's write and before the run is resumed.
     const restore = finalStatus === 'rejected'
-      ? await this.restoreAt({ request: raw, movedTest: true, actorId: actingUserId(context) ?? null })
+      ? await this.restoreAt({ request: raw, movedTest: true, actorId: actingUserId(context) ?? null }, agentChain)
       : undefined;
     const fresh = await this.readBackRequest(requestId, context);
     return { request: fresh, runId, nodeId, finalized: true, decision: input.decision, outputs: mergedOutputs, ...(restore ? { restore } : {}) };
@@ -4392,8 +4419,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (!wanted.every((id) => uploadedByCaller.has(id))) refuse();
   }
 
-  /** [ADR-0019 amendment R1, R4, #40399] The restore at a transition (`prior-values-restore.ts`). */
-  private restoreAt(at: RestoreAt): Promise<ApprovalRestoreOutcome | undefined> {
+  /**
+   * [ADR-0019 amendment R1, R4, #40399] The restore at a transition
+   * (`prior-values-restore.ts`), written with `agentChain`, the run's agent
+   * chain as the status mirror of the same transition carries it (ADR-0165 D6).
+   */
+  private restoreAt(at: RestoreAt, agentChain: unknown): Promise<ApprovalRestoreOutcome | undefined> {
     return restorePriorValues({
       engine: this.engine,
       logger: this.logger,
@@ -4401,8 +4432,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       now: () => this.clock.now().toISOString(),
       actionRow: (request, row) => this.display.actionRow(request, row),
       // The status mirror's attribution: the person as the system, else the system.
-      writeContext: async (object, recordId, actorId, org) => (
-        actorId ? this.attributedMirrorContext(object, recordId, actorId, org) : SYSTEM_CTX
+      writeContext: async (object, recordId, actorId, org) => withAgentChain(
+        actorId ? await this.attributedMirrorContext(object, recordId, actorId, org) : SYSTEM_CTX,
+        agentChain,
       ),
       closedValuesOf: (object, field) => this.closedValuesOf(object, field),
       // [R4 ▲5] The approval's own flow is its root run's, read as the restore is written.
@@ -4785,7 +4817,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // declare `recalled` goes back to its value at submit.
       await this.mirrorStatusField(
         raw.object_name, raw.record_id, config.approvalStatusField, 'recalled',
-        actingUserId(context), org, { payloadJson: raw.payload_json }, { request: raw, step: nodeId },
+        actingUserId(context), org, requestAgentChain(raw), { payloadJson: raw.payload_json }, { request: raw, step: nodeId },
       );
     }
     // [ADR-0019 amendment R1 ▲1, R8 ▲9, #40399] A recall puts the record back,
@@ -4795,7 +4827,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw,
       movedTest: !inReviseWindow,
       actorId: actingUserId(context) ?? null,
-    });
+    }, requestAgentChain(raw));
     // [ADR-0162 Execution item 8] The recall abandons the approval at its open
     // request: the marks its earlier decisions left are cleared.
     await this.clearEarlierMarks(raw);
@@ -5213,11 +5245,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       if (config.approvalStatusField && !this.holdsBackDecision(raw, config.approvalStatusField)) {
         await this.mirrorStatusField(
           raw.object_name, raw.record_id, config.approvalStatusField, 'rejected',
-          actingUserId(context), org, undefined, { request: raw, step: nodeId },
+          actingUserId(context), org, requestAgentChain(raw), undefined, { request: raw, step: nodeId },
         );
       }
       // [ADR-0019 amendment R1, #40399] The revision limit's reject is a reject.
-      const restore = await this.restoreAt({ request: raw, movedTest: true, actorId: actingUserId(context) ?? null });
+      const restore = await this.restoreAt({ request: raw, movedTest: true, actorId: actingUserId(context) ?? null }, requestAgentChain(raw));
       let resumed = false;
       let resumeError: string | undefined;
       if (runId) {
@@ -5272,7 +5304,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (config.approvalStatusField) {
       await this.mirrorStatusField(
         raw.object_name, raw.record_id, config.approvalStatusField, 'returned',
-        actingUserId(context), org, undefined, { request: raw, step: nodeId },
+        actingUserId(context), org, requestAgentChain(raw), undefined, { request: raw, step: nodeId },
       );
     }
 
@@ -7399,7 +7431,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // [#24577] It abandons the request, as a recall does: a field whose
       // options do not declare `recalled` goes back to its value at submit.
       await this.mirrorStatusField(
-        raw.object_name, raw.record_id, config.approvalStatusField, 'recalled', null, org,
+        raw.object_name, raw.record_id, config.approvalStatusField, 'recalled', null, org, requestAgentChain(raw),
         { payloadJson: raw.payload_json }, { request: raw, step: raw.current_step ?? null },
       );
     }
@@ -7408,7 +7440,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // the window puts it back. Nobody is at the door.
     await this.noticeRefusedRestore(raw, await this.restoreAt({
       request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw, movedTest: raw.status !== 'returned', actorId: null,
-    }));
+    }, requestAgentChain(raw)));
     // [ADR-0162 Execution item 8] The sweep abandons the approval at its open
     // request: the marks its earlier decisions left are cleared.
     await this.clearEarlierMarks(raw);
@@ -7500,13 +7532,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // As the sweep: no human did this, and a field whose options do not
       // declare `recalled` goes back to its value at submit (#24577).
       await this.mirrorStatusField(
-        latest.object_name, latest.record_id, config.approvalStatusField, 'recalled', null, org,
+        latest.object_name, latest.record_id, config.approvalStatusField, 'recalled', null, org, requestAgentChain(latest),
         { payloadJson: latest.payload_json }, { request: latest, step: latest.current_step ?? null },
       );
     }
     // [ADR-0019 amendment R1 ▲11, R4, #40399] Abandoned with no request open:
     // put back off the latest request, its opening reading the moved test's.
-    await this.noticeRefusedRestore(latest, await this.restoreAt({ request: latest, movedTest: true, actorId: null }));
+    await this.noticeRefusedRestore(latest, await this.restoreAt({ request: latest, movedTest: true, actorId: null }, requestAgentChain(latest)));
     await this.clearEarlierMarks(latest);
     this.logger?.info?.('[approvals] an approval step on an ended run opened no request: the approval was abandoned', {
       request: latest.id, run: input.runId, runStatus: input.runStatus, node: input.nodeId,

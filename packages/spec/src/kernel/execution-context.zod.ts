@@ -725,11 +725,14 @@ export const ExecutionContextSchema = lazySchema(() => z.object({
    *   descends from. A flow keeps it too: the record-change trigger copies it
    *   from the triggering write into the run's context, which persists it
    *   through a pause, hands it to `subflow` and `map` children, and carries
-   *   it on every data operation of the run under either `runAs`.
+   *   it on every data operation of the run under either `runAs`. An
+   *   approval step the run pauses at is part of the run: the approvals
+   *   service keeps the chain with the request and carries it on its own
+   *   writes to the record (the status mirror, the restore).
    * - **Where it ends.** A person's decision in a paused flow ends it: from
-   *   the step the decision resumes, the run's writes carry none (a decision
-   *   made in a signed-in session or through an action link; one made with an
-   *   API key keeps it). A person's own write, a chat write, a job a hook
+   *   the step the decision resumes, the run's writes carry none, nor do the
+   *   approval's own writes for that decision (a decision made in a signed-in
+   *   session or through an action link; one made with an API key keeps it). A person's own write, a chat write, a job a hook
    *   queues, an outbound call that comes back through a door and a scheduled
    *   flow carry none.
    *

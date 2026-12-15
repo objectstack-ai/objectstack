@@ -6,10 +6,11 @@
  * A run a trigger started off a chained write continues the chain (same root,
  * one more run); any other run starts one. A chain that is there and cannot
  * be read is never read as no chain, since that would start the count again.
+ * Only a person's decision ends one.
  */
 
 import { describe, it, expect } from 'vitest';
-import { continueAgentChain, readAgentChain } from './agent-chain.js';
+import { continueAgentChain, decisionEndsAgentChain, readAgentChain } from './agent-chain.js';
 
 describe('[ADR-0165 D6] readAgentChain', () => {
   it('reads no chain only when there is none', () => {
@@ -58,5 +59,22 @@ describe('[ADR-0165 D6] continueAgentChain', () => {
   it('a blank run id or agent id is refused', () => {
     expect(() => continueAgentChain(undefined, { runId: '', agentId: 'a' })).toThrow(TypeError);
     expect(() => continueAgentChain(undefined, { runId: 'r', agentId: '  ' })).toThrow(TypeError);
+  });
+});
+
+describe('[ADR-0165 D6] decisionEndsAgentChain', () => {
+  it('a decider admitted by a signed-in session or an action link ends the chain', () => {
+    expect(decisionEndsAgentChain({ resumedBy: 'u1', deciderCredential: 'session' })).toBe(true);
+    expect(decisionEndsAgentChain({ resumedBy: 'u1', deciderCredential: 'action_link' })).toBe(true);
+  });
+
+  it('an API key, an unnamed or unknown credential, a delegated agent and a decision with no decider keep it', () => {
+    expect(decisionEndsAgentChain({ resumedBy: 'u1', deciderCredential: 'api_key' })).toBe(false);
+    expect(decisionEndsAgentChain({ resumedBy: 'u1' })).toBe(false);
+    expect(decisionEndsAgentChain({ resumedBy: 'u1', deciderCredential: 'cookie' })).toBe(false);
+    expect(decisionEndsAgentChain({ resumedBy: 'u1', deciderCredential: 'session', onBehalfOf: { userId: 'u2' } })).toBe(false);
+    expect(decisionEndsAgentChain({ deciderCredential: 'session' })).toBe(false);
+    expect(decisionEndsAgentChain({ resumedBy: '', deciderCredential: 'session' })).toBe(false);
+    expect(decisionEndsAgentChain(undefined)).toBe(false);
   });
 });
