@@ -3227,7 +3227,7 @@ export const RULED_NARROWING_RULING = 'maintainer ruling 2026-12-15 on #41122 (r
 
 /**
  * The record's `Ruling-ref-verified:` line — the ONE machine line the queue guard's ruled-narrowing arm reads beside
- * `Security-touching: no` (`ruledNarrowingArm`, the guard). `yes` is the reviewer's own statement that the PR
+ * `Security-touching: no` (`ruledNarrowingReasons`, the guard). `yes` is the reviewer's own statement that the PR
  * body's `Ruling-ref:` line quotes the maintainer's words that chose THIS narrowing, names what is taken away, and
  * says where and when they were said — checked against the quoted words, never re-ruled. Anything else is `no`, and
  * `no` is what a template prints, so a record nobody filled in clears nothing. Read with `readOneBareLine`: a missing
