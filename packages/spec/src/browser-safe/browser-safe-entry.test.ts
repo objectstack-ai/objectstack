@@ -51,7 +51,7 @@ describe('@objectstack/spec/browser-safe', () => {
     for (const name of ['resolveI18nLabel', 'normalizeFilterOperator', 'VIEW_FILTER_OPERATORS', 'PLATFORM_LOCALE_TAGS', 'expandServedViewContainer', 'isViewFilterOrGroup', 'isDateMacroToken', 'isContextToken', 'isMultiValueField', 'parseFilterAST', 'isFilterAST', 'FIELD_TYPES', 'ACTION_LOCATIONS', 'DATA_EVENT_TYPES', 'customizationPackageId', 'validateObjectNamespacePrefix', 'objectPermissionGrants', 'isValueDomainMember', 'PAGE_TEMPLATE_SLOTS', 'expressionBindableTextKeysFor', 'resolveCrudAffordances', 'createEvalUser']) {
       expect(names).toContain(name);
     }
-    expect(names.length).toBeGreaterThanOrEqual(94);
+    expect(names.length).toBeGreaterThanOrEqual(130);
   });
 
   it.each(names)('%s is the same object its home subpath serves', (name) => {

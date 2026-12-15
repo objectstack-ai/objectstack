@@ -6,7 +6,6 @@ import { ExplainDecisionSchema } from '../security/explain.zod';
 import { GetRecordFieldAccessResponseSchema } from './protocol.zod';
 import { RecordLockSchema } from './record-lock.zod';
 import type { SysActivityBuiltinType } from '../data/feed.zod';
-import { RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES } from './record-timeline-undrawn-activity-types';
 
 /**
  * Record page payload — `POST /api/v1/data/{object}/{id}/page`.
