@@ -53,6 +53,8 @@ import { deriveRelatedLists } from '../../utils/deriveRelatedLists';
 // The console's draft bar loads the linter lazily: pay that load while the file
 // is collected, never inside a case's timeout (`check:test-source-alias`).
 import '@objectstack/lint';
+// The metadata admin's tool-binding fields load it lazily too: same reason.
+import '@objectstack/metadata-core';
 
 vi.mock('@object-ui/plugin-designer', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/plugin-designer')>()),
