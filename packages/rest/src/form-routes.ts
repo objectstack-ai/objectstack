@@ -77,7 +77,7 @@ import {
 import { isEmptyForRequired, isMissing } from '@objectstack/core';
 import type { CreateDataRequest, GetMetaItemsRequest, PublicFormSubmitResponse } from '@objectstack/spec/api';
 import { isPublicFormServedField, PUBLIC_FORM_SERVER_MANAGED_FIELDS } from '@objectstack/spec/security';
-import { renderValidationMessage } from '@objectstack/spec/system';
+import { renderValidationMessage, resolveBundleLocale } from '@objectstack/spec/system';
 import {
     formIntakeLayer,
     openFormAt,
@@ -179,6 +179,54 @@ function formBodyOf(item: unknown): any {
         body[key] = value;
     }
     return body;
+}
+
+/** The shape a visitor locale must have to be used by the submit door. */
+const VISITOR_LOCALE_SHAPE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
+const VISITOR_LOCALE_MAX_LENGTH = 35;
+
+/**
+ * Normalise the visitor locale: `requested` (the first `Accept-Language` tag
+ * or `?locale=`) is kept only when it is BCP-47 shaped and at most 35
+ * characters long; otherwise the deployment's default locale
+ * (`getDefaultLocale()`, feature-detected) answers, else no locale at all.
+ */
+function normalisedVisitorLocale(requested: string | undefined, i18n: any): string | undefined {
+    if (typeof requested === 'string' && requested.length <= VISITOR_LOCALE_MAX_LENGTH
+        && VISITOR_LOCALE_SHAPE.test(requested)) return requested;
+    try {
+        const def = typeof i18n?.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined;
+        return typeof def === 'string' && def.length > 0 ? def : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * The locale the door's own refusals are rendered in: `locale` negotiated
+ * through `resolveBundleLocale` against what the i18n service's
+ * `getLocales()` reports it holds, the question the engine's
+ * `negotiatedMessageLocale` (`engine-validation-messages.ts`) asks for the
+ * write's refusals. A served adapter's `t()` resolves a locale exactly and
+ * then falls to its declared fallback, so an un-negotiated `es-MX` would read
+ * an `en` override where the engine reads the `es` one. `locale` passes
+ * through untouched when there is nothing to negotiate against (no service,
+ * no `getLocales`, an empty, non-array or throwing answer) or no match.
+ */
+function negotiatedDoorLocale(locale: string | undefined, i18n: any): string | undefined {
+    if (!locale || typeof i18n?.getLocales !== 'function') return locale;
+    let available: unknown;
+    try {
+        available = i18n.getLocales();
+    } catch {
+        return locale;
+    }
+    if (!Array.isArray(available) || available.length === 0) return locale;
+    const offered: Record<string, true> = {};
+    for (const code of available) {
+        if (typeof code === 'string' && code.length > 0) offered[code] = true;
+    }
+    return resolveBundleLocale(offered, locale) ?? locale;
 }
 
 /**
@@ -780,24 +828,32 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                 // session from a locale alone. A service that cannot be
                 // resolved leaves the request's own parse.
                 //
+                // The visitor locale is normalised before any use
+                // (`normalisedVisitorLocale`).
+                //
                 // [#41375] The door's own refusals below (`required`, the file
                 // field's `public_form_file_refused`, `invalid_option`) speak
                 // the same locale: rendered from the catalog
-                // (`renderValidationMessage`) for `visitorLocale`, with the
-                // service's `t` as the deployment's override hook, as the
-                // engine renders the object-level refusal of the same code.
+                // (`renderValidationMessage`) with the service's `t` as the
+                // deployment's override hook, both asked in `messageLocale`,
+                // the visitor locale negotiated against the service's
+                // `getLocales()` (`negotiatedDoorLocale`) as the engine
+                // negotiates before it renders the object-level refusal of the
+                // same code. The write's `context.locale` stays the
+                // un-negotiated tag: the engine negotiates that itself.
                 let visitorLocale: string | undefined;
                 let messageI18n: any;
                 try {
                     messageI18n = await this.resolveI18nService(environmentId, req);
-                    visitorLocale = this.extractLocale(req, messageI18n);
+                    visitorLocale = normalisedVisitorLocale(this.extractLocale(req, messageI18n), messageI18n);
                 } catch {
                     messageI18n = undefined;
-                    visitorLocale = this.extractLocale(req);
+                    visitorLocale = normalisedVisitorLocale(this.extractLocale(req), undefined);
                 }
+                const messageLocale = negotiatedDoorLocale(visitorLocale, messageI18n);
                 const doorT = typeof messageI18n?.t === 'function' ? messageI18n.t : undefined;
                 const doorMessageOptions = {
-                    ...(visitorLocale ? { locale: visitorLocale } : {}),
+                    ...(messageLocale ? { locale: messageLocale } : {}),
                     ...(doorT
                         ? { translate: (key: string, locale: string) => doorT.call(messageI18n, key, locale) as string }
                         : {}),

@@ -368,12 +368,9 @@ describe('import_reference_scope_unqueryable — names the value and the scope i
  * other than `en` reads its own sentence, not the English fallback.
  */
 describe('public_form_file_refused — the public form door\'s file-field refusal in every locale', () => {
-  it('every locale defines it and names the field by {{label}}', () => {
-    for (const [locale, catalog] of Object.entries(BUILTIN_VALIDATION_MESSAGES)) {
-      expect(catalog.public_form_file_refused, locale).toContain('{{label}}');
-    }
-  });
-
+  // That every locale defines the key and names {{label}} is held by the
+  // catalog-wide 'every locale defines every message key' and 'every template
+  // names the field via {{label}}' cases above.
   it('renders the label in each locale, with a sentence of its own outside en', () => {
     const en = renderValidationMessage({ messageKey: 'public_form_file_refused', label: 'Receipt' });
     expect(en.startsWith('Receipt ')).toBe(true);

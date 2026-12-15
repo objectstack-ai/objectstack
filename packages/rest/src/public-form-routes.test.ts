@@ -747,4 +747,93 @@ describe('POST /forms/:slug/submit — the door\'s own refusals speak the visito
     expect(res.statusCode, JSON.stringify(res.body)).toBe(201);
     expect(createData).toHaveBeenCalledTimes(1);
   });
+
+  describe('with a served i18n service holding a deployment override', () => {
+    // A deployment overrides the catalog's `required` sentence in its `en`
+    // and `es` bundles (fallback `en`, default `es`). The double is shaped
+    // like the served `FileI18nAdapter`: `t` resolves the locale EXACTLY,
+    // then the fallback, then answers the key. A visitor sending `es-MX`
+    // must read the Spanish override, which only a locale negotiated against
+    // `getLocales()` reaches: `t('…', 'es-MX')` falls to the English one.
+    const OVERRIDE_EN = 'Please fill in {{label}} (deployment wording)';
+    const OVERRIDE_ES = 'Rellene {{label}}, por favor (texto de la instalación)';
+    const BUNDLE: Record<string, any> = {
+      en: { validation: { field: { required: OVERRIDE_EN } } },
+      es: { validation: { field: { required: OVERRIDE_ES } } },
+    };
+    const i18n = {
+      t(key: string, locale: string): string {
+        const dig = (data: unknown) => key.split('.').reduce<unknown>(
+          (cur, part) => (cur && typeof cur === 'object' ? (cur as any)[part] : undefined), data);
+        const hit = dig(BUNDLE[locale]) ?? dig(BUNDLE.en);
+        return typeof hit === 'string' ? hit : key;
+      },
+      getLocales: () => Object.keys(BUNDLE),
+      getTranslations: (locale: string) => BUNDLE[locale] ?? {},
+      getFallbackLocale: () => 'en',
+      getDefaultLocale: () => 'es',
+    };
+    const fill = (template: string) => template.replace('{{label}}', 'Subject');
+
+    async function submitServed(acceptLanguage: string | undefined, body: Record<string, unknown>) {
+      const createData = vi.fn().mockResolvedValue({ object: 'ticket', id: 'rec_1', record: {} });
+      const protocol: any = {
+        getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '' } }),
+        getMetaTypes: vi.fn().mockResolvedValue([]),
+        getMetaItems: vi.fn(async ({ type }: { type: string }) => {
+          if (type === 'form') return projectedFormsOf([formView(sections)]);
+          if (type === 'view') return [formView(sections)];
+          if (type === 'object') return [caseObject];
+          return [];
+        }),
+        createData,
+      };
+      const rest = new RestServer(
+        mockServer() as any, protocol, { api: { requireAuth: false } } as any,
+        undefined, undefined, undefined, undefined, undefined,
+        undefined, undefined, undefined, undefined, undefined,
+        // i18nServiceProvider — the 14th constructor argument.
+        async () => i18n as any,
+      );
+      rest.registerRoutes();
+      const submit = rest.getRoutes().find((r) => r.method === 'POST' && r.path.endsWith('/forms/:slug/submit'))!;
+      const res = mockRes();
+      const headers = acceptLanguage !== undefined ? { 'accept-language': acceptLanguage } : {};
+      await submit.handler({ params: { slug: 'test' }, headers, query: {}, body } as any, res);
+      return { res, createData };
+    }
+
+    it.each([
+      ['es-MX', OVERRIDE_ES, OVERRIDE_EN],
+      ['es', OVERRIDE_ES, OVERRIDE_EN],
+      ['en-GB', OVERRIDE_EN, OVERRIDE_ES],
+    ])('Accept-Language %s reads the deployment override negotiated to the locale the service holds', async (header, wanted, other) => {
+      const { res, createData } = await submitServed(header, refusing);
+      expect(res.statusCode, JSON.stringify(res.body)).toBe(400);
+      expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+      expect(messagesOf(res.body).subject, JSON.stringify(res.body)).toBe(fill(wanted));
+      expect(JSON.stringify(res.body)).not.toContain(fill(other));
+      expect(createData).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['malformed', 'zh_CN!'],
+      ['overlong', 'zh-CN-abcdefgh-abcdefgh-abcdefgh-abcd'],
+    ])('a %s visitor locale falls back to the deployment default', async (_kind, header) => {
+      const { res } = await submitServed(header, refusing);
+      expect(res.statusCode, JSON.stringify(res.body)).toBe(400);
+      expect(messagesOf(res.body).subject, JSON.stringify(res.body)).toBe(fill(OVERRIDE_ES));
+      const admitted = await submitServed(header, { subject: 'Hola' });
+      expect(admitted.res.statusCode, JSON.stringify(admitted.res.body)).toBe(201);
+      expect(admitted.createData.mock.calls[0][0].context).toMatchObject({ locale: 'es' });
+    });
+
+    it('CONTROL: a BCP-47 shaped tag of 35 characters is kept, and the write\'s context carries it un-negotiated', async () => {
+      const tag = 'es-MX-abcdefgh-abcdefgh-abcdefgh-ab';
+      expect(tag.length).toBe(35);
+      const { res, createData } = await submitServed(tag, { subject: 'Hola' });
+      expect(res.statusCode, JSON.stringify(res.body)).toBe(201);
+      expect(createData.mock.calls[0][0].context).toMatchObject({ locale: tag });
+    });
+  });
 });
