@@ -1,0 +1,37 @@
+{
+  "number": 41494,
+  "kind": "pull_request",
+  "title": "fix(runtime,mcp): run_action exposure refusals answer PERMISSION_DENIED/403 under the ai posture",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T13:47:27Z",
+  "updated_at": "2026-12-15T14:36:05Z",
+  "closed_at": "2026-12-15T14:36:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-15T14:36:03Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41494",
+  "body": "Fixes #41371\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:MCP 客户端或站内 AI 调用一个作者没对 AI 开放的动作时,拒绝从「参数错误」变成「没有权限」,三个入口回答一致;界面用户无感。\n- 为什么做:按维护者裁决 C,统一 AI 调用动作的拒绝口径,让 AI 停下来问人,而不是换参数重试。\n- 出错会怎样:只影响 AI 调用被拒时的错误码与状态,哪些动作被拒不变,普通接口不受影响;可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nUnder the `ai` posture only, every door that refuses `run_action` of an action the author did not expose to AI now answers `403` with the ADR-0112 code `PERMISSION_DENIED` in the envelope (ruling C on this card, comment 7723524502):\n\n- **Runtime action door** (`packages/runtime/src/action-dispatch.ts`, `admitResolvedAction`): both `ai`-posture gates, the fail-closed system-object gate (`systemObjectActionExposureError`) and the `ai.exposed` opt-in (`actionAiExposureError`), went from `refuse({ message, status: 400 })` (code filled from the status, `VALIDATION_ERROR`) to one helper `aiExposureRefusal` answering `403` with `details.code` `PERMISSION_DENIED`. The REST posture never reads either gate and is untouched.\n- **MCP `run_action` with `objectName` on a system object** (`packages/mcp/src/mcp-http-tools.ts`, `systemObjectActionRefusal`): was a bare sentence through `errorResult`; now `codedErrorResult` with `{ code: PERMISSION_DENIED, status: 403, message }`, typed as the object guard's `ObjectGuardRefusal` (the same envelope the record tools' guard answers). The sentence is unchanged.\n- **`resume_run`** already answered `403 PERMISSION_DENIED`; unchanged (its pin `mcp-resume-run.test.ts` passes untouched).\n- Kept separate: the not-invokable-type refusal (`url` / `modal` / `form` / off-origin `api`, `aiDoorNotInvokableRefusal`) stays `400 VALIDATION_ERROR`. The `C6 family` pin mixes them only in its title: the never-exposed `modal` action is refused by the exposure gate (it runs before the type check), so that pin moves to 403; the `C6` entitled-`url` pin is the type refusal and stays 400.\n- `content/docs/ai/connect-mcp.mdx` states no `run_action` refusal code or status for this condition, so it is not edited.\n\nPins moved: `action-dispatch.test.ts` (the `ai`-posture not-exposed case, `C6 family`, the \"AI-door rules that stay\" table), `tool-record-door.test.ts` (`close_case` direct, the `sys_*` record case), `mcp-system-object-action-exposure.test.ts` (code and status added on both the scoped and by-name refusal), `mcp-action-system-object-exposure.test.ts` (three sites), and the dogfood `mcp-system-object-action-exposure.dogfood.test.ts` (four sites: scoped and by-name `impersonate_user`, the member-agent CONTROL, the agent `H` case).\n\n## Tests\n\nAll at head `07591019`.\n\n<details><summary>Targeted runtime files (changed pins plus every file that pins these sentences)</summary>\n\n`pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/action-dispatch.test.ts src/tool-record-door.test.ts src/mcp-system-object-action-exposure.test.ts src/mcp-resume-run.test.ts src/http-dispatcher.test.ts src/domains/mcp-package-object-discovery.test.ts src/flow-start-required-permissions.test.ts`: Test Files 7 passed, Tests 640 passed, VERDICT command-exit 0.\n\n</details>\n\n<details><summary>MCP package and typechecks</summary>\n\n`pnpm --filter @objectstack/mcp test`: Test Files 89 passed, Tests 1692 passed. `pnpm --filter @objectstack/mcp typecheck` OK; `pnpm --filter @objectstack/runtime typecheck` VERDICT command-exit 0 (test layer OK).\n\n</details>\n\n<details><summary>Ablation</summary>\n\nWith the two source files restored to the base (`git restore --source=9dadb5be`) and the new pins in place: runtime 3 files / 7 tests red, MCP 1 file / 3 tests red. Restored to HEAD, `git status` clean.\n\n</details>\n\nNot measured locally: the full `@objectstack/runtime` suite (over the 10-minute foreground ceiling, CI `Test Core`) and the dogfood file (needs the full stack; CI dogfood shards).\n\n## Acceptance notes\n\n- `packages/runtime/src/http-dispatcher.test.ts` near the `defer_task` modal case carries a comment saying the refusal is \"still a 400\"; the assertion reads only the sentence and stays green, but the comment is now stale. Outside the claim's file surface, left untouched.\n\n## Verification\n\nRead first: `packages/runtime/src/action-dispatch.ts` (the `posture === 'ai'` block in `admitResolvedAction`), then `packages/mcp/src/mcp-http-tools.ts` (`systemObjectActionRefusal`).\n\nTwo-minute check: `pnpm --filter @objectstack/runtime exec vitest run src/tool-record-door.test.ts` — expect all green, including `close_case` direct answering `{ status: 403, code: 'PERMISSION_DENIED' }`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmR2YbKCcYkazniZbpu)_\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 41511,
+  "kind": "pull_request",
+  "title": "test(plugin-approvals): a 60 s budget for the engine-driving describe that timed out under Test Core shard load",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/xs",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T15:42:57Z",
+  "updated_at": "2026-12-15T16:30:43Z",
+  "closed_at": "2026-12-15T16:30:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-15T16:30:40Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41511",
+  "body": "Fixes #41505\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:只给审批插件的一组集成测试放宽单例时限,产品代码不动。\n- 为什么做:这组测试在高负载的 CI 分片上偶发超时,挡住了无关的拉取请求合入(设计令牌那张卡的拉取请求)。\n- 出错会怎样:最坏只是这组测试在真卡死时要等一分钟才报红,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nOne line in `packages/plugins/plugin-approvals/src/approval-reconciler-37767.integration.test.ts`: the describe `the patch on delta review 7269135624 …` (8 cases: [S14] x7 and [#38708]) now carries `{ timeout: 60_000 }`, with a one-line comment citing the measured CI times (7.9 s and 14.2 s vs the 5 s default). Every case in that describe drives the real engine and the real SQL store through start / decide / age / resume / repeated reconcile sweeps, so the budget is given at describe level rather than to only the two cases that happened to lose the race; the value matches the file's own precedent (`}, 60_000);` on the 201-item case right above) and the repo's describe-level form (`packages/cli/test/config-load-zod-refusal.test.ts`). No assertion, case, or product file is touched; no package-wide `testTimeout`.\n\nWhy a budget and not a fake clock: measured, the time is CPU, not a wait. `age()` writes a past timestamp (no sleep), the `PT1H` timer is never waited on (the case calls `automation.resume` directly), and instrumenting the two cases locally gave `automation.resume` 51 ms and each in-passage `reconcileMarkedApprovals` 4-8 ms. In isolation the describe's cases run 172-586 ms; in the full-file run S14 / #38708 took 1116 / 1241 ms right after the 201-run case. Nothing a fake clock would remove.\n\n## Tests\n\n<details><summary>File run, before and after (local, shared box, os-verify-lock)</summary>\n\n- before (base f53f5a65): `Tests 65 passed (65)`, `Duration 43.21s`; S14 1116 ms, #38708 1241 ms, 201-item case 9406 ms.\n- after (a908981017, same tree as a2cd767d79): `Tests 65 passed (65)`, `Duration 42.04s`.\n- the option is honoured: with the describe set to `{ timeout: 50 }` temporarily, `Tests 8 failed | 57 skipped`, 8x `Error: Test timed out in 50ms.` — all eight cases of the describe and nothing else; restored to 60_000.\n- `pnpm --filter @objectstack/plugin-approvals typecheck`: exit 0 (`check:test-typecheck: OK`, test layer compiled under tsconfig.test.json).\n</details>\n\n## Acceptance notes\n\n- Test-only: `files[]` of `@objectstack/plugin-approvals` is `dist, README.md, CHANGELOG.md`; the edited `*.test.ts` is excluded from the build, so `skip-changeset`.\n- The 5 s default stays for every other case in the file; only the engine-driving describe that failed gets the budget.\n\n## Verification\n\n- Read first: the one hunk at line 1554 of the test file.\n- Two-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run src/approval-reconciler-37767.integration.test.ts -t 7269135624` — expect `8 passed | 57 skipped`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DkGurwBAfaQWZEpXwU\n"
+}

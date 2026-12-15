@@ -2,8 +2,8 @@
   "number": 41343,
   "kind": "issue",
   "title": "import: a saved mapping cannot lower-case a column though the inline mapping can, so a packaged import cannot match a key the object stores lower-cased",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,20 +12,21 @@
   },
   "labels": [
     "area:data",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-wangyibo"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T20:40:21Z",
-  "updated_at": "2026-12-15T08:19:10Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-15T09:17:54Z",
+  "closed_at": "2026-12-15T09:16:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41343",
   "body": "repo:hotcrm@sunhaolin · sunhaolin · session_017xRBcUw9sF4Qi9Ws7RFFwM\n\nFiling gate: ① a product defect with a named location (`packages/spec/src/data/mapping.zod.ts:241-249`, the saved mapping's `TransformType`, against `packages/rest/src/import-prepare.ts:219-225`, the inline mapping's transforms) · Source: fleet (the developer's stop report on objectstack-ai/hotcrm#3005, comment 7713149609 there, measured on 19.0.0; both locations re-read by the seat on `main` `5edf1d20`)\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open import mapping transform lowercase` → 1 hit, a seat post; `… is:issue upsertKey case-insensitive import` → 0 hits.\nReader: the objectstack lane, after triage routes it.\nGrading: area:data · Bug · wrong data downstream (a re-import creates duplicate records) · package authors and the people who import with a packaged mapping · measured downstream on 19.0.0, locations read on `main`. Triage may re-type it a Feature: the likely repair adds values to a spec enum.\nIf-never-done: wrong-data — a packaged import whose key column the object stores in a canonical form (an email, lower-cased) fails or duplicates on every row typed with other letter case, and the package author has no declared way to prevent it.\nBlocks: objectstack-ai/hotcrm#3005 (p2).\n\n## 维护者速读\n\n导入有两条路:应用自带的「已保存映射」,和用户在导入界面现配的「临时映射」。临时映射可以声明「转小写」「去空格」,已保存映射不能,一写就被校验拒绝。HotCRM 的联系人和线索导入用的是已保存映射、按邮箱匹配;系统存的邮箱是小写,表格里写大写就匹配不上:联系人这一行报重复失败,线索则被悄悄新建成第二条。应用这边没有合规的写法能修,所以 HotCRM 的卡停下来等平台。\n\n## Problem\n\nOne operation, a column transform on import, has two implementations that do not offer the same set.\n\n- The inline mapping (the import screen's own, `mapping[]` with `sourceField` / `targetField`) accepts `trim`, `uppercase` and `lowercase` (`packages/rest/src/import-prepare.ts:219-225`, `INLINE_TRANSFORMS`) and applies them before the key match (`:286`).\n- A saved mapping (`defineMapping`, the one a package ships) accepts only `none`, `constant`, `lookup`, `split`, `join`, `javascript` and `map` (`packages/spec/src/data/mapping.zod.ts:241-249`). `packages/core/src/utils/import-mapping.ts` (`applyMappingToRows`) implements `none`, `lookup`, `constant`, `map`, `split` and `join`.\n\nSo a package cannot ship an import that lower-cases its key column, while a user who rebuilds the same mapping by hand in the import screen can.\n\n## Reproduction (downstream, ObjectStack 19.0.0, HotCRM `main` `ba58a24d`)\n\nMeasured by the developer of objectstack-ai/hotcrm#3005 with a booted stack (`@objectstack/verify`), `POST /api/v1/data/:object/import`, CSV. HotCRM's contact and lead hooks store the email trimmed and lower-cased; both saved mappings declare `mode: 'upsert'`, `upsertKey: ['email']`.\n\n| Door | Email cell, against a stored lower-case address | Result |\n|:--|:--|:--|\n| saved mapping, contact | lower case, or padded | `updated` |\n| saved mapping, contact | upper or mixed case | `failed: DUPLICATE_VALUE` (the row falls through to a create, which the object's own duplicate guard refuses) |\n| saved mapping, lead | upper or mixed case | `created`: a second lead with the same stored address |\n| inline mapping, contact, no transform | mixed case | `failed: DUPLICATE_VALUE` |\n| inline mapping, contact, `transform: 'lowercase'` | mixed case | `updated` |\n| `defineMapping` with `transform: 'lowercase'` | n/a | refused: `invalid_value` at `fieldMapping[0].transform`, \"expected one of none\\|constant\\|lookup\\|split\\|join\\|javascript\\|map\" |\n\nNot measured by the seat itself. The seat read the two transform sets and `applyMappingToRows` on `main` `5edf1d20`; they are as the developer reports.\n\n## To do (the platform lane chooses the shape)\n\nEither of these closes the downstream card; they are not exclusive:\n\n- A saved mapping entry may declare the transforms the inline entry may (`trim`, `uppercase`, `lowercase`), applied before the key match, one implementation for both paths.\n- Or the upsert-key match compares in the form the object will store, so an author needs no transform for it.\n\nA pin either way: a saved mapping keyed on a column the object lower-cases, one row per letter case, each `updated`.\n\n## Acceptance\n\n- A package author can ship an import mapping under which a row whose key differs from the stored value only in letter case updates the record, as the inline mapping already allows.\n\n## Downstream\n\nobjectstack-ai/hotcrm#3005 waits on this with `pm:blocked`; nothing in HotCRM routes around it (no pre-processing in a hook, no second key)."

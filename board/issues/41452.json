@@ -1,0 +1,33 @@
+{
+  "number": 41452,
+  "kind": "issue",
+  "title": "skills: teach a field tab that carries a placed child table (fieldTabs naming a fieldGroups[].relatedList group, #41075)",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding",
+    "lean-close"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T09:42:24Z",
+  "updated_at": "2026-12-15T09:44:19Z",
+  "closed_at": "2026-12-15T09:44:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41452",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFiling gate: **③ maintainer direct order** · Source: the maintainer, 2026-12-15 06:07Z, this account's fleet project, choosing A on #41075 ask 1 (ruling 7725445217) under his principle 「问题一，关于子表放在哪里，属于布局，不应该定义在字段上。」. This is the skills follow-up the #41075 card thread asks for.\nPart of: #41407 · Follow-up of: #41075 (PR #41418) · Suggested-grade: priority:p2\n\n## Problem\nAfter #41418, `ObjectSchema.fieldTabs` may name a field group that places a child (`fieldGroups[].relatedList`). The record page then draws that child's table in the field tab, the form still inlines it at the group, and there is one tab per child. The skills still teach the v1 refusal (\"a group with relatedList stays in the overview\").\n\n## Change\n- `skills/objectstack-ui` (record-page guidance): a field tab can carry a placed child table. `fieldTabs` decides its position. A `relatedLists` entry naming the same child only supplies label/columns and never adds a second tab. Field tabs stay ahead of related-list tabs.\n- `skills/objectstack-data` (relationships / field groups): `fieldGroups[].relatedList` may be named by `fieldTabs`. Layout stays on the parent; nothing is added to the child's FK.\n- Pay token headroom in-file. A ceiling raise is maintainer-only.\n\n## Done when\nBoth skills teach the shape with one example each, and skill evals are green. Coordinate with #41416 (S1), which edits the same files.\n\nGoverned: skills/** (Tier H, L2 CONTRACT_REVIEW_TIER, os-zhuang). Size: S. Blocked-by: #41075."
+}

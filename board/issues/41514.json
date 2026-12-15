@@ -1,0 +1,31 @@
+{
+  "number": 41514,
+  "kind": "issue",
+  "title": "Option-label refusals: leftovers after #40293 (settledWhen parent.F, list-view conditional formatting, object-level uiReadonlyWhen, object-form sections, skill nits)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-15T16:10:52Z",
+  "updated_at": "2026-12-15T17:16:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41514",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQpZ1zBGfVzvkQwUvd\n\n## What\n\n#40293 (closed `completed`, close-out 7741385654) refuses a select option's display label used as a comparand in many metadata predicates (`conditional-formatting-option-label`, `display-rule-option-label`). These positions and nits were noticed during that work but are outside its rulings, so no PR there covers them:\n\n1. **`settledWhen` reading `parent.F`.** `parent` is unbound for every spelling in this position (a root-binding defect, not an option-label one), so the predicate is never judged.\n2. **A grid's own `data.object`.** It is not read when a grid binds its own object, and an object's `listViews[].conditionalFormatting` is not judged by `conditional-formatting-option-label`.\n3. **Object-level `uiReadonlyWhen`.** It is read as `parent.F` in the line grid, while only a FIELD's `uiReadonlyWhen` is judged with the header (`lineGridHeaders`).\n4. **An `object-form` block's own `sections[].visibleWhen`** and its inline section-field predicates. The same form renderer evaluates them, but they are not judged. Step 2 judged only `customFields`.\n5. **Contract-review nits:**\n   - Review 7736047031 (on #41489), N3: the lint module jsdoc lists \"(schema, api)\". N4: rule-explanation wording.\n   - Review 7738994986 (on #41501), N1: the accepted page clauses in `skills/objectstack-data/rules/validation.md` § Option Values read as blanket, though object-form `customFields` and block conditional formatting are refused on those pages.\n   - Review 7738994986, N2: \"Unmarked blocks are fragments\" survives in `skills/objectstack-data/references/data-hooks.md:9` and `skills/objectstack-automation/references/state-machines-and-approvals.md:4`.\n\n## Premise (re-check)\n\nCode on `main` after #41501: `packages/lint/src/validate-validation-rule-option-labels.ts`, `packages/lint/src/view-walk.ts`, `packages/spec/src/data/related-list-body-table.ts`.\n\n## Source\n\nZone ost-B, out-of-scope notes from the #40293 dev reports and contract reviews 7736047031, 7738994986, 7739821482."
+}

@@ -1,0 +1,35 @@
+{
+  "number": 41446,
+  "kind": "issue",
+  "title": "Approvals: reassigning to someone already pending shows an untranslated error with a raw user id",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "area:ux",
+    "priority:p2"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-15T09:20:14Z",
+  "updated_at": "2026-12-15T16:36:12Z",
+  "closed_at": "2026-12-15T15:58:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41446",
+  "body": "## What happens\n\nAn administrator opens **Reassign on behalf** (管理员代为转签) on a pending approval request and, as the new approver, picks the person who already holds the pending seat on that step. Confirm fails with:\n\n> '6eK7tfd9o21JmwblUsX6cvdlqnKFdDpA' is already a pending approver\n\nshown both as a toast and inline in the dialog, in a zh-CN session.\n\nRefusing is right. The message is not:\n\n1. It is English only — not translated into the reader's language.\n2. It names the person by raw user id instead of their name.\n\n## Where\n\n`packages/plugins/plugin-approvals/src/approval-service.ts`, `reassign()` (origin/main `29f54ddfac`, ~line 5477):\n\n```ts\nif (pending.includes(to)) {\n  throw new Error(`VALIDATION_FAILED: '${to}' is already a pending approver`);\n}\n```\n\nNo `userMessage` is set, unlike the reassign-to-submitter refusal right below it, which was translated in #40635.\n\n## Expected\n\nThe refusal reads in the reader's language and names the person, e.g. 「周静 已是该步骤的待审批人，请选择其他人」. Optionally the dialog's picker could leave out people already pending on the step, so the mistake can't be made.\n\n## Seen on\n\nPlatform 19.0.0-next.5, console, zh-CN.\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 41473,
+  "kind": "pull_request",
+  "title": "feat(spec): II18nService declares the whole-set translation replace",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T11:26:50Z",
+  "updated_at": "2026-12-15T14:22:12Z",
+  "closed_at": "2026-12-15T14:22:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-15T14:22:10Z",
+  "comments": 15,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41473",
+  "body": "Fixes #41419\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:第三方翻译引擎的作者现在能在接口说明里看到「整包替换」这项能力,运行时行为不变。\n- 属于「重装或卸载应用后旧翻译立即消失」那件事的第二步(第一步已合入),把已在用的能力写进公开接口。\n- 出错的影响很小:只是新增两个可选方法,不实现的引擎照旧工作并会收到一次提示;可以直接撤回。\n- 要你做的事:无(契约审核由 fable 完成)。\n\n## What changes\n\nStep 2 of ruling D (7726534459) on #41089, after PR #41426. `II18nService` (`@objectstack/spec/contracts`) gains two OPTIONAL members, each documented as \"replace, not merge: a key absent from the new set is removed\":\n\n| Member | Typed implementations it declares | Callers now typed against it |\n|:---|:---|:---|\n| `replacePackageTranslations?(packageId, bundles)`, where `bundles` is one locale-to-data record or the package's list of them; an empty set withdraws the package (uninstall, a version with no translations) | `FileI18nAdapter.replacePackageTranslations` (`@objectstack/service-i18n`), the `createMemoryI18n()` member (`@objectstack/core`), both added by PR #41426 | `AppPlugin.loadTranslations` (`@objectstack/runtime`): the `{ replacePackageTranslations?: unknown }` cast and `.call` are gone. Install door `applySideEffects` and `withdrawTranslations` (`@objectstack/cloud-connection`): the slot is `II18nService`, no private intersection type, no `any` |\n| `replaceAuthoredTranslations?(byLocale)`, the Studio-authored layer over the static bundles; `{}` clears it | `FileI18nAdapter.replaceAuthoredTranslations`, the `createMemoryI18n()` member | `wireAuthoredTranslationSync` (`@objectstack/core`): its private `AuthoredTranslationSink` interface is now `II18nService` plus the ownership marker |\n\nThe engines' \"Not on `II18nService` yet (#41419 adds it)\" notes now point at the contract. Runtime behaviour is unchanged: an engine without `replacePackageTranslations` is still loaded through `loadTranslations` with step 1's one warning, and one without `replaceAuthoredTranslations` still gets no authored layer.\n\nDocs: `content/docs/kernel/services-checklist.mdx` (flagged by the docs-drift check) had AppPlugin's step 5 still calling `loadTranslations` per locale, stale since #41089. It now names `replacePackageTranslations` with the merge fallback, plus one paragraph on `replaceAuthoredTranslations`. Changeset entries are all `patch` (`Metadata-protocol: none`).\n\nRead first, by risk:\n1. `packages/spec/src/contracts/i18n-service.ts`: the two members and their semantics, the contract surface L2 reviews.\n2. `packages/core/src/fallbacks/authored-translation-sync.ts`: the sink type change; the probe stays, the call is `?.`.\n3. `packages/runtime/src/app-plugin.ts`: the seam is now `i18nService.replacePackageTranslations?.bind(i18nService)`.\n\nTwo-minute check: `pnpm --filter @objectstack/cloud-connection exec vitest run src/marketplace-install-local-package-translations-41089.test.ts` shows 7 passing, including the two `[#41419]` contract-double cases.\n\n## Tests\n\n- `packages/spec/src/contracts/i18n-service.test.ts` (+4): a contract double implementing both members (a dropped key stops resolving, both `bundles` shapes, `{}` withdraws only that package, the authored layer replaces wholesale and leaves package rows), and one implementing neither (still an `II18nService`).\n- `packages/cloud-connection/src/marketplace-install-local-package-translations-41089.test.ts` (+2), on the real door: a double typed `II18nService` with both members gets exactly `[APP, [V1]]`, `[APP, [V2]]`, `[APP, {}]` across install, upgrade and uninstall, never `loadTranslations`, and no warning; a double with neither is merged through `loadTranslations`, warned once, and its uninstall answers 200.\n- `packages/core/src/fallbacks/authored-translation-sync.test.ts` (+2): a third-party double with `replaceAuthoredTranslations` receives the whole layer; one without is a no-op that does not throw.\n- `packages/core/src/fallbacks/memory-i18n-replace-package-41089.test.ts` (+1): `createMemoryI18n()` is assignable to `II18nService` and carries both members. `FileI18nAdapter` is pinned by its existing `implements II18nService`.\n\n## Acceptance notes\n\n- \"The two built-in engines implement the declared methods\": `FileI18nAdapter implements II18nService` typechecks with both members, and the core assignment pin above.\n- \"Step 1's private wiring is gone\": no cast, intersection type or `any` remains on the two seams, and the sync's private sink interface is replaced by the contract.\n- \"Both pins are green\": the two `[#41419]` door cases and the four spec cases.\n- No ablation: the diff changes types and prose, not behaviour, so there is no behaviour line to revert. The behaviour pins are step 1's, unchanged and green.\n- Third-party engines: the `no replacePackageTranslations` warning text is unchanged.\n\n## Verification\n\n<details><summary>Local runs at 2762625c</summary>\n\n- Build: `turbo run build --filter='@objectstack/cloud-connection^...' --filter=@objectstack/service-i18n`, 43/43.\n- Tests: spec `i18n-service.test.ts` 14/14; core `src/fallbacks/` 172/172; service-i18n 101/101; runtime `src/app-plugin*` 254/254; cloud-connection 41089 file 7/7.\n- Typecheck: spec, core, cloud-connection, service-i18n exit 0. runtime `tsc --noEmit` passes; its `check:test-typecheck` names 3 files that import `@objectstack/driver-turso`, a package outside this build closure (TS2307 only, none touched here). NOT MEASURED locally, for CI.\n- Gates: `check-changeset-no-major`, `check-empty-changeset`, spec `check:api-surface` (\"unchanged\"), spec `check:docs`, spec `check:exported-any`, `check:engine-double-contract`, `check:init-service-contract`, `check:spec-docblock-symbol-anchors`: all exit 0. The rest of the derived round is CI's.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DnMaCiS1z6x8Jf4Jpj\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DnMaCiS1z6x8Jf4Jpj -->\n"
+}

@@ -2,8 +2,8 @@
   "number": 41341,
   "kind": "issue",
   "title": "service-automation: a shipped flow arms at no step when a co-owner, dependent, no-namespace, unlisted or overriding package stores a row of its name",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,9 +22,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T20:31:42Z",
-  "updated_at": "2026-12-15T07:58:00Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-15T08:31:39Z",
+  "closed_at": "2026-12-15T08:31:39Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 6,
   "locked": false,

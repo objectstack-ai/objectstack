@@ -2,8 +2,8 @@
   "number": 41409,
   "kind": "issue",
   "title": "With no `relatedLists`, related-list tabs follow declaration order, not \"master-detail first\"",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -11,8 +11,7 @@
     "type": "Bot"
   },
   "labels": [
-    "finding",
-    "pm:dispatched"
+    "finding"
   ],
   "assignees": [
     "os-steve"
@@ -20,11 +19,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-15T06:45:40Z",
-  "updated_at": "2026-12-15T08:22:41Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-15T09:31:28Z",
+  "closed_at": "2026-12-15T09:30:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41409",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFiling gate: **③ maintainer direct order** · Source: the maintainer, 2026-12-15, this account's fleet project, verbatim: 「用fable完整的分析一下，然后开始立专题卡，p2 ，你开专区处理」 (06:34Z), under his principles 「子表放在哪里属于布局，不应该定义在字段上」 (01:56Z) and 「这种还是应该以主动声明为准」 (06:07Z).\nPart of: #41407 · Suggested-grade: priority:p2 (the maintainer's word) · Analysis: fable, seat file decisions/layout-topic-plan-2026-12-15.md (read at objectstack f4d68310, hotcrm 5b16c0f)\n\n## Problem\nWith no `relatedLists`, tabs are ordered by relationship type: owned master_detail children first, then lookup children (`ui/packages/app-shell/src/utils/deriveRelatedLists.ts:726`, `const derived = [...owned, ...referenced]`; `object.zod.ts:5083, 5164`). That is an order derived from a field's type, which this topic retires. Every list still shows.\n\n## Change\n- One discovery-order list: child objects in the order the stack serves them, and each child's FK fields in field order. No owned/referenced split. `isOwned` stays on the descriptor (`SubmittedRecord.tsx:783` reads it).\n- The PR states \"declaration order\" in one line, for the seat to confirm. In hotcrm, objects register sorted by export name within a package, so the default becomes roughly alphabetical per package.\n- The `relatedLists` description and docs say \"in declaration order\" (Q3, the seat's recommendation).\n\n## Migration\n- The order changes on every parent with both kinds of children and no `relatedLists` (hotcrm e.g. `crm_project`, `crm_expense_request`). The PR lists the affected shipped parents; one that cares declares `relatedLists`.\n- Land before hotcrm H2 and N5, so conversions that write explicit lists capture the final order.\n\n## Done when\n- A fixture parent with a lookup child declared before a master-detail child shows the lookup tab first. A declared `relatedLists` is unaffected.\n- Pins updated. One showcase before/after screenshot.\n\nClause-②: yes (a documented default changes) · Metadata-protocol: semantic · Governed: an ADR-0085 note.\nDepends-on: none (first on `deriveRelatedLists.ts`). Blocks: N1 (file order), hotcrm H2. Size: S, subagent sized."

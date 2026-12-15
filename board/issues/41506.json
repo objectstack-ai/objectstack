@@ -1,0 +1,34 @@
+{
+  "number": 41506,
+  "kind": "issue",
+  "title": "Studio agent form: the write-back Field picker offers only 「— 无 —」, so a write-back agent can be saved only from the Source tab",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-15T15:07:18Z",
+  "updated_at": "2026-12-15T17:23:31Z",
+  "closed_at": "2026-12-15T17:22:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41506",
+  "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufzhgJ7zyqGLCGTCcd5y\n\nFiling gate: ② QA finding with a named location. Source: hosted acceptance of cloud#5691, step 1 (objectstack-ai/cloud#issuecomment-7739306880; stack cloud f1c60011, pin b9bcc375; zone osw-ai), reported to the seat on 2026-12-15 15:05Z. Read again on objectstack main. Grade: `area:ai` · Bug · p1 · evidence: measured on a hosted stack plus a reading of main. p1 because every admin who builds a write-back agent in Studio hits it, the only way through is the Source tab, and it blocks the slice-1 acceptance of topic cloud#5023.\n\n## 维护者速读\n- 是什么：在 Studio 里给 AI 员工设置「回写目标」时，字段下拉框里只有「— 无 —」，选不了任何字段；只填对象就保存，会被 422 `writeBack.field` 拒绝。现在只能切到「源码」页手写。\n- 为什么：智能体表单把 `writeBack` 声明成一个光秃秃的组合字段，没有子行，也没有 dependsOn，所以编辑页不知道字段下拉该绑哪个对象。\n- 要你做什么：无。修好之后，cloud 的验收卡 cloud#5691 第 1 步才能通过。\n\n## Measured (cloud#5691 acceptance step 1)\n- Studio → agent form → Write-back section: the Object picker works, but the Field picker offers only 「— 无 —」.\n- Save with only the Object set: 422 `writeBack.field`.\n- Only the Source tab saves a valid `writeBack: { object, field }`.\n\n## Cause (reading of main)\n- `packages/spec/src/ai/agent.metadata-form.ts:59` declares `{ field: 'writeBack', type: 'composite' }` with no nested rows and no `dependsOn`. So `ResourceEditPage.tsx` binds no object to the field picker (the same mechanism other forms reach through a declared bound-object path), and the list is empty.\n\n## Asked\n1. Declare `writeBack.object` and `writeBack.field` as their own form rows. The field row's picker is bound to the chosen object and filtered to the text, textarea and markdown types that publish accepts. Use whatever bound-object form mechanism the metadata-form spec already offers; if none fits a nested key, say so in the PR.\n2. Changing the object clears a field that the new object does not hold.\n3. Pins: a form test showing the field picker lists the chosen object's text-like fields; a save with object and field answers 200, and one with only an object still answers 422.\n4. `packages/spec/src` non-test path ⇒ contract-tier L2.\n\nBlocks: objectstack-ai/cloud#5691 (step 1).\nDedupe: `org:objectstack-ai` \"writeBack field picker\", \"declaredBoundObjectPath writeBack\", \"writeBack.field 422\" → none. Closest: objectstack#40966 (added `writeBack`, closed)."
+}

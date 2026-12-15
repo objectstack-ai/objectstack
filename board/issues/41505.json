@@ -1,0 +1,36 @@
+{
+  "number": 41505,
+  "kind": "issue",
+  "title": "plugin-approvals test flake: two cases in approval-reconciler-37767.integration.test.ts time out at the 5000 ms default under Test Core shard load (red twice on PR #41465)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-15T14:53:31Z",
+  "updated_at": "2026-12-15T16:35:29Z",
+  "closed_at": "2026-12-15T16:30:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41505",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DkGurwBAfaQWZEpXwU\n\nUnblocks: #41432\n\nFiling gate: ① test defect read in PR CI: it holds the landing of PR #41465 (card #41432, dispatched), red on two attempts of the same run. Source: fleet.\nBusiness reason: a claimed p1 card's PR cannot go green while one integration file it never touches times out under shard load; every rerun costs a full 14-shard Test Core pass and a seat's log read, and a real reconciler regression in that file would read the same.\nReader: whichever seat holds the `plugin-approvals` test file (test-only change); triage for grade and route.\nDedupe: `approval-reconciler-37767` → 5 hits, all closed (#37767, #38665, #38708, #38985, #40798); open `plugin-approvals timed out` → 0 cards (seat posts only). No open card names this file.\nGrading (suggested, triage's to confirm): `area:fleet` · Task · p2 (a Task that blocks dispatched work, #41432) · reach: PR CI `Test Core (14/14)`, 2 of 2 attempts on head 7e93192a · evidence: the two job logs below.\n\n## What happened\n\nPR #41465 (head `7e93192a`: css tokens, the lint token table, a cli generator) touches no `plugin-approvals` file. CI run [49553201942](https://github.com/objectstack-ai/objectstack/actions/runs/49553201942), job `Test Core (14/14)`, failed on both attempts, each time in `@objectstack/plugin-approvals` › `src/approval-reconciler-37767.integration.test.ts`, each time a DIFFERENT case of the same describe (`the patch on delta review 7269135624: past the bound, a run is placed only once two judgements in a row read it the same`):\n\n| attempt | job | failing case | line | case time | package run |\n|---|---|---|---|---|---|\n| 1 | [152574215921](https://github.com/objectstack-ai/objectstack/actions/runs/49553201942/job/152574215921) | `[#38708] a resume held open across two judgements is not placed: the engine reports the run it is advancing as running` | 1594 | 7934 ms | `Duration 928.11s (transform 124.97s, setup 0ms, import 1811.48s, tests 856.17s)` |\n| 2 | [152603743394](https://github.com/objectstack-ai/objectstack/actions/runs/49553201942/job/152603743394) | `[S14] a run the engine is resuming past the bound is not placed: its approval waited longer than the bound between two steps, by design` | 1559 | 14158 ms | `Duration 509.13s (transform 68.19s, setup 0ms, import 1067.24s, tests 388.60s)` |\n\nBoth attempts print the same reason line:\n\n```\nError: Test timed out in 5000ms.\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with \"testTimeout\".\n```\n\nand the same tally: `Test Files 1 failed | 172 passed (173)`; the file itself reports `65 tests | 1 failed` (184414 ms on attempt 1, 89200 ms on attempt 2).\n\nControls: `main`'s `Test Core` is green on `e01dbc4c` (14:48Z); 33 of 34 sampled open PR heads have `Test Core` success.\n\n## Reading (not ruled)\n\nLoad-sensitive timing, not a product defect in #41465. The package run took 509 to 928 s with import time 2x the wall clock, i.e. a heavily loaded shard. The file already knows this: the case directly above the failing describe ends `}, 60_000);` with the comment \"well over the default timeout on a loaded runner (12 s measured in CI)\". The two failing cases (S14 and #38708) carry no timeout argument, and the package `vitest.config` sets no `testTimeout`, so they run on vitest's 5000 ms default while driving the real engine through start, decide, age, resume and repeated reconcile sweeps. A red on `main` itself, or on a PR that touches `plugin-approvals` or the automation engine's resume path, would make it deterministic and re-grade it.\n\n## Questions for the fix (direction, not a fence)\n\n- Should the `the patch on delta review 7269135624` describe (or the whole integration file) carry an explicit per-test timeout sized to the engine round-trips, as its neighbour at line 1552 already does?\n- Or: why do S14 and #38708 take seconds at all? If the time goes to a real wait (the `wait_between` flow's hold, the `age` helper, a poll in `during`), can the case drive it with a fake clock or a direct resume so the budget stops mattering?\n- Either way, every assertion stays: ⛔ not by deleting, skipping or loosening a case, and not by raising a global `testTimeout` for the whole package.\n\n## Done when\n\n- Both cases pass inside their budget on a loaded `Test Core` shard; #41465 goes green on a rerun without this file red."
+}

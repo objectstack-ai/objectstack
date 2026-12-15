@@ -2,8 +2,8 @@
   "number": 41281,
   "kind": "issue",
   "title": "Setup permission sets: personal exceptions on the usage tab with required expiry and reason",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,23 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-14T12:12:17Z",
-  "updated_at": "2026-12-14T13:13:39Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-15T18:28:07Z",
+  "closed_at": "2026-12-15T18:01:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41281",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nCategory ③ (maintainer-directed) · Source: topic #41276 (phase 1, row U5)\n\n\n## 维护者速读\n- **问题**：直接给某人的权限集（个人例外）藏在别处，常常没有到期时间，也不写原因，日后没人知道为什么有。\n- **本卡做**：权限集「使用情况」页签下列出个人例外；新加的必须填到期日和原因；以前没有到期的标黄并可「补填到期」；结束要确认；系统授予的不算例外。\n- **不做**：服务端强制校验（阶段二）。\n\n## Phase-1 boundary (applies to every child)\n- UI only. ⛔ No change to authorization evaluation, the security catalog, write gates (`delegated-admin-gate.ts`, the packaged permission-set lock), cold-boot seals, metadata types or override classification.\n- A read-only aggregation endpoint is allowed when a screen needs numbers the client cannot get today; it must reuse the existing resolver (no second implementation of the rules).\n- App-shipped permission sets and positions stay read-only (today's 2026-08-24 lock-and-clone model). Anything the mockup shows only under 「阶段二」 is out of scope.\n\n## Scope\n- Usage tab section 个人例外: person, until, reason, added by; 30 天内到期 highlight; legacy rows without expiry highlighted with 补填到期 (no automatic cut-off).\n- 单独给某人开: person, until (required), reason (required); validation inline, not `alert`.\n- 结束 asks for confirmation and sets `valid_until` to now (not a delete), matching member rows' meaning of ended.\n- System grants (e.g. bootstrap admin) are listed separately or hidden and never counted as exceptions.\n\n## Mockup and screenshots\n- ![](https://github.com/objectstack-ai/objectstack/blob/51e1b941abeb5d3264ac46f94e3bf4f02245a020/screenshots/setup-15-set-usage-exceptions.png?raw=true) `#phase=1&go=set:crm_sales_mgr:used`\n- ![](https://github.com/objectstack-ai/objectstack/blob/51e1b941abeb5d3264ac46f94e3bf4f02245a020/screenshots/setup-17-add-exception.png?raw=true) `#phase=1&go=set:crm_sales_mgr:used&modal={\"k\":\"addEx\",\"sid\":\"crm_sales_mgr\"}`\n\nTo open the interactive mockup at a screen:\n\n```bash\ngit fetch origin evidence/positions-access-redesign\ngit show 51e1b941ab:mockups/positions-v6.html > /tmp/positions-v6.html\n```\n\nThen open `file:///tmp/positions-v6.html#<deep link>` in a browser. Orange pins are change numbers and yellow stickies are design notes; neither is built. Everything inside the white frame is UI to build, copy included. The dark bar's 「阶段」 must stay on **阶段一**.\n\n## Acceptance\n- A grant added here has `valid_until` and a reason; the resolver already honours `valid_from` / `valid_until` (`resolve-authz-context.ts` ~1097, ~2498) so access ends on the date.\n- Counts exclude expired rows and system grants, the same basis as the positions' head counts.\n- The read-only admin (no write capability) sees the same page with every write control absent and one line saying they can view but not change.\n- Loading, empty, save-failed and concurrent-edit states exist; the mockup does not draw them, so match the existing Setup pages.\n- zh-CN and en copy both present; zh copy matches the mockup verbatim.\n\n## Known gaps in the mockup (decide in the PR, note under `## Acceptance notes`)\n- There is no source column telling system grants apart; only `granted_by` is nullable (`sys-user-permission-set.object.ts` ~147). Pick a reliable marker or list the rule used.\n- If updating `valid_until` is refused by today's gate, ship 补填到期 as end + re-add and note it.\n\n## Where the code is (re-read on `origin/main` before editing)\n- objectstack `packages/plugins/plugin-security/src/objects/sys-user-permission-set.object.ts` (fields; no schema change).\n- objectui `packages/app-shell/src/views/metadata-admin/` (usage tab of the editor from U4).\n\n## Business reason\nAdmins today manage access through pages that show internal names, split one task across several pages and jump into Studio. This card is one screen of the redesign the maintainer approved on 2026-12-14; without it the epic's phase 1 cannot be accepted.\n\n## Filing\n- Reader: the `repo:objectstack@os-steve` seat dispatches this card to one `os-dev` PR (UI in objectui, Setup navigation and any read endpoint in objectstack).\n- Dedupe: title searches \"Position holders\", \"position page\", \"permission set editor\", \"access overview\", \"personal exception\", \"Studio access\" — 53 hits in all, none open on this mechanism."

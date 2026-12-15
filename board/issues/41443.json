@@ -1,0 +1,37 @@
+{
+  "number": 41443,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0035 running total is drawn only where it is declared",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T08:47:37Z",
+  "updated_at": "2026-12-15T11:30:54Z",
+  "closed_at": "2026-12-15T11:30:52Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-15T11:30:52Z",
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41443",
+  "body": "Part of #41386\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感;只改主从明细的架构决策记录,写明合计行只在元数据声明了合计字段时才显示。\n- 为什么做:把「元数据明确写了合计的才合计」的裁决写进主从明细的决策记录,和已在评审中的代码改动保持一致。\n- 出错会怎样:只是文档文字,不影响任何运行行为,可直接撤回。\n- 要你做什么:审阅并亲手合并这份决策记录修订(受管路径,只能由人合并)。\n\n## What changes\n\n- This is the ADR half of PR #41423 (the code half: the inline grid draws a totals line only where the metadata declares one).\n- `docs/adr/0035-config-driven-master-detail.md`, \"Derivation rules\": the **Running total** bullet no longer says \"first numeric/currency column\". In the editable grid (the entry form and the record page's edit-state table) the total is drawn only where declared: `inlineAmountField` on the child's relationship field, or `amountField` on a master-detail entry (a page block's `details` entry or the React `ObjectForm` block's `subforms` prop). With neither, no totals line and no tax stack are drawn, and nothing is derived from the grid's columns. One documented default is named as still open with the maintainer: an entry that declares `totalField` and no `amountField` sums the child column `amount`. The read-state body table's totals row (parent `summary` roll-ups) is named as a different line. The bullet says the rule takes effect with PR #41423, and that until it merges the grid still derives as before, so the text holds whichever PR merges first.\n- A dated note `**Amended (2026-12-15, #41386).**` under that list quotes the ruling verbatim: 「那就这样吧，元数据明确写了合计的才合计」 (ruling record 7720512413, ask 3 of #41075). It records that the former rule is withdrawn in code by PR #41423 (open when written).\n- The `**Status**:` line gains a sixth `· **Amended** (2026-12-15, #41386, …)` entry pointing to that note, in the shape of the earlier amendments.\n- `docs/adr/**` is a governed surface (Tier H): a human merges this PR. No agent readies, queues or arms it.\n- No changeset: nothing here publishes. `skip-changeset` is set (by the seat, 7729195071).\n\n## Tests\n\n- No code changes, so no unit tests.\n\n<details><summary>Local gate subset at head 5a8d4cb7 (later heads d978aa17 and af26967f change only this file's prose; adr-links, adr-index --check and adr-anchors re-run at af26967f, exit 0)</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 21 families. All 21 exited 0, including `check:adr-links`, `check:adr-anchors`, `check:adr-index`, `check:adr-symbol-anchors`, `check:doc-authoring`, `check:closing-keyword-parity`, `check:pm-governed-merges` and `check:nul-bytes`.\n- `check:doc-formula-expressions` first exited 3 (prerequisite: a build of the formula and lint packages). It was rerun after that build and exited 0.\n- `--ran` reconciliation: 21 derived, 21 run, 0 NOT-MEASURED, 0 UNRUN.\n\n</details>\n\n## Acceptance notes\n\n- One documented default is unchanged in the code: an entry that declares `totalField` and no `amountField` still sums the child column `amount`. The ADR names it as open with the maintainer, whose decision card the seat has posted. PR #41423 records it too.\n- Reviews: L1 ACCEPT 7730200435 @d978aa17 (delta owed at af26967f); L2 7730349992 → delta PASS 7730447484 @af26967f.\n\n## Verification\n\n- Read first: `docs/adr/0035-config-driven-master-detail.md`, \"Derivation rules\" (the Running total bullet and the note under the list).\n- Two-minute check: open the file on this branch, confirm the bullet no longer names a first numeric or currency column, and confirm the Status line's last entry is the 2026-12-15 amendment.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmTTLQZUCz7ZpknTgG4\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmTTLQZUCz7ZpknTgG4 -->"
+}

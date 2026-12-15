@@ -2,8 +2,8 @@
   "number": 41386,
   "kind": "issue",
   "title": "Inline grid totals line: draw it only where `inlineAmountField` is declared, never derived (ask 3 of #41075, ruled)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,20 +12,22 @@
   },
   "labels": [
     "area:ux",
-    "pm:dispatched",
+    "lean-close",
     "priority:p2"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T04:41:39Z",
-  "updated_at": "2026-12-15T07:32:49Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-15T13:25:10Z",
+  "closed_at": "2026-12-15T13:25:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 13,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41386",
   "body": "repo:objectstack@baozhoutao · baozhoutao · session_01RKKVngFfp7HBk6JUUr5vfN\n\ncarries ask 3 of #41075; #41075 keeps ask 1 (the form-inline vs. two-column record page question), which is still with the maintainer.\n\nGate: ② ruled. This is ask 3 of decision card #41075, now ruled, so it is an execution card. Source: maintainer. Ruling record: 7720512413 (posted by `repo:objectstack@os-steve`).\n\n## Ruling (verbatim, 2026-12-15T01:56Z)\n\n「那就这样吧，元数据明确写了合计的才合计」, said after 「表格底部的合计 不应该按照字段名推算吧？」.\n\nAs recorded on #41075 (7720512413):\n- A totals line is drawn only where the metadata declares one (`inlineAmountField` on the child's FK). There is no derivation: not by field name, not by computed column, not by the last currency or numeric column.\n- The same change carries the consequence. Every app this repo ships that relies on today's derived total (the showcase invoice, among others) declares `inlineAmountField`, so its total and tax stack stay.\n- ADR-0035's \"Running total: first numeric/currency column\" sentence is amended.\n\n## Where the derivation lives today (main `9b0d444cc`)\n\n- `ui/packages/plugin-form/src/deriveMasterDetail.ts:760`: `const amountField = override.amountField || pickAmountField(columns);`.\n- `pickAmountField` (`:702`) takes, in order: a computed numeric column, then a name in `AMOUNT_LIKE_FIELDS`, then the last currency column, then the last numeric column.\n- `ui/packages/plugin-form/src/MasterDetailForm.tsx:1664` (`d.amountField ?? derived.amountField`) and `RecordBodyTableEditor.tsx:425` (`totalField: derived.amountField`) consume it.\n- The declared path is `inlineAmountField` (`packages/spec/src/data/field.zod.ts:2489`). It is mapped to `amountField` in `ui/packages/app-shell/src/providers/MetadataProvider.tsx:772`.\n- `docs/adr/0035-*.md:119` reads \"**Running total**: first numeric/currency column; override with `amountField` / `inlineAmountField`.\"\n- Today only `examples/app-crm/src/objects/opportunity-line-item.object.ts:37` declares `inlineAmountField`. The showcase invoice line and the other shipped child objects with an inline grid get their total by derivation.\n\n## Done when\n\n- With no `inlineAmountField` (or a page-level `subforms[].amountField`), the inline grid draws no totals line and no tax stack, on both the form grid and the record-page body table.\n- With it declared, the totals line and tax stack are drawn as today.\n- Every shipped app (`examples/**`, plus `packages/**` apps that inline a child grid) whose total shows today declares `inlineAmountField`, so its New/Edit form and record page look the same before and after. Each one is listed in the PR body.\n- ADR-0035's running-total sentence is amended to the ruled rule, with an amendment note that quotes the ruling.\n- Unit pins: no declaration means no total, even with a currency column, an `amount`-named column or a computed column present; the declaration means a total.\n- `pickAmountField` and `AMOUNT_LIKE_FIELDS` are removed if nothing else reads them.\n\n## Routing\n\n- Business reason: a total the author never asked for (a quantity column, the last price column) can show a wrong sum as if it were money owed. The maintainer ruled that only a declared total is drawn.\n- Reader: an execution seat dispatches this to `os-dev`. Touching `docs/adr/**` makes it Tier H, so its merge is a human's.\n- Duplicate search: `is:issue inlineAmountField` → 7 hits; `is:issue \"running total\"` → 8 hits. None carries this rule; #41374 (blank starting rows) is a different key on the same field.\n- Related: #41075 (the decision card; ask 2 landed as #41082), #35889, #35890."

@@ -1,0 +1,37 @@
+{
+  "number": 41513,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Studio record-tabs designer offers no tab for a child a field tab draws",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T16:00:15Z",
+  "updated_at": "2026-12-15T19:51:52Z",
+  "closed_at": "2026-12-15T19:51:50Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-15T19:51:50Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41513",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9E6jJKn79oX7rsZ7gMqfV1G)_\nFixes #41468\n\nClause-②: no (designer reads an existing key)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员在记录页「配置标签页」里，不再看到一个页面上根本不画的子表标签；对象没有字段标签页时，列表和以前一样。\n- 为什么做：上一张改动让字段标签页可以放子表（子表画进字段标签页，不再单独成标签），设计器没跟上，这里补齐。\n- 出错会怎样：最坏是设计器少列或多列一个子表标签，只影响 Studio 的排列界面，不改任何已存数据，可直接撤回。\n- 要你做什么：无\n\n## What changes\n\n`recordTabsCatalog` (`ui/packages/app-shell/src/views/recordTabsConfigModel.ts`) no longer offers a candidate for a list the record page draws inside a field tab. Since #41418, when an object's `fieldTabs` names a field group that places a child (`fieldGroups[].relatedList`), the page draws that child's table in the field tab and draws no related-list tab of its own. The editor kept listing that tab, so an admin could show, move, rename or hide a tab that does not exist on the page.\n\nThe decision is not derived again here. The new `inFieldTabIds` asks the page's own tab synthesis, `buildDefaultTabs` from `@object-ui/plugin-detail`, with the derived lists passed as `RecordDetailView` passes them (`isPrimary`/`isBody`, `keepsTab`, `byFieldOnly`). It then reads which `record:related_list` nodes land under a `fields:KEY` tab. `fieldTabPlacement` itself is not exported from plugin-detail; exporting it would have meant editing a file outside this claim, and `buildDefaultTabs` is the exported entry that already applies it. An object with no `fieldTabs` skips the call, so its catalog is unchanged.\n\nA declared `relatedLists` entry naming the child still adds no tab, which matches the seat rule from #41407 (the entry supplies only title and columns). The editor does not arrange that entry, so a save keeps it as it is.\n\n## Tests\n\nNew `ui/packages/app-shell/src/views/__tests__/recordTabsConfigModel-41468.test.ts` (5 cases):\n- a parent whose `fieldTabs` names the placing group: there is no candidate for the child, and the draft order is the other list plus Approvals and Activity;\n- page parity: `buildDefaultTabs` on the same parent draws `fields:products` and no `related:opportunity_line.opportunity`;\n- a declared entry naming the child adds no tab back;\n- control: the same parent without `fieldTabs` is unchanged, and the placed child keeps its tab;\n- control: a `fieldTabs` entry naming only a group of fields leaves the placed child its tab.\n\n<details><summary>Run and ablation</summary>\n\n- `pnpm --dir ui exec vitest run` over the new file plus the existing `recordTabsConfigModel-36499`, `recordTabsConfigModel-41201`, `recordTabsConfigSave-36499`, `recordTabsInstalled-36499` and `recordTabsBuiltinPlace-41320`: `Test Files 6 passed (6) · Tests 63 passed (63)`.\n- Ablation: the candidate filter reverted on disk (only the `canBeTab` test left) turns 2 of the 5 cases red (`no separate entry for that child`, `a declared entry … adds no tab back`) while the three controls stay green. Restored afterwards.\n</details>\n\n## Screenshots\n\nThe real `RecordTabsEditor` was rendered in a throwaway Console preview page (not committed) for an opportunity whose `lines` group places `opportunity_line`. With `fieldTabs: [{ key: 'products', groups: ['lines'] }]` the row is Contact Roles · Approvals · Activity, with no Line Items chip. Without `fieldTabs` it is Line Items · Contact Roles · Approvals · Activity, as before. Desktop shot (1280 wide): project files `objectstack-seat-os-steve/card-41468/screenshots/41468-tabs-designer-1280.png`, with both rows in one frame: the fieldTabs parent (no Line Items) above the control. It is not attached here because the relay has no image upload. No 390 shot: the shot is the editor component itself, and the change is which chips it lists, not how they lay out.\n\n## Acceptance notes\n\n- Built-in tabs and another package's fixed lists are untouched; only the related-tab candidates are filtered.\n- The model now imports `buildDefaultTabs` from the plugin-detail root. `@object-ui/app-shell` already depends on `@object-ui/plugin-detail` and imports its root elsewhere (for example `objectViewCommentsPage.tsx`).\n\n## Verification\n\nRead first:\n1. `recordTabsConfigModel.ts`, `inFieldTabIds`: the mapping of each derived list to the host's `related` shape is the risk hunk. If it drifts from `RecordDetailView`'s mapping, the designer and the page disagree again.\n2. `recordTabsCatalog`: the filter on the candidates.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/views/__tests__/recordTabsConfigModel-41468.test.ts` should show 5 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPcf7n2BxF64fQjVko\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPcf7n2BxF64fQjVko -->\n"
+}

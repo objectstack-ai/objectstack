@@ -2,8 +2,8 @@
   "number": 41398,
   "kind": "issue",
   "title": "Administrator unlink route with ledger row, audit row and notice (O5, WeCom epic)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,21 @@
   },
   "labels": [
     "area:data",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T05:56:25Z",
-  "updated_at": "2026-12-15T06:17:59Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-15T17:08:14Z",
+  "closed_at": "2026-12-15T17:06:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41398",
   "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufzhgJ7zyqGLCGTCcd5y\n\nSource: topic objectstack-ai/cloud#5729 (phase 1, row O5)\n\n## 维护者速读\n- **问题**：厂商自带的解绑路由只能解本人的绑定，管理员没法移除错误绑定。\n- **本卡做**：plugin-auth 自己的管理员解绑路由（平台管理员闸、ADR-0112 信封、路由账本一行），写解绑记录、写审计、站内信 + 邮件通知本人；不能解掉最后一种登录方式，不能删密码行，不结束会话。\n- **来源**：ADR-0166 D5 与其实施拆分 O5 行。\n\n## Scope (ADR-0166 〈Implementation split〉 row O5)\n- Route beside the admin ban routes (`admin-ban-endpoints.ts#runAdminBanUser` pattern), behind the ADR-0068 D4 platform-admin gate, ADR-0112 envelope, row in `auth-route-ledger.ts#AUTH_ROUTE_LEDGER`.\n- Refuses the person's last sign-in way and the password row; writes the unlink tombstone; ends no session.\n- Audit row (binding removed, actor = administrator) through the O2 auth-event action; notice to the person (inbox + email) naming the provider's display name.\n\nBlocked-by: #41396 (O2) — route, gate, refusals, tombstone extraction, ledger rows and the notice may be built before; the audit call and its assertion wait for O2, and O5 does not merge before it.\n\n## Amendments from the Fable evaluation (comment 7725383493)\n- **Tombstone**: `recordUnlinkTombstone` is bound to the vendor path; extract a path-free writer, call it before the delete, fail-closed.\n- **Notice**: plugin-auth has no inbox path today. Recommended: one messaging emit on inbox + email (plugin-approvals precedent). The card's PR must state the organisation stamped and the fallback when the person is not a member / the deployment is walled; a failed notice never fails the unlink (`notified: false` + log).\n- **Caller**: `server-only` ledger row; first consumer cloud card C5 (Setup admin page). No client SDK method.\n- **Request shape** `userId` + `accountId`; standard error codes only (mint none). Refuse self-unlink and refuse the `objectstack-cloud` platform identity row (seat's reading of the evaluation's recommendation; the PR records it).\n- **Acceptance adds the red-going pins**: route-ledger exact list and conformance test, `check:auth-mount-ledger`, `check:route-envelope`, `check:route-ledger-census`, the two admin dogfood sweeps, the notice translations (11 locales), `authentication.mdx` admin route list, checklist item.\n- Size M (≈1,500–2,000 lines), one PR, contract-tier review owed.\n\n## Before development\n- A Fable evaluation of this card is owed before any dev is dispatched (maintainer, project thread, 2026-12-15 05:52Z 「相关卡片用fable评估之后再开发。」). The evaluation is posted on this card; the claim cites it.\n\nGoverning text: [ADR-0166](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0166-identity-link-and-runtime-provider-fields.md) (merged via #41260; maintainer ruling 7700529258 「其他同意。」), its 〈Implementation split〉 row for this card. Rulings objectstack-ai/cloud#5730 comment 7691536361. Filing go: maintainer 2026-12-15 05:52Z on the seat card 「立阶段 1，马上开 O1 O2」 (split summary objectstack-ai/cloud#5729 comment 7724368203).\n"

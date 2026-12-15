@@ -3,7 +3,7 @@
   "kind": "issue",
   "title": "Queue-flake anchor: ui/e2e/live/studio-shell-journey.spec.ts:167 — retired pillar addresses land on the new shape",
   "state": "open",
-  "state_reason": null,
+  "state_reason": "reopened",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,19 +12,21 @@
   },
   "labels": [
     "area:fleet",
-    "pm:queue",
-    "priority:p3",
+    "pm:dispatched",
+    "priority:p1",
     "queue-flake-anchor"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-wangyibo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-13T11:12:53Z",
-  "updated_at": "2026-12-15T07:10:51Z",
+  "updated_at": "2026-12-15T20:16:44Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 4,
+  "comments": 16,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41189",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: fleet-decision — while this spec can fail on a PR that cannot reach it, every ejection it causes costs a log read and a re-queue, and a real Studio routing break would look the same.\n\nFiling gate: ① queue gate defect read in merge-queue builds; second hit in 24h (first recorded at triage R1800). The merge-queue triage workflow filed no anchor for it. Source: triage R1807.\nDedupe: `studio-shell-journey` → no open card.\nGrading: `area:fleet` · Bug · p3 · reach: the merge queue's `Live E2E UI` job, 2 ejections in 24h, 7h apart, so not the p0 flake exception (≥2 independent groups in 2h) · evidence: the two job logs below.\n\n## What happened\n\n| PR | queue build | at | the PR touches |\n|---|---|---|---|\n| #41100 | 49061839597 (job 150915236499) | 2026-12-13T03:30Z | `packages/adapters/hono` only |\n| #41164 | 49099699415 (job 151034947381) | 2026-12-13T10:42Z | plugin-sharing, plugin-hono-server, spec, verify, `ui/packages/permissions`, `ui/packages/plugin-list`; no Studio shell code |\n\nBoth fail one case, with 25 of 26 passing:\n- `e2e/live/studio-shell-journey.spec.ts:167` — \"retired pillar addresses and the server review link land on the new shape\".\n- After `page.goto('/studio/~org/automations')`, `expect(getByTestId('studio-list-title')).toBeVisible()` times out at 5000 ms: element(s) not found.\n\n## Reading (not ruled)\n\nThe same case fails on two unrelated PRs while its neighbours in the same file pass, so this reads as timing (a 5 s visibility wait on a cold Studio route), not a regression. A red on `main` itself, or on a PR that touches the Studio shell routes, makes it deterministic and re-grades it.\n\n## Done when\n\n- The case waits on what the route actually settles to, with every assertion kept. For example, wait for the list's ready state before reading its title, or give the cold route the same budget the file's other journeys use.\n- ⛔ Not by deleting, skipping or loosening the case."

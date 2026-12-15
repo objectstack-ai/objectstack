@@ -2,8 +2,8 @@
   "number": 41397,
   "kind": "issue",
   "title": "Linked accounts page, ?link= resume and the signup_disabled sentence (O4, WeCom epic)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,21 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T05:55:54Z",
-  "updated_at": "2026-12-15T06:17:56Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-15T15:12:27Z",
+  "closed_at": "2026-12-15T14:52:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 11,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41397",
   "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufzhgJ7zyqGLCGTCcd5y\n\nSource: topic objectstack-ai/cloud#5729 (phase 1, row O4)\n\n## 维护者速读\n- **问题**：个人设置里的「已关联账号」现在只是一张原始表格（能看、能解绑，不能发起绑定，还把密码当成一项绑定）；未绑定的人用企微登录被拒后不知道下一步。\n- **本卡做**：开源、厂商无关的「已关联账号」页（列出绑定、按部署提供的登录方式发起绑定、解绑）；登录后 `?link=` 续接到该页、由本人点按才开始绑定；`signup_disabled` 拒绝页加一句引导。先出效果图。\n- **来源**：ADR-0166 D3、D5 与其实施拆分 O4 行；裁决 cloud#5730 第 5A 项。\n\n## Scope (ADR-0166 〈Implementation split〉 row O4)\n- \"Linked accounts\" under the person's settings (`nav_account_linked`, `packages/platform-objects/src/apps/account.app.ts`): lists each binding by provider display name, starts a link per offered provider, unlinks through the vendor route.\n- `?link=` resume after sign-in to that page; the link starts only on the person's press (D6 T2).\n- `ssoCallbackRefusal.ts#SSO_CALLBACK_REFUSALS` gains the `signup_disabled` sentence (D3).\n- Mockup first (owed on the topic row) before code.\n\nBlocked-by: none for the mockup and most of the build. The different-address acceptance run needs #41396 (O2); the `signup_disabled` path is reachable only after #41395 (O1). Merge after O2.\n\n## Amendments from the Fable evaluation (comment 7725365772)\n- This card **replaces** today's `nav_account_linked` object grid (`account.app.ts` → `type: 'component'`) with a React page; the admin user-page \"Linked Accounts\" tab is O5's, untouched.\n- **Step 1 = mockup, approved by the maintainer before code**, showing: (a) list with password row, one linked, one offered; (b) empty; (c) arrival with `?link=` confirmation; (d) arrival with provider unknown; (e) unlink confirm, last-way-in disabled, sign-in-again; (f) link refused; (g) sign-in page with the new sentence, with and without another way in; (h) phone width of (a) and (c).\n- **Open decision**: on the direct sign-in path the `signup_disabled` error URL carries no provider (`direct-sign-in.ts`); either plugin-auth adds it (in scope here) or the page works without it — settled on the mockup.\n- Added scope: console auth-client `list / unlink / linkSocial` methods; checklist revision (`docs/qa/platform-checklist/areas/identity-auth.json`, `platform-core.json`); password row shown as \"Password\", never unlinkable; unknown-provider display fallback; returning a refused link to this page; eleven locale packs (zh-Hans then `gen:zh-hant`).\n- Size L (≈1,800–2,300 lines), one PR.\n\n## Before development\n- A Fable evaluation of this card is owed before any dev is dispatched (maintainer, project thread, 2026-12-15 05:52Z 「相关卡片用fable评估之后再开发。」). The evaluation is posted on this card; the claim cites it.\n\nGoverning text: [ADR-0166](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0166-identity-link-and-runtime-provider-fields.md) (merged via #41260; maintainer ruling 7700529258 「其他同意。」), its 〈Implementation split〉 row for this card. Rulings objectstack-ai/cloud#5730 comment 7691536361. Filing go: maintainer 2026-12-15 05:52Z on the seat card 「立阶段 1，马上开 O1 O2」 (split summary objectstack-ai/cloud#5729 comment 7724368203).\n"

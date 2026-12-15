@@ -2,8 +2,8 @@
   "number": 41280,
   "kind": "issue",
   "title": "Setup permission sets: list and editor for organization-owned sets; app sets read-only with New similar",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -21,9 +21,13 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-14T12:12:11Z",
-  "updated_at": "2026-12-14T17:01:34Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-15T12:08:10Z",
+  "closed_at": "2026-12-15T12:08:10Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 2,
   "locked": false,

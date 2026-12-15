@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-14T12:12:25Z",
-  "updated_at": "2026-12-15T07:11:27Z",
+  "updated_at": "2026-12-15T19:02:41Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 6,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41282",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nCategory ③ (maintainer-directed) · Source: topic #41276 (phase 1, row U6)\n\n\n## 维护者速读\n- **问题**：想知道「客户这个对象谁能用、默认谁能看到记录」要翻好几个页面。\n- **本卡做**：设置里新的「访问总览」一页：每个对象谁能用（按岗位）、另有几人是个人例外、默认谁能看到记录；按岗位查看跳到岗位「能做什么」；「查某个人能否访问」弹窗给出能／不能和来源链。\n- **不做**：修改对象默认可见范围（阶段二）。\n\n## Phase-1 boundary (applies to every child)\n- UI only. ⛔ No change to authorization evaluation, the security catalog, write gates (`delegated-admin-gate.ts`, the packaged permission-set lock), cold-boot seals, metadata types or override classification.\n- A read-only aggregation endpoint is allowed when a screen needs numbers the client cannot get today; it must reuse the existing resolver (no second implementation of the rules).\n- App-shipped permission sets and positions stay read-only (today's 2026-08-24 lock-and-clone model). Anything the mockup shows only under 「阶段二」 is out of scope.\n\n## Scope\n- One page for all packages: search, pills 全部 / 仅管理员, select 按岗位查看 (navigates to the position's 能做什么 tab with a breadcrumb back to 访问总览).\n- Rows: object + app, 谁能用 (position chips with counts) + 「另有 N 人（个人例外）」 (system grants excluded), 默认谁能看到记录 (read-only in phase 1), 「另有 N 个系统对象」 folded.\n- 查某个人能否访问: person / object / operation (optional record) → 能 or 不能 with the source chain, from the existing explain contract.\n\n## Mockup and screenshots\n- ![](https://github.com/objectstack-ai/objectstack/blob/51e1b941abeb5d3264ac46f94e3bf4f02245a020/screenshots/setup-18-access-overview.png?raw=true) `#phase=1&go=ao`\n- ![](https://github.com/objectstack-ai/objectstack/blob/51e1b941abeb5d3264ac46f94e3bf4f02245a020/screenshots/setup-19-explain-access.png?raw=true) `#phase=1&go=ao&modal={\"k\":\"explain\"}`\n\nTo open the interactive mockup at a screen:\n\n```bash\ngit fetch origin evidence/positions-access-redesign\ngit show 51e1b941ab:mockups/positions-v6.html > /tmp/positions-v6.html\n```\n\nThen open `file:///tmp/positions-v6.html#<deep link>` in a browser. Orange pins are change numbers and yellow stickies are design notes; neither is built. Everything inside the white frame is UI to build, copy included. The dark bar's 「阶段」 must stay on **阶段一**.\n\n## Acceptance\n- Every 谁能用 chip agrees with U3's tab for that position; the explain answer equals the server's `explain` for the same inputs.\n- Large tenants: paginate or virtualise the object list.\n- The read-only admin (no write capability) sees the same page with every write control absent and one line saying they can view but not change.\n- Loading, empty, save-failed and concurrent-edit states exist; the mockup does not draw them, so match the existing Setup pages.\n- zh-CN and en copy both present; zh copy matches the mockup verbatim.\n\n## Known gaps in the mockup (decide in the PR, note under `## Acceptance notes`)\n- Object-to-position reverse lookup (including `*` wildcards) is not exposed today; add one read-only aggregation over the existing catalog reader if needed.\n- The page replaces any existing overview entry; keep its URL as a redirect.\n\n## Where the code is (re-read on `origin/main` before editing)\n- objectui `packages/app-shell/src/views/metadata-admin/AccessExplainPanel.tsx`.\n- objectstack `packages/core/src/security/security-catalog.ts` (read only), `packages/spec/src/security/explain.zod.ts`.\n\n## Business reason\nAdmins today manage access through pages that show internal names, split one task across several pages and jump into Studio. This card is one screen of the redesign the maintainer approved on 2026-12-14; without it the epic's phase 1 cannot be accepted.\n\n## Filing\n- Reader: the `repo:objectstack@os-steve` seat dispatches this card to one `os-dev` PR (UI in objectui, Setup navigation and any read endpoint in objectstack).\n- Dedupe: title searches \"Position holders\", \"position page\", \"permission set editor\", \"access overview\", \"personal exception\", \"Studio access\" — 53 hits in all, none open on this mechanism."

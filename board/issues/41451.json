@@ -1,0 +1,37 @@
+{
+  "number": 41451,
+  "kind": "pull_request",
+  "title": "docs(adr): field tabs may carry a placed child table (ADR-0035, ADR-0085 notes)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T09:41:28Z",
+  "updated_at": "2026-12-15T12:10:38Z",
+  "closed_at": "2026-12-15T12:10:36Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-15T12:10:36Z",
+  "comments": 12,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41451",
+  "body": "Part of #41075\n\nThe governed half of #41075 (ruling of record 7725445217, option A): two dated ADR notes, written by the #41075 card thread beside PR #41418 (the code, both halves of ask 1).\n\n- **ADR-0035**: a body table a field group places may sit in a record-page field tab; the child's own tab is not drawn, the forms are unchanged. Quotes the maintainer's principle verbatim.\n- **ADR-0085**: the 2026-12-01 note's refusal of \"a group that places a related list\" no longer holds; anchors `fieldTabPlacement` and `recordPagePinsDetails`.\n\nClause-②: no\nMetadata-protocol: none\n\nGoverned (`docs/adr/**`, Tier H): a human merges this PR. It publishes nothing, so it carries no changeset (`skip-changeset`). It is written so it reads true once #41418 merges; it should merge after #41418. The ADR-0035 note sits under the read-side table, a different spot from #41443's Running total edit.\n\nLocal: check-adr-links, adr-index --check, check-issue-citations, check-adr-symbol-anchors all exit 0 at 0bd46180.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmTTLQZUCz7ZpknTgG4 -->"
+}

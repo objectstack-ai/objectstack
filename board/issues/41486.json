@@ -1,0 +1,37 @@
+{
+  "number": 41486,
+  "kind": "pull_request",
+  "title": "test(objectql): pin that the object list is served in registration order",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T12:18:10Z",
+  "updated_at": "2026-12-15T13:23:04Z",
+  "closed_at": "2026-12-15T13:23:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-15T13:23:01Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41486",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9E6jJKn79oX7rsZ7gMqfV1G)_\n\nFixes #41474\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none — test and docs page only; no published skill states or depends on the undeclared related-tab order\n\n## 维护者速读\n\n- 用户无感:记录页没声明相关列表时,标签页顺序不变,只是现在有测试守住服务端给出的对象顺序。\n- 属于记录页布局专题,落实裁决中「未声明时按注册顺序」并在文档写明。\n- 若日后有人让服务端按名称或数据库顺序返回对象,这组测试会转红;本改动只加测试和一行文档,可直接撤回。\n- 无\n\n## What changes\n\n- New pin `packages/objectql/src/registry-object-order-41474.test.ts`: with two packages registered in order (first package id sorts after the second; object names chosen so a name sort, a package-id sort and a reversal each differ from registration order), the object list keeps registration order — stack package order, then each package's `objects` order — on every server read the record page's object list comes from:\n  - the registry (`getAllObjects`, `listItems('object')`);\n  - the served list `getMetaItems({ type: 'object' })` (`GET /meta/object`);\n  - the package-scoped list `getMetaItems({ type: 'object', packageId })` (the console's package scope);\n  - the execution list `getMetaItemsForExecution({ type: 'object' })`, which the app bundle route names its object members from (`metaListSource` in `rest-server.ts`); the bundle then keeps that list's order through `inObjectListOrder`, already pinned in `packages/rest/src/meta-app-bundle-routes.test.ts`.\n  - An object created at runtime (`saveMetaItem` into an authored package installed before the code packages) is listed after the packaged ones on the registry, served and execution lists.\n- `content/docs/ui/pages.mdx`: one sentence under `relatedLists` naming the undeclared tab order as registration order (stack package order, then each package's `objects` order; a runtime-created object after the packaged ones). Wording of ruling 7732150933 Q3 on #41407, nothing beyond it.\n\nNo behaviour change: the pin passes on `main` as is.\n\n## Tests\n\n<details><summary>Pin on main, and the ablations (head b6d70c73 for the pin)</summary>\n\n- `pnpm --filter @objectstack/objectql exec vitest run --maxWorkers=2 src/registry-object-order-41474.test.ts` → `Tests  4 passed (4)`.\n- Ablation A (registry reverses its list; `getAllObjects` in `registry-platform-global.ts` returns `results.reverse()`, landed via `scripts/ablation-replace.mjs`, anchor 1 → 0): `Tests  4 failed (4)`; restored, blob == HEAD.\n- Ablation B (registry sorts by name): `Tests  4 failed (4)`; restored, blob == HEAD.\n- Ablation C (the served list sorts objects by name in `getMetaItems`, `metadata-protocol` rebuilt, marker present in `dist/` per `ablation-dist-preflight`): `Tests  3 failed | 1 passed (4)` — the registry case passes (registry untouched), every protocol-list case is red. Restore leg: rebuilt, `ablation-dist-preflight --absent` ✓, suite `4 passed`.\n- `pnpm --filter @objectstack/objectql typecheck` → exit 0 (`check:test-typecheck: OK`, new file compiles under `tsconfig.test.json`).\n\n</details>\n\n<details><summary>Local gates at 7fc9eac3 (derived list, narrowed by this diff)</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 87 commands for the two paths; 82 exited 0.\n- NOT MEASURED, each refusing on its own prerequisite, none reading these two paths: `check:dual-build-cjs-loads` and `check:lean-entry-closure` (built `dist/` of packages outside this diff absent), `check:skill-examples` (`client-react` declarations not built), `check-plugin-teardown-shape --self-test` (shallow clone cannot reach its pinned fixture commit), `check:type-check-debt` (workspace-wide re-measure stopped by me after several minutes; CI's `Lint & Repo Gates` runs it).\n- `dispatch-gates --ran`: 87 derived, 82 run, 5 NOT-MEASURED, 0 UNRUN.\n- Full `@objectstack/objectql` suite not run locally (declared narrowing: the diff adds one test file and changes no source); `Test Core` runs it.\n\n</details>\n\n## Acceptance notes\n\n- \"Stack package order\" at this layer is the order packages reach `ObjectQL.registerApp`. At boot that is the kernel's plugin init order, which hoists declared `dependencies` ahead of the declarant (`content/docs/protocol/kernel/lifecycle.mdx`, Plugin Ordering Contract), so a package that depends on another registers after it whatever the stack lists. That is boot order, not a read path reordering; this PR does not pin the kernel's ordering.\n- Runtime-created objects are pinned within one process (save, then read). Their place after a restart, when stored rows hydrate into the registry at boot, is not measured here: that needs a booted runtime with a database.\n- The console side (`readObjectsReferencing` → `inRelatedOrder`, `deriveRelatedLists`) is not touched; it already follows the order it is handed.\n\n## Verification\n\n- Read first: `packages/objectql/src/registry-object-order-41474.test.ts` (the `namesOf` filter and the runtime case).\n- Two-minute check: `pnpm --filter @objectstack/objectql exec vitest run --maxWorkers=2 src/registry-object-order-41474.test.ts` → 4 passed; change `return results;` in `getAllObjects` (`packages/objectql/src/registry-platform-global.ts`) to `return results.reverse();` and the same command shows 4 failed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPcf7n2BxF64fQjVko\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPcf7n2BxF64fQjVko -->\n"
+}

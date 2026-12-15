@@ -20,11 +20,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T07:42:44Z",
-  "updated_at": "2026-12-15T08:17:21Z",
+  "updated_at": "2026-12-15T09:31:28Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41424",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSYVgjcF9mGTvma5yu\n\nFiling gate: ① product defect with a named location · Source: fleet (L2 record 7727468437 on PR #41402, an out-of-diff finding). reach: any parent object whose body-table group sets `initialRows` and whose child's amount column carries a non-zero static default.\n\n## 维护者速读\n- 是什么：新建表单预置的空明细行（`initialRows`）如果金额列有非零默认值，没人填也会算进页面小计；保存时这行被跳过，但父记录写入的合计仍含它。\n- 为什么：L2 评审 #41402 时发现；合计和实际保存的明细对不上，是错数据。\n- 要你做什么：无。\n\n## Defect\n`sumRows` in `ui/packages/plugin-form/src/masterDetailTx.ts` adds every row's amount, untouched rows included. Callers: `MasterDetailForm.tsx` (~L1219 on-screen subtotal, ~L2321 `parentData[totalField]` on save) and `LineItemsPanel.tsx` (~L704). PR #41402's seeding leaves untouched rows unsaved, so a seeded row whose amount column defaults to a non-zero value counts in the subtotal and in a written `totalField`, but no child record carries it.\n\n## Expected\n- [ ] Untouched seeded rows count in neither the on-screen subtotal nor a written `totalField`, matching what the save writes.\n- [ ] A pin test: a child with a non-zero amount default, `initialRows: 2`, one row edited ⇒ the subtotal and stored total equal that row alone.\n\nRe-check: `grep -n \"sumRows\" ui/packages/plugin-form/src/*.ts*`"

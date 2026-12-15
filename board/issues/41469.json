@@ -1,0 +1,36 @@
+{
+  "number": 41469,
+  "kind": "pull_request",
+  "title": "fix(skills): validation.md lists an option label in a row formatting rule as refused",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T11:03:55Z",
+  "updated_at": "2026-12-15T12:58:37Z",
+  "closed_at": "2026-12-15T12:16:57Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-15T12:16:57Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41469",
+  "body": "Part of #40293\n\nClause-②: no\nMetadata-protocol: none\n\nPR 4 of the card: the skills text that follows the merged refusal of an option label in a row formatting rule. The card stays open for its remaining items.\n\n## 维护者速读\n\n- 用户能看到什么变化:用技能包写应用的 AI 和开发者,在数据建模技能的校验规则一页里,会读到「列表行着色规则里拿选项的显示名去比较会被拒绝」,而不再读到「会被接受但永远不生效」。\n- 为什么做:属于「条件里比较选项一律用存储值」这项工作;平台已经开始拒绝这种写法,技能文字还在说相反的话,会让 AI 写出发布时被拒的配置。\n- 出错会怎样:只改了说明文字,不改任何运行行为;写错的话读者得到一句不准确的说明,可以直接撤回这次改动。\n- 要你做什么:无\n\n## What changes\n\n- `skills/objectstack-data/rules/validation.md`, section Option Values. The item \"a view's or page block's `conditionalFormatting`\" leaves the \"Accepted, silently unmatched\" sentence and becomes a fourth bullet of the refused list: a list view's `conditionalFormatting`, in a view or an `object-grid`, `object-kanban` or `list-view` page block, answered as `conditional-formatting-option-label`, but not over rows handed to it (a `value` provider, `staticData`, a board's `data`). The doors are the list's own lead-in, `os validate` and publish.\n- The same file pays for the new bullet with restatement cuts, so its ratchet row does not move: the sentence \"There is no other type.\" under the table already headed as the complete set; the comment \"Built-in formats\" above an example whose own line lists the built-in formats; the comment \"e.g., ABC-1234\" beside a message that shows the same shape; the comments \"Only on create\" and \"Only on update\" beside `['insert']` and `['update']`; and the first clause of the delete note under Events, which restated the block above it (\"block or guard\" becomes \"guard\").\n- `.changeset/40293-skills-conditional-formatting-refused.md`: `@objectstack/skills` patch.\n\nRead against merged `main` (`packages/lint/src/validate-validation-rule-option-labels.ts`, `handsItsOwnRows` and `judgeConditionalFormatting`; the semantic entry `view-conditional-formatting-option-label-refused`).\n\nSkills size readings (lines / utf8 bytes / tokens as `ceil(bytes / 4)`):\n\n| | before | after |\n|:--|:--|:--|\n| `rules/validation.md`, whole file | 471 / 18984 / 4746 | 473 / 18982 / 4746 |\n| every `SKILL.md`, summed | 2122 / 119749 | 2122 / 119749 |\n| ratcheted authored bundle, tokens | 185625 | 185625 |\n\n`scripts/check-skills-token-ratchet.mjs` is not edited: the file measures at its ceiling (4746, headroom 0), so the standing note on small remainders was not needed.\n\n## Tests\n\nText only; no package source changes, so no package test or build is owed. Gates were run at `86054e6aa8`.\n\n<details><summary>Token ratchet and derived gates</summary>\n\n- `node scripts/check-skills-token-ratchet.mjs`: exit 0. `skills/objectstack-data/rules/validation.md is 4746 tokens (ceiling 4746; headroom 0)`.\n- `node scripts/pm/dispatch-gates.mjs --ran`: exit 0. `52 derived famil(ies) accounted for — 48 run, 4 NOT-MEASURED (0 DERIVED from a recorded exit 3, 4 claimed)`.\n- NOT MEASURED locally, left to CI: `check:dts-closure`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content`. Each answered exit 3, PREREQUISITE NOT MET: they read the built output of the whole workspace, which was not built for a skills-text diff.\n- `check:doc-formula-expressions` first answered exit 3 (no build of the formula and lint packages); after building those two it answered exit 0.\n\n</details>\n\n## Live check\n\nNOT MEASURED: the skill-evals round, reason: this container has no Claude Code login (`claude auth status` answers not logged in), so the runner's login guard cannot pass. The seat or the eval seat measures it. No eval case of `objectstack-data` asks about a row formatting rule today, so a round would read the neighbouring option-value cases (`objectstack-data/objects-fields-relationships` 31 and 32).\n\n## Acceptance notes\n\n- Two positions the rule also leaves unjudged are not added to the accepted sentence, to keep the edit a move: an object's own `listViews` and a field's own `conditionalFormatting`. Noted, not filed.\n- The earlier pending changeset of this card (`40293-skills-option-label.md`) still says the section lists positions that accept a label with no finding; that stays true of the remaining items and is not edited.\n\n## Verification\n\n- Read first: `skills/objectstack-data/rules/validation.md`, the Option Values hunk (the one hunk that changes what the skill teaches); then the Events hunk, the largest cut.\n- Two-minute check: `node scripts/check-skills-token-ratchet.mjs` prints the `validation.md` line at 4746 of 4746 and exits 0.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmQpZ1zBGfVzvkQwUvd)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQpZ1zBGfVzvkQwUvd -->\n"
+}

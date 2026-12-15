@@ -1,0 +1,37 @@
+{
+  "number": 41524,
+  "kind": "pull_request",
+  "title": "fix(docs,lint): the record-trigger example and lint hint are null-safe on the create leg",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T18:50:59Z",
+  "updated_at": "2026-12-15T19:43:53Z",
+  "closed_at": "2026-12-15T19:43:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-15T19:43:50Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41524",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9G8fnz1VEQCGqZubZbLcyeF)_\n\nFixes #41516\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 文档里「记录变化时运行 AI 员工」的示例条件，以及校验器提示里推荐的条件写法，改成新建记录时也能正确判断；用户在新建一条状态为「打开」的记录时，照抄示例的 AI 员工现在会运行，以前不会。\n- 属于「AI 员工」专题，替照着官方示例或校验提示编写触发条件的作者解决「新建记录时静默不运行」的问题。\n- 只改了示例文字和一句提示文案，不改任何校验或运行逻辑；出错也只是文案不准，可以直接撤回。\n- 无\n\n## What changes\n\n- `content/docs/ai/agents.mdx`, \"Running an agent when a record changes\": the example condition under `on: 'write'` is now `record.status == 'open' && (previous == null || previous.status != 'open')`, with a two-line comment, and the condition bullet says that `previous` is null after an insert and how to guard it.\n- `packages/lint/src/validate-ai-agent-authoring.ts`: the hint of the `trigger.condition` finding suggests the same null-safe predicate (hint string only).\n- `packages/lint/src/validate-ai-agent-authoring.test.ts`: the control case of the condition test uses the null-safe predicate.\n- `.changeset/41516-agent-trigger-condition-create-leg.md`: patch for `@objectstack/lint`.\n\n## Tests\n\nMeasured on the real trigger evaluation path before editing: a temporary test (deleted, not committed) on the rig of `packages/triggers/trigger-record-change/src/agent-record-trigger.test.ts` (real ObjectQL engine, real `AutomationEngine` condition evaluator, memory driver), one agent with `on: 'write'` and each condition, six saves in order:\n\n| save | old condition | null-safe condition |\n|:--|:--|:--|\n| insert, status open | nothing handed over; logged `condition failed to evaluate as CEL: No such key: status` | hands over `create` |\n| insert, status new | nothing (no fault: the left `&&` operand is false) | nothing |\n| update new to open | hands over `update` | hands over `update` |\n| update title only, already open | nothing | nothing |\n| update restating status open | nothing | nothing |\n| update open to closed | nothing | nothing |\n\n`validateExpression('predicate', ...)` (the parse lint and the runtime gate use) accepts both spellings with no errors.\n\nOn head 64287d96:\n- `pnpm --filter @objectstack/lint test`: 276 files, 10900 tests passed.\n- `pnpm --filter @objectstack/lint typecheck`: exit 0 (test layer under tsconfig.test.json, ledger held).\n- No ablation: the edited test is a control (an accept case); the tested behaviour of the validator does not change.\n\n## Acceptance notes\n\n- The pin of the insert leg on the trigger rig (a ticket created as open under the null-safe condition hands over `create`) would belong in `agent-record-trigger.test.ts`, which is outside this claim's file surface; reported to the seat instead of added.\n\n## Verification\n\nRead first: the `trigger.condition` hint string in `validate-ai-agent-authoring.ts`, then the example in `agents.mdx`.\n\nTwo-minute check: `git grep -n \"previous.status\" -- content/docs/ai/agents.mdx packages/lint/src` shows only the guarded form `(previous == null || previous.status != 'open')`.\n\n<details><summary>Local gates (head 64287d96)</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 97 families; `--ran` reconciliation: 97 derived, 96 run, 1 NOT-MEASURED, 0 UNRUN. All 96 run exit 0 (check:skill-examples after building the client-react closure, which it asked for). NOT MEASURED: `check:dual-build-cjs-loads`, reason: it needs a full `pnpm build` (prerequisite refused, exit 3); CI runs it.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmR2YbKCcYkazniZbpu\n"
+}

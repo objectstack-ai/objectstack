@@ -2,9 +2,9 @@
   "number": 41426,
   "kind": "pull_request",
   "title": "fix(i18n): a reinstall, upgrade or uninstall replaces a package's translations",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-15T07:55:01Z",
-  "updated_at": "2026-12-15T07:56:35Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-15T10:57:46Z",
+  "closed_at": "2026-12-15T10:57:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-15T10:57:44Z",
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41426",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9YNpgC7oVQg1zKmRBqu6ksb)_\n\nFixes #41089\n\n## What changes\n\nStep 1 of ruling **D** (7726534459). After a package is reinstalled, upgraded or uninstalled on a running server, a translation the new version no longer has stops being served at once, with no restart. Rows of other packages and of platform plugins stay as they were.\n\n| Piece | Change |\n|:---|:---|\n| `FileI18nAdapter` (`@objectstack/service-i18n`) and `createMemoryI18n` (`@objectstack/core`) | Each keeps the bundles that reached its static map in arrival order, tagged with the package they came from when the caller names one. New `replacePackageTranslations(packageId, byLocale)` takes that package's rows out, appends the new ones, and re-merges only the locales either set touches. `byLocale` is one `Record<locale, data>` or the package's list of bundles. An empty one withdraws the package. A store nobody removes from merges exactly as before. |\n| Install door (`marketplace-install-local-plugin.ts`, `applySideEffects`) | Calls the seam under the install's id on install, upgrade, reinstall, reseed and the restart rehydrate. The call is no longer behind `bundles.length > 0`, so a version that ships no translations clears the previous version's. |\n| Uninstall (same file) | New `withdrawTranslations`: calls the seam with nothing under the entry's id, next to `withdrawSeedDatasets` and only when the registry withdrawal was not refused, for the same reason. |\n| `AppPlugin.loadTranslations` (`@objectstack/runtime`) | A boot-time app's bundles go through the same seam under the app's id. A reinstall over the running server then replaces them. Rows from a bare `loadTranslations` belong to no package and could never be taken out. |\n| Third-party engine (no seam) | Unchanged: the door loads with `loadTranslations`, and one warning per service says that removed keys and an uninstalled package's keys stay served until a restart. |\n\nThe seam is not on `II18nService`. Callers probe for it, as the authored-translation sync probes `replaceAuthoredTranslations`. Adding both to the contract is step 2, #41419.\n\n## Why\n\n#41089: hotcrm on the live instance (19.0.0-next.6). v2 dropped a field's zh-CN `help`. `os package install` answered 200, but `GET /api/v1/i18n/translations/zh-CN` and `/meta/object/…` kept serving the old help until a restart, because both engines deep-merge every load. The uninstall withdrew nothing. The earlier dev report (7655947323) measured both, and showed that the real reinstall door is install-local and not `app-plugin.ts`.\n\n## Verification\n\n- `packages/core/src/fallbacks/memory-i18n-replace-package-41089.test.ts` (6) and `packages/services/service-i18n/src/replace-package-translations-41089.test.ts` (6), the same cases on each engine:\n  - a reinstall without the key stops serving it, and serves the renamed label;\n  - control: two `loadTranslations` calls still keep the dropped key;\n  - an empty set withdraws the package and the locale only it held, and platform rows stay;\n  - other packages and bare loads keep their rows, and arrival order still decides a shared key;\n  - `zh-Hans` replaces `zh-CN`;\n  - the authored layer still wins, and the merged view is rebuilt.\n- `packages/cloud-connection/src/marketplace-install-local-package-translations-41089.test.ts` (5), on a real kernel, ObjectQL and `manifest` service, with the real `applySideEffects` and the uninstall route:\n  - an upgrade that drops the help stops serving it (the card);\n  - a version with no translations clears the old ones;\n  - an uninstall withdraws them while a platform row stays;\n  - an app booted through `AppPlugin` and then reinstalled through the door serves only the new version;\n  - a third-party engine is loaded as before and warned exactly once across install, upgrade and uninstall.\n- `packages/runtime/src/app-plugin-package-translations-41089.test.ts` (5): boot through `AppPlugin`, then a replace under the same id. Run on both engines, plus the no-seam control.\n- Ablation, with the tests at this head:\n  - the door source reverted to main: all 5 door cases fail;\n  - `app-plugin.ts` reverted: the 4 boot cases fail and only the no-seam control passes.\n- Pin moved: `app-plugin-converted-hooks-translations.test.ts` (#23090) spied on `loadTranslations`. It now spies on `replacePackageTranslations`. Its claim still holds: one conversion, and each converted bundle handed over by reference and in order. It reads one seam call that carries the list.\n- Package suites and the derived gate round: in the gate record on this PR.\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none — no skill or doc page describes the merge-until-restart behaviour; `content/docs/ui/translations.mdx` is unchanged\n\n## Acceptance notes\n\n- Uninstall and a v2 with zero translations both clear: the door guard `bundles.length > 0` no longer skips the seam (door cases 2 and 3).\n- App loaded at boot, then reinstalled: door case 4 and the runtime suite.\n- Both built-in engines: the two engine suites and the runtime suite's `describe.each`.\n- Third-party engine keeps today's behaviour plus a warning: door case 5.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRVJAnrnrbTHYvPGvL)_\n"

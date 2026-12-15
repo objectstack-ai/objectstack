@@ -2,8 +2,8 @@
   "number": 41396,
   "kind": "issue",
   "title": "linkByIdentity: explicit-only identity linking with the address check moved into plugin-auth's gate (O2, WeCom epic)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,20 +12,21 @@
   },
   "labels": [
     "area:data",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-wangyibo"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T05:54:57Z",
-  "updated_at": "2026-12-15T06:59:31Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-15T12:55:10Z",
+  "closed_at": "2026-12-15T12:53:51Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41396",
   "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufzhgJ7zyqGLCGTCcd5y\n\nSource: topic objectstack-ai/cloud#5729 (phase 1, row O2)\n\n## 维护者速读\n- **问题**：企微成员没有邮箱或邮箱和平台账号不同，现在的显式绑定会因邮箱不一致被拒；better-auth 的放行开关 `allowDifferentEmails` 是全局的，一开就对所有登录方式放行。\n- **本卡做**：条目可声明 `linkByIdentity: true`，只有已登录本人的显式绑定才能绑上不同邮箱的身份；全局开关由 plugin-auth 钉住并拒绝宿主自设，其余登录方式的邮箱相等由我们自己的闸强制；绑定和本人解绑写审计。键和所有强制规则同一个 PR 落地。\n- **来源**：ADR-0166 D1、D2、D5、D6 与其实施拆分 O2 行；裁决 cloud#5730 第 2A 项。\n\n## Scope (ADR-0166 〈Implementation split〉 row O2 — the ADR is the authority; this list only points)\n- `linkByIdentity` on `OidcProviderConfigSchema` and plugin-auth's entry type, landing in the SAME change as all six D1 rules (ADR-0049: no unenforced security key).\n- Pin `accountLinking.allowDifferentEmails` on; refuse a host that sets it (start-time).\n- The address check in plugin-auth's `validateUserInfo` chain on every link through a provider that does not declare `linkByIdentity`, fail-closed when it cannot read what it compares, with the vendor's error code; the tests of D6 T3.\n- Refuse the id-token form of `/link-social` for every provider; refuse every implicit link through a declaring provider; the automatic trust; start-time refusal of a declaring entry without `disableSignUp: true`.\n- Audit: two auth-event actions (binding made / binding removed by the person) through the plugin-audit auth-event sink (D5).\n- Docs: the explicit-link paragraph of `content/docs/permissions/sso.mdx`; the comment on `email_does_not_match` in `ui/apps/console/src/pages/auth/ssoCallbackRefusal.ts`.\n\n## Acceptance\n- Tests for each D1 rule and each D6 threat this card owns, on a real store where the ADR asks for one.\n- Widens a published schema and changes an auth security rule: `Clause-②: yes`; contract-review-tier review owed before landing.\n\nBlocked-by: #41395 (O1) for MERGE only — development may run in parallel; O2 rebases on O1 and lands after it (ADR-0049, T6: until O1 forwards `disableSignUp`, a declaring provider would still create people).\n\n## Amendments from the Fable evaluation (comment 7725356170)\n- **Size L** (≈1,900–2,500 lines incl. generated translations), one PR. **Declared narrowing**: removing the id-token form of `/link-social`, refusing a host's `allowDifferentEmails` and refusing unreadable-state links narrow behaviour — PR title carries `!`, full dogfood battery.\n- Both start-time refusals run at both entry-validation sites (`AuthManager` constructor and the merged patch). Refuse `linkByIdentity` on the platform identity provider id.\n- **State rule**: `getOAuthState()` answering `null` (no state) is NOT unreadable; only a throw is. Bind \"declares\" to provider id AND `source.method === 'oauth'` so an SSO row with the same id gets no exemption. Rule 5 as a before-hook on `/link-social` with `body.idToken` (covers server-side calls).\n- Migrate the S2 probe test case that boots with `allowDifferentEmails: true`.\n- **Ripples**: audit (`sys-audit-log.object.ts` Auth view + options, eleven generated translations, action-label / retired-action tests, `audit-log-read-visibility.ts`, `audit-log-field-redaction.ts`, plugin-auth `auth-session-audit.ts` union, a new `account.delete.after` hook, `audit-service.mdx`, plugin-audit README); spec (`authorable-surface/system.json`, `auth-config.md`, `auth-config.test.ts`); one new error-code ledger code (400) for the id-token refusal; `sso.mdx` explicit-link paragraph; changeset carries the host migration.\n- The \"binding removed\" audit action must accept an actor different from the subject (O5 #41398 needs it).\n- Real-store tests listed in the evaluation §3 are acceptance.\n\n## Before development\n- A Fable evaluation of this card is owed before any dev is dispatched (maintainer, project thread, 2026-12-15 05:52Z 「相关卡片用fable评估之后再开发。」). The evaluation is posted on this card; the claim cites it.\n\nGoverning text: [ADR-0166](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0166-identity-link-and-runtime-provider-fields.md) (merged via #41260; maintainer ruling 7700529258 「其他同意。」), its 〈Implementation split〉 row for this card. Rulings objectstack-ai/cloud#5730 comment 7691536361. Filing go: maintainer 2026-12-15 05:52Z on the seat card 「立阶段 1，马上开 O1 O2」 (split summary objectstack-ai/cloud#5729 comment 7724368203).\n"

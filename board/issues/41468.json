@@ -1,0 +1,37 @@
+{
+  "number": 41468,
+  "kind": "issue",
+  "title": "Studio record-tabs designer lists a child as its own tab after fieldTabs has merged it into a field tab",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-15T11:02:04Z",
+  "updated_at": "2026-12-15T19:51:52Z",
+  "closed_at": "2026-12-15T19:51:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41468",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmTTLQZUCz7ZpknTgG4\n\n## Problem\n\nPR #41418 (#41075, ruling of record 7725445217, option A) lets a parent's `fieldTabs` name a field group that places a child (`fieldGroups[].relatedList`). The standard record page then draws the child's table in that field tab, and the child's own related-list tab is not drawn.\n\nStudio's design-mode tab list (`ui/packages/app-shell/src/views/recordTabsConfigModel.ts`, `canBeTab`) does not read `fieldTabs`. So for such a parent, Studio still lists the merged child as a tab of its own, which the running page does not draw. An author reordering or hiding tabs in Studio is shown a tab that does not exist. Found as nit N5 in the #41418 review.\n\n## Ask\n\nWhen the parent's `fieldTabs` names the group that places a child, the Studio tab list shows that child inside its field tab (or omits it as a separate tab), matching the record page.\n\n## Done when\n\n- A pin: a parent whose `fieldTabs` names a placing group gets no separate tab entry for that child in the designer's model.\n- A screenshot of the Studio tab list for such a parent.\n- Lands after #41418.\n\n## Routing\n\n- Business reason: Studio shows authors a tab the page never draws, so their tab edits don't match what users see.\n- Related: #41075, PR #41418, ADR PR #41451, skills follow-up #41453.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmTTLQZUCz7ZpknTgG4 -->"
+}
