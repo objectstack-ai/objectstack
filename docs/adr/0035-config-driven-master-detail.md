@@ -116,12 +116,20 @@ through the transactional batch.
   back-reference FK, and non-editable types (formula/summary/autonumber/file/
   json/…); select options and lookup references carry through. Override with
   `columns` / `inlineColumns`.
-- **Running total**: first numeric/currency column; override with `amountField` /
-  `inlineAmountField`.
+- **Running total**: drawn only where declared: `inlineAmountField` on the
+  child's relationship field, or `amountField` on a page master-detail entry.
+  With neither, no totals line and no tax stack are drawn. Nothing is derived:
+  not by field name, not by a computed column, not by the last currency or
+  numeric column.
 - **Only `inlineEdit` children are inlined.** `master_detail` ≠ "show in the
   entry form": comments, attachments, audit, activity are commonly
   `master_detail` (cascade delete) but are associations, not line items, and
   must stay out of the parent's create form (surface as related lists).
+
+> **Amended 2026-12-15** (ruling 7720512413, ask 3 of #41075):
+> 「那就这样吧，元数据明确写了合计的才合计」. The running total is drawn only
+> where the metadata declares one; the former first-numeric/currency-column
+> rule is withdrawn. Implemented by #41423.
 
 ### Read-side mirror: detail-page related lists
 
