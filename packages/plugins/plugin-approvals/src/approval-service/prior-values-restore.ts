@@ -273,8 +273,24 @@ function outcomeOf(fields: RestoreFieldOutcomes, refusal?: string): ApprovalRest
   return { status: restored.length > 0 ? 'restored' : 'unchanged', restored, skipped };
 }
 
-/** [N1] A refused `restore` row's fixed `comment` for each platform cause. */
-const RESTORE_PLATFORM_REFUSED_NOTES: Readonly<Record<Exclude<RestoreRefusalCause, 'app'>, string>> = Object.freeze({
+/*
+ * STORED TEXT — the sentences below, and the parts the app's sentence is
+ * built from, are a stored format, not wording. {@link restoreRefusedNoteText}
+ * writes one of them once, as a refused `restore` row's `comment`; on every
+ * read of the trail, for rows of any age, {@link restoreRefusalCauseOfNote}
+ * and {@link restoreRefusedRuleOfNote} read the row's cause and rule back off
+ * that stored sentence (the actions route's `restore_refused_cause` and
+ * `restore_refused_rule`, the activity feed's refused entries). Rewording one
+ * in place changes what every row already stored answers: a row holding the
+ * old platform sentence then reads `app`, and a row holding the old app head
+ * or rule wrapping loses its rule. A new wording is a change of stored
+ * format: the readers keep reading every sentence a release has written.
+ * The test pinning this format (a ledger of every sentence written, in
+ * `prior-values-restore-40399.test.ts`) fails on any rewording.
+ */
+
+/** [N1] A refused `restore` row's fixed `comment` for each platform cause. STORED TEXT (above). */
+const RESTORE_PLATFORM_REFUSED_NOTES:Readonly<Record<Exclude<RestoreRefusalCause, 'app'>, string>> = Object.freeze({
   unreadable: 'The values before submission were not put back: the record could not be read.',
   kept_changing: 'The values before submission were not put back: the record kept changing through three attempts.',
   unguarded:
@@ -282,9 +298,9 @@ const RESTORE_PLATFORM_REFUSED_NOTES: Readonly<Record<Exclude<RestoreRefusalCaus
     + 'is one no condition can name, so it was not written unguarded.',
 });
 
-/** The app-refusal sentence of {@link restoreRefusedNoteText}, up to its optional rule. */
+/** The app-refusal sentence of {@link restoreRefusedNoteText}, up to its optional rule. STORED TEXT (above). */
 const APP_REFUSED_NOTE_HEAD = 'The values before submission were not put back: the write was refused';
-/** What wraps the rule's name in that sentence, when the refusal names one. */
+/** What wraps the rule's name in that sentence, when the refusal names one. STORED TEXT (above). */
 const APP_REFUSED_NOTE_RULE_OPEN = " by rule '";
 const APP_REFUSED_NOTE_RULE_CLOSE = "'";
 
