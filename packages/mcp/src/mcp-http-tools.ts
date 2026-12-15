@@ -1083,11 +1083,21 @@ async function resolveActionFace(
   return { address: { name: row.name, objectName: row.objectName, namespace: row.namespace } };
 }
 
-function systemObjectActionRefusal(actionName: string, objectName: string): string {
-  return (
-    `Action "${actionName}" on system object "${objectName}" is not exposed via MCP: a system object's action is ` +
-    'reachable only when its author exposed it to AI (ai.exposed) and list_actions lists it for you'
-  );
+/**
+ * `run_action`'s refusal of a system object's action its author did not
+ * expose to AI: `403 PERMISSION_DENIED` beside the sentence, the answer the
+ * runtime's `ai`-posture door, `resume_run` and the record tools' object guard
+ * ({@link objectGuardRefusal}) give for the same condition. An authorization
+ * verdict, never an argument fault, so an agent stops rather than retrying.
+ */
+function systemObjectActionRefusal(actionName: string, objectName: string): ObjectGuardRefusal {
+  return {
+    code: StandardErrorCode.enum.PERMISSION_DENIED,
+    status: 403,
+    message:
+      `Action "${actionName}" on system object "${objectName}" is not exposed via MCP: a system object's action is ` +
+      'reachable only when its author exposed it to AI (ai.exposed) and list_actions lists it for you',
+  };
 }
 
 function textResult(value: unknown) {
@@ -5490,7 +5500,7 @@ export function registerActionTools(
             // runs either way.
             const refusal = await bridge.capabilityRefusal?.(actionName, objectName);
             if (refusal) return errorResultWithCode(Object.assign(new Error(refusal.message), refusal));
-            return errorResult(systemObjectActionRefusal(actionName, objectName));
+            return codedErrorResult(systemObjectActionRefusal(actionName, objectName));
           }
         }
         const request = {

@@ -86,7 +86,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       fieldTabs: {
         label: "字段页签",
-        helpText: "在标准记录页上作为页签绘制的字段分组，紧跟在概览之后，按此顺序排在相关列表之前。每个页签列出它绘制的分组及顺序；概览保留没有页签认领的分组和不属于任何分组的字段。页签的标题和图标取自它的第一个分组。录入表单、打印页和自定义页面不受影响。同一分组被命名两次、字段分组里没有声明的分组，以及相关列表分组，都会被拒绝。"
+        helpText: "在标准记录页上作为页签绘制的字段分组，紧跟在概览之后，按此顺序排在相关列表之前。每个页签列出它绘制的分组及顺序；概览保留没有页签认领的分组和不属于任何分组的字段。页签的标题和图标取自它的第一个分组。录入表单、打印页和自定义页面不受影响。放置相关列表的分组会把那张表画在这个页签里，而不是概览中；表单仍在该分组的位置显示它。同一分组被命名两次、字段分组里没有声明的分组，会被拒绝。"
       },
       "fieldTabs.key": {
         label: "键",
@@ -94,7 +94,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldTabs.groups": {
         label: "分组",
-        helpText: "此页签绘制的字段分组键，按顺序排列（至少一个）。由相关列表填充的分组留在概览中，在这里会被拒绝。"
+        helpText: "此页签绘制的字段分组键，按顺序排列（至少一个）。由相关列表填充的分组，会把那张表画在这里。"
       },
       searchableFields: {
         label: "可搜索字段",
@@ -3314,6 +3314,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "回写",
         description: "运行结果写回到所运行记录的哪个位置。"
       },
+      trigger: {
+        label: "后台触发",
+        description: "记录新建或修改时，代理在后台自动运行。"
+      },
       access: {
         label: "安全",
         description: "代理每次运行时应用的防护措施与内容策略。"
@@ -3371,6 +3375,18 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       writeBack: {
         label: "回写字段",
         helpText: "运行结果写入的对象及其文本、多行文本或 Markdown 字段。对象或字段不存在、或字段为其他类型时，发布会被拒绝。"
+      },
+      "writeBack.object": {
+        label: "对象",
+        helpText: "运行结果写入其记录的对象。"
+      },
+      "writeBack.field": {
+        label: "字段",
+        helpText: "运行结果写入的该对象字段：文本、多行文本或 Markdown 字段。请先选择对象，列表中会列出它的字段。"
+      },
+      trigger: {
+        label: "触发器",
+        helpText: "代理何时在后台运行：回写对象的记录新建（create）、修改（update）或两者之一（write）时，且可选的 CEL 条件（基于 record 和 previous）成立。需要先设置回写目标。只改了回写字段的编辑不会触发运行。仅在部署提供后台运行服务时生效。"
       },
       guardrails: {
         label: "护栏",

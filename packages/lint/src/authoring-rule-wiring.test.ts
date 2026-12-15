@@ -537,6 +537,9 @@ describe('authoring-rule registry wiring (#4409)', () => {
         // #28005 — a thank-you panel naming a field the engine does not generate.
         'validateThankYouRecordFields',
         ...FAMILY,
+        // #40293 — a form's section or field `visibleWhen` comparing a choice
+        // field with an option label, against the form object's options.
+        'validateValidationRuleOptionLabels',
       ]);
     });
   });

@@ -6,6 +6,7 @@ import type { AuthPluginOptions } from './auth-plugin';
 import { AuthManager } from './auth-manager';
 import { invitationAcceptPath } from './invitation-link-action';
 import { PHONE_SMS_NOTIFICATION_TOPICS } from './phone-sms-notification-topics';
+import { IDENTITY_UNLINK_NOTIFICATION_TOPICS } from './identity-unlink-notice';
 import { MessagingService } from '@objectstack/service-messaging';
 import { ObjectKernel } from '@objectstack/core';
 // Paid at collection: the source under test reaches it by dynamic import (`sso-discovery-egress.ts`).
@@ -239,7 +240,7 @@ describe('AuthPlugin', () => {
       expect(mockContext.hook).toHaveBeenCalledWith('kernel:ready', expect.any(Function));
     });
 
-    it('[#39641] describes the two auth SMS topics to the messaging service on kernel:ready', async () => {
+    it('[#39641][#41398] describes the two auth SMS topics and the identity-unlinked notice topic to the messaging service on kernel:ready', async () => {
       const messaging = new MessagingService({ logger: mockContext.logger as any });
       mockContext.getService = vi.fn((name: string) => {
         if (name === 'messaging') return messaging;
@@ -250,7 +251,8 @@ describe('AuthPlugin', () => {
 
       await hookCapture.trigger('kernel:ready');
 
-      expect(messaging.notificationTopics.ids()).toEqual(['auth.phone_invite', 'auth.phone_otp']);
+      expect(messaging.notificationTopics.ids()).toEqual(['auth.identity_unlinked', 'auth.phone_invite', 'auth.phone_otp']);
+      expect(messaging.notificationTopics.get('auth.identity_unlinked')?.label.fallback).toBe(IDENTITY_UNLINK_NOTIFICATION_TOPICS[0]!.label.fallback);
       expect(messaging.notificationTopics.get('auth.phone_otp')?.label.fallback).toBe(PHONE_SMS_NOTIFICATION_TOPICS[0]!.label.fallback);
     });
 

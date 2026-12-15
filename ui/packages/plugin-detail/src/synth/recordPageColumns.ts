@@ -71,6 +71,7 @@ import {
   type ObjectDefLike,
 } from './buildDefaultPageSchema';
 import { longTextTabFieldOf } from './longTextFieldTabs';
+import { relatedListEntryNames } from './relatedListEntry';
 
 /**
  * The console sidebar's width when it is expanded: `SIDEBAR_WIDTH` (16rem) of
@@ -192,6 +193,9 @@ export const RECORD_PAGE_PIN_MIN_WIDTH =
  * another tab to put beside them, and never when a field group places a
  * related table among the fields (objectstack#35889) — a table does not fit
  * the left column, so that page keeps the details as its full-width first tab.
+ * Judged on the overview as drawn: a table a field tab draws
+ * (`fieldTabs` naming its placing group, objectstack#41075) is not among the
+ * details, so it leaves the page free to pin.
  * An unknown width (zero or not a number) never pins.
  *
  * `pinOverview` is the object's declaration (`ObjectSchema.pinOverview`,
@@ -283,6 +287,13 @@ export interface RecordPageFieldTab {
   label: unknown;
   icon?: string;
   groups: string[];
+  /**
+   * objectstack#41075 — the relationship ids (`object.field`) of the related
+   * tables the tab draws: the tables of the groups it names that place one
+   * (`fieldGroups[].relatedList`). The record's body tables, as the
+   * overview's are. Absent on a hand-built partition, read as none.
+   */
+  tables?: string[];
   children: any[];
 }
 
@@ -414,6 +425,7 @@ export function buildDefaultPageColumns(page: unknown): DefaultPageColumns | nul
         label: item.label,
         ...(typeof item.icon === 'string' && item.icon ? { icon: item.icon } : {}),
         groups: fieldGroupsIn(children),
+        tables: relatedListIdsIn(children),
         children,
       });
     } else related.push(...children);
@@ -480,10 +492,38 @@ export function fieldTabIdOfField(
 }
 
 /**
+ * The field group whose label titles a field tab (objectstack#37802): the
+ * first group the tab draws. A tab led by its fields answers the first
+ * section's group; a tab led by a table (objectstack#41075) answers the group
+ * of the object's `fieldTabs` entry that places it, read off `def` (no page
+ * node names its placing group). `undefined` when neither is known: the tab's
+ * own label stands as written.
+ */
+export function fieldTabTitleGroup(tab: RecordPageFieldTab, def: ObjectDefLike | undefined): string | undefined {
+  const lead = asNode(tab.children[0]);
+  if (lead?.type !== 'record:related_list') return tab.groups[0];
+  const leadId = relatedListIdsIn([lead])[0];
+  const key = tab.id.slice(RECORD_PAGE_FIELD_TAB_PREFIX.length);
+  const entry = (Array.isArray(def?.fieldTabs) ? def!.fieldTabs : []).find((e) => e?.key === key);
+  const groups = Array.isArray(def?.fieldGroups) ? def!.fieldGroups : [];
+  for (const name of Array.isArray(entry?.groups) ? (entry!.groups as unknown[]) : []) {
+    const placed = (groups.find((g) => g?.key === name) as { relatedList?: unknown } | undefined)?.relatedList;
+    if (typeof placed !== 'string' || leadId === undefined) continue;
+    const dot = leadId.indexOf('.');
+    if (relatedListEntryNames(placed, { childObject: leadId.slice(0, dot), referenceField: leadId.slice(dot + 1) })) {
+      return name as string;
+    }
+  }
+  return undefined;
+}
+
+/**
  * The relationship ids (`object.field`) of the body tables a synthesized
  * record page draws (objectstack#27055, Target 8): every `record:related_list`
- * among the Details tab's children. Read off the page itself, so the host and
- * the laid-out page agree with what `buildDefaultTabs` placed.
+ * among the Details tab's children, and since objectstack#41075 among a field
+ * tab's (`fields:<key>`): a table its placing group moved there is still the
+ * record's body, entered with the record. Read off the page itself, so the
+ * host and the laid-out page agree with what `buildDefaultTabs` placed.
  */
 export function bodyTableIdsOf(page: unknown): Set<string> {
   const ids = new Set<string>();
@@ -493,7 +533,8 @@ export function bodyTableIdsOf(page: unknown): Set<string> {
       const tabs = asNode(component);
       if (tabs?.type !== 'page:tabs') continue;
       for (const item of nodeList(asNode(tabs.properties)?.items)) {
-        if (asNode(item)?.value !== 'details') continue;
+        const value = asNode(item)?.value;
+        if (value !== 'details' && recordPageColumnOfTab(value) !== 'fields') continue;
         for (const id of relatedListIdsIn(nodeList(asNode(item)?.children))) ids.add(id);
       }
     }

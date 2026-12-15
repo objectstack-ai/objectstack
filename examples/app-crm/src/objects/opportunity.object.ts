@@ -26,14 +26,18 @@ export const Opportunity = ObjectSchema.create({
   enable: { trackHistory: true },
 
   // [#35889] The product lines are part of the opportunity: this group puts the
-  // `crm_opportunity_line_item` table in the record page after its fields,
-  // inlines it in the New / Edit Opportunity form (and the lead-conversion
+  // `crm_opportunity_line_item` table on the record page (in its own tab, see
+  // `fieldTabs` below), inlines it in the New / Edit Opportunity form (and the lead-conversion
   // wizard's Opportunity step), and lets Edit on the record page save both
   // together. A master-detail child no group names is only a tab.
   fieldGroups: [
     { key: 'opportunity', label: 'Opportunity' },
     { key: 'lines', label: 'Products', relatedList: 'crm_opportunity_line_item' },
   ],
+  // [#41075] On the record page the product lines get a tab of their own,
+  // titled by the group, instead of sitting under the fields: the forms still
+  // inline them at the group, and the wide page keeps details | tabs.
+  fieldTabs: [{ key: 'products', groups: ['lines'] }],
 
   fields: {
     name: Field.text({

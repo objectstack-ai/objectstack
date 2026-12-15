@@ -7,6 +7,7 @@
  */
 
 import type { TranslateFn } from '@object-ui/i18n';
+import { SIGNUP_DISABLED, SIGNUP_DISABLED_COPY } from './signupDisabledArrival';
 
 /**
  * The `?error=` / `?error_description=` pair a refused single sign-on lands
@@ -158,6 +159,11 @@ const GENERIC: RefusalCopy = {
  *    resolved to a value that is not an email address (no email attribute or
  *    claim mapped). Nothing was created; only the administrator can fix the
  *    mapping.
+ *  - `signup_disabled`: better-auth refused a sign-in whose identity is linked
+ *    to no account here, because signing up through that method is off
+ *    (framework ADR-0166 D3). Nothing was created. The general sentence is
+ *    here; the login page names the refused provider when the address carries
+ *    one (`./signupDisabledArrival`).
  *
  * A code missing here keeps the generic sentence.
  */
@@ -174,6 +180,7 @@ const SSO_CALLBACK_REFUSALS: Readonly<Record<string, RefusalCopy>> = {
   access_denied: ACCESS_DENIED,
   EMAIL_DOMAIN_NOT_ALLOWED: EMAIL_DOMAIN_NOT_ALLOWED,
   INVALID_EMAIL: EMAIL_NOT_AN_ADDRESS,
+  [SIGNUP_DISABLED]: SIGNUP_DISABLED_COPY,
 };
 
 /**
