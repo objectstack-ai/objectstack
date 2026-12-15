@@ -194,8 +194,12 @@ and the one that package overlay cannot merge.
 
 An `include` rule takes one of two forms:
 
-- **A glob over doc names** — `'crm_guide_*'`. Only `*` is special and it is anchored to
-  the whole name.
+- **A glob over doc names** — `'crm_guide_*'`. Only `*` is special: it stands for any run
+  of characters, none included, and the pattern is anchored to the whole name. Every other
+  character is matched as written. `?` is not part of the pattern grammar and is refused at
+  publish (`os validate`, `os build`, and saving the book through Studio, REST `/meta` or
+  MCP); write the pattern with `*`, or pin each name in the group's `pages`. A book already
+  stored or published still loads; its next save or publish is refused with that fix named.
 - **A tag** — `{ tag: 'tutorial' }`, matched against the doc's `tags`. Use it for
   membership that cuts across naming; prefer a name convention when one exists.
 
@@ -397,8 +401,18 @@ the resolved groups and entries. Two behaviours follow from that:
   environment's own doc stays `'org'` unless a book claims *it*, and no doc's verdict admits a
   caller that the union over every doc of its name refuses. A tree entry is filtered by the
   doc the book resolved it to — also where the book places a doc without claiming it (a
-  group keyed `uncategorized`, the implicit per-package book) — and a book claims exactly the
-  docs its tree places outside every group keyed `uncategorized`. A list narrowed by
+  group keyed `uncategorized`, the implicit per-package book) — and a book claims the docs
+  its tree places outside every group keyed `uncategorized`. A book whose packages ship a doc
+  of a name shows that doc, never the environment's own doc of the name. A gated book (one
+  whose audience names a permission set or a capability) still claims the environment's own
+  doc of such a name wherever it would claim it with that rule off, and that claim counts as
+  any other: a doc several gated books claim reads as the union of their gates. Wherever the
+  book, placed over the docs without its packages' docs of that name, reaches the
+  environment's doc (a group scoped to the package, by rule or by pin, or a package book's
+  own scope), the doc is also read under the book's gate, and that reading only restricts: a
+  caller is admitted only where the doc's other claims admit them too. A doc the corpus does
+  not hold, asked by its package and name, is admitted only where the books' trees alone
+  admit both its name and that doc as well. A list narrowed by
   `?package=` or `?names=` lists exactly the docs its by-name reads serve.
 - **A doc's readers are decided by its governing books.** A doc's governing books are the
   books of the package that ships it and the environment's own books (bound to no package).

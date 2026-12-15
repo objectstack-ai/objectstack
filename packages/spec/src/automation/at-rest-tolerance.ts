@@ -25,7 +25,9 @@
  *
  * {@link AT_REST_TOLERATED_RULES} holds exactly the rules the ruling's
  * implementing order named: the sequential and the concurrent durable-pause
- * rules of `flow-concurrent-pause.ts`. Each id is the id of the rule's D3
+ * rules of `flow-concurrent-pause.ts`; and, added by #41264, the book
+ * `include` pattern rule (`?` is not part of the doc-name pattern grammar),
+ * refused at publish, not at load. Each id is the id of the rule's D3
  * semantic migration entry, so a finding, the upgrade guide and the stored
  * preview's TODO line share one name. A later rule joins by reporting through
  * {@link reportAtRestToleratedRule} under its own entry's id and adding that id
@@ -74,13 +76,21 @@ export const FLOW_SEQUENTIAL_PAUSE_RULE_ID = 'flow-sequential-branch-durable-pau
 export const FLOW_CONCURRENT_PAUSE_RULE_ID = 'flow-concurrent-branch-durable-pause-refused' as const;
 
 /**
+ * The book `include` pattern rule (#41264): a doc-name pattern holding a `?`,
+ * which is not part of the pattern grammar. Its D3 entry's id.
+ */
+export const BOOK_INCLUDE_QUESTION_MARK_RULE_ID = 'book-include-question-mark-refused' as const;
+
+/**
  * The tightening rules a body at rest is loaded past with a finding — exactly
- * these, by ruling (see the module header). Each is a D3 semantic migration
- * entry's id.
+ * these: the two flow rules the ruling's implementing order named, and the
+ * book `include` pattern rule (see the module header). Each is a D3 semantic
+ * migration entry's id.
  */
 export const AT_REST_TOLERATED_RULES = Object.freeze([
   FLOW_SEQUENTIAL_PAUSE_RULE_ID,
   FLOW_CONCURRENT_PAUSE_RULE_ID,
+  BOOK_INCLUDE_QUESTION_MARK_RULE_ID,
 ] as const);
 
 /** One rule of {@link AT_REST_TOLERATED_RULES}. */
@@ -207,9 +217,10 @@ export function parseWithPosture<S extends z.ZodType>(
 }
 
 /**
- * What the engine's run-time guard does for a loaded flow carrying the rule:
- * the sequential shape is judged at the pause itself, the concurrent one by a
- * watch on the branches still running, which holds only in process memory.
+ * What loading a body carrying the rule means. For a flow, what the engine's
+ * run-time guard does: the sequential shape is judged at the pause itself,
+ * the concurrent one by a watch on the branches still running, which holds
+ * only in process memory. For a book, that it loads.
  */
 const RUN_TIME_GUARD: Readonly<Record<AtRestToleratedRuleId, string>> = {
   [FLOW_SEQUENTIAL_PAUSE_RULE_ID]:
@@ -221,16 +232,25 @@ const RUN_TIME_GUARD: Readonly<Record<AtRestToleratedRuleId, string>> = {
     + 'instead of dropping one. That watch lives in the engine\'s process memory, so an engine restart between the '
     + 'first pause and the later branch keeps the old behaviour (the run stays parked and the later branch\'s work '
     + 'is lost without a word).',
+  [BOOK_INCLUDE_QUESTION_MARK_RULE_ID]: 'The book is loaded.',
+};
+
+/** What a finding's warning tells its author to rewrite, by the body the rule judges. */
+const REWRITE: Readonly<Record<AtRestToleratedRuleId, string>> = {
+  [FLOW_SEQUENTIAL_PAUSE_RULE_ID]: 'Rewrite the flow',
+  [FLOW_CONCURRENT_PAUSE_RULE_ID]: 'Rewrite the flow',
+  [BOOK_INCLUDE_QUESTION_MARK_RULE_ID]: 'Rewrite the pattern',
 };
 
 /**
  * The warning a door logs or serves for one finding: that the body was loaded
- * although a save refuses it, the rule's own sentence (node and edges named),
- * what the loaded flow does at run time, and the limit of that guard.
+ * although a save refuses it, the rule's own sentence (for a flow, node and
+ * edges named), what loading it means (for a flow, what it does at run time,
+ * and the limit of that guard), and what to rewrite.
  */
 export function describeAtRestFinding(finding: AtRestFinding): string {
   const where = finding.path.length > 0 ? ` at \`${finding.path.map(String).join('.')}\`` : '';
   return `Loaded as stored although a save or publish refuses it (\`${finding.ruleId}\`)${where}: `
-    + `${finding.message.trim()} ${RUN_TIME_GUARD[finding.ruleId]} Rewrite the flow as the sentence above `
+    + `${finding.message.trim()} ${RUN_TIME_GUARD[finding.ruleId]} ${REWRITE[finding.ruleId]} as the sentence above `
     + 'prescribes; its next save is refused until then.';
 }

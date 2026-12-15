@@ -39,7 +39,7 @@
  */
 
 import type { AtRestFinding, FlowNodeParsed, FlowParsed, ParsePosture } from '@objectstack/spec/automation';
-import { describeAtRestFinding } from '@objectstack/spec/automation';
+import { describeAtRestFinding, FLOW_CONCURRENT_PAUSE_RULE_ID, FLOW_SEQUENTIAL_PAUSE_RULE_ID } from '@objectstack/spec/automation';
 import type { ConversionTodoNotice } from '@objectstack/spec';
 import type { ConversionNotice } from '@objectstack/spec';
 import type { AutomationContext, FlowDryRunOptions, FlowDryRunResult, Logger } from '@objectstack/spec/contracts';
@@ -568,11 +568,15 @@ export class FlowCatalogModule {
                     const held = this.flows.get(key);
                     return held ? this.flowAtRestFindings.get(held) ?? [] : [];
                 })
-                .map((finding) => ({
-                    ruleId: finding.ruleId,
-                    path: finding.path.map(String).join('.'),
-                    message: describeAtRestFinding(finding),
-                }));
+                // A flow's parse raises only the flow rules of the set.
+                .flatMap(({ ruleId, ...finding }) =>
+                    ruleId === FLOW_SEQUENTIAL_PAUSE_RULE_ID || ruleId === FLOW_CONCURRENT_PAUSE_RULE_ID
+                        ? [{
+                            ruleId,
+                            path: finding.path.map(String).join('.'),
+                            message: describeAtRestFinding({ ruleId, ...finding }),
+                        }]
+                        : []);
             return atRestFindings.length > 0 ? { state: 'registered', atRestFindings } : { state: 'registered' };
         }
         return refusal ? { state: 'refused', reason: { ...refusal } } : { state: 'unregistered' };

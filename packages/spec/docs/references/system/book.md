@@ -165,7 +165,7 @@ This schema accepts one of the following structures:
 
 #### Option 1
 
-Glob over doc names, e.g. "crm_guide_*"
+Glob over doc names, e.g. "crm_guide_*". `*` is the only wildcard; a `?` is refused
 
 Type: `string`
 
