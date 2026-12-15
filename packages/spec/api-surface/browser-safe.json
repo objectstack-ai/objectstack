@@ -65,6 +65,7 @@
     "PLATFORM_LOCALE_READ_ALIASES (const)",
     "PLATFORM_LOCALE_TAGS (const)",
     "PercentScale (type)",
+    "QueryInput (type)",
     "RECORD_HIGHLIGHTS_MAX (const)",
     "RECORD_SURFACE_PAGE_THRESHOLD (const)",
     "RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES (const)",

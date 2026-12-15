@@ -65,6 +65,7 @@
     "PLATFORM_LOCALE_READ_ALIASES": "src/system/platform-locales.ts#PLATFORM_LOCALE_READ_ALIASES (const)",
     "PLATFORM_LOCALE_TAGS": "src/system/platform-locales.ts#PLATFORM_LOCALE_TAGS (const)",
     "PercentScale": "src/data/percent-scale.ts#PercentScale (type)",
+    "QueryInput": "src/data/query.zod.ts#QueryInput (type)",
     "RECORD_HIGHLIGHTS_MAX": "src/ui/record-highlights-max.ts#RECORD_HIGHLIGHTS_MAX (const)",
     "RECORD_SURFACE_PAGE_THRESHOLD": "src/data/record-surface.ts#RECORD_SURFACE_PAGE_THRESHOLD (const)",
     "RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES": "src/api/record-timeline-undrawn-activity-types.ts#RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES (const)",

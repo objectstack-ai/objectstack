@@ -108,6 +108,9 @@ export {
 // Type only, erased from the JS: `compileListViewGroupQuery` returns a query whose
 // `filter` is one (`check:entry-nameability`).
 export type { FilterCondition } from '../data/filter.zod';
+// Type only, erased from the JS: `compileListViewGroupRowsQuery` returns a query whose
+// declaration names one (`check:entry-nameability`).
+export type { QueryInput } from '../data/query.zod';
 export { canonicalAstOperator, isFilterAST, parseFilterAST } from '../data/filter-ast';
 export { ACCEPTED_FILTER_COMPARAND_TYPES_SENTENCE, isAcceptedFilterComparand } from '../data/filter-comparand-type';
 export { expandEmptyOperator, isEmptyFilterValue, type EmptyOperatorExpansion } from '../data/filter-empty-operator';
