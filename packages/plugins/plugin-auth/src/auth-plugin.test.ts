@@ -2170,7 +2170,7 @@ describe('AuthPlugin', () => {
       expect(warned.some((m: string) => m.includes('no `cache` service registered at all'))).toBe(true);
     });
 
-    it('leaves the counters to better-auth when the host supplies its own secondaryStorage', async () => {
+    it('refuses a host that still passes the retired secondaryStorage option, at init', async () => {
       const ctx = {
         ...mockContext,
         getKernel: vi.fn(() => ({ getServiceAsync: vi.fn(async () => undefined) })),
@@ -2180,12 +2180,8 @@ describe('AuthPlugin', () => {
         baseUrl: 'http://localhost:3000',
         secondaryStorage: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
       } as any);
-      await plugin.init(ctx);
-      const manager = (ctx.registerService as any).mock.calls.find(
-        ([name]: [string]) => name === 'auth',
-      )?.[1] as AuthManager;
-      expect((manager as any).config.rateLimitStorage).toBeUndefined();
-      expect((manager as any).config.secondaryStorage).toBeDefined();
+      await expect(plugin.init(ctx)).rejects.toThrow(/secondaryStorage option was retired/);
+      expect((ctx.registerService as any).mock.calls.some(([name]: [string]) => name === 'auth')).toBe(false);
     });
 
     it('never binds the kernel cache as better-auth secondaryStorage (sessions stay in sys_session)', async () => {
@@ -2198,21 +2194,17 @@ describe('AuthPlugin', () => {
       // record is always `sys_session`. This assertion is the wiring half of
       // that decision; `session-of-record.test.ts` is the other half — it
       // drives the real better-auth pipeline to prove each of the three D4
-      // controls actually ends a live session, and pins the counter-factual
-      // (with a `secondaryStorage` bound, `sys_session` stays EMPTY and the
-      // idle timeout never fires). Read the two together before changing
-      // either: this line alone says what we do, not why it matters.
+      // controls actually ends a live session. A host session store is no
+      // longer accepted at all (`host-session-cache-retired.ts`).
       const cache = makeCache();
       const { manager } = await bootWith(async () => cache);
       expect((manager as any).config.secondaryStorage).toBeUndefined();
     });
 
     // ── #4790 — the SECOND counter with the same hole: ObjectStack's own
-    // per-number OTP send budget (#2780). It shared state only through a
-    // host-supplied `secondaryStorage`, which the standard `serve` composition
-    // never supplies, so the declared per-number cap was cap×N across N nodes —
-    // in paid SMS. Same cure, same resolution path, deliberately NOT
-    // `secondaryStorage` (#4785).
+    // per-number OTP send budget (#2780). It counted per process under the
+    // standard `serve` composition, so the declared per-number cap was cap×N
+    // across N nodes — in paid SMS. Same cure, same resolution path.
     describe('per-number OTP send budget (#2780 / #4790)', () => {
       const PHONE = '+8613800000000';
       const deliverableSms = { async send() { return { id: 'x', status: 'sent' }; }, isConfigured: () => true };

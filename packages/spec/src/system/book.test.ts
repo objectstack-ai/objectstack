@@ -23,6 +23,14 @@ import {
   type ResolvedBook,
 } from './book.zod';
 import { DocSchema } from './doc.zod';
+import { ArtifactPackageSchema, ObjectStackDefinitionSchema, defineStack } from '../stack.zod';
+import {
+  BOOK_INCLUDE_QUESTION_MARK_RULE_ID,
+  describeAtRestFinding,
+  parseAtRest,
+  parseWithPosture,
+} from '../automation/at-rest-tolerance';
+import { entry as questionMarkEntry } from '../migrations/entries/semantic/19.book-include-question-mark-refused';
 
 const docs = (names: string[]): ResolverDoc[] => names.map((name) => ({ name }));
 
@@ -1219,6 +1227,330 @@ describe('a public book reaches only the docs it owns, or names (§6.7)', () => 
       // Another package's doc stays out of a rule's package scope, as before.
       expect([audience, names.has('help_other')]).toEqual([audience, false]);
     }
+  });
+});
+
+// ── A gated book keeps its claim over the environment's namesake (§6.7) ─────
+describe('a gated book keeps its claim over the environment\'s package-less doc of the same name (§6.7)', () => {
+  const PKG = 'com.qa.alpha';
+  const own: ResolverDoc = { name: 'guide', label: 'alpha doc', packageId: PKG };
+  const environments: ResolverDoc = { name: 'guide', label: 'environment doc' };
+  const member = { authenticated: true, permissionSets: [], systemPermissions: [] };
+  const holder = { authenticated: true, permissionSets: ['ops'], systemPermissions: ['ops.read'] };
+  const anonymous = { authenticated: false };
+  // An environment book whose second group scopes to the package, so the
+  // package is one of the book's packages and ships a doc of the name.
+  const gated = (
+    first: Book['groups'][number],
+    audience: Book['audience'] = { permissionSet: 'ops' },
+  ): AudienceBook => ({
+    name: 'ops_manual',
+    audience,
+    groups: [first, { key: 'misc', label: 'Misc', include: 'x_*', package: PKG }],
+  });
+  const packageOrgBook: AudienceBook = {
+    name: 'alpha_manual', audience: 'org', packageId: PKG, groups: [{ key: 'g', label: 'G', include: 'guide' }],
+  };
+  const orders: Array<[string, ResolverDoc[]]> = [
+    ['package doc listed first', [own, environments]],
+    ['environment doc listed first', [environments, own]],
+  ];
+  const ways: Array<[string, Book['groups'][number], (d: ResolverDoc) => ResolverDoc]> = [
+    ['a name rule', { key: 'all', label: 'All', include: 'guide*' }, (d) => d],
+    ['a `...` rest', { key: 'all', label: 'All', include: 'guide*', pages: ['...'] }, (d) => d],
+    ['the doc\'s own `group`', { key: 'all', label: 'All', include: 'none_*' }, (d) => (d.packageId ? d : { ...d, group: 'all' })],
+  ];
+  type AudienceBook = Book & { packageId?: string };
+
+  for (const [order, corpus] of orders) {
+    it.each(ways)(`the environment's doc stays under the gate, claimed by %s (${order})`, (_, first, shape) => {
+      const books = [gated(first), packageOrgBook];
+      const list = corpus.map(shape);
+      const asMember = resolveDocAudienceReader(books, list, member);
+      expect([asMember.doc({ name: 'guide' }), asMember.address('guide')]).toEqual([false, false]);
+      const asHolder = resolveDocAudienceReader(books, list, holder);
+      expect([asHolder.doc({ name: 'guide' }), asHolder.address('guide')]).toEqual([true, true]);
+    });
+
+    it(`the tree still shows the book's own package's doc, once (${order})`, () => {
+      const books = [gated(ways[0][1]), packageOrgBook];
+      const tree = resolveBookTree(books[0], [...corpus], undefined, books);
+      expect(tree.groups.map((g) => [g.key, g.entries.map((e) => e.label)])).toEqual([
+        ['all', ['alpha doc']],
+        ['misc', []],
+      ]);
+      expect([...resolveBookClaimedDocs(books[0], [...corpus])]).toEqual(['guide']);
+    });
+  }
+
+  it('a doc asked by a name with no package, absent from the corpus, is judged under the gate', () => {
+    const publicPackageBook: AudienceBook = {
+      name: 'alpha_public', audience: 'public', packageId: PKG, groups: [{ key: 'g', label: 'G', include: 'guide' }],
+    };
+    const reader = resolveDocAudienceReader([gated(ways[0][1]), publicPackageBook], [own], member);
+    expect(reader.doc({ name: 'guide' })).toBe(false);
+    expect(reader.doc({ name: 'guide', packageId: PKG })).toBe(true);
+  });
+
+  it.each([
+    ['{ permissionSet }', { permissionSet: 'ops' }],
+    ['{ systemPermission }', { systemPermission: 'ops.read' }],
+  ] as const)('both gated forms keep the claim: %s', (_, audience) => {
+    const books = [gated(ways[0][1], audience), packageOrgBook];
+    expect(resolveDocAudienceReader(books, [own, environments], member).doc({ name: 'guide' })).toBe(false);
+    expect(resolveDocAudienceReader(books, [own, environments], holder).doc({ name: 'guide' })).toBe(true);
+  });
+
+  it('CONTROL: a public book does not regain the claim, so the environment\'s doc is not opened', () => {
+    const books = [gated(ways[0][1], 'public')];
+    const reader = resolveDocAudienceReader(books, [own, environments], anonymous);
+    expect([reader.doc({ name: 'guide' }), reader.doc({ name: 'guide', packageId: PKG })]).toEqual([false, false]);
+  });
+
+  it('CONTROL: with no package of the book shipping the name, the gate claims the environment\'s doc as before', () => {
+    const books = [gated(ways[0][1]), packageOrgBook];
+    const reader = resolveDocAudienceReader(books, [environments], member);
+    expect(reader.doc({ name: 'guide' })).toBe(false);
+  });
+});
+
+// ── A gated book's namesake claim, placed as if its packages shipped no doc of the name ──
+describe('a gated book claims the environment\'s namesake where it would without its packages\' doc of the name (§6.7)', () => {
+  const P = 'com.qa.p';
+  const pkgDoc: ResolverDoc = { name: 'guide', label: 'p doc', packageId: P };
+  const envDoc: ResolverDoc = { name: 'guide', label: 'environment doc' };
+  const member = { authenticated: true, permissionSets: [], systemPermissions: [] };
+  const holder = { authenticated: true, permissionSets: ['y'], systemPermissions: [] };
+  type AudienceBook = Book & { packageId?: string };
+  const packageOrgBook: AudienceBook = {
+    name: 'p_manual', audience: 'org', packageId: P, groups: [{ key: 'g', label: 'G', include: 'guide' }],
+  };
+  const shapes: Array<[string, AudienceBook[]]> = [
+    ['a rule in a group scoped to the package', [
+      { name: 'ops', audience: { permissionSet: 'y' }, groups: [{ key: 'g', label: 'G', include: 'guide', package: P }] },
+      packageOrgBook,
+    ]],
+    ['a pin in a group scoped to the package', [
+      { name: 'ops', audience: { permissionSet: 'y' }, groups: [{ key: 'g', label: 'G', pages: ['guide'], package: P }] },
+      packageOrgBook,
+    ]],
+    ['a rule in a package book\'s own scope', [
+      { name: 'ops', audience: { permissionSet: 'y' }, packageId: P, groups: [{ key: 'g', label: 'G', include: 'guide' }] },
+      packageOrgBook,
+    ]],
+  ];
+
+  for (const [order, corpus] of [['package doc first', [pkgDoc, envDoc]], ['environment doc first', [envDoc, pkgDoc]]] as const) {
+    it.each(shapes)(`%s: the environment's doc is judged under the gate (${order})`, (_, books) => {
+      const asMember = resolveDocAudienceReader(books, [...corpus], member);
+      expect([asMember.doc({ name: 'guide' }), asMember.address('guide')]).toEqual([false, false]);
+      const asHolder = resolveDocAudienceReader(books, [...corpus], holder);
+      expect([asHolder.doc({ name: 'guide' }), asHolder.address('guide')]).toEqual([true, true]);
+    });
+
+    it.each(shapes)(`%s: the tree, the pages and the unreached list are the prefer-local ones (${order})`, (_, books) => {
+      const placement = resolveBookPlacement(books[0], [...corpus], books[0].packageId, books);
+      expect(placement.tree.groups.map((g) => [g.key, g.entries.map((e) => e.label)])).toEqual([['g', ['p doc']]]);
+      expect([...placement.pages.entries()].map(([n, ds]) => [n, ds.map((d) => d.label)])).toEqual([['guide', ['p doc']]]);
+      expect(placement.unreached).toEqual([]);
+    });
+  }
+
+  it('CONTROL: the package\'s own doc keeps its own books\' reading', () => {
+    const [, books] = shapes[0];
+    expect(resolveDocAudienceReader(books, [pkgDoc, envDoc], member).doc({ name: 'guide', packageId: P })).toBe(true);
+  });
+});
+
+// ── A doc several gated books claim reads as the union of their gates ──────
+describe('a gated book\'s namesake claim joins the doc\'s other gates as a union (§6.7)', () => {
+  type AudienceBook = Book & { packageId?: string };
+  const books: AudienceBook[] = [
+    { name: 'a_manual', audience: { permissionSet: 'x' }, packageId: 'q', groups: [{ key: 'a', label: 'A', include: 'guide' }] },
+    { name: 'b_manual', audience: { permissionSet: 'y' }, packageId: 'p', groups: [{ key: 'g', label: 'G', include: 'none_*' }] },
+  ];
+  const corpus: ResolverDoc[] = [{ name: 'guide', group: 'g' }, { name: 'guide', packageId: 'p' }];
+  const caller = (sets: string[]) => ({ authenticated: true, permissionSets: sets, systemPermissions: [] });
+
+  it.each([
+    ['x', true],
+    ['y', true],
+    ['none', false],
+  ] as const)('a %s holder reads the environment\'s doc as the union of the two books\' gates', (set, allowed) => {
+    const reader = resolveDocAudienceReader(books, corpus, caller(set === 'none' ? [] : [set]));
+    expect([reader.doc({ name: 'guide' }), reader.address('guide'), reader.name('guide')]).toEqual([allowed, allowed, allowed]);
+  });
+});
+
+// ── A name whose verdict is the AND of two different gates ─────────────────
+describe('resolveDocAudiences refuses a name no single audience list expresses; the reader answers it (§6.7)', () => {
+  type AudienceBook = Book & { packageId?: string };
+  const books: AudienceBook[] = [
+    { name: 'b1', audience: { systemPermission: 'c1' }, groups: [
+      { key: 'uncategorized', label: 'U' },
+      { key: 'extra', label: 'E', package: 'p2' },
+    ] },
+    { name: 'b2', audience: { permissionSet: 's2' }, packageId: 'p2', groups: [{ key: 'extra', label: 'E' }] },
+  ];
+  const corpus: ResolverDoc[] = [{ name: 'intro', group: 'extra' }, { name: 'intro', packageId: 'p2', group: 'uncategorized' }];
+  const caller = (sets: string[], caps: string[]) => ({ authenticated: true, permissionSets: sets, systemPermissions: caps });
+
+  it('throws, fail closed, rather than list a wider verdict', () => {
+    expect(() => resolveDocAudiences(books, corpus)).toThrow(
+      "resolveDocAudiences: doc 'intro' is claimed only by differently gated books whose combined verdict "
+      + 'no single audience list expresses; read it with resolveDocAudienceReader',
+    );
+  });
+
+  it.each([
+    ['neither gate', [], [], false],
+    ['c1 alone', [], ['c1'], false],
+    ['s2 alone', ['s2'], [], false],
+    ['s2 and c1', ['s2'], ['c1'], true],
+  ] as const)('the reader answers the name: a caller holding %s', (_, sets, caps, allowed) => {
+    expect(resolveDocAudienceReader(books, corpus, caller([...sets], [...caps])).name('intro')).toBe(allowed);
+  });
+});
+
+// ── A doc the corpus does not hold ──────────────────────────────────────────
+describe('a doc identity absent from the corpus is never admitted wider than the books\' trees alone admit it (§6.7)', () => {
+  type AudienceBook = Book & { packageId?: string };
+  const books: AudienceBook[] = [
+    { name: 'b0', audience: { permissionSet: 's2' }, packageId: 'p2', groups: [
+      { key: 'g1', label: 'G1', include: 'none_*', package: 'p1' },
+      { key: 'misc', label: 'Misc', include: 'x_*' },
+    ] },
+    { name: 'b2', audience: { permissionSet: 's1' }, packageId: 'p2', groups: [{ key: 'all', label: 'All', pages: ['x_a'] }] },
+  ];
+  const corpus: ResolverDoc[] = [{ name: 'x_a', group: 'g1' }, { name: 'x_a', packageId: 'p1' }];
+  const s2 = { authenticated: true, permissionSets: ['s2'], systemPermissions: [] };
+
+  it('refuses the absent identity to a caller the trees alone do not admit', () => {
+    expect(resolveDocAudienceReader(books, corpus, s2).doc({ name: 'x_a', packageId: 'p2' })).toBe(false);
+  });
+
+  it('CONTROL: the same identity, held by the corpus, reads as its own claims say', () => {
+    const held = [...corpus, { name: 'x_a', packageId: 'p2' }];
+    expect(resolveDocAudienceReader(books, held, s2).doc({ name: 'x_a', packageId: 'p2' })).toBe(true);
+  });
+
+  it('CONTROL: an absent identity a gated book claims with the prefer-local rule off reads as the trees alone say', () => {
+    const gated: AudienceBook[] = [
+      { name: 'b1', audience: { permissionSet: 's1' }, packageId: 'p1', groups: [{ key: 'all', label: 'All', include: 'x_*', package: 'p2' }] },
+      { name: 'b9', audience: { permissionSet: 's9' }, packageId: 'p1', groups: [{ key: 'k', label: 'K', include: 'x_b' }] },
+    ];
+    const held: ResolverDoc[] = [{ name: 'x_b' }, { name: 'x_b', packageId: 'p1' }];
+    const caller = (sets: string[]) => ({ authenticated: true, permissionSets: sets, systemPermissions: [] });
+    // The trees alone read the name as the s9 gate and the identity as the s1 gate.
+    expect([['s1'], ['s9'], ['s1', 's9'], []].map((sets) => resolveDocAudienceReader(gated, held, caller(sets)).doc({ name: 'x_b', packageId: 'p2' })))
+      .toEqual([false, false, true, false]);
+  });
+
+  it('a restored claim never lifts the trees\' cap on the name for an identity the corpus lacks', () => {
+    const capped: AudienceBook[] = [
+      { name: 'b1', audience: { systemPermission: 'c1' }, packageId: 'p2', groups: [
+        { key: 'g1', label: 'G1', include: 'guide*' },
+        { key: 'g2', label: 'G2', include: 'none_*', package: 'p1' },
+      ] },
+      { name: 'b2', audience: { permissionSet: 's2' }, packageId: 'p1', groups: [{ key: 'g1', label: 'G1', include: 'none_*' }] },
+    ];
+    const held: ResolverDoc[] = [{ name: 'guide' }, { name: 'guide', packageId: 'p1', group: 'g1' }];
+    const c1 = resolveDocAudienceReader(capped, held, { authenticated: true, permissionSets: [], systemPermissions: ['c1'] });
+    expect(c1.doc({ name: 'guide', packageId: 'p2' })).toBe(false);
+    // CONTROL: the environment's own doc, which the corpus holds, keeps the restored claim.
+    expect(c1.doc({ name: 'guide' })).toBe(true);
+  });
+});
+
+// ── The name-keyed map reads both claim passes, as the reader does ─────────
+describe('resolveDocAudiences never admits a caller the reader\'s name verdict refuses (§6.7)', () => {
+  type AudienceBook = Book & { packageId?: string };
+  const books: AudienceBook[] = [
+    { name: 'b0', audience: { permissionSet: 's2' }, packageId: 'p1', groups: [
+      { key: 'more', label: 'More', include: '*', order: 0 },
+      { key: 'main', label: 'Main', include: '*a*', package: 'p1' },
+    ] },
+    { name: 'b1', audience: { permissionSet: 's2' }, packageId: 'p1', groups: [
+      { key: 'main', label: 'Main', include: 'g*e' },
+      { key: 'extra', label: 'Extra', include: 'guide*', pages: ['...', 'intro'] },
+      { key: 'more', label: 'More', include: 'intro', package: 'p2' },
+    ] },
+    { name: 'b2', audience: { systemPermission: 'c1' }, packageId: 'p1', groups: [
+      { key: 'uncategorized', label: 'Other', include: { tag: 't1' } },
+      { key: 'extra', label: 'Extra', include: 'guide*' },
+    ] },
+  ];
+  const corpus: ResolverDoc[] = [
+    { name: 'guides', packageId: 'p3' }, { name: 'guide', packageId: 'p2' }, { name: 'guides' },
+    { name: 'faq', packageId: 'p1' }, { name: 'guides', packageId: 'p1', tags: ['t1'] },
+  ];
+  const callers = [
+    { authenticated: false },
+    { authenticated: true, permissionSets: [], systemPermissions: [] },
+    { authenticated: true, permissionSets: ['s2'], systemPermissions: [] },
+    { authenticated: true, permissionSets: [], systemPermissions: ['c1'] },
+  ];
+
+  it('answers every name as the reader\'s name verdict does, for every caller', () => {
+    const audiences = resolveDocAudiences(books, corpus);
+    for (const caller of callers) {
+      const reader = resolveDocAudienceReader(books, corpus, caller);
+      for (const name of ['guides', 'guide', 'faq']) {
+        expect([name, docAudienceAllows(audiences.get(name), caller)]).toEqual([name, reader.name(name)]);
+      }
+    }
+  });
+
+  it('CONTROL: a holder of the gate both passes read admits the name', () => {
+    const s2 = callers[2]!;
+    expect(docAudienceAllows(resolveDocAudiences(books, corpus).get('guides'), s2)).toBe(true);
+    expect(resolveDocAudienceReader(books, corpus, s2).name('guides')).toBe(true);
+  });
+});
+
+// ── `?` is not part of the doc-name pattern grammar (ADR-0046 §6.2.1) ───────
+describe('`?` in an include pattern is refused at publish and loaded at rest', () => {
+  const book = (include: unknown) => ({
+    name: 'ops_manual', label: 'Ops', audience: { permissionSet: 'ops' }, groups: [{ key: 'g', label: 'G', include }],
+  });
+  const entry = (include: unknown) => ({
+    manifest: { id: 'com.example.core', name: 'core', version: '1.0.0', type: 'app', namespace: 'crm', books: [book(include)] },
+  });
+
+  it.each(['guides?', '?', 'guide*?', 'a?b*', '?guide*'])('refuses %s at every strict parse, naming the include', (include) => {
+    const result = BookSchema.safeParse(book(include));
+    expect(result.success).toBe(false);
+    expect(result.error!.issues.map((i) => [i.code, i.path.join('.')])).toEqual([['custom', 'groups.0.include']]);
+    expect(() => defineStack({ books: [book(include)] } as never)).toThrow(/books\.0\.groups\.0\.include/);
+    const strict = parseWithPosture(ArtifactPackageSchema, entry(include), 'strict');
+    expect(strict.success).toBe(false);
+    expect(strict.findings).toEqual([]);
+  });
+
+  it.each(['guides?', 'a?b*'])('loads %s at rest, with one finding named by the rule\'s entry', (include) => {
+    const definition = parseAtRest(ObjectStackDefinitionSchema, { books: [book(include)] });
+    expect(definition.success).toBe(true);
+    expect(definition.findings.map((f) => [f.ruleId, f.path.join('.')])).toEqual([
+      [BOOK_INCLUDE_QUESTION_MARK_RULE_ID, 'books.0.groups.0.include'],
+    ]);
+    const artifact = parseWithPosture(ArtifactPackageSchema, entry(include), 'at-rest');
+    expect(artifact.success).toBe(true);
+    expect(artifact.findings.map((f) => [f.ruleId, f.path.join('.')])).toEqual([
+      [BOOK_INCLUDE_QUESTION_MARK_RULE_ID, 'manifest.books.0.groups.0.include'],
+    ]);
+    expect(describeAtRestFinding(artifact.findings[0]!)).toMatch(/^Loaded as stored although a save or publish refuses it/);
+  });
+
+  it('the rule\'s id is its upgrade entry\'s id', () => {
+    expect(BOOK_INCLUDE_QUESTION_MARK_RULE_ID).toBe(questionMarkEntry.id);
+  });
+
+  it.each(['guide*', 'crm_guide_*', 'guide', '*_intro', '.*', '[*]'])('CONTROL: still accepts %s', (include) => {
+    expect(BookSchema.safeParse(book(include)).success).toBe(true);
+  });
+
+  it('CONTROL: a tag rule is untouched', () => {
+    expect(BookSchema.safeParse(book({ tag: 'tutorial?' })).success).toBe(true);
   });
 });
 

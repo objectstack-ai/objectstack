@@ -66,6 +66,7 @@ import type { ProtocolHost } from './protocol-host.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
 import { declinesLeftoverDocRow, recordPackagelessDocRow } from './protocol-leftover-doc-heal.js';
+import { isOwnPackageItemRow, isOwnPackageItemType } from './protocol-own-package-item.js';
 import { followLentEnvelope, forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
@@ -489,6 +490,49 @@ function healSoleHolderEnvelopes(registry: EnvelopeRegistry, records: Map<string
         else if (holder === undefined) records.set(key, { ...record, holder: undefined, registered });
         else records.delete(key);
     }
+}
+
+/**
+ * [#34402 R2, #41151] Is a stored row, bound to `packageId`, one the reads
+ * decline ({@link ProtocolHost.declinesStoredRow}) of a package that neither
+ * ships `(type, name)` nor is a shipper's customization pair: a co-owner of a
+ * shipper's namespace, a dependent of a shipper, a package that declares no
+ * namespace or that the registry does not list, or one whose declared
+ * override the reads do not serve? Registered by name, such a row stood in
+ * the shipper's registry slot, so the shipper's address and the runtime
+ * served its body while every read declined it. It is not registered, as a
+ * declined package-less row is not (#32568). A shipper's own row (#4624,
+ * #31699 R2-B) and a shipper's pair's row (#32692) keep their registration;
+ * a package's own item is no declined row ({@link isOwnPackageItemRow}).
+ */
+function declinedStrangerRow(
+    host: Pick<ProtocolHost, 'declinesStoredRow' | 'engine' | 'shippedArtifactsOf'>,
+    type: string, name: string, packageId: string | null | undefined, data: unknown,
+    shipping?: ReadonlySet<string>,
+): boolean {
+    const bound = boundPackageOf(packageId);
+    if (bound === undefined) return false;
+    const shippers = [...(shipping ?? shippingPackageIds(host.shippedArtifactsOf(type, name)))];
+    if (shippers.length === 0 || shippers.includes(bound)) return false;
+    const installed = installedManifestsOfEngine(host.engine);
+    if (shippers.some((shipper) => isPairOf(bound, shipper, installed))) return false;
+    return host.declinesStoredRow(type, name, { type, package_id: bound, metadata: data } as never);
+}
+
+/**
+ * [#34402 R2, seat L2 7701777582 S3] Retire every copy of an own item's row
+ * that an earlier state registered (by name, or in its package's overlay
+ * slot), for a type whose own item is not registered: the registry then holds
+ * what a restart holds. Answers `true`, the hydrator's "handled" for a row it
+ * does not register.
+ */
+function retireOwnItemCopies(registry: any, type: string, canonicalType: string, name: string, ownPackage: string, member: string | undefined): true {
+    const stale = registry.getItem?.(type, name, undefined, member);
+    if (isTenantAuthored(stale) && (stale as { _packageId?: unknown })._packageId === ownPackage) {
+        registry.removeOverlayEntry?.(type, name, member);
+    }
+    registry.removePackageOverlaySlots?.(canonicalType, name, member, (id: string) => id === ownPackage);
+    return true;
 }
 
 export class ProtocolRegistryHydrationFacet {
@@ -941,14 +985,62 @@ export class ProtocolRegistryHydrationFacet {
         // registration with no stored row never reaches this hydrator.
         const leftoverDocRow = canonicalType === 'doc' && !options.packageId
             && declinesLeftoverDocRow(host, registry, rowName, data);
-        // A copy of it registered before the package arrived (the write-through
-        // of a save the seal did not refuse yet) is healed by the one heal walk
-        // (#23198), so the registry answers the package's item whichever came
-        // first. The walk re-hydrates the stored rows, and this row then meets
-        // the package's item, not a tenant-authored one, so it stops there.
+        // A copy of the row registered before the package arrived (the
+        // write-through of a save the seal did not refuse yet) is healed by the
+        // one heal walk (#23198), so the registry answers the package's item
+        // whichever came first. The walk re-hydrates the stored rows, and this
+        // row then finds no copy of its own, so it stops there.
         if (leftoverDocRow || (scoped && canonicalType !== 'flow' && !options.packageId && host.declinesStoredRow(type, rowName, { type, package_id: null, metadata: data }))) {
-            if (isTenantAuthored(registry.getItem?.(type, rowName))) {
+            // [#34402 R2, seat L2 7701777582 M1, 7704344496 M2] The heal is for
+            // THIS row's copy, a package-less one: a tenant-authored entry bound
+            // to no package. `getItem` answers the bare slot first, where that
+            // copy stands (registered before a package shipped the name), and
+            // otherwise the overlay tier, where another package's own item of
+            // the name stands tenant-authored under its package: counted, it
+            // sent the walk to re-register that item and meet it again without
+            // end. A package-less `action` copy can stand on another owner
+            // key's slot instead, which the walk retires too. A `doc` row is
+            // judged as before: it has no own item and no overlay tier.
+            const answered = registry.getItem?.(type, rowName);
+            const packagelessCopy = (entry: unknown): boolean => isTenantAuthored(entry)
+                && boundPackageOf((entry as { _packageId?: unknown } | undefined)?._packageId) === undefined;
+            // [#34402 R2 seat L2 7706620929 N7] The other owner keys' slots
+            // are read for this name alone (`packagelessActionsAsideOf`), never
+            // by listing every action: a declined package-less action row
+            // asks it on every boot load and unscoped list read.
+            const healsOwnCopy = leftoverDocRow
+                ? isTenantAuthored(answered)
+                : packagelessCopy(answered) || (canonicalType === 'action' && typeof registry.packagelessActionsAsideOf === 'function'
+                    && registry.packagelessActionsAsideOf(rowName).some(packagelessCopy));
+            if (healsOwnCopy) {
                 await host.restoreArtifactRegistryView(type, rowName, null, null, bundleMemberOf(type, data));
+            }
+            return false;
+        }
+        // [#34402 R2, #41151] …and so is a row the reads decline that is bound
+        // to a package that neither ships the name nor is a shipper's
+        // customization pair ({@link declinedStrangerRow}).
+        // [#34402 R2, L1-a 7699249129 R1] The stranger arm retires the row's
+        // OWN package's overlay slot, and only it. A copy registered there
+        // before the row became a stranger (its package's own item, until
+        // that package was uninstalled and so meets every holder) is what
+        // `getItem` answers first, so the package-less arm's walk above,
+        // which names no package, left it in place and re-hydrated the same
+        // row without end. Named, the walk retires the slot
+        // (`removePackageOverlaySlots`) and the next pass finds no
+        // tenant-authored entry, as a restart registers none.
+        // [seat L2 7701777582 N2] One read of the name's shipping set per
+        // bound row, for this arm and the own-item verdict below.
+        const rowShippers = scoped && boundPackageOf(options.packageId) !== undefined
+            ? shippingPackageIds(host.shippedArtifactsOf(type, rowName))
+            : undefined;
+        if (scoped && canonicalType !== 'flow' && declinedStrangerRow(host, type, rowName, options.packageId, data, rowShippers)) {
+            const strayPackage = boundPackageOf(options.packageId)!;
+            const slotted = typeof registry.getPackageScopedItem === 'function'
+                ? registry.getPackageScopedItem(canonicalType, rowName, strayPackage, bundleMemberOf(type, data))
+                : undefined;
+            if (isTenantAuthored(slotted) && (slotted as { _packageId?: unknown })._packageId === strayPackage) {
+                await host.restoreArtifactRegistryView(type, rowName, null, strayPackage, bundleMemberOf(type, data));
             }
             return false;
         }
@@ -969,7 +1061,14 @@ export class ProtocolRegistryHydrationFacet {
         // never the first-registered holder's that a lookup scoped to the pair
         // id falls back to; one that binds to no holder is declined. ⛔ Only
         // the types {@link judgesRowHolder} names.
-        const judged = scoped && judgesRowHolder(canonicalType);
+        // [#34402 ruling A, #41151] A row that is its package's OWN item of
+        // the name ({@link isOwnPackageItemRow}: a package another package
+        // ships the name beside, with no claim on that package) is judged by
+        // no holder: it wears no shipper's envelope, takes its own package's
+        // overlay slot below, and so never stands in a shipper's slot.
+        const ownItem = scoped && boundPackageOf(options.packageId) !== undefined
+            && isOwnPackageItemRow(host.engine, canonicalType, rowName, { package_id: options.packageId, metadata: data }, rowShippers);
+        const judged = scoped && !ownItem && judgesRowHolder(canonicalType);
         const pairHolder = judged
             ? pairRowEnvelopeHolder(registry, canonicalType, options.packageId, rowName, data)
             : NOT_A_PAIR_ROW;
@@ -1014,7 +1113,7 @@ export class ProtocolRegistryHydrationFacet {
         // [ADR-0150 D2] A stored permission row wears its own package's
         // envelope only ({@link ownPermissionEnvelope}), never the envelope of
         // another namespace's set the lookup falls back to.
-        const artifact = envelopePackage === null || environmentDoc || noHolderServed || noDocHolderServed ? undefined : ownPermissionEnvelope(registry, canonicalType, boundPackageOf(options.packageId), host.lookupArtifactItem(
+        const artifact = ownItem || envelopePackage === null || environmentDoc || noHolderServed || noDocHolderServed ? undefined : ownPermissionEnvelope(registry, canonicalType, boundPackageOf(options.packageId), host.lookupArtifactItem(
             type, (data as any).name, envelopePackage ?? undefined, bundleMemberOf(type, data),
         ));
         // [#29600] See the header: a dashboard, report or email-template row
@@ -1023,6 +1122,16 @@ export class ProtocolRegistryHydrationFacet {
         // it would wear that other package's envelope. Its reads answer it from
         // its row. ⛔ Those three types, and [#29613] page, app, dataset, doc, book and [#30062] mapping.
         if (declinesBorrowedEnvelope(canonicalType, options.packageId, artifact)) return true;
+        // [#34402 R2, seat L2 7701777582 S3] …and an own item of those types
+        // is not registered either, as on `main`, where it met the shipper's
+        // envelope above. Its reads answer it from its row (R1). Registered,
+        // it stood in the overlay tier the legacy `getItem` reads before the
+        // caller's composite (#41194), so a lookup naming the shipper answered
+        // the own item's body. A copy of it registered before a package
+        // shipped the name (the write-through of its save: by name, or in its
+        // package's slot for a slotted type) is retired, so the registry holds
+        // what a restart holds.
+        if (ownItem && BORROWED_ENVELOPE_DECLINED_TYPES.has(canonicalType)) return retireOwnItemCopies(registry, type, canonicalType, rowName, boundPackageOf(options.packageId)!, bundleMemberOf(type, data));
         // [#32692, ADR-0150 D4] …and for the types {@link judgesRowHolder}
         // names, a row naming a package that holds no item of the name, while
         // two or more other packages hold it, wears no holder's envelope
@@ -1056,8 +1165,10 @@ export class ProtocolRegistryHydrationFacet {
         // ({@link bindStoredRow}): the pull arms the shipping package's
         // declared override over the loader's body only when the column, not
         // a stamp in the body, binds the row to that package's `.custom` pair.
-        if (canonicalType === 'flow') {
-            bindStoredRow(registered, options.packageId ?? null);
+        if (canonicalType === 'flow') bindStoredRow(registered, options.packageId ?? null);
+        // [#34402] …and an own item's flow row contests no shipper's bare
+        // slot: it takes its own package's overlay slot below.
+        if (canonicalType === 'flow' && !ownItem) {
             // [#28717] …and the shipping package's declared override keeps the
             // name's one bare slot over any other stored row of the name, in
             // whatever order the store reads them, so the boot pull arms it
@@ -1083,7 +1194,25 @@ export class ProtocolRegistryHydrationFacet {
         // the name keeps its own entry and each package's exact read serves its
         // own, in every save and hydration order.
         const rowPackage = boundPackageOf(options.packageId);
-        const overlaySlot = rowPackage !== undefined && takesPackageOverlaySlot(canonicalType);
+        const overlaySlot = rowPackage !== undefined && (takesPackageOverlaySlot(canonicalType) || ownItem);
+        // [#34402 R2, seat L2 7701777582 S4] A type that takes a package's
+        // overlay slot only while the row is an own item keeps the row under
+        // one key, as a restart does: the row's copy under the other key, left
+        // by the state before (registered by name while no package shipped the
+        // name, or in the slot while one did and has since been uninstalled),
+        // is retired first.
+        // [seat L2 7704344496 N5] Only a type an own item is judged for can hold such a slot.
+        if (rowPackage !== undefined && !takesPackageOverlaySlot(canonicalType) && isOwnPackageItemType(canonicalType)) {
+            const rowMember = bundleMemberOf(type, data);
+            if (overlaySlot) {
+                const bare = registry.getItem?.(type, rowName, undefined, rowMember);
+                if (isTenantAuthored(bare) && (bare as { _packageId?: unknown })._packageId === rowPackage) {
+                    registry.removeOverlayEntry?.(type, rowName, rowMember);
+                }
+            } else if (typeof registry.removePackageOverlaySlots === 'function') {
+                registry.removePackageOverlaySlots(canonicalType, rowName, rowMember, (id: string) => id === rowPackage);
+            }
+        }
         registry.registerItem(type, registered, 'name' as any, undefined, overlaySlot ? { storedRowPackage: rowPackage } : undefined);
         // [#32820] A package-less row wearing the envelope of the one holder
         // served now is recorded, so an enable serving a second holder builds

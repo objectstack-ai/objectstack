@@ -44,7 +44,8 @@
  *    'session', { fn, executeMainFn: false })`). It is gated on
  *    `secondaryStorage` being configured
  *    (`deleteSession`: `if (secondaryStorage) { … if (preserveSessionInDatabase)
- *    … }`), and ObjectStack deliberately does not wire one — handing better-auth
+ *    … }`), and ObjectStack does not wire one (the host session store option
+ *    is retired and refused at boot, `host-session-cache-retired.ts`) — handing better-auth
  *    a `secondaryStorage` moves the session OF RECORD into the cache and makes
  *    every D4 control inert (#4772 / #4785, pinned in
  *    `session-of-record.test.ts`). So the shape upstream chose is right and

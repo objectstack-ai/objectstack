@@ -69,7 +69,9 @@
  *
  *  - **Names the platform requests by spelling**
  *    ({@link PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE}): environment-wide whatever
- *    the caller, one holder.
+ *    the caller, one holder. The platform agents' names
+ *    ({@link PLATFORM_REQUESTED_READ_NAMES_BY_TYPE}) are not this exception:
+ *    a read from a caller package resolves them like any other name.
  *  - **Positions** are one environment-wide slot (D7), and objects keep their
  *    literal name (ADR-0129): neither is a {@link PackageScopedResolvableType},
  *    and asking for one throws.
@@ -356,6 +358,44 @@ export function isPlatformRequestedBareName(type: PackageScopedType, name: strin
 }
 
 /**
+ * Names the platform requests by their bare spelling, with no package, that a
+ * package's stored row of never makes a second holder: read by ONE reader,
+ * the metadata protocol's own-item verdict (`packageHoldersMeet`,
+ * `protocol-own-package-item.ts`), so a stored row of one is never an item of
+ * its own. Unlike {@link PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE}, no reader of
+ * {@link bareNameHoldersMeet} (objectql's package door, item seam and
+ * cold-boot census) sees them, so two namespaces' packages that ship one
+ * register as before; and the resolver ({@link resolvePackageScoped}) does
+ * not read them either, so a read from a caller package takes steps 1 to 3
+ * as for any name, and only a read naming no package is environment-wide.
+ *
+ *  - `agent` — the platform's own agents (ADR-0063 §1: `ask`, `build`) and
+ *    the retired spellings that resolve to them (§2: `data_chat`,
+ *    `metadata_assistant`), which the shell and the AI service request by
+ *    name with no package. A package's stored row of one of them is never a
+ *    second holder (ADR-0150 D2, #34402 ruling A), or a bare read of the
+ *    platform agent would be refused as ambiguous. Restated, not imported:
+ *    the same roster is `PLATFORM_AGENT_NAMES` in `@objectstack/core`
+ *    (`ai/agent-activation.ts`), a package this one must not depend on.
+ *    ADR-0164 D1 reserves the four names; refusing them at the registry's
+ *    install door is not this table's job.
+ */
+export const PLATFORM_REQUESTED_READ_NAMES_BY_TYPE: Readonly<Partial<Record<PackageScopedType, readonly string[]>>> = Object.freeze({
+  agent: Object.freeze(['ask', 'build', 'data_chat', 'metadata_assistant']),
+});
+
+/**
+ * Is `(type, name)` one the platform requests by spelling, for the own-item
+ * verdict's holders check: either table
+ * ({@link PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE},
+ * {@link PLATFORM_REQUESTED_READ_NAMES_BY_TYPE}).
+ */
+export function isPlatformRequestedReadName(type: PackageScopedType, name: string): boolean {
+  return isPlatformRequestedBareName(type, name)
+    || (PLATFORM_REQUESTED_READ_NAMES_BY_TYPE[type]?.includes(name) ?? false);
+}
+
+/**
  * Do two PACKAGE holders of `(type, name)` meet under the rule — may one be
  * refused because the other holds the name? Always, for a type that has not
  * narrowed. For a narrowed type, unless both packages declare a namespace and
@@ -375,9 +415,9 @@ export function isPlatformRequestedBareName(type: PackageScopedType, name: strin
  * the copy `composeStacks` reads for the same pair in one artifact.
  *
  * Here, not in objectql, so a reader objectql depends on asks the same copy:
- * the metadata protocol's managed seal judges a package's own stored item of a
- * bare-name type by it on the reads (#34402), and is to judge its save by it
- * too. objectql re-exports it under the same name.
+ * the metadata protocol's managed seal judges a package's own item of a
+ * bare-name type by it, on the reads and at the save, publish and delete
+ * doors (#34402). objectql re-exports it under the same name.
  */
 export function bareNameHoldersMeet(
   type: BareNameOneHolderType,

@@ -217,6 +217,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a share or a sharing rule written at run time',
   },
+  '19:stored-row-of-an-unrelated-package-is-its-own-item': {
+    class: 'deployment',
+    why: 'which installed packages ship a name and which rows a deployment stores bound to which package',
+  },
   '19:stack-package-duplicate-entry-refused-at-every-door': {
     class: 'every-stack',
     why: 'a duplicate in any named collection of a composed package: no key set narrower than the whole stack',
@@ -475,7 +479,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     entries: ['nav-keywords-empty-list-refused', 'translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
   },
   { site: 'mappings[]', stack: { mappings: [{ name: 'm' }] }, entries: ['incremental-source-delete-policy-stated'] },
-  { site: 'books[]', stack: { books: [{ name: 'b' }] }, entries: ['book-audience-two-gates-and-catch-all-claim-refused', 'book-public-reaches-own-docs-or-names', 'doc-audience-decided-by-governing-books'] },
+  { site: 'books[]', stack: { books: [{ name: 'b' }] }, entries: ['book-audience-two-gates-and-catch-all-claim-refused', 'book-include-question-mark-refused', 'book-public-reaches-own-docs-or-names', 'doc-audience-decided-by-governing-books'] },
   { site: 'requires (a knowledge capability)', stack: { requires: ['knowledge'] }, entries: ['knowledge-service-held-without-embedder-or-store'] },
   {
     site: 'knowledgeSources[]',

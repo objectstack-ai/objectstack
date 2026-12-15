@@ -65,6 +65,7 @@ import { bearerAuthHeaders } from '../utils/authToken.js';
 import type { DecisionOutputDef } from '../utils/decisionOutputParams.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import type { RecordLockReason } from '@objectstack/spec/api';
+import type { ApprovalActionRow } from '@objectstack/spec/contracts';
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -94,6 +95,17 @@ export interface ApprovalRequestLite {
    * have allowed. See {@link recordLockedByApproval}.
    */
   lock_record?: boolean;
+  /**
+   * `true` while this pending request waits only on the organization's
+   * administrators because its step's approvers named no one (a position
+   * nobody holds, for one), as `ApprovalRequestRow.admin_rescue` serves it.
+   * Absent on every other request, and on a backend that predates the flag:
+   * absent says nothing, so nothing is drawn. Read it through
+   * `waitsOnAdministratorsOnly` (`views/RecordApprovalsPanel.tsx`), which the
+   * record header and the approvals panel share. Why the approvers named no one is the
+   * request's timeline note, which the server writes in the reader's language.
+   */
+  admin_rescue?: true;
   /**
    * Structured data THIS pending node asks the approver to submit with their
    * decision (framework#3447 P2) — the flow reads it back as
@@ -254,6 +266,25 @@ export interface ApprovalActionLite {
    * `true` — "not recorded" is not the same claim as "not an override".
    */
   via_override?: boolean;
+  /**
+   * On a `restore` row: whether the restore put back no field (every field was
+   * skipped, or the write was refused); `false` = at least one was put back.
+   * The server derives it from the whole stored outcome (`ApprovalActionRow.
+   * restore_unchanged`). `undefined` = not served: any other kind, or a restore
+   * whose outcome the server could not read.
+   */
+  restore_unchanged?: boolean;
+  /**
+   * On a refused `restore` row: why the write was refused (`ApprovalActionRow.
+   * restore_refused_cause`), read by the server off the row's own sentence.
+   * `undefined` = not served: any other kind, or a restore not refused.
+   */
+  restore_refused_cause?: ApprovalActionRow['restore_refused_cause'];
+  /**
+   * On a restore refused by the app: the rule that refused it
+   * (`ApprovalActionRow.restore_refused_rule`), where the refusal names one.
+   */
+  restore_refused_rule?: ApprovalActionRow['restore_refused_rule'];
 }
 
 /**

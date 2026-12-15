@@ -83,9 +83,8 @@ A human sign-off is a `type: 'approval'` node.
 | Node | Purpose |
 |:--|:--|
 | `http` | Set `timeoutMs`. `url` and `headers` are served to every member who can read flows: never a credential there, use a declared connector. Retried after a record change: `durable: true` |
-| `notify` | See below |
 | `connector_action` | Dispatch a declared connector's action. `connectorConfig.input` is judged against the action's `inputSchema` only at dispatch |
-| `script` | Call a **registered** function (*Valid-but-silently-wrong* #3) |
+| `script` | *Valid-but-silently-wrong* #3 |
 | `screen` | Screen flows only: `config.fields[]`. An upload is `type: 'file'`, a link to a created record `type: 'record_link'`; Next / Submit is never authored |
 
 ### `notify`
@@ -122,6 +121,11 @@ fan-out.
   set from a `runAs: 'user'` flow: the delegated-administration gate judges it
   as the user the run acts for (past an approval, the decider) and records
   them as `granted_by`, or refuses it.
+- **A guest's write (public form, anonymous door) keeps the `runAs: 'system'`
+  record-change run it fires in that guest's organization**: no decider
+  widens it, and it starts no `runAs: 'system'` child (`subflow`, `map`).
+  Cross organizations from a schedule; past a decision a `runAs: 'user'`
+  child runs as the decider.
 - **A `runAs: 'system'` sweep must pin its organization**, or it reads and
   writes across every tenant.
 - **Who may START a flow: `requiredPermissions: ['…']` on the flow.** Gate an
@@ -129,9 +133,8 @@ fan-out.
 
 ### Filter operands (`config.filter`)
 
-Each operand is a value slot; a whole-string query placeholder (`{today}`)
-passes through verbatim. **An operand that evaluates to `null` refuses the
-node.**
+A whole-string query placeholder (`{today}`) passes through verbatim. **An
+operand that evaluates to `null` refuses the node.**
 
 ## Valid-but-silently-wrong (passes build, fails at runtime)
 
@@ -145,7 +148,7 @@ node.**
 2. **`create_record`'s `outputVariable` holds the created RECORD, not its id.**
    ✅ `source: 'newRec.id'`
 3. **`script` nodes call a registered function — nothing else.**
-   `config.function` names one registered in `defineStack({ functions })`: a
+   `config.function` names one in `defineStack({ functions })`: a
    PURE compute step that receives `ctx.input` and **returns** a value:
 
    ```json
@@ -167,8 +170,7 @@ node.**
    ```
 
 4. **A `select` is compared and written by its option `value`, never its
-   label.** A label is refused at publish (inline options), else it matches
-   no row or fails the run.
+   label.**
 
 ## Assignment rules
 
@@ -185,6 +187,4 @@ An approval for the same people is an `approval` node with
 
 A vendor system reachable over HTTP is a `connectors:` entry inside the app
 (`provider: 'openapi' | 'mcp' | 'rest'`, a packaged spec,
-`auth.credentialRef`), dispatched by `connector_action`. Never a plugin.
-Recipes, credential hand-off, loader limits, platform-code cases:
-`references/integration-recipes.md`.
+`auth.credentialRef`). Never a plugin.

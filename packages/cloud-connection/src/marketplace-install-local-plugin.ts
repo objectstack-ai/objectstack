@@ -430,7 +430,7 @@ import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 // [ADR-0164 D1, point 1] Step 1c-agent-bounds: every agent the install would
 // register, judged by the customer-agent bounds the package build and the
 // publish gate run.
-import { agentBoundsInstallRefusals, deliveredAgents, retiredAgentKeyInstallRefusals } from './marketplace-install-local-agent-bounds.js';
+import { agentBoundsInstallRefusals, agentSpecInstallRefusal, deliveredAgents, retiredAgentKeyInstallRefusals } from './marketplace-install-local-agent-bounds.js';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
@@ -3537,6 +3537,27 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                             details: { refusals },
                         },
                     }, UNRUNNABLE_REFUSAL_STATUS);
+                }
+                // [#41204] Managed only: the registration stores an agent body
+                // unparsed, so each delivered agent is parsed whole here by the
+                // save door's agent schema and refused with the save door's
+                // code and status, as the unmanaged copy (which writes through
+                // that door, and is not judged here) is refused.
+                const invalid = installMode === 'unmanaged' ? undefined : agentSpecInstallRefusal(delivered);
+                if (invalid !== undefined) {
+                    return c.json({
+                        success: false,
+                        error: {
+                            code: 'INVALID_METADATA',
+                            message: `Package '${manifestId}' cannot be installed: ${invalid.message}`
+                                + `${/[.!?]$/.test(invalid.message) ? '' : '.'} Nothing was installed or written.`,
+                            details: {
+                                failedItem: { type: 'agent', name: invalid.agent },
+                                path: invalid.path,
+                                ...(invalid.packageId !== undefined ? { packageId: invalid.packageId } : {}),
+                            },
+                        },
+                    }, 422);
                 }
             }
         }

@@ -9,7 +9,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["defineReport", "dateRange", "dimension: 'close_date'", "defaultRange: 'this_quarter'", "exportOptions", "'csv'", "'xlsx'", "allowExport"],
-        "must_not_contain": ["type: 'joined'", "blocks:", "close_date: {", "presets:", "permissions.export", "canExport", "allowExport: true", "'pdf'"]
+        "must_not_contain": ["type: 'joined'", "type: \"joined\"", "\"type\": \"joined\"", "blocks:", "close_date: {", "presets:", "permissions.export", "canExport", "allowExport: true", "'pdf'", "\"pdf\""]
       }
     }
   ]

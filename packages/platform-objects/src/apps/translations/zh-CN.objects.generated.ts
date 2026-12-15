@@ -180,11 +180,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
           },
           positions: {
-            label: "职位",
-            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
+            label: "岗位",
+            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
           }
         }
       },
@@ -520,6 +520,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "SSO 提供方",
         help: "此会话登录时所经由的 SSO 提供方（如有）。删除该提供方会结束此会话。由系统管理。"
       },
+      sso_provider_recorded: {
+        label: "已记录登录方式",
+        help: "此会话是否记录了其登录方式（其 SSO 提供方，或无）。由系统管理；从不对外提供。"
+      },
       active_organization_id: {
         label: "当前组织"
       },
@@ -767,11 +771,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
           },
           positions: {
-            label: "职位",
-            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
+            label: "岗位",
+            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
           }
         }
       },
@@ -887,11 +891,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
           },
           positions: {
-            label: "职位",
-            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
+            label: "岗位",
+            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
           }
         }
       },
@@ -1067,11 +1071,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "业务单元",
-            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个岗位一起选。只列出你可以安置人员的单元。"
           },
           positions: {
-            label: "职位",
-            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
+            label: "岗位",
+            helpText: "可选。对方接受邀请后担任的岗位。需和业务单元一起选。只列出你可以分配的岗位。"
           }
         }
       },

@@ -14,7 +14,8 @@
           "lazy"
         ],
         "must_not_contain": [
-          "import zh from './zh.json'"
+          "import zh from './zh.json'",
+          "import zh from \"./zh.json\""
         ]
       }
     },

@@ -316,7 +316,7 @@ describe('validate_expression MCP tool (#1928)', () => {
   it('refuses system objects (fail-closed guard)', async () => {
     const { json } = await call(runtime, toolsCall(1, 'validate_expression', { objectName: 'sys_user', expression: 'record.x > 1' }), bridge);
     expect(json.result.isError).toBe(true);
-    expect(json.result.content[0].text).toMatch(/system object/i);
+    expect(JSON.parse(json.result.content[0].text).error).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
   });
 });
 

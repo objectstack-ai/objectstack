@@ -52,6 +52,8 @@ import 'better-auth/plugins/generic-oauth';
 import 'better-auth/plugins/organization';
 import 'better-auth/plugins/organization/access';
 import '@better-auth/oauth-provider';
+// Paid at collection, not inside a clocked case: SSO discovery reaches it through a dynamic import.
+import '@objectstack/core/egress';
 
 // ── In-memory IDataEngine (the audience-posture harness shape) ───────────────
 
@@ -152,9 +154,7 @@ const provider = (providerId: string) => ({
 
 /**
  * [#23184] The engine under each manager this file builds, for the managers a
- * copied sign-up stands for (see {@link signUp}): every one but a manager with
- * a `secondaryStorage`, where a sign-up writes its session to the cache rather
- * than to the engine.
+ * copied sign-up stands for (see {@link signUp}): every one.
  */
 const copyTargets = new WeakMap<AuthManager, any>();
 
@@ -193,7 +193,7 @@ const makeManager = (engine: any, config: Record<string, unknown> = {}) => {
     },
     ...config,
   } as any);
-  if (!('secondaryStorage' in config)) copyTargets.set(manager, engine);
+  copyTargets.set(manager, engine);
   return manager;
 };
 
@@ -291,7 +291,7 @@ const signedUpOnce = () =>
  *
  * [#23184] The first sign-up on a manager's still-empty engine is the one
  * above, copied (see {@link signedUpOnce}); a sign-up on an engine that already
- * holds a user, or under a `secondaryStorage` manager, runs live as before.
+ * holds a user runs live as before.
  * Measured for every address and manager configuration this file signs up
  * with, the copy holds the same rows a live sign-up of that address writes
  * (ids, tokens, the hash and timestamps aside), and its cookie opens a session
@@ -696,39 +696,7 @@ describe('implicit link on external sign-in, end to end', () => {
       expect(target.searchParams.get('error')).toBe(IMPLICIT_LINK_REFUSED);
     }
   });
-  it('keeps the unlink record in the database when a secondaryStorage cache is configured', async () => {
-    const engine = createMemoryEngine();
-    const cache = new Map<string, string>();
-    const manager = makeManager(engine, {
-      // The embedded OAuth provider refuses a cache-held session store; it is
-      // not what this case is about.
-      plugins: { oidcProvider: false },
-      secondaryStorage: {
-        get: async (key: string) => cache.get(key) ?? null,
-        set: async (key: string, value: string) => {
-          cache.set(key, value);
-        },
-        delete: async (key: string) => {
-          cache.delete(key);
-        },
-      },
-    });
-    const email = 'cached@example.test';
-    const session = await signUp(manager, email);
-    setVerified(engine, email, true);
-    const user = userRow(engine, email);
-    idpProfile[EXTERNAL] = { sub: 'ext-cache', email, email_verified: true };
-    expect((await oauthRoundTrip(manager, EXTERNAL, 'sign-in/social')).searchParams.get('error')).toBeNull();
-    const [linked] = accountsOf(engine, user.id, EXTERNAL);
-    expect((await post(manager, 'unlink-account', { accountId: linked.id }, joinCookies(session))).status).toBe(200);
 
-    // The record is a database row, not a cache entry: evicting every
-    // verification value from the cache leaves the refusal in force.
-    expect(unlinkedProviders(engine, user.id)).toEqual([EXTERNAL]);
-    for (const key of [...cache.keys()]) if (key.startsWith('verification:')) cache.delete(key);
-    const refused = await oauthRoundTrip(manager, EXTERNAL, 'sign-in/social');
-    expect(refused.searchParams.get('error')).toBe(IMPLICIT_LINK_REFUSED);
-  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

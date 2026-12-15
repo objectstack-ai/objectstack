@@ -46,7 +46,8 @@ import { assertArmed, armedWhen } from './armed.js';
 const TASK = 'colmcp_task';
 const USER = 'sys_user';
 const SYS = { context: { isSystem: true } } as const;
-const SYSTEM_OBJECT_REFUSAL = 'is a system object and is not exposed via MCP';
+/** The tool layer's system-object refusal, in the ADR-0112 envelope. */
+const SYSTEM_OBJECT_REFUSAL = { code: 'PERMISSION_DENIED', status: 403 };
 type Row = Record<string, any>;
 /** The member `query_records` names an option value's label in, beside the value. */
 const LABEL_SUFFIX = '__label';
@@ -346,7 +347,7 @@ describe('a member\'s agent finds a colleague through the read-only sys_user ove
     for (const [name, args] of writes) {
       const refused = await tool(member(), name, args);
       expect(refused.isError, `${name}: ${refused.text}`).toBe(true);
-      expect(refused.text, name).toContain(SYSTEM_OBJECT_REFUSAL);
+      expect(refused.payload?.error, name).toMatchObject(SYSTEM_OBJECT_REFUSAL);
     }
     const [colleague] = rowsOf(await ql.find(USER, { where: { id: uid.colleague }, context: SYS.context }));
     expect(colleague?.name).toBe(SHARED_NAME);

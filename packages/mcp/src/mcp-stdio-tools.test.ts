@@ -648,7 +648,7 @@ describe('#8034 stdio transport: a tool actually runs', () => {
       });
 
       expect(called.result.isError).toBe(true);
-      expect(called.result.content[0].text).toMatch(/system object/i);
+      expect(JSON.parse(called.result.content[0].text).error).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
       expect(bridge.calls.find((c) => c[0] === 'describeObject')).toBeUndefined();
     } finally {
       await session.close();

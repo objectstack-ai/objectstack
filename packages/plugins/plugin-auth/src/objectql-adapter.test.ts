@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, assertEngineDeleteDispatch, assertEngineFindOnePredicate } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { authIdentityObjects } from './manifest.js';
 import {
@@ -1097,5 +1097,61 @@ describe('a guarded increment is one atomic conditional write, even across proce
 
     expect((await incrementUnguarded(adapter, row.id))?.failedVerificationCount).toBe(1);
     expect((await stored(driver, 'sys_two_factor', row.id)).failed_verification_count).toBe(1);
+  });
+});
+
+// The adapter reads better-auth's `secondaryStorage` off the options it is
+// built with and hands it to the reset-token seam as its cache. The auth
+// manager's composition never sets one; a host-built `authInstance` can, so
+// the arm stays, driven here by a direct factory call.
+describe('a credential write through the factory adapter ends reset tokens in a secondaryStorage it was built with', () => {
+  it("deletes the link's row and its cache entry before the account row lands", async () => {
+    const rows = new Map<string, { id: string; identifier: string; value: string }>([
+      ['v1', { id: 'v1', identifier: 'reset-password:tok-1', value: 'u1' }],
+    ]);
+    const order: string[] = [];
+    const engine = {
+      findOne: vi.fn(async (object: string, query: any) => {
+        assertEngineFindOnePredicate(object, query);
+        return object === 'sys_user' ? { id: 'u1' } : null;
+      }),
+      find: vi.fn(async (object: string, query: any) =>
+        object === 'sys_verification'
+          ? [...rows.values()].filter((r) => r.value === query.where.value).map((r) => ({ id: r.id }))
+          : [],
+      ),
+      delete: vi.fn(async (_object: string, query: any) => {
+        assertEngineDeleteDispatch(query);
+        order.push(`row:${query.where.id}`);
+        return rows.delete(query.where.id);
+      }),
+      insert: vi.fn(async (_object: string, data: any) => {
+        order.push('insert');
+        return { id: 'a1', ...data };
+      }),
+      count: vi.fn(async () => 0),
+      resolveInternalField: vi.fn(async (_object: string, ids: readonly string[]) =>
+        new Map(ids.map((id) => [id, rows.get(id)?.identifier])),
+      ),
+    } as unknown as IDataEngine;
+    const cache = new Map<string, string>([['verification:reset-password:tok-1', 'u1']]);
+    const secondaryStorage = {
+      get: async (key: string) => cache.get(key) ?? null,
+      set: async (key: string, value: string) => void cache.set(key, value),
+      delete: async (key: string) => {
+        order.push(`cache:${key}`);
+        cache.delete(key);
+      },
+    };
+
+    const adapter: any = (createObjectQLAdapterFactory(engine) as any)({ secondaryStorage } as any);
+    await adapter.create({
+      model: 'account',
+      data: { userId: 'u1', accountId: 'u1', providerId: 'credential', password: 'hash' },
+    });
+
+    expect(rows.size).toBe(0);
+    expect(cache.size).toBe(0);
+    expect(order).toEqual(['row:v1', 'cache:verification:reset-password:tok-1', 'insert']);
   });
 });

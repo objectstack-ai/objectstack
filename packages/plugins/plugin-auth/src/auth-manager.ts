@@ -133,6 +133,7 @@ import {
 import type { TenancyService } from './tenancy-service.js';
 import { OtpSendGuard, assertOtpCooldownSeconds } from './otp-send-guard.js';
 import { assertPasswordResetEndsSessions } from './password-reset-ends-sessions.js';
+import { assertNoHostSessionCache } from './host-session-cache-retired.js';
 import type { CounterStore } from './rate-limit-storage.js';
 import { SSO_PROVIDER_DELETE_PATH, type SsoProviderDeleteRefusal } from './sign-in-method-floor.js';
 import {
@@ -345,6 +346,7 @@ import type { MintScimConnectionCredentialInput, MintedScimConnectionCredential 
 import type { OrganizationBoundaryJudge } from './scim-group-projection.js';
 import type { OidcAuthorizeGateAnswer, OidcAuthorizeGateRefusal } from './oauth-authorize-refusal.js';
 import { SignUpOfferResolver, type SignUpOfferOption } from './sign-up-offer.js';
+import { endOpenedAsAtDirectoryDeactivation } from './user-session-sweep-ends-opened-as.js';
 
 /**
  * Detect WebContainer (StackBlitz) environment.
@@ -1439,30 +1441,14 @@ export interface AuthManagerOptions extends Partial<AuthConfig> {
   rateLimit?: BetterAuthOptions['rateLimit'];
 
   /**
-   * ADR-0069 D2 — shared KV store for cross-node state. When set, better-auth
-   * uses it for **rate-limit counters** (the manager also flips
-   * `rateLimit.storage` to `'secondary-storage'`) and session caching, so both
-   * are enforced against ONE store across every node — closing the multi-node
-   * rate-limit-bypass hole (each node otherwise counts independently).
-   *
-   * HOST-SUPPLIED ONLY (#4772). `AuthPlugin` no longer derives this from the
-   * kernel `cache` service: better-auth also makes `secondaryStorage` the
-   * session store (`createSession` skips the `sys_session` row, `findSession`
-   * answers from the snapshot without reading the database), which silently
-   * disables the ADR-0069 D4 session controls that revoke by writing that row.
-   * The counters ride {@link rateLimitStorage} instead. Absent → better-auth
-   * keeps its own session + rate-limit defaults.
-   */
-  secondaryStorage?: BetterAuthOptions['secondaryStorage'];
-
-  /**
    * ADR-0069 D2 (#4772) — better-auth `rateLimit.customStorage`: the store the
-   * per-IP counters are consumed from, and NOTHING else (no session
-   * relocation, unlike {@link secondaryStorage}). `AuthPlugin` supplies a
-   * lazily-cache-resolving implementation (`rate-limit-storage.ts`) so the
-   * counters reach the kernel `cache` service regardless of plugin start
-   * order. Ignored when `secondaryStorage` is set — better-auth's own
-   * `storage: 'secondary-storage'` already routes counters there.
+   * per-IP counters are consumed from, and NOTHING else: no session ever
+   * moves into it. `AuthPlugin` supplies a lazily-cache-resolving
+   * implementation (`rate-limit-storage.ts`) so the counters reach the kernel
+   * `cache` service regardless of plugin start order.
+   *
+   * The retired `secondaryStorage` option is refused at boot
+   * (`host-session-cache-retired.ts`): sessions live in the database only.
    *
    * Kept as its own option rather than inside {@link rateLimit} so a settings
    * patch that replaces `rateLimit` wholesale (`bindAuthSettings`) can never
@@ -1483,10 +1469,8 @@ export interface AuthManagerOptions extends Partial<AuthConfig> {
    * budget is per-process silently, which is the pre-#4790 behaviour and is
    * why this option exists.
    *
-   * NOT `secondaryStorage`: handing better-auth one of those also relocates the
-   * session of record into the cache and silently disables the ADR-0069 D4
-   * session controls (#4785). A host that supplies `secondaryStorage`
-   * deliberately still wins for this budget — see `getOtpSendGuard`.
+   * A counter store only: sessions live in the database, and the retired
+   * `secondaryStorage` option is refused at boot (`host-session-cache-retired.ts`).
    */
   sharedCounterStore?: () => Promise<CounterStore>;
 
@@ -2067,6 +2051,10 @@ export class AuthManager {
     // dropped, a host that still passes it would run with no requirement and
     // nothing would say so (`assertMfaRequirementOptions`).
     assertMfaRequirementOptions(config);
+    // Sessions live in the database: the retired host session store
+    // (`secondaryStorage`) is refused here, never dropped
+    // (`host-session-cache-retired.ts`). `applyConfigPatch` runs it on the patch.
+    assertNoHostSessionCache(config);
 
     // WebContainer (StackBlitz) compatibility — install a synchronous
     // AsyncLocalStorage polyfill for better-auth's request-state global
@@ -2508,6 +2496,7 @@ export class AuthManager {
     } = {},
   ): void {
     assertMfaRequirementOptions(patch);
+    assertNoHostSessionCache(patch);
     const next: AuthManagerOptions = {
       ...this.config,
       ...patch,
@@ -5248,6 +5237,7 @@ export class AuthManager {
       // The directory's deactivation revokes the user's keys; a later
       // re-activation lifts the ban and re-arms none of them. After the ban, so
       // a revocation that cannot land never leaves the account enabled.
+      await endOpenedAsAtDirectoryDeactivation(engine as never, state.userId, this.config.logger as never);
       const revocation = await revokeDirectoryDeactivatedApiKeys(engine as never, state.userId);
       if (!revocation.complete) this.logScimKeyRevocationIncomplete(state.userId, revocation);
       // ...and suspends the AI service accounts the user is accountable for; a
@@ -6124,6 +6114,9 @@ export class AuthManager {
           name: p.name ?? (p.providerId.charAt(0).toUpperCase() + p.providerId.slice(1)),
           enabled: true,
           type: 'oidc' as const,
+          // The host's own button image (`OidcProviderConfig.iconUrl`), served
+          // as configured; absent ⇒ the button draws its default mark.
+          ...(p.iconUrl ? { iconUrl: p.iconUrl } : {}),
         });
       }
     }

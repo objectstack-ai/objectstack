@@ -375,7 +375,7 @@ describe('the phone card follows the object\'s highlightFields (objectstack#3789
       .map((el) => el.textContent?.trim());
     expect(narrowLabels).toEqual(['Quantity', 'Sales Price']);
     const empty = within(second).getByTestId('grid-card-subtitle-empty').closest('[data-empty-value]') as HTMLElement;
-    expect(empty).toHaveClass('hidden', '@lg:flex');
+    expect(empty).toHaveClass('hidden', '@xl:flex');
     expect(empty.textContent).not.toMatch(/\d/);
   });
 

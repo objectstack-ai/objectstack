@@ -13,7 +13,7 @@
 // property; maintainer ruling 5229989845 re-judged that half. See the #6920
 // block for what replaced it and what was kept.
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import { RestServer } from './rest-server';
 
@@ -27,7 +27,10 @@ import { projectedFormsOf } from '@objectstack/spec/ui';
 // Pay the first transform of `@objectstack/objectql`, which the route source
 // reaches through a dynamic `import()`, at MODULE LOAD rather than inside a
 // clocked `it()` body (`scripts/check-test-source-alias.mjs`).
-import '@objectstack/objectql';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { installDefaultOrganization } from './default-organization.testkit.js';
 
 function mockServer() {
   return {
@@ -516,5 +519,123 @@ describe('[#21180] GET /forms/:slug/lookup/:field is gone — it answers what an
     const resolved = await answer('/api/v1/forms/test');
     expect(resolved.status).toBe(200);
     expect(resolved.body?.slug).toBe('test');
+  });
+});
+
+describe('POST /forms/:slug/submit — a validation rule refuses in the visitor\'s language (#41334)', () => {
+  // The record door renders a rule's refusal from the package bundle for the
+  // caller's `Accept-Language` (rest-server.ts passes `requestLocale`). This
+  // door built its execution context with no locale, so a visitor on a
+  // translated form read the rule's sentence in the source language. The
+  // write below is the real one: the real protocol's `createData` over a real
+  // `ObjectQL` + SQLite, whose rule-message rendering reads the context's
+  // `locale`; only the form's own resolution is the harness above.
+  const OBJECT = 'lead_41334';
+  const AUTHORED_EN = 'Enter a first name or a last name. Either one can hold the whole name.';
+  const AUTHORED_ZH = '请填写姓氏或名字,至少填一项。';
+
+  const leadObject = {
+    name: OBJECT,
+    label: 'Lead',
+    fields: {
+      first_name: { name: 'first_name', type: 'text' as const, label: 'First name' },
+      last_name: { name: 'last_name', type: 'text' as const, label: 'Last name' },
+      email: { name: 'email', type: 'text' as const, label: 'Email' },
+    },
+    validations: [{
+      type: 'script',
+      name: 'person_name_required',
+      message: AUTHORED_EN,
+      condition: "(record.first_name == null || record.first_name == '') && (record.last_name == null || record.last_name == '')",
+    }],
+  };
+
+  const BUNDLE: Record<string, any> = {
+    en: { objects: { [OBJECT]: { label: 'Lead', _validations: { person_name_required: { message: AUTHORED_EN } } } } },
+    'zh-CN': { objects: { [OBJECT]: { label: '线索', _validations: { person_name_required: { message: AUTHORED_ZH } } } } },
+  };
+
+  /** Shaped like the served `FileI18nAdapter`: exact locale, then the fallback, then the key. */
+  const i18n = {
+    t(key: string, locale: string): string {
+      const dig = (data: unknown) => key.split('.').reduce<unknown>(
+        (cur, part) => (cur && typeof cur === 'object' ? (cur as any)[part] : undefined), data);
+      const hit = dig(BUNDLE[locale]) ?? dig(BUNDLE.en);
+      return typeof hit === 'string' ? hit : key;
+    },
+    getLocales: () => Object.keys(BUNDLE),
+    getTranslations: (locale: string) => BUNDLE[locale] ?? {},
+    getFallbackLocale: () => 'en',
+  };
+
+  let engine: any;
+  let submit: any;
+
+  beforeAll(async () => {
+    engine = new ObjectQL();
+    engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as any), true);
+    await engine.init();
+    engine.registry.registerObject(leadObject as any);
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine);
+    engine.setI18nService(i18n as any);
+    const real = new ObjectStackProtocolImplementation(engine as any);
+
+    const view = {
+      name: 'contact_us',
+      object: OBJECT,
+      viewKind: 'form',
+      config: {
+        data: { object: OBJECT },
+        sections: [{ fields: ['first_name', 'last_name', 'email'] }],
+        sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/contact-us' },
+      },
+    };
+    const protocol: any = {
+      getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '' } }),
+      getMetaTypes: vi.fn().mockResolvedValue([]),
+      getMetaItems: vi.fn(async ({ type }: { type: string }) => {
+        if (type === 'form') return projectedFormsOf([view]);
+        if (type === 'view') return [view];
+        if (type === 'object') return [leadObject];
+        return [];
+      }),
+      createData: (request: any) => real.createData(request),
+    };
+    const rest = new RestServer(mockServer() as any, protocol, { api: { requireAuth: false } } as any);
+    rest.registerRoutes();
+    submit = rest.getRoutes().find((r) => r.method === 'POST' && r.path.endsWith('/forms/:slug/submit'))!;
+  });
+
+  afterAll(async () => {
+    try { await engine?.destroy(); } catch { /* noop */ }
+  });
+
+  async function submitWith(acceptLanguage: string | undefined, body: Record<string, unknown>) {
+    const res = mockRes();
+    const headers = acceptLanguage ? { 'accept-language': acceptLanguage } : {};
+    await submit.handler({ params: { slug: 'contact-us' }, headers, query: {}, body } as any, res);
+    return res;
+  }
+
+  /** The rule's own entry on the refusal's `fields[]`. */
+  const ruleEntry = (body: any) => (body?.fields ?? []).find((f: any) => f?.code === 'rule_violation');
+
+  it.each([
+    ['zh-CN', AUTHORED_ZH, AUTHORED_EN],
+    ['en', AUTHORED_EN, AUTHORED_ZH],
+  ])('Accept-Language %s reads the rule\'s refusal in that locale', async (header, expected, other) => {
+    const res = await submitWith(header, { email: 'a@b.c' });
+    expect(res.statusCode, JSON.stringify(res.body)).toBe(400);
+    expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(ruleEntry(res.body)?.message, JSON.stringify(res.body)).toBe(expected);
+    // Nowhere on the answer does the other locale's sentence appear.
+    expect(JSON.stringify(res.body)).not.toContain(other);
+  });
+
+  it('CONTROL: a submission the rule admits is written, so the refusals above are the rule\'s', async () => {
+    const res = await submitWith('zh-CN', { first_name: 'Ada', email: 'a@b.c' });
+    expect(res.statusCode, JSON.stringify(res.body)).toBe(201);
+    expect(typeof res.body.id).toBe('string');
   });
 });

@@ -54,7 +54,9 @@
  * `fields:<key>` is a field tab (objectstack#37802), each `field:FIELD` a
  * long-text field's tab (objectstack#40473), and each
  * `related:object.field`, `approvals` and `attachments` is a tab of its own
- * (objectstack#35595; 动态 last, objectstack#34590). The synthesized page has one region (`main`); a page with
+ * (objectstack#35595; 动态 last, objectstack#34590, unless the served
+ * `relatedLists` places it earlier, `timelineAt`, objectstack#41320). The
+ * synthesized page has one region (`main`); a page with
  * any other region is not the synthesized page (objectstack#27055 removed the
  * opt-in rail and the `rightRail` slot that used to add an `aside`).
  *
@@ -323,6 +325,14 @@ export interface DefaultPageColumns {
   /** Related lists in the strip's order, then Approvals and Attachments. */
   related: any[];
   /**
+   * How many of the `related` nodes the strip places before the stream's
+   * tab (`timeline`), when the served `relatedLists` places that tab among
+   * them (objectstack#41320). Absent, the stream's tab closes the row
+   * (objectstack#34590): undeclared, unlisted, or listed after every related
+   * node.
+   */
+  timelineAt?: number;
+  /**
    * The field tabs (objectstack#37802), in the strip's order: right after the
    * overview, before the related tabs. Absent on a hand-built partition, read
    * as none.
@@ -382,6 +392,7 @@ export function buildDefaultPageColumns(page: unknown): DefaultPageColumns | nul
   const related: any[] = [];
   const fieldTabs: RecordPageFieldTab[] = [];
   const longTextTabs: RecordPageLongTextTab[] = [];
+  let timelineAt: number | undefined;
   for (const rawItem of items) {
     const item = asNode(rawItem);
     if (!item) return null;
@@ -394,8 +405,10 @@ export function buildDefaultPageColumns(page: unknown): DefaultPageColumns | nul
       continue;
     }
     if (column === 'details') details.push(...children);
-    else if (column === 'timeline') timelineTabs.push(...children);
-    else if (column === 'fields') {
+    else if (column === 'timeline') {
+      timelineAt ??= related.length;
+      timelineTabs.push(...children);
+    } else if (column === 'fields') {
       fieldTabs.push({
         id: item.value,
         label: item.label,
@@ -415,6 +428,7 @@ export function buildDefaultPageColumns(page: unknown): DefaultPageColumns | nul
     related,
     fieldTabs,
     longTextTabs,
+    ...(timelineAt !== undefined && timelineAt < related.length ? { timelineAt } : {}),
   };
 }
 

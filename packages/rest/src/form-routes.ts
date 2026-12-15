@@ -770,11 +770,27 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                 // context, so it reaches every context an app-authored hook
                 // or action body elevates from this one, and the organization
                 // wall judges such an elevated body as the guest entry.
+                //
+                // `locale` is the visitor's, read as the form's GET reads it
+                // (`extractLocale` over the request, then the deployment's
+                // default), so a validation rule's refusal is rendered from the
+                // bundle in the language the form's labels were served in, as
+                // the record door renders it for a signed-in caller. It says
+                // how to speak, not who is speaking: the engine builds no hook
+                // session from a locale alone. A service that cannot be
+                // resolved leaves the request's own parse.
+                let visitorLocale: string | undefined;
+                try {
+                    visitorLocale = this.extractLocale(req, await this.resolveI18nService(environmentId, req));
+                } catch {
+                    visitorLocale = this.extractLocale(req);
+                }
                 const context: any = {
                     publicFormGrant: { object: match.object },
                     permissions: ['guest_portal'],
                     anonymous: true,
                     principalKind: 'guest',
+                    ...(visitorLocale ? { locale: visitorLocale } : {}),
                 };
 
                 const p = await this.resolveProtocol(environmentId, req);

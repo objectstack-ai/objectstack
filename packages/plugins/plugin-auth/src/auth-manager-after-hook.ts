@@ -75,6 +75,7 @@ import { attachSessionToCredentialResponse } from './session-envelope-completion
 import { SSO_PROVIDER_DELETE_PATH } from './sign-in-method-floor.js';
 import { resetVerifiedOnTwoFactorReenrollment } from './two-factor-reenrollment-verified-reset.js';
 import { echoInstalledSessionToken } from './two-factor-rotated-token-echo.js';
+import { endSessionsOpenedAsBy } from './user-session-sweep-ends-opened-as.js';
 
 /**
  * The `AuthManager` members the function below reads — every one of them, and
@@ -233,6 +234,23 @@ async function endSessionsOnceThePasswordIsWritten(this: Pick<AfterHookHost, 'lo
     return;
   }
   await endSessionsAfterCredentialWrite(internal, subject, changeDoor ? (installed as string) : undefined);
+}
+
+/**
+ * `/revoke-other-sessions` ends the account's other sessions one token at a
+ * time, so no user-keyed sweep reaches the adapter's door rule
+ * (`user-session-sweep-ends-opened-as.ts`). On a success it ends the sessions
+ * the account opened as other accounts here, recording `user_revoked`; the
+ * session the request rode is the account's own and is not one of them.
+ * Throws when they were not all ended, so the request answers an error.
+ */
+async function endOpenedAsOnRevokeOtherSessions(this: Pick<AfterHookHost, 'getDataEngine'>, ctx: any): Promise<void> {
+  if (ctx?.path !== '/revoke-other-sessions') return;
+  if (!(await endpointSucceeded(ctx))) return;
+  const userId = actingUserIdOf(ctx);
+  const engine = this.getDataEngine();
+  if (!userId || !engine) return;
+  await endSessionsOpenedAsBy(engine as never, userId, 'user_revoked');
 }
 
 /**
@@ -553,6 +571,9 @@ export async function globalAfterHook(this: AfterHookHost, ctx: any) {
   // ── A credential change ends access issued before it ──────────────
   // Behind the password-change after-effects above, which never throw.
   await endSessionsOnceThePasswordIsWritten.call(this, ctx);
+  // Signing out every other session also ends the sessions the account opened
+  // as others (`user-session-sweep-ends-opened-as.ts`).
+  await endOpenedAsOnRevokeOtherSessions.call(this, ctx);
   // ── A password reset ends what the account added before it ────────
   // And a password change reminds the account what it keeps. Behind the
   // sessions above.

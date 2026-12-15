@@ -4399,3 +4399,139 @@ describe('RecordDetailView.approverServedRow-39709', () => {
     expect(document.body.textContent).not.toContain('Supply contract');
   });
 });
+
+// ── RecordDetailView.adminRescueTag-39801 ───────────────────────────────────
+
+/**
+ * objectstack#39801 — a request whose step named no one went to the
+ * organization's administrators (`admin_rescue: true` on the served pending
+ * request). The record header's approval tag says so: the submitter reads that
+ * the request went to the administrators after the step it waits at, the
+ * acting administrator reads that the step's approvers were not found. A
+ * request the server did not flag keeps 「审批中 · 当前步骤」.
+ */
+
+describe('RecordDetailView.adminRescueTag-39801', () => {
+  restoreAfterBlock();
+
+  const OBJECT_NAME = 'os_39801_opportunity';
+  const RECORD_ID = 'OPP-1';
+  const OBJECTS = [{
+    name: OBJECT_NAME,
+    label: 'Opportunity',
+    managedBy: 'platform',
+    fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } },
+  }];
+  const DATA_LOCK_PATH = `/data/${OBJECT_NAME}/${RECORD_ID}/lock`;
+  const RESCUED = {
+    id: 'req_opp', process_name: 'flow:large_deal', object_name: OBJECT_NAME, record_id: RECORD_ID,
+    status: 'pending', submitter_id: 'u_rep', pending_approvers: ['u_admin'], lock_record: true,
+    current_step: 'manager_review', step_label: 'Sales Manager Review', admin_rescue: true,
+    viewer: { can_act: false, is_submitter: true },
+  };
+  let dataLockGets: string[] = [];
+
+  function respond(body: unknown): Response {
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+
+  async function mountPage(request: Record<string, unknown>) {
+    dataLockGets = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith(DATA_LOCK_PATH)) {
+        dataLockGets.push(url);
+        return respond({ success: true, data: { locked: true, lockSource: 'record', lockReason: 'approval' } });
+      }
+      if (url.includes('/approvals/records/')) return respond({ success: true, data: { locked: true } });
+      if (url.includes('/approvals/requests?object=')) return respond({ data: [request] });
+      if (url.endsWith('/approvals/requests/req_opp')) return respond(request);
+      if (url.endsWith('/security/explain')) {
+        return respond({ allowed: true, record: { recordId: RECORD_ID, visible: true } });
+      }
+      return respond({ data: [] });
+    }));
+    const dataSource = {
+      find: vi.fn(async () => ({ data: [] })),
+      findOne: vi.fn(async () => ({ id: RECORD_ID, name: 'Large deal' })),
+      create: vi.fn(async () => ({})),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+    } as any;
+    const metadata = {
+      objects: OBJECTS, pages: [], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {}, ensureType: async () => [],
+      getItem: async () => null, getItemsByType: () => [],
+    } as any;
+    const adapter = { getClient: () => ({ approvals: { getRecordLock: vi.fn() } }) } as any;
+    render(
+      <MemoryRouter initialEntries={[`/apps/crm/${OBJECT_NAME}/${RECORD_ID}`]}>
+        <AdapterCtx.Provider value={adapter}>
+          <MetadataCtx.Provider value={metadata}>
+            <RecordDetailView
+              dataSource={dataSource}
+              objects={OBJECTS}
+              onEdit={() => {}}
+              objectNameOverride={OBJECT_NAME}
+              recordIdOverride={RECORD_ID}
+            />
+          </MetadataCtx.Provider>
+        </AdapterCtx.Provider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(dataLockGets.length).toBeGreaterThan(0));
+  }
+
+  beforeEach(() => {
+    __resetRecordApprovalsStore();
+    __clearRecordEditableCache();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    __resetRecordApprovalsStore();
+  });
+
+  it('tells the submitter the request went to the administrators, after the step it waits at', async () => {
+    await mountPage(RESCUED);
+    await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toHaveTextContent(
+      'In approval · Sales Manager Review · passed to administrators',
+    ));
+  });
+
+  it('keeps 「· passed to administrators」 out of the truncating step, so a narrow header cuts the step and not it', async () => {
+    const LONG = 'Regional Sales Director and Finance Joint Review';
+    await mountPage({ ...RESCUED, step_label: LONG });
+    await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toHaveTextContent(
+      `In approval · ${LONG} · passed to administrators`,
+    ));
+    const tag = screen.getByTestId('record-approval-tag');
+    // The tag may shrink to its row instead of overflowing it.
+    expect(tag).toHaveClass('min-w-0', 'max-w-full');
+    const step = screen.getByTestId('record-approval-tag-step');
+    expect(step).toHaveTextContent(LONG);
+    expect(step).toHaveClass('min-w-0', 'truncate');
+    expect(step).toHaveAttribute('title', LONG);
+    const rescue = screen.getByTestId('record-approval-tag-rescue');
+    expect(rescue.textContent).toBe(' · passed to administrators');
+    expect(rescue).toHaveClass('shrink-0');
+    expect(rescue).not.toHaveClass('truncate');
+    expect(step.contains(rescue)).toBe(false);
+  });
+
+  it('tells the acting administrator the step\'s approvers were not found', async () => {
+    await mountPage({ ...RESCUED, viewer: { can_act: true, is_submitter: false } });
+    await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toHaveTextContent(
+      'Awaiting your approval · approvers not found',
+    ));
+  });
+
+  it('CONTROL: a request the server did not flag keeps the step tag', async () => {
+    await mountPage({ ...RESCUED, admin_rescue: undefined });
+    await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toHaveTextContent(
+      'In approval · Sales Manager Review',
+    ));
+    expect(screen.getByTestId('record-approval-tag')).not.toHaveTextContent(/administrators/);
+  });
+});

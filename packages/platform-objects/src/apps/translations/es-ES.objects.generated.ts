@@ -520,6 +520,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Proveedor SSO",
         help: "El proveedor SSO a través del cual se inició esta sesión, si lo hay. Eliminar ese proveedor finaliza la sesión. Gestionado por el sistema."
       },
+      sso_provider_recorded: {
+        label: "Inicio de sesión registrado",
+        help: "Indica si esta sesión registra cómo se inició (su proveedor de SSO o ninguno). Gestionado por el sistema; nunca se sirve."
+      },
       active_organization_id: {
         label: "Organización activa"
       },
