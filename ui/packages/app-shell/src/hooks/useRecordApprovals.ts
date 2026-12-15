@@ -96,6 +96,17 @@ export interface ApprovalRequestLite {
    */
   lock_record?: boolean;
   /**
+   * `true` while this pending request waits only on the organization's
+   * administrators because its step's approvers named no one (a position
+   * nobody holds, for one), as `ApprovalRequestRow.admin_rescue` serves it.
+   * Absent on every other request, and on a backend that predates the flag:
+   * absent says nothing, so nothing is drawn. Read it through
+   * `waitsOnAdministratorsOnly` (`views/RecordApprovalsPanel.tsx`), which the
+   * record header and the approvals panel share. Why the approvers named no one is the
+   * request's timeline note, which the server writes in the reader's language.
+   */
+  admin_rescue?: true;
+  /**
    * Structured data THIS pending node asks the approver to submit with their
    * decision (framework#3447 P2) — the flow reads it back as
    * `vars.<nodeId>.<key>`, typically to route the next node's approvers.
