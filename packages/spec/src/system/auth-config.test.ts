@@ -605,3 +605,29 @@ describe('OidcProviderConfig.iconUrl (sign-in button icon)', () => {
     }
   });
 });
+
+describe('OidcProviderConfig.linkByIdentity (ADR-0166 D1)', () => {
+  const base = { providerId: 'corp_im', clientId: 'id', clientSecret: 'secret' };
+
+  it('is an authorable key: a declaring entry parses whole and keeps the value', () => {
+    for (const linkByIdentity of [true, false]) {
+      const parsed = OidcProviderConfigSchema.safeParse({ ...base, linkByIdentity });
+      expect(parsed.success).toBe(true);
+      expect(parsed.data?.linkByIdentity).toBe(linkByIdentity);
+    }
+  });
+
+  it('is optional: an entry without it parses with no linkByIdentity', () => {
+    const parsed = OidcProviderConfigSchema.safeParse(base);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty('linkByIdentity');
+  });
+
+  it('refuses a value that is not a boolean', () => {
+    for (const linkByIdentity of ['true', 1, null]) {
+      const parsed = OidcProviderConfigSchema.safeParse({ ...base, linkByIdentity });
+      expect(parsed.success).toBe(false);
+      expect(parsed.error!.issues[0].path).toEqual(['linkByIdentity']);
+    }
+  });
+});
