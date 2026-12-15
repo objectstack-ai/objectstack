@@ -35,6 +35,7 @@ import type { ApprovalActionAttachmentLite, ApprovalActionLite } from '../../hoo
 import { isViaOverrideRow } from '../../utils/approvalOverride.js';
 import { isSystemNote } from '../../utils/approvalSystemNote.js';
 import { formatIdentity } from '../../utils/approverIdentity.js';
+import { useApproverDirectory, type ApproverDirectory } from '../../hooks/useApproverDirectory.js';
 
 /** Timeline dot color per action kind — same palette as the Approval Center. */
 const ACTION_DOT: Record<string, string> = {
@@ -123,6 +124,55 @@ export function isRefusedRestore(a: Pick<ApprovalActionLite, 'action' | 'comment
  */
 export function isUnchangedRestore(a: Pick<ApprovalActionLite, 'action' | 'comment' | 'restore_unchanged'>): boolean {
   return a.action === 'restore' && !isRefusedRestore(a) && a.restore_unchanged === true;
+}
+
+/** The two people and the reason an `ooo_substitute` row's stored note names. */
+export interface OooSubstituteNote {
+  /** The out-of-office approver's user id. */
+  from: string;
+  /** The substitute's user id. */
+  to: string;
+  /** The reason the server recorded, or `null` when it wrote none. */
+  reason: string | null;
+}
+
+/**
+ * The stored note of an `ooo_substitute` row, read back into its parts.
+ *
+ * The approvals service writes that row's `comment` as the two user ids and,
+ * when it has one, the reason: `FROM → TO` or `FROM → TO — REASON`. It keeps
+ * the ids on purpose (the row is an audit trail of identities), so naming the
+ * people is the reader's job. A note of any other shape, or on any other
+ * kind, is `null`: the timeline then shows it as written.
+ */
+export function parseOooSubstituteNote(
+  a: Pick<ApprovalActionLite, 'action' | 'comment'>,
+): OooSubstituteNote | null {
+  if (a.action !== 'ooo_substitute' || typeof a.comment !== 'string') return null;
+  const m = /^(\S+) \u2192 (\S+)(?: \u2014 ([\s\S]*\S[\s\S]*))?$/u.exec(a.comment.trim());
+  if (!m) return null;
+  return { from: m[1], to: m[2], reason: m[3]?.trim() || null };
+}
+
+/** The directory reference a user id is looked up by (`useApproverDirectory`). */
+const userRef = (id: string): string => `user:${id}`;
+
+/**
+ * Both people of an `ooo_substitute` row by name, from the console's directory
+ * read of `sys_user`, and the reason; `null` when the note does not parse or
+ * either person has no name the reader can read (no row, or the read was
+ * refused). The row then keeps its stored note: half a sentence of names
+ * beside an id would read as two different kinds of person.
+ */
+function oooSubstituteNames(
+  a: ApprovalActionLite,
+  directory: ApproverDirectory,
+): { from: string; to: string; reason: string | null } | null {
+  const note = parseOooSubstituteNote(a);
+  if (!note) return null;
+  const from = directory[userRef(note.from)]?.label;
+  const to = directory[userRef(note.to)]?.label;
+  return from && to ? { from, to, reason: note.reason } : null;
 }
 
 /**
@@ -214,6 +264,19 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
 
   const actionStepText = (a: ApprovalActionLite): string | null => stepText?.(a) ?? null;
 
+  // The people an out-of-office substitution names, looked up by user id in
+  // the same directory read that names approvers elsewhere on the page. Rows
+  // of no other kind add nothing, so a timeline without one reads nothing.
+  const oooRefs = React.useMemo(() => {
+    const refs: string[] = [];
+    for (const a of actions) {
+      const note = parseOooSubstituteNote(a);
+      if (note) refs.push(userRef(note.from), userRef(note.to));
+    }
+    return refs;
+  }, [actions]);
+  const directory = useApproverDirectory(oooRefs);
+
   return loading && actions.length === 0 ? (
     <div className="text-xs text-muted-foreground flex items-center gap-2">
       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -223,7 +286,9 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
     <div className="text-xs text-muted-foreground">{tr('noActions', 'No actions yet.')}</div>
   ) : (
     <ol className="relative space-y-3 pl-5 before:absolute before:left-[7px] before:top-1 before:bottom-1 before:w-px before:bg-border">
-      {actions.map((a) => (
+      {actions.map((a) => {
+        const ooo = oooSubstituteNames(a, directory);
+        return (
         <li key={a.id} className="relative text-xs">
           {/* objectui#5178 — an admin override does not wear the ordinary
               decision's dot. `approve` is emerald here, which is exactly
@@ -276,7 +341,21 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
               })}
             </div>
           )}
-          {refusedCauseText(a) ? (
+          {ooo ? (
+            // The stored note's ids stay on hover; the line names the people
+            // and the reason reads as the row's note.
+            <>
+              <div className="text-muted-foreground mt-0.5" title={a.comment ?? undefined} data-testid="ooo-substitute-people">
+                {tr('reassignFromTo', 'from {{from}} to {{to}}', {
+                  from: ooo.from,
+                  to: ooo.to,
+                })}
+              </div>
+              {ooo.reason && (
+                <div className="text-muted-foreground italic mt-0.5">"{ooo.reason}"</div>
+              )}
+            </>
+          ) : refusedCauseText(a) ? (
             // The cause line names the rule itself where one is served, so it
             // reads on touch and to a screen reader; the server's English
             // sentence is only an extra on hover.
@@ -304,7 +383,8 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
             </div>
           )}
         </li>
-      ))}
+        );
+      })}
     </ol>
   );
 }
