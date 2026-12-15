@@ -181,8 +181,13 @@ function formBodyOf(item: unknown): any {
     return body;
 }
 
-/** The shape a visitor locale must have to be used by the submit door. */
-const VISITOR_LOCALE_SHAPE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
+/**
+ * The shape a visitor locale must have to be used by the submit door: a 2- or
+ * 3-letter primary language subtag, then subtags of 1 to 8 letters or digits,
+ * so a singleton (an extension's `u`, a private use `x`) and the sequence it
+ * opens keep the tag: `en-US-u-ca-gregory` and `de-DE-x-foo` are kept.
+ */
+const VISITOR_LOCALE_SHAPE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
 const VISITOR_LOCALE_MAX_LENGTH = 35;
 
 /**
@@ -819,17 +824,19 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                 // or action body elevates from this one, and the organization
                 // wall judges such an elevated body as the guest entry.
                 //
-                // `locale` is the visitor's, read as the form's GET reads it
-                // (`extractLocale` over the request, then the deployment's
-                // default), so a validation rule's refusal is rendered from the
-                // bundle in the language the form's labels were served in, as
-                // the record door renders it for a signed-in caller. It says
-                // how to speak, not who is speaking: the engine builds no hook
+                // `locale` is the visitor's: `extractLocale` over the request,
+                // then the deployment's default, as the form's GET reads it,
+                // then normalised (`normalisedVisitorLocale`): a tag that is
+                // malformed or over 35 characters is replaced by the
+                // deployment's default locale, where the GET keeps the raw
+                // tag. A well-formed tag is kept as the GET reads it, so a
+                // validation rule's refusal is rendered from the bundle in the
+                // language the form's labels were served in, as the record
+                // door renders it for a signed-in caller. It says how to
+                // speak, not who is speaking: the engine builds no hook
                 // session from a locale alone. A service that cannot be
-                // resolved leaves the request's own parse.
-                //
-                // The visitor locale is normalised before any use
-                // (`normalisedVisitorLocale`).
+                // resolved leaves the request's own parse, normalised the same
+                // way with no default to fall to.
                 //
                 // [#41375] The door's own refusals below (`required`, the file
                 // field's `public_form_file_refused`, `invalid_option`) speak

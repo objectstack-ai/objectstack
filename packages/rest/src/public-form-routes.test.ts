@@ -775,7 +775,9 @@ describe('POST /forms/:slug/submit — the door\'s own refusals speak the visito
     };
     const fill = (template: string) => template.replace('{{label}}', 'Subject');
 
-    async function submitServed(acceptLanguage: string | undefined, body: Record<string, unknown>) {
+    async function submitServed(
+      acceptLanguage: string | undefined, body: Record<string, unknown>, query: Record<string, string> = {},
+    ) {
       const createData = vi.fn().mockResolvedValue({ object: 'ticket', id: 'rec_1', record: {} });
       const protocol: any = {
         getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '' } }),
@@ -799,7 +801,7 @@ describe('POST /forms/:slug/submit — the door\'s own refusals speak the visito
       const submit = rest.getRoutes().find((r) => r.method === 'POST' && r.path.endsWith('/forms/:slug/submit'))!;
       const res = mockRes();
       const headers = acceptLanguage !== undefined ? { 'accept-language': acceptLanguage } : {};
-      await submit.handler({ params: { slug: 'test' }, headers, query: {}, body } as any, res);
+      await submit.handler({ params: { slug: 'test' }, headers, query, body } as any, res);
       return { res, createData };
     }
 
@@ -826,6 +828,17 @@ describe('POST /forms/:slug/submit — the door\'s own refusals speak the visito
       const admitted = await submitServed(header, { subject: 'Hola' });
       expect(admitted.res.statusCode, JSON.stringify(admitted.res.body)).toBe(201);
       expect(admitted.createData.mock.calls[0][0].context).toMatchObject({ locale: 'es' });
+    });
+
+    it('CONTROL: a well-formed ?locale= tag with a singleton subtag keeps its language, and the write\'s context keeps the tag', async () => {
+      const tag = 'en-US-u-ca-gregory';
+      const { res } = await submitServed(undefined, refusing, { locale: tag });
+      expect(res.statusCode, JSON.stringify(res.body)).toBe(400);
+      expect(messagesOf(res.body).subject, JSON.stringify(res.body)).toBe(fill(OVERRIDE_EN));
+      expect(JSON.stringify(res.body)).not.toContain(fill(OVERRIDE_ES));
+      const admitted = await submitServed(undefined, { subject: 'Hello' }, { locale: tag });
+      expect(admitted.res.statusCode, JSON.stringify(admitted.res.body)).toBe(201);
+      expect(admitted.createData.mock.calls[0][0].context).toMatchObject({ locale: tag });
     });
 
     it('CONTROL: a BCP-47 shaped tag of 35 characters is kept, and the write\'s context carries it un-negotiated', async () => {
