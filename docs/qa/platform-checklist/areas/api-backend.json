@@ -523,7 +523,8 @@
         "dispatcher-vs-hono-route"
       ],
       "source": [
-        "packages/spec/src/data/filter.zod.ts#AST_OPERATOR_MAP (AST_OPERATOR_MAP / FieldOperatorsSchema — the operator variant source)",
+        "packages/spec/src/data/filter-ast.ts#AST_OPERATOR_MAP (AST_OPERATOR_MAP — the operator variant source of the AST spelling)",
+        "packages/spec/src/data/filter.zod.ts#FieldOperatorsSchema (FieldOperatorsSchema — the operator variant source of the $-object spelling)",
         "packages/spec/src/data/query.zod.ts#QueryAST (QueryAST keys)",
         "packages/metadata-protocol/src/protocol-data-crud.ts#UNSUPPORTED_QUERY_PARAM (supported $-params + UNSUPPORTED_QUERY_PARAM #2926 ⑩, INVALID_FIELD #4134)",
         "packages/spec/src/data/filter.zod.ts#checkFilterConditionComparands (the request-schema refusal of a scalar list comparand on the POST door, #20116 — the $-object spelling, located at query.where.<field>.$nin)",
