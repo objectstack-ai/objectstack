@@ -130,7 +130,10 @@ function AccessOverview(): React.ReactElement {
 
   const appLabel = React.useCallback(
     (packageId: string | undefined, row: AccessOverviewRow) => {
-      if (!packageId) return row.system ? c('app.platform') : '';
+      // The platform's own objects say so, as the mockup does, whichever
+      // platform package registers them.
+      if (row.system) return c('app.platform');
+      if (!packageId) return '';
       return positionsData.packages?.get(packageId)?.name ?? packageId;
     },
     [positionsData.packages, c],
@@ -351,7 +354,7 @@ function WhoCell({
               e.preventDefault();
               onOpen(position);
             }}
-            className="rounded border border-primary/30 px-1.5 py-0.5 text-xs text-primary hover:bg-primary/5"
+            className="rounded border border-blue-200 px-1.5 py-0.5 text-xs text-blue-700 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-300 dark:hover:bg-blue-950"
             data-testid="access-overview-chip"
             data-position={position}
           >
