@@ -56,6 +56,13 @@ describe('alert severity', () => {
     expect(classes.join(' ')).not.toMatch(/-subtle/);
   });
 
+  it('keeps severity off the DOM as a raw attribute', () => {
+    const { getByRole } = render(<SchemaRenderer schema={{ type: 'alert', title: 'Heads up', severity: 'warning' }} />);
+    const box = getByRole('alert');
+    expect(box.hasAttribute('severity')).toBe(false);
+    expect(box.getAttribute('data-severity')).toBe('warning');
+  });
+
   it('draws the default variant as before when neither is set', () => {
     const classes = drawAlert({});
     expect(classes).toEqual(expect.arrayContaining(['bg-background', 'text-foreground']));

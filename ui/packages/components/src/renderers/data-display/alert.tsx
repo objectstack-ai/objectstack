@@ -37,18 +37,32 @@ const SEVERITY_CLASSES: Record<AlertSeverity, string> = {
 
 ComponentRegistry.register('alert', 
   ({ schema, className, ...props }: { schema: AlertSchema; className?: string; [key: string]: unknown }) => {
-    // When `severity` is set it alone picks the colours and `variant` is not
-    // read; when it is not set, `variant` draws exactly as before (ADR-0167 D5).
-    const severity = schema.severity;
-    return (
-      <Alert
-        variant={severity ? null : schema.variant}
-        className={severity ? cn(SEVERITY_CLASSES[severity], className) : className}
-        data-severity={severity}
-        {...props}
-      >
+    // `severity` never reaches the DOM: the renderer hands schema keys down as
+    // props, and the primitive spreads what it is given onto its element.
+    const { severity: _spreadSeverity, ...rest } = props;
+    const body = (
+      <>
         <AlertTitle>{schema.title}</AlertTitle>
         <AlertDescription>{schema.description || renderChildren(schema.children)}</AlertDescription>
+      </>
+    );
+    const severity = schema.severity;
+    if (!severity) {
+      // No severity: `variant` draws exactly as before, `destructive` included.
+      return <Alert variant={schema.variant} className={className} {...rest}>{body}</Alert>;
+    }
+    // Severity set: it alone picks the colours (ADR-0167 D5). A handed-down
+    // `variant` is dropped with it, so neither the variant's classes nor its
+    // `default` fallback land under the pair.
+    const { variant: _variant, ...withoutVariant } = rest;
+    return (
+      <Alert
+        {...withoutVariant}
+        variant={null}
+        className={cn(SEVERITY_CLASSES[severity], className)}
+        data-severity={severity}
+      >
+        {body}
       </Alert>
     );
   },
