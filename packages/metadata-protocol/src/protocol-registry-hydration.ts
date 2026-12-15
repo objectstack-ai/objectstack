@@ -1034,7 +1034,7 @@ export class ProtocolRegistryHydrationFacet {
         const rowShippers = scoped && boundPackageOf(options.packageId) !== undefined
             ? shippingPackageIds(host.shippedArtifactsOf(type, rowName))
             : undefined;
-        if (scoped && canonicalType !== 'flow' && declinedStrangerRow(host, type, rowName, options.packageId, data, rowShippers)) {
+        if (scoped && declinedStrangerRow(host, type, rowName, options.packageId, data, rowShippers)) {
             const strayPackage = boundPackageOf(options.packageId)!;
             const slotted = typeof registry.getPackageScopedItem === 'function'
                 ? registry.getPackageScopedItem(canonicalType, rowName, strayPackage, bundleMemberOf(type, data))
