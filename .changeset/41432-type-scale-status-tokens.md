@@ -2,6 +2,7 @@
 '@objectstack/lint': minor
 '@object-ui/components': minor
 '@object-ui/console': minor
+'@object-ui/cli': minor
 ---
 
 feat(ui): a type scale and light status colours as design tokens, in both theme sheets and the SDUI token table
@@ -23,4 +24,6 @@ Metadata-protocol: added
   `var(--line-height-…)` pairs, `hsl(var(--TONE-subtle))`, `hsl(var(--TONE-subtle-foreground))` and
   `hsl(var(--info))` without an unknown-token warning. The 10px step is not offered to page metadata.
 - `@objectstack/lint` exports the token table as `SDUI_DESIGN_TOKENS`; a test holds it and both theme sheets equal.
+- `@object-ui/cli`: the generated app's `src/index.css` declares the same new `@theme` tokens (status fills,
+  status pairs, `text-2xs` / `text-3xs`) and their light and dark values, so those classes compile in a generated app.
 - Nothing existing is restyled: no current usage moves to the new tokens.

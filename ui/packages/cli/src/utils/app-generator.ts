@@ -443,6 +443,33 @@ const APP_THEME_TOKENS = `@theme {
   --color-chart-8: hsl(var(--chart-8));
   --color-chart-9: hsl(var(--chart-9));
   --color-chart-10: hsl(var(--chart-10));
+
+  /* Semantic status tokens (KPI deltas, tags, alerts) */
+  --color-success: hsl(var(--success));
+  --color-success-foreground: hsl(var(--success-foreground));
+  --color-warning: hsl(var(--warning));
+  --color-warning-foreground: hsl(var(--warning-foreground));
+  --color-info: hsl(var(--info));
+  --color-info-foreground: hsl(var(--info-foreground));
+
+  /* Status pairs: a subtle background and the text drawn on it, one per tone */
+  --color-neutral-subtle: hsl(var(--neutral-subtle));
+  --color-neutral-subtle-foreground: hsl(var(--neutral-subtle-foreground));
+  --color-info-subtle: hsl(var(--info-subtle));
+  --color-info-subtle-foreground: hsl(var(--info-subtle-foreground));
+  --color-success-subtle: hsl(var(--success-subtle));
+  --color-success-subtle-foreground: hsl(var(--success-subtle-foreground));
+  --color-warning-subtle: hsl(var(--warning-subtle));
+  --color-warning-subtle-foreground: hsl(var(--warning-subtle-foreground));
+  --color-danger-subtle: hsl(var(--danger-subtle));
+  --color-danger-subtle-foreground: hsl(var(--danger-subtle-foreground));
+
+  /* The two type-scale steps below text-xs (11px / 10px) the library's classes
+     use as text-2xs / text-3xs */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: calc(0.875 / 0.6875);
+  --text-3xs: 0.625rem;
+  --text-3xs--line-height: calc(0.875 / 0.625);
 }`;
 
 /**
@@ -503,6 +530,26 @@ const APP_THEME_VARIABLES = `:root {
   --sidebar-accent-foreground: 240 5.9% 10%;
   --sidebar-border: 220 13% 91%;
   --sidebar-ring: 217.2 91.2% 59.8%;
+
+  /* Semantic status colors */
+  --success: 142 71% 45%;
+  --success-foreground: 0 0% 100%;
+  --warning: 38 92% 50%;
+  --warning-foreground: 0 0% 100%;
+  --info: 221.2 83.2% 53.3%;
+  --info-foreground: 0 0% 100%;
+
+  /* Status pairs, light: a pale background and dark text */
+  --neutral-subtle: 240 16.7% 95.3%;
+  --neutral-subtle-foreground: 215.3 19.3% 34.5%;
+  --info-subtle: 214.3 94.6% 92.7%;
+  --info-subtle-foreground: 224.3 76.3% 48%;
+  --success-subtle: 140.6 84.2% 92.5%;
+  --success-subtle-foreground: 142.8 64.2% 24.1%;
+  --warning-subtle: 48 96.5% 88.8%;
+  --warning-subtle-foreground: 22.7 82.5% 31.4%;
+  --danger-subtle: 0 93.3% 94.1%;
+  --danger-subtle-foreground: 0 73.7% 41.8%;
 }
 
 .dark {
@@ -550,6 +597,26 @@ const APP_THEME_VARIABLES = `:root {
   --sidebar-accent-foreground: 240 4.8% 95.9%;
   --sidebar-border: 240 3.7% 15.9%;
   --sidebar-ring: 217.2 91.2% 59.8%;
+
+  /* Semantic status colors (dark mode) */
+  --success: 142 65% 50%;
+  --success-foreground: 0 0% 100%;
+  --warning: 38 92% 55%;
+  --warning-foreground: 0 0% 10%;
+  --info: 217.2 91.2% 59.8%;
+  --info-foreground: 0 0% 10%;
+
+  /* Status pairs, dark: a deep tint and light text */
+  --neutral-subtle: 240 3.7% 15.9%;
+  --neutral-subtle-foreground: 212.7 26.8% 83.9%;
+  --info-subtle: 226.2 57% 21%;
+  --info-subtle-foreground: 211.7 96.4% 78.4%;
+  --success-subtle: 144.9 80.4% 10%;
+  --success-subtle-foreground: 141.7 76.6% 73.1%;
+  --warning-subtle: 20.9 91.7% 14.1%;
+  --warning-subtle-foreground: 45.9 96.7% 64.5%;
+  --danger-subtle: 0 74.7% 15.5%;
+  --danger-subtle-foreground: 0 93.5% 81.8%;
 }`;
 
 /**
