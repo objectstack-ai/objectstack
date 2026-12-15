@@ -63,8 +63,26 @@ const RULE_HINT_ID = 'password-rule';
  * session cookie present. It is also what the two sibling auth surfaces already
  * do for the same reason — `LoginPage` and `RegisterPage` both exit through
  * `window.location.assign(withConsoleBase(…))`.
+ *
+ * ## Where it lands: Setup (objectstack#39047 item 11, step 2)
+ *
+ * The maintainer's ruling on the first page after sign-in: an administrator
+ * on an empty instance lands in Setup, if that can be told cheaply and
+ * reliably. This page is the one place the console knows both for free: it
+ * renders only while the deployment has no owner (`/setup`'s first-run
+ * verdict, `setupEntry.ts`), so the person leaving it is the owner just
+ * created, on an instance nobody has set up. No request is added and nothing
+ * is guessed. So the exit is the stable Setup deep link, not `/`, whose
+ * landing order (`RootLandingRedirect`) picks a product app or the workbench.
+ * Reloaded with the new session, `/setup` reads as the administration link
+ * and opens the Setup app. Both exits below share the target on purpose: the
+ * success path's `finally` lets the bounce effect run, and two different
+ * full-page targets would race.
+ *
+ * Any other sign-in keeps the landing order. Nothing the console loads at an
+ * ordinary sign-in tells an empty instance from a set-up one.
  */
-const POST_BOOTSTRAP_EXIT = '/';
+const POST_BOOTSTRAP_EXIT = '/setup';
 
 function slugify(input: string): string {
   return input
@@ -147,7 +165,7 @@ export function SetupPage() {
   }, [bootstrapped, user, navigate]);
 
   useEffect(() => {
-    // Already-signed-in visitors bounce home — but NOT mid-submission: signUp
+    // Already-signed-in visitors bounce to the exit — but NOT mid-submission: signUp
     // flips `user` while handleSubmit is still renaming the bootstrap org, and
     // navigating here killed that in-flight rename (the org silently kept the
     // "Default Organization" name). handleSubmit owns the redirect on success.
