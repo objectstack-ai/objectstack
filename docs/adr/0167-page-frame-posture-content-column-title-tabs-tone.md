@@ -5,8 +5,9 @@
 - **Date**: 2026-12-15
 - **Card**: [#41431](https://github.com/objectstack-ai/objectstack/issues/41431) (p1, `area:ux`), row F5a of the topic [#41429](https://github.com/objectstack-ai/objectstack/issues/41429), "one interface standard for the platform".
 - **Decided by**: the maintainer, in the rulings the topic records ([Provenance](#provenance)). What the card and those rulings leave open, this record decides, and each such point is listed under [Decided here](#decided-here) so that the merge can strike it.
+- **Revises**: one sentence of the maintainer's ruling of 2026-11-21 on the custom-page header (card #36111, landed by PR #36131): on a column page the page's name is again drawn inside the page, and it stays in the bar as well. [Provenance](#provenance) says which sentences of that ruling stand; [Decided here](#decided-here) point 6 is the part the merge keeps or strikes.
 - **Builds on**: [ADR-0065](./0065-sdui-styling-model.md) (SDUI styling is a token-constrained style object, never arbitrary classes); ObjectUI ADR-0060 (`ui/docs/adr/0060-product-neutral-renderer.md`: the renderer is product neutral, a page that cannot be composed is fixed by a generic block); ObjectUI ADR-0054 C3 (`ui/docs/adr/0054-ui-testability-contract.md`: state a user can return to is in the address); [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce or remove: nothing is declared that the runtime does not deliver).
-- **Leaves unchanged**: list pages and record pages (their full-width toolbar, their width, their title); the 44px height of the console's page bar; the app shell's own top bar; `page:tabs` on a record page and how `RecordDetailView` addresses it; every existing enum that names a status colour on a block other than `badge`, the hero block and `alert`; every page a card of the topic does not name.
+- **Leaves unchanged**: list pages and record pages (their full-width toolbar, their width, their title); dashboards, reports and the report index, which use the console's page header, are not page types, and keep the bar's heading as it is; the 44px height of the console's page bar; the app shell's own top bar; `page:tabs` on a record page and how `RecordDetailView` addresses it; every existing enum that names a status colour on a block other than `badge`, the hero block and `alert`; every page a card of the topic does not name.
 - **Consumers**: `@object-ui/components` (the page renderer, `badge`, `alert`); `@object-ui/app-shell` (the page route, the console's page header, the hero block); `@object-ui/types` (block inputs); `@objectstack/lint` (the SDUI style rule); the cloud console's pages in objectstack-ai/cloud; the AI authors that write page metadata.
 - **Inputs**: the tree was read on `main` at `e9c44f7a`; objectstack-ai/cloud at `e818a1e`. The topic's mockup (linked from the topic) could not be opened from the authoring session, so every value below comes from the topic's text, not from the drawing.
 
@@ -38,15 +39,20 @@
   - list and record pages keep the full-width toolbar;
   - the bar stays 44px. The mockup drew 48px and was overruled.
 
+- **An earlier ruling on the same title, which this record revises in one sentence.** On 2026-11-21T15:29Z the maintainer ruled on the header of custom pages (ruling record [7064921354](https://github.com/objectstack-ai/objectstack/issues/36111#issuecomment-7064921354) on card #36111, landed by PR #36131). As that record words it: every custom page gets the same shared page header as dashboards, "the page name on the left, the top-right button group on the right"; and the page name the renderer draws by itself when a page has no titled `page:header` "folds into that header and is no longer drawn twice (the dashboard precedent)".
+  - **What stands.** The shared header on every custom page, with the page's name on its left and the button group on its right; "html and react pages get the shared header too"; an authored `page:header` "is drawn as before", and when its title equals the page's name "the name shows twice, which is accepted"; the interface-mode page's own row stays replaced by the shared header (that page is a toolbar page here, [D1](#d1)); dashboards and reports keep the header's heading.
+  - **What this record replaces.** The fold, on column pages only. The topic's newer ruling puts the title inside the column, so on a `utility`, `home` or `app` page the renderer draws the name itself again ([D3](#d3)).
+  - **What follows, and is this record's own reading.** The ruling's first sentence keeps the name in the header and the topic's ruling draws it in the column, so from 768px up a column page shows its name twice: as location text in the bar and as the title under it. That is the state "no longer drawn twice" removed. This record keeps both and says so ([Decided here](#decided-here) point 6): the maintainer's merge adopts the double name as a revision of that sentence, or strikes point 6 and the bar then carries no name on a column page.
+
 - **The card's two constraints**, verbatim: "Posture derived from page type (utility / home / app / record / list) — ⛔ no new metadata property." and "Tone vocabulary once: badge and hero use neutral / info / success / warning / danger; `alert` keeps the spec's `AlertSeveritySchema` (info / warning / error / success) and maps error→danger colours."
 
 ## TL;DR
 
 1. **Posture comes from the page type.** `utility`, `home` and `app` pages are drawn in the *column* posture; `list` and `record` pages keep the *toolbar* posture they have. No metadata key says which ([D1](#d1)).
 2. **One content column.** A column page's body is centred and at most 720px wide, or 960px when the page holds a table. A page that already declares `main` `width: 'full'` keeps the full width ([D2](#d2)).
-3. **One `h1`, drawn in the column.** The page renderer draws the title at 24px (20px on a phone) at the top of the column. The bar above it draws no heading ([D3](#d3)).
+3. **One `h1`, drawn in the column.** The page renderer draws the title at 24px (20px on a phone) at the top of the column. The bar above it draws no heading; it still names the page, as plain text ([D3](#d3)).
 4. **App-page tabs are `page:tabs` with `?tab=`.** The page route reads and writes `?tab=` through the helper the record page already uses. No tab-navigation block is added ([D4](#d4)).
-5. **One tone vocabulary.** `badge` and the hero block take `neutral / info / success / warning / danger`. `alert` keeps `info / warning / error / success` and draws `error` in the danger colours ([D5](#d5)).
+5. **One tone vocabulary.** `badge` and the hero block take `neutral / info / success / warning / danger`. `alert` gains `severity` with the spec's `info / warning / error / success` and draws `error` in the danger colours; where it is set it decides the colours over the block's older `variant` ([D5](#d5)).
 6. **The scale is enforced where it is written.** The `ui/` source lint blocks new `text-lg`, `text-xl` and `text-4xl` or larger, as it blocks new pixel sizes ([D6](#d6)).
 7. **Phone.** Below 768px: a 20px title, 16px side padding, no bar ([D7](#d7)).
 
@@ -69,11 +75,11 @@ Each bullet of the card's scope has one executable sentence; [the table](#rules)
 | the same component, list posture | same | 14px in a 44px bar |
 | the layout package's page header | `ui/packages/layout/src/PageHeader.tsx#PageHeader` | 24px, 30px from 768px up |
 
-**Who draws the `h1` today.** From the phone breakpoint up, the page route (`ui/packages/app-shell/src/views/PageView.tsx`) draws the console's page header above the page and sets `ui/packages/components/src/renderers/layout/page-title-host-context.ts#PageTitleHostContext`. While it is set, the page renderer draws neither its title nor its description, and an authored titled `page:header` steps down to an `h2`. On a phone the route draws no header and the renderer draws the 30px title. So one page has a 16–18px title on a desktop and a 30px one on a phone, and neither sits in the page's own column.
+**Who draws the `h1` today.** From the phone breakpoint up, the page route (`ui/packages/app-shell/src/views/PageView.tsx`) draws the console's page header above the page and sets `ui/packages/components/src/renderers/layout/page-title-host-context.ts#PageTitleHostContext`. While it is set, the page renderer draws neither its title nor its description, and an authored titled `page:header` steps down to an `h2`. On a phone the route draws no header and the renderer draws the 30px title. So one page has a 16–18px title on a desktop and a 30px one on a phone, and neither sits in the page's own column. This desktop arrangement is the ruling of 2026-11-21 as PR #36131 landed it ([Provenance](#provenance)). Dashboards and reports draw the same header.
 
 **Tabs.** `packages/spec/src/ui/component.zod.ts#PageTabsProps` describes a tab item's `value` as the "Stable `?tab=` URL token for this tab". Only the record page honours it: `ui/packages/app-shell/src/views/RecordDetailView.tsx` passes its page through `ui/packages/app-shell/src/utils/pageTabsUrlSync.ts#withPageTabsUrlSync`. The page route does not, so on an `app` page the same key is declared and not delivered. A navigation entry of type `page` already forwards its `params` as a query string (`ui/packages/layout/src/NavigationRenderer.tsx`).
 
-**Tones.** The hero block's `statusTone` takes `neutral / success / warning / danger` (`ui/packages/app-shell/src/console/blocks/productBlocks.tsx#STATUS_TONE_CLASSES`). `badge` has no tone; a status badge is assembled from colour classes each time. `packages/spec/src/ui/alert-severity.ts#AlertSeveritySchema` is `info / warning / error / success`, shared by the record banner and an action's notices.
+**Tones.** The hero block's `statusTone` takes `neutral / success / warning / danger` (`ui/packages/app-shell/src/console/blocks/productBlocks.tsx#STATUS_TONE_CLASSES`). `badge` has no tone; a status badge is assembled from colour classes each time. `packages/spec/src/ui/alert-severity.ts#AlertSeveritySchema` is `info / warning / error / success`, shared by the record banner and an action's notices. The `alert` block does not take it today: `ui/packages/components/src/renderers/data-display/alert.tsx` registers `variant` (`default` / `destructive`) and no `severity`.
 
 ### Who needs it
 
@@ -109,9 +115,11 @@ The three region types keep their names and their meaning to the readers that br
 
 **Rule.** A column page that is built from regions draws its title, its description and every region inside one centred column whose content box is at most 720px wide, or at most 960px when the page holds a table anywhere in its tree; a page whose `main` region declares `width: 'full'` keeps the full width, and that existing key is the only way to leave the column.
 
+- **On a full-width page the column is the page's whole width.** The title and the description are still the first things inside the body. They start at the body's left edge, on the same edge as the content under them, and are not centred.
+
 - **"Holds a table" is derived, never authored.** The renderer reads it from the page's blocks, the way it reads a block's span from `ui/packages/components/src/renderers/layout/page-block-span.ts#PAGE_BLOCK_SPANS`: one table of registered block types that draw rows in columns, kept beside that one and read by the renderer and by the Studio page designer. A table inside a tab that is not showing counts, so the column does not change width when the user switches tabs.
 - **Rails sit inside the column.** A `sidebar` or `aside` region takes its width from the column. A page that needs more room than 960px declares `main` `width: 'full'`.
-- **A source page is not capped by this rule.** A page of `kind: 'html'` or `'react'` composes its own layout and has no regions to read, so it keeps the cap `getPageMaxWidth` gives its type today. [D3](#d3) still applies to it.
+- **A source page is not capped by this rule.** A page of `kind: 'html'` or `'react'` composes its own layout and has no regions to read, so it keeps the cap `getPageMaxWidth` gives its type today. [D3](#d3) still applies to it: the frame draws its title above the source, inside that cap ([D3](#d3), "A source page").
 - **Sections are not cards.** A section of a column page is a 16px semibold `h2`, an optional 14px description in the muted colour, and its content, set apart from the next section by space and a hairline. A card is drawn around one item of a set (a plan, an environment, a member), never around a whole section to group it.
 - **The danger zone is the one outlined box.** A column page's destructive actions sit last on the page in a single box with a 1px outline in the danger tone's colour token; each is a row with a label, one sentence on the consequence, and a danger button. It is composed from existing blocks and the tokens of card F1: no block type is added for it, and no raw colour is written.
 
@@ -122,8 +130,9 @@ The three region types keep their names and their meaning to the readers that br
 - **An authored title takes the renderer's place, not a second place.** When the author put a titled `page:header` in a region, that header is the `h1` at the same size and the renderer draws no implicit title (`ui/packages/components/src/renderers/layout/page.tsx#pageHeaderOwnsTitle`, unchanged). On a column page it is no longer stepped down to an `h2`, because no host above it holds a heading.
 - **The description** is drawn under the title at 14px in the muted colour, inside the column.
 - **The host switch stays a host switch.** `PageTitleHostContext` remains for a host that draws a title bar of its own. The console sets it for no column page. It is never metadata.
-- **The bar** on a column page is 44px: the page's name as location on the left, the page's actions and the shell's button group on the right. On a toolbar page nothing changes: a list page's bar holds its `h1`, a record page's `page:header` is its `h1`.
+- **The bar** on a column page is 44px: the page's name as location on the left, the page's actions and the shell's button group on the right. From 768px up the name is therefore on screen twice, small in the bar and as the title in the column. The ruling of 2026-11-21 had removed exactly that, and this record brings it back knowingly ([Provenance](#provenance); [Decided here](#decided-here) point 6): the bar stays put while the page scrolls, so it is what names the page once the title has scrolled away, and it is where the button group already sits. A phone draws no bar and shows the name once. On a toolbar page nothing changes: a list page's bar holds its `h1`, a record page's `page:header` is its `h1`.
 - **A hand-built column page** gets the same title from the console's page header component, which draws it in the column in place of its Setup title row. No page writes an `h1` of its own.
+- **A source page gets the same title, and its own headings start at `h2`.** On a page of `kind: 'html'` or `'react'` the renderer draws the title and the description above the source, as on a region page, so a source page has its `h1` whether or not its author wrote one. [ADR-0081](./0081-trusted-react-page-tier.md) Decision §2 stands as written: `h1` stays a tag a page's source may use, and nothing is refused. What this record adds is that on a page route the frame has already drawn the `h1`, so an `h1` in the source is a second one, against the rule above. Three of the six measured source pages write one (`task-desk`, `renewals-pipeline` and `crm-workbench` in the showcase, each a near copy of the page's name). They carry two `h1` today as well, one of them in the bar; with the title in the column the two are drawn one under the other. Card F5b-1 edits those three in the pull request that moves the title. A customer's source page that wrote its own `h1` shows the name twice in the page until its heading is removed or made an `h2`, and F5b-1's changeset says so ([Decided here](#decided-here) point 13).
 - **The move is one change.** The change that draws the `h1` in the column removes it from the bar in the same pull request, so no released build has a column page with two `h1` or with none.
 
 ### D4 — App-page tabs: `?tab=` on the page route {#d4}
@@ -137,7 +146,7 @@ The three region types keep their names and their meaning to the readers that br
 
 ### D5 — Tone vocabulary {#d5}
 
-**Rule.** A block input that picks a status colour is named `tone` and takes exactly `neutral`, `info`, `success`, `warning` or `danger`; `badge` gains it and the hero block's `statusTone` takes the same five, while `alert` keeps `severity` with the spec's `AlertSeveritySchema` values and draws them in the tone colours by one fixed map.
+**Rule.** A new block input that picks a status colour is named `tone` and takes exactly `neutral`, `info`, `success`, `warning` or `danger`; `badge` gains it, the hero block's existing `statusTone` keeps its name and takes the same five, and `alert` gains `severity` with the spec's `AlertSeveritySchema` values and draws them in the tone colours by one fixed map.
 
 | `alert` `severity` | Drawn in the colours of tone |
 |---|---|
@@ -146,15 +155,16 @@ The three region types keep their names and their meaning to the readers that br
 | `warning` | `warning` |
 | `error` | `danger` |
 
-- **Two words, no aliases.** `severity` says how serious a notice is and is an existing closed spec contract shared with the record banner and action notices; `tone` says which colour pair a chip is drawn in. `badge` refuses `error`, `alert` refuses `danger` and `neutral`, each at the parse, and neither accepts the other's word as a synonym.
+- **On `alert`, `severity` decides the colours and `variant` stays for the pages that have it.** The block has `variant` (`default` / `destructive`) today and no `severity`. Once `severity` exists: when it is set it alone picks the colours, and `variant` is not read for them, whatever it says; when it is not set, `variant` draws exactly as it does today, `destructive` included (card #41434's acceptance pins that). `variant` gains no value and is not offered for new pages: a page that wants a status colour on an `alert` writes `severity`. Setting both is not refused, because a stored page that has `variant` must keep parsing when `severity` is added to it ([Decided here](#decided-here) point 14).
+- **Two vocabularies for a status colour, no aliases.** `severity` says how serious a notice is and is an existing closed spec contract shared with the record banner and action notices; `tone` says which colour pair a chip is drawn in. `alert`'s `variant` is neither: it is an older input that this record leaves in place and does not extend. `badge` refuses `error`, `alert` refuses `danger` and `neutral`, each at the parse, and neither accepts the other's word as a synonym.
 - **Colours come from the tokens of card F1**, a subtle background with its text colour per tone, in both themes. No tone is drawn from a raw palette class or a hex value.
-- **Existing enums are not renamed here.** Toast, progress, timeline and button variants keep their values. They are not precedent: a new input that names a status colour follows the rule above.
+- **Existing enums are not renamed here.** The hero block's `statusTone` keeps its name, and toast, progress, timeline and button variants keep their values. They are not precedent: a new input that names a status colour follows the rule above.
 
 ### D6 — The type scale in `ui/` source {#d6}
 
 **Rule.** The `ui/` source lint of card F6 blocks every new use of a default size class that is off the scale, which is `text-lg` (18px), `text-xl` (20px) and `text-4xl` or larger, with or without a breakpoint prefix, under the same per-file shrink-only baseline as `text-[Npx]`; `text-xs`, `text-sm`, `text-base`, `text-2xl` and `text-3xl` are on the scale and stay allowed.
 
-- The phone title's 20px is not a step of the scale. It is written once, in the frame's own title style, and nowhere as a utility class at a call site, so the rule needs no exception list.
+- The phone title's 20px is not a step of the scale. It is written once, in the frame's own title style, and nowhere as a utility class at a call site, so the rule needs no exception list. That style is one named rule in the stylesheet, beside the tokens of card F1 (24px with a 32px line; 20px with a 28px line below 768px), in both stylesheets F1 keeps in step (`ui/apps/console/src/index.css` and `ui/packages/components/src/index.css`). The lint of card F6 reads classes in source files, and a stylesheet rule is not one.
 - Page metadata is card F9's, not F6's: the SDUI style rule offers page authors 30 / 24 / 16 / 14 / 12 / 11 and not 10, which stays inside dense framework UI.
 - This widens a check the topic already ordered ("检查只拦新增"). It adds no gate.
 
@@ -186,21 +196,24 @@ Each point is this record's own reading. The merge adopts it; the maintainer can
 1. **"ADR-0060" is read as ObjectUI ADR-0060**, the product-neutral renderer. This registry's own ADR-0060 is the conformance-ledger pattern and does not bear on a page frame.
 2. **The column applies to all three region types** ([D1](#d1)), `home` included, as the topic's "设置/首页类" says. The types then differ in width on no region page.
 3. **720 or 960 is derived from the page's blocks** ([D2](#d2)), not from the type and not from a key. The ruling words it by content ("forms", "when the page holds a table").
-4. **`main` `width: 'full'` is the way out of the column**, and a source page keeps today's cap ([D2](#d2)). Neither is in the ruling; both keep pages the topic does not name as they are.
+4. **`main` `width: 'full'` is the way out of the column**, and a source page keeps today's cap ([D2](#d2)). Neither is in the ruling; both keep pages the topic does not name as they are. On a full-width page the title sits at the body's left edge.
 5. **Rails sit inside the column** ([D2](#d2)).
-6. **The bar on a column page is the 44px bar**, with the page's name as plain text ([D3](#d3)). The ruling fixes the bar's height; that it is the same bar on every posture is read from it.
+6. **The bar on a column page is the 44px bar**, with the page's name as plain text ([D3](#d3)). The topic's ruling fixes the bar's height; that it is the same bar on every posture is read from it. **This is the one point that meets an earlier ruling.** With it, a column page shows its name in the bar and in the column from 768px up, which the ruling of 2026-11-21 on card #36111 had removed ("no longer drawn twice", [Provenance](#provenance)). Kept, the merge revises that sentence for column pages. Struck, the bar on a column page carries the page's actions and the button group only, its left side is empty, and nothing names the page after the title scrolls away. The mockup could not be opened from the authoring session: if its bar shows no page name, striking this point is what was approved.
 7. **Title weight is semibold, line heights 32px and 28px; a section heading is 16px semibold** ([D2](#d2), [D3](#d3), [D7](#d7)).
 8. **`?tab=` switches replace the history entry** ([D4](#d4)), as on the record page. Card F5c's "back/forward keep the tab" is read as: returning to the entry restores its tab.
 9. **`tab` is the frame's query key on a page route** ([D4](#d4)).
 10. **`tone` is the name of any new status-colour input** ([D5](#d5)); existing enums are left alone.
 11. **`text-4xl` and larger are blocked with `text-lg` and `text-xl`** ([D6](#d6)); the card asked only about the last two.
 12. **Phone side padding is 16px and from 768px up 24px** ([D7](#d7)). The mockup was not readable from the authoring session; today's values are 12, 16 and 24px across three breakpoints.
+13. **The frame draws the title on a source page too, and a source page's own headings start at `h2`** ([D3](#d3)). ADR-0081 Decision §2 is not amended. The other reading, that the renderer draws no title on a source page, is under [Alternatives](#alt-source-title).
+14. **On `alert`, `severity` decides the colours when it is set, and `variant` stays** ([D5](#d5)), unextended and not refused beside `severity`.
 
 ## Not decided here
 
 - The names of the tokens and classes (card F1), and the hex-to-HSL values of the dark theme.
 - Which registered block types count as a table ([D2](#d2)): card F5b-1 writes that table from the registry.
 - Whether `utility`, `home` and `app` stay three types once they no longer differ in width on a region page. ADR-0049 applies to a distinction nothing reads, and it is its own card after F5b-1 lands, not a rider on it.
+- Whether the source-page validator of ADR-0080 warns on an `h1` in a page's source ([D3](#d3)). Until a card adds that, a second `h1` is visible at first render and flagged by nothing; card #41441 (F8a) writes the rule into the skills.
 - Whether the cloud console's organization settings stay five pages or become one page with `page:tabs`. That is cloud row C2's choice; [D4](#d4) makes both possible.
 - The toolbar of list and record pages, and the app shell's top bar.
 - Studio's detail pages on the frame, and a component showcase page (the topic's "Later").
@@ -209,10 +222,10 @@ Each point is this record's own reading. The merge adopts it; the maintainer can
 
 | Decision | Card | Note |
 |---|---|---|
-| [D2](#d2), [D3](#d3), [D7](#d7) on metadata pages | #41435 (F5b-1) | `getPageMaxWidth`, the title in the column, the table of table-like blocks. It must also stop the page route from setting the host switch and stop the bar from drawing a heading on column pages, in the same pull request ([D3](#d3), last bullet). It updates the `PageTypeSchema` prose that says the three types differ in width. |
+| [D2](#d2), [D3](#d3), [D7](#d7) on metadata pages | #41435 (F5b-1) | `getPageMaxWidth`, the title in the column, the table of table-like blocks. It must also stop the page route from setting the host switch and stop the bar from drawing a heading on column pages, in the same pull request ([D3](#d3), last bullet). It updates the `PageTypeSchema` prose that says the three types differ in width, removes the `h1` the three showcase source pages write ([D3](#d3)), and its changeset names the three changes to unedited pages listed under [Consequences](#consequences). |
 | [D1](#d1), [D3](#d3) on hand-built Setup pages | #41436 (F5b-2) | The console's page header: title into the column, the 44px bar keeps location and actions. |
 | [D4](#d4) | #41440 (F5c) | `PageView` plus the existing helper. No new block, so no types, manifest or ratchet change. |
-| [D5](#d5) | #41433 (F2), #41434 (F3) | `badge` `tone`, hero `statusTone` gains `info`, `alert` `severity` and the map. |
+| [D5](#d5) | #41433 (F2), #41434 (F3) | `badge` `tone`, hero `statusTone` gains `info`, `alert` gains `severity` and the map; `severity` over `variant`, `variant: 'destructive'` unchanged. |
 | [D6](#d6) | #41437 (F6), #41438 (F9) | The source lint's class list; the metadata rule's six sizes. |
 | tokens every decision draws from | #41432 (F1) | Not blocked by this record. The SDUI token table does not offer 10px. |
 
@@ -220,6 +233,8 @@ Each point is this record's own reading. The merge adopts it; the maintainer can
 
 - **Positive.** A page's title is in one place at one size on every column page, on a desktop and on a phone. An author picks a page type and gets the frame; there is no width, posture or title-size key to get wrong. A key the spec already describes (`value`, "the `?tab=` URL token") is honoured on every page that can carry `page:tabs`. A status chip has one input with five values.
 - **Pages that change without being edited.** Every region page of type `utility`, `home` or `app` that does not declare `main` `width: 'full'` becomes narrower: from 896, 1536 or 1280px to 720 or 960px. On the two trees measured, that is a form wizard and one settings page; the wide pages already declare the full width. A customer's wide `home` page that never declared it will narrow, and its fix is that one existing key. F5b-1's changeset says so.
+- **Every column page gains its title inside the page on a desktop, not only the pages that narrow.** Today, from 768px up, the bar holds the title and the description and the renderer draws neither (`showPageTitle` in `ui/packages/components/src/renderers/layout/page.tsx`). With the host switch off, every column page that has a `label` and no titled `page:header` draws the 24px title, and its description, inside the page. That is all 25 measured page files less any with a titled `page:header`: the 17 that declare the full width and the 6 source pages as much as the 2 that narrow. A page that built its own heading from other blocks shows the page's title above that heading until the page is edited. In objectstack-ai/cloud those are the six hero-led pages (`welcome`, `environments`, `get-started`, `organization-switch`, `pricing`, `organization-settings`), from the day the cloud pin moves past the release that carries F5b-1 (the topic's row C1) until the page rows C2 and C3 land. A source page that wrote its own `h1` is the same case ([D3](#d3)). F5b-1's changeset says so, as it does for the width.
+- **The page's name is on screen twice on a column page from 768px up**, in the bar and in the column, unless [Decided here](#decided-here) point 6 is struck. The ruling of 2026-11-21 had removed that; see [Provenance](#provenance).
 - **The bar's title is no longer a heading on column pages.** Tests that find a console page by its `h1` in the bar move to the column's `h1`.
 - **Three page types render alike.** See "Not decided here".
 - **Cost.** One derived table of table-like block types to keep beside the span table. A new block that draws rows in columns and is not added to it gets a 720px column.
@@ -255,7 +270,16 @@ A numeric or enumerated width on the page. Refused for the reason `main` takes o
 
 The console's bar draws the title, as today, at 24px. Not chosen: the ruling puts the title inside the column, a bar spans the full width so the title would not align with the content under it, and the phone draws no bar, so the title would still have two homes.
 
+### No page name in the bar on column pages {#alt-bar-name}
+
+The bar on a column page carries the actions and the button group and no name, so the name is drawn once, as the ruling of 2026-11-21 has it. Not chosen, and left for the merge to choose ([Decided here](#decided-here) point 6): the bar is the only part of the frame that stays while the page scrolls, so without the name nothing says which page this is below the first screen; and its left side would be empty on these pages and filled on every other. It costs no key and no extra work either way.
+
+### The renderer draws no title on a source page {#alt-source-title}
+
+A source page owns everything under the bar, its heading included, as ADR-0081 Decision §2 allows. Not chosen: three of the six measured source pages write no `h1`, and once the bar's heading is gone they would have none; an author, a person or an AI, who forgets the heading gets a page with no `h1` and no check says so, whereas a doubled title is seen at first render; and the title would be the frame's on a region page and the author's on a source page, at whatever size the author wrote (the three measured ones use 24, 18 and 24px, bold or semibold).
+
 ## References
 
 - Topic [#41429](https://github.com/objectstack-ai/objectstack/issues/41429) and its cards #41431–#41441.
+- Ruling record [7064921354](https://github.com/objectstack-ai/objectstack/issues/36111#issuecomment-7064921354) on card #36111 (2026-11-21), landed by PR #36131: the shared header on every custom page.
 - [ADR-0065](./0065-sdui-styling-model.md); `ui/docs/adr/0060-product-neutral-renderer.md`; `ui/docs/adr/0054-ui-testability-contract.md`; [ADR-0049](./0049-no-unenforced-security-properties.md); [ADR-0080](./0080-ai-authored-ui-jsx-source.md) and [ADR-0081](./0081-trusted-react-page-tier.md) (source pages).
