@@ -30,15 +30,22 @@ export const Task = ObjectSchema.create({
 
   fields: {
     title: Field.text({ label: 'Title', required: true, searchable: true, maxLength: 200 }),
-    // NOTE: no `inlineEdit` here. A task is added to a project over time, not
-    // entered together with it — so "New Project" must NOT force a Tasks
-    // subtable (that felt heavy/odd). Tasks are added later from the Project
-    // DETAIL page's Tasks related list (`relatedList*` below — the read side).
-    // Inline master-detail entry is reserved for true header+line shapes like
-    // Invoice + Invoice Line (see invoice.object.ts).
+    // A task is added to a project over time, not entered together with it —
+    // so no field group of the project places it, and "New Project" does not
+    // force a Tasks subtable (that felt heavy/odd). Tasks are added later from
+    // the Project DETAIL page's Tasks related list (`relatedList*` below — the
+    // read side). Inline master-detail entry is reserved for true header+line
+    // shapes like Invoice + Invoice Line (see invoice.object.ts).
+    //
+    // `inlineEdit: 'form'` picks the form factor where a task IS placed: the
+    // "New Project + Tasks" workspace page (`project-workspace.page.ts`) draws
+    // a read-only Tasks list whose rows open the task's full form. It places
+    // nothing by itself; an undeclared form factor is the editable grid,
+    // whatever the task's fields (objectstack#41410).
     project: Field.masterDetail('showcase_project', {
       label: 'Project',
       required: true,
+      inlineEdit: 'form',
       relatedListTitle: 'Tasks',
       relatedListColumns: ['title', 'status', 'priority', 'assignee', 'due_date'],
     }),
