@@ -39,6 +39,27 @@ describe('${ctx.browserTimeZone} (objectstack#41301)', () => {
     expect(readBrowserTimeZone()).toBeUndefined();
   });
 
+  it.each(['+01:00', '-05:30', 'Etc/../admin', 'A'.repeat(65)])(
+    'withholds a zone not shaped like an IANA name (%s): the door body carries none, so no door action is refused for it',
+    async (zone) => {
+      vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ timeZone: zone } as Intl.ResolvedDateTimeFormatOptions);
+      expect(readBrowserTimeZone()).toBeUndefined();
+
+      const bodies: unknown[] = [];
+      const dispatch = createServerActionHandler({
+        fetch: async (_url, init) => {
+          bodies.push(JSON.parse(init.body));
+          return { ok: true, status: 200, json: async () => ({ success: true, data: {} }) };
+        },
+        resolveRecordId: () => ({}),
+        browserTimeZone: readBrowserTimeZone,
+      });
+      await dispatch({ type: 'api', name: 'ping', objectName: 'sys_organization', params: {} });
+
+      expect(bodies).toEqual([{ params: {} }]);
+    },
+  );
+
   it('fills an api target before the host handler sees it, percent-encoded', async () => {
     const runner = new ActionRunner({});
     const seen: ActionDef[] = [];

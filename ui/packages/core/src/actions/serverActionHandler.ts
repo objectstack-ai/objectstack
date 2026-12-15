@@ -154,15 +154,27 @@ export interface ServerActionHandlerConfig {
 }
 
 /**
+ * The shape of an IANA time zone name, as the action door admits it: slash-joined
+ * segments of letters, digits, `_`, `+` and `-`, at most 64 characters.
+ */
+const IANA_TIME_ZONE_SHAPE = /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/;
+
+/**
  * The viewer's IANA time zone as the browser reports it
  * (`Intl.DateTimeFormat().resolvedOptions().timeZone`, for example
  * `Asia/Singapore`), or `undefined` when it reports none — the value an action
  * target's `${ctx.browserTimeZone}` hole is filled with (objectstack#41301).
+ * A value not shaped like an IANA name (ECMA-402 also allows an offset such as
+ * `+01:00`) is withheld: the console sends this on every action-door click, and
+ * the door refuses a malformed one, so sending it would cost the viewer every
+ * door action, not only those that read the zone.
  */
 export function readBrowserTimeZone(): string | undefined {
   try {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return typeof zone === 'string' && zone.length > 0 ? zone : undefined;
+    return typeof zone === 'string' && zone.length > 0 && zone.length <= 64 && IANA_TIME_ZONE_SHAPE.test(zone)
+      ? zone
+      : undefined;
   } catch {
     return undefined;
   }

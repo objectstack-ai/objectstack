@@ -42,7 +42,10 @@ describe('${ctx.browserTimeZone} (#41301)', () => {
     expect(parsed.success).toBe(true);
   });
 
-  it.each(['timezone', 'timeZone', 'time_zone', 'tz', 'browserTimezone', 'browser_time_zone', 'userTimeZone'])(
+  it.each([
+    'timezone', 'timeZone', 'time_zone', 'tz', 'browserTimezone', 'browser_time_zone', 'browserTz', 'browserZone',
+    'userTimeZone', 'userTz', 'clientTimeZone', 'localTimeZone', 'ianaTimeZone',
+  ])(
     'a misspelt `${ctx.%s}` is refused, naming ${ctx.browserTimeZone}',
     (root) => {
       const parsed = ActionSchema.safeParse({ ...base, target: `/api/v1/x?timezone=\${ctx.${root}}` });
