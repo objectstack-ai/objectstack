@@ -24,8 +24,6 @@ import { ExecutionContextSchema } from '../kernel/execution-context.zod';
  * The Data Engine acts as the "Driver" layer in the Hexagonal Architecture.
  */
 
-export { DROPPED_FIELDS_REASONS } from './dropped-fields-reasons';
-
 // ==========================================================================
 // 1. Shared Definitions
 // ==========================================================================
@@ -291,6 +289,8 @@ export const EngineUpdateOptionsSchema = lazySchema(() => BaseEngineOptionsSchem
 // --------------------------------------------------------------------------
 // Write observability: silently-dropped write fields (#3407)
 // --------------------------------------------------------------------------
+
+export { DROPPED_FIELDS_REASONS } from './dropped-fields-reasons';
 
 /**
  * One strip event on a write path: the engine dropped caller-supplied field(s)
