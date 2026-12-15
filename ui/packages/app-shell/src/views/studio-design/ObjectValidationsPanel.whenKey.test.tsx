@@ -84,7 +84,7 @@ function expectSpecAccepts(rule: unknown, what: string) {
 /** The types whose new rule waits for its guard before it is written (objectui#11820). */
 const GUARDED = new Set(['script', 'cross_field', 'conditional']);
 /** The types whose new rule waits for its field and message instead (objectstack#26731). */
-const FIELD_RULE_TYPES = new Set(['state_machine', 'format', 'json_schema']);
+const FIELD_TYPES = new Set(['state_machine', 'format', 'json_schema']);
 const GUARD = 'has(record.amount) && record.amount < 0';
 const THEN_GUARD = 'has(record.amount) && record.amount > 1000';
 
@@ -126,7 +126,7 @@ async function addFromMenu(label: string): Promise<Record<string, unknown>> {
       fireEvent.blur(then);
     }
   }
-  if (FIELD_RULE_TYPES.has(type)) {
+  if (FIELD_TYPES.has(type)) {
     expect(onPatch).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByTestId('rule-field'), { key: 'ArrowDown' });
     fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: 'Name (name)' }));
