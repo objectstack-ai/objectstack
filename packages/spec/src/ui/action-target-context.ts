@@ -4,7 +4,8 @@
  * The `${ctx.X}` scope an action `target` interpolates (#41301).
  *
  * An action's `target` (and `onSuccess.navigate`) may carry `${ctx.X}` holes.
- * Two engines fill them, and this is the list both read:
+ * Two engines fill them, and this documents the scope both fill (neither
+ * imports it; each spells its own scope, and this list is kept in step by review):
  *
  *  - the console's action runner (`ActionRunner.interpolateTarget` in
  *    `@object-ui/core`), for a target the browser fetches or opens itself;
@@ -61,11 +62,14 @@ export const ACTION_TARGET_CONTEXT_DESCRIPTIONS: Record<ActionTargetContextMembe
 };
 
 /**
- * The spellings of the zone member an author writes first and that resolve to
- * nothing: compared case-insensitively with `_` / `-` removed. A hole named
- * one of these is refused at parse naming `${ctx.browserTimeZone}`, because
- * at a click it would silently send an empty value (the console blanks an
- * unknown `ctx` hole) or be refused at the door.
+ * The spellings of the zone member an author writes first: compared
+ * case-insensitively with `_` removed. A hole named one of these is refused at
+ * parse naming `${ctx.browserTimeZone}`. A misspelling would otherwise surface
+ * only at the click, as an empty value on the direct road (the console blanks
+ * an unknown `ctx` hole) or as a 400 at the action door. A host may extend the
+ * scope (`context.ctx`), so a host's own member of one of these names is
+ * refused too and must be renamed; plain nouns that are not a spelling of
+ * "time zone" (`zone`, `region`) are left alone for that reason.
  */
 const BROWSER_TIME_ZONE_NEAR_MISSES = new Set([
   // the member itself in another case or with separators (`browserTimezone`,
@@ -73,7 +77,6 @@ const BROWSER_TIME_ZONE_NEAR_MISSES = new Set([
   'browsertimezone',
   'timezone',
   'tz',
-  'zone',
   'browsertz',
   'browserzone',
   'usertimezone',
@@ -95,14 +98,15 @@ export function misspeltBrowserTimeZoneHole(template: string): string | undefine
   for (const match of template.matchAll(CTX_HOLE_RE)) {
     const root = match[1];
     if (root === 'browserTimeZone') continue;
-    if (BROWSER_TIME_ZONE_NEAR_MISSES.has(root.toLowerCase().replace(/[_-]/g, ''))) return root;
+    if (BROWSER_TIME_ZONE_NEAR_MISSES.has(root.toLowerCase().replace(/_/g, ''))) return root;
   }
   return undefined;
 }
 
 /** The refusal for {@link misspeltBrowserTimeZoneHole}'s finding. */
 export function misspeltBrowserTimeZoneHoleRefusal(subject: string, root: string): string {
-  return `${subject} carries \`\${ctx.${root}}\`, which names no member of the action context, so it would `
-    + "send nothing. The viewer's browser time zone is `${ctx.browserTimeZone}` (an IANA name, for example "
-    + '`Asia/Singapore`).';
+  return `${subject} carries \`\${ctx.${root}}\`, a misspelling of the viewer's browser time zone, `
+    + '`${ctx.browserTimeZone}` (an IANA name, for example `Asia/Singapore`). Without a fix it would send '
+    + 'an empty value or be refused at the click. A host that adds its own `ctx` member of this name must '
+    + 'rename it.';
 }

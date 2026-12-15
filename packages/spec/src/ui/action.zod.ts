@@ -2872,9 +2872,12 @@ function refuseUnopenableUrlTarget(subject: string) {
  * (`${ctx.timezone}`, `${ctx.tz}`, …) is refused here, naming the member: the
  * console blanks a `ctx` hole it cannot fill and the action door refuses it at
  * the click, so the misspelling would otherwise surface only as a request that
- * carries no zone. Every other hole is left alone: the `${ctx.*}` scope can be
- * extended by a host (`context.ctx`), so an unknown root is not by itself an
- * error. The member list is `./action-target-context.ts`.
+ * carries no zone. A host may extend the `${ctx.*}` scope (`context.ctx`), so a
+ * host's own member of one of these names is refused too and must be renamed;
+ * every other hole, an unknown root included, is left alone. The member list
+ * and the near-miss set are `./action-target-context.ts`; the page-block rows
+ * (`action:button`, `action:icon`, `action:group` / `action:menu` members)
+ * take the same judgment in `component.zod.ts`.
  */
 function refuseMisspeltBrowserTimeZoneHole(subject: string) {
   return (data: { target?: string }, ctx: z.core.$RefinementCtx): void => {

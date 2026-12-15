@@ -84,6 +84,9 @@ import type { DomainHandlerDeps } from './domain-handler-registry.js';
 // [ADR-0106 D1] The run doors' visibility question: the `/meta` projection's.
 import { actionRunFieldVisibilityRefusal, actionRunMasker, projectActionForCaller } from './action-run-visibility.js';
 
+/** [#41301] The shape of an IANA time zone name the action door admits as `browserTimeZone`. */
+const IANA_TIME_ZONE_SHAPE = /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/;
+
 /**
  * Which door's rules an action call is admitted under — see the module
  * header. `'rest'` is the REST `/actions` door's; `'ai'` adds the four
@@ -693,6 +696,16 @@ async function admitResolvedAction(
     if (browserTimeZone !== undefined && browserTimeZone !== null && typeof browserTimeZone !== 'string') {
         const message = 'The member `browserTimeZone` must be an IANA time zone name (a string), for example `Asia/Singapore`.';
         return invalidBody(`Invalid action body — ${message}`, { field: 'browserTimeZone', code: 'invalid_type', message });
+    }
+    // The shape of an IANA name, as the refusal states: slash-joined segments
+    // of letters, digits, `_`, `+` and `-`, at most 64 characters. A value of
+    // any other shape (`..`, a stray `/`, a query) is refused before it can
+    // reach a hole.
+    if (typeof browserTimeZone === 'string' && browserTimeZone !== ''
+        && (browserTimeZone.length > 64 || !IANA_TIME_ZONE_SHAPE.test(browserTimeZone))) {
+        const message = 'The member `browserTimeZone` must be an IANA time zone name (slash-joined segments of letters, '
+            + 'digits, `_`, `+` and `-`, at most 64 characters), for example `Asia/Singapore`.';
+        return invalidBody(`Invalid action body — ${message}`, { field: 'browserTimeZone', code: 'invalid_format', message });
     }
     // An action not bound to an object accepts no record, on any arm and for
     // any caller: judged on the declaration the call resolved to, never on the

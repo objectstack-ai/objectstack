@@ -650,9 +650,13 @@ door, which rebuilds the request from the declaration: the Console sends the
 zone with the click (the `browserTimeZone` member of the `/actions` body) and
 the door fills the hole from it. A call that sends none — an agent over MCP, a
 REST call without the member — is refused **400** naming the hole, as for any
-hole the door cannot fill. A misspelling such as `${ctx.timezone}` or
-`${ctx.tz}` is refused when the action is saved or validated (`os validate`),
-naming `${ctx.browserTimeZone}`. It is not the organization's reference time
+hole the door cannot fill, and a `browserTimeZone` that is not shaped like an
+IANA name is refused as an invalid body. A misspelling such as
+`${ctx.timezone}` or `${ctx.tz}` is refused when the action is saved or
+validated (`os validate`), naming `${ctx.browserTimeZone}`: on an action's
+`target`, an `element:button`'s inline action, and a page's `action:button`,
+`action:icon`, `action:group` and `action:menu` blocks. A host that adds its own
+`ctx` member under one of those names must rename it. It is not the organization's reference time
 zone, which the server reads from its localization settings.
 
 ## Permissions and visibility
