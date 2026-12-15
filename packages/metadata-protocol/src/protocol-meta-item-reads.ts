@@ -447,10 +447,11 @@ export async function servedFromDisabledHolder(
 
 /**
  * [ADR-0150 D3, red line 2] Is the MetadataService's answer to a read that
- * names a package (`?package=X`) another package's item? Asked only where the
- * exact qualifier admitted no address ({@link admitExactQualifier}: a type
- * outside the set ADR-0150 addresses by `(package, name)`, a `doc` among
- * them), so no check below the layers replaces such an answer.
+ * names a package (`?package=X`) another package's item? Asked by a read only
+ * where the exact qualifier admitted no address ({@link admitExactQualifier}:
+ * a type outside the set ADR-0150 addresses by `(package, name)`, a `doc`
+ * among them), so no check below the layers replaces such an answer; and by
+ * the save's credential carry-forward at a package address of any type.
  *
  * The service keeps such a type by name alone: the item of the package
  * registered last. Served at step 2, it answered X's address with that
@@ -484,7 +485,8 @@ export function serviceCopyOfAnotherPackage(
 /**
  * [ADR-0150 D3/D5, red line 2] The item the code layers (the artifact lookup
  * and the registry) answer at an address naming a package (`?package=X`) of
- * a type the exact qualifier does not judge: X's own item. Another package's
+ * a type the exact qualifier does not judge, and to the save's credential
+ * carry-forward at such an address of any type: X's own item. Another package's
  * item ({@link serviceCopyOfAnotherPackage}'s test, applied to the code
  * layers' answer) is replaced by the registry's package slot for X.
  *

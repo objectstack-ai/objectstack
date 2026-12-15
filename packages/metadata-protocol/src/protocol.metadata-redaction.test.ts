@@ -59,6 +59,7 @@ import '@objectstack/lint';
 // consumed inside this package only.
 import { redactedPathsCarriedForward } from './metadata-redaction.js';
 import { NO_PACKAGE_SCOPED_READS } from './no-package-scoped-reads.testkit.js';
+import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
 
 interface Row {
     id: string;
@@ -1945,4 +1946,172 @@ describe('the connector doors judge a provider URL the way a URL parser reads it
             expect(parserReadsProviderCredential(servedUrl), JSON.stringify(servedUrl)).toBe(false);
         }
     });
+});
+
+// ---------------------------------------------------------------------------
+// A first save at a package address carries only that package's own credential
+// ---------------------------------------------------------------------------
+//
+// The rule: with no stored row at the address a save names, the credential
+// carry-forward starts from the code layer, and at a package address that is
+// the package's own item or none. It carries that package's own withheld
+// credential, or none, for every type whose items carry one, the types
+// addressed by `(package, name)` included; never another package's.
+//
+// The registry double below holds each package's item in that package's slot
+// (`getPackageScopedItem`) and answers a read naming a package that holds none
+// with the first item registered, as a registry's composite does. Each
+// package declares its own namespace, so a package's save of a name another
+// package ships is its own item, which the seal does not judge (ADR-0150 D2).
+// A package's save of a name it ships itself stays sealed, so the CONTROL for
+// its own shipped credential reads the carry-forward's code layer directly,
+// as the datasource pin in objectql's exact-qualifier suite does.
+
+const OWN_PKG = 'com.acme.alpha';
+const OTHER_PKG = 'com.acme.beta';
+const THIRD_PKG = 'com.acme.gamma';
+
+const tagOf = (pkg: string) => pkg.split('.').pop()!;
+const credentialOf = (pkg: string) => `Bearer ${tagOf(pkg)}-connector-credential`;
+const hookSecretOf = (pkg: string) => `${tagOf(pkg)}-hook-secret`;
+
+/** A connector as a package ships it, its credential in a withheld `providerConfig` position. */
+function shippedConnector(pkg: string) {
+    return {
+        name: 'vendor_api',
+        label: `${tagOf(pkg)} connector`,
+        type: 'api',
+        provider: 'rest',
+        providerConfig: { baseUrl: `https://${tagOf(pkg)}.example/v1`, headers: { Authorization: credentialOf(pkg) } },
+        auth: { type: 'bearer', credentialRef: `${tagOf(pkg).toUpperCase()}_TOKEN` },
+    };
+}
+
+/** What a package's author sends on a first save: its own endpoint, no credential typed in. */
+function savedConnector(pkg: string) {
+    const { providerConfig, ...rest } = shippedConnector(pkg);
+    return { ...rest, label: `${tagOf(pkg)} connector, saved`, providerConfig: { baseUrl: providerConfig.baseUrl } };
+}
+
+/** A flow as a package ships it, its credential on the start node. */
+function shippedHookFlow(pkg: string) {
+    const flow = storedInboundFlow(hookSecretOf(pkg));
+    return { ...flow, label: `${tagOf(pkg)} hook` };
+}
+
+/** What a package's author sends on a first save of the flow: the served form, no secret typed in. */
+function savedHookFlow(pkg: string) {
+    const flow = shippedHookFlow(pkg);
+    return {
+        ...flow,
+        label: `${tagOf(pkg)} hook, saved`,
+        nodes: flow.nodes.map((node: any) => {
+            if (node.type !== 'start') return node;
+            const { secret: _s, ...config } = node.config;
+            void _s;
+            return { ...node, config };
+        }),
+    };
+}
+
+/**
+ * A stub engine whose registry ships `type`/`name` from each of `holders`, in
+ * that registration order, each item stamped with its package.
+ */
+function makePackagesEngine(type: string, name: string, holders: readonly string[], ship: (pkg: string) => Record<string, unknown>) {
+    const stub = makeStubEngine();
+    const slots = new Map<string, Record<string, unknown>>();
+    for (const pkg of holders) slots.set(pkg, { ...ship(pkg), _packageId: pkg });
+    const installed = new Set([OWN_PKG, OTHER_PKG, THIRD_PKG, TEST_PKG]);
+    const ours = (t: string, n: string) => (PLURAL_TO_SINGULAR[t] ?? t) === type && n === name;
+    const firstRegistered = () => slots.values().next().value;
+    Object.assign(stub.engine.registry, {
+        getPackage: (id: string) => (installed.has(id) ? { manifest: { id, name: id, version: '1.0.0', type: 'app', namespace: tagOf(id) } } : undefined),
+        getItem: (t: string, n: string, pkg?: string) => {
+            if (!ours(t, n)) return undefined;
+            const item = (pkg !== undefined ? slots.get(pkg) : undefined) ?? firstRegistered();
+            return item === undefined ? undefined : structuredClone(item);
+        },
+        getPackageScopedItem: (t: string, n: string, pkg: string) => {
+            const item = ours(t, n) ? slots.get(pkg) : undefined;
+            return item === undefined ? undefined : structuredClone(item);
+        },
+        listItems: (t: string) => ((PLURAL_TO_SINGULAR[t] ?? t) === type ? [...slots.values()].map((item) => structuredClone(item)) : []),
+    });
+    return stub;
+}
+
+const savedRowAt = (rows: Map<string, Row>, type: string, pkg: string) =>
+    Array.from(rows.values()).find((r) => r.type === type && r.package_id === pkg && r.state === 'active');
+
+/** The registration orders each case runs in: the other holders in both orders, and the saving package's item first and last. */
+const byOrder = (orders: readonly (readonly string[])[]) => orders.map((holders) => [holders.join(' then '), holders] as const);
+const OTHER_HOLDERS = byOrder([[OTHER_PKG], [OTHER_PKG, THIRD_PKG], [THIRD_PKG, OTHER_PKG]]);
+const WITH_OWN = byOrder([[OWN_PKG, OTHER_PKG], [OTHER_PKG, OWN_PKG]]);
+
+describe('a first save at a package address carries only that package\'s own credential', () => {
+    beforeEach(() => registerMetadataTypeRedactor('flow', flowStandInRedactor));
+    afterEach(() => registerMetadataTypeRedactor('connector', BUILTIN_CONNECTOR_REDACTOR));
+
+    it.each(OTHER_HOLDERS)('connector: a package holding no item of the name carries no credential (registered %s)', async (_order, holders) => {
+        expect(hasMetadataRedactor('connector'), 'the connector redactor is registered').toBe(true);
+        const { engine, rows } = makePackagesEngine('connector', 'vendor_api', holders, shippedConnector);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        await protocol.saveMetaItem({ type: 'connector', name: 'vendor_api', item: savedConnector(OWN_PKG), packageId: OWN_PKG });
+        const row = savedRowAt(rows, 'connector', OWN_PKG);
+        expect(row, 'the save stored its row at its own package').toBeDefined();
+        const body = JSON.parse(row!.metadata);
+        expect(body.providerConfig).toEqual({ baseUrl: `https://${tagOf(OWN_PKG)}.example/v1` });
+        expect(allStrings(Array.from(rows.values()))).toEqual(expect.not.arrayContaining(holders.map(credentialOf)));
+    });
+
+    it.each(OTHER_HOLDERS)('flow: a package holding no item of the name carries no credential (registered %s)', async (_order, holders) => {
+        const { engine, rows } = makePackagesEngine('flow', 'inbound_hook', holders, shippedHookFlow);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const outcome = await protocol.saveMetaItem({ type: 'flow', name: 'inbound_hook', item: savedHookFlow(OWN_PKG), packageId: OWN_PKG })
+            .then(() => 'saved', (err: { code?: string; status?: number }) => `${err.status} ${err.code}`);
+        // Either outcome keeps the rule: a stored row without the secret, or a
+        // refusal that stores nothing. Neither carries another package's.
+        expect(allStrings(Array.from(rows.values()))).toEqual(expect.not.arrayContaining(holders.map(hookSecretOf)));
+        const row = savedRowAt(rows, 'flow', OWN_PKG);
+        if (outcome === 'saved') expect(startNodeOf(JSON.parse(row!.metadata)).config.secret).toBeUndefined();
+        else expect(row).toBeUndefined();
+    });
+
+    it.each(WITH_OWN)('CONTROL — a package that ships the name carries its own credential, connector and flow (registered %s)', async (_order, holders) => {
+        const cases = [
+            { type: 'connector', name: 'vendor_api', ship: shippedConnector, save: savedConnector, credential: (item: any) => item?.providerConfig?.headers?.Authorization, own: credentialOf(OWN_PKG) },
+            { type: 'flow', name: 'inbound_hook', ship: shippedHookFlow, save: savedHookFlow, credential: (item: any) => startNodeOf(item)?.config?.secret, own: hookSecretOf(OWN_PKG) },
+        ] as const;
+        for (const c of cases) {
+            const { engine } = makePackagesEngine(c.type, c.name, holders, c.ship);
+            const protocol = new ObjectStackProtocolImplementation(engine) as unknown as {
+                readCodeLayerForCarryForward(type: string, name: string, packageId: string | null): Promise<unknown>;
+            };
+            const codeLayer = await protocol.readCodeLayerForCarryForward(c.type, c.name, OWN_PKG);
+            expect(codeLayer, `${c.type}: the code layer at its own package`).toBeDefined();
+            expect(c.credential(carryForwardRedactedValues(c.type, c.save(OWN_PKG), codeLayer)), c.type).toBe(c.own);
+        }
+    });
+
+    it.each(OTHER_HOLDERS)('CONTROL — connector: a package\'s own stored item keeps its own credential across a save of the served form (registered %s)', async (_order, holders) => {
+        const { engine, rows } = makePackagesEngine('connector', 'vendor_api', holders, shippedConnector);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        await protocol.saveMetaItem({ type: 'connector', name: 'vendor_api', item: shippedConnector(OWN_PKG), packageId: OWN_PKG });
+        const served: any = redactMetadataItem('connector', JSON.parse(savedRowAt(rows, 'connector', OWN_PKG)!.metadata));
+        expect(served.providerConfig.headers, 'the read withholds it').toBeUndefined();
+        await protocol.saveMetaItem({ type: 'connector', name: 'vendor_api', item: { ...served, label: 'edited' }, packageId: OWN_PKG });
+        const body = JSON.parse(savedRowAt(rows, 'connector', OWN_PKG)!.metadata);
+        expect([body.label, body.providerConfig.headers]).toEqual(['edited', { Authorization: credentialOf(OWN_PKG) }]);
+    });
+
+    it.each([['connector', 'vendor_api', shippedConnector], ['flow', 'inbound_hook', shippedHookFlow]] as const)(
+        'CONTROL — %s: an address naming no package reads the code layer as before', async (type, name, ship) => {
+            const { engine } = makePackagesEngine(type, name, [OTHER_PKG, THIRD_PKG], ship);
+            const protocol = new ObjectStackProtocolImplementation(engine) as unknown as {
+                readCodeLayerForCarryForward(type: string, name: string, packageId: string | null): Promise<unknown>;
+            };
+            const codeLayer = await protocol.readCodeLayerForCarryForward(type, name, null);
+            expect((codeLayer as { label?: string } | undefined)?.label).toBe(ship(OTHER_PKG).label);
+        });
 });
