@@ -161,20 +161,21 @@ export interface DeclaredMenuTargetQuery {
   skipIds: readonly string[];
   /** A console path that must never be the target (a loop back to where the person is). */
   isLoop: (consolePath: string) => boolean;
-  /** Sub-groups whose rows are not this query's: skipped at every depth below the group path. */
+  /**
+   * Direct children of the group whose rows are not this query's, skipped with
+   * everything under them. Only direct children: the account menu drops the
+   * same children by the same predicate (`accountMenuSections`), so a group
+   * nested deeper is an ordinary group to both.
+   */
   skipGroup?: (item: NavigationItem) => boolean;
 }
 
-function leavesOf(
-  items: readonly NavigationItem[] | undefined,
-  skipGroup?: (item: NavigationItem) => boolean,
-): NavigationItem[] {
+function leavesOf(items: readonly NavigationItem[] | undefined): NavigationItem[] {
   const out: NavigationItem[] = [];
   for (const item of items ?? []) {
     if (!item || item.type === 'separator') continue;
-    if (item.type === 'group') {
-      if (!skipGroup?.(item)) out.push(...leavesOf(item.children, skipGroup));
-    } else out.push(item);
+    if (item.type === 'group') out.push(...leavesOf(item.children));
+    else out.push(item);
   }
   return out;
 }
@@ -190,7 +191,7 @@ function groupAt(
     if (!group) return undefined;
     level = group.children;
   }
-  return leavesOf(level, skipGroup);
+  return leavesOf(skipGroup ? level?.filter((item) => !skipGroup(item)) : level);
 }
 
 /**

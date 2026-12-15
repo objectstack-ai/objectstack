@@ -34,6 +34,7 @@ import {
   legacyOrganizationAddress,
   legacyOrganizationTargetFrom,
 } from '../hostMenuTarget';
+import { accountMenuSections } from '../../layout/accountMenuNav';
 
 const ORGS_PAGE = '/apps/cloud_control/page/organization_switch';
 const MEMBERS_PAGE = '/apps/cloud_control/page/organization_members';
@@ -113,6 +114,15 @@ describe('hostOrganizationPageTargetFrom — a kind takes the first openable row
     const apps = [accountApp([kindGroup('members', [row('nav_cloud_members', MEMBERS_PAGE)]), row('nav_cloud_my_organizations', ORGS_PAGE)])];
     expect(hostOrganizationsTargetFrom(apps, ROOT)?.href).toBe(ORGS_PAGE);
     expect(hostOrganizationsTargetFrom([accountApp([kindGroup('members', [row('nav_cloud_members', MEMBERS_PAGE)])])], ROOT)).toBeNull();
+  });
+
+  // The menu and the redirect agree on what a kind group is: a direct child of
+  // the organization section, by the one predicate (`isOrganizationPageGroup`).
+  it('a kind group nested below a direct child is an ordinary group: the one target reads it, as the menu draws it, and no kind reads it', () => {
+    const nested = [accountApp([{ id: 'grp_other', type: 'group', label: 'other', children: [kindGroup('members', [row('nav_cloud_members', MEMBERS_PAGE)])] }])];
+    expect(hostOrganizationsTargetFrom(nested, ROOT)?.href).toBe(MEMBERS_PAGE);
+    expect(accountMenuSections(nested[0]!.navigation as never).organization.map((r) => r.id)).toEqual(['nav_cloud_members']);
+    expect(hostOrganizationPageTargetFrom(nested, 'members', ROOT)).toBeNull();
   });
 
   it('a kind row that loops under /organizations falls to the next row of its group, else to none', () => {

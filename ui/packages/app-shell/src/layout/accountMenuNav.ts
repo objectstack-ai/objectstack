@@ -16,7 +16,10 @@
  *    ({@link ORGANIZATION_PAGE_GROUP_IDS}): groups a host contributes into the
  *    organization section to say which of its pages a legacy organization
  *    address of that kind opens (objectstack#41305, `hostMenuTarget.tsx`).
- *    They are declarations, not menu rows: the menu draws none of them.
+ *    They are declarations, not menu rows: the menu draws none of them. Only
+ *    a direct child of the organization section is one; the console's
+ *    redirect reads them at that depth too, and a group of that id nested
+ *    deeper is an ordinary group to both.
  *  - `grp_account_menu_admin`: the administration section (Setup), after the
  *    preferences.
  *  - every other child of `grp_account_menu` — its own leaves, a row a package

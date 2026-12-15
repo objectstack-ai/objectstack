@@ -51,7 +51,7 @@ describe('accountMenuSections (objectstack#39901)', () => {
 
   // objectstack#41305 — a host's per-kind page groups are declarations the
   // legacy organization addresses read, not menu rows.
-  it('draws no row of the organization page groups, at any depth below them', () => {
+  it('draws no row of the organization page groups, at any depth below them; only a direct child of the section is one', () => {
     const sections = accountMenuSections(
       declared({
         organization: [
@@ -59,7 +59,7 @@ describe('accountMenuSections (objectstack#39901)', () => {
           group('grp_account_menu_organization_members', [leaf('nav_cloud_members')]),
           group('grp_account_menu_organization_invitations', [group('grp_inner', [leaf('nav_cloud_invitations')])]),
           group('grp_account_menu_organization_settings', [leaf('nav_cloud_settings')]),
-          group('grp_other', [leaf('nav_other')]),
+          group('grp_other', [leaf('nav_other'), group('grp_account_menu_organization_settings', [leaf('nav_nested')])]),
         ],
       }),
     );
@@ -68,6 +68,7 @@ describe('accountMenuSections (objectstack#39901)', () => {
       'nav_account_menu_create_organization',
       'nav_cloud_organizations',
       'nav_other',
+      'nav_nested',
     ]);
   });
 
