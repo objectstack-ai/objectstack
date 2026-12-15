@@ -324,13 +324,16 @@ describe('item 4 — the anonymous public-form door on a booted stack', () => {
     const seen = engineFor(subject);
     expect(seen, 'one insert reached the engine').toHaveLength(1);
     // The route's context, whole: the form's one-object grant, the guest set,
-    // anonymous, and the guest principal kind. No user, no system principal,
+    // anonymous, the guest principal kind, and the visitor's locale (the
+    // deployment default here, as no Accept-Language is sent) so a rule's
+    // refusal renders in the visitor's language. No user, no system principal,
     // nothing else.
     expect(seen[0].context).toEqual({
       publicFormGrant: { object: REQUEST },
       permissions: ['guest_portal'],
       anonymous: true,
       principalKind: 'guest',
+      locale: 'en',
     });
   });
 
