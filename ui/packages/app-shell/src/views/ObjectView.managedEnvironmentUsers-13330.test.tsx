@@ -206,7 +206,7 @@ describe('objectui#13330 — Setup → Users on a managed environment', () => {
   it('says where people are invited, in one line above the list', async () => {
     mountUsers({ admin: true, cloudManaged: true });
     const line = await screen.findByTestId('managed-users-invite-line', undefined, { timeout: 5000 });
-    expect(line).toHaveTextContent(/Invite people to your organization there/);
+    expect(line).toHaveTextContent(/invite people in your cloud organization/);
   });
 
   it('marks the users who hold nothing beyond the baseline, and only them — a position grants by its definition, never by its name', async () => {

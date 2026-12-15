@@ -1139,16 +1139,21 @@ function actionCall(name: string, userId: string, collected: Record<string, unkn
 // `target`. CONTROL: an action whose door needs the plugin stays hidden there.
 
 describe('[#33759] Ban / Unban are offered and work without the admin plugin', () => {
+  // [#41302] On a managed kernel a person's row is offered the managed pair
+  // (Deactivate User / Reactivate (Resend Invitation)), the same two doors in
+  // words that name the hosting organization; the plain pair is hidden there.
   it.each([
-    ['unmanaged', false],
-    ['managed', true],
-  ] as const)('%s kernel: Ban is offered and refuses the next session, then Unban is offered and restores it', async (_kind, managed) => {
+    ['unmanaged', false, 'ban_user', 'unban_user'],
+    ['managed', true, 'deactivate_managed_user', 'reactivate_managed_user'],
+  ] as const)('%s kernel: deactivation is offered and refuses the next session, then reactivation is offered and restores it', async (_kind, managed, banName, unbanName) => {
     const s = managed ? await managedStage() : await stage();
     expect((s.manager.getPublicConfig() as any).features.admin, 'this kernel serves features.admin off').toBe(false);
 
-    expect(offeredOn(s, 'ban_user', s.row(EMAILS.member)!)).toBe(true);
-    expect(offeredOn(s, 'unban_user', s.row(EMAILS.member)!)).toBe(false);
-    const ban = actionCall('ban_user', s.ids.member, { banReason: 'left the company' });
+    expect(offeredOn(s, banName, s.row(EMAILS.member)!)).toBe(true);
+    expect(offeredOn(s, unbanName, s.row(EMAILS.member)!)).toBe(false);
+    if (managed) expect(offeredOn(s, 'ban_user', s.row(EMAILS.member)!), 'the plain pair is hidden on a managed person').toBe(false);
+    const ban = actionCall(banName, s.ids.member, { banReason: 'left the company' });
+    expect(ban.path).toBe('/admin/ban-user');
     const banned = await s.fire(ban.path, ban.body, s.bearers.admin);
     expect(banned.status, await banned.clone().text()).toBe(200);
     expect(s.row(EMAILS.member)!.banned).toBe(true);
@@ -1158,9 +1163,11 @@ describe('[#33759] Ban / Unban are offered and work without the admin plugin', (
     expect(refused.code).toBe(BANNED_USER_SESSION_REFUSAL.code);
     expect(s.rowsOf('sys_session', s.ids.member)).toHaveLength(0);
 
-    expect(offeredOn(s, 'unban_user', s.row(EMAILS.member)!)).toBe(true);
-    expect(offeredOn(s, 'ban_user', s.row(EMAILS.member)!)).toBe(false);
-    const unban = actionCall('unban_user', s.ids.member);
+    expect(offeredOn(s, unbanName, s.row(EMAILS.member)!)).toBe(true);
+    expect(offeredOn(s, banName, s.row(EMAILS.member)!)).toBe(false);
+    if (managed) expect(offeredOn(s, 'unban_user', s.row(EMAILS.member)!), 'the plain pair is hidden on a managed person').toBe(false);
+    const unban = actionCall(unbanName, s.ids.member);
+    expect(unban.path).toBe('/admin/unban-user');
     const unbanned = await s.fire(unban.path, unban.body, s.bearers.admin);
     expect(unbanned.status, await unbanned.clone().text()).toBe(200);
     expect(s.row(EMAILS.member)!.banned).toBe(false);

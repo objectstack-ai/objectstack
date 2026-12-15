@@ -100,7 +100,7 @@ const AGENT_ROW = `has(record.principal_kind) && record.principal_kind == "agent
  * deactivated person from it and invites a reactivated one again
  * (`EnvironmentUserHost.userDeactivated` / `userReactivated`).
  */
-const PLAIN_BAN_PAIR_ROW = `(!(has(features.cloudManaged) && features.cloudManaged == true) || (${AGENT_ROW}))`;
+const PLAIN_BAN_PAIR_ROW = `!(has(features.cloudManaged) && features.cloudManaged == true && !(${AGENT_ROW}))`;
 
 /**
  * [#41302] The managed pair's row: a cloud-managed environment, a person
@@ -375,7 +375,7 @@ export const SysUser = ObjectSchema.create({
     // the hosting organization (`userDeactivated`, asked before the ban; an
     // organization owner or admin is refused there and changed in the cloud
     // console), and reactivating sends them a new invitation
-    // (`userReactivated`): Setup → Users then shows the host's roster state
+    // (`userReactivated`): the Users list then shows the host's roster state
     // 「已移出组织 · 已停用」 on the row (`admin/roster-states`). No `ai`
     // block: the agent keeps calling Ban / Unban, whose doors these are.
     {
