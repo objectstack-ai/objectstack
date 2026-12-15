@@ -458,7 +458,7 @@ describe('a stalled session never hangs its taker: each statement sent to take t
   });
 
   it('mysql: the blocking wait is bounded by GET_LOCK\'s own whole seconds plus the bound', async () => {
-    const f = fakeDriver('mysql', (sql, bindings) => (bindings.length === 2 ? NEVER() : { locked: 0 }));
+    const f = fakeDriver('mysql', (_sql, bindings) => (bindings.length === 2 ? NEVER() : { locked: 0 }));
     const refuse = vi.fn(() => new Error('refused'));
     // 1.5 s rounds up to GET_LOCK's 2 s, as before.
     await stallsFor(
