@@ -118,9 +118,12 @@ through the transactional batch.
   `columns` / `inlineColumns`.
 - **Running total**: drawn only where declared: `inlineAmountField` on the
   child's relationship field, or `amountField` on a page master-detail entry.
-  With neither, no totals line and no tax stack are drawn. Nothing is derived:
-  not by field name, not by a computed column, not by the last currency or
-  numeric column.
+  With neither, no totals line and no tax stack are drawn. Nothing is derived
+  from the grid's columns: not by field name, not by a computed column, not by
+  the last currency or numeric column. One documented default remains: a page
+  master-detail entry that declares `totalField` and no `amountField` sums the
+  child column `amount` (the entry's `amountField` default); whether it
+  survives the ruling is open with the maintainer.
 - **Only `inlineEdit` children are inlined.** `master_detail` ≠ "show in the
   entry form": comments, attachments, audit, activity are commonly
   `master_detail` (cascade delete) but are associations, not line items, and
@@ -129,7 +132,8 @@ through the transactional batch.
 > **Amended 2026-12-15** (ruling 7720512413, ask 3 of #41075):
 > 「那就这样吧，元数据明确写了合计的才合计」. The running total is drawn only
 > where the metadata declares one; the former first-numeric/currency-column
-> rule is withdrawn. Implemented by #41423.
+> rule is withdrawn. Implemented by #41423. Still open: the page entry's
+> `amount` default when only `totalField` is declared.
 
 ### Read-side mirror: detail-page related lists
 
