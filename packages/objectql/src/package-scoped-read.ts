@@ -127,6 +127,11 @@ export const PACKAGE_SCOPED_READ_TYPES = Object.freeze([
   // [ADR-0150 addendum 2026-11-25, reader 5] `/meta/knowledge_source/NAME` and
   // its `?package=` qualifier: a bare source name two packages hold is refused.
   'knowledge_source',
+  // [ADR-0150 D5] `/meta/hook/NAME`: a bare hook name two code packages ship
+  // is refused naming both, where the first registered answered. Binding and
+  // dispatch never read a hook by name here: they list every hook and keep
+  // each package's.
+  'hook',
 ] as const);
 
 /** A type whose by-name readers consult `(package, name)` ({@link PACKAGE_SCOPED_READ_TYPES}). */
