@@ -228,6 +228,12 @@ import {
   describeEffectiveAccess,
   type EffectiveAccessHost,
 } from './security-plugin-effective-access.js';
+// [#41279, #41282 ruling ①] What a position grants, per object — one
+// computation for the position page and the access overview.
+import {
+  describePositionObjectAccess,
+  type PositionAccessHost,
+} from './security-plugin-position-access.js';
 // [#25223 cut 10] The record-sharing verdicts: the read filter, the edit gate,
 // the write-depth stash, the tri-state write verdict, the pre-image floor
 // decision and the delegator's own floor knobs; the methods of the same names
@@ -317,6 +323,7 @@ import {
   type ControlledByParentWriteDenialLeg,
   type ControlledByParentWriteOutcome,
   type PositionGrantSummary,
+  type PositionObjectAccess,
   type ExplainAccessRequest,
   type EffectiveAccess,
 } from '@objectstack/spec/contracts';
@@ -2384,7 +2391,7 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readTenancyPosture = () => this.tenancyPosture;
       const readEpoch = () => this.epoch;
-      const host: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeEffectiveAccess' | 'describePositionGrants' | 'epoch' | 'explainAccessForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+      const host: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeEffectiveAccess' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
         acceptedDefaultPermissionSets: this.acceptedDefaultPermissionSets,
         baselinePermissionSets: this.baselinePermissionSets,
         bootstrapPermissionSets: this.bootstrapPermissionSets,
@@ -2397,6 +2404,7 @@ export class SecurityPlugin implements Plugin {
         get delegatedAdminGate() { return readDelegatedAdminGate(); },
         describeEffectiveAccess: (...a) => this.describeEffectiveAccess(...a),
         describePositionGrants: (...a) => this.describePositionGrants(...a),
+        describePositionObjectAccess: (...a) => this.describePositionObjectAccess(...a),
         get epoch() { return readEpoch(); },
         explainAccessForCaller: (...a) => this.explainAccessForCaller(...a),
         getAuthoredRowWriteFilter: (...a) => this.getAuthoredRowWriteFilter(...a),
@@ -4125,8 +4133,19 @@ export class SecurityPlugin implements Plugin {
     context?: any,
   ): Promise<Readonly<Record<string, EffectiveObjectPermission>>> {
     const sets = await this.resolvePermissionSetsForContext(context);
+    return Object.freeze(buildEffectiveObjectPermissions(sets, this.effectiveObjectPermissionsSource()));
+  }
+
+  /**
+   * The schema source this plugin hands `buildEffectiveObjectPermissions` —
+   * ONE literal for {@link getEffectiveObjectPermissions} and
+   * {@link describePositionObjectAccess} (#41279), so a position's described
+   * access is merged against the same registry, the same disabled packages and
+   * the same write gate as a holder's own map.
+   */
+  private effectiveObjectPermissionsSource(): Parameters<typeof buildEffectiveObjectPermissions>[1] {
     const ql = this.ql;
-    return Object.freeze(buildEffectiveObjectPermissions(sets, {
+    return {
       // The registry view is engine-local (`unknown[]` on the contract); the
       // seed reads only `name` / `enable` off each entry.
       allSchemas: () => ql?.registry?.getAllObjects?.(),
@@ -4138,7 +4157,35 @@ export class SecurityPlugin implements Plugin {
       // it: a read-only external object grants no write `can()` reads.
       isExternalWriteForbidden: engineExternalWriteForbidden(ql),
       logger: this.logger,
-    }));
+    };
+  }
+
+  /**
+   * [#41279, #41282 ruling ①] `ISecurityService.describePositionObjectAccess` —
+   * what a holder of `position` alone is granted, per object.
+   * The body lives in `security-plugin-position-access.ts` (see `PositionAccessHost`).
+   */
+  private describePositionObjectAccess(
+    position: string,
+    options?: { includeEveryone?: boolean },
+    context?: any,
+  ): Promise<PositionObjectAccess> {
+    const readLogger = () => this.logger;
+    const readMetadata = () => this.metadata;
+    const readPermissionEvaluator = () => this.permissionEvaluator;
+    const readQl = () => this.ql;
+    const host: PositionAccessHost = {
+      baselinePermissionSets: this.baselinePermissionSets,
+      bootstrapPermissionSets: this.bootstrapPermissionSets,
+      get logger() { return readLogger(); },
+      get metadata() { return readMetadata(); },
+      get permissionEvaluator() { return readPermissionEvaluator(); },
+      get ql() { return readQl(); },
+      dbLoaderForContext: (...a) => this.dbLoaderForContext(...a),
+      getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
+      effectiveObjectPermissionsSource: () => this.effectiveObjectPermissionsSource(),
+    };
+    return describePositionObjectAccess.call(host, position, options, context);
   }
 
   /**

@@ -114,6 +114,7 @@ export interface SecurityServiceHost {
   checkControlledByParentWrite: SecurityPlugin['checkControlledByParentWrite'];
   declareEveryone: SecurityPlugin['declareEveryone'];
   describePositionGrants: SecurityPlugin['describePositionGrants'];
+  describePositionObjectAccess: SecurityPlugin['describePositionObjectAccess'];
   describeEffectiveAccess: SecurityPlugin['describeEffectiveAccess'];
   explainAccessForCaller: SecurityPlugin['explainAccessForCaller'];
   getAuthoredRowWriteFilter: SecurityPlugin['getAuthoredRowWriteFilter'];
@@ -131,7 +132,7 @@ export interface SecurityServiceHost {
 
 /** The `security` service registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerSecurityService(
-  this: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeEffectiveAccess' | 'describePositionGrants' | 'epoch' | 'explainAccessForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
+  this: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeEffectiveAccess' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -372,6 +373,11 @@ export function registerSecurityService(
       // holders and the sets in force — for the position catalog's list.
       describePositionGrants: (positions: readonly string[], context?: any) =>
         this.describePositionGrants(positions, context),
+      // [#41279, #41282 ruling ①] What a holder of one position alone is
+      // granted, per object — the one computation the position page's 能做什么
+      // tab and the access overview read.
+      describePositionObjectAccess: (position: string, options?: { includeEveryone?: boolean }, context?: any) =>
+        this.describePositionObjectAccess(position, options, context),
       // [ADR-0090 D6] First-class access explanation. Same code paths as
       // the middleware (resolution/evaluator/RLS compiler) — explained by
       // construction. Explaining ANOTHER user requires `manage_users`.

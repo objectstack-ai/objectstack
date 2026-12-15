@@ -135,6 +135,13 @@ const EMPTY_KEY_REMEDIES: ReadonlyArray<readonly ['object' | 'userId', string]> 
 export const EFFECTIVE_ACCESS_QUERY_PARAMS: readonly string[] = [];
 
 /**
+ * [#41279] `GET {basePath}/security/positions/:name/object-access` reads one
+ * query parameter, `includeEveryone` (`true` or `false`): its closed set
+ * (AGENTS.md, route rule 5).
+ */
+export const POSITION_OBJECT_ACCESS_QUERY_PARAMS: readonly string[] = ['includeEveryone'];
+
+/**
  * Register the access-explanation endpoints —
  * `RestServer#registerSecurityExplainEndpoints`' body, called by that method
  * with the server as `this`. The method's own docblock, which the published
@@ -555,6 +562,84 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
         handler: effectiveAccessHandler,
         metadata: {
             summary: "A user's effective permission sets, each with its origin: default binding, position, direct grant or derived standing (ADR-0090 D6/D12)",
+            tags: ['security'],
+        },
+    });
+
+    /**
+     * [#41279, #41282 ruling ①] What a holder of one position alone is
+     * granted, per object.
+     *
+     *   GET {basePath}/security/positions/:name/object-access[?includeEveryone=true]
+     *
+     * Relays the security service's `describePositionObjectAccess`, the spec
+     * member whose docblock is the contract: the door decides no access of
+     * its own. It describes the position and permission-set catalogs, which
+     * every authenticated caller of `/meta` already reads, so it insists only
+     * on an authenticated caller, as those reads do.
+     *
+     * `includeEveryone` is the one query parameter (AGENTS.md route rule 5),
+     * `true` or `false`; anything else is refused `400 VALIDATION_ERROR`, never
+     * read as `false`. A security service without the member answers `501`,
+     * never an empty description.
+     */
+    const positionObjectAccessHandler = async (req: any, res: any) => {
+        try {
+            const environmentId = isScoped ? req.params?.environmentId : undefined;
+            const context = await this.resolveExecCtx(environmentId, req);
+            if (this.enforceAuth(req, res, context)) return;
+            if (!context?.userId) {
+                return respondError(
+                    res, 401, 'UNAUTHORIZED',
+                    'The position object-access endpoint requires an authenticated caller.',
+                );
+            }
+            const unknownQuery = unknownQueryParamRefusalMessage(req.query, POSITION_OBJECT_ACCESS_QUERY_PARAMS);
+            if (unknownQuery !== undefined) return respondError(res, 400, 'VALIDATION_ERROR', unknownQuery);
+            const raw = req.query?.includeEveryone;
+            if (raw !== undefined && raw !== 'true' && raw !== 'false') {
+                return respondError(
+                    res, 400, 'VALIDATION_ERROR',
+                    `includeEveryone must be 'true' or 'false' (got ${JSON.stringify(raw)}).`,
+                );
+            }
+
+            const svc = await resolveService(environmentId, req);
+            if (!svc || typeof svc.describePositionObjectAccess !== 'function') {
+                return respondError(
+                    res, 501, 'NOT_IMPLEMENTED',
+                    'Position object access is not available on this deployment (no security service with describePositionObjectAccess).',
+                );
+            }
+
+            res.json(await svc.describePositionObjectAccess(
+                String(req.params?.name ?? ''),
+                { includeEveryone: raw === 'true' },
+                context,
+            ));
+        } catch (error: any) {
+            if (respondUnresolvable(res, error)) return;
+            const msg = String(error?.message ?? error ?? '');
+            // A refusal the service classified (the permission store's own
+            // `503` among them), classified as the arms above classify it.
+            const refusal = classifiedRefusalAnswer(error);
+            if (refusal) {
+                const code = typeof refusal.body.code === 'string'
+                    ? refusal.body.code as ErrorCode
+                    : standardErrorCodeForHttpStatus(refusal.status);
+                return respondError(res, refusal.status, code, String(refusal.body.error ?? ''));
+            }
+            logError('[REST] Position object access error:', error);
+            respondError(res, 500, 'INTERNAL_ERROR', msg.slice(0, 500));
+        }
+    };
+
+    this.routeManager.register({
+        method: 'GET',
+        path: `${basePath}/security/positions/:name/object-access`,
+        handler: positionObjectAccessHandler,
+        metadata: {
+            summary: 'What a holder of one position alone is granted, per object, with the sets each grant comes from (#41279)',
             tags: ['security'],
         },
     });

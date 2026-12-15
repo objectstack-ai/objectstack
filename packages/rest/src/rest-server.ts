@@ -6646,7 +6646,10 @@ export class RestServer {
      * permission sets with their origins
      * (`GET {basePath}/security/users/:id/effective-access`, the service's
      * `describeEffectiveAccess`, gated by explain's caller gate in the
-     * SERVICE; an unknown id answers the same 403 as a forbidden one).
+     * SERVICE; an unknown id answers the same 403 as a forbidden one), and
+     * what a holder of one position alone is granted, per object
+     * (`GET {basePath}/security/positions/:name/object-access`, the service's
+     * `describePositionObjectAccess`, #41279).
      */
     private registerSecurityExplainEndpoints(basePath: string): void {
         // [#23050 slice 6] The body moved to `security-routes.ts`. This literal
