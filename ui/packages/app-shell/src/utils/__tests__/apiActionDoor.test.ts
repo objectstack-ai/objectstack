@@ -78,7 +78,7 @@ describe('sendApiActionThroughDoor — a declared organization move raises the o
     json: async () => ({ success: false, error: { code: 'PERMISSION_DENIED', message: 'no' } }),
   }));
 
-  async function hintsFor(action: Record<string, unknown>, fetch: typeof okFetch = okFetch): Promise<number> {
+  async function hintsFor(action: Record<string, unknown>, fetch: unknown = okFetch): Promise<number> {
     let hints = 0;
     const off = organizationChangeEvents.subscribe(() => { hints += 1; });
     try {
