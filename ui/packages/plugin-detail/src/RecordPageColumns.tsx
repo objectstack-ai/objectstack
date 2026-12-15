@@ -19,6 +19,7 @@ import {
   RECORD_PAGE_TABS_MIN_WIDTH,
   RECORD_PAGE_TIMELINE_PANEL,
   clampDetailsWidth,
+  fieldTabTitleGroup,
   recordPagePinsDetails,
   relatedListIdsIn,
   type DefaultPageColumns,
@@ -317,7 +318,8 @@ function useDrawnFieldTabs(tabs: readonly RecordPageFieldTab[]): RecordPageField
       `group '${group}' of the field tab on object '${objectName}'`,
     );
   };
-  return tabs.filter((tab) => tab.groups.some(drawn));
+  // objectstack#41075 — a tab drawing a related table is drawn for it.
+  return tabs.filter((tab) => (tab.tables?.length ?? 0) > 0 || tab.groups.some(drawn));
 }
 
 /**
@@ -335,7 +337,7 @@ const FieldTabBody: React.FC<{ tab: RecordPageFieldTab; fieldList: Omit<RecordFi
   const list = React.useMemo<RecordFieldList>(() => ({ ...fieldList, emptyFields }), [fieldList, emptyFields]);
   return (
     <RecordFieldListContext.Provider value={list}>
-      <FieldTabTitledGroupContext.Provider value={tab.groups.length === 1 ? tab.groups[0] : null}>
+      <FieldTabTitledGroupContext.Provider value={tab.groups.length === 1 && !relatedNodeId(tab.children[0]) ? tab.groups[0] : null}>
         <div className={COLUMN_STACK} data-record-field-tab={tab.id}>
           {drawDetailsNodes(tab.children)}
           <EmptyFieldsRow />
@@ -621,7 +623,11 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
 }) => {
   const { t } = useDetailTranslation();
   const ctx = useRecordContext();
-  const bodyTableIds = React.useMemo(() => new Set(relatedListIdsIn(columns.details)), [columns.details]);
+  // objectstack#41075 — a table a field tab draws is the record's body too.
+  const bodyTableIds = React.useMemo(
+    () => new Set([...relatedListIdsIn(columns.details), ...(columns.fieldTabs ?? []).flatMap((tab) => tab.tables ?? [])]),
+    [columns.details, columns.fieldTabs],
+  );
   const [bodyFields] = React.useState(createRecordBodyFields);
   // objectstack#36147 — the field area is one list: its groups fold every
   // empty row into the list's last row, shown or not by the reader's one
@@ -670,6 +676,14 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     const target = relatedCountTargetOf(panelNodes.get(id));
     if (target) countTargets.push(target);
   }
+  // objectstack#41075 — a field tab drawing ONE table carries its count, as
+  // the child's own tab it merges did.
+  const fieldTabTableNode = (tab: RecordPageFieldTab): any =>
+    tab.tables?.length === 1 ? tab.children.find((n) => relatedNodeId(n) === tab.tables![0]) : undefined;
+  for (const tab of columns.fieldTabs ?? []) {
+    const target = relatedCountTargetOf(fieldTabTableNode(tab));
+    if (target) countTargets.push(target);
+  }
   const counts = useRelatedCounts(countTargets, {
     parentId: ctx?.recordId,
     dataSource: ctx?.dataSource,
@@ -710,9 +724,12 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   });
   // A body table the details draw (a field group places it) opens as a tab of
   // its own while it is open: it has no tab of its own otherwise.
+  // objectstack#41075 — so does one a field tab draws.
   const bodyTableNode =
     enlargedRelated && !panelNodes.has(enlargedRelated)
-      ? columns.details.find((n) => relatedNodeId(n) === enlargedRelated)
+      ? [...columns.details, ...(columns.fieldTabs ?? []).flatMap((tab) => tab.children)].find(
+          (n) => relatedNodeId(n) === enlargedRelated,
+        )
       : undefined;
   // objectstack#37802 — the object's field tabs, right after the overview
   // (and its long-text tabs, below), in declared order, before every related
@@ -721,10 +738,12 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   const fieldTabs = useDrawnFieldTabs(columns.fieldTabs ?? []);
   const { sectionLabel, fieldLabel } = useSafeFieldLabel();
   const { language } = useObjectTranslation();
+  // objectstack#41075 — a tab led by a table is titled by the group placing it.
   const fieldTabTitle = (tab: RecordPageFieldTab): string => {
+    const titleGroup = fieldTabTitleGroup(tab, (ctx as { objectSchema?: any } | null)?.objectSchema);
     const raw = tab.label != null ? pickLocalized(tab.label as any, language) : undefined;
-    const fallback = typeof raw === 'string' && raw ? raw : tab.groups[0] ?? tab.id;
-    return preferenceObject && tab.groups[0] ? sectionLabel(preferenceObject, tab.groups[0], fallback) : fallback;
+    const fallback = typeof raw === 'string' && raw ? raw : titleGroup ?? tab.id;
+    return preferenceObject && titleGroup ? sectionLabel(preferenceObject, titleGroup, fallback) : fallback;
   };
   // objectstack#40473 — each long-text field's tab, first of all, in
   // field-definition order, ahead of the field tabs (ruling 7535965032:
@@ -738,11 +757,15 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     return preferenceObject ? fieldLabel(preferenceObject, tab.field, fallback) : fallback;
   };
   const otherTabs: RecordTab[] = longTextTabs.map((tab) => ({ id: tab.id, label: longTextTabTitle(tab) }));
-  otherTabs.push(...fieldTabs.map((tab) => ({
-    id: tab.id,
-    label: fieldTabTitle(tab),
-    ...(tab.icon ? { icon: tab.icon } : {}),
-  })));
+  otherTabs.push(...fieldTabs.map((tab) => {
+    const table = fieldTabTableNode(tab);
+    return {
+      id: tab.id,
+      label: fieldTabTitle(tab),
+      ...(tab.icon ? { icon: tab.icon } : {}),
+      ...(table ? { count: countOf(relatedNodeId(table)!) } : {}),
+    };
+  }));
   // objectstack#41320 (ADR-0035's amendment of 2026-11-20) — a built-in tab
   // holds the place the strip gives it (the served `relatedLists`): after as
   // many related tabs as precede it there, less those the reader hid. The

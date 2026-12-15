@@ -877,6 +877,13 @@ export interface FieldTabPlacement {
   icon?: string;
   /** The sections the tab draws, in the entry's `groups` order. */
   sections: Array<Record<string, any>>;
+  /**
+   * objectstack#41075 — what the tab draws, in the entry's `groups` order: a
+   * group of fields is its section, a group that places a related table
+   * (`fieldGroups[].relatedList`) is that group's `entry`, where the tab draws
+   * the table. Only tables a caller's `placesTable` answers for are here.
+   */
+  slots: Array<{ section: Record<string, any> } | { group: string; entry: string }>;
 }
 
 /**
@@ -892,16 +899,26 @@ export interface FieldTabPlacement {
  * unknown group, a group two tabs name and a body-table group): a group no
  * section draws — undeclared, empty, or replaced by a `.custom` package's
  * `fieldGroups` — is skipped, a group an earlier tab took is not drawn twice,
- * and a tab left with no section is not drawn. A body-table group is never a
- * section, so it stays where `bodyTablePlacement` puts it, in the overview.
+ * and a tab left with nothing to draw is not drawn.
+ *
+ * objectstack#41075 (ruling 7725445217, ask 1 = A) — a group that places a
+ * related table (`fieldGroups[].relatedList`, ADR-0035) is a table slot of the
+ * tab that names it, at its position among the tab's groups: the record page
+ * draws that child's table in the tab rather than the overview, while the
+ * parent's forms still inline it at the group. `placesTable` answers whether
+ * the page has a list the group's entry names (the host decides which lists
+ * exist); without it, or when it answers `false`, the group is skipped and its
+ * table stays where `bodyTablePlacement` puts it, in the overview.
  */
 export function fieldTabPlacement(
   def: ObjectDefLike | undefined,
   // The Details body's sections: `{ group }` references, enumerated ones, or both.
   sections: ReadonlyArray<Record<string, any>> | undefined,
+  placesTable?: (entry: string) => boolean,
 ): { overview: Array<Record<string, any>>; tabs: FieldTabPlacement[] } | null {
   const declared = Array.isArray(def?.fieldTabs) ? def!.fieldTabs : [];
-  if (declared.length === 0 || !Array.isArray(sections) || sections.length === 0) return null;
+  if (declared.length === 0) return null;
+  if ((!Array.isArray(sections) || sections.length === 0) && !placesTable) return null;
   const groups = new Map<string, Record<string, any>>();
   for (const group of Array.isArray(def?.fieldGroups) ? def!.fieldGroups : []) {
     if (group && typeof group.key === 'string' && !groups.has(group.key)) groups.set(group.key, group as Record<string, any>);
@@ -910,11 +927,18 @@ export function fieldTabPlacement(
     const key = typeof section?.group === 'string' ? section.group : typeof section?.name === 'string' ? section.name : undefined;
     return key !== undefined && groups.has(key) ? key : undefined;
   };
+  const sectionList: Array<Record<string, any>> = Array.isArray(sections) ? (sections as Array<Record<string, any>>) : [];
   const sectionOfGroup = new Map<string, Record<string, any>>();
-  for (const section of sections as Array<Record<string, any>>) {
+  for (const section of sectionList) {
     const key = groupOf(section);
     if (key !== undefined && !sectionOfGroup.has(key)) sectionOfGroup.set(key, section);
   }
+  // objectstack#41075 — the entry of a group that places a table the page has.
+  const tableEntryOf = (group: string): string | undefined => {
+    if (!placesTable) return undefined;
+    const entry = (groups.get(group) as { relatedList?: unknown } | undefined)?.relatedList;
+    return typeof entry === 'string' && entry.length > 0 && placesTable(entry) ? entry : undefined;
+  };
   const taken = new Set<string>();
   const tabKeys = new Set<string>();
   const tabs: FieldTabPlacement[] = [];
@@ -922,10 +946,15 @@ export function fieldTabPlacement(
     const key = entry?.key;
     if (typeof key !== 'string' || key.length === 0 || tabKeys.has(key) || !Array.isArray(entry?.groups)) continue;
     const drawn: string[] = [];
+    const slots: FieldTabPlacement['slots'] = [];
     for (const group of entry.groups as unknown[]) {
-      if (typeof group !== 'string' || taken.has(group) || !sectionOfGroup.has(group)) continue;
+      if (typeof group !== 'string' || taken.has(group)) continue;
+      const section = sectionOfGroup.get(group);
+      const tableEntry = section ? undefined : tableEntryOf(group);
+      if (!section && tableEntry === undefined) continue;
       taken.add(group);
       drawn.push(group);
+      slots.push(section ? { section } : { group, entry: tableEntry! });
     }
     if (drawn.length === 0) continue;
     tabKeys.add(key);
@@ -934,12 +963,13 @@ export function fieldTabPlacement(
       key,
       label: first.label ?? drawn[0],
       ...(typeof first.icon === 'string' && first.icon ? { icon: first.icon } : {}),
-      sections: drawn.map((group) => sectionOfGroup.get(group)!),
+      sections: slots.flatMap((slot) => ('section' in slot ? [slot.section] : [])),
+      slots,
     });
   }
   if (tabs.length === 0) return null;
   return {
-    overview: (sections as Array<Record<string, any>>).filter((section) => {
+    overview: sectionList.filter((section) => {
       const key = groupOf(section);
       return key === undefined || !taken.has(key);
     }),
@@ -1156,22 +1186,51 @@ function synthTabs(
   // (`bodyTablePlacement`).
   const related = Array.isArray(options.related) ? options.related : [];
   const isBody = (rel: (typeof related)[number]) => rel.isBody ?? rel.isPrimary === true;
-  const bodies = related.filter(isBody).map((rel) => relatedNode(rel, BODY_TABLE_PAGE_SIZE));
+  // objectstack#41075 (ruling 7725445217) — the lists a field group's entry
+  // names (`relatedListEntryNames`, the one reading), in the order passed.
+  const listsNamedBy = (entry: string) =>
+    related.filter((rel) =>
+      relatedListEntryNames(entry, { childObject: rel.objectName, referenceField: rel.relationshipField, byFieldOnly: rel.byFieldOnly }),
+    );
+  // objectstack#37802 — the object's field tabs (`fieldTabs`, ADR-0085's Note
+  // of 2026-11-27) take their groups' sections out of the overview, and sit
+  // right after it, in declared order, before every related and built-in tab.
+  // objectstack#41075 — a tab naming a group that places a related table
+  // draws that child's table there instead: the table leaves the overview, and
+  // the child's own related-list tab (`keepsTab`, or a side list) merges into
+  // the field tab, so the child has one tab. A list named by two placing
+  // groups is drawn once, in the first.
+  const fieldTabs = fieldTabPlacement(
+    def,
+    resolveDetailSections(def, options.sections),
+    (entry) => listsNamedBy(entry).length > 0,
+  );
+  const inFieldTab = new Set<(typeof related)[number]>();
+  const tablesOfSlot = new Map<FieldTabPlacement['slots'][number], Array<(typeof related)[number]>>();
+  for (const tab of fieldTabs?.tabs ?? []) {
+    for (const slot of tab.slots) {
+      if (!('entry' in slot)) continue;
+      const lists = listsNamedBy(slot.entry).filter((rel) => !inFieldTab.has(rel));
+      for (const rel of lists) inFieldTab.add(rel);
+      tablesOfSlot.set(slot, lists);
+    }
+  }
+  const bodies = related
+    .filter((rel) => isBody(rel) && !inFieldTab.has(rel))
+    .map((rel) => relatedNode(rel, BODY_TABLE_PAGE_SIZE));
   // objectstack#35889 (item 4) — a body table a field group of this object
   // MAKES one (`keepsTab`, set by the host for a plain master_detail list a
   // group names) keeps its tab too, with its count: the group adds it to the
   // overview, it does not take it off the tab row. A `relatedList: 'primary'`
   // body table stays body-only, as before, whether or not a group positions it.
-  const sides = related.filter((rel) => !isBody(rel) || rel.keepsTab === true);
+  const sides = related.filter((rel) => (!isBody(rel) || rel.keepsTab === true) && !inFieldTab.has(rel));
   // objectstack#35595 — the first tab is 「概览」 (the token the tab strip
   // localizes as `detail.recordTabOverview`); its value stays `details`, the
   // URL token a `?tab=` link already names.
-  // objectstack#37802 — the object's field tabs (`fieldTabs`, ADR-0085's Note
-  // of 2026-11-27) take their groups' sections out of the overview, and sit
-  // right after it, in declared order, before every related and built-in tab.
-  // The overview keeps the rest: the groups no tab names, the ungrouped
-  // fields, the body tables (the host draws the approval band and the meta
-  // line there). Every group moved out leaves an overview of its tables and
+  // objectstack#37802 — the field tabs (placed above) leave the overview the
+  // rest: the groups no tab names, the ungrouped fields, the body tables no
+  // tab takes (the host draws the approval band and the meta line there).
+  // Every group moved out leaves an overview of its tables and
   // an empty field body (`@objectstack/lint` warns of that declaration).
   // objectstack#40473 — each long-text field (markdown / richtext / html) is
   // drawn in a tab of its own (`longTextFieldTabs.ts`), so no field body
@@ -1179,8 +1238,8 @@ function synthTabs(
   // names it; the group keeps its other fields.
   const longTextFields = longTextTabFields(def);
   const longTextHidden = longTextFields.length > 0 ? longTextFields : undefined;
-  const fieldTabs = fieldTabPlacement(def, resolveDetailSections(def, options.sections));
-  const overviewChildren = !fieldTabs
+  // A field tab that takes only tables leaves every section where it was.
+  const overviewChildren = !fieldTabs || !fieldTabs.tabs.some((tab) => tab.sections.length > 0)
     ? bodyTablePlacement(def, options.sections, longTextHidden, bodies)
     : fieldTabs.overview.length > 0
       ? bodyTablePlacement(def, fieldTabs.overview, longTextHidden, bodies)
@@ -1195,11 +1254,39 @@ function synthTabs(
   // objectstack#40473 — the long-text tabs lead, in field-definition order.
   items.push(...buildLongTextTabItems(def));
   for (const tab of fieldTabs?.tabs ?? []) {
+    // objectstack#41075 — the tab's body in its groups' order: each run of
+    // field groups is one `record:details`, each placing group its table(s),
+    // drawn as the record's body tables are (`BODY_TABLE_PAGE_SIZE`).
+    const children: any[] = [];
+    let run: Array<Record<string, any>> = [];
+    const closeRun = () => {
+      if (run.length > 0) children.push(componentNode('record:details', { sections: run, hideFields: longTextHidden }));
+      run = [];
+    };
+    for (const slot of tab.slots) {
+      if ('section' in slot) {
+        run.push(slot.section);
+        continue;
+      }
+      closeRun();
+      for (const rel of tablesOfSlot.get(slot) ?? []) children.push(relatedNode(rel, BODY_TABLE_PAGE_SIZE));
+    }
+    closeRun();
+    if (children.length === 0) continue;
+    // A tab led by a placing group with no label of its own is titled by the
+    // table it leads with (the list's title, the child's plural label).
+    const lead = tab.slots[0];
+    const leadGroup = 'entry' in lead
+      ? (def?.fieldGroups ?? []).find((group) => group?.key === lead.group)
+      : undefined;
+    const leadTitle = 'entry' in lead && leadGroup?.label == null
+      ? tablesOfSlot.get(lead)?.[0]?.title
+      : undefined;
     items.push({
-      label: tab.label,
+      label: leadTitle ?? tab.label,
       value: `${RECORD_PAGE_FIELD_TAB_PREFIX}${tab.key}`,
       ...(tab.icon ? { icon: tab.icon } : {}),
-      children: [componentNode('record:details', { sections: tab.sections, hideFields: longTextHidden })],
+      children,
     });
   }
   // objectstack#35595 — EVERY ordinary related list is a tab of its own, in
