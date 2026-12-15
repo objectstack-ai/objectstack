@@ -82,8 +82,8 @@ import {
  * The types whose by-name readers consult `(package, name)` today — child E8's
  * nine (#31680), as the registry spells them, then `api` (#32069), child B's
  * `email_template` (#31699), the picklist (#32070), `mapping` (#32071),
- * `dataset` (#32072), `permission` (#32162) and child B's `flow` (#31696).
- * Each later child of epic #31527 appends its own.
+ * `dataset` (#32072), `permission` (#32162) and child B's `flow` (#31696),
+ * then `hook` (ADR-0150 D5). Each later child of epic #31527 appends its own.
  */
 export const PACKAGE_SCOPED_READ_TYPES = Object.freeze([
   'app',
