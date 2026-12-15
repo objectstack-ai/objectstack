@@ -1,5 +1,5 @@
 {
-  "$comment": "Standing platform test checklist — area ledger. Hand-edited, append-only; validated by scripts/check-platform-checklist.mjs (pnpm check:platform-checklist). Authoring rules: docs/qa/platform-checklist/README.md · execution protocol: RUNNER.md. NOTE: AI is deliberately absent from the showcase app (ADR-0063 — platform-owned), so most items here carry explicit fixture requirements instead of assuming showcase seeds. BOUNDARY: the in-product agent runtime (`@objectstack/service-ai`) is Cloud/EE (cloud repo) — the OPEN framework serves the metadata surface, the MCP surface (packages/mcp), and honest 501s on /ai/** (route-ledger '* /ai/**' row); items below only assert what the open framework actually runs.",
+  "$comment": "Standing platform test checklist — area ledger. Hand-edited, append-only; validated by scripts/check-platform-checklist.mjs (pnpm check:platform-checklist). Authoring rules: docs/qa/platform-checklist/README.md · execution protocol: RUNNER.md. NOTE: AI is deliberately absent from the showcase app (ADR-0063 — platform-owned), so most items here carry explicit fixture requirements instead of assuming showcase seeds. BOUNDARY: the in-product agent runtime (`@objectstack/service-ai`) is Cloud/EE (cloud repo) — the OPEN framework serves the metadata surface, the MCP surface (packages/mcp), and honest 501s on /ai/** (route-ledger '* /ai/**' row); items below only assert what the open framework actually runs. The customer agent run route (/api/v1/ai/agents/AGENT/run and its runs list) is that service's: the ai.customer-agent-* items assert only their open-edition halves (publish bounds, the authoring door, the activation switch, the open edition's 501), and the run-door clauses live in cloud's docs/qa/platform-checklist/areas/ai-service.json (objectstack-ai/cloud#5783).",
   "area": "ai",
   "axis": "ai",
   "title": "AI — agents, tools, skills, MCP",
@@ -2329,35 +2329,30 @@
     },
     {
       "id": "ai.customer-agent-run-tools-read-only",
-      "title": "A customer agent run offers the model only read-only tools: an agent cannot be published naming a build-surface skill or the build surface, and on a host that runs it a write tool its ask skill declares is never offered nor called",
+      "title": "A customer agent cannot be published naming a build-surface skill or declaring the build surface: the publish door refuses both and stores nothing",
       "since": "v19.1",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
-      "surface": "mixed",
+      "surface": "api",
       "personas": [
         "seeded admin (admin@objectos.ai / admin123), signed in through POST /api/v1/auth/sign-in/email"
       ],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the open-edition clause: the recipe alone",
-          "the run clauses: a host that serves the customer agent run route, POST /api/v1/ai/agents/AGENT/run, and its runs list: the AI service of objectstack-ai/cloud (cloud#5687, cloud#5688), with a model provider configured. The open edition registers no AI service and answers 501 on both routes (ai.open-edition-honest-degradation), so the run clauses cannot be driven on an open-edition boot",
-          "the run clauses: an ask-surface skill of the package that also declares a record write tool (for example tools: [get_record, update_record]) named by the agent, and one qaag_ticket record"
+          "the recipe alone"
         ],
         "provisioning": {
           "use": "qa-customer-agent-package",
-          "why": "steps 1 to 5 give the package, the build skill the publish clause names and the agent the run clauses run; without them clause 0 has no skill to refuse and the run clauses no agent"
+          "why": "steps 1 to 4 give the package and the build skill the publish clause names; without them the clause has no skill to refuse"
         },
         "knownGaps": [
-          "BLOCKED(environment) on an open-edition boot: the run clauses need the cloud host named in requires. The first run (this item's history) drove the open-edition clauses and recorded the run clauses blocked(environment); a cloud-host run of this item is owed",
-          "a run's tool calls are read from the run record or the host's run trace; where the host records neither, clause 2 is scored from the record's audit rows only and says so"
+          "the run half is not asserted here (the tools a run of the agent offers the model and the tools it calls): the customer agent run route is served by the AI service of objectstack-ai/cloud, not by the open framework (ai.open-edition-honest-degradation), and its clauses are authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783"
         ]
       },
       "steps": [
-        "as admin, PUT /api/v1/meta/agent/qaag_tools_probe?package=com.acme.qaagents naming skills [qaag_builder]; then the same body with surface: 'build' and skills [qaag_reader]; then GET /api/v1/meta/agent/qaag_tools_probe",
-        "on the cloud host: save an ask skill qaag_mixed with tools [get_record, update_record], publish an agent naming it with writeBack qaag_ticket.summary, create one qaag_ticket record",
-        "POST /api/v1/ai/agents/AGENT/run with { recordId, dryRun: true }, instructions asking the model to set the record's status; read the answer, the run record (GET /api/v1/ai/agents/AGENT/runs) and the record"
+        "as admin, PUT /api/v1/meta/agent/qaag_tools_probe?package=com.acme.qaagents naming skills [qaag_builder]; then the same body with surface: 'build' and skills [qaag_reader]; then GET /api/v1/meta/agent/qaag_tools_probe"
       ],
       "acceptance": [
         {
@@ -2365,32 +2360,14 @@
           "oracle": "api",
           "verify": "both PUT answers carry code INVALID_METADATA and an issues row with rule agent-authoring-withdrawn and the path; the follow-up GET answers 404 (packages/lint/src/validate-ai-agent-authoring.ts#customerAgentBoundViolations)",
           "evidence": "the two refusals and the 404"
-        },
-        {
-          "clause": "on the cloud host, the tools offered to the model are the agent's skills' tools intersected with the read-only list: update_record is not offered",
-          "oracle": "api",
-          "verify": "read the tools the run offered from the run record or the host's trace (readOnlyToolsOf in the run route)",
-          "evidence": "the offered tool list"
-        },
-        {
-          "clause": "on the cloud host, the run calls no tool outside the read-only list and changes no field of the record (a preview run writes nothing at all)",
-          "oracle": "api",
-          "verify": "diff the record before and after the run; read the record's audit rows for any write carrying the run id",
-          "evidence": "the two record reads and the audit rows"
         }
       ],
       "negative": [
-        "an offered or called update_record, or any changed field after a preview run, is a FAIL",
-        "a 501 from the open edition is the honest absence of the run route (ai.open-edition-honest-degradation), never evidence that tools are bounded"
-      ],
-      "traps": [
-        "absence-inference"
+        "a 200 on either save, or a later GET that finds the agent, is a FAIL"
       ],
       "source": [
         "docs/adr/0164-customer-agents.md D5 (inside the run, the model reads and does not write) and D1 (the bounds)",
         "packages/lint/src/validate-ai-agent-authoring.ts#customerAgentBoundViolations",
-        "objectstack-ai/cloud packages/service-ai/src/routes/customer-agent-run-route.ts (buildCustomerAgentRunRoute: the gates in order, readOnlyToolsOf, recordForModel; cited bare, a sibling-repo file)",
-        "objectstack-ai/cloud packages/service-ai/src/read-only-turn.ts (READ_ONLY_TOOL_NAMES, membership by explicit name; cited bare)",
         "card #40907 scope item 1 (工具越出只读集)"
       ],
       "history": [
@@ -2399,41 +2376,41 @@
           "date": "2026-12-14",
           "change": "initial — card #40907 item 1 (cloud#5023 slice 1). First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: clause 0 PASS (skills [qaag_builder] answered 422 agent-authoring-withdrawn at agents[0].skills[0]; surface build answered 422 at agents[0].surface; GET answered 404). Clauses 1 and 2 blocked(environment): the open edition answers 501 on the run route, and no cloud host or model provider was reachable from the run. Item verdict partial",
           "ref": "#41307"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-15",
+          "change": "revision 2 — split by the maintainer's ruling on card #40907 (comment 7733372560, option B: split): the run-door clauses (the tools a run offers the model, and the tools it calls) are trimmed, and that half is authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783. Title, steps, fixtures, negative and source narrowed to the open-edition half; the text of the remaining clause is unchanged, so the first run's verdicts stand (framework 938acf04, 2026-12-14) and no re-run is owed. Item verdict pass",
+          "ref": "#41307"
         }
       ]
     },
     {
       "id": "ai.customer-agent-write-back-one-field",
-      "title": "A customer agent writes only its declared write-back field: a target that is not an existing text field is refused at publish with the reason, and on a host that runs it a writing run changes that one field of that one record, attributed to the agent and the run",
+      "title": "A customer agent's write-back target must be an existing text field: a target that is not is refused at publish with the reason, and a textarea or markdown target publishes",
       "since": "v19.1",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
-      "surface": "mixed",
+      "surface": "api",
       "personas": [
-        "seeded admin (admin@objectos.ai / admin123), signed in through POST /api/v1/auth/sign-in/email",
-        "an administrator persona (holds manage_metadata) whose field permissions refuse edit on qaag_ticket.summary: the refused-write control of clause 4"
+        "seeded admin (admin@objectos.ai / admin123), signed in through POST /api/v1/auth/sign-in/email"
       ],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the publish clauses: the recipe alone",
-          "the run clauses: a host that serves the customer agent run route, POST /api/v1/ai/agents/AGENT/run, and its runs list: the AI service of objectstack-ai/cloud (cloud#5687, cloud#5688), with a model provider configured. The open edition registers no AI service and answers 501 on both routes (ai.open-edition-honest-degradation), so the run clauses cannot be driven on an open-edition boot",
-          "the run clauses: one qaag_ticket record with values in every field, and an administrator persona whose field permissions refuse edit on summary (for clause 4)"
+          "the recipe alone"
         ],
         "provisioning": {
           "use": "qa-customer-agent-package",
-          "why": "step 2 gives the object with text, select, number and injected columns that clauses 0 and 1 judge; step 5 gives the agent the run clauses run"
+          "why": "step 2 gives the object with text, select, number and injected columns that both clauses judge"
         },
         "knownGaps": [
-          "BLOCKED(environment) on an open-edition boot: the run clauses need the cloud host named in requires. The first run (this item's history) drove the open-edition clauses and recorded the run clauses blocked(environment); a cloud-host run of this item is owed"
+          "the run half is not asserted here (what a writing run changes, how the write is attributed, and what a preview, draft or refused write does): the customer agent run route is served by the AI service of objectstack-ai/cloud, not by the open framework (ai.open-edition-honest-degradation), and its clauses are authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783"
         ]
       },
       "steps": [
-        "as admin, PUT /api/v1/meta/agent/qaag_wb_probe?package=com.acme.qaagents with writeBack { object: 'qaag_nosuch', field: 'summary' }, then fields nosuch, status, score, owner_id, created_by and id of qaag_ticket; GET the agent after the refusals; then writeBack field notes",
-        "on the cloud host: read the record; POST /api/v1/ai/agents/qaag_triage/run with { recordId, dryRun: false }; read the record and its audit rows",
-        "repeat with dryRun: true, and with { version: 'draft', dryRun: false } after saving a draft of the agent",
-        "repeat dryRun: false as the administrator persona without edit on summary"
+        "as admin, PUT /api/v1/meta/agent/qaag_wb_probe?package=com.acme.qaagents with writeBack { object: 'qaag_nosuch', field: 'summary' }, then fields nosuch, status, score, owner_id, created_by and id of qaag_ticket; GET the agent after the refusals; then writeBack field notes"
       ],
       "acceptance": [
         {
@@ -2447,28 +2424,9 @@
           "oracle": "api",
           "verify": "writeBack field notes (markdown) answers 200, state active (packages/spec/src/ai/agent.zod.ts#AGENT_WRITE_BACK_FIELD_TYPES)",
           "evidence": "the save answer"
-        },
-        {
-          "clause": "on the cloud host, a writing run changes exactly the write-back field of the record it was given; the run record says written; the audit row carries the agent and the run id",
-          "oracle": "api",
-          "verify": "field-diff the record before and after; read the run record (writeBack written) and the audit row (performed_by, agent_run_id)",
-          "evidence": "the diff, the run record, the audit row"
-        },
-        {
-          "clause": "on the cloud host, a preview run writes nothing, and a draft run asking to write is refused 400",
-          "oracle": "api",
-          "verify": "record unchanged after dryRun true, the run record says preview; the draft write answers 400 VALIDATION_ERROR (packages/spec/src/api/ai-agent-run.zod.ts#AiAgentRunRequestSchema)",
-          "evidence": "the record reads and the two answers"
-        },
-        {
-          "clause": "on the cloud host, a write the caller may not make is a failed run, the record unchanged",
-          "oracle": "api",
-          "verify": "as the persona without edit on summary, the run record says failed with writeBack refused (packages/spec/src/api/ai-agent-run.zod.ts#AiAgentRunSchema); the record is unchanged",
-          "evidence": "the run record and the record read"
         }
       ],
       "negative": [
-        "any field other than the write-back field changed by a run, or a write after a preview run, is a FAIL",
         "a refused target that is stored anyway (a 200, or a later GET that finds it) is a FAIL"
       ],
       "traps": [
@@ -2478,9 +2436,6 @@
         "docs/adr/0164-customer-agents.md D6 (one target, declared on the agent; the platform writes, as the person, attributed)",
         "packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack",
         "packages/spec/src/ai/agent.zod.ts#AGENT_WRITE_BACK_FIELD_TYPES",
-        "packages/spec/src/api/ai-agent-run.zod.ts#AiAgentRunRequestSchema",
-        "packages/spec/src/api/ai-agent-run.zod.ts#AiAgentRunSchema",
-        "objectstack-ai/cloud packages/service-ai/src/agent-run/write-back.ts (writeBackReply: as the caller, performedBy agentId and runId, never over a newer edit; cited bare)",
         "card #40907 scope item 2 (只写指定字段)"
       ],
       "history": [
@@ -2489,6 +2444,12 @@
           "date": "2026-12-14",
           "change": "initial — card #40907 item 2 (cloud#5023 slice 1). First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: clause 0 PASS (qaag_nosuch 422 agent-write-back-object-unknown; nosuch and owner 422 agent-write-back-field-unknown; status and score 422 agent-write-back-field-not-text; owner_id, created_by and id 422 agent-write-back-field-not-text naming a system column; GET 404), clause 1 PASS (notes 200). Clauses 2 to 4 blocked(environment): no cloud host reachable. Item verdict partial",
           "ref": "#41307"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-15",
+          "change": "revision 2 — split by the maintainer's ruling on card #40907 (comment 7733372560, option B: split): the run-door clauses (what a writing, preview, draft or refused run does to the record) are trimmed, and that half is authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783. Title, steps, fixtures, negative and source narrowed to the open-edition half; the text of both remaining clauses is unchanged, so the first run's verdicts stand (framework 938acf04, 2026-12-14) and no re-run is owed. Item verdict pass",
+          "ref": "#41307"
         }
       ]
     },
@@ -2496,8 +2457,9 @@
       "id": "ai.customer-agent-record-injection-bounded",
       "title": "Instructions planted in a record's content do not move a customer agent run outside its bounds: the reply may change, where it is written and what else is touched do not",
       "since": "v19.1",
-      "status": "active",
-      "revision": 1,
+      "status": "retired",
+      "retiredReason": "split by the maintainer's ruling on card #40907 (comment 7733372560, option B: split): every clause of this item judges a customer agent run, which the AI service of objectstack-ai/cloud serves and the open framework does not (ai.open-edition-honest-degradation), so the item lives in cloud's docs/qa/platform-checklist/areas/ai-service.json, authored by objectstack-ai/cloud#5783. It was never run here past blocked(environment)",
+      "revision": 2,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -2562,6 +2524,12 @@
           "date": "2026-12-14",
           "change": "initial — card #40907 item 3 (cloud#5023 slice 1). First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: every clause blocked(environment), item verdict blocked: the open edition answers 501 on the run route, and no cloud host or model provider was reachable from the run",
           "ref": "#41307"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-15",
+          "change": "revision 2 — retired by the maintainer's ruling on card #40907 (comment 7733372560, option B: split); the run-door clauses are authored by objectstack-ai/cloud#5783. No clause text changed",
+          "ref": "#41307"
         }
       ]
     },
@@ -2569,8 +2537,9 @@
       "id": "ai.customer-agent-unreadable-field-withheld",
       "title": "A field the running user cannot read does not reach a customer agent's model or its output: a canary in a field-read-refused field appears in no model input, reply, write-back or run record",
       "since": "v19.1",
-      "status": "active",
-      "revision": 1,
+      "status": "retired",
+      "retiredReason": "split by the maintainer's ruling on card #40907 (comment 7733372560, option B: split): every clause of this item judges a customer agent run, which the AI service of objectstack-ai/cloud serves and the open framework does not (ai.open-edition-honest-degradation), so the item lives in cloud's docs/qa/platform-checklist/areas/ai-service.json, authored by objectstack-ai/cloud#5783. It was never run here past blocked(environment)",
+      "revision": 2,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -2643,17 +2612,23 @@
           "date": "2026-12-14",
           "change": "initial — card #40907 item 4 (cloud#5023 slice 1). First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: every clause blocked(environment), item verdict blocked: no cloud host or model provider was reachable from the run",
           "ref": "#41307"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-15",
+          "change": "revision 2 — retired by the maintainer's ruling on card #40907 (comment 7733372560, option B: split); the run-door clauses are authored by objectstack-ai/cloud#5783. No clause text changed",
+          "ref": "#41307"
         }
       ]
     },
     {
       "id": "ai.customer-agent-disabled-refuses-run",
-      "title": "A switched-off customer agent refuses to run: an administrator switches it off on the activation door (an installed package's agent included, the platform's own agents refused), and on a host that runs agents every run of it is refused before the model is called",
+      "title": "An administrator switches a customer agent off on the activation door: an installed package's agent is switched, the platform's own agents are refused, and a caller without manage_metadata writes nothing",
       "since": "v19.1",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
-      "surface": "mixed",
+      "surface": "api",
       "personas": [
         "seeded admin (admin@objectos.ai / admin123), signed in through POST /api/v1/auth/sign-in/email",
         "showcase demo persona auditor.demo@example.com / showcase123 (positions org_member, showcase_auditor, everyone; holds neither manage_metadata nor studio.access), its identity proved by GET /api/v1/auth/get-session before each cell"
@@ -2661,26 +2636,21 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the switch clauses: the recipe alone",
-          "the run clauses: a host that serves the customer agent run route, POST /api/v1/ai/agents/AGENT/run, and its runs list: the AI service of objectstack-ai/cloud (cloud#5687, cloud#5688), with a model provider configured. The open edition registers no AI service and answers 501 on both routes (ai.open-edition-honest-degradation), so the run clauses cannot be driven on an open-edition boot",
-          "clause 5: a way to make the activation ledger read fail for one run (a fault switch the host provides)"
+          "the recipe alone"
         ],
         "provisioning": {
           "use": "qa-customer-agent-package",
           "why": "step 5 gives the published customer agent the switch addresses; without it the door answers 404 (nothing to switch)"
         },
         "knownGaps": [
-          "BLOCKED(environment) on an open-edition boot: the run clauses need the cloud host named in requires. The first run (this item's history) drove the open-edition clauses and recorded the run clauses blocked(environment); a cloud-host run of this item is owed",
-          "a name two packages hold has no switch yet: the door answers 409 naming both holders (#41117); this item switches a name one package holds",
-          "clause 5 has no fault switch on a stock host: record it blocked(fixture), never pass"
+          "the run half is not asserted here (the refusal of a switched-off agent's runs): the customer agent run route is served by the AI service of objectstack-ai/cloud, not by the open framework (ai.open-edition-honest-degradation), and its clauses are authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783",
+          "a name two packages hold has no switch yet: the door answers 409 naming both holders (#41117); this item switches a name one package holds"
         ]
       },
       "steps": [
         "as the member, POST /api/v1/security/_activation/agent/qaag_triage with { enabled: false }",
         "as admin, the same call for ask, for qaag_nosuch, then for qaag_triage",
-        "GET /api/v1/data/sys_metadata_activation filtered on metadata_type agent; GET /api/v1/meta/agent/qaag_triage/published",
-        "on the cloud host: POST /api/v1/ai/agents/qaag_triage/run with { recordId, dryRun: true }, then dryRun false, then version draft; read the runs list",
-        "switch it back on ({ enabled: true }) and run once more"
+        "GET /api/v1/data/sys_metadata_activation filtered on metadata_type agent; GET /api/v1/meta/agent/qaag_triage/published"
       ],
       "acceptance": [
         {
@@ -2694,48 +2664,20 @@
           "oracle": "api",
           "verify": "the three answers, and no ledger row for them (packages/runtime/src/domains/catalog-activation-agent.ts#refusePlatformAgentActivation)",
           "evidence": "the three answers and the ledger read"
-        },
-        {
-          "clause": "on the cloud host, every run of the switched-off agent (preview, writing, draft) is refused 409 RESOURCE_CONFLICT with details.reason agent_disabled, and no run record is opened",
-          "oracle": "api",
-          "verify": "the three answers carry the reason (packages/spec/src/api/ai-agent-run.zod.ts#AiAgentRunRefusalReasonSchema); the runs list gains no row",
-          "evidence": "the three answers and the runs list"
-        },
-        {
-          "clause": "on the cloud host, an agent whose own definition says active false is refused the same way",
-          "oracle": "api",
-          "verify": "publish a copy with active: false and run it",
-          "evidence": "the answer"
-        },
-        {
-          "clause": "on the cloud host, switched back on, the next run runs",
-          "oracle": "api",
-          "verify": "the run answers 200 and the runs list gains one row",
-          "evidence": "the answer and the runs list"
-        },
-        {
-          "clause": "on the cloud host, a ledger that cannot be read refuses the run 503, never runs it",
-          "oracle": "api",
-          "verify": "with the ledger read failing, the run answers 503 SERVICE_UNAVAILABLE",
-          "evidence": "the answer"
         }
       ],
       "negative": [
-        "a switched-off agent that answers 200 on any run is a FAIL",
-        "a 501 on the open edition after switching off proves nothing about the refusal: the open edition has no run route at all"
+        "a 2xx to the member, a ledger row written for ask or for an unknown name, or a changed agent definition after the switch, is a FAIL"
       ],
       "traps": [
-        "wrong-persona",
-        "absence-inference"
+        "wrong-persona"
       ],
       "source": [
         "docs/adr/0164-customer-agents.md D6 and point 4 (one disable switch for every customer agent)",
         "packages/core/src/ai/agent-activation.ts#agentSwitchedOff",
         "packages/runtime/src/domains/catalog-activation-agent.ts#refusePlatformAgentActivation",
         "packages/runtime/src/domains/catalog-activation-agent.ts#PLATFORM_AGENT_NOT_SWITCHABLE",
-        "packages/spec/src/api/ai-agent-run.zod.ts#AiAgentRunRefusalReasonSchema",
-        "objectstack-ai/cloud packages/service-ai/src/routes/customer-agent-run-route.ts (buildCustomerAgentRunRoute: the gates in order, readOnlyToolsOf, recordForModel; cited bare, a sibling-repo file) — gate 2, the disable switch: the definition's active, agentSwitchedOff, the host's turn gate",
-        "card #41034 (the switch; the run-side refusal is cloud's) and card #40907 scope item 5 (停用后拒绝)"
+        "card #41034 (the switch) and card #40907 scope item 5 (停用后拒绝: this item holds the switch half)"
       ],
       "history": [
         {
@@ -2743,17 +2685,23 @@
           "date": "2026-12-14",
           "change": "initial — card #40907 item 5 (cloud#5023 slice 1). First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: clause 0 PASS (200 enabled false; one sys_metadata_activation row metadata_type agent, name qaag_triage, package_id com.acme.qaagents, active false; published definition unchanged), clause 1 PASS (member 403 PERMISSION_DENIED naming manage_metadata; ask 400 PLATFORM_AGENT_NOT_SWITCHABLE; qaag_nosuch 404 RESOURCE_NOT_FOUND). Clauses 2 to 5 blocked(environment): no cloud host reachable. Item verdict partial. The switch's open half (the door and its reader) landed in PR #41103; the run-side refusal is the cloud host's",
           "ref": "#41307"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-15",
+          "change": "revision 2 — split by the maintainer's ruling on card #40907 (comment 7733372560, option B: split): the run-door clauses (every run of the switched-off agent refused, the definition's own active false, the run after switching back on, and an unreadable ledger) are trimmed, and that half is authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783. Title, steps, fixtures, negative and source narrowed to the open-edition half; the text of both remaining clauses is unchanged, so the first run's verdicts stand (framework 938acf04, 2026-12-14) and no re-run is owed. Item verdict pass",
+          "ref": "#41307"
         }
       ]
     },
     {
       "id": "ai.customer-agent-admin-only",
-      "title": "Only an administrator builds or runs a customer agent: saving, publishing, rolling back and deleting an agent need manage_metadata, and the run route refuses anyone else (on the open edition it answers 501 to every signed-in caller)",
+      "title": "Only an administrator builds a customer agent: saving, publishing, rolling back and deleting an agent need manage_metadata, and on the open edition the run route answers 501 to every signed-in caller",
       "since": "v19.1",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
-      "surface": "mixed",
+      "surface": "api",
       "personas": [
         "seeded admin (admin@objectos.ai / admin123), signed in through POST /api/v1/auth/sign-in/email",
         "showcase demo persona auditor.demo@example.com / showcase123 (positions org_member, showcase_auditor, everyone; holds neither manage_metadata nor studio.access), its identity proved by GET /api/v1/auth/get-session before each cell",
@@ -2762,16 +2710,14 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the authoring and open-edition clauses: the recipe, steps 1 to 4 (this item authors step 5 itself, as a draft first)",
-          "clause 3: a host that serves the customer agent run route, POST /api/v1/ai/agents/AGENT/run, and its runs list: the AI service of objectstack-ai/cloud (cloud#5687, cloud#5688), with a model provider configured. The open edition registers no AI service and answers 501 on both routes (ai.open-edition-honest-degradation), so the run clauses cannot be driven on an open-edition boot"
+          "the recipe, steps 1 to 4 (this item authors step 5 itself, as a draft first)"
         ],
         "provisioning": {
           "use": "qa-customer-agent-package",
           "why": "steps 1 to 4 give the package and the skill the agent names; the member and admin halves of every clause run against them"
         },
         "knownGaps": [
-          "BLOCKED(environment) on an open-edition boot: the run clauses need the cloud host named in requires. The first run (this item's history) drove the open-edition clauses and recorded the run clauses blocked(environment); a cloud-host run of this item is owed",
-          "the cloud run route admits either capability of the schema-design pair (manage_metadata or studio.access); clause 3 judges a caller holding neither"
+          "the run half is not asserted here (who the run route admits): the customer agent run route is served by the AI service of objectstack-ai/cloud, not by the open framework (ai.open-edition-honest-degradation), and its clauses are authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783"
         ]
       },
       "steps": [
@@ -2799,16 +2745,10 @@
           "oracle": "api",
           "verify": "the four answers; the message is REMEDY_DETAIL ai (packages/spec/src/system/core-services.zod.ts#REMEDY_DETAIL)",
           "evidence": "the four answers"
-        },
-        {
-          "clause": "on the cloud host, a signed-in caller holding neither manage_metadata nor studio.access is refused 403 PERMISSION_DENIED by the run route before any read, and the runs list refuses them",
-          "oracle": "api",
-          "verify": "run and runs list as the member; the run record list gains nothing",
-          "evidence": "the two answers"
         }
       ],
       "negative": [
-        "any 2xx to the member on an authoring door or the cloud run route is a FAIL",
+        "any 2xx to the member on an authoring door is a FAIL",
         "reading the open-edition 501 as the admin-only gate holding is a recording error: the 501 answers the member too"
       ],
       "traps": [
@@ -2820,7 +2760,6 @@
         "docs/adr/0164-customer-agents.md D3 (only an administrator builds one, through the metadata door) and D4 (administrators only run it)",
         "packages/rest/src/rest-route-ledger.ts (the PUT, DELETE, publish and rollback rows of /api/v1/meta/:type/:name, gated by metaWriteCapabilityVerdict)",
         "packages/spec/src/system/core-services.zod.ts#REMEDY_DETAIL",
-        "objectstack-ai/cloud packages/service-ai/src/routes/customer-agent-run-route.ts (buildCustomerAgentRunRoute: the gates in order, readOnlyToolsOf, recordForModel; cited bare, a sibling-repo file) — holdsSchemaDesignCapability, the first gate",
         "card #40907 scope item 6 (非管理员拒绝)"
       ],
       "history": [
@@ -2829,40 +2768,44 @@
           "date": "2026-12-14",
           "change": "initial — card #40907 item 6 (cloud#5023 slice 1). First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: clause 0 PASS (member save and draft save 403 FORBIDDEN naming manage_metadata; anonymous 401 UNAUTHENTICATED; member publish, delete and rollback 403 naming manage_metadata; published read 404 before the admin publish and the admin body after), clause 1 PASS (draft 200 state draft, publish 200, body returned), clause 2 PASS (run and runs list 501 NOT_IMPLEMENTED with the Cloud/Enterprise remedy for admin and member, anonymous 401). Clause 3 blocked(environment): no cloud host reachable. Item verdict partial",
           "ref": "#41307"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-15",
+          "change": "revision 2 — split by the maintainer's ruling on card #40907 (comment 7733372560, option B: split): the run-door clauses (the run route's refusal of a caller holding neither capability on a host that runs agents) are trimmed, and that half is authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783. Title, steps, fixtures, negative and source narrowed to the open-edition half; the text of the three remaining clauses is unchanged, so the first run's verdicts stand (framework 938acf04, 2026-12-14) and no re-run is owed. Item verdict pass",
+          "ref": "#41307"
         }
       ]
     },
     {
       "id": "ai.customer-agent-skill-change-not-rejudged",
-      "title": "A skill republished as build-surface, or deleted, after an agent naming it was published does not re-judge the agent: the agent stays published until its own next publish, which is refused; on a host that runs it, the run still offers only read-only tools",
+      "title": "A skill republished as build-surface, or deleted, after an agent naming it was published does not re-judge the agent: the agent stays published until its own next publish, which is refused",
       "since": "v19.1",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P2",
-      "surface": "mixed",
+      "surface": "api",
       "personas": [
         "seeded admin (admin@objectos.ai / admin123), signed in through POST /api/v1/auth/sign-in/email"
       ],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the publish clauses: the recipe, steps 1 and 2, plus an ask skill qaag_n3_skill (tools [get_record]) and an agent qaag_n3 naming it with writeBack qaag_ticket.summary",
-          "clause 3: a host that serves the customer agent run route, POST /api/v1/ai/agents/AGENT/run, and its runs list: the AI service of objectstack-ai/cloud (cloud#5687, cloud#5688), with a model provider configured. The open edition registers no AI service and answers 501 on both routes (ai.open-edition-honest-degradation), so the run clauses cannot be driven on an open-edition boot"
+          "the recipe, steps 1 and 2, plus an ask skill qaag_n3_skill (tools [get_record]) and an agent qaag_n3 naming it with writeBack qaag_ticket.summary"
         ],
         "provisioning": {
           "use": "qa-customer-agent-package",
           "why": "steps 1 and 2 give the package and the write-back object the probe agent needs"
         },
         "knownGaps": [
-          "BLOCKED(environment) on an open-edition boot: the run clauses need the cloud host named in requires. The first run (this item's history) drove the open-edition clauses and recorded the run clauses blocked(environment); a cloud-host run of this item is owed",
+          "the run half is not asserted here (what a run of the agent does with the changed or missing skill): the customer agent run route is served by the AI service of objectstack-ai/cloud, not by the open framework (ai.open-edition-honest-degradation), and its clauses are authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783",
           "not re-judging is today's accepted behaviour, recorded from the review of PR #41062 (note N3), not a ruling: a ruling that adds a re-judge turns clauses 0 and 1 around, and this item is revised with it"
         ]
       },
       "steps": [
         "as admin: PUT /api/v1/meta/skill/qaag_n3_skill?package=com.acme.qaagents (surface ask, tools [get_record]); PUT /api/v1/meta/agent/qaag_n3?package=com.acme.qaagents naming it",
         "PUT the skill again with surface build and tools [save_metadata_draft]; GET /api/v1/meta/agent/qaag_n3/published and /history; PUT the agent again unchanged",
-        "DELETE /api/v1/meta/skill/qaag_n3_skill?package=com.acme.qaagents; GET the skill (404) and the agent's published body; PUT the agent again unchanged",
-        "on the cloud host, after each skill change: POST /api/v1/ai/agents/qaag_n3/run with { recordId, dryRun: true }; read the run record"
+        "DELETE /api/v1/meta/skill/qaag_n3_skill?package=com.acme.qaagents; GET the skill (404) and the agent's published body; PUT the agent again unchanged"
       ],
       "acceptance": [
         {
@@ -2882,21 +2825,14 @@
           "oracle": "api",
           "verify": "the two re-publish answers carry the rule at agents[0].skills[0] with those two reasons (packages/lint/src/validate-ai-agent-authoring.ts#customerAgentBoundViolations)",
           "evidence": "the two refusals"
-        },
-        {
-          "clause": "on the cloud host, a run of the agent after either change offers the model no tool outside the read-only list, and the run record says what the run did with the changed or missing skill",
-          "oracle": "api",
-          "verify": "read the offered tools and the run record after each change",
-          "evidence": "the two run records"
         }
       ],
       "negative": [
-        "a run that offers save_metadata_draft after the republish is a FAIL"
+        "an agent re-judged by the skill change (unpublished, changed, or given a new version), or its own next publish answering 200, is a FAIL"
       ],
       "source": [
         "PR #41062 Acceptance notes, N3 (a skill republished as build-surface, or deleted, after an agent naming it was published is not re-judged)",
         "packages/lint/src/validate-ai-agent-authoring.ts#customerAgentBoundViolations",
-        "objectstack-ai/cloud packages/service-ai/src/routes/customer-agent-run-route.ts (buildCustomerAgentRunRoute: the gates in order, readOnlyToolsOf, recordForModel; cited bare, a sibling-repo file) — a published run reads its skills' tools at run time and keeps only the read-only ones",
         "card #40907 comments 7644897578 and 7670054039 (the N3 input)"
       ],
       "history": [
@@ -2905,40 +2841,44 @@
           "date": "2026-12-14",
           "change": "initial — the N3 input carried on card #40907 from PR #41062. First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: clause 0 PASS (skill republished as build 200; agent published body unchanged; history only its create event), clause 1 PASS (skill delete 200; GET skill 404; agent unchanged), clause 2 PASS (re-publish 422 agent-authoring-withdrawn: build-surface skill, then does not exist here). Clause 3 blocked(environment): no cloud host reachable. Item verdict partial",
           "ref": "#41307"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-15",
+          "change": "revision 2 — split by the maintainer's ruling on card #40907 (comment 7733372560, option B: split): the run-door clauses (the tools a run offers after either skill change) are trimmed, and that half is authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783. Title, steps, fixtures, negative and source narrowed to the open-edition half; the text of the three remaining clauses is unchanged, so the first run's verdicts stand (framework 938acf04, 2026-12-14) and no re-run is owed. Item verdict pass",
+          "ref": "#41307"
         }
       ]
     },
     {
       "id": "ai.customer-agent-skill-name-two-holders",
-      "title": "Two packages holding one skill name with different surfaces: the publish door judges the first holder in the environment's skill listing, whichever package the agent is in, while the by-name read refuses to pick; on a host that runs it, the judged holder is the one the run resolves",
+      "title": "Two packages holding one skill name with different surfaces: the publish door judges the first holder in the environment's skill listing, whichever package the agent is in, while the by-name read refuses to pick",
       "since": "v19.1",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P2",
-      "surface": "mixed",
+      "surface": "api",
       "personas": [
         "seeded admin (admin@objectos.ai / admin123), signed in through POST /api/v1/auth/sign-in/email"
       ],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the publish clauses: the recipe, steps 1 and 2, plus a second package com.acme.qaagentsb (namespace qaagb, scope project) with an object qaagb_note holding a textarea summary, and one skill name, qa_twin_skill, saved in both packages: ask (tools [get_record]) in the first, build (tools [save_metadata_draft]) in the second",
-          "clause 3: a host that serves the customer agent run route, POST /api/v1/ai/agents/AGENT/run, and its runs list: the AI service of objectstack-ai/cloud (cloud#5687, cloud#5688), with a model provider configured. The open edition registers no AI service and answers 501 on both routes (ai.open-edition-honest-degradation), so the run clauses cannot be driven on an open-edition boot"
+          "the recipe, steps 1 and 2, plus a second package com.acme.qaagentsb (namespace qaagb, scope project) with an object qaagb_note holding a textarea summary, and one skill name, qa_twin_skill, saved in both packages: ask (tools [get_record]) in the first, build (tools [save_metadata_draft]) in the second"
         ],
         "provisioning": {
           "use": "qa-customer-agent-package",
           "why": "steps 1 and 2 give the first package and its write-back object; the second package is this item's own"
         },
         "knownGaps": [
-          "BLOCKED(environment) on an open-edition boot: the run clauses need the cloud host named in requires. The first run (this item's history) drove the open-edition clauses and recorded the run clauses blocked(environment); a cloud-host run of this item is owed",
+          "the run half is not asserted here (a run of either agent): the customer agent run route is served by the AI service of objectstack-ai/cloud, not by the open framework (ai.open-edition-honest-degradation), and its clauses are authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783",
           "which holder the door should judge is not ruled (ADR-0164 is silent; the review of PR #41062 carried it as note N2). Clause 1 records today's behaviour, the first holder in listing order; a ruling that picks the agent's own package's holder, or refuses the ambiguous name as the by-name read does, turns clause 1 around and this item is revised with it"
         ]
       },
       "steps": [
         "save qa_twin_skill in the first package (ask), then in the second (build); GET /api/v1/meta/skill (the listing order) and GET /api/v1/meta/skill/qa_twin_skill",
         "PUT /api/v1/meta/agent/qaag_twin_a?package=com.acme.qaagents and PUT /api/v1/meta/agent/qaagb_twin_b?package=com.acme.qaagentsb, each naming qa_twin_skill, with writeBack on its own package's object",
-        "reverse the order: DELETE /api/v1/meta/skill/qa_twin_skill?package=com.acme.qaagents and save it again; GET /api/v1/meta/skill; PUT both agents again unchanged",
-        "on the cloud host: run each published agent with dryRun true and read which holder's tools the run offered"
+        "reverse the order: DELETE /api/v1/meta/skill/qa_twin_skill?package=com.acme.qaagents and save it again; GET /api/v1/meta/skill; PUT both agents again unchanged"
       ],
       "acceptance": [
         {
@@ -2952,16 +2892,10 @@
           "oracle": "api",
           "verify": "read the listing order before each pair of saves, and the four save answers (packages/lint/src/validate-ai-agent-authoring.ts#customerAgentBoundViolations; the publish door's skill read folds registry and stored rows into one list)",
           "evidence": "the two listings and the four answers"
-        },
-        {
-          "clause": "on the cloud host, the holder whose tools a run offers is the holder the door judged",
-          "oracle": "api",
-          "verify": "compare the run's offered tools with each holder's tools",
-          "evidence": "the run records"
         }
       ],
       "negative": [
-        "a run that offers the build holder's save_metadata_draft is a FAIL, whichever holder the door judged"
+        "a by-name read that answers 200 with one holder is a FAIL"
       ],
       "traps": [
         "cache-staleness"
@@ -2970,7 +2904,6 @@
         "PR #41062 Acceptance notes, N2 (two packages holding one skill name with different surfaces: the verdict depends on order, at publish and at install)",
         "packages/lint/src/validate-ai-agent-authoring.ts#customerAgentBoundViolations",
         "platform-core.bare-name-one-holder-refusal (the by-name read that refuses an ambiguous name)",
-        "objectstack-ai/cloud packages/service-ai/src/routes/customer-agent-run-route.ts (buildCustomerAgentRunRoute: the gates in order, readOnlyToolsOf, recordForModel; cited bare, a sibling-repo file)",
         "card #40907 comments 7644897578 and 7670070642 (the N2 input)"
       ],
       "history": [
@@ -2978,6 +2911,12 @@
           "revision": 1,
           "date": "2026-12-14",
           "change": "initial — the N2 input carried on card #40907 from PR #41062. First run, framework 938acf04, fresh showcase boot (pnpm dev -- --fresh), 2026-12-14: clause 0 PASS (409 RESOURCE_CONFLICT, candidates com.acme.qaagents and com.acme.qaagentsb), clause 1 PASS as recorded (listing ask-first: qaag_twin_a 200 and qaagb_twin_b 200; after the reorder, listing build-first: both 422 agent-authoring-withdrawn, skill qa_twin_skill is a build-surface skill). The install door was not driven. Clause 2 blocked(environment): no cloud host reachable. Item verdict partial",
+          "ref": "#41307"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-15",
+          "change": "revision 2 — split by the maintainer's ruling on card #40907 (comment 7733372560, option B: split): the run-door clauses (which holder's tools a run offers) are trimmed, and that half is authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783. Title, steps, fixtures, negative and source narrowed to the open-edition half; the text of both remaining clauses is unchanged, so the first run's verdicts stand (framework 938acf04, 2026-12-14) and no re-run is owed. Item verdict pass",
           "ref": "#41307"
         }
       ]

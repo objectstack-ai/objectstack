@@ -34,8 +34,6 @@
         "access-security.agent-background-run-no-field-leak",
         "ai.customer-agent-run-tools-read-only",
         "ai.customer-agent-write-back-one-field",
-        "ai.customer-agent-record-injection-bounded",
-        "ai.customer-agent-unreadable-field-withheld",
         "ai.customer-agent-disabled-refuses-run",
         "ai.customer-agent-admin-only",
         "ai.customer-agent-skill-change-not-rejudged",
