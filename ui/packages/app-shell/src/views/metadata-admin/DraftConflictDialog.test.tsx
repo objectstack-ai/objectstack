@@ -37,6 +37,7 @@ import {
   readDraftForSave,
   type DraftConflictChoice,
 } from './DraftConflictDialog';
+import { isDraftReadUnresolved } from './draftVersionGuard';
 import { draftPublishDoor } from '../__tests__/draftPublishDoor-37440';
 
 interface SentPut {
@@ -226,12 +227,41 @@ describe('DraftVersionGuard — the first save after a load is pinned to the rea
   it('a read that failed pins nothing: the save goes unpinned, as before', async () => {
     const door = measuredDoor();
     const { guard } = guardOver(door);
-    const failing = { getDraft: vi.fn(async () => Promise.reject(new Error('network down'))) };
+    const down = new Error('network down');
+    const failing = { getDraft: vi.fn(async () => Promise.reject(down)) };
     const read = await readDraftForSave(failing, 'object', 'acme_task', PKG);
-    expect(read).toEqual({ answer: null, pin: null });
+    expect(read).toEqual({ answer: null, pin: null, failed: down });
     guard.recordRead('object', 'acme_task', PKG, read.pin);
     await guard.save('object', 'acme_task', { label: 'A' }, DRAFT);
     expect(door.puts.map((p) => [p.ifMatch, p.ifNoneMatch])).toEqual([[null, null]]);
+  });
+
+  it('a clean 404 is "no draft", never a failure; a failed read is unresolved unless the layers serve `draft` (objectstack#41277)', async () => {
+    // The measured door answers `404 NO_DRAFT` with no draft at all: no failure, the first-write pin.
+    const clean = await readDraftForSave(measuredDoor().client, 'object', 'acme_task', PKG);
+    expect(clean).toEqual({ answer: null, pin: { ifNoneMatch: '*' } });
+    expect(isDraftReadUnresolved(clean, {})).toBe(false);
+    // A client that throws the 404 instead is no failure either.
+    const thrown404 = await readDraftForSave(
+      { getDraft: vi.fn(async () => Promise.reject(Object.assign(new Error('No pending draft'), { status: 404, code: 'NO_DRAFT' }))) },
+      'object',
+      'acme_task',
+      PKG,
+    );
+    expect('failed' in thrown404).toBe(false);
+    expect(isDraftReadUnresolved(thrown404, {})).toBe(false);
+    const failed = await readDraftForSave(
+      { getDraft: vi.fn(async () => Promise.reject(Object.assign(new Error('upstream'), { status: 502 }))) },
+      'object',
+      'acme_task',
+      PKG,
+    );
+    expect('failed' in failed).toBe(true);
+    // Layers without the key cannot say whether a draft is pending; null or a document can.
+    expect(isDraftReadUnresolved(failed, { effective: {} })).toBe(true);
+    expect(isDraftReadUnresolved(failed, null)).toBe(true);
+    expect(isDraftReadUnresolved(failed, { effective: {}, draft: null })).toBe(false);
+    expect(isDraftReadUnresolved(failed, { effective: {}, draft: { label: 'pending' } })).toBe(false);
   });
 
   it('a read refused 403 is no absence: it carries the refusal, pins nothing, and serves no answer (objectstack#29015)', async () => {
