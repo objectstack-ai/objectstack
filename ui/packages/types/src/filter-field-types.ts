@@ -33,7 +33,7 @@
  * `d4493fdbc`).
  */
 
-import { NUMERIC_VALUE_TYPES } from '@objectstack/spec/data';
+import { NUMERIC_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 
 /**
  * The literal members of the spec's numeric value family, for the TYPE face only.

@@ -18,7 +18,7 @@
  * `ObjectFormSection` shape and its permission-filtered `FormField` list.
  */
 
-import { deriveFieldGroupLayout } from '@objectstack/spec/data';
+import { deriveFieldGroupLayout } from '@objectstack/spec/browser-safe';
 import type { FormField, ObjectFormSection } from '@object-ui/types';
 
 /**

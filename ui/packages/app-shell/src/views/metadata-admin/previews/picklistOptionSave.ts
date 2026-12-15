@@ -28,8 +28,7 @@
  * @module
  */
 
-import { stripReadDecorations } from '@objectstack/spec/kernel';
-import { isExtensionFieldName, isPlainRecord } from '@objectstack/spec/data';
+import { stripReadDecorations, isExtensionFieldName, isPlainRecord } from '@objectstack/spec/browser-safe';
 import { draftReceiptVersion, isDraftVersionConflict } from '../draftVersionGuard.js';
 
 /** The metadata type a customer's values for a shared list are stored as. */

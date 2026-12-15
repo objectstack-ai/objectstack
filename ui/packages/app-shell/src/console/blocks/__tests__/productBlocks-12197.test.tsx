@@ -113,6 +113,21 @@ describe('hero', () => {
   });
 });
 
+describe('hero status tone', () => {
+  it.each(['neutral', 'info', 'success', 'warning', 'danger'] as const)('draws statusTone %s as the badge tone pair', (tone) => {
+    renderBlock({ type: 'hero', properties: { title: 'Your workspace', status: 'Active', statusTone: tone } });
+    const chip = screen.getByTestId('hero-status');
+    expect(chip.className).toContain(`bg-${tone}-subtle`);
+    expect(chip.className).toContain(`text-${tone}-subtle-foreground`);
+    expect(chip.className).not.toContain('bg-primary');
+  });
+
+  it('draws neutral when statusTone is unset', () => {
+    renderBlock({ type: 'hero', properties: { title: 'Your workspace', status: 'Active' } });
+    expect(screen.getByTestId('hero-status').className).toContain('bg-neutral-subtle');
+  });
+});
+
 describe('stat', () => {
   it('draws a number in the viewer\'s locale, its label and hint', () => {
     renderBlock({ type: 'stat', properties: { label: 'Seats', value: 12500, hint: 'this month' } });

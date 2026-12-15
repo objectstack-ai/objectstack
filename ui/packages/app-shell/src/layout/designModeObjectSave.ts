@@ -54,7 +54,7 @@
  */
 
 import * as React from 'react';
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
 import { draftReceiptVersion, isDraftVersionConflict, type DraftPin } from '../views/metadata-admin/draftVersionGuard.js';

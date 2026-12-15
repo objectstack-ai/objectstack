@@ -384,6 +384,16 @@ statement about the *grant* anchor. The configured-administrator anchor is not
 a stored grant row at all, so it carries no validity window and nothing here
 dates it; it is revoked by changing the configuration.
 
+Because the date arrives without a write, the last-administrator guard judges
+an end date when it is written (ADR-0135 D5.2). A `sys_user_permission_set`
+write that sets or moves `valid_from` / `valid_until` is checked at every
+future instant an `admin_full_access` grant enters or leaves its window, and is
+refused when, from that instant, no unbanned platform administrator would be
+left who would still stand without the write. Leave the end date empty, grant
+the set to another user first, or declare an `OS_PLATFORM_OWNER_EMAIL`
+administrator. Extending or clearing an end date the row already carries is
+not refused: it ends no standing the stored row did not already end.
+
 The explain engine reports an expired-but-present row as a dedicated
 contributor state ("held until 2026-08-01 — expired"), so "why did access
 disappear" is self-answering. The state member is one shared "held but not

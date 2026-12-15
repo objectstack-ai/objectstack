@@ -221,6 +221,14 @@ export {
   type AgentAccountRunRefusalReason,
 } from './agent-account-run-context.js';
 
+// [ADR-0165 D6] The agent chain's shared rules: reading one off an envelope
+// (no chain, a chain, or a malformed value every reader fails closed on),
+// starting or continuing one for a run, and whether a decision ends one.
+export {
+  readAgentChain, continueAgentChain, decisionEndsAgentChain,
+  type AgentChainReading, type AgentChainRun, type AgentChainDecision,
+} from './agent-chain.js';
+
 // [#16013] The ONE try/catch CLASSIFICATION every admission seam performs on
 // the `tenancy` read that feeds `effectiveTenancyPosture` above -- branded
 // "never registered" stays quiet, every other rejection is the ADR-0112 outage
@@ -347,6 +355,7 @@ export {
   readPositionGrantsInForce,
   countPositionHolders,
   describePermissionSetReach,
+  type PermissionSetExceptionHolder,
   // [ADR-0138 D4] The guest entry's organization step, shared with the CRUD
   // gate that raises D4's located refusal — one step, two askers.
   resolveGuestOrganization,

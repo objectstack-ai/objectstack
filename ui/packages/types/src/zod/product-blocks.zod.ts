@@ -130,7 +130,7 @@ export const HeroBlockSchema = BaseSchema.extend({
         .describe('A value drawn in monospace with a copy-to-clipboard button, e.g. a hostname.'),
       status: label('A status chip beside the heading.').optional(),
       statusTone: z
-        .enum(['neutral', 'success', 'warning', 'danger'])
+        .enum(['neutral', 'info', 'success', 'warning', 'danger'])
         .optional()
         .describe('The status chip\'s colour; `neutral` when omitted.'),
       primary: SchemaNodeSchema.optional().describe('The primary action: an `element:button` or `action:button` node.'),

@@ -25,6 +25,7 @@
 // (ADR-0095 D2) and `tabPermissions` — see item 3 of the module doc in
 // `./sharing-service.js` for the boundary and the measured consequence.
 import type { ExecutionContext } from '../kernel/execution-context.zod.js';
+import type { DeciderCredential } from './automation-service.js';
 import type { ErrorCode } from '../api/error-code-ledger.zod.js';
 import type { FlowInnerRefusal, ResumeFailureDetails } from '../api/automation-api.zod.js';
 import type {
@@ -33,6 +34,28 @@ import type {
   WORK_CALENDAR_UNRESOLVED_CODE,
   WorkCalendarUnresolvedReason,
 } from '../data/work-calendar.js';
+
+/**
+ * [ADR-0165 D6] The mark a decision door puts on the context it hands
+ * {@link IApprovalService.decide}: which credential admitted the decider
+ * ({@link DeciderCredential}). The REST approve and reject routes set it from
+ * the credential the shared request resolver told them admitted the caller
+ * (`'session'` or `'api_key'`); the action-link redemption sets
+ * `'action_link'` on the context it decides as the link's approver. The
+ * service passes it on beside the decider as
+ * `ResumeSignal.deciderCredential`, where a session or a link ends the run's
+ * agent chain and a key keeps it.
+ *
+ * Server-set, never read from a request: it is a symbol-keyed property, and no
+ * transport produces a symbol key, so a body cannot name one. A context that
+ * carries no mark tells the service nothing, and the chain is kept. The
+ * service names no credential for a decider that is an AI service account or
+ * acts through an OAuth-delegated agent: neither is a person's decision.
+ */
+export const APPROVAL_DECIDER_CREDENTIAL: unique symbol = Symbol.for('objectstack.approvals.decision.deciderCredential');
+
+/** A decision context that may carry {@link APPROVAL_DECIDER_CREDENTIAL}. */
+export type ApprovalDecisionContext = ExecutionContext & { [APPROVAL_DECIDER_CREDENTIAL]?: DeciderCredential };
 
 /**
  * Lifecycle states of an approval request, in the order the

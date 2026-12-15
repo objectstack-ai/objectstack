@@ -3720,10 +3720,12 @@ export class RestServer {
                 __environmentId: environmentId,
                 // Internal: which credential admitted this caller (`'api_key'` |
                 // `'session'`), as the shared resolver told this door through
-                // `onAdmission` above. An authorization input at ONE reader,
-                // `enforceApiAccess` (managing API keys is a signed-in-session
-                // act, `apiKeyManagementCredentialRefusal`); not an
-                // `ExecutionContext` field, nothing downstream branches on it.
+                // `onAdmission` above. Two readers: `enforceApiAccess`, where it
+                // is an authorization input (managing API keys is a
+                // signed-in-session act, `apiKeyManagementCredentialRefusal`),
+                // and the approval decision routes (`approvals-routes.ts`), which
+                // name it as the decision's credential (ADR-0165 D6) and never
+                // authorize by it. Not an `ExecutionContext` field.
                 __admittedBy: admittedBy,
             } as any;
 
@@ -6649,8 +6651,10 @@ export class RestServer {
      * SERVICE; an unknown id answers the same 403 as a forbidden one), and
      * what a holder of one position alone is granted, per object
      * (`GET {basePath}/security/positions/:name/object-access`, the service's
-     * `describePositionObjectAccess`, #41279, for `studio.access` holders
-     * only: the service refuses anyone else 403).
+     * `describePositionObjectAccess`, #41279), and the access overview built
+     * on the same computation (`GET {basePath}/security/access-overview`, the
+     * service's `describeAccessOverview`, #41282), both for `studio.access`
+     * holders only: the service refuses anyone else 403.
      */
     private registerSecurityExplainEndpoints(basePath: string): void {
         // [#23050 slice 6] The body moved to `security-routes.ts`. This literal

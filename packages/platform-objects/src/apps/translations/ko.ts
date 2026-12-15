@@ -98,6 +98,7 @@ export const ko: TranslationData = {
         // of `sys_scim_connection_credential.pluralLabel`.
         nav_scim_credentials: { label: 'SCIM 자격 증명' },
         nav_api_keys: { label: 'API 키' },
+        nav_access_overview: { label: '액세스 개요' },
         nav_access_directory: { label: '직위 및 권한' },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left

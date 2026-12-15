@@ -24,7 +24,7 @@
  * capability may legitimately be provided by another installed package).
  */
 
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 
 interface PendingDraft {
   type: string;

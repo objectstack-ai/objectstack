@@ -16,7 +16,7 @@ import {
 } from '@object-ui/core';
 import { useFilterScope, type DrillRecordOrigin } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
-import { parseFilterAST } from '@objectstack/spec/data';
+import { parseFilterAST } from '@objectstack/spec/browser-safe';
 import {
   COMPARE_OP_PARAM,
   LIST_OP_PARAM,
