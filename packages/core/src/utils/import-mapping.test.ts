@@ -56,6 +56,27 @@ describe('applyMappingToRows — transform semantics', () => {
         expect(r).toEqual({ ok: true, rows: [{ owner: '张三' }] });
     });
 
+    it('trim, uppercase and lowercase rewrite a string cell, the inline entry\'s transforms', () => {
+        const r = applyMappingToRows(
+            [{ Email: '  Ada@Example.COM ', Country: 'de', Code: ' x1 ' }],
+            artifact([
+                { source: 'Email', target: 'email', transform: 'lowercase' },
+                { source: 'Country', target: 'country', transform: 'uppercase' },
+                { source: 'Code', target: 'code', transform: 'trim' },
+            ]),
+        );
+        expect(r).toEqual({ ok: true, rows: [{ email: '  ada@example.com ', country: 'DE', code: 'x1' }] });
+    });
+
+    it('a text transform leaves a blank cell blank (a nullValues sentinel is never case-folded) and passes a non-string through', () => {
+        const r = applyMappingToRows(
+            [{ E: 'N/A' }, { E: '' }, { E: 42 }, {}],
+            artifact([{ source: 'E', target: 'e', transform: 'lowercase' }]),
+            { nullValues: ['N/A'] },
+        );
+        expect(r).toEqual({ ok: true, rows: [{ e: 'N/A' }, { e: '' }, { e: 42 }, { e: undefined }] });
+    });
+
     it('rejects an unknown transform loudly', () => {
         const r = applyMappingToRows(
             [{ A: '1' }],

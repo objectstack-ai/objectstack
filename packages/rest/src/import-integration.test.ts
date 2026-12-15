@@ -623,6 +623,40 @@ describe('import route — named mapping artifact (#2611)', () => {
     expect(res._json.code).toBe('UNSUPPORTED_TRANSFORM');
   });
 
+  // A saved mapping keyed on a column the object stores lower-cased: with
+  // `transform: 'lowercase'` every letter case of the key updates the stored
+  // record, as the inline entry's `lowercase` already allowed; the control
+  // (`none`) shows the same rows miss the key and create duplicates.
+  it('a lowercase transform lets an upsert key match the stored lower-cased value in any letter case', async () => {
+    const keyedOnEmail = (name: string, transform: 'lowercase' | 'none') => ({
+      name, targetObject: 'user', sourceFormat: 'csv',
+      fieldMapping: [
+        { source: 'Email', target: 'email', transform },
+        { source: 'Name', target: 'name', transform: 'none' },
+      ],
+      mode: 'upsert', upsertKey: ['email'],
+    });
+    engine.registry.registerItem('mapping', keyedOnEmail('user_by_email', 'lowercase') as any, 'name');
+    engine.registry.registerItem('mapping', keyedOnEmail('user_by_email_raw', 'none') as any, 'name');
+    const importUsers = async (mappingName: string, csv: string) => {
+      const res = makeRes();
+      await route.handler({ params: { object: 'user' }, body: { format: 'csv', csv, mappingName } } as any, res);
+      return res;
+    };
+    const csv = ['Email,Name', 'ZHANG@X.COM,张三丰', 'Li@X.com,李四光', 'zhang@x.com,张三'].join('\n');
+
+    const res = await importUsers('user_by_email', csv);
+    expect(res._json).toMatchObject({ total: 3, ok: 3, errors: 0, created: 0, updated: 3 });
+    const users = await engine.find('user', { where: {} });
+    expect(users.map((u: any) => [u.id, u.email, u.name]).sort()).toEqual([
+      ['u1', 'zhang@x.com', '张三'],
+      ['u2', 'li@x.com', '李四光'],
+    ]);
+
+    const control = await importUsers('user_by_email_raw', ['Email,Name', 'Li@X.com,李四光'].join('\n'));
+    expect(control._json).toMatchObject({ ok: 1, created: 1, updated: 0 });
+  });
+
   it('400s when the payload format contradicts the artifact sourceFormat', async () => {
     const res = await call(route, { format: 'csv', csv: 'ID\nx', mappingName: 'task_json_mapping' });
     expect(res._status).toBe(400);
