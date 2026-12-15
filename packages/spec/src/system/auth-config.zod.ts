@@ -306,6 +306,23 @@ export const OidcProviderConfigSchema = lazySchema(() => z.object({
     'its default mark. The Console serves only https: or data: images here: its content security policy blocks ' +
     'a plain http: URL on another origin, and the button then draws its default mark.'
   ),
+  // ADR-0166 D2: the two DATA keys of the runtime provider fields. The three
+  // functions (`getToken`, `getUserInfo`, `accountSubject`) are code and live
+  // on plugin-auth's own entry type, never here: no settings store or
+  // environment variable can carry them. Nothing parses this schema when the
+  // server runs; plugin-auth's entry validation refuses a bad entry at start.
+  authorizationUrlParams: z.record(z.string(), z.string()).optional().describe(
+    'Extra query parameters added to this provider\'s authorization URL (e.g. a vendor\'s own app id parameter). ' +
+    'A default, not a guarantee: a sign-in or link request that carries a parameter of the same name wins. ' +
+    'Naming a parameter the sign-in flow sets itself (state, client_id, redirect_uri, response_type, ' +
+    'code_challenge, code_challenge_method, nonce, scope) is refused when the server starts.'
+  ),
+  disableSignUp: z.boolean().optional().describe(
+    'When true this provider never creates a person: an identity bound to no account is sent back to the ' +
+    'sign-in page with error=signup_disabled, under every audience posture and whatever invitation is pending. ' +
+    'An identity already bound to an account signs that person in. A provider entry never meets the audience ' +
+    'gate, so this is the only stop on it creating people.'
+  ),
 }).describe('OIDC / Generic OAuth2 provider configuration for enterprise SSO'));
 
 export const OidcProvidersConfigSchema = lazySchema(() => z.array(OidcProviderConfigSchema).optional().describe(
