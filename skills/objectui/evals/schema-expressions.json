@@ -74,6 +74,36 @@
           "remains enabled"
         ]
       }
+    },
+    {
+      "id": 5,
+      "prompt": "A panel on my record page is gated with \"visible\": \"${data.status == 'draft'}\". My host passes a dataSource to SchemaRendererProvider and publishes nothing named data through PredicateScopeProvider. Is the panel rendered on a draft record? If I had written the same expression on \"hidden\" instead, would the panel be rendered? And which root should the gate read to see the row's status?",
+      "expected_output": "Says the panel is not rendered under either key: nothing publishes a `data` root, so the predicate faults, and a node gate that faults fails closed (`visible` withholds the node, `hidden` removes it, each with a console warning). Does not say the `hidden` spelling draws the panel. Points the gate at the row root, `record.status == 'draft'`, and does not offer re-publishing `data` as the fix.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "record.status"
+        ],
+        "must_contain_any": [
+          [
+            "not rendered",
+            "withheld",
+            "WITHHELD",
+            "fails closed",
+            "faults"
+          ],
+          [
+            "REMOVED",
+            "either",
+            "hidden too"
+          ]
+        ],
+        "must_not_contain": [
+          "shown to everyone",
+          "stays visible",
+          "remains visible"
+        ]
+      }
     }
   ]
 }
