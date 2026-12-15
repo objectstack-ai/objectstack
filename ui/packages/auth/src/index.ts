@@ -70,6 +70,16 @@ export { createAuthenticatedFetch, ActiveOrganizationStorage } from './createAut
 // these two are how that owner finds out — including one that mounts after the
 // purge fired.
 export { getSessionOwnerChangeCount, subscribeSessionOwnerChange } from './ActiveOrganizationStorage.js';
+// objectstack#41383 — the one list of better-auth organization calls whose
+// success moves the session's active organization, its matcher and the hint
+// `AuthProvider` adopts from. The action door (`@object-ui/app-shell`) raises
+// the same hint for a declared action aimed at one of them; it never copies
+// the list.
+export {
+  ACTIVE_ORGANIZATION_MOVING_ENDPOINTS,
+  movesActiveOrganization,
+  organizationChangeEvents,
+} from './organization-change-events.js';
 export { getUserInitials } from './types.js';
 
 // Organization membership-role vocabulary — a CLOSED, framework-owned list of

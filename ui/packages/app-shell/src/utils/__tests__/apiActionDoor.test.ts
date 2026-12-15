@@ -15,8 +15,9 @@
  * lookup both api handlers ask before they send a click to the door.
  */
 
-import { describe, it, expect } from 'vitest';
-import { findDeclaredApiAction, isSameOriginApiTarget } from '../apiActionDoor';
+import { describe, it, expect, vi } from 'vitest';
+import { organizationChangeEvents } from '@object-ui/auth';
+import { findDeclaredApiAction, isSameOriginApiTarget, sendApiActionThroughDoor } from '../apiActionDoor';
 
 describe('isSameOriginApiTarget — the server\'s predicate, restated', () => {
   it('admits a path on this origin', () => {
@@ -62,5 +63,54 @@ describe('findDeclaredApiAction — the click names a declared same-origin api a
     expect(findDeclaredApiAction(OBJECTS, undefined, 'ban_user', BAN.target)).toBeUndefined();
     expect(findDeclaredApiAction(OBJECTS, 'sys_user', undefined, BAN.target)).toBeUndefined();
     expect(findDeclaredApiAction(undefined, 'sys_user', 'ban_user', BAN.target)).toBeUndefined();
+  });
+});
+
+describe('sendApiActionThroughDoor — a declared organization move raises the organization hint (objectstack#41383)', () => {
+  // The door's request is `POST /api/v1/actions/OBJECT/ACTION`, which the data
+  // lane's URL-keyed hint never matches; the door raises it from the declared
+  // target instead, so `AuthProvider` rereads the session as it does for a
+  // direct call to the same endpoint.
+  const okFetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true, data: {} }) }));
+  const refusedFetch = vi.fn(async () => ({
+    ok: false,
+    status: 403,
+    json: async () => ({ success: false, error: { code: 'PERMISSION_DENIED', message: 'no' } }),
+  }));
+
+  async function hintsFor(action: Record<string, unknown>, fetch: typeof okFetch = okFetch): Promise<number> {
+    let hints = 0;
+    const off = organizationChangeEvents.subscribe(() => { hints += 1; });
+    try {
+      await sendApiActionThroughDoor({
+        fetch: fetch as never,
+        baseUrl: '',
+        action: action as never,
+        objectName: 'sys_organization',
+        recordId: 'org_a',
+        params: {},
+      });
+    } finally {
+      off();
+    }
+    return hints;
+  }
+
+  it('a successful Leave Organization (declared target /auth/organization/leave) raises it once', async () => {
+    expect(await hintsFor({ name: 'leave_organization', type: 'api', target: '/api/v1/auth/organization/leave' })).toBe(1);
+  });
+
+  it('a successful Set Active (declared target /auth/organization/set-active) raises it once', async () => {
+    expect(await hintsFor({ name: 'set_active', type: 'api', target: '/api/v1/auth/organization/set-active' })).toBe(1);
+  });
+
+  it('an unrelated declared target raises nothing', async () => {
+    expect(await hintsFor({ name: 'update_organization', type: 'api', target: '/api/v1/auth/organization/update' })).toBe(0);
+    expect(await hintsFor({ name: 'ban_user', type: 'api', target: '/api/v1/auth/admin/ban-user' })).toBe(0);
+  });
+
+  it('a refused door call raises nothing, and a declared GET never does', async () => {
+    expect(await hintsFor({ name: 'leave_organization', type: 'api', target: '/api/v1/auth/organization/leave' }, refusedFetch)).toBe(0);
+    expect(await hintsFor({ name: 'leave_organization', type: 'api', target: '/api/v1/auth/organization/leave', method: 'GET' })).toBe(0);
   });
 });
