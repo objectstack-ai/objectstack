@@ -24,7 +24,7 @@
     "CONSUMER_INSTALLABLE_TYPES": "src/kernel/plugin.zod.ts#CONSUMER_INSTALLABLE_TYPES (const)",
     "CORE_PLUGIN_TYPES": "src/kernel/plugin.zod.ts#CORE_PLUGIN_TYPES (const)",
     "CUSTOMIZATION_NAMESPACE_SUFFIX": "src/kernel/customization-package.ts#CUSTOMIZATION_NAMESPACE_SUFFIX (const)",
-    "CUSTOMIZATION_PACKAGE_SUFFIX": "src/kernel/override-declaration.zod.ts#CUSTOMIZATION_PACKAGE_SUFFIX (const)",
+    "CUSTOMIZATION_PACKAGE_SUFFIX": "src/kernel/customization-package-suffix.ts#CUSTOMIZATION_PACKAGE_SUFFIX (const)",
     "CapabilityClassification": "src/kernel/platform-capabilities.ts#CapabilityClassification (interface)",
     "CapabilityConformanceLevel": "src/kernel/plugin-capability.zod.ts#CapabilityConformanceLevel (type)",
     "CapabilityConformanceLevelSchema": "src/kernel/plugin-capability.zod.ts#CapabilityConformanceLevelSchema (const)",
