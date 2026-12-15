@@ -24,6 +24,7 @@ import * as Data from '../data/index';
 import * as Identity from '../identity/index';
 import * as Kernel from '../kernel/index';
 import * as MetaSpelling from '../meta-spelling/index';
+import * as Security from '../security/index';
 import * as Shared from '../shared/index';
 import * as System from '../system/index';
 import * as Ui from '../ui/index';
@@ -35,6 +36,7 @@ const HOMES: Readonly<Record<string, Record<string, unknown>>> = {
   '@objectstack/spec/identity': Identity,
   '@objectstack/spec/kernel': Kernel,
   '@objectstack/spec/meta-spelling': MetaSpelling,
+  '@objectstack/spec/security': Security,
   '@objectstack/spec/shared': Shared,
   '@objectstack/spec/system': System,
   '@objectstack/spec/ui': Ui,
@@ -46,7 +48,7 @@ describe('@objectstack/spec/browser-safe', () => {
   it('serves the names the console first load reads (positive control: the list is not empty)', () => {
     // A barrel that silently exported nothing would pass the identity loop
     // below vacuously; these are names the card names.
-    for (const name of ['resolveI18nLabel', 'normalizeFilterOperator', 'VIEW_FILTER_OPERATORS', 'PLATFORM_LOCALE_TAGS', 'expandServedViewContainer', 'isViewFilterOrGroup', 'isDateMacroToken', 'isContextToken', 'isMultiValueField', 'parseFilterAST', 'isFilterAST', 'FIELD_TYPES', 'ACTION_LOCATIONS', 'DATA_EVENT_TYPES']) {
+    for (const name of ['resolveI18nLabel', 'normalizeFilterOperator', 'VIEW_FILTER_OPERATORS', 'PLATFORM_LOCALE_TAGS', 'expandServedViewContainer', 'isViewFilterOrGroup', 'isDateMacroToken', 'isContextToken', 'isMultiValueField', 'parseFilterAST', 'isFilterAST', 'FIELD_TYPES', 'ACTION_LOCATIONS', 'DATA_EVENT_TYPES', 'customizationPackageId', 'validateObjectNamespacePrefix', 'objectPermissionGrants', 'isValueDomainMember', 'PAGE_TEMPLATE_SLOTS', 'expressionBindableTextKeysFor', 'resolveCrudAffordances', 'createEvalUser']) {
       expect(names).toContain(name);
     }
     expect(names.length).toBeGreaterThanOrEqual(94);
