@@ -94,10 +94,10 @@ export const objectForm = defineMetadataForm({
           field: 'fieldTabs',
           type: 'repeater',
           colSpan: 2,
-          helpText: 'Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused.',
+          helpText: 'Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group that places a related list draws that table in the tab instead of the overview; the forms still show it at the group. A group named twice and a group no Field Groups entry declares are refused.',
           fields: [
             { field: 'key', label: 'Key', type: 'text', required: true, helpText: 'Machine key in snake_case, unique among this object\'s field tabs; the tab\'s address on the record page (fields:key).' },
-            { field: 'groups', label: 'Groups', type: 'tags', required: true, helpText: 'The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here.' },
+            { field: 'groups', label: 'Groups', type: 'tags', required: true, helpText: 'The field group keys this tab draws, in order (at least one). A group a related list fills draws that table here.' },
           ],
         },
         { field: 'searchableFields', widget: 'string-tags', colSpan: 2, helpText: 'Field names the $search query matches (ADR-0061): the default for the record picker, list quick-search and global search; a view may narrow it. Unset, search uses the name/title field plus short-text fields. Each entry must name a stored field of this object — an unknown name or a virtual formula field is refused at publish.' },

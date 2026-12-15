@@ -265,6 +265,73 @@ export interface II18nService {
      */
     getFieldLabels?(objectName: string, locale: string): Record<string, string>;
 
+    // ── Whole-set replacement ──────────────────────────────────────────
+
+    /**
+     * Replace everything one package contributed to the static translation
+     * layer: REPLACE, not merge — a key absent from the new set is removed.
+     *
+     * [#41419] Declared for the capability #41089 gave both in-repo engines
+     * (`FileI18nAdapter.replacePackageTranslations` in
+     * `@objectstack/service-i18n`, and the member of the kernel's in-memory
+     * fallback, `createMemoryI18n()` in `@objectstack/core`). Two seams call
+     * it under the package's id: the runtime app plugin when it loads an
+     * app's bundles, and the marketplace install door on an install,
+     * reinstall, upgrade and uninstall. Without it, {@link loadTranslations}
+     * can only deep-merge, so a key an upgrade dropped and every key of an
+     * uninstalled package stay served until the runtime restarts.
+     *
+     * Semantics implementations must honour:
+     * - Rows this package loaded earlier, in whichever locales, are taken out
+     *   before the new set goes in. Rows loaded under another package id, or
+     *   with a bare {@link loadTranslations}, stay as they were.
+     * - An empty set (`{}` or `[]`) withdraws the package: that is the
+     *   uninstall, and a version that ships no translations at all.
+     * - `bundles` is either one `locale → data` record, or the package's list
+     *   of such records (`translations`), loaded in list order as that many
+     *   {@link loadTranslations} calls would be. One language written two ways
+     *   (`zh-CN`, `zh-Hans`) is one bundle, as on {@link loadTranslations}.
+     *
+     * Optional: an engine without it keeps working. The seams then fall back
+     * to {@link loadTranslations} and warn once per service that removed keys
+     * linger until a restart.
+     *
+     * @param packageId - The package (app) id the rows are held under
+     * @param bundles - The package's complete new set, or `{}` to withdraw it
+     */
+    replacePackageTranslations?(
+        packageId: string,
+        bundles: Record<string, Record<string, unknown>> | ReadonlyArray<Record<string, unknown>>,
+    ): void;
+
+    /**
+     * Replace the ENTIRE runtime-authored translation layer (the Studio's
+     * `translation` metadata rows): REPLACE, not merge — a key absent from the
+     * new set is removed.
+     *
+     * [#41419 · #2591] Declared for the seam the authored-translation sync
+     * (`@objectstack/core`, wired by the runtime app plugin and by
+     * `I18nServicePlugin`) has always probed for, and both in-repo engines
+     * implement. The sync calls it with the full current authored set, keyed
+     * by locale, on `kernel:ready`, on `metadata:reloaded` and on each
+     * `translation` row save or delete.
+     *
+     * Semantics implementations must honour:
+     * - The authored layer is a separate layer over the static bundles: this
+     *   never touches what {@link loadTranslations} or
+     *   {@link replacePackageTranslations} loaded, and an authored value wins
+     *   over a static one on read.
+     * - An empty `{}` clears the authored layer (every row deleted).
+     * - One language written two ways (`zh-CN`, `zh-Hans`) is one entry,
+     *   merged in the order given.
+     *
+     * Optional: an engine without it serves no Studio-authored translations,
+     * and the sync is a no-op on it.
+     *
+     * @param byLocale - The complete authored layer, keyed by locale
+     */
+    replaceAuthoredTranslations?(byLocale: Record<string, Record<string, unknown>>): void;
+
     // ── Diff detection ─────────────────────────────────────────────────
 
     /**

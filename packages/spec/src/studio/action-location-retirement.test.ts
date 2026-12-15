@@ -87,10 +87,12 @@ describe('studio ActionLocation dual-source retirement', () => {
 
     // 4. The canonical list constant travels with it: `ACTION_LOCATIONS` (the
     //    array objectui pins by reference) stays ./ui-owned and distinct from
-    //    the studio declaration file.
+    //    the studio declaration file. Its one other holder is the zod-free
+    //    `./browser-safe` entry, which re-exports the same declaration (#40029);
+    //    ./studio still never names it.
     const listHolders = holderOriginsOf('ACTION_LOCATIONS');
-    expect(listHolders.map((h) => h.sub), 'ACTION_LOCATIONS must be owned by ./ui alone').toEqual(['./ui']);
-    expect(originFile(listHolders[0].origin)).toBe('src/ui/action.zod.ts');
+    expect(listHolders.map((h) => h.sub), 'ACTION_LOCATIONS must be held by ./ui and its zod-free twin entry alone').toEqual(['./browser-safe', './ui']);
+    for (const h of listHolders) expect(originFile(h.origin)).toBe('src/ui/action-locations.ts');
   });
 
   it('keeps the runtime namespaces consistent with the compiler view', async () => {

@@ -386,6 +386,7 @@ own `ask` / `build` records use exactly these fields):
 | `role` | Free-text **persona** string (e.g. `"Senior Support Engineer"`) — not an enum. Optional: an agent that leaves it out reads as `"A helpful assistant."`. Shown in the agent picker, never sent to the model |
 | `description` | Optional display text: what the agent does, for the administrators who choose, review or switch it off. Never part of the prompt |
 | `writeBack` | Optional `{ object, field }`: where a run writes its final answer on the record it ran against. The field must be a `text`, `textarea` or `markdown` field the object declares; `os validate` and publish refuse any other target with the reason (`agent-write-back-object-unknown`, `agent-write-back-field-unknown`, `agent-write-back-field-not-text`) |
+| `trigger` | Optional `{ on, condition? }`: run the agent by itself, in the background, after a record of its `writeBack` object is created (`'create'`), updated (`'update'`) or either (`'write'`), when the optional CEL `condition` over `record` and `previous` holds. Needs `writeBack`: build, publish and install refuse a trigger without one. See [Running an agent when a record changes](#running-an-agent-when-a-record-changes) |
 | `instructions` | System prompt / prime directives |
 | `model` | Model config: `model` (the model name, optional — absent means the deployment's default model), `temperature`, `maxTokens`, `topP`. There is no `provider`: it was **removed in protocol 19 (#37712)** because no runtime read it — the deployment's AI settings choose the provider, and resolve the model name among the providers they turn on |
 | `skills` | Skill names to attach (the primary Agent → Skill → Tool capability model) |
@@ -393,15 +394,17 @@ own `ask` / `build` records use exactly these fields):
 | `knowledge` | **Removed in protocol 17 (#3896)** — the key is not on the type, so a `defineAgent({ … })` literal that sets it fails `tsc` as an excess property, and the strict schema refuses it at parse as an unknown key, naming the [upgrade guide](https://objectstack.ai/docs/protocol-upgrade). Declaring `sources` / `indexes` here never scoped retrieval: `search_knowledge` takes `sourceIds` from the LLM's own tool-call arguments, not from the agent record, so an author who “scoped” access here scoped nothing. This is **not** a rename: there is no key the value moves to — delete the block. Restrict retrieval at the knowledge-service / source level (per-source permissions), and describe intended grounding in `instructions` so the model asks for the right sources |
 
 There is no `type` field and no fixed agent "type" taxonomy — behaviour comes from
-persona, instructions, skills, and tools. There are no `triggers` / `schedule`
-fields on an agent. The platform's chat agents (`ask`, `build`) are reached
+persona, instructions, skills, and tools. There is no `schedule` field on an
+agent; its one background entry is `trigger`, below. The platform's chat agents (`ask`, `build`) are reached
 through their chat surface — on the **ObjectOS** runtime, the in-product chat
 endpoint (`/api/v1/ai/*`). A package's own agent is not a chat agent and is not
 offered in chat: its one entry is the test panel on its page in Studio, where an
 administrator runs it synchronously on one record
 ([ADR-0164](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0164-customer-agents.md)
-D4). Running an agent from a record trigger or a schedule, picking one in chat,
-and an AI step in a flow are not decided yet (ADR-0164, *Not decided here*). On
+D4), and a record save may start it in the background through its `trigger`
+([ADR-0165](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-agent-chain-that-bounds-hand-overs.md)).
+Running an agent on a schedule, picking one in chat, and an AI step in a flow are
+not decided yet. On
 the open-source framework, invoke the underlying Actions/Flows through
 `@objectstack/mcp`.
 
@@ -433,6 +436,65 @@ express the same capability as Actions / Flows plus the skills/tools its referen
 point at, and reach it through `@objectstack/mcp` (BYO-AI).
 </Callout>
 
+## Running an agent when a record changes
+
+An agent with a `writeBack` target may also carry a `trigger`: a save of a record of
+that object then starts the agent in the background, and the agent writes its answer
+into the write-back field of the same record.
+
+```typescript
+defineAgent({
+  name: 'ticket_summary',
+  label: 'Ticket summary',
+  instructions: 'Summarise the ticket in two sentences.',
+  writeBack: { object: 'helpdesk_ticket', field: 'summary' },
+  trigger: {
+    on: 'write',                                   // 'create' | 'update' | 'write'
+    condition: "record.status == 'open' && previous.status != 'open'",
+  },
+});
+```
+
+- **What starts a run.** `create` after an insert, `update` after an update, `write`
+  after either. There is no `delete`. The object is always the `writeBack` object, so a
+  trigger without `writeBack` is refused at `os build` / `os validate`, at publish and
+  at install (`agent-authoring-withdrawn`, at `agents[i].trigger`).
+- **The condition** is CEL over `record` and `previous`, read exactly as a
+  record-change flow's start condition reads them. Write it as a CEL string or as a
+  `P` literal (`{ dialect: 'cel', source }`); a blank one is refused. It is parsed
+  where it is written, by the same check a flow's start condition gets: a condition
+  that does not parse is refused at `os build` / `os validate`, at publish and at
+  install (at `agents[i].trigger.condition`). A condition that still cannot be
+  evaluated at a save starts nothing, and the server logs it with its source.
+- **What never starts a run.** An update that changed only the write-back field (the
+  agent's own answer, or a person correcting it). Only the fields the write names are
+  compared with the record as it was, and a field the platform computes or stamps
+  (`formula`, `summary`, `autonumber`, the audit stamps) never counts;
+  a write made with triggers or automations switched off (a seed replay, an import with
+  automations unchecked); a write to an object whose package is disabled; an agent that
+  is not published, is `active: false`, or is [switched off](#switching-an-agent-off).
+- **The save never waits.** Once the save commits, the server hands the agent's name,
+  the object, the record id, the event and the organization to the deployment's
+  background runner, and returns. A save that rolls back hands nothing over. A runner
+  that fails never fails the save; it is logged. Each committed save hands over at most
+  once, and nothing is replayed later.
+- **Who runs it, and what it may do,** is the runner's, and nothing here builds it.
+  ADR-0165 D4 decides it for the runner: in the background an agent is to run as the
+  AI service account bound to it, never as the person who saved the record.
+- **No chain bound yet.** Nothing yet stops one agent's answer from starting another
+  agent, or a chain of runs from growing: the bounds ADR-0165 D6 decides (the same
+  agent, a cap on the chain, a rate) are not built. An agent's own write-back alone
+  never starts it again.
+
+<Callout type="warn">
+**The open-source framework runs no agent in the background.** The trigger is valid
+metadata there and stays idle: with no background runner registered, no trigger is
+bound, and the server says so once in its log. The runner, its plan gate and its
+budget are the deployment's. The trigger is read by the record-change trigger
+plugin, so a stack must also declare the `triggers` capability (`requires`); without
+it no agent trigger is bound either.
+</Callout>
+
 ## Switching an agent off
 
 Every customer agent has one switch, whether your organization wrote it or it
@@ -446,7 +508,8 @@ edit of the agent: a packaged agent stays sealed. No row means on.
 **Recording the switch does not yet stop the agent.** The agent run route reads the
 ledger at its consult point once that consult point is wired (the run route belongs to
 the ObjectOS AI service). Until then a switched-off agent is recorded as off and still
-runs.
+runs from the test panel. Its [record trigger](#running-an-agent-when-a-record-changes)
+reads the switch already: a switched-off agent's trigger hands nothing over.
 </Callout>
 
 - **Who may switch it.** A caller holding `manage_metadata`. Where one install serves
@@ -567,9 +630,10 @@ Use reputable data sources.`,
 });
 ```
 
-To run enrichment when a lead is created or on a schedule, trigger this agent
-from a [Flow or Workflow](/docs/automation) — agents themselves carry no
-`triggers`/`schedule` fields.
+To run enrichment by itself when a lead is created, give the agent a `writeBack`
+target and a `trigger` ([Running an agent when a record changes](#running-an-agent-when-a-record-changes)).
+An agent has no schedule: to run it on a schedule, start it from a
+[Flow or Workflow](/docs/automation).
 
 ## Revenue Intelligence Agent
 

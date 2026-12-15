@@ -5,22 +5,18 @@
 - [Format](#format-validation) · [Cross-Field](#cross-field-validation) · [JSON Schema](#json-schema-validation) · [Conditional](#conditional-validation)
 - [External / Custom Validation → Lifecycle Hooks](#external--custom-validation--lifecycle-hooks) · [Messages](#messages--record-values-in-holes) · [Validation Properties](#validation-properties) · [Closing a Record](#closing-a-record)
 
-Unmarked blocks are fragments; `check:skill-examples` skips them.
-
 ## Available Rule Types
 
 The **complete** set of `type` discriminators accepted by `ValidationRuleSchema`:
 
 | Type | Purpose | When Validation Fails | Judged against |
-|:-----|:--------|:---------------------|:---------------|
+|:--|:--|:--|:--|
 | `script` | CEL predicate over the record | When predicate evaluates to `true` | Merged record — prior row plus this write |
 | `state_machine` | Legal state transitions | When transition not allowed | Written value vs the prior row's, only when the write sets the field (insert: `initialStates`) |
 | `format` | Regex or built-in format | When format doesn't match | Write payload only — an omitted field is never judged |
 | `cross_field` | CEL predicate comparing fields | When predicate evaluates to `true` | Merged record — prior row plus this write |
 | `json_schema` | Validate JSON field | When JSON doesn't match schema | Write payload only — an omitted field is never judged |
 | `conditional` | Apply nested rule when a predicate holds | When nested rule fails | Its `when` on the merged record; the nested rule as its own type |
-
-In particular:
 
 - **No `unique` type** — enforce uniqueness with a **unique index**
   ([see below](#uniqueness--use-unique-indexes)).
@@ -29,10 +25,9 @@ In particular:
 ## Expression Syntax
 
 `condition` / `when` are **CEL predicates** (ADR-0032). Author them with the
-`P` tag from `@objectstack/spec`; a plain string is also accepted and parsed
-as CEL. Record fields are addressed as `record.<field>`; on update the prior
-row is available as `previous.<field>`. CEL operator and null-handling rules:
-see **objectstack-formula**.
+`P` tag from `@objectstack/spec`; a plain string is parsed as CEL too. Fields
+read as `record.<field>`; on update the prior row is `previous.<field>`. CEL
+operator and null-handling rules: see **objectstack-formula**.
 An ordering or arithmetic operator on a field with no `required: true` /
 `defaultValue` is refused at publish unless a `!= null` test guards it.
 
@@ -50,15 +45,28 @@ Every condition compares a choice field with its option `value`
   value, or switch the rule off with `active: false`.
 - a field's `visibleWhen`, `requiredWhen`, `readonlyWhen` and an option's
   `visibleWhen`, a line's header (`parent.F`) too (`field-rule-option-label`).
-- `uiReadonlyWhen`, `settledWhen`, a field group's `visibleWhen` and
-  `master_detail` `inlineColumns` (`display-rule-option-label`).
+- `uiReadonlyWhen` (in a field's, a line's header, `parent.F`, too),
+  `settledWhen`, a field group's `visibleWhen`, `userActions` `edit` /
+  `delete` / `transfer` `visibleWhen` / `disabledWhen`, and `master_detail` or
+  `relatedList: 'primary'` lookup `inlineColumns`, a typed column judged by
+  its own `options`; a `form`'s section and field `visibleWhen`; a page
+  component's `visibleWhen` on a page with one row object (a record page's
+  `object`, an app page's `record`); an `object-form` block's
+  `customFields` `visibleWhen` / `readonlyWhen` / `requiredWhen`
+  (`display-rule-option-label`).
 - a list view's `conditionalFormatting`, in a view or an `object-grid`,
   `object-kanban` or `list-view` page block
   (`conditional-formatting-option-label`), but not over rows handed to it
   (a `value` provider, `staticData`, a board's `data`).
 
-Accepted, silently unmatched: `parent.F` in `uiReadonlyWhen`, a `userActions`
-override, `lookup` `inlineColumns`, a form's or page's `visibleWhen`.
+Accepted, silently unmatched: `userActions` `create` / `import`, other
+lookups' `inlineColumns`, an untyped column's own `options`; `parent.F` in an
+object's `uiReadonlyWhen`, or a field's with no single header (two, or a
+`master_detail` whose `relatedList` is not `'primary'`); on a form or
+page, `parent.F`, a field the form re-declares (`options` or `type`) or a
+`customFields` member, a page with no row object, components under a block
+binding its own row (`dataSource`, `parentDataSource`), an `object-form`
+with no object, a bare `views[]` form.
 
 ## Script Validation
 
@@ -94,8 +102,7 @@ condition: P`record.status == 'approved' && isBlank(record.approver_id)`
 ```
 
 > On **insert**, an optional field omitted from the payload reads as `null`
-> in the predicate. Use `isBlank(v)` to catch `null` and empty strings
-> together.
+> in the predicate. `isBlank(v)` catches `null` and empty strings alike.
 
 ## Uniqueness — Use Unique Indexes
 
@@ -109,8 +116,8 @@ indexes: [
 ]
 ```
 
-The database enforces the constraint; duplicate writes are rejected at the
-driver layer. See [indexing.md](./indexing.md) for index options.
+The database rejects duplicate writes. Index options:
+[indexing.md](./indexing.md).
 
 ## State Machine Validation
 
@@ -161,7 +168,7 @@ validations: [
 
 ## Cross-Field Validation
 
-`fields` lists the fields involved (used for error targeting).
+`fields` names the fields the error targets.
 
 ```typescript
 validations: [
@@ -187,10 +194,8 @@ validations: [
       type: 'object',
       properties: {
         timeout: { type: 'number', minimum: 0 },
-        retries: { type: 'integer', minimum: 1, maximum: 5 },
-        enabled: { type: 'boolean' },
       },
-      required: ['timeout', 'enabled'],
+      required: ['timeout'],
       additionalProperties: false,
     },
     message: 'Invalid configuration format',
@@ -200,10 +205,10 @@ validations: [
 
 ## Conditional Validation
 
-Shape is `when` / `then` / `otherwise` — `when` is a CEL predicate, `then`
-is a **single** nested rule applied when it holds, `otherwise` (optional) a
-single rule applied when it doesn't. There is no `validations: []` array —
-compose multiple checks as multiple top-level rules or nested conditionals.
+`when` is a CEL predicate, `then` a **single** nested rule applied when it
+holds, `otherwise` (optional) one applied when it doesn't. There is no
+`validations: []` array: compose several checks as top-level rules or nested
+conditionals.
 
 ```typescript
 {
@@ -229,7 +234,7 @@ compose multiple checks as multiple top-level rules or nested conditionals.
 ## External / Custom Validation → Lifecycle Hooks
 
 Hitting another object or running arbitrary code is **not** a validation type.
-Implement it as a `beforeInsert` / `beforeUpdate` lifecycle hook whose `body`
+Use a `beforeInsert` / `beforeUpdate` lifecycle hook whose `body`
 throws a [declared code](../references/data-hooks.md#declared-refusals-refusals).
 A `body` has no outbound HTTP: an external-API check goes through a Connector
 recipe ([data-hooks.md](../references/data-hooks.md#capabilities--the-complete-list)).
@@ -294,28 +299,19 @@ severity: 'info'     // Informational only
 **Blocking rests on a human judgement.** A machine-inferred signal — a score, a
 duplicate guess, anything the system decided — may `warning`, never `error`.
 Only a value a person wrote may block a save. Do not add an override flag to
-soften a block either: an escape hatch around a rule is evidence the rule should
-have been a warning.
+soften a block either: a rule that needs an escape hatch should have been a
+warning.
 
 ### Events
 
-```typescript
-events: ['insert']
-events: ['update']
-events: ['insert', 'update']    // On create and update (default)
-```
+`events` defaults to `['insert', 'update']`; either alone is legal.
 
-> There is no `'delete'` event (a delete carries no record payload to validate).
-> To guard a deletion, use a `beforeDelete` lifecycle hook instead (see
-> `references/data-hooks.md`).
+> There is no `'delete'` event: guard a deletion with a `beforeDelete`
+> lifecycle hook (`references/data-hooks.md`).
 
 ### Priority
 
-```typescript
-priority: 0      // System validations (run first)
-priority: 100    // Application validations (default)
-priority: 1000   // User validations (run last)
-```
+`priority` (default `100`): lower runs first; `0` system, `1000` user.
 
 ### Rule Names on an Installed Package's Object
 
@@ -328,9 +324,9 @@ The pair: [Object Extension Model](../references/examples-objects.md#object-exte
 
 ## Conditional Field Rules
 
-A rule that belongs to the data model goes on the **field definition** and
-applies everywhere the field is edited:
-New and Edit, named and public forms, inline master-detail grids, API writes.
+A data-model rule goes on the **field definition** and applies everywhere
+the field is edited: New and Edit, named and public forms, inline
+master-detail grids, API writes.
 
 <!-- os:check -->
 ```typescript
@@ -364,16 +360,13 @@ export const Invoice = ObjectSchema.create({
   record page and lists keep it. Refused beside `required: true`.
 - `readonly`, `readonlyWhen` and the console-only lock:
   [Locking a Field](#locking-a-field).
-- Use `requiredWhen` for conditional requiredness; the ObjectQL validator
-  enforces it on submit. The removed `conditionalRequired` alias is a parse
+- `requiredWhen`: conditional requiredness, enforced on submit by the
+  ObjectQL validator. The removed `conditionalRequired` alias is a parse
   error.
-- **Choose by intent — invariant or transition gate**
-  ([Script Validation](#script-validation), Tool choice).
-- For inline `master_detail` grids, predicates are evaluated row-by-row against
-  the child row's `record`, so line-item rules should live on child fields.
-- For complex predicates, load **objectstack-formula** and emit CEL via
-  `P\`...\``; do not use Salesforce-style `AND`, `IN (...)`, or `{field}`
-  syntax.
+- Inline `master_detail` grids evaluate predicates per row against the child
+  row's `record`: put line-item rules on child fields.
+- Predicates are CEL, never brace-wrapped (`{field}`) or Salesforce (`AND`,
+  `IN (...)`); complex ones: **objectstack-formula**.
 
 `os validate` catches a bare field ref (`done` for `record.done`) in any of
 these predicates. Unchecked, it faults at run time: an `error` validation rule

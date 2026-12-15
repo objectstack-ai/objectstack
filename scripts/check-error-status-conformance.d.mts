@@ -60,7 +60,7 @@ export interface TranslatedDeclaration {
  *        repo-relative regardless of what is passed here.
  */
 export function deriveWireFace(repoRoot?: string): {
-  /** Every `StandardErrorCode` member, parsed out of `errors.zod.ts`. */
+  /** Every `StandardErrorCode` member, parsed out of `standard-error-codes.ts` (the array the enum is built from). */
   members: string[];
   /** Members plus every other code a scanned page publishes a status for. */
   vocabulary: string[];

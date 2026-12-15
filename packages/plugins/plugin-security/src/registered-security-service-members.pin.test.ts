@@ -69,6 +69,7 @@ const DECLARED_MEMBERS = {
   resolvePermissionSetsForContext: 'optional',
   getEffectiveObjectPermissions: 'optional',
   describePositionGrants: 'optional',
+  describePositionObjectAccess: 'optional',
   describePermissionSetUsage: 'optional',
   canExport: 'required',
   canReadObject: 'optional',

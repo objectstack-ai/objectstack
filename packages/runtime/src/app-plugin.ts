@@ -2998,12 +2998,13 @@ export class AppPlugin implements Plugin {
         // keys, and an uninstall withdraws them. Rows loaded with a bare
         // `loadTranslations` belong to no package and could never be taken
         // out again. The seam takes the list as it is, in order, each bundle
-        // by reference. A slot without it is loaded as before.
+        // by reference. A slot without it is loaded as before. [#41419] The
+        // seam is the declared `II18nService.replacePackageTranslations`.
         let loadedLocales = 0;
-        const replacePackageTranslations = (i18nService as { replacePackageTranslations?: unknown }).replacePackageTranslations;
-        if (typeof replacePackageTranslations === 'function') {
+        const replacePackageTranslations = i18nService.replacePackageTranslations?.bind(i18nService);
+        if (replacePackageTranslations) {
             try {
-                replacePackageTranslations.call(i18nService, appId, bundles);
+                replacePackageTranslations(appId, bundles);
                 for (const bundle of bundles) {
                     for (const data of Object.values(bundle)) if (data && typeof data === 'object') loadedLocales++;
                 }
@@ -3013,7 +3014,7 @@ export class AppPlugin implements Plugin {
             }
         }
 
-        for (const bundle of typeof replacePackageTranslations === 'function' ? [] : bundles) {
+        for (const bundle of replacePackageTranslations ? [] : bundles) {
             // Each bundle is a TranslationBundle: Record<locale, TranslationData>
             for (const [locale, data] of Object.entries(bundle)) {
                 if (data && typeof data === 'object') {

@@ -336,7 +336,7 @@ const oidcProviders = [
 | `scopes` | — | Requested scopes (default: `openid email profile`) |
 | `pkce` | — | Enable PKCE — recommended for public clients |
 | `authorizationUrlParams` | — | Extra query parameters on the authorization URL, as a map of strings. A default, not a guarantee: a sign-in or link request that sends a parameter of the same name wins. Naming a parameter the flow sets itself (`state`, `client_id`, `redirect_uri`, `response_type`, `code_challenge`, `code_challenge_method`, `nonce`, `scope`) stops the server at start. |
-| `disableSignUp` | — | `true`: this provider never creates a person. An identity bound to no account whose address matches no person is sent back with `error=signup_disabled`, under every audience posture and whatever invitation is pending. An identity whose address matches an existing person follows the implicit account-linking rules, which this key does not change; a bound identity signs its person in. An `oidcProviders` entry never meets the audience gate, so this is the only stop on it creating people. |
+| `disableSignUp` | — | `true`: this provider never creates a person. An identity bound to no account whose address matches no person is sent back with `error=signup_disabled`, under every audience posture and whatever invitation is pending. An identity whose address matches an existing person follows the implicit account-linking rules, which this key does not change; a bound identity signs its person in. An `oidcProviders` entry never meets the audience gate, so this is the only stop on it creating people. The console's sign-in page names the provider (the error address carries it as `link`), and once the person signs in another way it takes them to **Account → Linked Accounts**, which offers to link it on their own press. |
 
 *Either `discoveryUrl` or `authorizationUrl` + `tokenUrl` (or a `getToken` function, below) must be provided.
 
@@ -487,7 +487,7 @@ What verification decides, with it on:
   the account's own address, and one through a provider that does not update
   the account (every SAML provider, and an OIDC provider without that update
   setting, which the platform's own provider registration never turns on),
-  signs in as before. An explicit link from account settings is unchanged.
+  signs in as before. An explicit link from **Account → Linked Accounts** is unchanged.
 
 So if your people first sign in with addresses at a subdomain or at another
 domain, list each such domain on the provider as a bare host name and verify it.
@@ -1181,17 +1181,17 @@ identity to that account automatically (an *implicit* link) only under these rul
 
 - **The local account's email must be verified.** If it is not, no link is written and the
   callback redirects with `error=account_not_linked`. The user signs in with their existing
-  method and links the provider from account settings, or verifies their email first.
+  method and links the provider from Account → Linked Accounts, or verifies their email first.
 - **The platform identity provider is the exception.** `objectstack-cloud` links to an
   unverified local account, because it creates the environment owner's account itself,
   without a mailbox round-trip.
 - **An unlink is honoured.** After a user unlinks a provider, signing in with that provider
   no longer re-links it, for any provider, `objectstack-cloud` included. The user links it
-  again explicitly from account settings (`POST /api/v1/auth/link-social` while signed in),
+  again explicitly from **Account → Linked Accounts** (`POST /api/v1/auth/link-social` while signed in),
   which also ends the refusal. If the unlink cannot be recorded, the unlink itself fails and
   the provider stays linked.
 
-An explicit link from account settings does not depend on whether the signed-in user's
+An explicit link from Linked Accounts does not depend on whether the signed-in user's
 email is verified. It still requires the provider to vouch for the email (a trusted
 provider or an `email_verified` claim) and the email to match the account's: a different
 email is refused with `error=email_does_not_match`, and so is an identity that carries no

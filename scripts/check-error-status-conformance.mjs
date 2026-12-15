@@ -204,7 +204,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '22 — nowPinned, the DOC-REMOVED branch: the #9266/#9563 counterfactual,': 2,
   '23 — R5b: the body span is brace-BALANCED, and the braces it counts are': 3,
   '24 — R6, the ASSIGNMENT form, and the two bounds that keep it honest.': 4,
-  '25 — `z.enum([...])` members: the ONE extra segment `lookup` walks, and the': 3,
+  '25 — `z.enum([...])` members: the ONE extra segment `lookup` walks, and the': 5,
   '26 — a code the DOOR TRANSLATES away is not a wire producer: derived from': 8,
   '27 — the vocabulary parse reads the enum ARRAY and stops at its bracket: an': 2,
   '28 — the corpus walk skips an entry that VANISHED between readdir and stat,': 10,
@@ -222,6 +222,9 @@ const UNATTRIBUTED_BATTERY = '(no battery open)';
 const SCAN_ROOT = 'packages';
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.turbo', 'coverage', 'build', 'fixtures']);
 const ERRORS_ZOD = 'packages/spec/src/api/errors.zod.ts';
+// `StandardErrorCode` (`ERRORS_ZOD`) is built from this array (`z.enum(STANDARD_ERROR_CODES, { error })`,
+// #40029's enum twins); the members are read where they are declared.
+const STANDARD_CODES = 'packages/spec/src/api/standard-error-codes.ts';
 const DOC_HANDLING = 'content/docs/protocol/kernel/error-handling.mdx';
 const DOC_CATALOG = 'content/docs/api/error-catalog.mdx';
 const BASELINE_PATH = 'scripts/error-status-unpinned-baseline.json';
@@ -300,6 +303,26 @@ export function buildConstantIndex(sources) {
     'gm',
   );
   const ENUM_MEMBER = /'([^'\n]+)'|"([^"\n]+)"/g;
+  // `export const NAME = z.enum(ARRAY, …)` — the same enum with its members
+  // declared as an `as const` array of their own, the zod-free twin a browser
+  // entry can serve (#40029): `StandardErrorCode` is built from
+  // `STANDARD_ERROR_CODES` (`api/standard-error-codes.ts`), so without this the
+  // 36 producers spelling `StandardErrorCode.enum.SOME_CODE` fall back to
+  // `unresolved`. Resolved once every array is read, since the array and the
+  // enum live in two files. An array name bound to two different member lists
+  // resolves nothing, and an enum over an array no source declares stays absent:
+  // both REPORTED, never guessed.
+  const ARRAY_LITERAL = new RegExp(
+    `^\\s*(?:export\\s+)?const\\s+([A-Za-z_$][\\w$]*)\\s*(?::[^=\\n]+)?=\\s*\\[([^\\]]*)\\]\\s*as const`,
+    'gm',
+  );
+  const ZOD_ENUM_OF_ARRAY = new RegExp(
+    `^\\s*(?:export\\s+)?const\\s+([A-Za-z_$][\\w$]*)\\s*(?::[^=\\n]+)?=\\s*z\\.enum\\(\\s*([A-Za-z_$][\\w$]*)\\s*[,)]`,
+    'gm',
+  );
+  const arrays = new Map();
+  const ambiguousArrays = new Set();
+  const enumsOfArrays = [];
 
   const clean = [...sources.values()].map((src) => maskComments(src));
   const objectBodies = [];
@@ -311,12 +334,22 @@ export function buildConstantIndex(sources) {
         put(`${m[1]}.enum.${member}`, member);
       }
     }
+    for (const m of src.matchAll(ARRAY_LITERAL)) {
+      const members = [...m[2].matchAll(ENUM_MEMBER)].map((lit) => lit[1] ?? lit[2]);
+      if (arrays.has(m[1]) && arrays.get(m[1]).join('\n') !== members.join('\n')) ambiguousArrays.add(m[1]);
+      else arrays.set(m[1], members);
+    }
+    for (const m of src.matchAll(ZOD_ENUM_OF_ARRAY)) enumsOfArrays.push([m[1], m[2]]);
     for (const m of src.matchAll(OBJECT)) {
       objectBodies.push([m[1], m[2]]);
       for (const kv of m[2].matchAll(LITERAL_ENTRY)) {
         put(`${m[1]}.${kv[1] ?? kv[2] ?? kv[3]}`, kv[4] ?? kv[5] ?? Number(kv[6]));
       }
     }
+  }
+  for (const [name, arrayName] of enumsOfArrays) {
+    if (!arrays.has(arrayName) || ambiguousArrays.has(arrayName)) continue;
+    for (const member of arrays.get(arrayName)) put(`${name}.enum.${member}`, member);
   }
   const index = { values, ambiguous };
   for (const [name, body] of objectBodies) {
@@ -703,17 +736,17 @@ export function deriveDoorMap(errorsZodSource) {
 }
 
 /**
- * The reconciled vocabulary: `StandardErrorCode`'s members.
+ * The reconciled vocabulary: `StandardErrorCode`'s members, read from the
+ * `STANDARD_ERROR_CODES` array the enum is built from (`STANDARD_CODES`).
  *
  * The member block ends at the array's own closing bracket — the first line that
- * BEGINS with `]` — and never at a later `]);`. The enum carries an `error` map
- * (`z.enum([...], { error })`, the retired-spelling prescription), so its call no
- * longer closes on `]);`; anchored there, the lazy match ran on through the next
- * declarations and read their quoted codes as members too (the 27th battery).
+ * BEGINS with `]` — and never at a later one. Anchored on a later close, the lazy
+ * match ran on through the next declarations and read their quoted codes as
+ * members too (the 27th battery).
  */
-export function parseStandardErrorCodes(errorsZodSource) {
-  const block = /export const StandardErrorCode = z\.enum\(\[([\s\S]*?)\n\]/.exec(errorsZodSource);
-  if (!block) throw new Error(`${ERRORS_ZOD}: StandardErrorCode enum not found — the deriver's anchor moved.`);
+export function parseStandardErrorCodes(standardCodesSource) {
+  const block = /export const STANDARD_ERROR_CODES = \[([\s\S]*?)\n\]/.exec(standardCodesSource);
+  if (!block) throw new Error(`${STANDARD_CODES}: STANDARD_ERROR_CODES not found — the deriver's anchor moved.`);
   return [...block[1].matchAll(/'([A-Z][A-Z0-9_]*)'/g)].map((m) => m[1]);
 }
 
@@ -1657,6 +1690,28 @@ function selfTest() {
     && resolveString('StandardErrorCode.enum.NOT_A_MEMBER', enumIndex) === undefined,
     JSON.stringify([resolveString('StandardErrorCode.enum.TIMEOUT', enumIndex),
       resolveString('StandardErrorCode.TIMEOUT', enumIndex)]));
+  // The same enum built from an `as const` array in ANOTHER file (#40029's enum
+  // twins, `StandardErrorCode` over `STANDARD_ERROR_CODES`) resolves the same
+  // way; a member the array does not list, and an enum over an array two files
+  // spell differently, stay undefined.
+  const arrayIndex = buildConstantIndex(new Map([
+    ['a/codes.ts', "export const CODES = [\n  'TIMEOUT', // a comment\n  'VALIDATION_ERROR',\n] as const;"],
+    ['a/enum.ts', 'export const StandardErrorCode = z.enum(CODES, {\n  error: () => undefined,\n});'],
+  ]));
+  check('25d a z.enum built from an array in another file resolves its members, and only them',
+    resolveString('StandardErrorCode.enum.TIMEOUT', arrayIndex) === 'TIMEOUT'
+    && resolveString('StandardErrorCode.enum.VALIDATION_ERROR', arrayIndex) === 'VALIDATION_ERROR'
+    && resolveString('StandardErrorCode.enum.NOT_A_MEMBER', arrayIndex) === undefined,
+    JSON.stringify([resolveString('StandardErrorCode.enum.TIMEOUT', arrayIndex)]));
+  const twoArrays = buildConstantIndex(new Map([
+    ['a/one.ts', "export const CODES = ['TIMEOUT'] as const;"],
+    ['b/two.ts', "export const CODES = ['VALIDATION_ERROR'] as const;"],
+    ['a/enum.ts', 'export const StandardErrorCode = z.enum(CODES);'],
+  ]));
+  check('25e an enum over an array name two files spell differently resolves nothing',
+    resolveString('StandardErrorCode.enum.TIMEOUT', twoArrays) === undefined
+    && resolveString('StandardErrorCode.enum.VALIDATION_ERROR', twoArrays) === undefined,
+    JSON.stringify([resolveString('StandardErrorCode.enum.TIMEOUT', twoArrays)]));
 
   // 26 — a code the DOOR TRANSLATES away is not a wire producer: derived from
   //      the door's own arm, scoped to the class the guard names, reported
@@ -1736,14 +1791,15 @@ function selfTest() {
     JSON.stringify([passthroughDoor.translations, [...passthroughDoor.emitted.keys()]]));
 
   // 27 — the vocabulary parse reads the enum ARRAY and stops at its bracket: an
-  //      options object after it (`z.enum([...], { error })`) and the quoted codes
-  //      of the declarations below it are NOT members. Anchored on a trailing
+  //      options-carrying enum built from it (`z.enum(ARRAY, { error })`) and the
+  //      quoted codes of the declarations below it are NOT members. Anchored on a trailing
   //      `]);`, the lazy match ran past an options-carrying enum to the next
   //      `]);` and counted a later map's values — duplicates of real members, and
   //      a code the options map merely names, as members of the catalogue.
   battery('27 — the vocabulary parse reads the enum ARRAY and stops at its bracket: an');
   const ENUM_WITH_OPTIONS =
-    "export const StandardErrorCode = z.enum([\n  'TIMEOUT',\n  'VALIDATION_ERROR',\n], {\n"
+    "export const STANDARD_ERROR_CODES = [\n  'TIMEOUT',\n  'VALIDATION_ERROR',\n] as const;\n"
+    + "export const StandardErrorCode = z.enum(STANDARD_ERROR_CODES, {\n"
     + "  error: (issue) => (issue.input === 'RETIRED_SPELLING' ? 'removed' : undefined),\n});\n"
     + "export const HttpStatusErrorCodeMap = {\n  400: 'VALIDATION_ERROR',\n  504: 'TIMEOUT',\n  599: 'NOT_A_MEMBER',\n};\n"
     + "export const RetryStrategy = z.enum([\n  'no_retry',\n]);\n";
@@ -1751,8 +1807,8 @@ function selfTest() {
   check('27 an options object after the array adds no member, and the next declaration is not read',
     JSON.stringify(withOptions) === JSON.stringify(['TIMEOUT', 'VALIDATION_ERROR']),
     JSON.stringify(withOptions));
-  const plainClose = parseStandardErrorCodes(`${ZOD_ENUM_DECL}\nexport const M = {\n  599: 'NOT_A_MEMBER',\n};\n`);
-  check('27b the plain `]);` close reads the same members (control)',
+  const plainClose = parseStandardErrorCodes("export const STANDARD_ERROR_CODES = [\n  'TIMEOUT',\n  'VALIDATION_ERROR',\n];\nexport const M = {\n  599: 'NOT_A_MEMBER',\n};\n");
+  check('27b the plain `];` close, no `as const`, reads the same members (control)',
     JSON.stringify(plainClose) === JSON.stringify(['TIMEOUT', 'VALIDATION_ERROR']),
     JSON.stringify(plainClose));
 
@@ -2144,7 +2200,7 @@ export function deriveWireFace(repoRoot = '.') {
   const sources = scanSources(repoRoot);
 
   const errorsZod = readFileSync(join(repoRoot, ERRORS_ZOD), 'utf8');
-  const members = parseStandardErrorCodes(errorsZod);
+  const members = parseStandardErrorCodes(readFileSync(join(repoRoot, STANDARD_CODES), 'utf8'));
   const index = buildConstantIndex(sources);
   const translations = deriveDoorTranslations(sources);
   const derived = deriveRuntimeStatuses(sources, index, translations);

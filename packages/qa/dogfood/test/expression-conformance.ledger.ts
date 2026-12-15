@@ -173,6 +173,15 @@ export const EXPRESSION_SURFACE: ExprSurface[] = [
     covers: ['data/hook.zod.ts:HookSchema.condition'],
   },
   {
+    id: 'cel-agent-trigger',
+    summary: 'agent background trigger `trigger.condition`, CEL over `record` / `previous` of the write-back object\'s saved row (ADR-0165 D1)',
+    dialect: 'cel', mode: 'interpret', state: 'enforced', failPolicy: 'fail-soft-log',
+    enforcement: '@objectstack/trigger-record-change AgentRecordTrigger.conditionHolds → AutomationEngine.evaluateCondition (interpret) over the roots RecordChangeTrigger.conditionRoots builds; a condition that faults at a save (or has no evaluator) answers false, hands nothing to the dispatcher and is logged with its source',
+    covers: ['ai/agent.zod.ts:AgentSchema.condition'],
+    proof: 'packages/triggers/trigger-record-change/src/agent-record-trigger.test.ts',
+    note: 'The key names the NESTED `trigger.condition`: discovery attributes a slot to the top-level schema it sits in, so `AgentSchema.condition` is this one position (no other `condition` in that schema). Before the runtime, the CEL is parsed at publish, package build and install by validateExpression(\'predicate\') in @objectstack/lint validate-ai-agent-authoring (pinned by its test, at `agents[0].trigger.condition` on the runtime door too); the schema shape (bare non-blank string or `{ dialect: \'cel\', source }`, blank refused) is pinned by packages/spec/src/ai/agent-trigger.test.ts. The proof cited pins the runtime half: a faulting condition hands nothing over and is logged; a holding one hands over once.',
+  },
+  {
     id: 'cel-assignment-criteria',
     summary: 'assignment-rule entry `criteria`, matched against the row being inserted (ADR-0142 D5)',
     dialect: 'cel', mode: 'interpret', state: 'enforced', failPolicy: 'fail-soft-log',

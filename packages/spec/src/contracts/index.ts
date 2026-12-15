@@ -106,3 +106,7 @@ export * from './cluster-service.js';
 // This server's cloud binding (cloud ADR-0008), registered as `cloud-binding`
 // by cloud-connection and read by the hosted push relay sender (#29920).
 export * from './cloud-binding-service.js';
+// [ADR-0165 D3] The background agent run's hand-over, registered as
+// `agent-run-dispatcher` by the host that runs agents and read by
+// `@objectstack/trigger-record-change`'s agent record trigger.
+export * from './agent-run-dispatcher.js';
