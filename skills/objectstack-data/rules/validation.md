@@ -5,8 +5,6 @@
 - [Format](#format-validation) · [Cross-Field](#cross-field-validation) · [JSON Schema](#json-schema-validation) · [Conditional](#conditional-validation)
 - [External / Custom Validation → Lifecycle Hooks](#external--custom-validation--lifecycle-hooks) · [Messages](#messages--record-values-in-holes) · [Validation Properties](#validation-properties) · [Closing a Record](#closing-a-record)
 
-Unmarked blocks are fragments; `check:skill-examples` skips them.
-
 ## Available Rule Types
 
 The **complete** set of `type` discriminators accepted by `ValidationRuleSchema`:
@@ -47,19 +45,28 @@ Every condition compares a choice field with its option `value`
   value, or switch the rule off with `active: false`.
 - a field's `visibleWhen`, `requiredWhen`, `readonlyWhen` and an option's
   `visibleWhen`, a line's header (`parent.F`) too (`field-rule-option-label`).
-- `uiReadonlyWhen` (a line's header, `parent.F`, too), `settledWhen`, a field
-  group's `visibleWhen`, `userActions` `edit` / `delete` / `transfer`
-  `visibleWhen` / `disabledWhen`, and `master_detail` or
+- `uiReadonlyWhen` (in a field's, a line's header, `parent.F`, too),
+  `settledWhen`, a field group's `visibleWhen`, `userActions` `edit` /
+  `delete` / `transfer` `visibleWhen` / `disabledWhen`, and `master_detail` or
   `relatedList: 'primary'` lookup `inlineColumns`, a typed column judged by
-  its own `options` (`display-rule-option-label`).
+  its own `options`; a `form`'s section and field `visibleWhen`; a page
+  component's `visibleWhen` on a page with one row object (a record page's
+  `object`, an app page's `record`); an `object-form` block's
+  `customFields` `visibleWhen` / `readonlyWhen` / `requiredWhen`
+  (`display-rule-option-label`).
 - a list view's `conditionalFormatting`, in a view or an `object-grid`,
   `object-kanban` or `list-view` page block
   (`conditional-formatting-option-label`), but not over rows handed to it
   (a `value` provider, `staticData`, a board's `data`).
 
 Accepted, silently unmatched: `userActions` `create` / `import`, other
-lookups' `inlineColumns`, an untyped column's own `options`, `parent.F` in
-`uiReadonlyWhen` with no single header, a form's or page's `visibleWhen`.
+lookups' `inlineColumns`, an untyped column's own `options`; `parent.F` in an
+object's `uiReadonlyWhen`, or a field's with no single header (two, or a
+`master_detail` whose `relatedList` is not `'primary'`); on a form or
+page, `parent.F`, a field the form re-declares (`options` or `type`) or a
+`customFields` member, a page with no row object, components under a block
+binding its own row (`dataSource`, `parentDataSource`), an `object-form`
+with no object, a bare `views[]` form.
 
 ## Script Validation
 
@@ -188,10 +195,8 @@ validations: [
       type: 'object',
       properties: {
         timeout: { type: 'number', minimum: 0 },
-        retries: { type: 'integer', minimum: 1, maximum: 5 },
-        enabled: { type: 'boolean' },
       },
-      required: ['timeout', 'enabled'],
+      required: ['timeout'],
       additionalProperties: false,
     },
     message: 'Invalid configuration format',
@@ -300,22 +305,14 @@ have been a warning.
 
 ### Events
 
-```typescript
-events: ['insert']
-events: ['update']
-events: ['insert', 'update']    // On create and update (default)
-```
+`events` defaults to `['insert', 'update']`; either alone is legal.
 
 > There is no `'delete'` event: guard a deletion with a `beforeDelete`
 > lifecycle hook (`references/data-hooks.md`).
 
 ### Priority
 
-```typescript
-priority: 0      // System validations (run first)
-priority: 100    // Application validations (default)
-priority: 1000   // User validations (run last)
-```
+`priority` (default `100`): lower runs first; `0` system, `1000` user.
 
 ### Rule Names on an Installed Package's Object
 
@@ -367,13 +364,8 @@ export const Invoice = ObjectSchema.create({
 - Use `requiredWhen` for conditional requiredness; the ObjectQL validator
   enforces it on submit. The removed `conditionalRequired` alias is a parse
   error.
-- **Choose by intent — invariant or transition gate**
-  ([Script Validation](#script-validation), Tool choice).
 - For inline `master_detail` grids, predicates are evaluated row-by-row against
   the child row's `record`, so line-item rules should live on child fields.
-- For complex predicates, load **objectstack-formula** and emit CEL via
-  `P\`...\``; do not use Salesforce-style `AND`, `IN (...)`, or `{field}`
-  syntax.
 
 `os validate` catches a bare field ref (`done` for `record.done`) in any of
 these predicates. Unchecked, it faults at run time: an `error` validation rule
