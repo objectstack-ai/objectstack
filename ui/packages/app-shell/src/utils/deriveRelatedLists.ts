@@ -62,8 +62,14 @@
  *     `relatedLists` (objectstack#27069) names inbound relationships — a child
  *     object, or `object.field` for one FK — and those lists come first, in
  *     that order ({@link resolveRelatedListOrder}). Undeclared, every list
- *     follows in the derived order: owned (`master_detail`) children before
- *     plain `lookup` children, preserving discovery order within each group.
+ *     follows in DISCOVERY order (objectstack#41409): the child objects in the
+ *     order the stack serves them, and each child's FK fields in its field
+ *     order — one list, `master_detail` and `lookup` children interleaved as
+ *     they are declared. The relationship's type orders nothing (layout is
+ *     declared on the parent, in `relatedLists`); `isOwned` stays on the
+ *     descriptor for the consumers that read it. The lists a declared
+ *     `relatedLists` does not name but still keeps (body tables, another
+ *     package's lists) follow its named ones in this same order.
  *     The primary flag places a list and no longer orders it; consumers that
  *     split body tables from side cards keep this order within each half.
  *   - VISIBILITY (objectstack#35897): a DECLARED `relatedLists` is the record
@@ -553,9 +559,11 @@ export interface DeriveRelatedListsOptions {
 /**
  * Derive the detail-page related lists for `objectDef` from the full object
  * registry. Returns the lists `objectDef.relatedLists` names first, in that
- * order, then the rest: owned (`master_detail`) children, then `lookup`
- * children — of which, when `relatedLists` is declared, only the body tables
- * (objectstack#35897); deterministic and side-effect free (safe to memoize).
+ * order, then the rest in discovery order (objectstack#41409: child objects as
+ * the registry serves them, each child's FK fields in field order, whatever
+ * the relationship's type) — of which, when `relatedLists` is declared, only
+ * the body tables (objectstack#35897); deterministic and side-effect free
+ * (safe to memoize).
  */
 export function deriveRelatedLists(
   objectDef: MergedObjectLike | null | undefined,
@@ -578,8 +586,9 @@ export function deriveRelatedLists(
   // and the arrangement's hides) is `relatedListEntryNames`: a bare name of a
   // child with an FK to this object names those FK lists alone; its pointer
   // list carries `byFieldOnly` and is named `child.field` (objectstack#41112).
-  const owned: Working[] = [];
-  const referenced: Working[] = [];
+  // objectstack#41409 — ONE list, in discovery order: no owned/referenced
+  // split, so the relationship's type never orders a tab.
+  const discovered: Working[] = [];
 
   const canRead = options?.canRead;
   const listLabel = options?.listLabel;
@@ -634,7 +643,7 @@ export function deriveRelatedLists(
           || !childFields.some(([name]) => name === via)
           || !declaredNames.some((name) => relatedListEntryNames(name, candidate))
         ) continue;
-        referenced.push({
+        discovered.push({
           childObject: child.name,
           childLabel,
           referenceField: fieldName,
@@ -706,7 +715,7 @@ export function deriveRelatedLists(
           : {}),
       };
       // NO `break`: a child object may reference this parent through several FKs.
-      (entry.isOwned ? owned : referenced).push(entry);
+      discovered.push(entry);
     }
   }
 
@@ -723,7 +732,7 @@ export function deriveRelatedLists(
   const hiddenByArrangement = (list: Working): boolean =>
     arrangement !== undefined && arrangement.hidden.some((name) => relatedListEntryNames(name, list));
   const unlistedShown = arrangement?.unlisted === 'shown';
-  const derived = [...owned, ...referenced];
+  const derived = discovered;
   // An empty `relatedLists` reads as "none declared". Beside `unlisted:
   // 'hidden'` it is a declared list whose every tab the environment hid: no
   // entry names a list, so the declared rule decides each one.
