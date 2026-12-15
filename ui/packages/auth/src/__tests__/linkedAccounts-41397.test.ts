@@ -49,7 +49,7 @@ describe('listLinkedAccounts', () => {
       },
     });
     const client = createAuthClient({ baseURL: BASE, fetchFn });
-    const rows = await client.listLinkedAccounts();
+    const rows = await client.listLinkedAccounts!();
     expect(calls.find((c) => c.url.includes('/list-accounts'))?.method).toBe('GET');
     expect(rows).toEqual([
       { id: 'a1', providerId: 'credential', accountId: 'u1', createdAt: '2026-11-01T00:00:00.000Z' },
@@ -60,7 +60,7 @@ describe('listLinkedAccounts', () => {
   it('rejects with the status when the read is refused', async () => {
     const { fetchFn } = server({ '/list-accounts': { status: 401, body: { message: 'Unauthorized' } } });
     const client = createAuthClient({ baseURL: BASE, fetchFn });
-    const err = await rejectionOf(client.listLinkedAccounts());
+    const err = await rejectionOf(client.listLinkedAccounts!());
     expect(err.status).toBe(401);
   });
 });
@@ -69,7 +69,7 @@ describe('unlinkAccount', () => {
   it('posts the account ROW id to /unlink-account', async () => {
     const { fetchFn, calls } = server({ '/unlink-account': { status: 200, body: { status: true } } });
     const client = createAuthClient({ baseURL: BASE, fetchFn });
-    await client.unlinkAccount('a2');
+    await client.unlinkAccount!('a2');
     const call = calls.find((c) => c.url.includes('/unlink-account'))!;
     expect(call.method).toBe('POST');
     expect(call.body).toEqual({ accountId: 'a2' });
@@ -80,7 +80,7 @@ describe('unlinkAccount', () => {
       '/unlink-account': { status: 403, body: { code: 'SESSION_NOT_FRESH', message: 'Session is not fresh' } },
     });
     const client = createAuthClient({ baseURL: BASE, fetchFn });
-    const err = await rejectionOf(client.unlinkAccount('a2'));
+    const err = await rejectionOf(client.unlinkAccount!('a2'));
     expect(err.code).toBe('SESSION_NOT_FRESH');
     expect(err.status).toBe(403);
   });

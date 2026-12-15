@@ -594,21 +594,24 @@ export interface AuthClient {
   /**
    * ADR-0166 D5 — every way the signed-in person can sign in, their password
    * row included (`GET /list-accounts`). Rejects with the server's code.
+   * Optional, as are `unlinkAccount` and `linkSocialAccount`: a client
+   * without them gets no Linked Accounts page, which then says it could not
+   * read the rows. `createAuthClient` supplies all three.
    */
-  listLinkedAccounts: () => Promise<LinkedAccount[]>;
+  listLinkedAccounts?: () => Promise<LinkedAccount[]>;
   /**
    * ADR-0166 D5 — unlink one of the person's own rows by its row id
    * (`POST /unlink-account`). The server refuses the last way in
    * (`FAILED_TO_UNLINK_LAST_ACCOUNT`) and a session that is not fresh
    * (`SESSION_NOT_FRESH`); the rejection carries that `code`.
    */
-  unlinkAccount: (accountId: string) => Promise<void>;
+  unlinkAccount?: (accountId: string) => Promise<void>;
   /**
    * ADR-0166 D5 — start linking a sign-in provider to the signed-in person
    * (`POST /link-social`), then navigate the browser to the provider. Call it
    * only from the person's own press (D6 T2).
    */
-  linkSocialAccount: (providerId: string, options?: LinkSocialAccountOptions) => Promise<void>;
+  linkSocialAccount?: (providerId: string, options?: LinkSocialAccountOptions) => Promise<void>;
   /**
    * Update the signed-in user's profile. Resolves with nothing: the server
    * answers a `{ status: true }` receipt, not the user, so re-read the session

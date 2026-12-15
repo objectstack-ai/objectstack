@@ -63,7 +63,7 @@ function asLinkedAccount(row: unknown): LinkedAccount | null {
 /** The three methods the client exposes, over one transport. */
 export function linkedAccountsMethods(
   transport: LinkedAccountsTransport,
-): Pick<AuthClient, 'listLinkedAccounts' | 'unlinkAccount' | 'linkSocialAccount'> {
+): Required<Pick<AuthClient, 'listLinkedAccounts' | 'unlinkAccount' | 'linkSocialAccount'>> {
   const { authUrl, fetch, toError } = transport;
   const navigate = transport.navigate ?? ((url: string) => {
     if (typeof window !== 'undefined') window.location.href = url;

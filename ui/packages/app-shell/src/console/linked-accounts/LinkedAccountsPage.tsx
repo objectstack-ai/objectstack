@@ -280,7 +280,7 @@ export function LinkedAccountsPage() {
           </Alert>
         )}
 
-        <Card data-testid="linked-accounts-yours">
+        <Card className="overflow-hidden" data-testid="linked-accounts-yours">
           <CardContent className="p-0">
             <div className="space-y-1 border-b p-4 sm:px-6">
               <h2 className="text-base font-semibold">{t('linkedAccounts.yoursTitle')}</h2>
@@ -288,7 +288,7 @@ export function LinkedAccountsPage() {
             </div>
             <ul className="divide-y">
               {view.password && (
-                <li className="flex items-center gap-4 p-4 sm:px-6" data-testid="linked-accounts-password">
+                <li className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4 sm:px-6" data-testid="linked-accounts-password">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border" aria-hidden="true">
                     <KeyRound className="h-4 w-4" />
                   </span>
@@ -299,7 +299,7 @@ export function LinkedAccountsPage() {
                     </div>
                     <p className="text-sm text-muted-foreground">{t('linkedAccounts.passwordHint', { email })}</p>
                   </div>
-                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <span className="flex basis-full items-center gap-1 pl-[3.25rem] text-xs text-muted-foreground sm:basis-auto sm:pl-0">
                     <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                     {t('linkedAccounts.passwordNotUnlinkable')}
                   </span>
@@ -346,7 +346,7 @@ export function LinkedAccountsPage() {
           </CardContent>
         </Card>
 
-        <Card data-testid="linked-accounts-offered">
+        <Card className="overflow-hidden" data-testid="linked-accounts-offered">
           <CardContent className="p-0">
             <div className="space-y-1 border-b p-4 sm:px-6">
               <h2 className="text-base font-semibold">{t('linkedAccounts.offeredTitle')}</h2>
