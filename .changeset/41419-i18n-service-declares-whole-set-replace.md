@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': minor
+'@objectstack/spec': patch
 '@objectstack/core': patch
 '@objectstack/service-i18n': patch
 '@objectstack/cloud-connection': patch
