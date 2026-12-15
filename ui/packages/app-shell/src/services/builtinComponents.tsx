@@ -129,6 +129,9 @@ const MobileAppPage = lazyPage('mobile app', () =>
 const NotificationSettingsPage = lazyPage('notification settings', () =>
   import('../console/notification-settings/NotificationSettingsPage.js').then((m) => m.NotificationSettingsPage),
 );
+const LinkedAccountsPage = lazyPage('linked accounts', () =>
+  import('../console/linked-accounts/LinkedAccountsPage.js').then((m) => m.LinkedAccountsPage),
+);
 const ConnectorCredentialsPage = lazyPage('connector credentials', () =>
   import('../views/setup/ConnectorCredentialsPage.js').then((m) => m.ConnectorCredentialsPage),
 );
@@ -230,6 +233,19 @@ registerAppComponent({
   label: 'Notification Settings',
   source: '@object-ui/app-shell',
   component: NotificationSettingsPage,
+});
+
+/**
+ * The account app's Linked accounts page (framework ADR-0166 D5): the
+ * signed-in person's own ways of signing in, each linked identity unlinkable
+ * by them and each served method linkable by them. The account app's
+ * navigation names `account:linked_accounts`.
+ */
+registerAppComponent({
+  ref: 'account:linked_accounts',
+  label: 'Linked Accounts',
+  source: '@object-ui/app-shell',
+  component: LinkedAccountsPage,
 });
 
 /**

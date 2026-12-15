@@ -1,4 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+// test-budget: 130 — spawns the real producer once per single-cause fixture: 15 serial runs of the built CLI (the fresh os start boot, six refused boots, one per secret source, home and connection spelling, the five plans those refusals print run verbatim through a shell, the apply, and the boot that serves the upgraded database), each a distinct cause the 11 tests read; slowest CI reading 103.17 s (run 49508667129) of the eight merge_group CI runs 49490260321, 49493146447, 49494201215, 49494204781, 49499359427, 49501756127, 49503385619, 49508667129, x 1.25, rounded up
 
 /**
  * `os start`'s v18 ownership refusal names commands that run for the

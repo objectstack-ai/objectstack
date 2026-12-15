@@ -53,6 +53,7 @@ const result = AIModelConfigSchema.parse(data);
 | **lifecycle** | `never` | optional | [REMOVED] `agent.lifecycle` was removed in @objectstack/spec 17.7.0 (ADR-0049 enforce-or-remove) — no runtime ever read it: no agent moved through a declared state and no transition was ever refused. Delete the key. A phase of a conversation is a skill with its own `instructions` and `tools`, selected by its `triggerConditions` (ADR-0064); multi-step process orchestration is a Flow (ADR-0019); a record's status transitions are a `state_machine` validation rule on the object (ADR-0020). Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
 | **surface** | `Enum<'ask' \| 'build'>` | optional (default: `"ask"`) | Product surface this agent binds ('ask' \| 'build') — ADR-0063 §1 |
 | **writeBack** | `{ object: string; field: string }` | optional | Write-back target of a run's answer: one text, textarea or markdown field of one object, checked at publish |
+| **trigger** | `{ on: Enum<'create' \| 'update' \| 'write'>; condition?: string \| object }` | optional | Background trigger: start a run after a record of the write-back object is created or updated, when the condition holds; needs writeBack |
 | **skills** | `string[]` | optional | Skill names to attach (Agent→Skill→Tool architecture) |
 | **active** | `boolean` | optional (default: `true`) |  |
 | **access** | `never` | optional | [REMOVED] `agent.access` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — an agent carries no gate of its own: no door judges its allow-list. Delete the key. An agent acts as the person who runs it, so it reaches only the records, fields and actions that person's permission sets grant; whether a person may use AI at all is the deployment's setting, not the agent's. Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
@@ -86,6 +87,13 @@ const result = AIModelConfigSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **object** | `string` | ✅ | The object whose records a run writes to |
 | **field** | `string` | ✅ | The text, textarea or markdown field of that object the answer is written into |
+
+### Nested Shape: `Agent.trigger`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **on** | `Enum<'create' \| 'update' \| 'write'>` | ✅ | The saves that start a run: 'create' (after an insert), 'update' (after an update) or 'write' (after either) |
+| **condition** | `string \| { dialect: Enum<'cel' \| 'cron' \| 'template'>; source: string; ast?: any; meta?: object }` | optional | CEL over `record` and `previous` that must hold for the save to start a run (e.g. "record.status == 'open'"): a bare non-blank CEL string or a `{ dialect: 'cel', source }` envelope; blank is refused |
 
 ### Nested Shape: `Agent.planning`
 

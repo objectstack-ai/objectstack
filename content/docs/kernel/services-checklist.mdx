@@ -490,8 +490,18 @@ AppPlugin will, in this order:
    `getSourceLocale()`, else `getDefaultLocale()`, as the authored label's language
 4. Narrow what `getLocales()` REPORTS to the app's declared `supportedLocales`, via
    `i18nService.setSupportedLocales()` (#7679)
-5. Call `i18nService.loadTranslations(locale, data)` for each locale in every bundle
+5. Hand the app's bundles to `i18nService.replacePackageTranslations(appId, bundles)`
+   (#41089, declared on `II18nService` by #41419), which REPLACES what that app loaded
+   before: a reinstall, upgrade or uninstall through the marketplace install door, which
+   calls it under the same id, stops serving a key the new version dropped with no
+   restart. A provider without that method gets `i18nService.loadTranslations(locale, data)`
+   for each locale in every bundle, which only merges
 6. Skip gracefully if no i18n service is registered (no errors, just a debug log)
+
+The studio's authored translations (`translation` metadata rows) are a separate layer
+over these bundles, replaced wholesale through the optional
+`i18nService.replaceAuthoredTranslations(byLocale)` on each sync; a provider without it
+serves no authored layer.
 
 Each of the four setters is optional on `II18nService` and applied through the same
 `typeof ... === 'function'` capability probe, so a provider that has not implemented one

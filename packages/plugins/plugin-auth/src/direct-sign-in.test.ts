@@ -30,6 +30,7 @@ import { repeatedQueryParamMessage, unknownQueryParamRefusalMessage } from '@obj
 import { createMemoryEngine } from './impersonation-bearer-rotation.test';
 import {
   DIRECT_SIGN_IN_ENV,
+  DIRECT_SIGN_IN_LINK_PARAM,
   DIRECT_SIGN_IN_NETWORK_REFUSED,
   DIRECT_SIGN_IN_PROMPT_SAML_REFUSAL,
   DIRECT_SIGN_IN_PROMPT_VALUE_REFUSAL,
@@ -225,7 +226,7 @@ describe('runDirectSignIn: the start door', () => {
     expect(dispatched[0].body).toEqual({
       provider: PLATFORM_IDP,
       callbackURL: `${ORIGIN}/_console/apps/crm?view=all`,
-      errorCallbackURL: `${ORIGIN}/_console/login`,
+      errorCallbackURL: `${ORIGIN}/_console/login?link=${PLATFORM_IDP}`,
       disableRedirect: true,
     });
     // The vendor's start reads and renews no session.
@@ -243,6 +244,21 @@ describe('runDirectSignIn: the start door', () => {
       callbackURL: `${ORIGIN}/_console/`,
       errorCallbackURL: `${ORIGIN}/_console/login`,
     });
+  });
+
+  // ADR-0166 D3 — a refused social start (`signup_disabled`) lands on the
+  // sign-in page naming the provider, so the console can offer to link it.
+  it('names an OAuth provider as ?link= on the error address, and an SSO row not at all', async () => {
+    const oauth = fakeHost({ chooseProvider: async () => ({ kind: 'oauth', providerId: 'wecom' }) });
+    await runDirectSignIn(door('?callbackURL=%2F_console%2F'), oauth.host);
+    const errorUrl = new URL(oauth.dispatched[0].body.errorCallbackURL);
+    expect(`${errorUrl.origin}${errorUrl.pathname}`).toBe(`${ORIGIN}/_console/login`);
+    expect(errorUrl.searchParams.getAll(DIRECT_SIGN_IN_LINK_PARAM)).toEqual(['wecom']);
+    expect(errorUrl.searchParams.has('error')).toBe(false);
+
+    const sso = fakeHost({ chooseProvider: async () => ({ kind: 'sso', providerId: 'acme' }) });
+    await runDirectSignIn(door('?callbackURL=%2F_console%2F'), sso.host);
+    expect(new URL(sso.dispatched[0].body.errorCallbackURL).searchParams.has(DIRECT_SIGN_IN_LINK_PARAM)).toBe(false);
   });
 
   it.each(FOREIGN_RETURN_PATHS)('drops the foreign return path %j and returns to the Console root', async (path) => {
@@ -304,7 +320,7 @@ describe('runDirectSignIn: the start door', () => {
   it('hands the vendor a sign-in page error address that keeps the page\'s ?redirect=', async () => {
     const { host, dispatched } = fakeHost();
     await runDirectSignIn(door(PAGE_WITH_REDIRECT), host);
-    expect(dispatched[0].body.errorCallbackURL).toBe(`${ORIGIN}/_console/login?redirect=%2Fapps%2Fcrm%3Fview%3Dall`);
+    expect(dispatched[0].body.errorCallbackURL).toBe(`${ORIGIN}/_console/login?redirect=%2Fapps%2Fcrm%3Fview%3Dall&link=${PLATFORM_IDP}`);
     expect(new URL(dispatched[0].body.errorCallbackURL).searchParams.get('redirect')).toBe('/apps/crm?view=all');
   });
 
@@ -322,7 +338,7 @@ describe('runDirectSignIn: the start door', () => {
     const plain = `?callbackURL=${encodeURIComponent('/_console/login?direct=returned')}`;
     const { host, dispatched } = fakeHost();
     await runDirectSignIn(door(plain), host);
-    expect(dispatched[0].body.errorCallbackURL).toBe(`${ORIGIN}/_console/login`);
+    expect(dispatched[0].body.errorCallbackURL).toBe(`${ORIGIN}/_console/login?link=${PLATFORM_IDP}`);
     const limited = fakeHost({ dispatch: async () => new Response('{}', { status: 429 }) });
     const res = await runDirectSignIn(door(plain), limited.host);
     expect(res.headers.get('location')).toBe(`${ORIGIN}/_console/login?error=${DIRECT_SIGN_IN_RATE_LIMITED}`);
@@ -332,7 +348,7 @@ describe('runDirectSignIn: the start door', () => {
     const page = `/_console/login?redirect=${encodeURIComponent(foreign)}&direct=returned`;
     const { host, dispatched } = fakeHost();
     await runDirectSignIn(door(`?callbackURL=${encodeURIComponent(page)}`), host);
-    expect(dispatched[0].body.errorCallbackURL).toBe(`${ORIGIN}/_console/login`);
+    expect(dispatched[0].body.errorCallbackURL).toBe(`${ORIGIN}/_console/login?link=${PLATFORM_IDP}`);
     const limited = fakeHost({ dispatch: async () => new Response('{}', { status: 429 }) });
     const res = await runDirectSignIn(door(`?callbackURL=${encodeURIComponent(page)}`), limited.host);
     expect(res.headers.get('location')).toBe(`${ORIGIN}/_console/login?error=${DIRECT_SIGN_IN_RATE_LIMITED}`);

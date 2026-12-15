@@ -86,7 +86,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       fieldTabs: {
         label: "Field Tabs",
-        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group that places a related list draws that table in the tab instead of the overview; the forms still show it at the group. A group named twice and a group no Field Groups entry declares are refused."
       },
       "fieldTabs.key": {
         label: "Key",
@@ -94,7 +94,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldTabs.groups": {
         label: "Groups",
-        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills draws that table here."
       },
       searchableFields: {
         label: "Searchable Fields",
@@ -3314,6 +3314,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Write-back",
         description: "Where a run writes its answer on the record it ran against."
       },
+      trigger: {
+        label: "Background trigger",
+        description: "Run the agent by itself when a record of its write-back object is created or updated."
+      },
       access: {
         label: "Safety",
         description: "Safeguards and content policies the agent applies on every run."
@@ -3371,6 +3375,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       writeBack: {
         label: "Write Back",
         helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+      },
+      trigger: {
+        label: "Trigger",
+        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
       },
       guardrails: {
         label: "Guardrails",

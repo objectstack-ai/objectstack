@@ -689,26 +689,22 @@ export function resolveInlineMode(
   return 'grid';
 }
 
-/** Field names that read as a per-line money total (summed into the footer). */
-const AMOUNT_LIKE_FIELDS = ['amount', 'total', 'subtotal', 'line_total', 'line_amount', 'net_amount'];
-
 /**
- * Choose which numeric column feeds the running total. The line total is, in
- * order of preference: a computed numeric column (e.g. amount = qty × price),
- * an `amount`/`total`-named numeric column, the last currency column, then the
- * last numeric column. Preferring the LAST currency over the first stops a
- * grid from accidentally summing `quantity` or `unit_price`.
+ * The running-total column the child's relationship field DECLARES —
+ * `inlineAmountField` on the FK back to the parent — or `undefined`.
+ *
+ * A totals line (and the tax stack under it) is drawn only where the metadata
+ * declares one (ruling 7720512413: only a total the metadata states is summed).
+ * Nothing is derived: not by a column's name, not by a computed column, not by
+ * the last currency or numeric column. A child that declares no amount column
+ * draws no total, whatever columns it carries.
  */
-function pickAmountField(columns: GridColumn[]): string | undefined {
-  const numeric = columns.filter((c) => c.type === 'number' || c.type === 'currency');
-  if (numeric.length === 0) return undefined;
-  const computed = numeric.find((c) => c.computed);
-  if (computed) return computed.name;
-  const named = numeric.find((c) => AMOUNT_LIKE_FIELDS.includes(c.name));
-  if (named) return named.name;
-  const lastCurrency = [...numeric].reverse().find((c) => c.type === 'currency');
-  if (lastCurrency) return lastCurrency.name;
-  return numeric[numeric.length - 1].name;
+function declaredAmountField(
+  childSchema: ChildObjectSchemaLike | undefined,
+  relationshipField: string,
+): string | undefined {
+  const declared = (childSchema?.fields as Record<string, any> | undefined)?.[relationshipField]?.inlineAmountField;
+  return typeof declared === 'string' && declared.length > 0 ? declared : undefined;
 }
 
 export interface DerivedDetail {
@@ -719,7 +715,11 @@ export interface DerivedDetail {
   formFields: string[];
   /** Inline-edit form factor (grid = editable cells; form = list + per-row form). */
   mode: InlineMode;
-  /** First numeric column, used as the running-total source when none is set. */
+  /**
+   * The child column summed for the running total: the caller's `amountField`
+   * (a page `subforms[].amountField`), else the FK's declared
+   * `inlineAmountField` ({@link declaredAmountField}). Absent = no total.
+   */
   amountField?: string;
   /** Child field holding the line sort position, if any — the grid stamps it on
    *  drag-reorder so order persists (excluded from the editable columns). */
@@ -757,7 +757,7 @@ export function deriveDetail(
   const columns = override.columns?.length
     ? hydrateColumns(override.columns, childSchema, { booleanLabel })
     : deriveColumns(childSchema, { relationshipField, booleanLabel });
-  const amountField = override.amountField || pickAmountField(columns);
+  const amountField = override.amountField || declaredAmountField(childSchema, relationshipField);
   const formFields = deriveFormFields(childSchema, { relationshipField });
   // Resolve mode from the explicit override, else the relationship field's
   // `inlineEdit` value, else the smart default from the child's shape.

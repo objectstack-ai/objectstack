@@ -37,6 +37,7 @@
     "ai/Agent:skills",
     "ai/Agent:structuredOutput",
     "ai/Agent:surface",
+    "ai/Agent:trigger",
     "ai/Agent:writeBack",
     "ai/AiContext:_lock",
     "ai/AiContext:_lockDocsUrl",

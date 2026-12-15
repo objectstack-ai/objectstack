@@ -80,7 +80,8 @@ export {
   movesActiveOrganization,
   notifyActiveOrganizationMayHaveMoved,
 } from './organization-change-events.js';
-export { getUserInitials } from './types.js';
+export { getUserInitials, CREDENTIAL_PROVIDER_ID } from './types.js';
+export { LINK_PROVIDER_PARAM, refusalReturnURL } from './linkedAccounts.js';
 
 // Organization membership-role vocabulary — a CLOSED, framework-owned list of
 // four (framework ADR-0108), re-exported from `@objectstack/spec`'s
@@ -142,6 +143,8 @@ export type {
   AuthSocialProvider,
   AuthPublicConfig,
   SignInWithProviderOptions,
+  LinkedAccount,
+  LinkSocialAccountOptions,
   TenancyPosture,
   DelegableScope,
 } from './types.js';

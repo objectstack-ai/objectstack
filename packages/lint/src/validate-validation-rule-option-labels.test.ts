@@ -1319,3 +1319,221 @@ describe('#40293 — object-door display positions comparing a choice field with
     });
   });
 });
+
+describe('#40293 — form and page predicates comparing a choice field with an option label (ruling 7690647748 item 2, step 2)', () => {
+  const ORDER = {
+    name: 'fx_order',
+    label: 'Order',
+    sharingModel: 'private',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      status: { type: 'select', label: 'Status', options: [{ label: 'Confirmed', value: 'confirmed' }, { label: 'Draft', value: 'draft' }] },
+    },
+  };
+  /** Another object whose `status` options differ, so a test can tell whose options were read. */
+  const TASK = {
+    name: 'fx_task',
+    label: 'Task',
+    sharingModel: 'private',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      status: { type: 'select', label: 'Status', options: [{ label: 'Open', value: 'open' }, { label: 'Done', value: 'done' }] },
+    },
+  };
+
+  const LABEL = "record.status == 'Confirmed'";
+  const VALUE = "record.status == 'confirmed'";
+
+  const form = (section: string, field: string, extra: Record<string, unknown> = {}) => ({
+    name: 'fx_order.intake',
+    object: 'fx_order',
+    sections: [{ label: 'Main', visibleWhen: section, fields: [{ field: 'name', visibleWhen: field }] }],
+    ...extra,
+  });
+  const recordPage = (...components: unknown[]) => ({ name: 'fx_order_page', type: 'record', object: 'fx_order', regions: [{ name: 'main', components }] });
+  const appPage = (binding: unknown, ...components: unknown[]) => ({ name: 'fx_app', type: 'app', record: binding, regions: [{ name: 'main', components }] });
+  const homePage = (...components: unknown[]) => ({ name: 'fx_home', type: 'home', regions: [{ name: 'main', components }] });
+  const shown = (predicate: string, extra: Record<string, unknown> = {}) => ({ type: 'record:details', visibleWhen: predicate, ...extra });
+  const objectForm = (predicate: string, props: Record<string, unknown> = { objectName: 'fx_order' }, extra: Record<string, unknown> = {}) => ({
+    type: 'object-form',
+    properties: {
+      ...props,
+      customFields: [{ name: 'extra', type: 'text', label: 'Extra', visibleWhen: predicate, readonlyWhen: predicate, requiredWhen: predicate }],
+    },
+    ...extra,
+  });
+
+  const displayFindings = <T extends { rule: string }>(fs: readonly T[]): T[] =>
+    fs.filter((f) => f.rule === DISPLAY_RULE_OPTION_LABEL);
+  const atFormDoor = (item: unknown, objects: unknown[] = [ORDER, TASK]) =>
+    runRuntimeAuthoringRules({ type: 'form', item, context: { objects } });
+  const atPageDoor = (item: unknown, objects: unknown[] = [ORDER, TASK]) =>
+    runRuntimeAuthoringRules({ type: 'page', item, context: { objects } });
+  const judged = (stack: Record<string, unknown>) => displayFindings(validateValidationRuleOptionLabels({ objects: [ORDER, TASK], ...stack }));
+  const paths = <T extends { path: string }>(fs: readonly T[]) => fs.map((f) => f.path);
+
+  describe('#40293 — the doors that save forms and pages run the label check', () => {
+    it('rides the #39441 entry, widened to the form publish door beside the page door, and all three CLI commands', () => {
+      for (const type of ['form', 'page']) {
+        expect(runtimeAuthoringRulesFor(type).map((r) => r.name), type).toContain('validateValidationRuleOptionLabels');
+      }
+      for (const command of ['build', 'validate', 'lint'] as const) {
+        const stack = { objects: [ORDER], forms: [form(LABEL, VALUE)], pages: [recordPage(shown(LABEL))] };
+        expect(paths(displayFindings(runAuthoringRules(command, { normalized: stack, parsed: stack }))), command).toEqual([
+          'forms[0].sections[0].visibleWhen',
+          'pages[0].regions[0].components[0].visibleWhen',
+        ]);
+      }
+    });
+
+    it('⭐ a form\'s section and field visibleWhen comparing a choice field with an option label are REFUSED at the form door', () => {
+      const result = atFormDoor(form(LABEL, "previous.status == 'Draft'"));
+      const errs = displayFindings(result.errors);
+      expect(errs.map((f) => [f.where, f.path]), dump(result)).toEqual([
+        ["form 'fx_order.intake' · sections[0] visibleWhen", 'forms[0].sections[0].visibleWhen'],
+        ["form 'fx_order.intake' · field 'name' visibleWhen", 'forms[0].sections[0].fields[0].visibleWhen'],
+      ]);
+      expect(errs[0]!.severity).toBe('error');
+      expect(errs[0]!.message).toContain("compares 'fx_order.status' with 'Confirmed'");
+      expect(errs[0]!.message).toContain('the section is never shown on the form');
+      expect(errs[0]!.hint).toBe("Compare with the option's value: write 'confirmed' in place of 'Confirmed'");
+      expect(errs[1]!.message).toContain('the field is never shown on the form');
+      expect(errs[1]!.hint).toBe("Compare with the option's value: write 'draft' in place of 'Draft'");
+    });
+
+    it('⭐ a page component\'s visibleWhen is REFUSED at the page door, on a record page and on an app page with a record binding', () => {
+      const result = atPageDoor(recordPage(shown(LABEL)));
+      const errs = displayFindings(result.errors);
+      expect(errs.map((f) => [f.where, f.path]), dump(result)).toEqual([
+        ["page 'fx_order_page' · record:details visibleWhen", 'pages[0].regions[0].components[0].visibleWhen'],
+      ]);
+      expect(errs[0]!.message).toContain('the component is never shown');
+      expect(errs[0]!.hint).toBe("Compare with the option's value: write 'confirmed' in place of 'Confirmed'");
+      const app = displayFindings(atPageDoor(appPage({ object: 'fx_task' }, shown("record.status == 'Done'"))).errors);
+      expect(app.map((f) => f.hint)).toEqual(["Compare with the option's value: write 'done' in place of 'Done'"]);
+    });
+
+    it('⭐ an object-form block\'s customFields visibleWhen, readonlyWhen and requiredWhen are REFUSED at the page door', () => {
+      const result = atPageDoor(homePage(objectForm(LABEL)));
+      const errs = displayFindings(result.errors);
+      const at = 'pages[0].regions[0].components[0].properties.customFields[0]';
+      expect(errs.map((f) => [f.where, f.path]), dump(result)).toEqual([
+        ["page 'fx_home' · object-form · custom field 'extra' visibleWhen", `${at}.visibleWhen`],
+        ["page 'fx_home' · object-form · custom field 'extra' readonlyWhen", `${at}.readonlyWhen`],
+        ["page 'fx_home' · object-form · custom field 'extra' requiredWhen", `${at}.requiredWhen`],
+      ]);
+      expect(errs.map((f) => f.message.split('compared with `==` or `in` ')[1]!.split(', and')[0])).toEqual([
+        'the field is never shown on the form',
+        'the field is never read-only on the form',
+        'the field is never required on the form',
+      ]);
+    });
+
+    it('⭐ the stored VALUE saves at both doors, in every position', () => {
+      expect(displayFindings(atFormDoor(form(VALUE, VALUE)).errors)).toEqual([]);
+      expect(displayFindings(atPageDoor(recordPage(shown(VALUE), objectForm(VALUE))).errors)).toEqual([]);
+      expect(displayFindings(atPageDoor(homePage(objectForm(VALUE))).errors)).toEqual([]);
+    });
+
+    it('the negated comparands are refused with the opposite consequence named', () => {
+      for (const negated of ["record.status != 'Confirmed'", "!(record.status in ['Confirmed'])"]) {
+        const errs = judged({ forms: [form(negated, VALUE)], pages: [recordPage(shown(negated))] });
+        expect(errs.map((f) => f.message.split('and with `!=` or a negated `in` ')[1]), negated).toEqual([
+          'it is shown on every record',
+          'it is shown on every record',
+        ]);
+      }
+    });
+
+    it('a form or page write is never charged with a carried object\'s own label rule (the object-door halves cancel)', () => {
+      const locked = { ...ORDER, uiReadonlyWhen: LABEL };
+      expect(displayFindings(atFormDoor(form(VALUE, VALUE), [locked, TASK]).errors)).toEqual([]);
+      expect(displayFindings(atPageDoor(recordPage(shown(VALUE)), [locked, TASK]).errors)).toEqual([]);
+    });
+
+    it('os validate refuses the same positions with the doors\' findings (rule, message, hint)', () => {
+      const door = [
+        ...displayFindings(atFormDoor(form(LABEL, LABEL)).errors),
+        ...displayFindings(atPageDoor(recordPage(shown(LABEL), objectForm(LABEL))).errors),
+      ];
+      const stack = { objects: [ORDER, TASK], forms: [form(LABEL, LABEL)], pages: [recordPage(shown(LABEL), objectForm(LABEL))] };
+      const cli = displayFindings(runAuthoringRules('validate', { normalized: stack, parsed: stack }));
+      expect(cli.map(({ rule, message, hint }) => ({ rule, message, hint }))).toEqual(
+        door.map(({ rule, message, hint }) => ({ rule, message, hint })),
+      );
+    });
+  });
+
+  describe('#40293 — which object\'s options each position reads', () => {
+    it('a form reads its own object; a record page its object; an object-form its dataSource.object before its objectName', () => {
+      expect(judged({ forms: [{ ...form("record.status == 'Done'", VALUE), name: 'fx_task.intake', object: 'fx_task' }] }).map((f) => f.hint)).toEqual([
+        "Compare with the option's value: write 'done' in place of 'Done'",
+      ]);
+      expect(judged({ pages: [{ ...recordPage(shown("record.status == 'Done'")), object: 'fx_task' }] })).toHaveLength(1);
+      expect(judged({ pages: [recordPage(shown("record.status == 'Done'"))] })).toEqual([]);
+      const both = objectForm("record.status == 'Done'", { objectName: 'fx_order' }, { dataSource: { object: 'fx_task' } });
+      expect(judged({ pages: [homePage(both)] })).toHaveLength(3);
+      expect(judged({ pages: [homePage(objectForm("record.status == 'Done'"))] })).toEqual([]);
+    });
+
+    it('the groups bucket of a form is judged as sections is', () => {
+      const legacy = { name: 'fx_order.intake', object: 'fx_order', groups: [{ visibleWhen: LABEL, fields: [{ field: 'name' }] }] };
+      expect(paths(judged({ forms: [legacy] }))).toEqual(['forms[0].groups[0].visibleWhen']);
+    });
+  });
+
+  describe('#40293 — what is not judged: no single object answers for the row', () => {
+    it('a page with no row: a home page, an app page with no record binding, a page drawn through interfaceConfig.source', () => {
+      expect(judged({ pages: [homePage(shown(LABEL))] })).toEqual([]);
+      expect(judged({ pages: [appPage(undefined, shown(LABEL))] })).toEqual([]);
+      expect(judged({ pages: [{ ...recordPage(shown(LABEL)), interfaceConfig: { source: 'fx_order' } }] })).toEqual([]);
+      expect(judged({ pages: [{ ...appPage({ object: 'fx_order' }, shown(LABEL)), interfaceConfig: { source: 'fx_order' } }] })).toEqual([]);
+    });
+
+    it('a record page with no type is the schema default, a record page, and is judged', () => {
+      const { type: _type, ...untyped } = recordPage(shown(LABEL));
+      expect(judged({ pages: [untyped] })).toHaveLength(1);
+    });
+
+    it('a component nested under one that binds a row of its own; the binding block\'s own visibleWhen is still the page row\'s', () => {
+      const card = (bind: Record<string, unknown>) => ({ type: 'page:card', visibleWhen: LABEL, ...bind, properties: { children: [shown(LABEL)], ...(bind.properties as object) } });
+      expect(paths(judged({ pages: [recordPage(card({ dataSource: { object: 'fx_task' } }))] }))).toEqual([
+        'pages[0].regions[0].components[0].visibleWhen',
+      ]);
+      expect(paths(judged({ pages: [recordPage(card({ properties: { parentDataSource: { object: 'fx_task' } } }))] }))).toEqual([
+        'pages[0].regions[0].components[0].visibleWhen',
+      ]);
+      // Control: the same nesting under a container that binds nothing is judged at both depths.
+      expect(judged({ pages: [recordPage(card({}))] })).toHaveLength(2);
+    });
+
+    it('an object-form bound to no object, even on a record page', () => {
+      expect(judged({ pages: [recordPage(objectForm(LABEL, {}))] })).toEqual([]);
+    });
+
+    it('a field the form re-declares: a form field entry with its own options or type, a customFields member', () => {
+      const reOptioned = form(VALUE, VALUE, {
+        sections: [{ fields: [{ field: 'status', options: [{ label: 'Yes', value: 'Confirmed' }] }, { field: 'name', visibleWhen: LABEL }] }],
+      });
+      expect(judged({ forms: [reOptioned] })).toEqual([]);
+      const reTyped = form(VALUE, VALUE, { sections: [{ fields: [{ field: 'status', type: 'text' }, { field: 'name', visibleWhen: LABEL }] }] });
+      expect(judged({ forms: [reTyped] })).toEqual([]);
+      const member = {
+        type: 'object-form',
+        properties: { objectName: 'fx_order', customFields: [{ name: 'status', type: 'text' }, { name: 'extra', type: 'text', visibleWhen: LABEL }] },
+      };
+      expect(judged({ pages: [homePage(member)] })).toEqual([]);
+    });
+
+    it('a bare form view in views[] (a metadata form, rooted at data), a parent.F read, and a non-choice field', () => {
+      const metadataForm = { name: 'fx_meta', type: 'simple', data: { provider: 'object', object: 'fx_order' }, sections: [{ visibleWhen: LABEL, fields: [] }] };
+      expect(judged({ views: [metadataForm] })).toEqual([]);
+      expect(judged({ forms: [form("parent.status == 'Confirmed'", VALUE)], pages: [recordPage(shown("parent.status == 'Confirmed'"))] })).toEqual([]);
+      expect(judged({ forms: [form("record.name == 'Confirmed'", VALUE)], pages: [recordPage(shown("record.name == 'Confirmed'"))] })).toEqual([]);
+    });
+
+    it('a form bound to an object the snapshot does not carry is not judged', () => {
+      expect(displayFindings(atFormDoor(form(LABEL, LABEL), [TASK]).errors)).toEqual([]);
+    });
+  });
+});
