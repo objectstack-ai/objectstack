@@ -358,6 +358,25 @@ const modalSizeClasses: Record<string, string> = {
 };
 
 /**
+ * The master-detail arm's width where the author declared no `modalSize`
+ * (objectstack-ai/objectstack#41462): `sm:max-w-6xl` (1152px) under the shared
+ * {@link DIALOG_VIEWPORT_GUTTER}.
+ *
+ * The inferred size reads the HEADER fields only, but this arm also draws the
+ * line-items grid across the dialog, and every grid column keeps a minimum
+ * width (`GridFieldWidget`'s `widthStyle`) below which the grid scrolls
+ * sideways. In the `xl` size the showcase invoice's seven line columns
+ * measured 1078px of table in a 980px scroller (Chromium, 1440 and 1280
+ * wide), so the Amount column the totals sum sat past the dialog's right
+ * edge, behind a scrollbar that overlay-scrollbar platforms do not draw.
+ * 1152px leaves that grid 1108px. Below it the window's gutter bounds the
+ * dialog and the grid's own sideways scroll takes over, as on the phone
+ * sheet. An authored `modalSize` is drawn as written, and maximized is
+ * `full`, as in the flat arm.
+ */
+const MASTER_DETAIL_DIALOG_CLASS = `sm:max-w-6xl ${DIALOG_VIEWPORT_GUTTER}`;
+
+/**
  * The least grid the dialog draws where the author declared no `columns`
  * (objectui#12521): two from the container's `@md` tier up, one below it, so
  * the phone sheet keeps its single column — except in a short dialog that
@@ -1455,13 +1474,15 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
     // input — header, lines, row editor — into this dialog's close guard, so
     // the close paths prompt here exactly as they do in the flat arm. Its
     // batch save carries no OCC token, so this arm has no conflict dialog.
+    // Its width makes room for the line grid (objectstack-ai/objectstack#41462).
+    const mdSizeClass = maximized || schema.modalSize ? sizeClass : MASTER_DETAIL_DIALOG_CLASS;
     return (
       <Dialog open={isOpen} onOpenChange={handleDialogOpenChange}>
         <MobileDialogContent
           showCloseButton={showCloseButton}
           onOpenAutoFocus={initialFieldFocus.onOpenAutoFocus}
           onCloseAutoFocus={initialFieldFocus.onCloseAutoFocus}
-          className={cn(sizeClass, 'flex flex-col overflow-hidden p-0 sm:p-0', heightClass, className, schema.className)}
+          className={cn(mdSizeClass, 'flex flex-col overflow-hidden p-0 sm:p-0', heightClass, className, schema.className)}
           data-maximized={maximized ? '' : undefined}
         >
           {(schema.title || schema.description) && (
