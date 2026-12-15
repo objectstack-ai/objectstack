@@ -245,7 +245,14 @@ export const TransformType = z.enum([
   'split',        // "John Doe" -> ["John", "Doe"]
   'join',         // ["John", "Doe"] -> "John Doe"
   'javascript',   // Custom script (Review security!)
-  'map'           // Value mapping (e.g. "Active" -> "active")
+  'map',          // Value mapping (e.g. "Active" -> "active")
+  // The text transforms the inline import mapping (`FieldMappingEntry`) already
+  // declares, applied the same way and before the upsert-key match: a package
+  // whose key column the object stores in one letter case (an email, lower-cased)
+  // can ship a mapping that matches a row typed in another.
+  'trim',         // "  a@b.co " -> "a@b.co"
+  'uppercase',    // "de" -> "DE"
+  'lowercase',    // "A@B.co" -> "a@b.co"
 ]);
 export type TransformType = z.input<typeof TransformType>;
 
