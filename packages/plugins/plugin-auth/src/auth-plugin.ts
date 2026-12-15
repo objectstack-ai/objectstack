@@ -28,6 +28,7 @@ import {
   SystemObjectName,
   type DemoStaffParsed,
 } from '@objectstack/spec/system';
+import type { OidcProviderEntry } from './oidc-provider-entries.js';
 // [#11767] The shared bootstrap population predicate — the audience gate's
 // bootstrap bypass and plugin-security's first-user detection must answer the
 // same question. [#14157] The dev-admin seed no longer GATES on it (a
@@ -338,6 +339,13 @@ interface MetaItemReaderSurface {
  * Extends AuthConfig from spec with additional runtime options
  */
 export interface AuthPluginOptions extends Partial<AuthConfig> {
+  /**
+   * OIDC / Generic OAuth2 providers for enterprise SSO, with the runtime
+   * provider fields of ADR-0166 D2 ({@link OidcProviderEntry}): the three
+   * vendor functions are code and arrive here or from an `auth:configure`
+   * handler only. `AuthManager` judges every entry at start.
+   */
+  oidcProviders?: OidcProviderEntry[];
   /**
    * ADR-0093 D1 — deployment membership policy. `'auto'` (default) auto-binds
    * every new user to the single-org default org via the reconciler; invite-only
