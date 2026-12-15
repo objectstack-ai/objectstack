@@ -133,7 +133,6 @@
     "readRelatedListsArrangement (function)",
     "referenceTargetOf (function)",
     "relatedListEntryName (function)",
-    "resolveCrudAffordances (function)",
     "resolveFieldScale (function)",
     "resolveI18nLabel (function)",
     "resolveSearchFieldResolution (function)",

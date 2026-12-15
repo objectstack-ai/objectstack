@@ -315,7 +315,6 @@ const EXTRA_ENTRIES = {
     'src/api/sortability-reasons.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/automation/approver-value-sources.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/automation/screen-field-record-link-type.ts': SPEC_ZOD_FREE_HELPER_REASON,
-    'src/data/crud-affordances.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/identity/builtin-identity-names.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/identity/create-eval-user.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/kernel/customization-package-suffix.ts': SPEC_ZOD_FREE_HELPER_REASON,

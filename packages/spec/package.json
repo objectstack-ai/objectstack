@@ -281,7 +281,6 @@
     "src/api/sortability-reasons.ts",
     "src/automation/approver-value-sources.ts",
     "src/automation/screen-field-record-link-type.ts",
-    "src/data/crud-affordances.ts",
     "src/identity/builtin-identity-names.ts",
     "src/identity/create-eval-user.ts",
     "src/kernel/customization-package-suffix.ts",

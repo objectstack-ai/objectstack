@@ -132,7 +132,6 @@
     "readRelatedListsArrangement": "src/data/related-list-entry.ts#readRelatedListsArrangement (function)",
     "referenceTargetOf": "src/data/field-value-types.ts#referenceTargetOf (function)",
     "relatedListEntryName": "src/data/related-list-entry.ts#relatedListEntryName (function)",
-    "resolveCrudAffordances": "src/data/crud-affordances.ts#resolveCrudAffordances (function)",
     "resolveFieldScale": "src/data/field-scale.ts#resolveFieldScale (function)",
     "resolveI18nLabel": "src/ui/i18n-label-resolver.ts#resolveI18nLabel (function)",
     "resolveSearchFieldResolution": "src/data/search-fields.ts#resolveSearchFieldResolution (function)",

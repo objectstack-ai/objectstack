@@ -72,7 +72,6 @@ export {
   isContextToken,
   isRecordContextToken,
 } from '../data/context-tokens';
-export { resolveCrudAffordances } from '../data/crud-affordances';
 export { CURRENCY_FRACTION_DIGITS } from '../data/currency-fraction-digits';
 export { DATE_MACRO_ALIAS_TOKENS, DATE_MACRO_WRAPPED_RE, isDateMacroToken } from '../data/date-macros';
 export {
