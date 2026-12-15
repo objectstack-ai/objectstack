@@ -263,6 +263,12 @@ function AccessOverview(): React.ReactElement {
             <AlertDescription>{c('readOnly')}</AlertDescription>
           </Alert>
         ) : null}
+        {rows.some((row) => row.exceptionHolderCount === null) ? (
+          <Alert data-testid="access-overview-exceptions-unknown">
+            <Info className="h-4 w-4" />
+            <AlertDescription>{c('exceptions.unknown')}</AlertDescription>
+          </Alert>
+        ) : null}
         <div className="flex flex-wrap items-start gap-2">
           <div className="min-w-0 flex-1">
             <h1 className="text-lg font-semibold">{c('title')}</h1>
@@ -340,6 +346,13 @@ function WhoCell({
         </Badge>
         <span className="text-xs text-muted-foreground">{c('adminOnly.hint')}</span>
       </div>
+    );
+  }
+  if (row.positions.length === 0 && row.exceptionHolderCount === null) {
+    return (
+      <span className="text-xs text-muted-foreground" data-testid="access-overview-no-position-unknown">
+        {c('noPosition.unknown')}
+      </span>
     );
   }
   return (

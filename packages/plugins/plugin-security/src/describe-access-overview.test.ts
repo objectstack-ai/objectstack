@@ -204,7 +204,12 @@ describe('[#41282] describeAccessOverview — per object, who reads it', () => {
     // object registry, the metadata service and the per-context catalog loader.
     const reads = vi.fn();
     const watch = (target: any, label: string) => {
-      for (const key of Object.keys(target)) {
+      // Own and inherited methods alike: a double with prototype methods is watched too.
+      const keys = new Set<string>();
+      for (let o = target; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
+        for (const key of Object.getOwnPropertyNames(o)) if (key !== 'constructor') keys.add(key);
+      }
+      for (const key of keys) {
         const fn = target[key];
         if (typeof fn !== 'function') continue;
         target[key] = (...a: any[]) => { reads(label, key); return fn.apply(target, a); };

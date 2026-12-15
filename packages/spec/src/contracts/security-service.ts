@@ -278,8 +278,8 @@ export interface AccessOverviewObject {
   /**
    * How many people read the object through a DIRECT grant (a permission set
    * assigned to them, ADR-0090 D6 `direct`) while holding none of
-   * {@link AccessOverviewObject.positions}. A platform administrator and an AI
-   * service account are not counted. `null` when the caller may not read the
+   * {@link AccessOverviewObject.positions}. Members of the organization only;
+   * a platform administrator and an AI service account are not counted. `null` when the caller may not read the
    * grant rows, with no active organization, or when the rows or the people
    * were too many to read whole — never `0` for an unknown.
    */
@@ -296,7 +296,10 @@ export interface AccessOverview {
    * access everything, and is said so once rather than per object).
    */
   positions: AccessOverviewPosition[];
-  /** Every registered object whose package is enabled, by name. */
+  /**
+   * Every registered object whose package is enabled, plus any object a chip
+   * or an exception names, registered or not; by name.
+   */
   objects: AccessOverviewObject[];
 }
 
@@ -1243,8 +1246,9 @@ export interface ISecurityService {
    * `null`. The overview itself admits exactly the callers
    * {@link describePositionObjectAccess} admits — a holder of `studio.access`
    * or a system caller — and refuses anyone else before reading anything
-   * (`403 PERMISSION_DENIED` at the REST door): it lists every registered
-   * object, including objects the caller's own registry read may withhold.
+   * (`403 PERMISSION_DENIED` at the REST door): it lists every object,
+   * registered or not, including objects the caller's own registry read may
+   * withhold.
    *
    * **THROWS on a read failure** — a grant or a count that could not be read is
    * never reported as none or as `0`.

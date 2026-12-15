@@ -395,12 +395,10 @@ export async function describeAccessOverview(
     : undefined;
 
   const source = this.effectiveObjectPermissionsSource();
-  const registered = (() => {
-    try { return (source?.allSchemas?.() ?? []) as Array<{ name?: unknown }>; } catch { return []; }
-  })();
-  const disabled = (name: string) => {
-    try { return source?.isObjectPackageDisabled?.(name) === true; } catch { return false; }
-  };
+  // A registry read that throws propagates: an overview listing only the
+  // granted objects would read as "the rest are not there".
+  const registered = (source?.allSchemas?.() ?? []) as Array<{ name?: unknown }>;
+  const disabled = (name: string) => source?.isObjectPackageDisabled?.(name) === true;
   const objectNames = new Set<string>();
   for (const schema of registered) {
     if (typeof schema?.name === 'string' && schema.name !== '' && !disabled(schema.name)) objectNames.add(schema.name);

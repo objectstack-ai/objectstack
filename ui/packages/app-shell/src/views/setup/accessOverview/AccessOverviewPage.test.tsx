@@ -152,6 +152,29 @@ describe('[#41282] 访问总览 draws the server answer', () => {
     expect(screen.getAllByTestId('access-overview-row').map((r) => r.getAttribute('data-object'))).toEqual(['crm_target']);
   });
 
+  it('an unknown exception count asserts nothing: no 仅管理员, no fold claim, one line saying the counts are missing', async () => {
+    held.describe.mockResolvedValue(answer({
+      objects: [
+        { object: 'crm_account', positions: ['sales_rep'], exceptionHolderCount: null },
+        { object: 'crm_target', positions: [], exceptionHolderCount: null },
+      ],
+    }));
+    renderPage();
+    await screen.findByTestId('access-overview-table');
+    expect(screen.getByTestId('access-overview-exceptions-unknown')).toHaveTextContent(ZH['exceptions.unknown']);
+    expect(within(row('crm_target')).queryByTestId('access-overview-admin-only')).toBeNull();
+    expect(within(row('crm_target')).getByTestId('access-overview-no-position-unknown')).toHaveTextContent(ZH['noPosition.unknown']);
+    expect(screen.getByTestId('access-overview-filter-adminOnly')).toHaveTextContent('仅管理员 0');
+    expect(within(row('crm_account')).queryByTestId('access-overview-exceptions')).toBeNull();
+  });
+
+  it('known counts draw no missing-counts line', async () => {
+    held.describe.mockResolvedValue(answer());
+    renderPage();
+    await screen.findByTestId('access-overview-table');
+    expect(screen.queryByTestId('access-overview-exceptions-unknown')).toBeNull();
+  });
+
   it('what every member reads of the platform folds; a platform object another position reads is shown', async () => {
     held.describe.mockResolvedValue(answer());
     renderPage();

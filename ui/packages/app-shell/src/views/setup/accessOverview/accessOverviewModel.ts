@@ -85,7 +85,9 @@ export function overviewRows(
         exceptionHolderCount: entry.exceptionHolderCount,
         sharingModel: typeof served?.sharingModel === 'string' && served.sharingModel ? served.sharingModel : 'private',
         system: isSystemObject(entry.object),
-        adminOnly: entry.positions.length === 0 && !(entry.exceptionHolderCount && entry.exceptionHolderCount > 0),
+        // 仅管理员 is a claim that nobody else reaches the object: only a KNOWN
+        // zero says so. An unknown count (`null`) asserts nothing.
+        adminOnly: entry.positions.length === 0 && entry.exceptionHolderCount === 0,
       };
     })
     .sort((a, b) => a.label.localeCompare(b.label) || a.object.localeCompare(b.object));
