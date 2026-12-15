@@ -6649,8 +6649,10 @@ export class RestServer {
      * SERVICE; an unknown id answers the same 403 as a forbidden one), and
      * what a holder of one position alone is granted, per object
      * (`GET {basePath}/security/positions/:name/object-access`, the service's
-     * `describePositionObjectAccess`, #41279, for `studio.access` holders
-     * only: the service refuses anyone else 403).
+     * `describePositionObjectAccess`, #41279), and the access overview built
+     * on the same computation (`GET {basePath}/security/access-overview`, the
+     * service's `describeAccessOverview`, #41282), both for `studio.access`
+     * holders only: the service refuses anyone else 403.
      */
     private registerSecurityExplainEndpoints(basePath: string): void {
         // [#23050 slice 6] The body moved to `security-routes.ts`. This literal

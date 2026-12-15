@@ -347,6 +347,7 @@ export {
   readPositionGrantsInForce,
   countPositionHolders,
   describePermissionSetReach,
+  type PermissionSetExceptionHolder,
   // [ADR-0138 D4] The guest entry's organization step, shared with the CRUD
   // gate that raises D4's located refusal — one step, two askers.
   resolveGuestOrganization,

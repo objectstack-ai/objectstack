@@ -224,9 +224,26 @@ describe('[#41279] describePositionObjectAccess — what one position grants, pe
 
   it('admits only a system caller or a studio.access holder; setup.access alone is refused 403 before anything is read', async () => {
     const { svc, plugin } = await boot();
+    // Every read the member could make ahead of the gate: the store, the
+    // object registry, the metadata service and the per-context catalog loader.
     const reads = vi.fn();
-    const find = (plugin as any).ql.find;
-    (plugin as any).ql.find = async (...a: any[]) => { reads(...a); return find(...a); };
+    const watch = (target: any, label: string) => {
+      // Own and inherited methods alike: a double with prototype methods is watched too.
+      const keys = new Set<string>();
+      for (let o = target; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
+        for (const key of Object.getOwnPropertyNames(o)) if (key !== 'constructor') keys.add(key);
+      }
+      for (const key of keys) {
+        const fn = target[key];
+        if (typeof fn !== 'function') continue;
+        target[key] = (...a: any[]) => { reads(label, key); return fn.apply(target, a); };
+      }
+    };
+    watch((plugin as any).ql, 'ql');
+    watch((plugin as any).ql.registry, 'registry');
+    watch((plugin as any).metadata, 'metadata');
+    const loader = (plugin as any).dbLoaderForContext;
+    (plugin as any).dbLoaderForContext = (...a: any[]) => { reads('loader'); return loader.apply(plugin, a); };
     const refused = [
       undefined,
       { tenantId: ORG },

@@ -203,6 +203,7 @@ import type {
   ImportObjectResult,
   ObjectDraft,
   PositionObjectAccess,
+  AccessOverview,
   RecordShare,
   RemoteTable,
   SchemaValidationReport,
@@ -7127,6 +7128,18 @@ export class ObjectStackClient {
               `${this.baseUrl}/api/v1/security/positions/${encodeURIComponent(position)}/object-access${qs}`,
           );
           return this.unwrapResponse<PositionObjectAccess>(res);
+      },
+
+      /**
+       * #41282 — the access overview: per object, which positions' holders
+       * may read it, and how many other people read it through a grant of
+       * their own. Each position's objects are exactly what
+       * `describePositionObjectAccess` answers for it; each count is `null`
+       * when the caller may not read the rows it counts.
+       */
+      describeAccessOverview: async (): Promise<AccessOverview> => {
+          const res = await this.fetch(`${this.baseUrl}/api/v1/security/access-overview`);
+          return this.unwrapResponse<AccessOverview>(res);
       },
 
       suggestedBindings: {

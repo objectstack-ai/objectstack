@@ -97,6 +97,7 @@ export const esES: TranslationData = {
         // the same case as the entry above; see `en.ts` (#31123).
         nav_scim_credentials: { label: 'Credenciales SCIM' },
         nav_api_keys: { label: 'Claves API' },
+        nav_access_overview: { label: 'Resumen de acceso' },
         nav_access_directory: { label: 'Puestos y permisos' },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
