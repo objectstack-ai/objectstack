@@ -285,6 +285,16 @@ export function PersonalExceptionsSection({
         </div>
       )}
 
+      {canAdd && !canEdit && readFailure === null && (
+        <div
+          className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+          data-testid="permission-set-exceptions-no-edit"
+        >
+          <Info className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{c('ex.noEdit')}</span>
+        </div>
+      )}
+
       {notice && (
         <div
           className="flex items-start gap-2 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
@@ -472,7 +482,9 @@ function AddedBy({
   c: PermissionSetsC;
   inline?: boolean;
 }): React.ReactElement {
-  const who = row.grantedBy ? personLabel(people, row.grantedBy) : c('ex.systemBy');
+  // A platform grant reads as the platform's on every column, even where the
+  // reconcile attributed its row to the person whose change triggered it.
+  const who = row.grantedBy && !row.system ? personLabel(people, row.grantedBy) : c('ex.systemBy');
   const on = row.createdAt !== null && !Number.isNaN(row.createdAt) ? dayOf(row.createdAt, zone) : null;
   if (inline) return <span>{on ? `${who} · ${on}` : who}</span>;
   return (

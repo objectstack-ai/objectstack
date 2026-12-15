@@ -33,10 +33,10 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useAuth: () => ({ activeOrganization: { id: 'org_1' } }),
 }));
 
-const grants = { write: true };
+const grants = { write: true, edit: true };
 vi.mock('@object-ui/permissions', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  usePermissions: () => ({ can: () => grants.write, hasCapabilities: () => true }),
+  usePermissions: () => ({ can: (_o: string, g: string) => grants.write && (g !== 'update' || grants.edit), hasCapabilities: () => true }),
 }));
 
 const locale = { value: 'en' };
@@ -153,6 +153,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   seed();
   grants.write = true;
+  grants.edit = true;
   locale.value = 'en';
   readRefusal = null;
   writeRefusal = null;
@@ -195,6 +196,15 @@ describe('the rows', () => {
     expect(sys).toHaveTextContent('Maintained by the platform');
     expect(within(sys).queryByTestId('permission-set-exception-end')).toBeNull();
     expect(within(sys).queryByTestId('permission-set-exception-fix')).toBeNull();
+  });
+
+  it('an organization-admin reconcile row attributed to a person is added by the system, not by that person', async () => {
+    rows = rows.map((r) => (r.id === 'ups_5' ? { ...r, granted_by: 'u_2', reason: 'auto-org-admin-grant: member promoted' } : r));
+    await mount();
+    const sys = rowOf('u_9');
+    expect(sys).toHaveTextContent('Long-term (granted by the system)');
+    expect(sys).toHaveTextContent('System');
+    expect(sys).not.toHaveTextContent('Li Na');
   });
 
   it('says there are none when nobody has the set directly', async () => {
@@ -361,6 +371,19 @@ describe('a caller who may not write the rows', () => {
     expect(screen.queryByTestId('permission-set-exceptions-add')).toBeNull();
     expect(screen.queryByTestId('permission-set-exception-fix')).toBeNull();
     expect(screen.queryByTestId('permission-set-exception-end')).toBeNull();
+  });
+
+  it('who may add but not edit (an organization administrator) keeps Add and is told why End and Set an end are absent', async () => {
+    grants.edit = false;
+    await mount();
+    expect(shownUsers()).toEqual(['u_1', 'u_2', 'u_3', 'u_9']);
+    expect(screen.getByTestId('permission-set-exceptions-add')).toBeInTheDocument();
+    expect(screen.queryByTestId('permission-set-exception-fix')).toBeNull();
+    expect(screen.queryByTestId('permission-set-exception-end')).toBeNull();
+    expect(screen.queryByTestId('permission-set-exceptions-read-only')).toBeNull();
+    expect(screen.getByTestId('permission-set-exceptions-no-edit')).toHaveTextContent(
+      'You can add personal exceptions but not end them or set their end date',
+    );
   });
 
   it('whose read is refused too sees only the refusal, never "you can view"', async () => {
