@@ -333,15 +333,29 @@ export function carriedRedirect(kept: string | undefined): string | undefined {
   return values.length === 1 ? keptReturnPath(values[0]) : undefined;
 }
 
-/** The Console's `/login`, with the carried `redirect` and the `error` code, when there are any. */
+/**
+ * The parameter naming the provider a refused sign-in was started with, on
+ * the sign-in page's error address (framework ADR-0166 D3). The console reads
+ * it beside `error=signup_disabled`: after the person signs in another way it
+ * offers to link that provider, and only on their own press (D6 T2). Same
+ * name as `@object-ui/auth`'s `LINK_PROVIDER_PARAM`.
+ */
+export const DIRECT_SIGN_IN_LINK_PARAM = 'link';
+
+/**
+ * The Console's `/login`, with the carried `redirect`, the `error` code and
+ * the provider to offer linking (`link`), when there are any.
+ */
 function signInPageUrl(
   host: Pick<DirectSignInHost, 'consolePageUrl'>,
   redirect: string | undefined,
   error?: string,
+  link?: string,
 ): string {
   const params = new URLSearchParams();
   if (error !== undefined) params.set('error', error);
   if (redirect !== undefined) params.set('redirect', redirect);
+  if (link !== undefined) params.set(DIRECT_SIGN_IN_LINK_PARAM, link);
   const query = params.toString();
   return `${host.consolePageUrl('/login')}${query ? `?${query}` : ''}`;
 }
@@ -572,7 +586,17 @@ export async function runDirectSignIn(request: Request, host: DirectSignInHost):
   const callbackURL = kept !== undefined ? `${origin}${kept}` : host.consolePageUrl('/');
   // Defence in depth: whatever was kept, the sign-in returns to this origin.
   if (new URL(callbackURL).origin !== new URL(origin).origin) return unavailable('start_refused');
-  const errorCallbackURL = signInPageUrl(host, redirectTo);
+  // ADR-0166 D3 — a social / generic-OAuth start names its provider on the
+  // error address, so a sign-in the vendor refuses (`signup_disabled`: no
+  // account is linked to that identity and sign-up through it is off) lands
+  // on a page that can offer to link it once the person signs in another way.
+  // An SSO row is not linked through `/link-social`, so it names nothing.
+  const errorCallbackURL = signInPageUrl(
+    host,
+    redirectTo,
+    undefined,
+    chosen.kind === 'oauth' ? chosen.providerId : undefined,
+  );
 
   // `prompt` is the one thing a caller adds to the start; nothing else moves.
   const forwarded = prompt !== undefined ? { additionalParams: { prompt } } : {};
