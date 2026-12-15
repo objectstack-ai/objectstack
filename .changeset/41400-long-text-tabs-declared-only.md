@@ -28,4 +28,4 @@ Who sees it: anyone opening a record whose object has a `markdown`, `richtext` o
 
 - FROM `buildLongTextTabItems(def)` / `longTextTabFields(def)` TO nothing: delete the call. The synthesized page emits no long-text tab, so there is nothing to build; declare a field tab with `fieldTabs` instead.
 - FROM the `RecordPageLongTextTab` type and `DefaultPageColumns.longTextTabs` TO nothing: delete the reference. A declared tab arrives in `DefaultPageColumns.fieldTabs`, as every field tab does.
-- FROM `buildDefaultPageColumns(page)` laying out a page that carries a `field:FIELD` tab TO `null`: such a page (for example a Studio seed taken from a 19.0.0 synthesized page) is drawn as written, not in columns. Remove the `field:FIELD` tab from the stored page, and declare the field's group in `fieldTabs` if it should keep a tab.
+- `buildDefaultPageColumns` now answers `null` for a page that carries a `field:FIELD` tab, so such a page (for example a Studio seed taken from a 19.0.0 synthesized page) is drawn as written, not in columns. To lay it out again, remove the `field:FIELD` tab from the stored page, and declare the field's group in `fieldTabs` if it should keep a tab.
