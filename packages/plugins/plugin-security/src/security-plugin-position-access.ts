@@ -360,6 +360,9 @@ export async function describeAccessOverview(
   assertAccessAdministrator(context, 'reading the access overview');
   const tenantId = typeof context?.tenantId === 'string' && context.tenantId !== '' ? context.tenantId : undefined;
   const catalog = securityCatalogReaderOf(this.ql);
+  // No reader bound to this engine means the position catalog cannot be read:
+  // that is a read failure, never an overview with no positions.
+  if (!catalog) throw new Error('[Security] The access overview cannot read the position catalog: no security catalog reader is bound to this engine.');
   const positionNames = [...new Set(
     (await catalog.list('position'))
       .map((entry) => entry.name)
@@ -393,10 +396,10 @@ export async function describeAccessOverview(
 
   const source = this.effectiveObjectPermissionsSource();
   const registered = (() => {
-    try { return (source.allSchemas?.() ?? []) as Array<{ name?: unknown }>; } catch { return []; }
+    try { return (source?.allSchemas?.() ?? []) as Array<{ name?: unknown }>; } catch { return []; }
   })();
   const disabled = (name: string) => {
-    try { return source.isObjectPackageDisabled?.(name) === true; } catch { return false; }
+    try { return source?.isObjectPackageDisabled?.(name) === true; } catch { return false; }
   };
   const objectNames = new Set<string>();
   for (const schema of registered) {
