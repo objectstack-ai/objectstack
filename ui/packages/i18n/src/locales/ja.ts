@@ -3925,7 +3925,7 @@ const ja = {
       noneHidden: 'なし',
       contributed: 'このタブは別のパッケージが追加しています。配置はそちらで行います。',
       renameSourceOnly: 'タブ名はアプリのソース言語でのみ変更できます',
-      builtinFixed: 'このタブはプラットフォームが最後に固有の名前で表示します。',
+      builtinFixed: '組み込みタブは移動や非表示にできますが、名前の変更はできません。',
       builtinMoves: '組み込みタブは移動できますが、非表示や名前の変更はできません。',
       sourceBase: '元のパッケージ',
       sourcePackage: '{{name}} から',

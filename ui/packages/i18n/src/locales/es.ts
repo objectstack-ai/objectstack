@@ -4005,7 +4005,7 @@ const es = {
       noneHidden: 'Ninguna',
       contributed: 'Otro paquete añade esta pestaña y la coloca allí.',
       renameSourceOnly: 'Los nombres de las pestañas se cambian en el idioma de origen de la app',
-      builtinFixed: 'La plataforma muestra esta pestaña al final, con su propio nombre.',
+      builtinFixed: 'Una pestaña integrada se puede mover u ocultar, pero no renombrar.',
       builtinMoves: 'Una pestaña integrada se puede mover, pero no ocultar ni renombrar.',
       sourceBase: 'Paquete original',
       sourcePackage: 'De {{name}}',

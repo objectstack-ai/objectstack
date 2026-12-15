@@ -4060,7 +4060,7 @@ const zh = {
       noneHidden: '无',
       contributed: '此页签由另一个软件包添加，在那里摆放。',
       renameSourceOnly: '页签名称只能在应用的源语言下修改',
-      builtinFixed: '此页签由平台绘制，固定在最后，名称不可改。',
+      builtinFixed: '内置页签可以移动或隐藏，不能改名。',
       builtinMoves: '内置页签可以移动，不能隐藏或改名。',
       sourceBase: '原始包',
       sourcePackage: '来自{{name}}',
