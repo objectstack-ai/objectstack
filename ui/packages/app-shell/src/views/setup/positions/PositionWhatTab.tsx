@@ -167,7 +167,7 @@ function WhatTable({
     const scope = which === 'read' ? row.readScope : row.writeScope;
     return (
       <span
-        className={cn(scope === 'org' && 'text-red-600 dark:text-red-400', scope === null && 'text-muted-foreground')}
+        className={cn(scope === null && 'text-muted-foreground')}
         title={isLevelScope(scope) ? c('what.scope.levelHint') : undefined}
         data-testid={`position-what-${which}-scope`}
         data-scope={scope ?? 'default'}
