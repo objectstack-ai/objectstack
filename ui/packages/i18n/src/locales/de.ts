@@ -3923,7 +3923,7 @@ const de = {
       noneHidden: 'Keine',
       contributed: 'Ein anderes Paket fügt diesen Tab hinzu und platziert ihn dort.',
       renameSourceOnly: 'Tab-Namen werden in der Quellsprache der App geändert',
-      builtinFixed: 'Die Plattform zeigt diesen Tab zuletzt und unter eigenem Namen.',
+      builtinFixed: 'Ein integrierter Tab kann verschoben oder ausgeblendet, aber nicht umbenannt werden.',
       builtinMoves: 'Ein integrierter Tab kann verschoben, aber nicht ausgeblendet oder umbenannt werden.',
       sourceBase: 'Ursprüngliches Paket',
       sourcePackage: 'Aus {{name}}',

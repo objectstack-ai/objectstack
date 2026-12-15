@@ -120,6 +120,7 @@ import { maskCommentsAndLiterals } from './js-comment-mask.mjs';
 import { samplesFromSummary } from './measure-test-shard-timings.mjs';
 import { packageListDocument } from './nightly-tiers.mjs';
 import { workspacePackages } from './workspace-enumerator.mjs';
+import { SLICE_REPO_TASK_INDEX, judgeSliceRepoLeg, taskSecondsOfDataset } from './partition-test-shards-split-tasks.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TIMINGS_PATH = path.join(REPO_ROOT, 'scripts', 'test-shard-timings.json');
@@ -234,6 +235,20 @@ const TIMINGS_PATH = path.join(REPO_ROOT, 'scripts', 'test-shard-timings.json');
 // WHOLE_LEG_WALL_DIVISOR + slice) puts the slowest tests step at ~966s, down
 // from ~1192s at twelve with the CLI at 3. It is blind to runtime's own serial
 // task, which it does not split off from runtime's whole leg.
+//
+// STILL FOURTEEN (#36646, A1+ PR 2): the CLI back at 3 and runtime cut in 2,
+// on the 2026-12-14 dataset (PR #41225's; whole packages besides the two
+// sliced ones 15249s), through planShards() at the CI split:
+//
+//   13, CLI x3 + runtime x2 -> whole legs 1863-1868s on eight shards: pin 3f refuses all eight
+//   14, CLI x3 + runtime x2 -> 58/0/0/0/0 on the slice shards, 1685-1691s on nine: 83s under 1774.6s
+//   14, CLI x4 + runtime x2 -> 1863-1868s on eight: refused, and pin 3c refuses the CLI's 4 anyway
+//   15, CLI x4 + runtime x2 -> 1685-1691s on nine
+//
+// So the ruling's width holds with the CLI at the count pin 3c names, and the
+// fifteenth shard the CLI's 4 would need is not added. Bins read max/mean
+// 1.18x (max 1700s, the reader slice's shard). Each of runtime's two slices
+// lands on a shard of its own, beside no whole package, like the CLI's.
 export const SHARD_COUNT = liveShardTotal('test');
 
 // The acceptance bound #10472 set: the slowest shard within ~1.3x the mean.
@@ -524,6 +539,33 @@ export function timingModeNote(event) {
 // the fourteen-shard matrix (SHARD_COUNT); at twelve it would put eight whole
 // legs inside pin 3f.
 //
+// LOWERED TO 3, WITH RUNTIME CUT IN 2 (#36646, A1+ PR 2: ruling records
+// 7511834794 and 7528888514), on the refresh of 2026-12-14 (PR #41225's
+// dataset, carried here byte for byte, the first with `taskSeconds`). Two
+// things change at once, and they are one unit. serialFloorOf() reads a whole
+// package's heaviest task from its row, and pin 3c judges each sliced package
+// against the others AFTER their configured slicing (sliceCountProblems()).
+// The rows that decide: the CLI 2578.26s (one task); runtime 1551.14s as
+// `test` 1459.62s + `test:repo` 91.52s; spec `test:repo` 938.61s (+ `test`
+// 750.69s); plugin-auth 862.33s. With the CLI at 3 and runtime at 2, the
+// heaviest serial task besides either is spec's `test:repo`, so both are
+// judged against 1.3 x 938.61 = 1220.19s (LOWER edge 1159.18s):
+//
+//   CLI      n = 2   1289.13s   past the 1281.20s RAISE edge
+//            n = 3    859.42s   meets; its n - 1 slice is above the LOWER edge
+//            n = 4    644.57s   "Lower it to 3": 859.42s is under 1159.18s
+//   runtime  whole   1459.62s   its `test` task, above the LOWER edge
+//            n = 2    775.57s   meets
+//
+// The old pin refused the CLI's 4 on this dataset as well ("Lower it to 3",
+// against plugin-auth's 862.33s), so 4 -> 3 comes with the refresh, sliced
+// runtime or not. NEEDED admits both, in name order: the CLI at 2578.26s
+// against 1.3 x runtime's 1459.62s task (1897.51s); then runtime at 1459.62s
+// against 1.3 x spec's `test:repo` (1220.19s), a 19.6% lead -- split evenly it
+// read 775.57s and stayed whole. Runtime's `test:repo` runs on one slice
+// (SLICE_REPO_TASK_INDEX). Fourteen shards still hold (the SHARD_COUNT
+// docblock): whole legs at most 1691.13s.
+//
 // ⛔ THE COUNT IS CONFIGURED; WHETHER A RUN SLICES IS DECIDED BY THAT RUN. A
 // pull_request or merge_group run splits its own affected set, so planShards()
 // asks, of the run's own list, whether a configured package is that run's
@@ -544,7 +586,8 @@ export function timingModeNote(event) {
 // a change to what that generator can DECODE, which is why the map it replaced
 // is kept below.
 export const FILE_SHARDED_PACKAGES = Object.freeze({
-  '@objectstack/cli': 4,
+  '@objectstack/cli': 3,
+  '@objectstack/runtime': 2,
 });
 
 // THE MAP AS IT STOOD BEFORE ITS LAST CHANGE, read only by the generator's
@@ -574,9 +617,10 @@ export const FILE_SHARDED_PACKAGES = Object.freeze({
 // The outgoing map of #22075's third round was empty -- the runs before it
 // carried no slice. #25870 raised the CLI from 3 slices to 4; #29777 lowered
 // it from 4 to 2; #25870 raised it again from 2 to 3; #36646 raised it from 3
-// to 4, so this holds 3.
+// to 4, then lowered it from 4 to 3 and added runtime at 2, so this holds the
+// CLI at 4. Runtime has no entry here: no run before that change sliced it.
 export const PREVIOUS_FILE_SHARDED_PACKAGES = Object.freeze({
-  '@objectstack/cli': 3,
+  '@objectstack/cli': 4,
 });
 
 // ── THE SLICE THAT READS BUILT DECLARATIONS CARRIES THEIR CLOSURE (#25870) ──
@@ -827,6 +871,21 @@ export function judgeSliceWiring(name, { configFile, configSource, turbo, packag
         'before vitest starts, so every slice of this package runs its WHOLE suite, green.'
     );
   }
+  // The other half of "`test:repo` runs whole, on one slice" (the ci.yml half
+  // is judgeSliceRepoLeg()): the slice leg runs `test:repo` under the same
+  // OS_TEST_SHARD as `test`, so a `test:repo` task that declared the variable
+  // would run its repo project at k/n on that one slice -- and the other
+  // slices of it would run nowhere, green. Contract review of PR #41369, S1.
+  const ownRepo = `${name}#test:repo`;
+  const repoWhere = Object.hasOwn(tasks, ownRepo) ? `turbo.json tasks["${ownRepo}"]` : 'turbo.json tasks["test:repo"]';
+  const repoDef = Object.hasOwn(tasks, ownRepo) ? tasks[ownRepo] : tasks['test:repo'];
+  if (Array.isArray(repoDef?.env) && repoDef.env.includes(SLICE_ENV)) {
+    problems.push(
+      `${name}: ${repoWhere}.env declares ${SLICE_ENV}. The slice leg runs \`test:repo\` on one slice ` +
+        'only, under that slice\'s value, so the repo project would run one slice of its files and the ' +
+        'rest on no shard, green. `test:repo` must not declare it.'
+    );
+  }
   if (configSource == null) {
     problems.push(
       `${name}: no vitest config (${VITEST_CONFIG_NAMES.join(' / ')}) to read ${SLICE_ENV} -- ` +
@@ -870,6 +929,13 @@ export function sliceWiringProblems(root = REPO_ROOT, sliced = FILE_SHARDED_PACK
   return { problems, judged };
 }
 
+// A sliced split package's `test:repo` runs on exactly one slice, and the
+// dataset's per-task rows are checked at load: both live in
+// partition-test-shards-split-tasks.mjs (this file is over 1,000 lines, os-dev.md's
+// large-file rule), re-exported here for the self-test and for readers that
+// name this file.
+export { SLICE_REPO_TASK_INDEX, judgeSliceRepoLeg, taskSecondsOfDataset };
+
 // Expand weighed packages into shard items, splitting a file-sharded package's
 // WHOLE weight evenly across its slices. Every downstream consumer -- partition,
 // balanceOf, the balancing pins -- sees one flat list of `{name, weight}` whose
@@ -877,9 +943,11 @@ export function sliceWiringProblems(root = REPO_ROOT, sliced = FILE_SHARDED_PACK
 // items are slices.
 //
 // `tasks` rides along for serialFloorOf(): how many concurrent turbo tasks the
-// package's suite runs as (testTaskCount). A slice leg runs `test` alone, so a
-// slice is one task. A caller that knows no manifest -- the fixtures -- passes
-// none and is weighed as a single-task suite.
+// package's suite runs as (testTaskCount). A slice is weighed as one task at
+// its share of the weight. A caller that knows no manifest -- the fixtures --
+// passes none and is weighed as a single-task suite. `taskSeconds` (the
+// dataset's per-task row, when it has one) rides along on a WHOLE item for the
+// same reader; a slice does not carry it.
 //
 // `closure` rides along on the one slice DECLARATION_READER_SLICES names: the
 // declaration closure that slice's shard builds and no other slice's does. It
@@ -895,7 +963,14 @@ export function expandSlices(items, readers = DECLARATION_READERS) {
   for (const it of items) {
     const count = it.sliceCount ?? sliceCountFor(it.name);
     if (count === 1) {
-      out.push({ name: it.name, weight: it.weight, pkg: it.name, slice: null, tasks: it.tasks ?? 1 });
+      out.push({
+        name: it.name,
+        weight: it.weight,
+        pkg: it.name,
+        slice: null,
+        tasks: it.tasks ?? 1,
+        ...(it.taskSeconds ? { taskSeconds: it.taskSeconds } : {}),
+      });
       continue;
     }
     const readerIndex = Object.hasOwn(readerSlices, it.name) ? readerSlices[it.name] : null;
@@ -937,13 +1012,24 @@ export function workspaceTestTaskCounts(root = REPO_ROOT) {
 }
 
 // The longest single task an item can put on a shard's critical path. A slice
-// is one task of its own; a whole package is its weight split across the turbo
-// tasks its suite runs as (testTaskCount), evenly, because the dataset records
-// only their sum. Measured for the one that sets the floor today: merge_group
-// 37875522518, `@objectstack/spec` `test:repo` ran 547.04s of a 1146.69s
-// entry, against the 573.35s this assigns it.
+// is one task of its own, at its share of the package's weight. A whole package
+// is its HEAVIEST measured task when the dataset carries the package's
+// `taskSeconds` row (per-task floors, #36646 ruling record 7511834794, built
+// under ruling record 7528888514), and otherwise -- a dataset or a package with
+// no row -- its weight split evenly across the turbo tasks its suite runs as
+// (testTaskCount), as before. The even split misread the one package that
+// matters most: on the 2026-12-14 dataset `@objectstack/runtime` weighs
+// 1551.14s as `test` 1459.62s + `test:repo` 91.52s, so its floor is 1459.62s,
+// where an even split read 775.57s and NEEDED refused to slice it.
+//
+// ⛔ The row is read, never inferred: a package without one is NOT given
+// { test: weight } (the generator's own rule, taskSecondsOf()), and a row with
+// no finite non-negative entry is refused at load (loadTimings()).
 export function serialFloorOf(item) {
-  return item.slice ? item.weight : item.weight / (item.tasks ?? 1);
+  if (item.slice) return item.weight;
+  const row = item.taskSeconds;
+  if (row && Object.keys(row).length > 0) return Math.max(...Object.values(row));
+  return item.weight / (item.tasks ?? 1);
 }
 
 // Two slices of the same package must never share a bin, and this asserts it
@@ -976,15 +1062,27 @@ export function assertSlicesSpread(bins) {
 
 // THE SLICE-COUNT DERIVATION -- pin 3c, both halves (#22075). For every package
 // `sliced` names, against the heaviest serial task of every OTHER package in
-// `packages` (the committed dataset's full list, as CI bins it):
+// `packages` (the committed dataset's full list, as CI bins it), each of those
+// cut the way `sliced` configures it:
 //
 //   MEETS     one slice, weight / n, is within `bound` x that task -- the
 //             package is no longer the list's serial floor on its own;
 //   SMALLEST  at n - 1 it is not -- otherwise the slices past n - 1 cost a
-//             turbo leg and a closure build each, and buy nothing.
+//             turbo leg and a closure build each, and buy nothing. At n - 1 = 1
+//             the package runs whole, and what it puts on the path is its own
+//             serialFloorOf() -- its heaviest task where the dataset has the
+//             row -- not its summed weight.
 //
 // Each half is read through the SLICE_COUNT_HYSTERESIS band, so a count is
 // refused only once the dataset is past that band on the side it names.
+//
+// RE-GROUNDED (#36646, ruling record 7511834794, A1+): the others are judged
+// AFTER their configured slicing, not whole. Judged whole, a second sliced
+// package was always the first one's floor and the first was always the
+// second's -- the pin could hold exactly one sliced package, and read
+// `@objectstack/runtime: 2` as "Retire the entry" beside a whole CLI it never
+// runs beside. Judged as configured, each package meets the floor the run it is
+// part of actually has. Band, fixtures and messages are unchanged.
 //
 // The FILE_SHARDED_PACKAGES docblock has the arithmetic on today's dataset.
 // Why the serial floor and not the bins: slicing redistributes weight and never
@@ -995,7 +1093,8 @@ export function assertSlicesSpread(bins) {
 // Two shapes are problems before any arithmetic, because nothing can derive
 // the count they claim: a named package the dataset carries no weight for, and
 // a count below 2 -- 1 is no slicing at all, and 0 would make expandSlices emit
-// NO item for the package, a package no shard runs.
+// NO item for the package, a package no shard runs. Such an entry is judged
+// whole when it is one of the OTHERS, since that is how a run would carry it.
 //
 // Both halves judge against a band of SLICE_COUNT_HYSTERESIS around the limit
 // (ruling record 6634084947), not the limit itself: RAISE refuses only a slice
@@ -1003,16 +1102,20 @@ export function assertSlicesSpread(bins) {
 // and a count inside the band passes. The count a RAISE names is still the
 // smallest that meets the bare limit, so a raised count lands with margin.
 //
-// `packages` is whole-package `{name, weight, tasks?}`. `judged` is returned
-// beside the problems so a caller can tell "every sliced package is derived"
-// apart from "no package was looked at".
+// `packages` is whole-package `{name, weight, tasks?, taskSeconds?}`. `judged`
+// is returned beside the problems so a caller can tell "every sliced package
+// is derived" apart from "no package was looked at".
 export function sliceCountProblems(
   packages,
   sliced = FILE_SHARDED_PACKAGES,
   bound = MAX_SHARD_OVER_MEAN,
   hysteresis = SLICE_COUNT_HYSTERESIS
 ) {
-  const weights = new Map(packages.map((p) => [p.name, p.weight]));
+  const byName = new Map(packages.map((p) => [p.name, p]));
+  const configuredCount = (name) => {
+    const n = Object.hasOwn(sliced, name) ? sliced[name] : 1;
+    return Number.isInteger(n) && n >= 2 ? n : 1;
+  };
   const problems = [];
   let judged = 0;
   for (const [name, n] of Object.entries(sliced)) {
@@ -1023,7 +1126,7 @@ export function sliceCountProblems(
       );
       continue;
     }
-    if (!weights.has(name)) {
+    if (!byName.has(name)) {
       problems.push(
         `${name}: FILE_SHARDED_PACKAGES slices it ${n} ways, but the dataset carries no weight for it, ` +
           'so nothing derives that count.'
@@ -1031,28 +1134,36 @@ export function sliceCountProblems(
       continue;
     }
     judged++;
-    const weight = weights.get(name);
+    const pkg = byName.get(name);
+    const weight = pkg.weight;
     const others = expandSlices(
-      packages.filter((p) => p.name !== name).map((p) => ({ ...p, sliceCount: 1 }))
+      packages.filter((p) => p.name !== name).map((p) => ({ ...p, sliceCount: configuredCount(p.name) })),
+      NO_DECLARATION_READERS
     );
     const floor = Math.max(0, ...others.map(serialFloorOf));
+    const [whole] = expandSlices([{ ...pkg, sliceCount: 1 }], NO_DECLARATION_READERS);
+    const pathAt = (count) => (count === 1 ? serialFloorOf(whole) : weight / count);
     const limit = bound * floor;
     const raiseAbove = (1 + hysteresis) * limit;
     const lowerAtOrBelow = (1 - hysteresis) * limit;
     const band = `${+(hysteresis * 100).toFixed(2)}%`;
-    const meets = (count) => weight / count <= limit;
-    if (weight / n > raiseAbove) {
+    const meets = (count) => pathAt(count) <= limit;
+    if (pathAt(n) > raiseAbove) {
       let enough = n + 1;
       while (!meets(enough)) enough++;
       problems.push(
-        `${name}: sliced ${n} ways at ${weight}s, one slice is ${(weight / n).toFixed(2)}s -- past ${bound}x ` +
+        `${name}: sliced ${n} ways at ${weight}s, one slice is ${pathAt(n).toFixed(2)}s -- past ${bound}x ` +
           `the heaviest other serial task (${floor.toFixed(0)}s, so ${limit.toFixed(2)}s) by more than its ${band} ` +
           `band (${raiseAbove.toFixed(2)}s), so the package is still the list's serial floor on its own. ` +
           `Raise it to ${enough}.`
       );
-    } else if (weight / (n - 1) <= lowerAtOrBelow) {
+    } else if (pathAt(n - 1) <= lowerAtOrBelow) {
+      const fewer =
+        n - 1 === 1
+          ? `run whole (${pathAt(1).toFixed(2)}s on its serial path)`
+          : `at ${n - 1} one slice (${pathAt(n - 1).toFixed(2)}s)`;
       problems.push(
-        `${name}: sliced ${n} ways at ${weight}s, but at ${n - 1} one slice (${(weight / (n - 1)).toFixed(2)}s) ` +
+        `${name}: sliced ${n} ways at ${weight}s, but ${fewer} ` +
           `already sits within ${bound}x the heaviest other serial task (${floor.toFixed(0)}s, so ` +
           `${limit.toFixed(2)}s) with more than its ${band} band to spare (${lowerAtOrBelow.toFixed(2)}s). ` +
           `${n - 1 === 1 ? 'Retire the entry' : `Lower it to ${n - 1}`}: ` +
@@ -1155,7 +1266,8 @@ export function loadTimings(timingsPath = TIMINGS_PATH) {
       throw new Error(`${timingsPath}: ${name} is weighed ${JSON.stringify(seconds)}, which is not a duration`);
     }
   }
-  timingsCache = { path: timingsPath, value: { packages, rate } };
+  const taskSeconds = taskSecondsOfDataset(parsed?.taskSeconds, packages, timingsPath);
+  timingsCache = { path: timingsPath, value: { packages, rate, taskSeconds } };
   return timingsCache.value;
 }
 
@@ -1212,7 +1324,16 @@ export function weighItems(items, excluded, timings, label = 'package list', sli
     const sliceCount = Object.hasOwn(sliced, it.name)
       ? sliceCountFor(it.name, countTestFiles(dir), sliced)
       : 1;
-    weighed.push({ name: it.name, weight: seconds, sliceCount, tasks: testTaskCount(readManifest(dir)) });
+    // The per-task row rides only on a MEASURED package: an estimated one has
+    // no measurement to split, and serialFloorOf() falls back for it.
+    const row = measured ? timings.taskSeconds?.[it.name] : undefined;
+    weighed.push({
+      name: it.name,
+      weight: seconds,
+      sliceCount,
+      tasks: testTaskCount(readManifest(dir)),
+      ...(row ? { taskSeconds: row } : {}),
+    });
   }
   return { weighed, weighted: expandSlices(weighed), estimated, packages: weighed.length };
 }
@@ -2136,11 +2257,13 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // testing anything. Flooring at the measured count makes that loud, and the
   // remedy is the one the pin itself names -- pick a new inversion pair from
   // the dataset -- never lowering this number.
-  // 12 of these 29 are pins 3b and 3c, the file-level slicing's (#16173), and
+  // 16 of these 33 are pins 3b and 3c, the file-level slicing's (#16173), and
   // every one of them runs unconditionally: 3c's fixtures and 3b's cut of the
-  // heaviest package do not depend on what the live map slices. 4 of the 12 are
-  // 3c's band fixtures (SLICE_COUNT_HYSTERESIS): 2 in-band passes, 2 refusals.
-  'the balancing pins (#10472)': 29,
+  // heaviest package do not depend on what the live map slices. 4 of the 16 are
+  // 3c's band fixtures (SLICE_COUNT_HYSTERESIS): 2 in-band passes, 2 refusals;
+  // 4 hold its re-ground (#36646): two packages sliced together, both halves,
+  // and a per-task row on another package and on the sliced one.
+  'the balancing pins (#10472)': 33,
   // 1 grades the committed dataset's split; 4 are fixtures, both directions.
   'the whole-package leg cap and the load-sensitive pair (#25870)': 5,
   // 4 grade the committed dataset and the live tree, 1 drives planRun() on
@@ -2152,10 +2275,12 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'predicted-vs-measured drift (#16173)': 9,
   'drift warning tier under the red (#16465)': 12,
   'file-level slice items (#16173)': 20,
-  'file-level slices reach vitest through OS_TEST_SHARD (#19278)': 11,
-  // 4 of these 18 are the declaration-closure allowance (ruling record
-  // 6596963071): 1 unit, 3 on the frozen 2026-11-02 shape.
-  'density cap and the per-run slice decision (#22075)': 18,
+  // 4 of these 15 read ci.yml's slice leg back: `test:repo` on exactly one slice (#36646).
+  'file-level slices reach vitest through OS_TEST_SHARD (#19278)': 15,
+  // 4 of these 22 are the declaration-closure allowance (ruling record
+  // 6596963071): 1 unit, 3 on the frozen 2026-11-02 shape; 4 are the per-task
+  // floors (#36646): the reader, NEEDED on a row, the load check, the live row.
+  'density cap and the per-run slice decision (#22075)': 22,
   'the drift step reports on every event, `schedule` included, and refuses a missing event': 8,
   // The nightly tiers state their own slicing (`sliceAcrossShards`). 6 of these
   // 17 read the live tree: 3 read test-nightly-tiers.yml back (the matrix, the
@@ -2385,7 +2510,11 @@ function selfTest() {
   const taskCounts = workspaceTestTaskCounts();
   const datasetPackages = Object.entries(timings.packages)
     .filter(([name]) => !ciExcludes.has(name))
-    .map(([name, weight]) => ({ ...mk(name, weight), tasks: taskCounts.get(name) ?? 1 }));
+    .map(([name, weight]) => ({
+      ...mk(name, weight),
+      tasks: taskCounts.get(name) ?? 1,
+      ...(timings.taskSeconds[name] ? { taskSeconds: timings.taskSeconds[name] } : {}),
+    }));
   const datasetCap = densityCap(datasetPackages);
   const datasetPlan = planShards(
     datasetPackages.map((p) => ({ ...p, sliceCount: sliceCountFor(p.name) })),
@@ -2562,6 +2691,59 @@ function selfTest() {
       throw new Error(
         `slice derivation: a two-task package was not weighed as its half on the path ` +
           `(as two: ${asTwo.problems.join(' | ') || 'ok'}; as one: ${asOne.problems.join(' | ') || 'ok'})`
+      );
+    }
+  });
+  // RE-GROUNDED (#36646, ruling record 7511834794): the others are judged as
+  // `sliced` configures them, and a whole package puts its heaviest task on the
+  // path where its row exists. Two packages sliced together, `a` 300s and `b`
+  // 200s, beside 50s fillers: judged as configured, each one's floor is the
+  // other's 100s slice (limit 130s) and both counts hold. Judged whole -- the
+  // pin before -- b's 200s would make a's 3 "Lower it to 2", and a's 300s would
+  // retire b.
+  const pairMap = () => [mk('a', 300), mk('b', 200), ...Array.from({ length: 10 }, (_, i) => mk(`filler${i}`, 50))];
+  check(() => {
+    const r = sliceCountProblems(pairMap(), { a: 3, b: 2 });
+    if (r.judged !== 2 || r.problems.length > 0) {
+      throw new Error(
+        `slice derivation: two packages sliced together were not each judged against the other's slices ` +
+          `(judged ${r.judged}; ${r.problems.join(' | ') || 'no problem named'})`
+      );
+    }
+  });
+  check(() => {
+    // Still both halves: a at 4 beside b's 100s slices has an n - 1 slice of
+    // 100s, at or under 123.5s, so 3 replaces it.
+    const r = sliceCountProblems(pairMap(), { a: 4, b: 2 });
+    if (!r.problems.some((m) => m.startsWith('a:') && m.includes('Lower it to 3')) || r.problems.some((m) => m.startsWith('b:'))) {
+      throw new Error(`slice derivation: a two-package map lost its LOWER half (${r.problems.join(' | ') || 'no problem named'})`);
+    }
+  });
+  check(() => {
+    // An OTHER package's row: 100s as `test` 95s + `test:repo` 5s puts 95s on
+    // the path (limit 123.5s), so a 110s package beside it is no floor and
+    // retires; the even split read 50s there and kept it sliced.
+    const row = { ...mk('pair', 100), tasks: 2, taskSeconds: { test: 95, 'test:repo': 5 } };
+    const withRow = sliceCountProblems([mk('big', 110), row], { big: 2 });
+    const evenSplit = sliceCountProblems([mk('big', 110), { ...mk('pair', 100), tasks: 2 }], { big: 2 });
+    if (!withRow.problems.some((m) => m.includes('Retire the entry')) || evenSplit.problems.length > 0) {
+      throw new Error(
+        `slice derivation: another package's per-task row was not its floor ` +
+          `(row: ${withRow.problems.join(' | ') || 'ok'}; even split: ${evenSplit.problems.join(' | ') || 'ok'})`
+      );
+    }
+  });
+  check(() => {
+    // The package's OWN row, at n - 1 = 1: 120s as `test` 100s + `test:repo`
+    // 20s puts 100s on the path whole, above the 61.75s LOWER edge, so 2 holds;
+    // the even split read 60s whole and retired it.
+    const own = { ...mk('big', 120), tasks: 2, taskSeconds: { test: 100, 'test:repo': 20 } };
+    const withRow = sliceCountProblems(fixture(120).map((p) => (p.name === 'big' ? own : p)), { big: 2 });
+    const evenSplit = sliceCountProblems(fixture(120).map((p) => (p.name === 'big' ? { ...mk('big', 120), tasks: 2 } : p)), { big: 2 });
+    if (withRow.problems.length > 0 || !evenSplit.problems.some((m) => m.includes('Retire the entry') && m.includes('run whole (60.00s on its serial path)'))) {
+      throw new Error(
+        `slice derivation: a sliced package's own per-task row was not read at n - 1 = 1 ` +
+          `(row: ${withRow.problems.join(' | ') || 'ok'}; even split: ${evenSplit.problems.join(' | ') || 'ok'})`
       );
     }
   });
@@ -3552,11 +3734,9 @@ function selfTest() {
   // turn, so a judge that stopped looking at a half cannot stay green.
   battery('file-level slices reach vitest through OS_TEST_SHARD (#19278)');
 
-  // Every live entry judged, and judged clean. The live map is empty today
-  // (pin 3c), so this judges zero packages and that zero is exact: no slice
-  // exists to reach vitest. What keeps the TREE-reading half measured either
-  // way is the next case, which points the same reader at the CLI -- the one
-  // package whose wiring is in the tree -- through a fixture map.
+  // Every live entry judged, and judged clean: the CLI and runtime today. What
+  // keeps the TREE-reading half measured whatever the live map holds is the
+  // next case, which points the same reader at the CLI through a fixture map.
   check(() => {
     const { problems, judged } = sliceWiringProblems();
     const expected = Object.keys(FILE_SHARDED_PACKAGES).length;
@@ -3625,6 +3805,27 @@ function selfTest() {
     }
   });
   check(() => {
+    // S1 of PR #41369's contract review: `test:repo` runs on one slice only,
+    // so it must stay whole there -- a generic or package-specific
+    // `test:repo` task that declares the variable is refused.
+    const generic = judge({ turbo: { tasks: { ...genericOnly.tasks, 'test:repo': { env: ['OS_TEST_SHARD'] } } } });
+    const own = judge({
+      turbo: { tasks: { ...genericOnly.tasks, 'test:repo': {}, '@x/sliced#test:repo': { env: ['OS_TEST_SHARD'] } } },
+    });
+    const clean = judge({
+      turbo: { tasks: { ...genericOnly.tasks, 'test:repo': { env: ['OS_TEST_SHARD'] }, '@x/sliced#test:repo': {} } },
+    });
+    if (!generic.some((m) => m.includes('tasks["test:repo"].env declares OS_TEST_SHARD'))) {
+      throw new Error('slice wiring: a generic `test:repo` task declaring the variable was accepted');
+    }
+    if (!own.some((m) => m.includes('tasks["@x/sliced#test:repo"].env declares OS_TEST_SHARD'))) {
+      throw new Error('slice wiring: a package-specific `test:repo` task declaring the variable was accepted');
+    }
+    if (clean.length !== 0) {
+      throw new Error(`slice wiring: a package-specific \`test:repo\` that overrides a declaring generic one was refused: ${clean.join(' | ')}`);
+    }
+  });
+  check(() => {
     const p = judge({
       turbo: { tasks: { test: { env: [] }, '@x/sliced#test': { env: ['OS_TEST_SHARD'] } } },
     });
@@ -3642,6 +3843,40 @@ function selfTest() {
     const { problems, judged } = sliceWiringProblems(REPO_ROOT, { '@objectstack/no-such-package': 2 });
     if (judged !== 0 || !problems.some((m) => m.includes('no workspace package carries that name'))) {
       throw new Error('slice wiring: a sliced name with no workspace package was accepted');
+    }
+  });
+
+  // A sliced split package's `test:repo` runs on exactly one slice (#36646):
+  // ci.yml's slice leg read back, then the three ways it can be wrong -- the
+  // `test`-only leg every slice ran before (the task runs nowhere), the task on
+  // every slice (it runs n times), and an index the two files disagree on.
+  check(() => {
+    const p = judgeSliceRepoLeg(ciYml);
+    if (p.length !== 0) throw new Error(`slice repo task, live ci.yml:\n  - ${p.join('\n  - ')}`);
+  });
+  const testOnlyLeg = ciYml.replace(
+    'pnpm turbo run $SLICE_TASKS "--filter=$PKG"',
+    'pnpm turbo run test "--filter=$PKG"'
+  );
+  const everySliceLeg = ciYml.replace(
+    `if [ "\${SLICE%%/*}" = "$SLICE_REPO_TASK_INDEX" ]; then SLICE_TASKS='test test:repo'; fi`,
+    "SLICE_TASKS='test test:repo'"
+  );
+  check(() => {
+    if (testOnlyLeg === ciYml || !judgeSliceRepoLeg(testOnlyLeg).some((m) => m.includes('SLICE_TASKS'))) {
+      throw new Error('slice repo task: a slice leg running `test` alone on every slice was accepted');
+    }
+  });
+  check(() => {
+    if (everySliceLeg === ciYml || !judgeSliceRepoLeg(everySliceLeg).some((m) => m.includes('on every slice'))) {
+      throw new Error('slice repo task: a slice leg running `test:repo` on every slice was accepted');
+    }
+  });
+  check(() => {
+    const p = judgeSliceRepoLeg(ciYml, SLICE_REPO_TASK_INDEX + 1);
+    const twice = judgeSliceRepoLeg(`${ciYml}\n          SLICE_REPO_TASK_INDEX=${SLICE_REPO_TASK_INDEX}\n`);
+    if (!p.some((m) => m.includes('must be one both name')) || !twice.some((m) => m.includes('2 times'))) {
+      throw new Error('slice repo task: an index the two files disagree on, or declared twice, was accepted');
     }
   });
 
@@ -3854,6 +4089,67 @@ function selfTest() {
     const [sliceItem] = expandSlices([{ name: 'big', weight: 300, sliceCount: 3, tasks: 2 }]);
     if (serialFloorOf(pairItem) !== 50 || serialFloorOf(sliceItem) !== 100) {
       throw new Error(`serial floor: a two-task 100s package read ${serialFloorOf(pairItem)}s, a 100s slice ${serialFloorOf(sliceItem)}s`);
+    }
+  });
+
+  // Per-task floors (#36646): a whole package's row puts its heaviest task on
+  // the path, a slice keeps its share of the weight, an empty row falls back.
+  check(() => {
+    const [rowItem] = expandSlices([{ name: 'pair', weight: 100, sliceCount: 1, tasks: 2, taskSeconds: { test: 90, 'test:repo': 10 } }]);
+    const [rowSlice] = expandSlices([{ name: 'big', weight: 300, sliceCount: 3, tasks: 2, taskSeconds: { test: 290, 'test:repo': 10 } }]);
+    const [emptyRow] = expandSlices([{ name: 'pair', weight: 100, sliceCount: 1, tasks: 2, taskSeconds: {} }]);
+    const read = [serialFloorOf(rowItem), serialFloorOf(rowSlice), serialFloorOf(emptyRow)];
+    if (read.join() !== '90,100,50') {
+      throw new Error(`per-task floor: a row read ${read[0]}s (want 90), a sliced row ${read[1]}s (want 100), an empty row ${read[2]}s (want 50)`);
+    }
+  });
+  check(() => {
+    // NEEDED on the row: 1000s as `test` 900s + `test:repo` 100s is past 1.3 x
+    // a 650s neighbour (845s) only when its row is read; split evenly it is
+    // 500s, not the run's floor -- the shape that kept runtime whole.
+    const run = (row) =>
+      planShards([{ name: 'rt', weight: 1000, sliceCount: 2, tasks: 2, ...row }, mk('heavy', 650), ...Array.from({ length: 20 }, (_, i) => mk(`g${i}`, 100))], SHARD_COUNT)
+        .decisions[0];
+    const withRow = run({ taskSeconds: { test: 900, 'test:repo': 100 } });
+    const evenSplit = run({});
+    if (!withRow.needed || withRow.count !== 2 || evenSplit.needed) {
+      throw new Error(`per-task NEEDED: ${renderSliceDecision(withRow)}; even split: ${renderSliceDecision(evenSplit)}`);
+    }
+  });
+  check(() => {
+    // The dataset's rows, checked at load: absent is a dataset from before the
+    // field; a row for an unweighed package, a malformed row and a non-map are
+    // refused by name.
+    const pk = { a: 10 };
+    const refuses = (raw, word) => {
+      try {
+        taskSecondsOfDataset(raw, pk, 'fixture.json');
+      } catch (e) {
+        return String(e.message).includes(word);
+      }
+      return false;
+    };
+    const absent = JSON.stringify(taskSecondsOfDataset(undefined, pk, 'fixture.json'));
+    if (
+      absent !== '{}' ||
+      JSON.stringify(taskSecondsOfDataset({ a: { test: 9 } }, pk, 'fixture.json')) !== '{"a":{"test":9}}' ||
+      !refuses({ ghost: { test: 1 } }, 'does not weigh') ||
+      !refuses({ a: { test: -1 } }, 'not { task: seconds }') ||
+      !refuses({ a: {} }, 'not { task: seconds }') ||
+      !refuses([], 'must be a map')
+    ) {
+      throw new Error('per-task rows: taskSecondsOfDataset() accepted a malformed field or refused a valid one');
+    }
+  });
+  check(() => {
+    // The path main() runs: weighItems() carries the committed dataset's row
+    // onto runtime, and the floor NEEDED reads for it is that row's heaviest
+    // task, not its weight split over its two tasks.
+    const { weighed } = weighItems([{ name: '@objectstack/runtime', path: 'packages/runtime' }], new Set(), timings, 'row pin');
+    const row = timings.taskSeconds['@objectstack/runtime'];
+    const [whole] = expandSlices(weighed.map((p) => ({ ...p, sliceCount: 1 })));
+    if (!row || weighed[0].taskSeconds !== row || serialFloorOf(whole) !== Math.max(...Object.values(row))) {
+      throw new Error(`per-task rows: runtime was weighed ${JSON.stringify(weighed[0])} against the dataset row ${JSON.stringify(row)}`);
     }
   });
 

@@ -16,6 +16,7 @@ import {
   OneTimeTokenVerifyResponseSchema,
   OrganizationEditionChoiceSchema,
   SignUpOfferTextSchema,
+  AuthProviderInfoSchema,
 } from './auth-endpoints.zod';
 import {
   PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS,
@@ -615,5 +616,33 @@ describe('EmailPasswordConfigPublic password length range', () => {
     expect(result.success).toBe(false);
     if (result.success) return;
     expect(result.error.issues.map((issue) => issue.path)).toEqual([[key]]);
+  });
+});
+
+describe('AuthProviderInfo.iconUrl (sign-in button icon)', () => {
+  const base = { id: 'corp_sso', name: 'Corp SSO', enabled: true, type: 'oidc' as const };
+
+  it('carries an absolute icon URL through the public provider entry', () => {
+    const parsed = AuthProviderInfoSchema.safeParse({ ...base, iconUrl: 'https://idp.example.com/mark.svg' });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.iconUrl).toBe('https://idp.example.com/mark.svg');
+  });
+
+  it('is optional, and survives inside GetAuthConfigResponse.socialProviders', () => {
+    expect(AuthProviderInfoSchema.safeParse(base).success).toBe(true);
+    const response = GetAuthConfigResponseSchema.safeParse({
+      emailPassword: { enabled: true },
+      socialProviders: [base, { ...base, id: 'other', iconUrl: 'https://idp.example.com/other.svg' }],
+      features: {},
+    });
+    expect(response.success).toBe(true);
+    expect(response.data?.socialProviders[0]).not.toHaveProperty('iconUrl');
+    expect(response.data?.socialProviders[1].iconUrl).toBe('https://idp.example.com/other.svg');
+  });
+
+  it('refuses a value that is not an absolute URL', () => {
+    const parsed = AuthProviderInfoSchema.safeParse({ ...base, iconUrl: 'building-2' });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error!.issues[0].path).toEqual(['iconUrl']);
   });
 });

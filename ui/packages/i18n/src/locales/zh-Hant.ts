@@ -4060,7 +4060,7 @@ const zhHant = {
       noneHidden: '無',
       contributed: '此頁籤由另一個軟體包新增，在那裡擺放。',
       renameSourceOnly: '頁簽名稱只能在應用的源語言下修改',
-      builtinFixed: '此頁籤由平台繪製，固定在最後，名稱不可改。',
+      builtinFixed: '內建頁籤可以移動或隱藏，不能改名。',
       builtinMoves: '內建頁籤可以移動，不能隱藏或改名。',
       sourceBase: '原始包',
       sourcePackage: '來自{{name}}',

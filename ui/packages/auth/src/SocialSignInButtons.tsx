@@ -9,7 +9,15 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from './useAuth.js';
 import { AuthSpinner } from './authStyles.js';
+import type { AuthProviderInfo } from '@objectstack/spec/api';
 import type { AuthSocialProvider } from './types.js';
+
+/**
+ * One served provider entry, with the host's optional button image
+ * (`AuthProviderInfo.iconUrl` in `@objectstack/spec/api`, configured as
+ * `OidcProviderConfig.iconUrl`).
+ */
+type SignInProvider = AuthSocialProvider & Pick<AuthProviderInfo, 'iconUrl'>;
 
 // Brand name overrides for providers whose `name` from the server may be unset
 // or where we want to canonicalize casing.
@@ -78,7 +86,25 @@ const PROVIDER_ICON: Record<string, React.ReactNode> = {
   ),
 };
 
-function ProviderIcon({ id }: { id: string }) {
+function ProviderIcon({ id, iconUrl }: { id: string; iconUrl?: string }) {
+  // An image that fails to load falls back to the default mark below, so a
+  // broken URL never leaves a broken-image glyph on the button.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (iconUrl && failedUrl !== iconUrl) {
+    return (
+      <span className="mr-2 flex h-4 w-4 items-center justify-center">
+        <img
+          src={iconUrl}
+          alt=""
+          aria-hidden="true"
+          className="h-4 w-4 object-contain"
+          // A third-party image host learns nothing about which page asked.
+          referrerPolicy="no-referrer"
+          onError={() => setFailedUrl(iconUrl)}
+        />
+      </span>
+    );
+  }
   const icon = PROVIDER_ICON[id];
   if (icon) return <span className="mr-2 flex h-4 w-4 items-center justify-center">{icon}</span>;
   return (
@@ -131,7 +157,7 @@ export function SocialSignInButtons({
   onProvidersResolved,
 }: SocialSignInButtonsProps) {
   const { getAuthConfig, signInWithProvider } = useAuth();
-  const [providers, setProviders] = useState<AuthSocialProvider[]>([]);
+  const [providers, setProviders] = useState<SignInProvider[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // Provider id of the in-flight `signInWithProvider` call. Sign-in ends in a
@@ -171,7 +197,7 @@ export function SocialSignInButtons({
   const defaultCallback =
     typeof window !== 'undefined' ? window.location.href : undefined;
 
-  const onClick = async (provider: AuthSocialProvider) => {
+  const onClick = async (provider: SignInProvider) => {
     if (pendingId) return;
     setError(null);
     setPendingId(provider.id);
@@ -205,7 +231,7 @@ export function SocialSignInButtons({
           aria-busy={pendingId === p.id}
           className="inline-flex h-10 w-full items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
         >
-          {pendingId === p.id ? <AuthSpinner /> : <ProviderIcon id={p.id} />}
+          {pendingId === p.id ? <AuthSpinner /> : <ProviderIcon id={p.id} iconUrl={p.iconUrl} />}
           {/* A replacer FUNCTION, so a `$` in a provider name is never read as a replacement pattern. */}
           {labelTemplate.replace('{provider}', () => PROVIDER_LABEL[p.id] ?? p.name)}
         </button>

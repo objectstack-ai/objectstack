@@ -18,10 +18,12 @@
  *    the page's `?related=` use. A list whose FK says `relatedList: false`,
  *    a child the API does not serve and a `relatedList: 'primary'` table are
  *    no tab of the page whatever `relatedLists` says, so they are not offered;
- *  - the attachments tab, where the object enables files: shown or hidden;
- *  - 审批 and 动态 are drawn by the page where it has them, last, and an
- *    object's own `relatedLists` cannot hide either (leaving one out never
- *    hides it): the editor shows them fixed.
+ *  - the built-in tabs, each at the place the page draws it: the attachments
+ *    tab where the object enables files, shown or hidden; 审批 and 动态,
+ *    which an object's own `relatedLists` cannot hide (leaving one out never
+ *    hides it). Each moves among the related tabs as a related tab does: the
+ *    page draws a built-in where the list names it, and an unlisted one after
+ *    every listed tab, 动态 last (objectstack#41320, objectstack#41333).
  *
  * A list another package brings (objectstack#35901) is placed by that package
  * and is not hidden by this object's list, so it is shown fixed, with its
@@ -39,10 +41,10 @@
  * tabs, in its order; a side list of the object's own package it does not
  * name is no tab; the attachments tab shows only when named. So a save writes
  * every shown tab the editor arranges, in its order, and leaves a hidden one
- * out. An entry the editor does not arrange — a built-in 审批 / 动态 name, an
- * entry naming a list the editor does not offer (another package's, a child
- * this reader may not read) — is kept, after the entry it followed
- * ({@link recordTabsEntries}). An entry's own `columns` are kept; its `label`
+ * out; a built-in tab is written by its name where it is placed, so the page
+ * draws it there. An entry the editor does not arrange — one naming a list
+ * the editor does not offer (another package's, a child this reader may not
+ * read) — is kept, after the entry it followed ({@link recordTabsEntries}). An entry's own `columns` are kept; its `label`
  * is the tab's name the editor holds.
  *
  * Written over the object as STORED (the layered read), never as served:
@@ -88,7 +90,11 @@ export interface RecordTabsCatalog {
 
 /** The arrangement the editor holds. */
 export interface RecordTabsDraft {
-  /** The shown related tabs the editor arranges, in order (another package's lists are not among them). */
+  /**
+   * The shown tabs the editor arranges, in order: related tabs by id and the
+   * built-in tabs by name (`sys_attachment`, `sys_approval_request`,
+   * `sys_activity`). Another package's lists are not among them.
+   */
   readonly order: readonly RecordTabId[];
   /** The hidden related tabs (the 「Hidden」 area), in the order they were hidden. */
   readonly hidden: readonly RecordTabId[];
@@ -211,7 +217,52 @@ export function initialRecordTabsDraft(
   }
   const attachmentsHidden =
     catalog.files && declared.length > 0 && !declared.some((entry) => relatedListEntryName(entry) === RECORD_TABS_ATTACHMENTS);
-  return { order, hidden, attachmentsHidden, labels };
+  const builtins = RECORD_PAGE_BUILTIN_TABS.filter(
+    (name) => name !== RECORD_TABS_ATTACHMENTS || (catalog.files && !attachmentsHidden),
+  );
+  const listOf = new Map(arranged.map((c) => [c.id, c.list] as const));
+  return { order: placeBuiltinTabs(order, builtins, declared, (id) => listOf.get(id)), hidden, attachmentsHidden, labels };
+}
+
+/**
+ * The shown related tabs `related` (in the page's order) with the built-in
+ * tabs `builtins` placed where the record page draws them under the object's
+ * `declared` list: the synthesized strip's own ranking (`arrangeDeclaredTabs`
+ * in `@object-ui/plugin-detail`), which `RecordPageColumns` draws as is
+ * (objectstack#41320). Undeclared: the related tabs, then 附件, 审批, 动态.
+ * Declared: each tab at the first entry naming it; an unlisted 审批 after
+ * every listed tab and an unlisted 动态 last; a related tab no entry names
+ * ahead of a trailing run of listed 审批 / 动态.
+ */
+function placeBuiltinTabs(
+  related: readonly RecordTabId[],
+  builtins: readonly RecordTabId[],
+  declared: readonly unknown[],
+  listOf: (id: RecordTabId) => DerivedRelatedList | undefined,
+): RecordTabId[] {
+  if (declared.length === 0) return [...related, ...builtins];
+  const names = declared.map((entry) => relatedListEntryName(entry));
+  const unlisted = names.length;
+  let tail = names.length;
+  while (tail > 0 && (names[tail - 1] === 'sys_approval_request' || names[tail - 1] === 'sys_activity')) tail -= 1;
+  const unlistedRelated = tail < names.length ? tail - 0.5 : unlisted;
+  const rank = (id: RecordTabId): number => {
+    if (isRecordPageBuiltinTab(id)) {
+      const at = names.indexOf(id);
+      if (at !== -1) return at;
+      if (id === RECORD_TABS_ATTACHMENTS) return unlistedRelated;
+      return id === 'sys_activity' ? unlisted + 1 : unlisted;
+    }
+    const list = listOf(id);
+    const at = list
+      ? names.findIndex((name) => name !== undefined && !isRecordPageBuiltinTab(name) && relatedListEntryNames(name, list))
+      : -1;
+    return at === -1 ? unlistedRelated : at;
+  };
+  return [...related, ...builtins]
+    .map((id, index) => ({ id, index, rank: rank(id) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map((entry) => entry.id);
 }
 
 /** Whether two drafts hold the same arrangement. */
@@ -289,8 +340,13 @@ export function editRecordTabsDraft(draft: RecordTabsDraft, edit: RecordTabsEdit
       else delete labels[edit.id];
       return { ...draft, labels };
     }
-    case 'attachments':
-      return { ...draft, attachmentsHidden: edit.hidden };
+    case 'attachments': {
+      // The attachments tab leaves the shown order when hidden, and comes back
+      // where the page draws it, after the related tabs.
+      const order = draft.order.filter((id) => id !== RECORD_TABS_ATTACHMENTS);
+      if (!edit.hidden) order.splice(restoredTabIndex(order, RECORD_TABS_ATTACHMENTS), 0, RECORD_TABS_ATTACHMENTS);
+      return { ...draft, order, attachmentsHidden: edit.hidden };
+    }
     default:
       return draft;
   }
@@ -315,24 +371,29 @@ export function recordTabLabelToWrite(
 /**
  * The object's `relatedLists` the draft makes, written over `base` (the
  * object's stored `relatedLists`): `undefined` when nothing is to be declared
- * (no tab arranged, none hidden: the automatic list).
+ * (no tab arranged, none hidden, the built-in tabs where the page draws them
+ * anyway: the automatic list).
  *
- *  - Each shown related tab the editor arranges, in its order, as Studio
- *    spells an entry (`relationshipEntry`: the child, or `child.field` where
- *    the child points here more than once), with the `columns` of the base
- *    entry that named it and the draft's name for it. Given `initial` (the
- *    draft the editor opened on), a tab the editor did not rename keeps the
- *    base entry's own `label`: the name the editor shows is the served one,
- *    which the read translates for the reader's language
+ *  - Each shown tab the editor arranges, in its order. A related tab as
+ *    Studio spells an entry (`relationshipEntry`: the child, or `child.field`
+ *    where the child points here more than once), with the `columns` of the
+ *    base entry that named it and the draft's name for it. Given `initial`
+ *    (the draft the editor opened on), a tab the editor did not rename keeps
+ *    the base entry's own `label`: the name the editor shows is the served
+ *    one, which the read translates for the reader's language
  *    (`objects.OBJECT._relatedLists.LIST.label`), so writing it back would
  *    store a translation as the source.
- *  - The attachments tab where the object enables files and it is shown:
- *    at the base entry's place, else after the related tabs.
- *  - Every other base entry: the built-in 审批 / 动态 names, and an entry
- *    naming no list the editor arranges. One that came after every arranged
- *    entry stays at the end; any other is kept after the base entry it
- *    followed. A base entry naming a list the editor arranges (shown or
- *    hidden) is replaced by the above.
+ *  - A built-in tab by its name, at its place (objectstack#41333): the page
+ *    draws a listed built-in where the list names it. A trailing 动态, and
+ *    then a trailing 审批, that the base does not name is left unnamed: the
+ *    page draws an unlisted 审批 after every listed tab and an unlisted 动态
+ *    last, so naming them would change nothing. The attachments tab is named
+ *    only while shown (an object's own list hides it by leaving it out).
+ *  - Every other base entry: an entry naming no list the editor arranges.
+ *    One that came after every arranged entry stays at the end; any other is
+ *    kept after the base entry it followed. A base entry naming a list or a
+ *    built-in tab the editor arranges (shown or hidden) is replaced by the
+ *    above.
  *  - Where that leaves nothing although a tab is hidden, 审批 and 动态 are
  *    named, so the list is a declared one: an empty `relatedLists` reads as
  *    "none declared", every list shown.
@@ -344,25 +405,29 @@ export function recordTabsEntries(
   initial?: RecordTabsDraft,
 ): RelatedListEntryInput[] | undefined {
   const baseEntries = Array.isArray(base) ? base : [];
+  const baseNames = baseEntries.map((entry) => relatedListEntryName(entry));
   const arranged = catalog.candidates.filter((c) => c.fromPackage === undefined);
   const arrangedById = new Map(arranged.map((c) => [c.id, c] as const));
   /** The base entry (index) naming `list` first, or -1. */
   const baseIndexOf = (list: DerivedRelatedList): number =>
-    baseEntries.findIndex((entry) => {
-      const name = relatedListEntryName(entry);
-      return name !== undefined && !isRecordPageBuiltinTab(name) && relatedListEntryNames(name, list);
-    });
-  /** Does the base entry name a list the editor arranges, or the attachments tab? */
+    baseNames.findIndex((name) => name !== undefined && !isRecordPageBuiltinTab(name) && relatedListEntryNames(name, list));
+  /** Does the base entry name a tab the editor arranges: a related list it offers, or a built-in tab? */
   const handled = (entry: unknown): boolean => {
     const name = relatedListEntryName(entry);
     if (name === undefined) return false;
     if (name === RECORD_TABS_ATTACHMENTS) return catalog.files;
-    if (isRecordPageBuiltinTab(name)) return false;
+    if (isRecordPageBuiltinTab(name)) return true;
     return arranged.some((c) => relatedListEntryNames(name, c.list));
   };
+  const showsAttachments = catalog.files && !draft.attachmentsHidden;
 
   const out: Array<{ entry: RelatedListEntryInput; baseIndex: number }> = [];
   for (const id of draft.order) {
+    if (isRecordPageBuiltinTab(id)) {
+      if (id === RECORD_TABS_ATTACHMENTS && !showsAttachments) continue;
+      if (!out.some((item) => item.entry === id)) out.push({ entry: id, baseIndex: baseNames.indexOf(id) });
+      continue;
+    }
     const candidate = arrangedById.get(id);
     if (!candidate) continue;
     const at = baseIndexOf(candidate.list);
@@ -371,18 +436,21 @@ export function recordTabsEntries(
     const name = relationshipEntry(candidate.list, catalog.relationships);
     out.push({ entry: entryWithDetails(name, { label, columns: stored.columns }), baseIndex: at });
   }
-  // Each base entry kept: one past the last related entry the editor
-  // arranges stays at the end; any other after the entry that followed the
-  // base entry before it.
-  const attachmentsAt = baseEntries.findIndex((entry) => relatedListEntryName(entry) === RECORD_TABS_ATTACHMENTS);
-  const showsAttachments = catalog.files && !draft.attachmentsHidden;
+  // The page draws an unlisted 动态 last and an unlisted 审批 after every
+  // listed tab: one the base does not name, where that puts it, stays unnamed.
+  for (const trailing of ['sys_activity', 'sys_approval_request'] as const) {
+    const last = out[out.length - 1];
+    if (last?.entry === trailing && last.baseIndex < 0) out.pop();
+  }
+  // Each base entry kept: one past the last entry the editor arranges stays
+  // at the end; any other after the entry that followed the base entry
+  // before it.
   let lastArranged = -1;
   baseEntries.forEach((entry, index) => {
-    if (handled(entry) && index !== attachmentsAt) lastArranged = index;
+    if (handled(entry)) lastArranged = index;
   });
   baseEntries.forEach((entry, index) => {
-    const keep = index === attachmentsAt ? showsAttachments : !handled(entry);
-    if (!keep) return;
+    if (handled(entry)) return;
     const name = relatedListEntryName(entry);
     if (name === undefined) return;
     const kept = { entry: isRecordPageBuiltinTab(name) ? name : (entry as RelatedListEntryInput), baseIndex: index };
@@ -403,21 +471,14 @@ export function recordTabsEntries(
     }
     out.splice(at, 0, kept);
   });
-  if (showsAttachments && attachmentsAt < 0 && (out.length > 0 || draft.hidden.length > 0)) {
-    // After the related tabs, ahead of a trailing 审批 / 动态.
-    let at = out.length;
-    while (at > 0) {
-      const name = relatedListEntryName(out[at - 1].entry);
-      if (name !== 'sys_approval_request' && name !== 'sys_activity') break;
-      at -= 1;
-    }
-    out.splice(at, 0, { entry: RECORD_TABS_ATTACHMENTS, baseIndex: -1 });
-  }
   const entries = out.map((item) => item.entry);
-  if (entries.length > 0) return entries;
   // A hidden record pointer's tab is no reason to declare a list: no entry
   // naming it hides it already (objectstack#41201).
   const hidesTab = draft.hidden.some((id) => arrangedById.get(id)?.list.pointerVia === undefined);
+  // Nothing declared before, no tab hidden, and nothing named but the
+  // attachments tab where the page draws it anyway: still the automatic list.
+  if (baseEntries.length === 0 && !hidesTab && entries.every((entry) => entry === RECORD_TABS_ATTACHMENTS)) return undefined;
+  if (entries.length > 0) return entries;
   if (hidesTab || (catalog.files && draft.attachmentsHidden)) return ['sys_approval_request', 'sys_activity'];
   return undefined;
 }

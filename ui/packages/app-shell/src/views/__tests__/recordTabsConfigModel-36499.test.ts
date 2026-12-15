@@ -67,8 +67,16 @@ describe('what the editor offers (objectstack#36499)', () => {
     const def = account();
     const { objects, catalog } = catalogOf(def);
     const draft = initialRecordTabsDraft(def, objects, catalog);
-    // Another package's list is placed by that package: not in the draft.
-    expect(draft.order).toEqual(['contact.account', 'opportunity.account', 'opportunity.partner']);
+    // Another package's list is placed by that package: not in the draft. The
+    // built-in tabs close the row, as the page draws them (objectstack#41333).
+    expect(draft.order).toEqual([
+      'contact.account',
+      'opportunity.account',
+      'opportunity.partner',
+      'sys_attachment',
+      'sys_approval_request',
+      'sys_activity',
+    ]);
     expect(draft.hidden).toEqual([]);
     expect(draft.attachmentsHidden).toBe(false);
   });
@@ -77,7 +85,8 @@ describe('what the editor offers (objectstack#36499)', () => {
     const def = account({ relatedLists: ['opportunity.partner', { list: 'contact', label: 'People' }] });
     const { objects, catalog } = catalogOf(def);
     const draft = initialRecordTabsDraft(def, objects, catalog);
-    expect(draft.order).toEqual(['opportunity.partner', 'contact.account']);
+    // Unlisted, 审批 and 动态 close the row; the unnamed attachments tab is not drawn.
+    expect(draft.order).toEqual(['opportunity.partner', 'contact.account', 'sys_approval_request', 'sys_activity']);
     expect(draft.hidden).toEqual(['opportunity.account']);
     expect(draft.labels).toEqual({ 'contact.account': 'People' });
     expect(draft.attachmentsHidden).toBe(true);
@@ -131,16 +140,26 @@ describe('what a save writes', () => {
     ]);
   });
 
-  it('keeps what the editor does not arrange after the entry it followed: 审批 / 动态, and an entry naming a list not offered', () => {
+  it('keeps an entry naming a list not offered after the entry it followed; 审批 / 动态 where the list names them', () => {
     const def = account({ relatedLists: ['contact', 'note', 'sys_approval_request', 'opportunity', 'sys_activity', 'sys_attachment'] });
     const { objects, catalog } = catalogOf(def);
-    const draft = editRecordTabsDraft(initialRecordTabsDraft(def, objects, catalog), { kind: 'move', id: 'contact.account', to: 2 });
+    const initial = initialRecordTabsDraft(def, objects, catalog);
+    // objectstack#41333 — the editor opens with each built-in where the list names it.
+    expect(initial.order).toEqual([
+      'contact.account',
+      'sys_approval_request',
+      'opportunity.account',
+      'opportunity.partner',
+      'sys_activity',
+      'sys_attachment',
+    ]);
+    const draft = editRecordTabsDraft(initial, { kind: 'move', id: 'contact.account', to: 3 });
     expect(recordTabsEntries(draft, def.relatedLists, catalog)).toEqual([
+      'sys_approval_request',
       'opportunity.account',
       'opportunity.partner',
       'contact',
       'note',
-      'sys_approval_request',
       'sys_activity',
       'sys_attachment',
     ]);
@@ -240,10 +259,75 @@ describe('a record pointer tab takes its label from its child.field entry (objec
     const catalog = recordTabsCatalog(project, objects);
     expect(catalog.candidates.map((c) => c.id)).toContain('call.record_id');
     const draft = initialRecordTabsDraft(project, objects, catalog);
-    expect(draft.order).toEqual(['call.project', 'x.project', 'call.record_id']);
+    expect(draft.order).toEqual(['call.project', 'x.project', 'call.record_id', 'sys_approval_request', 'sys_activity']);
     expect(draft.labels).toEqual({ 'call.project': 'Calls', 'call.record_id': 'Linked' });
     // Control: written bare, the pointer tab takes no label from the bare `call` entry.
     const bare = { ...project, relatedLists: [{ list: 'call', label: 'Calls' }, 'x', 'call.record_id'] };
     expect(initialRecordTabsDraft(bare, [bare, ...objects.slice(1)], catalog).labels).toEqual({ 'call.project': 'Calls' });
+  });
+});
+
+/**
+ * objectstack#41333 — on an object of its own app the built-in tabs are in
+ * the draft's order, where the page draws them, and move as a related tab
+ * does; the attachments tab hides by leaving the order and comes back after
+ * the related tabs.
+ */
+describe('the built-in tabs in the draft of an object of its own app (objectstack#41333)', () => {
+  it('附件 hidden leaves the order; shown again, it sits after the related tabs, ahead of 审批 / 动态', () => {
+    const def = account({ relatedLists: ['sys_activity', 'contact', 'opportunity'] });
+    const { objects, catalog } = catalogOf(def);
+    const initial = initialRecordTabsDraft(def, objects, catalog);
+    expect(initial.order).toEqual(['sys_activity', 'contact.account', 'opportunity.account', 'opportunity.partner', 'sys_approval_request']);
+    expect(initial.attachmentsHidden).toBe(true);
+    const shown = editRecordTabsDraft(initial, { kind: 'attachments', hidden: false });
+    expect(shown.order).toEqual([
+      'sys_activity',
+      'contact.account',
+      'opportunity.account',
+      'opportunity.partner',
+      'sys_attachment',
+      'sys_approval_request',
+    ]);
+    expect(recordTabsEntries(shown, def.relatedLists, catalog)).toEqual([
+      'sys_activity',
+      'contact',
+      'opportunity.account',
+      'opportunity.partner',
+      'sys_attachment',
+    ]);
+    const hidden = editRecordTabsDraft(shown, { kind: 'attachments', hidden: true });
+    expect(hidden.order).toEqual(initial.order);
+    expect(sameRecordTabsDraft(hidden, initial)).toBe(true);
+  });
+
+  it('a named 动态 moved to the end stays named; an unnamed one there is left to close the row', () => {
+    const def = account({ relatedLists: ['sys_activity', 'contact'] });
+    const { objects, catalog } = catalogOf(def);
+    const initial = initialRecordTabsDraft(def, objects, catalog);
+    const last = editRecordTabsDraft(initial, { kind: 'move', id: 'sys_activity', to: initial.order.length - 1 });
+    expect(last.order).toEqual(['contact.account', 'sys_approval_request', 'sys_activity']);
+    expect(recordTabsEntries(last, def.relatedLists, catalog)).toEqual(['contact', 'sys_approval_request', 'sys_activity']);
+    const undeclared = account();
+    const fromAuto = catalogOf(undeclared);
+    const auto = initialRecordTabsDraft(undeclared, fromAuto.objects, fromAuto.catalog);
+    const moved = editRecordTabsDraft(auto, { kind: 'move', id: 'contact.account', to: 2 });
+    expect(recordTabsEntries(moved, undefined, fromAuto.catalog)).toEqual([
+      'opportunity.account',
+      'opportunity.partner',
+      'contact',
+      'sys_attachment',
+    ]);
+  });
+
+  it('CONTROL: an object with no tab of its own to arrange still declares nothing while the built-ins stay put', () => {
+    const def = account();
+    const objects = [def];
+    const catalog = recordTabsCatalog(def, objects);
+    const initial = initialRecordTabsDraft(def, objects, catalog);
+    expect(initial.order).toEqual(['sys_attachment', 'sys_approval_request', 'sys_activity']);
+    expect(recordTabsEntries(initial, undefined, catalog)).toBeUndefined();
+    const moved = editRecordTabsDraft(initial, { kind: 'move', id: 'sys_activity', to: 0 });
+    expect(recordTabsEntries(moved, undefined, catalog)).toEqual(['sys_activity', 'sys_attachment']);
   });
 });
