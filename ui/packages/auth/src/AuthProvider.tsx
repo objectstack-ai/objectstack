@@ -1279,6 +1279,10 @@ export function AuthProvider({
       verifyTotp,
       setInitialPassword,
       hasLocalPassword,
+      // ADR-0166 D5 — the client's own closures (`./linkedAccounts`), passed through.
+      listLinkedAccounts: client.listLinkedAccounts,
+      unlinkAccount: client.unlinkAccount,
+      linkSocialAccount: client.linkSocialAccount,
       getAuthConfig,
       refreshAuthConfig,
       signInWithProvider,
@@ -1311,7 +1315,7 @@ export function AuthProvider({
     }),
     [
       user, session, isAuthenticated, sessionEndedBySignOut, isAuthEnabled, isLoading, error, isPreviewMode, previewMode,
-      signIn, twoFactorChallenge, verifySignInTwoFactor, cancelTwoFactorChallenge, signUp, signOut, refreshSession, updateUser, forgotPassword, sendVerificationEmail, resetPassword, changePassword, setInitialPassword, hasLocalPassword, getAuthConfig, refreshAuthConfig, signInWithProvider,
+      signIn, twoFactorChallenge, verifySignInTwoFactor, cancelTwoFactorChallenge, signUp, signOut, refreshSession, updateUser, forgotPassword, sendVerificationEmail, resetPassword, changePassword, setInitialPassword, hasLocalPassword, client, getAuthConfig, refreshAuthConfig, signInWithProvider,
       sendPhoneOtp, signInWithPhoneOtp, signInWithPhonePassword, requestPhonePasswordReset, resetPasswordWithPhoneOtp,
       remediationRequired, enrollTotp, verifyTotp,
       organizations, activeOrganization, activeMember, isOrganizationsLoading, adoptionPending, isMembershipResolved, switchOrganization, createOrganization, refreshOrganizations,

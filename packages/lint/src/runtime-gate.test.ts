@@ -390,6 +390,9 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
       'validateThankYouRecordFields',
       'validateVisibilityPredicates',
       'validatePredicatePathRefs',
+      // #40293 — a section or field `visibleWhen` comparing a choice field with
+      // an option label, against the same `objects` context.
+      'validateValidationRuleOptionLabels',
     ]);
     // A view holds lists only, so a `view` write keeps the list rules alone.
     expect(runtimeGatedTypes()).toContain('view');
@@ -632,6 +635,7 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
       'validateThankYouRecordFields', // #28005 — a thank-you panel's named fields, clean here
       'validateVisibilityPredicates',
       'validatePredicatePathRefs',
+      'validateValidationRuleOptionLabels', // #40293 — an option-label comparand, clean here
     ]);
   });
 

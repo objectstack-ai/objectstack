@@ -50,7 +50,8 @@ function lineSchema(name: string, lineTotal: Record<string, unknown> = {}) {
   return {
     name,
     fields: {
-      po: { type: 'master_detail', label: 'PO', reference: PARENT },
+      // The FK declares the summed column: a total is never derived (ruling 7720512413).
+      po: { type: 'master_detail', label: 'PO', reference: PARENT, inlineAmountField: 'line_total' },
       line_total: { type: 'currency', label: 'Line Total', ...lineTotal },
     },
   };
@@ -71,7 +72,8 @@ function dataSource(children: Record<string, ReturnType<typeof lineSchema>>) {
  * The three ways an entry reaches the form, one per branch of its resolve
  * effect: fully configured (no child schema is fetched), identity-only columns
  * hydrated from the child schema (the shape `inlineColumns` produces), and a
- * bare `childObject` whose FK, columns and amount field are all derived.
+ * bare `childObject` whose FK and columns are derived and whose amount field
+ * is the one the FK declares (`inlineAmountField`).
  */
 const FULL = {
   childObject: 'po_line',

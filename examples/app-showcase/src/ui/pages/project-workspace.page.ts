@@ -55,8 +55,11 @@ export const ProjectWorkspacePage = definePage({
             // factor: a read-only Tasks list with an "Add task" button that
             // opens the child's full form inline. (Thin children like invoice
             // lines get the editable `grid` instead — see invoice.object.ts.)
+            // A running total is drawn only where it is declared (nothing is
+            // derived from the columns), so the Tasks entry names the column it
+            // sums: the estimated hours.
             details: [
-              { title: 'Tasks', childObject: 'showcase_task', addLabel: 'Add task' },
+              { title: 'Tasks', childObject: 'showcase_task', addLabel: 'Add task', amountField: 'estimate_hours' },
             ],
           },
         },

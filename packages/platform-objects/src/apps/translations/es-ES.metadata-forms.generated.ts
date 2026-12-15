@@ -86,7 +86,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       fieldTabs: {
         label: "Pestañas de campos",
-        helpText: "Grupos de campos que la página de registro estándar muestra como pestañas, justo después del resumen, en este orden, antes de las listas relacionadas. Cada pestaña nombra los grupos que muestra, en orden; el resumen conserva los grupos que ninguna pestaña nombra y los campos sin grupo. La pestaña toma su título e icono de su primer grupo. El formulario de entrada, las páginas de impresión y las páginas propias no cambian. Se rechazan un grupo nombrado dos veces, un grupo que Grupos de campos no declara y un grupo de lista relacionada."
+        helpText: "Grupos de campos que la página de registro estándar muestra como pestañas, justo después del resumen, en este orden, antes de las listas relacionadas. Cada pestaña nombra los grupos que muestra, en orden; el resumen conserva los grupos que ninguna pestaña nombra y los campos sin grupo. La pestaña toma su título e icono de su primer grupo. El formulario de entrada, las páginas de impresión y las páginas propias no cambian. Un grupo que coloca una lista relacionada muestra esa tabla en la pestaña en lugar del resumen; los formularios la siguen mostrando en el grupo. Se rechazan un grupo nombrado dos veces y un grupo que Grupos de campos no declara."
       },
       "fieldTabs.key": {
         label: "Clave",
@@ -94,7 +94,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldTabs.groups": {
         label: "Grupos",
-        helpText: "Las claves de los grupos de campos que muestra esta pestaña, en orden (al menos una). Un grupo que llena una lista relacionada se queda en el resumen y aquí se rechaza."
+        helpText: "Las claves de los grupos de campos que muestra esta pestaña, en orden (al menos una). Un grupo que llena una lista relacionada muestra esa tabla aquí."
       },
       searchableFields: {
         label: "Campos buscables",
@@ -3314,6 +3314,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Escritura de resultado",
         description: "Dónde escribe una ejecución su respuesta en el registro sobre el que se ejecutó."
       },
+      trigger: {
+        label: "Disparador en segundo plano",
+        description: "Ejecuta el agente por sí solo cuando se crea o actualiza un registro de su objeto de escritura."
+      },
       access: {
         label: "Seguridad",
         description: "Salvaguardas y políticas de contenido que el agente aplica en cada ejecución."
@@ -3371,6 +3375,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       writeBack: {
         label: "Destino de escritura",
         helpText: "El objeto y el campo de texto, área de texto o markdown donde se escribe la respuesta de una ejecución. La publicación rechaza un objeto o campo que no existe, y un campo de cualquier otro tipo."
+      },
+      trigger: {
+        label: "Disparador",
+        helpText: "Cuándo se ejecuta el agente en segundo plano: al crear (create), actualizar (update) o cualquiera de los dos (write) un registro del objeto de escritura, si se cumple la condición CEL opcional sobre record y previous. Requiere un destino de escritura. Una edición que solo cambia el campo de escritura nunca inicia una ejecución. Solo funciona donde la implantación ofrece un ejecutor en segundo plano."
       },
       guardrails: {
         label: "Reglas de protección",

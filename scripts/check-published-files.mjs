@@ -235,6 +235,13 @@ const EXPORTS_CENSUS_FLOOR = 50;
 // the manifests on every run: an entry here for a pattern no longer declared is
 // an error, exactly as an unregistered pattern is. A list that can only grow
 // rots into a list nobody trusts.
+// The zod-free enum value arrays (#40029). Each `*.zod.ts` that ships builds its enum from one of
+// these (`z.enum(FIELD_TYPES)`), so the member list and its per-value comments live here and
+// nowhere else in src/. The READ route the `src/**/*.zod.ts` entry below serves would show a
+// reader an enum with no values without them. Named file by file, never a wider glob, so no
+// test or helper rides along.
+const SPEC_ENUM_TWIN_REASON =
+  'A zod-free enum value array that a shipped *.zod.ts builds its enum from (#40029): the member list and its per-value comments live only here, so the *.zod.ts READ route needs it beside them. Named per file so nothing else rides along.';
 const EXTRA_ENTRIES = {
   '@objectstack/spec': {
     'json-schema':
@@ -286,6 +293,13 @@ const EXTRA_ENTRIES = {
     //     every generated pointer in the shipped catalog 404 at once.
     'src/**/*.zod.ts':
       'The Zod schemas are themselves the contract (Prime Directive #1), and the published skills catalog points agents at these files by PATH, to read inside a consumer node_modules -- never by specifier to import, a route the exports map does not offer. Product rather than build input, read rather than resolved. Narrowed to *.zod.ts so no test or helper rides along, and because the reference generator emits pointers to exactly that set.',
+    'src/api/data-event-types.ts': SPEC_ENUM_TWIN_REASON,
+    'src/api/standard-error-codes.ts': SPEC_ENUM_TWIN_REASON,
+    'src/data/dropped-fields-reasons.ts': SPEC_ENUM_TWIN_REASON,
+    'src/data/feed-vocabulary.ts': SPEC_ENUM_TWIN_REASON,
+    'src/data/field-types.ts': SPEC_ENUM_TWIN_REASON,
+    'src/kernel/install-modes.ts': SPEC_ENUM_TWIN_REASON,
+    'src/ui/action-locations.ts': SPEC_ENUM_TWIN_REASON,
     'api-surface':
       'Export snapshot used by downstream compatibility checks — one file per published entry point since #5837.',
     'spec-changes.json': 'Machine-readable spec change log driving the upgrade guide.',

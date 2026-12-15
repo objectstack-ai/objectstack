@@ -202,6 +202,7 @@ import type {
   FlowRuntimeState,
   ImportObjectResult,
   ObjectDraft,
+  PositionObjectAccess,
   RecordShare,
   RemoteTable,
   SchemaValidationReport,
@@ -7107,6 +7108,25 @@ export class ObjectStackClient {
               `${this.baseUrl}/api/v1/security/users/${encodeURIComponent(userId)}/effective-access`,
           );
           return this.unwrapResponse<EffectiveAccess>(res);
+      },
+
+      /**
+       * #41279 — what a holder of one position alone is granted, per object:
+       * each verb, the record depth the sets declare and the sets each grant
+       * comes from. With `includeEveryone`, also what every member is given
+       * (the `everyone` anchor's sets and the member baseline). Computed by
+       * the server from the resolver enforcement uses; the client merges
+       * nothing.
+       */
+      describePositionObjectAccess: async (
+          position: string,
+          opts?: { includeEveryone?: boolean },
+      ): Promise<PositionObjectAccess> => {
+          const qs = opts?.includeEveryone ? '?includeEveryone=true' : '';
+          const res = await this.fetch(
+              `${this.baseUrl}/api/v1/security/positions/${encodeURIComponent(position)}/object-access${qs}`,
+          );
+          return this.unwrapResponse<PositionObjectAccess>(res);
       },
 
       suggestedBindings: {

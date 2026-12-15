@@ -155,14 +155,19 @@ export const DISPLAY_RULE_OPTION_LABEL_EXPLANATION: RuleExplanation = {
       '`uiReadonlyWhen` never locks anything by hand, a `settledWhen` never settles the deadline (its overdue ' +
       'colour never clears), a field group\'s `visibleWhen` never shows the group, and a line-grid column\'s ' +
       '`readonlyWhen` or `requiredWhen` never makes the cell read-only or required, and a row CRUD override\'s ' +
-      '`visibleWhen` never shows the Edit, Delete or Change Owner button (its `disabledWhen` never disables it). ' +
+      '`visibleWhen` never shows the Edit, Delete or Change Owner button (its `disabledWhen` never disables it); ' +
+      'on a form, a section or field `visibleWhen` never shows it (and a custom field\'s `readonlyWhen` or ' +
+      '`requiredWhen` never applies), and a page component\'s `visibleWhen` never shows the component. ' +
       'Written with `!=` or a negated `in`, it is true on every record: every record is locked, settled, shown, ' +
       'flagged or disabled.',
     'Reported in an object\'s `uiReadonlyWhen`, a field\'s `uiReadonlyWhen` and `settledWhen`, each ' +
       '`fieldGroups[].visibleWhen` on an object or an object extension, the `readonlyWhen` and `requiredWhen` ' +
       'of each `inlineColumns` entry of a `master_detail` field or of a `relatedList: \'primary\'` lookup, and the ' +
-      '`visibleWhen` and `disabledWhen` of the object\'s `userActions.edit`, `.delete` and `.transfer` overrides. ' +
-      'Only when the label is the comparand of that field: `F == \'L\'`, `F != \'L\'`, `\'L\' == F`, ' +
+      '`visibleWhen` and `disabledWhen` of the object\'s `userActions.edit`, `.delete` and `.transfer` overrides; ' +
+      'and, against the one object each binds, a `form` item\'s section and field `visibleWhen` (its `object`), a ' +
+      'page component\'s `visibleWhen` (the page\'s row: a record page\'s `object`, an app page\'s `record` ' +
+      'binding) and an `object-form` block\'s `customFields[]` `visibleWhen`, `readonlyWhen` and `requiredWhen` ' +
+      '(its `dataSource.object`, then its `objectName`). Only when the label is the comparand of that field: `F == \'L\'`, `F != \'L\'`, `\'L\' == F`, ' +
       '`\'L\' != F`, or a member of `F in [...]`, with `F` read as `record.F` against the object\'s own options ' +
       '(also `previous.F` in a `uiReadonlyWhen`; in a line-grid column, against the column\'s own options when ' +
       'the column declares `type: \'select\'` or `\'multiselect\'` with `options`), or as `parent.F` against the ' +
@@ -174,7 +179,10 @@ export const DISPLAY_RULE_OPTION_LABEL_EXPLANATION: RuleExplanation = {
       '`conditionalFormatting`, a `userActions.create` or `.import` override (it reads the host record of a ' +
       'related list, another object\'s row), a lookup\'s `inlineColumns` where the lookup draws no grid, a ' +
       '`parent.F` where the line\'s grids name no single header, a `parent.F` in a `settledWhen` (nothing binds ' +
-      '`parent` there), a label that ' +
+      '`parent` there), a page with no row (a `home`, `utility` or list page, an app page with no `record` ' +
+      'binding, a page drawn through `interfaceConfig.source`), a component nested under one that binds a row of ' +
+      'its own, an `object-form` bound to no object, a field the form re-declares (a form field entry\'s own ' +
+      '`options` or `type`, a `customFields` member), a bare form view in `views[]`, a label that ' +
       'is also some option\'s value, a literal that is neither a label nor a value (a stored value may lie ' +
       'outside the options), a readonly field, a field whose options come from a shared picklist or that two ' +
       'object extensions both declare, a label holding a quote or a backslash, and a predicate in a dialect other ' +

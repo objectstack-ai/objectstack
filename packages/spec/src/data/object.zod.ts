@@ -3708,15 +3708,17 @@ function refuseFieldsInRelatedListGroups(fieldGroups: unknown, fields: unknown, 
 
 /**
  * [ADR-0085, Note of 2026-11-27] Each `fieldTabs` entry names field groups this
- * object declares, each group at most once across the tabs, and none that
- * places a related table. One located issue per offending `groups` entry, at
- * `['fieldTabs', i, 'groups', j]`:
+ * object declares, each group at most once across the tabs. One located issue
+ * per offending `groups` entry, at `['fieldTabs', i, 'groups', j]`:
  *
  * - a key `fieldGroups` does not declare (an object with no `fieldGroups`
  *   declares none);
  * - a group an earlier tab (or an earlier position of the same tab) already
- *   names, naming where it was first named;
- * - a group carrying `relatedList`: a body table stays in the overview in v1.
+ *   names, naming where it was first named.
+ *
+ * A group carrying `relatedList` is accepted (#41075, ruling 7725445217): the
+ * record page draws the child's table in that tab instead of the overview,
+ * while the parent's forms still inline it at the group.
  *
  * Judged here, in the object's `superRefine`, for the reason
  * {@link refuseFieldsInRelatedListGroups} gives: only the object holds both
@@ -3727,12 +3729,11 @@ function refuseFieldsInRelatedListGroups(fieldGroups: unknown, fields: unknown, 
  */
 function refuseDishonestFieldTabs(fieldTabs: unknown, fieldGroups: unknown, ctx: z.RefinementCtx): void {
   if (!Array.isArray(fieldTabs)) return;
-  const declared = new Map<string, { relatedList?: unknown }>();
+  const declared = new Set<string>();
   if (Array.isArray(fieldGroups)) {
     for (const group of fieldGroups) {
       if (group !== null && typeof group === 'object' && typeof (group as { key?: unknown }).key === 'string') {
-        const key = (group as { key: string }).key;
-        if (!declared.has(key)) declared.set(key, group as { relatedList?: unknown });
+        declared.add((group as { key: string }).key);
       }
     }
   }
@@ -3756,8 +3757,7 @@ function refuseDishonestFieldTabs(fieldTabs: unknown, fieldGroups: unknown, ctx:
     groups.forEach((group: unknown, at: number) => {
       if (typeof group !== 'string') return;
       const path = ['fieldTabs', index, 'groups', at];
-      const declaration = declared.get(group);
-      if (!declaration) {
+      if (!declared.has(group)) {
         ctx.addIssue({
           code: 'custom',
           path,
@@ -3781,16 +3781,6 @@ function refuseDishonestFieldTabs(fieldTabs: unknown, fieldGroups: unknown, ctx:
         return;
       }
       namedBy.set(group, tabName);
-      if (typeof declaration.relatedList === 'string') {
-        ctx.addIssue({
-          code: 'custom',
-          path,
-          message:
-            `Field tab ${tabName} names the field group '${group}', which places the related list `
-            + `'${declaration.relatedList}' (its \`relatedList\`). A body table stays in the overview: name only `
-            + 'groups of fields in `fieldTabs`.',
-        });
-      }
     });
   });
 }
@@ -5231,15 +5221,20 @@ const ObjectSchemaBase = strictObject(
    * record's meta line. On a pinned page (`pinOverview`) the first field tab
    * is the tab open beside the overview.
    *
+   * A group that places a child (`relatedList`, #41075) draws the child's
+   * table in the tab, at its position among the tab's groups, instead of the
+   * overview; the parent's forms still inline the child at the group, and the
+   * child's own related-list tab merges into this one. Whether the wide page
+   * pins the overview is judged on the overview after the move.
+   *
    * Refused at parse: a group this object does not declare, a group two tabs
-   * name, a group that places a related table (`relatedList`; body tables stay
-   * in the overview), and a repeated `key`. Absent: the page is unchanged.
+   * name, and a repeated `key`. Absent: the page is unchanged.
    * Read by the standard record page alone: the entry form, print pages and
    * authored `kind: 'full' | 'html' | 'react'` pages lay out every group as
    * before. Not an object-extension key, and not the form-level
    * `FormSchema.fieldTabs` (`@object-ui/types`), which lists field names.
    */
-  fieldTabs: z.array(ObjectFieldTabSchema).optional().describe('Field groups the standard record page draws as tabs of their own, right after the overview and before the related-list tabs, in this order. Each entry is { key, groups }: key names the tab (snake_case; its page address is fields:<key>), groups lists keys of this object\'s fieldGroups, drawn in that order and taken out of the overview. The tab\'s title and icon are its first group\'s. The reader cannot move or hide these tabs. Refused: a group the object does not declare, a group two tabs name, a group with relatedList (body tables stay in the overview), a repeated key. Absent: unchanged. The entry form, print pages and authored kind: full | html | react pages are not affected. Not accepted on an object extension. Not the form-level FormSchema.fieldTabs, which lists field names.'),
+  fieldTabs: z.array(ObjectFieldTabSchema).optional().describe('Field groups the standard record page draws as tabs of their own, right after the overview and before the related-list tabs, in this order. Each entry is { key, groups }: key names the tab (snake_case; its page address is fields:<key>), groups lists keys of this object\'s fieldGroups, drawn in that order and taken out of the overview. The tab\'s title and icon are its first group\'s. The reader cannot move or hide these tabs. A group with relatedList draws its child table in the tab instead of the overview (the forms still inline it at the group), and the related-list tab of that child merges into this one. Refused: a group the object does not declare, a group two tabs name, a repeated key. Absent: unchanged. The entry form, print pages and authored kind: full | html | react pages are not affected. Not accepted on an object extension. Not the form-level FormSchema.fieldTabs, which lists field names.'),
   /**
    * [ADR-0085] Semantic role: the field that represents the record's LINEAR
    * lifecycle (an ordered pipeline / stage progression). A string names the

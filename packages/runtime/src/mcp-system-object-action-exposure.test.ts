@@ -174,6 +174,8 @@ describe('[#27681] run_action: the unflagged sys_* action stays refused', () => 
         const { bridge, executeAction } = harness();
         const err = await refusalOf(bridge.runAction('probe_lock', { objectName: SYS_OBJECT, recordId: 'acct_1' }));
         expect(String(err?.message)).toMatch(/is on a system object \('sys_probe_account'\) and is not exposed via MCP/);
+        // An authorization verdict, never an argument fault: the ADR-0112 envelope's code and status.
+        expect({ code: err?.code, status: err?.status }).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
         expect(executeAction).not.toHaveBeenCalled();
     });
 
@@ -181,6 +183,7 @@ describe('[#27681] run_action: the unflagged sys_* action stays refused', () => 
         const { bridge, executeAction } = harness();
         const err = await refusalOf(bridge.runAction('probe_lock', { recordId: 'acct_1' }));
         expect(String(err?.message)).toMatch(/system object/);
+        expect({ code: err?.code, status: err?.status }).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
         expect(executeAction).not.toHaveBeenCalled();
     });
 });

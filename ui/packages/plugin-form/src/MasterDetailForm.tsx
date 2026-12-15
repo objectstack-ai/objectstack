@@ -1215,8 +1215,14 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // not merely show a collection the wrong grid, it MIS-COMPUTED the document
   // total: each entry summed a different collection's rows, under its own
   // `amountField` (objectui#6371).
+  // Only a DECLARED amount column is added: the same entries that switch the
+  // stack on (`showTaxStack`) and that `totalsCurrency` reads the currency
+  // from, i.e. those with an `amountField`. An entry that declares none adds
+  // nothing, even when its child has a column named `amount` or the entry
+  // names only a `totalField` (that entry keeps its own grid footer instead).
   const subtotal = entries.reduce(
-    (acc, e) => acc + sumRows(rowState[e.id]?.rows ?? [], e.config.amountField || 'amount'),
+    (acc, e) =>
+      e.config.amountField ? acc + sumRows(rowState[e.id]?.rows ?? [], e.config.amountField) : acc,
     0,
   );
   const showTaxStack = taxRate !== null && entries.some((e) => !!e.config.amountField);
@@ -1402,10 +1408,19 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
                   ),
                   // Show the per-grid running total whenever an amount column is
                   // set — unless the document totals stack below subsumes it.
+                  // The stack sums only entries with an `amountField`, so an
+                  // entry naming only a `totalField` keeps its own footer even
+                  // when the stack is drawn: its sum is shown somewhere.
                   // The grid's `totalField` names the CHILD column summed (this
                   // detail's `amountField`); the detail's own `totalField` is the
                   // PARENT field the sum is saved to, and never reaches the grid.
-                  totalField: showTaxStack ? undefined : (d.amountField || (d.totalField ? 'amount' : undefined)),
+                  totalField: d.amountField
+                    ? showTaxStack
+                      ? undefined
+                      : d.amountField
+                    : d.totalField
+                      ? 'amount'
+                      : undefined,
                   sortField: entry.sortField,
                   minRows: d.minRows,
                   maxRows: d.maxRows,
@@ -1645,9 +1660,10 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
           try {
             // ONE derivation for every entry that reaches here. With authored
             // `columns`, `deriveDetail` keeps them: its `columns` is
-            // `hydrateColumns(d.columns, childSchema)`, and its amount rule
-            // picks from that same set. An authored `amountField` still wins
-            // over the derived one. The sort field is the derived one, full
+            // `hydrateColumns(d.columns, childSchema)`. The amount column is
+            // not picked from that set: it is an authored `amountField`, else
+            // the FK's declared `inlineAmountField`, else none (no total
+            // line). The sort field is the derived one, full
             // stop: there is no authored override to weigh it against
             // (objectui#11070 round 9).
             const overrides = {
