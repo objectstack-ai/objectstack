@@ -147,6 +147,38 @@ function appDeclaredCapabilityNames(
  *    declarations errs toward REFUSING a binding, never toward granting one.
  */
 export function describeHighPrivilegeBits(def: any, context?: AnchorBindingContext): string | null {
+  const bit = highPrivilegeBitOf(def, context);
+  return bit ? describeAnchorBit(bit) : null;
+}
+
+/**
+ * The first bit that makes a permission set too dangerous for an audience
+ * anchor, as a code a client can word in its own language (objectstack#41280).
+ *
+ * - `system_permissions` — a non-empty `systemPermissions` the context does not
+ *   excuse; `tokens` lists the unexcused entries that are names.
+ * - `view_modify_all` — `viewAllRecords` or `modifyAllRecords` on `object`.
+ * - `view_all_fields` — `viewAllFields` on `object`.
+ * - `delete_transfer` — `allowDelete` or `allowTransfer` on `object`.
+ * - `export` — `allowExport` on `object`.
+ *
+ * The guest tier adds two ({@link anchorForbiddenBitOf}):
+ *
+ * - `guest_wildcard` — a `'*'` object entry.
+ * - `guest_edit` — `allowEdit` on `object`.
+ */
+export type AnchorForbiddenBit =
+  | { kind: 'system_permissions'; tokens: string[] }
+  | { kind: 'view_modify_all' | 'view_all_fields' | 'delete_transfer' | 'export'; object: string }
+  | { kind: 'guest_wildcard' }
+  | { kind: 'guest_edit'; object: string };
+
+/**
+ * {@link describeHighPrivilegeBits}'s verdict as a code: the same bit, judged
+ * in the same order, by the same rule — the sentence is derived from this, so
+ * the two never disagree.
+ */
+export function highPrivilegeBitOf(def: any, context?: AnchorBindingContext): AnchorForbiddenBit | null {
   if (!def || typeof def !== 'object') return null;
   const sysRaw = def.systemPermissions ?? def.system_permissions;
   const sys = typeof sysRaw === 'string'
@@ -159,19 +191,21 @@ export function describeHighPrivilegeBits(def: any, context?: AnchorBindingConte
     const unexcused = declared
       ? sys.filter((token: unknown) => typeof token !== 'string' || !declared.has(token))
       : sys;
-    if (unexcused.length > 0) return 'system permissions';
+    if (unexcused.length > 0) {
+      return { kind: 'system_permissions', tokens: unexcused.filter((t: unknown): t is string => typeof t === 'string') };
+    }
   }
   const objects = coerceRecord(def.objects ?? def.object_permissions);
   if (objects) {
     for (const [objName, rawPerm] of Object.entries(objects)) {
       const p: any = rawPerm ?? {};
-      if (p.viewAllRecords || p.modifyAllRecords) return `View/Modify All Data on '${objName}'`;
+      if (p.viewAllRecords || p.modifyAllRecords) return { kind: 'view_modify_all', object: objName };
       // [Field-axis split, ruling of record 6912661484] The read-every-field
       // bit is the field half of View All: bound to an anchor it hands every
       // holder each field of the object another set hides, so it is judged
       // with the super-user bits ("every reader of the superuser bits learns
       // the new one, or it becomes an over-grant").
-      if (p.viewAllFields) return `View All Fields on '${objName}'`;
+      if (p.viewAllFields) return { kind: 'view_all_fields', object: objName };
       // The class message keeps the D5 name "delete/purge/transfer", but the
       // `allowPurge` READ is gone (#12497): the bit is a retiredKey tombstone —
       // no authored or freshly-parsed set can carry it, and a legacy stored row
@@ -180,11 +214,24 @@ export function describeHighPrivilegeBits(def: any, context?: AnchorBindingConte
       // nothing real. When the M2 batch restores the bit and its gate row,
       // restore the read here in the same PR — anchor bindings are re-checked
       // at boot, so a legacy value regains no privilege silently.
-      if (p.allowDelete || p.allowTransfer) return `delete/purge/transfer on '${objName}'`;
-      if (p.allowExport) return `bulk export on '${objName}'`;
+      if (p.allowDelete || p.allowTransfer) return { kind: 'delete_transfer', object: objName };
+      if (p.allowExport) return { kind: 'export', object: objName };
     }
   }
   return null;
+}
+
+/** The English sentence the predicates have always returned for a bit. */
+export function describeAnchorBit(bit: AnchorForbiddenBit): string {
+  switch (bit.kind) {
+    case 'system_permissions': return 'system permissions';
+    case 'view_modify_all': return `View/Modify All Data on '${bit.object}'`;
+    case 'view_all_fields': return `View All Fields on '${bit.object}'`;
+    case 'delete_transfer': return `delete/purge/transfer on '${bit.object}'`;
+    case 'export': return `bulk export on '${bit.object}'`;
+    case 'guest_wildcard': return "a '*' wildcard grant (guest bindings admit explicit objects only)";
+    case 'guest_edit': return `edit on '${bit.object}' (guest bindings are read-only; create is the only case-by-case write)`;
+  }
 }
 
 /**
@@ -202,21 +249,31 @@ export function describeAnchorForbiddenBits(
   anchor: 'everyone' | 'guest',
   context?: AnchorBindingContext,
 ): string | null {
+  const bit = anchorForbiddenBitOf(def, anchor, context);
+  return bit ? describeAnchorBit(bit) : null;
+}
+
+/** {@link describeAnchorForbiddenBits}'s verdict as a code (see {@link AnchorForbiddenBit}). */
+export function anchorForbiddenBitOf(
+  def: any,
+  anchor: 'everyone' | 'guest',
+  context?: AnchorBindingContext,
+): AnchorForbiddenBit | null {
   // [#17189] The D5 app-capability excusal is the `everyone` tier's alone. D9
   // gives `guest` the STRICTEST tier, and an app token handed to `guest` is
   // handed to anonymous visitors — a different act from handing it to the
   // authenticated members D5 speaks for, and one this ruling did not decide.
   // So the guest tier asks the question with NO context and keeps refusing any
   // non-empty `systemPermissions`.
-  const high = describeHighPrivilegeBits(def, anchor === 'guest' ? undefined : context);
+  const high = highPrivilegeBitOf(def, anchor === 'guest' ? undefined : context);
   if (high) return high;
   if (anchor !== 'guest') return null;
   const objects = coerceRecord(def?.objects ?? def?.object_permissions);
   if (objects) {
     for (const [objName, rawPerm] of Object.entries(objects)) {
       const p: any = rawPerm ?? {};
-      if (objName === '*') return "a '*' wildcard grant (guest bindings admit explicit objects only)";
-      if (p.allowEdit) return `edit on '${objName}' (guest bindings are read-only; create is the only case-by-case write)`;
+      if (objName === '*') return { kind: 'guest_wildcard' };
+      if (p.allowEdit) return { kind: 'guest_edit', object: objName };
     }
   }
   return null;
