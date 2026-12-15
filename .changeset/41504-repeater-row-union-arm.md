@@ -7,7 +7,7 @@ fix(app-shell): a Studio repeater draws each row from its own union member
 Clause-②: no
 Metadata-protocol: none
 
-A metadata form repeater whose item schema is a union (an app's `navigation`: object, page, url, action and other entries) resolved that union against the first row and drew every row from it, so each row of a mixed menu showed the first entry's inputs. Each row now resolves its own member from its discriminator (`type`), and the discriminator's select offers every member, so a row can be moved to another kind; a new, empty row takes the first member.
+A metadata form repeater whose item schema is a union (an app's `navigation`: object, page, url, action and other entries) resolved that union against the first row and drew every row from it, so each row of a mixed menu showed the first entry's inputs. Each row now resolves its own member from its discriminator (`type`), and the discriminator's select, drawn first in the row, offers every member, so a row can be moved to another kind; a new, empty row takes the first member. Moving a row to another kind keeps only the keys the new kind declares (a page entry turned into a group drops its page name and parameters, and switching back does not restore them), so the save accepts the row.
 
 In the same rows:
 
