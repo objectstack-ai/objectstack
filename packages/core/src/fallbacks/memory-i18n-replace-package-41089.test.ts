@@ -14,6 +14,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import type { II18nService } from '@objectstack/spec/contracts';
 import { createMemoryI18n } from './memory-i18n.js';
 
 const PKG = 'com.example.crm';
@@ -94,5 +95,16 @@ describe('[#41089] createMemoryI18n().replacePackageTranslations', () => {
 
     expect(i18n.t(LABEL, 'zh-CN')).toBe('租户改的名');
     expect(i18n.t(HELP, 'zh-CN')).toBe(HELP);
+  });
+});
+
+// [#41419] Both members are the DECLARED `II18nService` capability now: the
+// fallback is assignable to the contract with them typed, not probed.
+describe('[#41419] the in-memory fallback implements the declared whole-set replace', () => {
+  it('is an II18nService that carries replacePackageTranslations and replaceAuthoredTranslations', () => {
+    const service: II18nService = createMemoryI18n();
+
+    expect(typeof service.replacePackageTranslations).toBe('function');
+    expect(typeof service.replaceAuthoredTranslations).toBe('function');
   });
 });

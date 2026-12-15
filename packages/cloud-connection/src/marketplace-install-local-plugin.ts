@@ -2616,7 +2616,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * uninstall has already happened.
      */
     private withdrawTranslations = (ctx: PluginContext, manifestId: string): void => {
-        let i18nService: (II18nService & { replacePackageTranslations?(id: string, byLocale: Record<string, never>): void }) | undefined;
+        let i18nService: II18nService | undefined;
         try { i18nService = ctx.getService<II18nService>('i18n'); } catch { return; /* no slot — nothing was loaded */ }
         if (!i18nService) return;
         try {
@@ -8347,7 +8347,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const bundles: Array<Record<string, unknown>> = [];
             bundles.push(...(resolveStackCollection(manifest, 'translations') as Array<Record<string, unknown>>));
 
-            let i18nService: any;
+            let i18nService: II18nService | undefined;
             try { i18nService = ctx.getService('i18n'); } catch { /* not registered */ }
             if (!i18nService && bundles.length > 0) {
                 try {
