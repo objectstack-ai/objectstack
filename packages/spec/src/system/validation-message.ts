@@ -103,6 +103,14 @@
  * `{{label}}` is the key set the row was matched by, by field LABEL joined
  * with ` + `, and `{{field}}` the same names as API names.
  *
+ * `public_form_file_refused` is the public form submit door's sentence for a
+ * value in a file field (`POST /forms/:slug/submit`, wire code
+ * `invalid_value`): an anonymous submission carries no file, so the door
+ * refuses it before anything is written. It reads in the visitor's locale, the
+ * one the door resolves for the submission, like the door's `required` and
+ * `invalid_option` refusals beside it. The English wording is byte-identical to
+ * the door's earlier hard-coded sentence.
+ *
  * ## Interpolation
  *
  * `{{name}}` placeholders, matching `II18nService.t()`'s convention, filled from
@@ -214,6 +222,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_blank_match_key: 'The row has no match key: every key set ({{label}}) has a blank field on it',
     import_multi_value_match_key: 'The match key cannot use {{label}}: a match key compares one value per field, and a field holding a list or a structured value has no one value to compare — match on single-value fields (a code, a name, an email) instead',
     import_ambiguous_match: 'The match key ({{label}}) matches more than one record, so the row was not written: match on fields whose values identify one record',
+    public_form_file_refused: '{{label}} cannot take a file here: an anonymous public-form submission carries no file. Leave it empty, or sign in and provide the file from your account.',
   },
   'zh-CN': {
     required: '{{label}}不能为空',
@@ -270,6 +279,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_blank_match_key: '该行没有匹配键:每组匹配键({{label}})在该行都有空白字段',
     import_multi_value_match_key: '不能用{{label}}作为匹配键:匹配键每个字段只比较一个值,而列表或结构化值没有单一的值可比较,请改用单值字段(如编码、名称、邮箱)匹配',
     import_ambiguous_match: '匹配键({{label}})匹配到多条记录,因此该行未写入:请改用取值能唯一确定一条记录的字段匹配',
+    public_form_file_refused: '{{label}}不能在这里上传文件:匿名提交的公开表单不携带文件。请留空,或登录后从你的账户提供该文件。',
   },
   'ja-JP': {
     required: '{{label}}は必須です',
@@ -323,6 +333,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_blank_match_key: 'この行には一致キーがありません。どの一致キーの組み合わせ({{label}})にも空欄の項目があります',
     import_multi_value_match_key: '{{label}} は一致キーに使えません。一致キーは項目ごとに 1 つの値を比較しますが、リストや構造化された値を持つ項目には比較できる 1 つの値がありません。単一値の項目(コード、名前、メールアドレスなど)で照合してください',
     import_ambiguous_match: '一致キー({{label}})に一致するレコードが複数あるため、この行は書き込まれませんでした。値で 1 件のレコードを特定できる項目で照合してください',
+    public_form_file_refused: '{{label}}にはここでファイルを指定できません。匿名の公開フォーム送信はファイルを送れません。空欄のままにするか、サインインしてアカウントからファイルを指定してください。',
   },
   'es-ES': {
     required: '{{label}} es obligatorio',
@@ -376,6 +387,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_blank_match_key: 'La fila no tiene clave de coincidencia: cada conjunto de claves ({{label}}) tiene un campo vacío en ella',
     import_multi_value_match_key: 'La clave de coincidencia no puede usar {{label}}: una clave de coincidencia compara un valor por campo, y un campo que contiene una lista o un valor estructurado no tiene un único valor que comparar; use campos de un solo valor (un código, un nombre, un correo) en su lugar',
     import_ambiguous_match: 'La clave de coincidencia ({{label}}) coincide con más de un registro, así que la fila no se escribió: use campos cuyos valores identifiquen un solo registro',
+    public_form_file_refused: '{{label}} no puede recibir un archivo aquí: un envío anónimo de un formulario público no lleva archivos. Déjelo vacío, o inicie sesión y proporcione el archivo desde su cuenta.',
   },
 };
 
