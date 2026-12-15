@@ -19,6 +19,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import type { II18nService } from '@objectstack/spec/contracts';
 
 import { readAuthoredTranslationLayer, wireAuthoredTranslationSync } from './authored-translation-sync.js';
 import { createMemoryI18n } from './memory-i18n.js';
@@ -135,5 +136,42 @@ describe('authored-translation read carries the explicit system opt-in (#21911)'
       ['sys_metadata', 'translations'],
     ]);
     for (const [, q] of engine.find.mock.calls) expect(q?.context).toEqual({ isSystem: true });
+  });
+});
+
+// [#41419] The sync calls the DECLARED `II18nService.replaceAuthoredTranslations`
+// on whatever engine holds the slot, and is a no-op on one without it.
+describe('authored-translation sync drives the declared replaceAuthoredTranslations (#41419)', () => {
+  const wire = async (i18n: II18nService, rows: AnyRecord[]) => {
+    const hooks = new Map<string, Array<() => Promise<void> | void>>();
+    const services: AnyRecord = { i18n, objectql: engineOf(rows) };
+    wireAuthoredTranslationSync({
+      logger: { warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+      getService: (name: string) => {
+        if (name in services) return services[name];
+        throw new Error(`service '${name}' not registered`);
+      },
+      hook: (name, fn) => hooks.set(name, [...(hooks.get(name) ?? []), fn]),
+    });
+    for (const fn of hooks.get('kernel:ready') ?? []) await fn();
+  };
+  const minimal = (): II18nService => ({
+    t: (key) => key, getTranslations: () => ({}), loadTranslations: vi.fn(), getLocales: () => [],
+  });
+
+  it('a third-party engine that implements it receives the whole authored layer', async () => {
+    const replaceAuthoredTranslations = vi.fn();
+    const i18n: II18nService = { ...minimal(), replaceAuthoredTranslations };
+
+    await wire(i18n, [row('zh-CN', { locale: 'zh-CN', apps: { crm: { label: '客户关系管理' } } })]);
+
+    expect(replaceAuthoredTranslations).toHaveBeenCalledWith({ 'zh-CN': { apps: { crm: { label: '客户关系管理' } } } });
+  });
+
+  it('an engine without it is left alone: no call, no throw', async () => {
+    const i18n = minimal();
+
+    await expect(wire(i18n, [row('zh-CN', { locale: 'zh-CN', apps: { crm: { label: '客户关系管理' } } })])).resolves.toBeUndefined();
+    expect(i18n.loadTranslations).not.toHaveBeenCalled();
   });
 });

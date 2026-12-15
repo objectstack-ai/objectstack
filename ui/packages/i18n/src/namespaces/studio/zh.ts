@@ -207,28 +207,31 @@ const STUDIO_ZH: Record<string, string> = {
   'perm.readOnly.artifact': '只读（该权限集由代码包提供）',
   // objectui#5987 — 见 EN 表同键注释：裁定的路径（新建类似）放在最前。
   'perm.readOnly.artifact.hint':
-    '该权限集由代码包提供，因此在此处被锁定：在环境作用域下编辑它属于覆盖（overlay）已打包的条目，而元数据类型注册表对 permission 声明 allowEnvironmentOverlay 为 false（ADR-0131 D6 禁止对已打包权限集做环境覆盖：会造成权限静默漂移）。服务端会以 403 not_overridable 拒绝该写入。请「另存为新权限集」：服务端以新名称把副本存入存放你的修改的软件包（只读包则为其配对的 .custom 包），并说明存在哪里；你编辑副本，升级会继续流向这个基线。其他途径：修改源工件后重新部署，或新建一个运行时权限集。OS_METADATA_WRITABLE 逃生阀不会开放由包提供的权限集（ADR-0131 D6）。',
+    '这个权限集随应用安装，不能直接修改，应用升级时会更新它。需要调整时点「另存为新权限集」，在副本上修改，再把副本加到岗位上。',
   // objectui#5987 — 见 EN 表同键注释。
   'perm.clone.action': '另存为新权限集',
   'perm.clone.hint':
-    '以你指定的新名称复制该权限集。服务端把副本存放在这个基线旁、存放你的修改的软件包中，并说明存在哪里；升级会继续流向由包提供的基线。',
+    '用你起的新名称复制这个权限集。副本保存在本组织的定制里，可以随意修改；原来的权限集保持不变，继续随应用升级。',
   'perm.clone.guidance':
-    '已锁定：该权限集由代码包提供，不能在此处原地编辑（升级会继续流向它）。请「另存为新权限集」—— 服务端以新名称把副本存入存放你的修改的软件包，你编辑副本即可。',
+    '这个权限集随应用安装，不能在这里直接修改。点「另存为新权限集」得到一份可以修改的副本。',
   'perm.clone.dialogTitle': '另存为新权限集',
   'perm.clone.dialogBody': '以新的机器名和显示名复制 {name}。副本携带哪些内容由服务端决定，未复制的部分会由服务端说明。',
   'perm.clone.name': '新的机器名',
   'perm.clone.label': '新的显示名',
+  // objectstack#41215 — 副本的说明，由管理员自己写；留空则副本没有说明。
+  'perm.clone.description': '说明',
+  'perm.clone.descriptionHint': '可选：这个权限集是给谁、做什么用的',
   'perm.clone.confirm': '创建副本',
-  'perm.clone.failedHttp': '无法克隆该权限集（HTTP {status}）。',
-  'perm.clone.failed': '无法克隆该权限集。',
+  'perm.clone.failedHttp': '无法复制这个权限集，请稍后再试。',
+  'perm.clone.failed': '无法复制这个权限集。',
   'perm.clone.noName': '克隆已创建，但服务端的响应未给出其名称。请从权限集列表中打开它。',
   'perm.clone.done': '已克隆为 {name}。请从权限集列表中打开它进行编辑。',
   'perm.clone.notice.environmentWide':
-    '副本已在环境级保存，不属于任何软件包，与被复制的权限集一样。副本是在本系统中新建的权限集，与被复制的权限集没有任何关联：对那个权限集的更改不会影响它。未复制：委派管理范围（`adminScope`）和全员基线建议（`isDefault`）——如副本需要，请在副本上有意授予。副本目前还没有任何持有者：请把它加入某个岗位，或分配给用户。',
+    '副本已保存，和原来的权限集一样不属于任何应用。副本和原来的没有关联，原来的更新不会影响它。委派管理范围和「全员默认」建议没有复制，副本需要时请另行设置。副本还没有人使用：把它加到岗位上，或分配给某个人。',
   'perm.clone.notice.inPackage':
-    '副本已保存在软件包 {package} 中，与原权限集并存而不是替换它，并随该软件包一起分发。副本是在本系统中新建的权限集，与被复制的权限集没有任何关联：对那个权限集的更改不会影响它。未复制：委派管理范围（`adminScope`）和全员基线建议（`isDefault`）——如副本需要，请在副本上有意授予。副本目前还没有任何持有者：请把它加入某个岗位，或分配给用户。',
+    '副本已保存在「{package}」中，和原来的权限集并存。副本和原来的没有关联，原来的更新不会影响它。委派管理范围和「全员默认」建议没有复制，副本需要时请另行设置。副本还没有人使用：把它加到岗位上，或分配给某个人。',
   'perm.clone.notice.inCreatedPackage':
-    '副本已保存在软件包 {package} 中：这个软件包是为存放你对原权限集所在软件包的修改而创建的。副本与原权限集并存而不是替换它，并随该软件包一起分发。副本是在本系统中新建的权限集，与被复制的权限集没有任何关联：对那个权限集的更改不会影响它。未复制：委派管理范围（`adminScope`）和全员基线建议（`isDefault`）——如副本需要，请在副本上有意授予。副本目前还没有任何持有者：请把它加入某个岗位，或分配给用户。',
+    '副本已保存在「{package}」中，这里存放你对这个应用的定制，和原来的权限集并存。副本和原来的没有关联，原来的更新不会影响它。委派管理范围和「全员默认」建议没有复制，副本需要时请另行设置。副本还没有人使用：把它加到岗位上，或分配给某个人。',
   'perm.holder.pick.title': '哪个软件包的 {name}？',
   'perm.holder.pick.hint': '请选择本次操作针对哪个软件包的权限集。',
   'perm.holder.pick.package': '软件包 {package}',
@@ -3506,6 +3509,8 @@ const STUDIO_ZH: Record<string, string> = {
   // objectstack#37456 — the package row of the top left (ADR-0084, amended
   // 2026-11-26): the way back, then the package switcher. Studio's row reads
   // `engine.studio.mark` for its name.
+  // objectstack#41215 — 打开的 `<base>.custom` 配对包，以其基础应用命名。
+  'engine.studio.pkg.pairLabel': '{app}（定制）',
   'engine.studio.pkg.switcher': '切换软件包',
   'engine.studio.pkg.search': '搜索软件包',
   'engine.studio.pkg.noMatches': '没有匹配的软件包',

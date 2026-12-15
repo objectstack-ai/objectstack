@@ -1,0 +1,185 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#41279 — the position page's 能做什么 tab draws the SERVER's
+ * answer (`security.describePositionObjectAccess`) and computes nothing:
+ *
+ *  1. one row per object the server lists, each verb as served, the record
+ *     scope in the mockup's words (按对象默认 where the sets declare none, a
+ *     note on the department levels), and the sets each grant comes from,
+ *     everyone's marked;
+ *  2. 「包含全体成员的权限」 asks the server again with `includeEveryone`, and
+ *     is not offered on the anchors;
+ *  3. loading, empty, failed (with a retry), unserved (501) and the platform
+ *     administrator each say so;
+ *  4. the tab offers no write control: the read-only admin sees the same tab.
+ */
+
+import '@testing-library/jest-dom/vitest';
+import * as React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { positionsCopy } from './positionsCopy.js';
+import { PositionsContext, type PositionsContextValue } from './positionsUi.js';
+import type { ServedPermissionSet, ServedPosition } from './positionsModel.js';
+import type { PositionObjectAccessAnswer } from './positionWhat.js';
+
+const held = vi.hoisted(() => {
+  const describe = vi.fn();
+  // One adapter for the whole run, as the provider hands one to every render.
+  const adapter = { getClient: () => ({ security: { describePositionObjectAccess: describe } }) };
+  return { describe, adapter };
+});
+
+vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataLocale: () => 'zh-CN',
+}));
+const OBJECT_ITEMS = vi.hoisted(() => [{ name: 'crm_account', label: '客户' }, { name: 'crm_opportunity', label: '商机' }]);
+vi.mock('../../../providers/MetadataProvider.js', () => ({ useMetadataType: () => ({ items: OBJECT_ITEMS }) }));
+vi.mock('@object-ui/react', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAdapter: () => held.adapter,
+}));
+
+import { PositionWhatTab } from './PositionWhatTab';
+
+const ZH = positionsCopy('zh-CN');
+const SETS: ServedPermissionSet[] = [
+  { name: 'crm_sales_user', label: 'CRM 销售用户' },
+  { name: 'member_default', label: '成员 — 标准访问' },
+];
+
+function answer(over: Partial<PositionObjectAccessAnswer> = {}): PositionObjectAccessAnswer {
+  return {
+    position: 'sales_rep',
+    includesEveryone: false,
+    permissionSets: [{ name: 'crm_sales_user', via: 'position' }],
+    objects: [
+      {
+        object: 'crm_account',
+        allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: false, allowTransfer: false,
+        readScope: 'unit', writeScope: 'own', grantedBy: ['crm_sales_user'],
+      },
+      {
+        object: 'crm_opportunity',
+        allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false, allowExport: true, allowTransfer: false,
+        readScope: null, writeScope: null, grantedBy: ['crm_sales_user'],
+      },
+    ],
+    ...over,
+  };
+}
+
+function renderTab(position: ServedPosition, canWrite = true) {
+  const value: PositionsContextValue = {
+    canWrite,
+    data: {
+      loading: false,
+      error: null,
+      positions: [position],
+      sets: SETS,
+      setsByName: new Map(SETS.map((s) => [s.name, s])),
+      packages: null,
+      suggestions: { state: 'idle' },
+      refresh: async () => {},
+    },
+  };
+  return render(
+    <PositionsContext.Provider value={value}>
+      <PositionWhatTab position={position} source={{ kind: 'own' }} editable={canWrite} />
+    </PositionsContext.Provider>,
+  );
+}
+
+const REP: ServedPosition = { name: 'sales_rep', label: '销售代表' };
+
+beforeEach(() => {
+  held.describe.mockReset();
+});
+afterEach(cleanup);
+
+describe('[#41279] 能做什么 draws the server answer', () => {
+  it('one row per served object, each cell as served, in the mockup words', async () => {
+    held.describe.mockResolvedValue(answer());
+    renderTab(REP);
+    const table = await screen.findByTestId('position-what-table');
+    expect(held.describe).toHaveBeenCalledWith('sales_rep', { includeEveryone: false });
+    const account = within(table).getByTestId('position-what-row-crm_account');
+    expect(account).toHaveTextContent('客户');
+    const granted = (row: HTMLElement) =>
+      ['allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowExport', 'allowTransfer'].map(
+        (k) => within(row).getByTestId(`position-what-${k}`).getAttribute('data-granted'),
+      );
+    expect(granted(account)).toEqual(['yes', 'yes', 'yes', 'no', 'no', 'no']);
+    expect(within(account).getByTestId('position-what-read-scope')).toHaveTextContent(ZH['what.scope.unit']);
+    expect(within(account).getByTestId('position-what-write-scope')).toHaveTextContent(ZH['what.scope.own']);
+    expect(within(account).getByTestId('position-what-from')).toHaveTextContent('CRM 销售用户');
+    const opp = within(table).getByTestId('position-what-row-crm_opportunity');
+    expect(granted(opp)).toEqual(['yes', 'no', 'no', 'no', 'yes', 'no']);
+    // No depth declared: the object's default decides. No edit or delete: no write scope.
+    expect(within(opp).getByTestId('position-what-read-scope')).toHaveTextContent(ZH['what.scope.default']);
+    expect(within(opp).queryByTestId('position-what-write-scope')).toBeNull();
+    // The department level carries the open-source note.
+    expect(screen.getByText(`* ${ZH['what.scope.levelHint']}`)).toBeInTheDocument();
+    expect(screen.getByText(ZH['what.rulesNote'])).toBeInTheDocument();
+    expect(screen.getByText(ZH['what.readOnlyHint'])).toBeInTheDocument();
+  });
+
+  it('包含全体成员的权限 asks the server again, and marks the sets everyone brings', async () => {
+    held.describe.mockResolvedValueOnce(answer());
+    held.describe.mockResolvedValueOnce(answer({
+      includesEveryone: true,
+      permissionSets: [{ name: 'crm_sales_user', via: 'position' }, { name: 'member_default', via: 'baseline' }],
+      objects: [{ ...answer().objects[0], grantedBy: ['crm_sales_user', 'member_default'] }],
+    }));
+    renderTab(REP);
+    await screen.findByTestId('position-what-table');
+    fireEvent.click(screen.getByTestId('position-what-include-everyone'));
+    await waitFor(() => expect(held.describe).toHaveBeenLastCalledWith('sales_rep', { includeEveryone: true }));
+    await waitFor(() =>
+      expect(screen.getByTestId('position-what-from')).toHaveTextContent('CRM 销售用户、成员 — 标准访问（全体成员）'),
+    );
+  });
+
+  it('the anchors offer no 包含全体成员 toggle', async () => {
+    held.describe.mockResolvedValue(answer({ position: 'everyone' }));
+    renderTab({ name: 'everyone', label: '全体成员' });
+    await screen.findByTestId('position-what-table');
+    expect(screen.queryByTestId('position-what-include-everyone')).toBeNull();
+  });
+
+  it('empty, failed (with retry) and unserved each say so', async () => {
+    held.describe.mockResolvedValueOnce(answer({ objects: [] }));
+    renderTab(REP);
+    expect(await screen.findByTestId('position-what-empty')).toHaveTextContent(ZH['what.empty']);
+    cleanup();
+
+    held.describe.mockRejectedValueOnce(new Error('store down'));
+    held.describe.mockResolvedValueOnce(answer());
+    renderTab(REP);
+    expect(await screen.findByTestId('position-what-failed')).toHaveTextContent('store down');
+    fireEvent.click(screen.getByRole('button', { name: ZH['list.retry'] }));
+    expect(await screen.findByTestId('position-what-table')).toBeInTheDocument();
+    cleanup();
+
+    held.describe.mockRejectedValueOnce(Object.assign(new Error('no'), { httpStatus: 501 }));
+    renderTab(REP);
+    expect(await screen.findByTestId('position-what-unserved')).toHaveTextContent(ZH['what.unserved']);
+  });
+
+  it('the platform administrator is not listed object by object, and nothing is asked', async () => {
+    renderTab({ name: 'platform_admin', label: '平台管理员' });
+    expect(screen.getByTestId('position-what-platform-admin')).toHaveTextContent(ZH['what.platformAdmin']);
+    expect(held.describe).not.toHaveBeenCalled();
+  });
+
+  it('the read-only admin sees the same tab, with no control that writes', async () => {
+    held.describe.mockResolvedValue(answer());
+    renderTab(REP, false);
+    await screen.findByTestId('position-what-table');
+    // The one control is the read toggle; there is no button but none.
+    expect(screen.queryAllByRole('button')).toEqual([]);
+    expect(screen.getByTestId('position-what-include-everyone')).toBeInTheDocument();
+  });
+});

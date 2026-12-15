@@ -1,0 +1,185 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#41283 — Studio → Access → one permission set, rendered over a
+ * stubbed package (the reads and the draft writes are spies):
+ *  1. The page: label, system name, six tabs at `?tab=`, the usage count of
+ *     the package's own positions.
+ *  2. An edit saves as the set's DRAFT with the pin the page read; a write
+ *     another author made first is not written over: the page says so and
+ *     reads the set again.
+ *  3. 「建议给全体成员」: refused while the set holds a bit the `everyone`
+ *     anchor forbids; an edit adding one to a suggested set turns it off.
+ *  4. A pending draft says so and offers 放弃草稿.
+ *  5. Read-only (installed): the same page, no write control, one line.
+ */
+
+import '@testing-library/jest-dom/vitest';
+import '@objectstack/spec/security';
+// The closure hook loads this lazily; pay that load during collection (check:test-source-alias).
+import '@objectstack/lint';
+import * as React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { StudioAccessSetsData } from './useStudioAccessSets.js';
+
+vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataLocale: () => 'zh-CN',
+}));
+const served = vi.hoisted(() => ({
+  object: [
+    { name: 'crm_account', label: '客户', _packageId: 'com.acme.crm' },
+    { name: 'hr_leave', label: '请假', _packageId: 'com.acme.hr' },
+  ],
+  app: [
+    { name: 'crm', label: '客户管理', _packageId: 'com.acme.crm' },
+    { name: 'hr', label: '人事', _packageId: 'com.acme.hr' },
+  ],
+  none: [] as unknown[],
+}));
+vi.mock('../../../providers/MetadataProvider.js', () => ({
+  useMetadataType: (type: string) => ({
+    items: type === 'object' ? served.object : type === 'app' ? served.app : served.none,
+    loading: false,
+    error: null,
+  }),
+}));
+const client = vi.hoisted(() => ({}));
+vi.mock('../../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () => client }));
+vi.mock('../../metadata-admin/inspectors/objectPickerClosure.js', () => ({
+  usePackageObjectClosure: () => ({ admittedNames: () => new Set(['crm_account']) }),
+}));
+vi.mock('../../../chrome/unsavedEdits.js', () => ({ registerUnsavedEdits: () => () => {} }));
+const toasts = vi.hoisted(() => ({ success: vi.fn(), message: vi.fn(), error: vi.fn() }));
+vi.mock('sonner', () => ({ toast: toasts }));
+
+const writes = vi.hoisted(() => ({
+  readSetForDraft: vi.fn(),
+  saveSetDraft: vi.fn(),
+  discardSetDraft: vi.fn(),
+}));
+vi.mock('./studioAccessWrites.js', () => writes);
+
+import { StudioAccessSetPage } from './StudioAccessSetPage.js';
+
+const PKG = 'com.acme.crm';
+const REP = {
+  name: 'crm_rep',
+  label: '销售代表权限',
+  description: '读写客户',
+  objects: { crm_account: { allowRead: true, allowEdit: true } },
+};
+
+function data(over: Partial<StudioAccessSetsData> = {}): StudioAccessSetsData {
+  return {
+    loading: false,
+    error: null,
+    sets: [{ name: 'crm_rep', body: REP, draft: false, published: true }],
+    positions: [
+      { name: 'crm_sales', body: { label: '销售', permissionSets: ['crm_rep'] }, draft: false, published: true },
+      { name: 'crm_ops', body: { label: '运营', permissionSets: ['other'] }, draft: false, published: true },
+    ],
+    capabilities: [],
+    declaredCapabilities: [],
+    refresh: vi.fn(async () => {}),
+    ...over,
+  };
+}
+
+function renderPage(props: Partial<React.ComponentProps<typeof StudioAccessSetPage>> = {}, path = `/studio/${PKG}/access-sets?set=crm_rep`) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route
+          path="/studio/:packageId/:tab"
+          element={
+            <StudioAccessSetPage packageId={PKG} name="crm_rep" data={data()} readOnlyReason={null} customized={false} {...props} />
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  writes.readSetForDraft.mockResolvedValue({ kind: 'read', body: REP, pin: { ifNoneMatch: '*' }, fromDraft: false });
+  writes.saveSetDraft.mockResolvedValue({ kind: 'saved', pin: { ifMatch: 'v2' } });
+  writes.discardSetDraft.mockResolvedValue({ kind: 'saved', pin: null });
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('the set page', () => {
+  it('shows the set, its tabs and the package positions using it', async () => {
+    renderPage();
+    expect(await screen.findByTestId('studio-access-set-title')).toHaveTextContent('销售代表权限');
+    expect(screen.getByText('crm_rep')).toBeInTheDocument();
+    expect(screen.getByTestId('studio-access-set-tab-usage')).toHaveTextContent('1');
+    expect(screen.getByTestId('studio-access-set-tab-admin').getAttribute('href')).toBe(
+      `/studio/${PKG}/access-sets?set=crm_rep&tab=admin`,
+    );
+  });
+
+  it('lists the using positions on 使用情况', async () => {
+    renderPage({}, `/studio/${PKG}/access-sets?set=crm_rep&tab=usage`);
+    const usage = await screen.findByTestId('studio-access-set-usage');
+    expect(usage).toHaveTextContent('销售');
+    expect(usage).not.toHaveTextContent('运营');
+  });
+
+  it('saves an edit as a draft with the pin it read', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByTestId('studio-access-suggest-switch'));
+    fireEvent.click(await screen.findByTestId('studio-access-set-save'));
+    await waitFor(() => expect(writes.saveSetDraft).toHaveBeenCalled());
+    const [, target] = writes.saveSetDraft.mock.calls[0] as [unknown, { body: Record<string, unknown>; pin: unknown; packageId: string }];
+    expect(target.packageId).toBe(PKG);
+    expect(target.body.isDefault).toBe(true);
+    expect(target.pin).toEqual({ ifNoneMatch: '*' });
+  });
+
+  it('does not write over another author: says so and reads again', async () => {
+    writes.saveSetDraft.mockResolvedValue({ kind: 'refused', error: Object.assign(new Error('conflict'), { status: 409, code: 'METADATA_CONFLICT' }) });
+    renderPage();
+    fireEvent.click(await screen.findByTestId('studio-access-suggest-switch'));
+    fireEvent.click(await screen.findByTestId('studio-access-set-save'));
+    await waitFor(() => expect(writes.readSetForDraft).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId('studio-access-set-save-error')).toBeInTheDocument();
+  });
+
+  it('refuses the suggestion while the set holds a bit everyone may not hold', async () => {
+    const viewAll = { ...REP, objects: { crm_account: { allowRead: true, viewAllRecords: true } } };
+    writes.readSetForDraft.mockResolvedValue({ kind: 'read', body: viewAll, pin: null, fromDraft: false });
+    renderPage();
+    expect(await screen.findByTestId('studio-access-suggest-blocked')).toBeInTheDocument();
+    expect(screen.getByTestId('studio-access-suggest-switch')).toBeDisabled();
+  });
+
+  it('shows a pending draft and discards it', async () => {
+    writes.readSetForDraft.mockResolvedValue({ kind: 'read', body: REP, pin: { ifMatch: 'v1' }, fromDraft: true });
+    renderPage();
+    expect(await screen.findByTestId('studio-access-set-draft-line')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('studio-access-set-discard-draft'));
+    fireEvent.click(await screen.findByTestId('position-confirm-ok'));
+    await waitFor(() => expect(writes.discardSetDraft).toHaveBeenCalledWith(expect.anything(), 'crm_rep', PKG));
+  });
+
+  it('is read-only on an installed package: no write control, one line', async () => {
+    renderPage({ readOnlyReason: 'installed' });
+    await screen.findByTestId('studio-access-set-title');
+    expect(screen.getByText('已安装的软件包，只读。岗位和权限集在「设置」中按公司调整。')).toBeInTheDocument();
+    expect(screen.queryByTestId('studio-access-set-edit')).toBeNull();
+    expect(screen.getByTestId('studio-access-suggest-switch')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /添加对象/ })).toBeNull();
+  });
+
+  it('says so when the package has no such set', async () => {
+    writes.readSetForDraft.mockResolvedValue({ kind: 'missing' });
+    renderPage({ data: data({ sets: [] }) });
+    expect(await screen.findByTestId('studio-access-set-not-found')).toBeInTheDocument();
+  });
+});

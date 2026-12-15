@@ -174,6 +174,9 @@ export const ExpenseLine = ObjectSchema.create({
       // report's filtered summaries recompute as rows are saved in this grid.
       inlineEdit: 'grid',
       inlineTitle: 'Expense Lines',
+      // The grid's totals line sums this column; a total is drawn only where
+      // it is declared (ruling 7720512413).
+      inlineAmountField: 'amount',
     }),
     merchant: Field.text({ label: 'Merchant', required: true, maxLength: 120 }),
     category: Field.select({

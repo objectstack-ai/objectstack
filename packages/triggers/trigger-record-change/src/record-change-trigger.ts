@@ -407,6 +407,28 @@ export class RecordChangeTrigger implements FlowTrigger {
     }
 
     /**
+     * [ADR-0165 D1] The `record` and `previous` roots a record-change flow's
+     * start condition reads for this write — built by {@link buildContext},
+     * so an agent trigger's `condition` reads the same snapshot, hydrated,
+     * total over the declared fields and masked, with the same meaning. The
+     * save-notice channel the build opens is closed at once: nothing that
+     * reads these roots answers the write. `subject` names the reader in the
+     * one log line an unresolved object definition earns.
+     */
+    async conditionRoots(
+        object: string,
+        ctx: HookContext,
+        subject: string,
+    ): Promise<{ record: Record<string, unknown>; previous: Record<string, unknown> | null }> {
+        const built = await this.buildContext({ flowName: subject, object }, ctx);
+        closeSaveNoticeChannel(built);
+        return {
+            record: (built.record ?? {}) as Record<string, unknown>,
+            previous: (built.previous ?? null) as Record<string, unknown> | null,
+        };
+    }
+
+    /**
      * Build the flow execution context from an ObjectQL hook context. The new
      * record comes from `ctx.result` (after-hooks) or falls back to the
      * mutation input payload, layered over the prior row; the old record from

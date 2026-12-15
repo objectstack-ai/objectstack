@@ -27,6 +27,7 @@ import { join } from 'node:path';
 // load is paid here, at module top, never inside a clocked `it`.
 import { AppPlugin } from '@objectstack/runtime';
 import { ObjectKernel, createMemoryI18n } from '@objectstack/core';
+import type { II18nService } from '@objectstack/spec/contracts';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
@@ -206,5 +207,48 @@ describe('[#41089] a third-party engine without the seam keeps today\'s behaviou
         const said = door.warnings().filter((w) => w.includes('has no replacePackageTranslations'));
         expect(said).toHaveLength(1);
         expect(said[0]).toContain('still served until the runtime restarts');
+    });
+});
+
+// [#41419] The seam is the DECLARED `II18nService.replacePackageTranslations`.
+// Two contract doubles, typed against the contract: one that implements the
+// whole-set replace (the door calls it under the install's id, and never the
+// merge), and one that implements neither optional member (the door loads
+// through `loadTranslations`, warns once, and does not crash on uninstall).
+describe('[#41419] the install door drives the declared II18nService seam', () => {
+    const minimal = (): II18nService => ({
+        t: (key) => key,
+        getTranslations: () => ({}),
+        loadTranslations: vi.fn(),
+        getLocales: () => [],
+    });
+
+    it('a double that implements both: install, upgrade and uninstall go through replacePackageTranslations only', async () => {
+        const replacePackageTranslations = vi.fn();
+        const i18n: II18nService = { ...minimal(), replacePackageTranslations, replaceAuthoredTranslations: vi.fn() };
+        const door = await bootPlugin(i18n);
+
+        await door.install(body('1.0.0', [ZH_V1]));
+        await door.install(body('1.1.0', [ZH_V2]));
+        await door.uninstall(APP);
+
+        expect(replacePackageTranslations.mock.calls).toEqual([
+            [APP, [ZH_V1]],
+            [APP, [ZH_V2]],
+            [APP, {}],
+        ]);
+        expect(i18n.loadTranslations).not.toHaveBeenCalled();
+        expect(door.warnings().filter((w) => w.includes('replacePackageTranslations'))).toEqual([]);
+    });
+
+    it('a double that implements neither: merged through loadTranslations, warned once, uninstall answers 200', async () => {
+        const i18n = minimal();
+        const door = await bootPlugin(i18n);
+
+        await door.install(body('1.0.0', [ZH_V1]));
+        await door.uninstall(APP);
+
+        expect(i18n.loadTranslations).toHaveBeenCalledWith('zh-CN', ZH_V1['zh-CN']);
+        expect(door.warnings().filter((w) => w.includes('has no replacePackageTranslations'))).toHaveLength(1);
     });
 });

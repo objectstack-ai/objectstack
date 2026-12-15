@@ -25,9 +25,12 @@
  * ## The pins
  *
  * 1. No table's value names the organization axis.
- * 2. Lit control on the matchers: the hint names the environment overlay in
- *    every table. A table in a language neither pattern speaks fails here, so
- *    pin 1 cannot pass on it by matching nothing.
+ * 2. objectstack#41215 — the hint is written for an administrator: no table's
+ *    value carries an ADR number, an HTTP status, a registry flag, a refusal
+ *    code or an environment variable. (It used to name the environment
+ *    overlay it refuses; that reasoning now lives in the code comments.) Lit
+ *    control: every table's value names the way forward, "Save as new" /
+ *    「另存为新权限集」, so pin 1 cannot pass on a table by matching nothing.
  * 3. Lit control on the reader: for every locale the module's own
  *    `SupportedLocale` union declares, the value `t()` serves is the one the
  *    extractor read, so an extractor that read some other table cannot pass.
@@ -56,8 +59,11 @@ const PERMISSION_HINT = 'perm.readOnly.artifact.hint';
 /** The retired axis, in the languages the tables speak: "org", "per-org", "organization", 组织. */
 const ORGANIZATION_AXIS = /\borg(?:ani[sz]ation)?s?\b|组织/iu;
 
-/** The overlay axis, in the same languages: refused on a packaged item since objectstack ADR-0146 D11. */
-const ENVIRONMENT_OVERLAY = /\benvironment overlay\b|环境覆盖/iu;
+/** Developer register the hint must not carry (objectstack#41215). */
+const DEVELOPER_TEXT = /ADR-\d|\b[1-5]\d\d\b|allowEnvironmentOverlay|not_overridable|OS_METADATA_WRITABLE|overlay|覆盖/u;
+
+/** The way forward every table names. */
+const SAVE_AS_NEW = /Save as new|另存为新权限集/u;
 
 /**
  * Every locale the module declares. `satisfies` makes the record complete over
@@ -93,12 +99,15 @@ describe("the permission matrix's read-only hint names no organization axis (obj
     expect(offenders).toEqual([]);
   });
 
-  it('lit control: the hint names the environment overlay in every table', () => {
+  it('[objectstack#41215] no table carries developer text, and every table names Save as new', () => {
+    const offenders: string[] = [];
     const silent: string[] = [];
     for (const [name, table] of tablesCarryingHint()) {
       const value = table.get(PERMISSION_HINT) ?? '';
-      if (!ENVIRONMENT_OVERLAY.test(value)) silent.push(`${name}: ${value}`);
+      if (DEVELOPER_TEXT.test(value)) offenders.push(`${name}: ${value}`);
+      if (!SAVE_AS_NEW.test(value)) silent.push(`${name}: ${value}`);
     }
+    expect(offenders).toEqual([]);
     expect(silent).toEqual([]);
   });
 });

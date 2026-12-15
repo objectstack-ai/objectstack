@@ -473,6 +473,15 @@ async function confirmAdmittedAction(
     return { handedOff: answer.pending };
 }
 
+/**
+ * The `ai` posture's refusal of an action its author did not expose to AI —
+ * the fail-closed `sys_*` gate and the `ai.exposed` opt-in alike: `403` with
+ * the ADR-0112 code `PERMISSION_DENIED` in the envelope.
+ */
+function aiExposureRefusal(message: string): ActionRefusal {
+    return { message, status: 403, details: { code: standardErrorCodeForHttpStatus(403) } };
+}
+
 async function admitResolvedAction(
     deps: ActionExecutionDeps,
     requestContext: HttpProtocolContext,
@@ -563,14 +572,19 @@ async function admitResolvedAction(
         // Fail-closed on system-object actions, PER ACTION (#27681): a `sys_*`
         // action passes only on its author's `ai.exposed` opt-in — whoever's
         // tool record binds it (A10).
+        // Both AI-exposure refusals are an authorization verdict (the author did
+        // not expose this action to an agent), never an argument fault: `403
+        // PERMISSION_DENIED`, the answer `resume_run` and the MCP record tools
+        // give for the same condition, so an agent stops instead of retrying
+        // with new arguments. The REST posture never reads either gate.
         const systemObjectError = actionExec.systemObjectActionExposureError(deps, actionDef, objectName);
-        if (systemObjectError) return refuse({ message: systemObjectError, status: 400 });
+        if (systemObjectError) return refuse(aiExposureRefusal(systemObjectError));
         // [#2849 / ADR-0011] The AI-exposure gate, fail-closed: bodies run
         // trusted, so only actions the author exposed to AI may run for an agent.
         // [A10, A9 G-c] A call the tool-record door opened is answered by the
         // door's derivation instead; `actionIsAiExposed` itself never changes.
         const exposureError = opening ? null : actionExec.actionAiExposureError(deps, actionDef, objectName);
-        if (exposureError) return refuse({ message: exposureError, status: 400 });
+        if (exposureError) return refuse(aiExposureRefusal(exposureError));
     }
 
     // [ADR-0066 D4] The capability gate — the server is the source of truth.

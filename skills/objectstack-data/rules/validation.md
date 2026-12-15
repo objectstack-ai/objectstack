@@ -20,8 +20,6 @@ The **complete** set of `type` discriminators accepted by `ValidationRuleSchema`
 | `json_schema` | Validate JSON field | When JSON doesn't match schema | Write payload only — an omitted field is never judged |
 | `conditional` | Apply nested rule when a predicate holds | When nested rule fails | Its `when` on the merged record; the nested rule as its own type |
 
-There is no other type. In particular:
-
 - **No `unique` type** — enforce uniqueness with a **unique index**
   ([see below](#uniqueness--use-unique-indexes)).
 - **No `async` / `custom` type** — see [External / Custom Validation](#external--custom-validation--lifecycle-hooks).
@@ -29,10 +27,9 @@ There is no other type. In particular:
 ## Expression Syntax
 
 `condition` / `when` are **CEL predicates** (ADR-0032). Author them with the
-`P` tag from `@objectstack/spec`; a plain string is also accepted and parsed
-as CEL. Record fields are addressed as `record.<field>`; on update the prior
-row is available as `previous.<field>`. CEL operator and null-handling rules:
-see **objectstack-formula**.
+`P` tag from `@objectstack/spec`; a plain string is parsed as CEL too. Fields
+read as `record.<field>`; on update the prior row is `previous.<field>`. CEL
+operator and null-handling rules: see **objectstack-formula**.
 An ordering or arithmetic operator on a field with no `required: true` /
 `defaultValue` is refused at publish unless a `!= null` test guards it.
 
@@ -50,12 +47,19 @@ Every condition compares a choice field with its option `value`
   value, or switch the rule off with `active: false`.
 - a field's `visibleWhen`, `requiredWhen`, `readonlyWhen` and an option's
   `visibleWhen`, a line's header (`parent.F`) too (`field-rule-option-label`).
-- `uiReadonlyWhen`, `settledWhen`, a field group's `visibleWhen` and
-  `master_detail` `inlineColumns` (`display-rule-option-label`).
+- `uiReadonlyWhen` (a line's header, `parent.F`, too), `settledWhen`, a field
+  group's `visibleWhen`, `userActions` `edit` / `delete` / `transfer`
+  `visibleWhen` / `disabledWhen`, and `master_detail` or
+  `relatedList: 'primary'` lookup `inlineColumns`, a typed column judged by
+  its own `options` (`display-rule-option-label`).
+- a list view's `conditionalFormatting`, in a view or an `object-grid`,
+  `object-kanban` or `list-view` page block
+  (`conditional-formatting-option-label`), but not over rows handed to it
+  (a `value` provider, `staticData`, a board's `data`).
 
-Accepted, silently unmatched: `parent.F` in `uiReadonlyWhen`, a `userActions`
-override, `lookup` `inlineColumns`, a view's or page block's
-`conditionalFormatting`, a form's or page's `visibleWhen`.
+Accepted, silently unmatched: `userActions` `create` / `import`, other
+lookups' `inlineColumns`, an untyped column's own `options`, `parent.F` in
+`uiReadonlyWhen` with no single header, a form's or page's `visibleWhen`.
 
 ## Script Validation
 
@@ -106,8 +110,8 @@ indexes: [
 ]
 ```
 
-The database enforces the constraint; duplicate writes are rejected at the
-driver layer. See [indexing.md](./indexing.md) for index options.
+The database rejects duplicate writes. Index options:
+[indexing.md](./indexing.md).
 
 ## State Machine Validation
 
@@ -137,7 +141,6 @@ values are option `value`s, never labels:
 
 ```typescript
 validations: [
-  // Built-in formats
   {
     name: 'email_format',
     type: 'format',
@@ -151,7 +154,7 @@ validations: [
     name: 'sku_format',
     type: 'format',
     field: 'sku',
-    regex: '^[A-Z]{3}-\\d{4}$',  // e.g., ABC-1234
+    regex: '^[A-Z]{3}-\\d{4}$',
     message: 'SKU must be format: XXX-0000',
   },
 ]
@@ -159,7 +162,7 @@ validations: [
 
 ## Cross-Field Validation
 
-`fields` lists the fields involved (used for error targeting).
+`fields` names the fields the error targets.
 
 ```typescript
 validations: [
@@ -198,10 +201,10 @@ validations: [
 
 ## Conditional Validation
 
-Shape is `when` / `then` / `otherwise` — `when` is a CEL predicate, `then`
-is a **single** nested rule applied when it holds, `otherwise` (optional) a
-single rule applied when it doesn't. There is no `validations: []` array —
-compose multiple checks as multiple top-level rules or nested conditionals.
+`when` is a CEL predicate, `then` a **single** nested rule applied when it
+holds, `otherwise` (optional) one applied when it doesn't. There is no
+`validations: []` array: compose several checks as top-level rules or nested
+conditionals.
 
 ```typescript
 {
@@ -298,14 +301,13 @@ have been a warning.
 ### Events
 
 ```typescript
-events: ['insert']              // Only on create
-events: ['update']              // Only on update
+events: ['insert']
+events: ['update']
 events: ['insert', 'update']    // On create and update (default)
 ```
 
-> Validation rules run only on the insert/update write path — there is no `'delete'`
-> event (a delete carries no record payload to validate). To block or guard a deletion,
-> use a `beforeDelete` lifecycle hook instead (see `references/data-hooks.md`).
+> There is no `'delete'` event: guard a deletion with a `beforeDelete`
+> lifecycle hook (`references/data-hooks.md`).
 
 ### Priority
 

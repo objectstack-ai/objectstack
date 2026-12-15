@@ -186,4 +186,81 @@ describe('I18n Service Contract', () => {
     expect(suggestions[0].aiSuggested).toBe('AI翻译: objects.account.fields.website.label');
     expect(suggestions[0].aiConfidence).toBe(0.85);
   });
+
+  // [#41419] The whole-set replace capability: optional, REPLACE not merge.
+  describe('whole-set replacement (replacePackageTranslations? / replaceAuthoredTranslations?)', () => {
+    /** A contract double that implements both: package rows by id, an authored layer over them. */
+    function replacingDouble() {
+      const byPackage = new Map<string, Record<string, Record<string, unknown>>>();
+      let authored: Record<string, Record<string, unknown>> = {};
+      const read = (locale: string): Record<string, unknown> => {
+        const merged: Record<string, unknown> = {};
+        for (const rows of byPackage.values()) Object.assign(merged, rows[locale] ?? {});
+        return { ...merged, ...(authored[locale] ?? {}) };
+      };
+      const service: II18nService = {
+        t: (key, locale) => (read(locale)[key] as string | undefined) ?? key,
+        getTranslations: (locale) => read(locale),
+        loadTranslations: () => {},
+        getLocales: () => [],
+        replacePackageTranslations: (packageId, bundles) => {
+          const next: Record<string, Record<string, unknown>> = {};
+          for (const bundle of Array.isArray(bundles) ? bundles : [bundles]) {
+            for (const [locale, data] of Object.entries(bundle)) {
+              next[locale] = { ...(next[locale] ?? {}), ...(data as Record<string, unknown>) };
+            }
+          }
+          byPackage.set(packageId, next);
+        },
+        replaceAuthoredTranslations: (byLocale) => { authored = { ...byLocale }; },
+      };
+      return service;
+    }
+
+    it('replacePackageTranslations drops a key the new set no longer carries, and takes both shapes', () => {
+      const service = replacingDouble();
+      service.replacePackageTranslations!('com.acme.crm', [{ 'zh-CN': { a: '甲', help: '帮助' } }]);
+      expect(service.t('help', 'zh-CN')).toBe('帮助');
+
+      service.replacePackageTranslations!('com.acme.crm', { 'zh-CN': { a: '甲' } });
+
+      expect(service.t('help', 'zh-CN')).toBe('help');
+      expect(service.t('a', 'zh-CN')).toBe('甲');
+    });
+
+    it('an empty set withdraws only that package', () => {
+      const service = replacingDouble();
+      service.replacePackageTranslations!('com.acme.crm', { 'zh-CN': { a: '甲' } });
+      service.replacePackageTranslations!('com.acme.hr', { 'zh-CN': { b: '乙' } });
+
+      service.replacePackageTranslations!('com.acme.crm', {});
+
+      expect(service.t('a', 'zh-CN')).toBe('a');
+      expect(service.t('b', 'zh-CN')).toBe('乙');
+    });
+
+    it('replaceAuthoredTranslations replaces the authored layer wholesale and leaves package rows', () => {
+      const service = replacingDouble();
+      service.replacePackageTranslations!('com.acme.crm', { 'zh-CN': { a: '甲' } });
+      service.replaceAuthoredTranslations!({ 'zh-CN': { a: '甲(改)', extra: '附加' } });
+      expect(service.t('a', 'zh-CN')).toBe('甲(改)');
+
+      service.replaceAuthoredTranslations!({});
+
+      expect(service.t('extra', 'zh-CN')).toBe('extra');
+      expect(service.t('a', 'zh-CN')).toBe('甲');
+    });
+
+    it('both are optional: an engine with neither is still an II18nService', () => {
+      const service: II18nService = {
+        t: (key) => key,
+        getTranslations: () => ({}),
+        loadTranslations: () => {},
+        getLocales: () => [],
+      };
+
+      expect(service.replacePackageTranslations).toBeUndefined();
+      expect(service.replaceAuthoredTranslations).toBeUndefined();
+    });
+  });
 });

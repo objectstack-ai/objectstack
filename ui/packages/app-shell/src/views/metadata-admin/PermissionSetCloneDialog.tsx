@@ -74,6 +74,13 @@ export function PermissionSetCloneDialog({ source, sourcePackage, locale, onClos
   const t = (k: string) => translate(k, locale);
   const [name, setName] = React.useState('');
   const [label, setLabel] = React.useState('');
+  /**
+   * objectstack#41215 — the copy's description, in the administrator's own
+   * words. Always sent: left empty, the copy carries none, so a copy never
+   * shows the source's sentence in another language (its translation is keyed
+   * on the source's name, which the copy does not have).
+   */
+  const [description, setDescription] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   /** The server's refusal, verbatim. */
   const [refusal, setRefusal] = React.useState<string | null>(null);
@@ -100,7 +107,7 @@ export function PermissionSetCloneDialog({ source, sourcePackage, locale, onClos
     try {
       const cloned = await clonePermissionSet(
         source,
-        { name: name.trim(), label: label.trim() },
+        { name: name.trim(), label: label.trim(), description: description.trim() },
         (status) => tFormat('perm.clone.failedHttp', locale, { status }),
         fromPackage,
         intoPackage,
@@ -158,6 +165,17 @@ export function PermissionSetCloneDialog({ source, sourcePackage, locale, onClos
                 setConflict(null);
                 setLanding(null);
               }}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="perm-clone-description">{t('perm.clone.description')}</Label>
+            <Input
+              id="perm-clone-description"
+              value={description}
+              disabled={busy}
+              placeholder={t('perm.clone.descriptionHint')}
+              onChange={(e) => setDescription(e.target.value)}
+              data-testid="perm-clone-description"
             />
           </div>
           {refusal !== null && (

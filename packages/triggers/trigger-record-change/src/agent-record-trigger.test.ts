@@ -1,0 +1,562 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0165 D1–D3] The agent record trigger, against the real ObjectQL engine
+ * (its hook dispatch, its `previous` binding and its after-commit deferral)
+ * and the real automation engine's condition evaluator. Only the driver is a
+ * memory double, and only the dispatcher is the host's stand-in.
+ *
+ * What is pinned, one case each: a create hands over once; an update hands
+ * over once; a condition that does not hold hands nothing over; an update
+ * that touched only the write-back field hands nothing over; `skipTriggers`
+ * and `skipAutomations` hand nothing over; a dispatcher that throws or
+ * rejects leaves the save standing; a rolled-back unit hands nothing over,
+ * and a committed one hands over only once it commits; a condition that
+ * faults hands nothing over and is logged; a switched-off agent hands
+ * nothing over, and a disable switch that cannot be read hands nothing over
+ * and is logged; a save of an object whose package is disabled hands nothing
+ * over; an update of the write-back field alone on an object with a non-null
+ * formula hands nothing over; a condition written as a `{ dialect: 'cel',
+ * source }` envelope binds and fires; and the plugin binds nothing, saying so
+ * once, where no dispatcher is registered, re-reads the agents on
+ * `metadata:reloaded`, and binds nothing from a re-read that lands after it
+ * was destroyed.
+ */
+
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { AutomationEngine } from '@objectstack/service-automation';
+import { AGENT_RUN_DISPATCHER_SERVICE, type AgentRunDispatch, type IAgentRunDispatcher } from '@objectstack/spec/contracts';
+import { AgentRecordTrigger, agentTriggerBindingOf, changedBeyondWriteBack, type AgentTriggerDataEngine } from './agent-record-trigger.js';
+import { RecordChangeTrigger } from './record-change-trigger.js';
+import { RecordChangeTriggerPlugin } from './plugin.js';
+
+/** A few macrotask turns: the hand-over runs after the hook returns, off the save's path. */
+const settle = () => new Promise((r) => setTimeout(r, 15));
+
+/** Memory driver with transaction handles, so a unit opens, commits and rolls back. */
+function makeDriver(): any {
+  const stores = new Map<string, Map<string, Record<string, unknown>>>();
+  const storeFor = (o: string) => {
+    let s = stores.get(o);
+    if (!s) { s = new Map(); stores.set(o, s); }
+    return s;
+  };
+  let n = 0;
+  const matches = (row: any, where: any): boolean => {
+    if (!where || typeof where !== 'object') return true;
+    for (const [k, v] of Object.entries(where)) {
+      if (k.startsWith('$')) continue;
+      const exp = v && typeof v === 'object' && '$eq' in (v as any) ? (v as any).$eq : v;
+      if ((row[k] ?? null) !== (exp ?? null)) return false;
+    }
+    return true;
+  };
+  const sel = (o: string, ast: any) => [...storeFor(o).values()].filter((r) => matches(r, ast?.where));
+  return {
+    name: 'memory', version: '0', supports: { transactions: true },
+    async connect() {}, async disconnect() {}, async checkHealth() { return true; },
+    async execute() { return null; }, async syncSchema() {},
+    async create(o: string, data: any) {
+      n += 1; const id = data.id ?? `r_${n}`;
+      const full = { ...data, id }; storeFor(o).set(id, full); return { ...full };
+    },
+    async update(o: string, id: string, data: any) {
+      const cur = storeFor(o).get(id) ?? {}; const u = { ...cur, ...data, id };
+      storeFor(o).set(id, u); return { ...u };
+    },
+    async find(o: string, ast: any) {
+      const rows = sel(o, ast);
+      const page = typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
+      return page.map((r) => ({ ...r }));
+    },
+    async findOne(o: string, ast: any) { const [r] = sel(o, ast); return r ? { ...r } : null; },
+    async delete(o: string, id: string) { return storeFor(o).delete(id); },
+    async count(o: string, ast: any) { return sel(o, ast).length; },
+    async upsert(o: string, d: any) { return this.create(o, d); },
+    async bulkCreate(o: string, rows: any[]) { return Promise.all(rows.map((r) => this.create(o, r))); },
+    async bulkUpdate() { return []; }, async bulkDelete() {},
+    async updateMany(o: string, ast: any, data: any) {
+      const rows = sel(o, ast);
+      for (const r of rows) storeFor(o).set(r.id as string, { ...r, ...data, id: r.id });
+      return rows.length;
+    },
+    async deleteMany(o: string, ast: any) {
+      const rows = sel(o, ast);
+      for (const r of rows) storeFor(o).delete(r.id as string);
+      return rows.length;
+    },
+    async beginTransaction() { return { tx: Symbol('tx') }; },
+    async commit() {}, async rollback() {},
+  };
+}
+
+const TICKET = {
+  name: 'ticket',
+  label: 'Ticket',
+  fields: {
+    title: { type: 'text', label: 'Title' },
+    status: { type: 'text', label: 'Status' },
+    summary: { type: 'textarea', label: 'Summary' },
+    stamp: { type: 'text', label: 'Stamp', readonly: true, system: true },
+  },
+};
+
+/**
+ * The ticket with a read-time `formula`: the engine hydrates it onto the
+ * after-row of every write (`hydrateWriteFormulas`) and never onto the
+ * pre-image it binds as `previous` (a raw read). Non-null on every row.
+ */
+const TICKET_WITH_FORMULA = {
+  ...TICKET,
+  fields: {
+    ...TICKET.fields,
+    is_open: { type: 'formula', label: 'Open', expression: { dialect: 'cel', source: "record.status == 'open'" } },
+  },
+};
+
+const ACTIVATION = {
+  name: 'sys_metadata_activation',
+  label: 'Activation',
+  fields: {
+    metadata_type: { type: 'text', label: 'Type' },
+    name: { type: 'text', label: 'Name' },
+    package_id: { type: 'text', label: 'Package' },
+    active: { type: 'boolean', label: 'Active' },
+  },
+};
+
+/** The registry's package-lifecycle members the disabled-package pin drives — public on the concrete registry. */
+type PackageLifecycleRegistry = {
+  installPackage(manifest: Record<string, unknown>, source: 'code'): unknown;
+  disablePackage(id: string): unknown;
+  enablePackage(id: string): unknown;
+};
+
+function makeLogger() {
+  return { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+}
+
+function makeDispatcher(impl?: (m: AgentRunDispatch) => void | Promise<void>) {
+  const sent: AgentRunDispatch[] = [];
+  const dispatcher: IAgentRunDispatcher = {
+    dispatch: vi.fn(async (m: AgentRunDispatch) => {
+      sent.push(m);
+      if (impl) await impl(m);
+    }),
+  };
+  return { dispatcher, sent };
+}
+
+async function rig(opts: {
+  agent?: Record<string, unknown>;
+  dispatch?: (m: AgentRunDispatch) => void | Promise<void>;
+  activation?: boolean;
+  /** The ticket's definition; `TICKET` by default. */
+  object?: Record<string, unknown>;
+  /** Register the ticket under this installed package instead of the bare `test` owner. */
+  pkg?: string;
+} = {}) {
+  const engine = new ObjectQL();
+  engine.registerDriver(makeDriver(), true);
+  await engine.init();
+  if (opts.pkg) {
+    (engine.registry as unknown as PackageLifecycleRegistry).installPackage(
+      { id: opts.pkg, name: opts.pkg, version: '1.0.0', type: 'module' },
+      'code',
+    );
+  }
+  engine.registry.registerObject((opts.object ?? TICKET) as any, opts.pkg ?? 'test');
+  if (opts.activation) engine.registry.registerObject(ACTIVATION as any, 'test');
+  const logger = makeLogger();
+  const { dispatcher, sent } = makeDispatcher(opts.dispatch);
+  const automation = new AutomationEngine(logger as any);
+  const roots = new RecordChangeTrigger(engine as unknown as AgentTriggerDataEngine, logger);
+  const trigger = new AgentRecordTrigger(engine as unknown as AgentTriggerDataEngine, dispatcher, logger, {
+    evaluator: () => automation,
+    conditionRoots: (o, c, s) => roots.conditionRoots(o, c, s),
+  });
+  trigger.sync([
+    opts.agent ?? {
+      name: 'ticket_summary',
+      label: 'Summary',
+      instructions: 'Summarise.',
+      writeBack: { object: 'ticket', field: 'summary' },
+      trigger: { on: 'write' },
+    },
+  ]);
+  const ctx = { userId: 'u1', tenantId: 'org_1' };
+  return { engine, logger, dispatcher, sent, trigger, ctx };
+}
+
+describe('[ADR-0165 D3] a save hands the dispatcher one message, after it commits', () => {
+  it('a create hands over once, with the agent, object, record id, event and organization', async () => {
+    const r = await rig();
+    await r.engine.insert('ticket', { id: 't1', title: 'Printer on fire', status: 'open' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent).toEqual([{ agent: 'ticket_summary', object: 'ticket', recordId: 't1', event: 'create', organizationId: 'org_1' }]);
+  });
+
+  it('an update hands over once, as `update`', async () => {
+    const r = await rig();
+    await r.engine.insert('ticket', { id: 't1', title: 'A', status: 'open' }, { context: { ...r.ctx, skipTriggers: true } } as any);
+    await r.engine.update('ticket', { status: 'closed' }, { where: { id: 't1' }, context: r.ctx } as any);
+    await settle();
+    expect(r.sent).toEqual([{ agent: 'ticket_summary', object: 'ticket', recordId: 't1', event: 'update', organizationId: 'org_1' }]);
+  });
+
+  it("`on: 'create'` does not fire on an update, and `on: 'update'` does not fire on a create", async () => {
+    const c = await rig({ agent: { name: 'a', writeBack: { object: 'ticket', field: 'summary' }, trigger: { on: 'create' } } });
+    await c.engine.insert('ticket', { id: 't1', title: 'A' }, { context: c.ctx } as any);
+    await c.engine.update('ticket', { title: 'B' }, { where: { id: 't1' }, context: c.ctx } as any);
+    await settle();
+    expect(c.sent.map((m) => m.event)).toEqual(['create']);
+    const u = await rig({ agent: { name: 'a', writeBack: { object: 'ticket', field: 'summary' }, trigger: { on: 'update' } } });
+    await u.engine.insert('ticket', { id: 't1', title: 'A' }, { context: u.ctx } as any);
+    await u.engine.update('ticket', { title: 'B' }, { where: { id: 't1' }, context: u.ctx } as any);
+    await settle();
+    expect(u.sent.map((m) => m.event)).toEqual(['update']);
+  });
+
+  it('a rolled-back unit hands nothing over; a committed unit hands over only once it commits', async () => {
+    const r = await rig();
+    // The engine's ambient unit (ADR-0034): a write inside the callback joins it.
+    await expect(r.engine.transaction(async () => {
+      await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
+      throw new Error('undo');
+    })).rejects.toThrow('undo');
+    await settle();
+    expect(r.sent).toEqual([]);
+
+    let seenInsideUnit = -1;
+    await r.engine.transaction(async () => {
+      await r.engine.insert('ticket', { id: 't2', title: 'B' }, { context: r.ctx } as any);
+      await settle();
+      seenInsideUnit = r.sent.length;
+    });
+    await settle();
+    expect(seenInsideUnit).toBe(0);
+    expect(r.sent.map((m) => m.recordId)).toEqual(['t2']);
+  });
+});
+
+describe('[ADR-0165 D2] the per-save checks', () => {
+  it('a condition that does not hold hands nothing over; one that holds hands over', async () => {
+    const r = await rig({
+      agent: {
+        name: 'a',
+        writeBack: { object: 'ticket', field: 'summary' },
+        trigger: { on: 'write', condition: "record.status == 'open' && previous.status != 'open'" },
+      },
+    });
+    await r.engine.insert('ticket', { id: 't1', title: 'A', status: 'new' }, { context: r.ctx } as any);
+    await r.engine.update('ticket', { title: 'B' }, { where: { id: 't1' }, context: r.ctx } as any);
+    await settle();
+    expect(r.sent).toEqual([]);
+    await r.engine.update('ticket', { status: 'open' }, { where: { id: 't1' }, context: r.ctx } as any);
+    await settle();
+    expect(r.sent.map((m) => [m.recordId, m.event])).toEqual([['t1', 'update']]);
+  });
+
+  it('a condition that faults hands nothing over and is logged with its source', async () => {
+    const r = await rig({
+      agent: { name: 'a', writeBack: { object: 'ticket', field: 'summary' }, trigger: { on: 'create', condition: 'record.status ==' } },
+    });
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent).toEqual([]);
+    const logged = r.logger.error.mock.calls.map((c) => String(c[0]));
+    expect(logged.some((l) => l.includes("agent 'a'") && l.includes('source: `record.status ==`'))).toBe(true);
+  });
+
+  it('an update that touched only the write-back field hands nothing over (the agent\'s own answer, or a person correcting it)', async () => {
+    const r = await rig();
+    await r.engine.insert('ticket', { id: 't1', title: 'A', status: 'open' }, { context: { ...r.ctx, skipTriggers: true } } as any);
+    await r.engine.update('ticket', { summary: 'The printer is on fire.' }, { where: { id: 't1' }, context: r.ctx } as any);
+    // A platform-stamped field (readonly + system) changing beside it is not counted either.
+    await r.engine.update('ticket', { summary: 'Fixed.', stamp: 'x' }, { where: { id: 't1' }, context: { ...r.ctx, isSystem: true } } as any);
+    // Writing a field to the value it already holds is no change.
+    await r.engine.update('ticket', { summary: 'Again.', title: 'A' }, { where: { id: 't1' }, context: r.ctx } as any);
+    await settle();
+    expect(r.sent).toEqual([]);
+    await r.engine.update('ticket', { summary: 'Both.', title: 'B' }, { where: { id: 't1' }, context: r.ctx } as any);
+    await settle();
+    expect(r.sent.map((m) => m.event)).toEqual(['update']);
+  });
+
+  it('`skipTriggers` and `skipAutomations` hand nothing over', async () => {
+    const r = await rig();
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: { ...r.ctx, skipTriggers: true } } as any);
+    await r.engine.insert('ticket', { id: 't2', title: 'B' }, { context: { ...r.ctx, isSystem: true, skipAutomations: true } } as any);
+    await settle();
+    expect(r.sent).toEqual([]);
+  });
+
+  it('a switched-off agent hands nothing over; switched back on, it does', async () => {
+    const r = await rig({ activation: true });
+    await r.engine.insert('sys_metadata_activation', { id: 'act1', metadata_type: 'agent', name: 'ticket_summary', active: false }, { context: { isSystem: true } } as any);
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent).toEqual([]);
+    await r.engine.update('sys_metadata_activation', { active: true }, { where: { id: 'act1' }, context: { isSystem: true } } as any);
+    await r.engine.insert('ticket', { id: 't2', title: 'B' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent.map((m) => m.recordId)).toEqual(['t2']);
+  });
+
+  it('a disable switch that cannot be read hands nothing over (fails closed), and the error is logged', async () => {
+    const r = await rig({ activation: true });
+    const find = r.engine.find.bind(r.engine);
+    vi.spyOn(r.engine, 'find').mockImplementation(async (object: string, ...rest: any[]) => {
+      if (object === 'sys_metadata_activation') throw new Error('ledger unreachable');
+      return (find as any)(object, ...rest);
+    });
+    const saved = await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
+    await settle();
+    expect(saved).toMatchObject({ id: 't1' });
+    expect(r.dispatcher.dispatch).not.toHaveBeenCalled();
+    const logged = r.logger.error.mock.calls.map((c) => String(c[0]));
+    expect(logged.some((l) => l.includes("agent 'ticket_summary'") && l.includes('disable switch could not be read') && l.includes('ledger unreachable')))
+      .toBe(true);
+  });
+
+  it("a save of an object whose package is disabled hands nothing over; re-enabled, it does (D2 line 4)", async () => {
+    const PKG = 'com.qa.agent_trigger';
+    const r = await rig({ pkg: PKG });
+    const lifecycle = r.engine.registry as unknown as PackageLifecycleRegistry;
+    expect(lifecycle.disablePackage(PKG), 'precondition: disabled').toBeTruthy();
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent).toEqual([]);
+    expect(await r.engine.findOne('ticket', { where: { id: 't1' }, context: { isSystem: true } }), 'the save itself stands').toMatchObject({ title: 'A' });
+    expect(lifecycle.enablePackage(PKG), 'precondition: enabled').toBeTruthy();
+    await r.engine.insert('ticket', { id: 't2', title: 'B' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent.map((m) => m.recordId)).toEqual(['t2']);
+  });
+
+  it('an update of the write-back field alone hands nothing over on an object with a non-null formula; a real change hands over one', async () => {
+    const r = await rig({ object: TICKET_WITH_FORMULA });
+    await r.engine.insert('ticket', { id: 't1', title: 'A', status: 'open' }, { context: { ...r.ctx, skipTriggers: true } } as any);
+    // The precondition the pin stands on: the engine serves the formula, non-null.
+    expect(await r.engine.findOne('ticket', { where: { id: 't1' }, context: { isSystem: true } })).toMatchObject({ is_open: true });
+    // The agent's own answer landing: the write-back field alone.
+    await r.engine.update('ticket', { summary: 'The printer is on fire.' }, { where: { id: 't1' }, context: r.ctx } as any);
+    await settle();
+    expect(r.sent).toEqual([]);
+    await r.engine.update('ticket', { title: 'B' }, { where: { id: 't1' }, context: r.ctx } as any);
+    await settle();
+    expect(r.sent.map((m) => [m.recordId, m.event])).toEqual([['t1', 'update']]);
+  });
+
+  it("a condition written as a `{ dialect: 'cel', source }` envelope binds and is evaluated like the bare string", async () => {
+    const r = await rig({
+      agent: {
+        name: 'a',
+        writeBack: { object: 'ticket', field: 'summary' },
+        trigger: { on: 'create', condition: { dialect: 'cel', source: "record.status == 'open'" } },
+      },
+    });
+    expect(r.trigger.boundAgents()).toEqual(['a']);
+    await r.engine.insert('ticket', { id: 't1', title: 'A', status: 'new' }, { context: r.ctx } as any);
+    await r.engine.insert('ticket', { id: 't2', title: 'B', status: 'open' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent.map((m) => m.recordId)).toEqual(['t2']);
+  });
+});
+
+describe('[ADR-0165 D3] a dispatch that fails never fails the save', () => {
+  it('a dispatcher that throws: the save succeeds, the row is stored, and the failure is logged', async () => {
+    const r = await rig({ dispatch: () => { throw new Error('queue down'); } });
+    const saved = await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
+    await settle();
+    expect(saved).toMatchObject({ id: 't1' });
+    expect(await r.engine.findOne('ticket', { where: { id: 't1' }, context: { isSystem: true } })).toMatchObject({ title: 'A' });
+    expect(r.dispatcher.dispatch).toHaveBeenCalledTimes(1);
+    expect(r.logger.error.mock.calls.some((c) => String(c[0]).includes('queue down'))).toBe(true);
+  });
+
+  it('a dispatcher that rejects: the save succeeds and the failure is logged', async () => {
+    const r = await rig({ dispatch: async () => { throw new Error('quota'); } });
+    await expect(r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any)).resolves.toMatchObject({ id: 't1' });
+    await settle();
+    expect(r.logger.error.mock.calls.some((c) => String(c[0]).includes('quota'))).toBe(true);
+  });
+});
+
+describe('[ADR-0165 D2 line 2] what is bound', () => {
+  it('binds a published trigger with a writeBack; skips an inactive agent, one with no trigger, and residue with no writeBack', () => {
+    expect(agentTriggerBindingOf({ name: 'a', writeBack: { object: 'ticket', field: 'summary' }, trigger: { on: 'update' } }).binding)
+      .toEqual({ agent: 'a', on: 'update', object: 'ticket', field: 'summary' });
+    expect(agentTriggerBindingOf({ name: 'a', active: false, writeBack: { object: 'ticket', field: 'summary' }, trigger: { on: 'update' } })).toEqual({});
+    expect(agentTriggerBindingOf({ name: 'a', writeBack: { object: 'ticket', field: 'summary' } })).toEqual({});
+    expect(agentTriggerBindingOf({ name: 'a', trigger: { on: 'create' } }).skip).toContain('no writeBack');
+    expect(agentTriggerBindingOf({ name: 'a', writeBack: { object: 'ticket', field: 'summary' }, trigger: { on: 'delete' } }).skip).toContain('`on`');
+  });
+
+  it('reads the condition in both evaluated-slot shapes, and skips a blank or non-CEL residue rather than binding a trigger that never fires', () => {
+    const wb = { object: 'ticket', field: 'summary' };
+    expect(agentTriggerBindingOf({ name: 'a', writeBack: wb, trigger: { on: 'update', condition: "record.x == 1" } }).binding?.condition)
+      .toBe('record.x == 1');
+    expect(agentTriggerBindingOf({ name: 'a', writeBack: wb, trigger: { on: 'update', condition: { dialect: 'cel', source: 'record.x == 1' } } }).binding?.condition)
+      .toBe('record.x == 1');
+    for (const condition of ['   ', '', { dialect: 'cel', source: ' \t ' }, { dialect: 'template', source: 'x' }, { dialect: 'cel', ast: {} }]) {
+      const read = agentTriggerBindingOf({ name: 'a', writeBack: wb, trigger: { on: 'update', condition } });
+      expect(read.binding, JSON.stringify(condition)).toBeUndefined();
+      expect(read.skip, JSON.stringify(condition)).toContain('`condition`');
+    }
+  });
+
+  it('sync unbinds an agent that left the published set, and an inactive one', async () => {
+    const r = await rig();
+    expect(r.trigger.boundAgents()).toEqual(['ticket_summary']);
+    r.trigger.sync([{ name: 'ticket_summary', active: false, writeBack: { object: 'ticket', field: 'summary' }, trigger: { on: 'write' } }]);
+    expect(r.trigger.boundAgents()).toEqual([]);
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent).toEqual([]);
+  });
+
+  it('changedBeyondWriteBack: no pre-image means a payload naming a counted field is a change', () => {
+    expect(changedBeyondWriteBack({ input: { data: { summary: 'x' } } } as any, 'summary')).toBe(false);
+    expect(changedBeyondWriteBack({ input: { data: { summary: 'x', title: 'y' } } } as any, 'summary')).toBe(true);
+    expect(changedBeyondWriteBack({ input: { data: { updated_at: new Date() } }, previous: { updated_at: null } } as any, 'summary')).toBe(false);
+    expect(changedBeyondWriteBack({ input: { data: { due: new Date('2026-01-01T00:00:00.000Z') } }, previous: { due: '2026-01-01T00:00:00.000Z' } } as any, 'summary')).toBe(false);
+  });
+
+  it('changedBeyondWriteBack: compares only the fields the write named; a value hydrated onto the after-row alone, and a computed field, are not changes', () => {
+    const declared = { is_open: { type: 'formula' }, total: { type: 'summary' }, title: { type: 'text' } };
+    // The after-row carries a formula the pre-image does not: the write named only the write-back field.
+    // Judged with no declared fields, so the payload-keys rule alone answers it.
+    expect(changedBeyondWriteBack({
+      input: { data: { summary: 'x' } }, result: { id: 't1', summary: 'x', is_open: true, title: 'A' }, previous: { id: 't1', summary: null, title: 'A' },
+    } as any, 'summary')).toBe(false);
+    // A computed field named in the payload is not counted either.
+    expect(changedBeyondWriteBack({ input: { data: { summary: 'x', total: 3 } }, previous: { total: 1 } } as any, 'summary', declared)).toBe(false);
+    // A named field whose stored value moved is a change, judged by the after-row's value.
+    expect(changedBeyondWriteBack({
+      input: { data: { summary: 'x', title: 'b' } }, result: { title: 'B' }, previous: { title: 'A' },
+    } as any, 'summary', declared)).toBe(true);
+  });
+});
+
+describe('[ADR-0165 D3] the plugin binds only where a dispatcher is registered', () => {
+  const AGENTS = [{ name: 'ticket_summary', writeBack: { object: 'ticket', field: 'summary' }, trigger: { on: 'create' } }];
+
+  /** The plugin started on a hand-built context: its services, its hooks, its logger. */
+  async function start(services: Record<string, unknown>) {
+    const engine = new ObjectQL();
+    engine.registerDriver(makeDriver(), true);
+    await engine.init();
+    engine.registry.registerObject(TICKET as any, 'test');
+    const hooks = new Map<string, Array<() => Promise<void>>>();
+    const logger = makeLogger();
+    const all: Record<string, unknown> = { objectql: engine, ...services };
+    const ctx = {
+      hook: (name: string, fn: () => Promise<void>) => { hooks.set(name, [...(hooks.get(name) ?? []), fn]); },
+      getService: (name: string) => {
+        if (!(name in all)) throw new Error(`no ${name}`);
+        return all[name];
+      },
+      logger,
+    };
+    const plugin = new RecordChangeTriggerPlugin();
+    await plugin.start(ctx as any);
+    for (const fn of hooks.get('kernel:ready') ?? []) await fn();
+    return { engine, plugin, logger, hooks };
+  }
+
+  const agentHooks = (engine: ObjectQL) =>
+    ['afterInsert', 'afterUpdate'].flatMap((e) => ((engine as any).hooks.get(e) ?? []) as Array<{ packageId?: string }>)
+      .filter((h) => String(h.packageId ?? '').startsWith('com.objectstack.trigger.agent-record'));
+
+  it('no dispatcher: no hook bound for any agent, the agents are not even read, and one log line says so', async () => {
+    const protocol = { getMetaItemsForExecution: vi.fn(async () => ({ items: AGENTS })) };
+    const { engine, plugin, logger } = await start({ protocol });
+    expect((plugin as any).agentTrigger).toBeUndefined();
+    expect(protocol.getMetaItemsForExecution).not.toHaveBeenCalled();
+    expect(agentHooks(engine)).toEqual([]);
+    const lines = [...logger.info.mock.calls, ...logger.warn.mock.calls].map((c) => String(c[0]))
+      .filter((l) => l.includes('agent-run dispatcher'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('no agent runs in the background');
+  });
+
+  it('a dispatcher: the published agent with a trigger is bound, a draft changes nothing, a delete re-syncs it away', async () => {
+    let listener: ((evt: unknown) => void) | undefined;
+    let agents: unknown[] = AGENTS;
+    const protocol = {
+      getMetaItemsForExecution: vi.fn(async () => ({ items: agents })),
+      onMetadataMutation: (l: (evt: unknown) => void) => { listener = l; return () => { listener = undefined; }; },
+    };
+    const { dispatcher, sent } = makeDispatcher();
+    const { engine, plugin } = await start({ protocol, [AGENT_RUN_DISPATCHER_SERVICE]: dispatcher });
+    expect(protocol.getMetaItemsForExecution).toHaveBeenCalledWith({ type: 'agent' });
+    expect(agentHooks(engine)).toHaveLength(1);
+    await engine.insert('ticket', { id: 't1', title: 'A' }, { context: { userId: 'u1' } } as any);
+    await settle();
+    expect(sent.map((m) => m.recordId)).toEqual(['t1']);
+
+    agents = [];
+    listener!({ type: 'agent', name: 'ticket_summary', state: 'draft' });
+    await settle();
+    expect(agentHooks(engine)).toHaveLength(1);
+    listener!({ type: 'agent', name: 'ticket_summary', state: 'deleted' });
+    await settle();
+    expect(agentHooks(engine)).toEqual([]);
+
+    await plugin.destroy();
+    expect(listener).toBeUndefined();
+  });
+
+  it('`metadata:reloaded` re-reads the published agents and re-binds: a trigger published by a reload is bound, one removed is unbound', async () => {
+    let agents: unknown[] = [];
+    // No mutation signal: the reload is the only way this protocol's change is seen.
+    const protocol = { getMetaItemsForExecution: vi.fn(async () => ({ items: agents })) };
+    const { dispatcher, sent } = makeDispatcher();
+    const { engine, plugin, hooks } = await start({ protocol, [AGENT_RUN_DISPATCHER_SERVICE]: dispatcher });
+    expect(agentHooks(engine)).toEqual([]);
+
+    const reload = async () => { for (const fn of hooks.get('metadata:reloaded') ?? []) await fn(); };
+    agents = AGENTS;
+    await reload();
+    expect(protocol.getMetaItemsForExecution).toHaveBeenCalledTimes(2);
+    expect(agentHooks(engine)).toHaveLength(1);
+    await engine.insert('ticket', { id: 't1', title: 'A' }, { context: { userId: 'u1' } } as any);
+    await settle();
+    expect(sent.map((m) => m.recordId)).toEqual(['t1']);
+
+    agents = [];
+    await reload();
+    expect(agentHooks(engine)).toEqual([]);
+
+    // After destroy a reload binds nothing.
+    await plugin.destroy();
+    agents = AGENTS;
+    await reload();
+    expect(agentHooks(engine)).toEqual([]);
+  });
+
+  it('a re-read still in flight when the plugin is destroyed binds nothing once it lands', async () => {
+    let release: (() => void) | undefined;
+    const protocol = {
+      getMetaItemsForExecution: vi.fn(async () => ({ items: [] as unknown[] })),
+    };
+    const { dispatcher } = makeDispatcher();
+    const { engine, plugin, hooks } = await start({ protocol, [AGENT_RUN_DISPATCHER_SERVICE]: dispatcher });
+    protocol.getMetaItemsForExecution.mockImplementationOnce(
+      () => new Promise((resolve) => { release = () => resolve({ items: AGENTS }); }),
+    );
+    const reloading = Promise.all((hooks.get('metadata:reloaded') ?? []).map((fn) => fn()));
+    await settle();
+    expect(release, 'precondition: the re-read is in flight').toBeTypeOf('function');
+    await plugin.destroy();
+    release!();
+    await reloading;
+    expect(agentHooks(engine)).toEqual([]);
+  });
+});
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+});

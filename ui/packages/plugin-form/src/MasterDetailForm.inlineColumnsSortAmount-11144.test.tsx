@@ -21,6 +21,10 @@
  * `amountField`). So a line created or dragged in that grid carried no
  * `position`, and without `inlineAmountField` no running total rendered.
  *
+ * The amount field is never DERIVED (ruling 7720512413): it is the FK's
+ * declared `inlineAmountField`, which `deriveDetail` reads off the child
+ * schema on both branches. With no declaration there is no running total.
+ *
  * The fixture is the showcase invoice line's shape: identity-only `{ name }`
  * columns, a `position` number field that is not a column, a computed currency
  * `amount`, and a header `tax_rate`, so the Subtotal / Tax / Total stack is
@@ -70,6 +74,11 @@ function lineSchema(extra: Record<string, unknown> = {}) {
     },
   };
 }
+
+/** The showcase invoice line, whose FK declares `inlineAmountField: 'amount'`. */
+const DECLARED_CHILD = lineSchema({
+  invoice: { type: 'master_detail', label: 'Invoice', reference: PARENT, inlineEdit: 'grid', inlineAmountField: 'amount' },
+});
 
 /** What `attachInlineSubforms` builds for a relationship field with identity-only `inlineColumns`. */
 const INLINE_COLUMNS = {
@@ -170,9 +179,9 @@ async function enterReorderAndSave(detail: Record<string, unknown>, child = line
 
 describe('a master-detail child with authored inline columns derives its sort and amount fields (objectui#11144)', () => {
   it('the showcase-shaped subform stamps `position` on created and reordered lines, and shows the running total', async () => {
-    const run = await enterReorderAndSave(INLINE_COLUMNS);
+    const run = await enterReorderAndSave(INLINE_COLUMNS, DECLARED_CHILD);
     // One comparison, so a failure shows both halves: the order the save
-    // persists, and A (2 x 5) + B (1 x 3) summed from the derived `amount`.
+    // persists, and A (2 x 5) + B (1 x 3) summed from the declared `amount`.
     expect({ lines: run.lines.map((l) => [l.description, l.position]), subtotal: run.subtotal }).toEqual({
       lines: [
         ['B', 0],
@@ -183,7 +192,7 @@ describe('a master-detail child with authored inline columns derives its sort an
   });
 
   it('CONTROL: the same child with no inline columns (the derive branch) behaves the same', async () => {
-    const run = await enterReorderAndSave(NO_INLINE_COLUMNS);
+    const run = await enterReorderAndSave(NO_INLINE_COLUMNS, DECLARED_CHILD);
     expect({ lines: run.lines.map((l) => [l.description, l.position]), subtotal: run.subtotal }).toEqual({
       lines: [
         ['B', 0],
@@ -193,9 +202,18 @@ describe('a master-detail child with authored inline columns derives its sort an
     });
   });
 
-  it('an authored amount field (`inlineAmountField`) wins over the derived one', async () => {
-    const run = await enterReorderAndSave({ ...INLINE_COLUMNS, amountField: 'unit_price' });
-    // 5 + 3 from `unit_price`, not 10 + 3 from the derived `amount`.
+  it('no `inlineAmountField` declared: no totals stack, on either branch, though `amount` is a computed currency column', async () => {
+    const authored = await enterReorderAndSave(INLINE_COLUMNS);
+    cleanup();
+    const derived = await enterReorderAndSave(NO_INLINE_COLUMNS);
+    expect({ authored: authored.subtotal, derived: derived.subtotal }).toEqual({ authored: null, derived: null });
+    // The sort half is unaffected.
+    expect(authored.lines.map((l) => l.position)).toEqual([0, 1]);
+  });
+
+  it("an authored amount field (a page entry's `amountField`) wins over the FK's declared one", async () => {
+    const run = await enterReorderAndSave({ ...INLINE_COLUMNS, amountField: 'unit_price' }, DECLARED_CHILD);
+    // 5 + 3 from `unit_price`, not 10 + 3 from the declared `amount`.
     expect(run.subtotal).toBe('8.00');
     expect(run.lines.map((l) => l.position)).toEqual([0, 1]);
   });

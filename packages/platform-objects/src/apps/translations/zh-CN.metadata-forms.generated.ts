@@ -3314,6 +3314,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "回写",
         description: "运行结果写回到所运行记录的哪个位置。"
       },
+      trigger: {
+        label: "后台触发",
+        description: "记录新建或修改时，代理在后台自动运行。"
+      },
       access: {
         label: "安全",
         description: "代理每次运行时应用的防护措施与内容策略。"
@@ -3371,6 +3375,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       writeBack: {
         label: "回写字段",
         helpText: "运行结果写入的对象及其文本、多行文本或 Markdown 字段。对象或字段不存在、或字段为其他类型时，发布会被拒绝。"
+      },
+      trigger: {
+        label: "触发器",
+        helpText: "代理何时在后台运行：回写对象的记录新建（create）、修改（update）或两者之一（write）时，且可选的 CEL 条件（基于 record 和 previous）成立。需要先设置回写目标。只改了回写字段的编辑不会触发运行。仅在部署提供后台运行服务时生效。"
       },
       guardrails: {
         label: "护栏",

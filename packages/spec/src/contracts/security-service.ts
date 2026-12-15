@@ -154,6 +154,103 @@ export interface PositionGrantSummary {
   permissionSets: Array<{ name: string; via: PositionGrantVia }>;
 }
 
+/** One permission set, as {@link ISecurityService.describePermissionSetUsage} describes it. */
+export interface PermissionSetUsageSummary {
+  /** The permission set's machine name. */
+  permissionSet: string;
+  /**
+   * The positions whose definition grants the set IN FORCE, in catalog order:
+   * a switched-off position or set grants nothing, so it is not listed.
+   */
+  positions: string[];
+  /**
+   * How many distinct people the set reaches in the caller's active
+   * organization — through those positions or a direct grant in force, each
+   * person counted once. `null` when no count is a fact here: no active
+   * organization, a read that came back truncated, or a caller who may not
+   * read the assignment rows (`sys_user_position` and
+   * `sys_user_permission_set`).
+   */
+  holderCount: number | null;
+  /** How many of them hold it by a direct grant; `null` exactly when `holderCount` is. */
+  directHolderCount: number | null;
+}
+
+/**
+ * How a permission set reaches the principal
+ * {@link ISecurityService.describePositionObjectAccess} describes:
+ *
+ * - `position` — the described position's definition names it, in force: a
+ *   set {@link PositionGrantSummary.permissionSets} lists for that position.
+ * - `everyone` — the `everyone` audience anchor's definition names it, in
+ *   force (only with `includeEveryone`).
+ * - `baseline` — the human baseline the security service adds for every
+ *   authenticated member (`member_default` and the composed default sets, or
+ *   `external_default` for a holder of `org_external`): with
+ *   `includeEveryone`, and always on `everyone`'s own description.
+ */
+export type PositionObjectAccessSetVia = 'position' | 'everyone' | 'baseline';
+
+/** One permission set in {@link PositionObjectAccess.permissionSets}. */
+export interface PositionObjectAccessSet {
+  /** The permission set's machine name. */
+  name: string;
+  /** The first way it reaches the described principal, in the order of {@link PositionObjectAccessSetVia}. */
+  via: PositionObjectAccessSetVia;
+}
+
+/** One object in {@link PositionObjectAccess.objects}. */
+export interface PositionObjectAccessEntry {
+  /** The object's machine name. */
+  object: string;
+  /** Each verb as the effective object-permission map answers it (`objectPermissionGrants`). */
+  allowRead: boolean;
+  allowCreate: boolean;
+  allowEdit: boolean;
+  allowDelete: boolean;
+  allowExport: boolean;
+  allowTransfer: boolean;
+  /**
+   * The record depth the sets DECLARE for reading, widest wins, as the
+   * permission evaluator reads it (`org` on a View All or Modify All grant). `null` when the
+   * object grants no read, or when no set declares a depth, so the object's
+   * own default record visibility decides.
+   */
+  readScope: ObjectAccessScope | null;
+  /** The same for writing (`org` on `modifyAllRecords`); `null` with no edit or delete. */
+  writeScope: ObjectAccessScope | null;
+  /**
+   * The sets in {@link PositionObjectAccess.permissionSets} that, each on its
+   * own, grant at least one verb on the object, by the permission evaluator's
+   * verdict — the attribution `explain` reports — in that list's order.
+   */
+  grantedBy: string[];
+}
+
+/** Return shape of {@link ISecurityService.describePositionObjectAccess}. */
+export interface PositionObjectAccess {
+  /** The position described. */
+  position: string;
+  /**
+   * Whether the description was widened to what every member also has: the
+   * human baseline, and the `everyone` anchor's sets for a position whose
+   * holders hold `everyone` (an external position's do not, so it gains the
+   * external baseline only). Always `false` for `everyone` and `guest`
+   * themselves; `everyone`'s own description always carries the member
+   * baseline (`via: 'baseline'`).
+   */
+  includesEveryone: boolean;
+  /** The sets the description is computed from, each once, in resolution order. */
+  permissionSets: PositionObjectAccessSet[];
+  /**
+   * Every object the sets grant at least one verb on, by object name: the
+   * registered objects a wildcard reaches, and every object a set names
+   * explicitly, registered or not. An object whose owning package is disabled
+   * is not listed.
+   */
+  objects: PositionObjectAccessEntry[];
+}
+
 /**
  * How a permission set reaches a user, in {@link EffectivePermissionSet}. One
  * kind per channel through which the resolver enforcement uses
@@ -1026,6 +1123,63 @@ export interface ISecurityService {
     positions: readonly string[],
     context?: SecurityContext,
   ): Promise<PositionGrantSummary[]>;
+
+  /**
+   * [#41279, #41282 ruling ①] What a holder of `position` ALONE is granted, per
+   * object — the position page's 能做什么 tab, and the one computation the
+   * access overview's 谁能用 column is built from, so the two cannot disagree.
+   *
+   * The sets are the position's own, in force, exactly as
+   * {@link describePositionGrants} lists them; with `includeEveryone`, also the
+   * `everyone` anchor's and the human baseline a member is given. They run
+   * through the ONE effective object-permission merge
+   * ({@link getEffectiveObjectPermissions}' map, same schema source), and the
+   * record depth and the per-set attribution are the permission evaluator's
+   * own readings. Nothing here is a second copy of a rule, and nothing reads
+   * or counts a holder.
+   *
+   * Admits only a holder of `studio.access` — the capability the Setup
+   * access pages ask — or a system caller, and refuses anyone else before
+   * reading anything (`PermissionDeniedError`, `403 PERMISSION_DENIED` at the
+   * REST door); `setup.access` alone does not admit it. The answer lists
+   * every registered object the position reaches, including objects the
+   * caller's own registry read may withhold, so it is an access
+   * administrator's read, not a catalog read. A name that names no position
+   * is described like any other: no sets, no objects.
+   *
+   * **THROWS on a read failure** — a set that could not be read is never
+   * reported as no grant.
+   *
+   * **OPTIONAL, and absence is a defined state.** A consumer feature-detects
+   * and serves no description at all, ⛔ never an empty one.
+   */
+  describePositionObjectAccess?(
+    position: string,
+    options?: { includeEveryone?: boolean },
+    context?: SecurityContext,
+  ): Promise<PositionObjectAccess>;
+
+  /**
+   * [objectstack#41280] Describe `permissionSets` by whom they reach, as the
+   * resolver enforces it: per set, the positions that grant it in force and how
+   * many people it reaches in the caller's active organization. Setup's
+   * permission-set list reads this, so "used by N positions · N people" is the
+   * enforcement path's answer, never a client's sum.
+   *
+   * Answers one {@link PermissionSetUsageSummary} per name, in input order. A
+   * name no position grants and no one holds is described like any other: no
+   * positions, and `0` people where a count is a fact.
+   *
+   * **THROWS on a read failure** — a count that could not be read is never
+   * reported as `0`.
+   *
+   * **OPTIONAL, and absence is a defined state.** A consumer feature-detects
+   * and then serves no description at all, ⛔ never an empty one.
+   */
+  describePermissionSetUsage?(
+    permissionSets: readonly string[],
+    context?: SecurityContext,
+  ): Promise<PermissionSetUsageSummary[]>;
 
   /**
    * [#3544] Whether `context` may EXPORT `object` — the user-level export axis

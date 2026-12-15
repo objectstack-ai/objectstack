@@ -99,7 +99,7 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-door',
     reason:
       'the provider: it implements the admission, hands it to its service registration, and asks it itself only to '
-      + 'decide whether `describePositionGrants` may count a position\'s holders; it serves no rows',
+      + 'decide whether `describePositionGrants` may count a position\'s holders and `describePermissionSetUsage` a set\'s; it serves no rows',
   },
   'packages/plugins/plugin-security/src/security-plugin-security-service.ts': {
     kind: 'not-a-door',
