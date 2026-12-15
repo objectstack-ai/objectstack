@@ -59,6 +59,8 @@ import { AutomationEngine } from './engine.js';
 import { AutomationServicePlugin } from './plugin.js';
 import { InMemorySuspendedRunStore } from './suspended-run-store.js';
 import { resolveRunDataContext } from './runtime-identity.js';
+import { registerMapNode } from './builtin/map-node.js';
+import { registerSubflowNode } from './builtin/subflow-node.js';
 
 const silentLogger = (): any => {
   const l: any = { info() {}, warn() {}, error() {}, debug() {} };
@@ -782,6 +784,9 @@ describe('[ADR-0165 D6] a run carries the agent chain on every write, and a pers
     const makeEngine = () => {
       const engine = new AutomationEngine(silentLogger(), store);
       registerGates(engine);
+      const pluginCtx = { logger: silentLogger(), getService() { throw new Error('none'); } } as unknown as PluginContext;
+      registerMapNode(engine, pluginCtx);
+      registerSubflowNode(engine, pluginCtx);
       engine.registerNodeExecutor({
         type: 'record_identity',
         async execute(node, _variables, context) { seen.set(node.id, resolveRunDataContext(context)); return { success: true }; },

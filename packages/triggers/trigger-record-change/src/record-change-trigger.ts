@@ -941,7 +941,9 @@ function guestOriginOf(
  */
 function agentChainOf(ctx: { provenance?: { agentChain?: unknown } }): { agentChain?: AutomationContext['agentChain'] } {
   const chain = ctx.provenance?.agentChain;
-  return chain === undefined || chain === null ? {} : { agentChain: { ...(chain as NonNullable<AutomationContext['agentChain']>) } };
+  if (chain === undefined) return {};
+  const carried = chain !== null && typeof chain === 'object' && !Array.isArray(chain) ? { ...chain } : chain;
+  return { agentChain: carried as AutomationContext['agentChain'] };
 }
 
 /**

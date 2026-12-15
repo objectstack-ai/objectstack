@@ -2323,7 +2323,7 @@ describe('ApprovalService (node era)', () => {
   it('[ADR-0165 D6] redeem: the link tells the service its decision was admitted by an action link, and the resume names it beside the decider', async () => {
     const resumed: any[] = [];
     svc.attachAutomation({ async resume(runId, signal) { resumed.push({ runId, signal }); } });
-    const req = await svc.openNodeRequest(openInput(['u9']), CTX);
+    const req: any = await svc.openNodeRequest(openInput(['u9']), CTX);
     const { approve } = await svc.issueActionTokens(req.id, 'u9');
     expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true });
     expect(resumed[0]?.signal).toMatchObject({ resumedBy: 'u9', deciderCredential: 'action_link' });

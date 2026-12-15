@@ -44,13 +44,15 @@ function nonBlank(value: unknown): value is string {
 /**
  * Read a chain off a value an envelope carries (`ExecutionContext.agentChain`,
  * `HookContext.provenance.agentChain`, a run context's `agentChain`): `none`
- * for `undefined` or `null`, `chain` with a copy holding exactly the four
- * members for a well-formed one, `malformed` for anything else (a missing or
- * blank id, a `length` that is not a whole number of at least 1).
+ * for `undefined` only, `chain` with a copy holding exactly the four members
+ * for a well-formed one, `malformed` for anything else (`null`, a missing or
+ * blank id, a `length` that is not a whole number of at least 1). A chain that
+ * is there and unreadable is never read as no chain: that would start the
+ * count again, which is what the bounds exist to stop.
  */
 export function readAgentChain(value: unknown): AgentChainReading {
-  if (value === undefined || value === null) return { kind: 'none' };
-  if (typeof value !== 'object' || Array.isArray(value)) return { kind: 'malformed' };
+  if (value === undefined) return { kind: 'none' };
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return { kind: 'malformed' };
   const v = value as Record<string, unknown>;
   const { rootRunId, runId, agentId, length } = v;
   if (!nonBlank(rootRunId) || !nonBlank(runId) || !nonBlank(agentId)) return { kind: 'malformed' };

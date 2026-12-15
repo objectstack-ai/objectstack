@@ -52,8 +52,8 @@ const PERSON_CREDENTIALS: ReadonlySet<DeciderCredential> = new Set<DeciderCreden
  */
 export function runAgentChain(context: AutomationContext | undefined): AutomationContext['agentChain'] | undefined {
   const chain = context?.agentChain;
-  if (chain === undefined || chain === null) return undefined;
-  return typeof chain === 'object' ? { ...chain } : chain;
+  if (chain === undefined) return undefined;
+  return chain !== null && typeof chain === 'object' && !Array.isArray(chain) ? { ...chain } : chain;
 }
 
 /**
