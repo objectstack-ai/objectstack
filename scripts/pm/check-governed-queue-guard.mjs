@@ -630,14 +630,16 @@
  * direction he already chose on a decision card, and which touches no security permission, lands by its seat once
  * review and measurement pass; every other narrowing waits for the human half as before. So the human half has a
  * third route, read only when neither of the other two holds and the record half already reads a clean PASS
- * (`ruledNarrowingArm`): ONE bare `Ruling-ref:` line in the PR body; no path on the governed register; the record
+ * (`ruledNarrowingArm`): ONE bare `Ruling-ref:` line in the PR body; the narrowing declared on that body, not only
+ * in a changeset (the line `--land`'s battery gate reads); no path on the governed register; the record
  * reading `Security-touching: no` and `Ruling-ref-verified: yes`, standing at its face's tier, carrying no
  * `Tier-evidence: declared` line; and no card the pull names ever labelled `security`. It replaces the CLICK, never
  * the record: the record half is owed exactly as before. The SIZE leg is untouched (an oversized pull still waits
  * for a human), and the measurement half is the queue's own: the dogfood shards run on every `merge_group` build,
  * and `label-write.mjs --land` reads the battery on the head before the seat queues it. Any conjunct missing,
  * reading `yes`/`no` the wrong way or unreadable keeps the refusal of today — exit 10, or 11 when the one question
- * left open is a card read that did not answer.
+ * left open is a card read that did not answer (a pull naming no card, or more cards than the leg reads, is a fact
+ * of the pull and refuses on 10).
  *
  * ## Exit codes — the refusal is impossible to read as clean
  *
@@ -2569,12 +2571,13 @@ async function readOneCardLabels(number, fetchLabels, fetchTimeline) {
  * not be read is carried unmeasured inside a measured reading; `named` not handed in, or more than
  * `LOW_RISK_NAMED_CARD_LIMIT` other cards (flagged `overLimit`: a fact of the pull, not a failed read),
  * leaves `others` unmeasured with nothing read; one other card that could not be read is carried
- * unmeasured in its place — each a reason in the arm, so Tier H.
+ * unmeasured in its place — each a reason in the arm, so Tier H. No derivable card is flagged `noCard`
+ * (a fact as well, which the ruled-narrowing arm refuses on rather than reading as unread).
  * Returns `{ reading, apiCalls }`. Never throws.
  */
 export async function readCardLabels({ card, named = null, fetchLabels = null, fetchTimeline = null }) {
   if (!card || card.card === null || card.card === undefined) {
-    return { reading: { measured: false, reason: `no card could be derived for it — ${card?.reason ?? 'no card reading'}` }, apiCalls: 0 };
+    return { reading: { measured: false, reason: `no card could be derived for it — ${card?.reason ?? 'no card reading'}`, noCard: true }, apiCalls: 0 };
   }
   if (typeof fetchLabels !== 'function') return { reading: { measured: false, reason: 'no label reader was supplied to this leg' }, apiCalls: 0 };
   const first = await readOneCardLabels(card.card, fetchLabels, fetchTimeline);
@@ -3446,6 +3449,9 @@ export function readChangesetTexts(refs, runGit) {
  *
  *   ruling     the PR body carries ONE bare `Ruling-ref:` line (`readOneBareLine`, the reader the `Rule-change: ruled`
  *              split reads the same line with — ⛔ never a second parser) quoting the words that chose it;
+ *   body       the narrowing is declared on the PR BODY (`narrowingDeclarationsIn`), not only in a committed changeset:
+ *              `label-write.mjs --land` reads the battery on the head off the body's lines, so a changeset-only
+ *              declaration would land with no human AND no battery read on its head;
  *   paths      no path of the pull is on the governed register (`governedPathsIn`): a governed path lands by its own
  *              tier, never on this arm. The 3,000-line line stays the SIZE leg's, which this arm does not lift;
  *   record     the review of record on the current head stands and reads a clean PASS at its face's tier, reads
@@ -3458,7 +3464,9 @@ export function readChangesetTexts(refs, runGit) {
  *              pull that fails on a line costs no label read.
  *
  * `{ holds, reasons, unread }`: `unread` is true when the one question left open is a read that did not answer — a
- * card's labels or timeline — so the leg refuses on its unreadable code, never on "nobody approved". Pure but for
+ * card's labels or timeline — so the leg refuses on its unreadable code, never on "nobody approved". A pull that
+ * names no card, or more than `LOW_RISK_NAMED_CARD_LIMIT` others, is a fact of the pull: refused, never `unread`.
+ * `paths: null` (no list read) refuses: a governed path cannot be ruled out. Pure but for
  * `readLabels`, which the caller hands in (`readCardLabels` bound to the pull's cards).
  */
 export async function ruledNarrowingArm({ body, paths, repo, stage, recordBody = null, readLabels = null }) {
@@ -3466,6 +3474,7 @@ export async function ruledNarrowingArm({ body, paths, repo, stage, recordBody =
   const ref = readOneBareLine(body, RULING_REF_KEY, null);
   if (ref.state === 'missing') reasons.push(`the PR body carries no \`${RULING_REF_KEY}:\` line quoting the maintainer's words that chose this narrowing`);
   else if (ref.state !== 'read') reasons.push(`the PR body's \`${RULING_REF_KEY}:\` line is unreadable: ${ref.reason ?? 'no reason recorded'}`);
+  if (narrowingDeclarationsIn(body).length === 0) reasons.push('its narrowing is declared only in a committed changeset, never on the PR body, where `--land`\'s battery gate reads it');
   let governed;
   try {
     governed = Array.isArray(paths) ? governedPathsIn(paths, repo) : 'its paths were not read, so a governed path cannot be ruled out';
@@ -3488,8 +3497,11 @@ export async function ruledNarrowingArm({ body, paths, repo, stage, recordBody =
   const cardLabels = typeof readLabels === 'function' ? await readLabels() : { measured: false, reason: 'no label reader was supplied to this leg' };
   const cardReasons = lowRiskCardLabelReasons(cardLabels);
   if (cardReasons.length === 0) return { holds: true, reasons: [], unread: false };
-  // A `security` label found, on or removed from a card, is a fact and refuses; a card that could not be read is not.
-  const fact = cardReasons.some((r) => /carries the `security` label|shows the `security` label removed/.test(r));
+  // A `security` label found, on or removed from a card, is a FACT and refuses on the refusal code; so is a pull that
+  // names no card (`noCard`) or more cards than the leg reads (`overLimit`) — reads that answered. Only a read that
+  // did not answer leaves the arm `unread`.
+  const fact = cardReasons.some((r) => /carries the `security` label|shows the `security` label removed/.test(r))
+    || cardLabels?.noCard === true || cardLabels?.others?.overLimit === true;
   return { holds: false, reasons: cardReasons, unread: !fact };
 }
 
@@ -3659,7 +3671,8 @@ export async function runNarrowedGuard({ event, repo, rows, namedPull = null, fe
         const recordBody = stage.measured === true && stage.id !== null && stage.id !== undefined ? threadRows.find((r) => r?.id === stage.id)?.body ?? null : null;
         arm = await ruledNarrowingArm({
           body: body ?? '',
-          paths: pathsByPull.get(pr) ?? [],
+          // ⛔ A pull absent from the map had no path list read: `null`, which the arm refuses on, never `[]`.
+          paths: pathsByPull.has(pr) ? pathsByPull.get(pr) : null,
           repo,
           stage,
           recordBody,
@@ -8204,14 +8217,16 @@ export async function selfTest() {
     const ADDED = `Fixes #${REF_CARD}\n\nClause-②: yes\nMetadata-protocol: added\n`;
     const changeset = (body) => `---\n'@objectstack/spec': minor\n---\n\n${body}\n`;
     let reads = [];
-    const narrowRun = async ({ body = NARROW, files = [SPEC], changesetText = null, reviews = [], timeline = [], comments = [], event = EVENT_MERGE_GROUP, pullThrows = false, reviewsThrow = false, commentsThrow = false, approvals = new Map(), runGit = undefined, recognisers = live, extraRows = [], labels = [], labelsThrow = false } = {}) => {
+    const narrowRun = async ({ body = NARROW, files = [SPEC], changesetText = null, reviews = [], timeline = [], comments = [], event = EVENT_MERGE_GROUP, pullThrows = false, reviewsThrow = false, commentsThrow = false, approvals = new Map(), runGit = undefined, recognisers = live, extraRows = [], labels = [], labelsThrow = false, headRef = `claude/issue-${REF_CARD}-x`, unnumbered = false } = {}) => {
       reads = [];
       const paths = changesetText === null ? files : [...files, CS];
       return runNarrowedGuard({
         repo: REPO,
         event,
-        rows: [row(70, paths, 'c'.repeat(40)), ...extraRows],
-        fetchPull: async (n) => { reads.push(`pull ${n}`); if (pullThrows) throw new Error('HTTP 502'); return pull(REF_HEAD, { body: n === 70 ? body : 'Fixes #1', headRef: `claude/issue-${REF_CARD}-x` }); },
+        // `unnumbered`: the group's rows carry no pull number, so the pull is the `namedPull` fallback and no path list is read for it.
+        rows: unnumbered ? [{ ...row(70, paths, 'c'.repeat(40)), pr: null }, ...extraRows] : [row(70, paths, 'c'.repeat(40)), ...extraRows],
+        namedPull: unnumbered ? 70 : null,
+        fetchPull: async (n) => { reads.push(`pull ${n}`); if (pullThrows) throw new Error('HTTP 502'); return pull(REF_HEAD, { body: n === 70 ? body : 'Fixes #1', headRef }); },
         fetchReviews: async (n) => { reads.push(`reviews ${n}`); if (reviewsThrow) throw new Error('HTTP 403'); return reviews; },
         fetchTimeline: async (n) => { reads.push(`timeline ${n}`); return timeline; },
         fetchComments: async (n) => { reads.push(`comments ${n}`); if (commentsThrow) throw new Error('HTTP 502'); return n === 70 ? comments : []; },
@@ -8313,6 +8328,32 @@ export async function selfTest() {
       await (async () => {
         const v = await narrowRun({ body: RULED, comments: [armRecord()], labelsThrow: true });
         return v.exitCode === EXIT_REFUSED_NARROWED_UNREADABLE && v.entries[0].state === 'unreadable' && /labels could not be read/.test(v.entries[0].reasons[0]);
+      })());
+    // ⛔ A narrowing declared only in a changeset is one `--land`'s battery gate does not read off the body: no arm.
+    assert('⛔ RULED-ARM: a-narrowing-declared-only-in-a-committed-changeset-refuses-the-battery-gate-reads-the-body',
+      await armRefused({ body: `Fixes #${REF_CARD}\n\nClause-②: no\nMetadata-protocol: none\nRuling-ref: 「同意」 — the maintainer, the decision card's triage record, 2026-12-15T07:07Z\n`, changesetText: changeset('Metadata-protocol: narrowed') }, /declared only in a committed changeset/));
+    // ⛔ Facts of the pull, not failed reads: no derivable card, or more named cards than the leg reads, refuse on the
+    // narrowed code (10), never the unreadable one (11) — and the hand-off they would otherwise block still proceeds.
+    assert('⛔ RULED-ARM: a-pull-that-names-NO-card-is-REFUSED-on-the-narrowed-code-not-read-as-unreadable',
+      await (async () => {
+        const v = await narrowRun({ body: RULED.replace(`Fixes #${REF_CARD}\n\n`, ''), comments: [armRecord()], headRef: 'claude/some-topic' });
+        return v.exitCode === EXIT_REFUSED_NARROWED && v.entries[0].state === 'refused' && /no card could be derived for it/.test(v.entries[0].reasons[0]) && !reads.some((r) => r.startsWith('labels'));
+      })());
+    assert('⛔ RULED-ARM: a-pull-naming-more-cards-than-the-leg-reads-is-REFUSED-on-the-narrowed-code-overLimit-is-a-fact',
+      await (async () => {
+        const many = Array.from({ length: 9 }, (_, i) => `Part of #${i + 2}`).join('\n');
+        const v = await narrowRun({ body: `${RULED}${many}\n`, comments: [armRecord()] });
+        return v.exitCode === EXIT_REFUSED_NARROWED && v.entries[0].state === 'refused' && /it names 9 more cards/.test(v.entries[0].reasons[0]);
+      })());
+    // ⛔ A pull reached through the `namedPull` fallback had no path list read. The record half already reads that as
+    // unreadable (no face, no tier), so the arm is never asked; were it asked, it is handed `null` and refuses — never `[]`.
+    assert('⛔ RULED-ARM: a-pull-whose-path-list-was-never-read-is-UNREADABLE-and-the-arm-is-handed-null-never-an-empty-list',
+      await (async () => {
+        const v = await narrowRun({ body: RULED, comments: [armRecord()], unnumbered: true });
+        const unit = await ruledNarrowingArm({ body: RULED, paths: null, repo: REPO, stage: null });
+        return v.exitCode === EXIT_REFUSED_NARROWED_UNREADABLE && v.entries[0].by === null && !reads.some((r) => r.startsWith('labels')) &&
+          unit.holds === false && unit.unread === false && unit.reasons.includes('its paths were not read, so a governed path cannot be ruled out') &&
+          /paths: pathsByPull\.has\(pr\) \? pathsByPull\.get\(pr\) : null/.test(readFileSync(fileURLToPath(import.meta.url), 'utf8'));
       })());
     assert('⭐ RULED-ARM: MONOTONE-and-FREE — an-approval-or-a-record-that-does-not-PASS-never-reads-the-arm-or-a-card-label',
       await (async () => {

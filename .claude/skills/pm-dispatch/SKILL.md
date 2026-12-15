@@ -195,7 +195,7 @@ PM 的工作是循环:选卡 → 认领 → 派发 → 收集 → L1 审核 → 
 - 恒 H:守卫仪器 `scripts/pm/check-governed-merges.mjs`+`scripts/pm/check-governed-queue-guard.mjs`+`scripts/pm/record-recognisers.mjs`+`scripts/pm/dispatch-gates.mjs`+`scripts/pm/governed-instruments.mjs`+`scripts/pm/clause2-line.mjs`+`scripts/pm/git-history.mjs`+`scripts/git-env.mjs`+`scripts/invoked-as.mjs`+`scripts/import-prerequisite.mjs`+`scripts/cli-build-prerequisite.mjs`+守卫 workflow+settings+hooks。
 - 定档 Tier H ⇒ ACCEPT 换终局四件套,混合 diff ⛔ 不按比例判,拆则 dev 另开 PR。
 - 单 PR >3000 行(`landing-operations.md`)⛔ 不拆;它与申报收窄同交人审:换四件套含③,⛔ 无 Tier S 例外。
-- 已裁收窄席位落地不交人:正文 `Ruling-ref:`,无受管面,卡无 `security`,现 head PASS 记 `Ruling-ref-verified: yes`+`Security-touching: no`。
+- 例外:已裁收窄席位落地:正文 `Ruling-ref:`,无受管面,卡无 `security`,现 head PASS 记 `Ruling-ref-verified: yes`+`Security-touching: no`。
 - ① 席位记录落 PR 先于 `pr_ready`/入队且钉 head:速读四行+席位意见,其下 `## 席位核对`。
 - ② PR 悬着等人批,同笔挂 `pm:awaiting-merge`;人工直合即审核记录,授权批准 ⇒ 席位落地。
 - 指针 `ACCEPT → PR #n comment <id>`;受管/spec 面欠 ①–④,席只达档补审现 head 记录未盖处。

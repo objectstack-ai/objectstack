@@ -247,7 +247,9 @@
  *             unreadable and refuses, never an absent arm; a body with no `Clause-②:` line at all declares no arm and
  *             is not judged, as Check Changeset reads it; or a `Metadata-protocol: narrowed` line, read by the queue
  *             guard's `narrowingDeclarationsIn` — the ruled-narrowing arm (#41122) lands such a pull with no human,
- *             so the battery on its head is owed here whichever line declared it. No marker ⇒ not judged, zero extra reads.
+ *             so the battery on its head is owed here whichever body line declared it; the arm refuses a narrowing
+ *             declared only in a committed changeset, so every pull it clears is judged here. No marker ⇒ not judged,
+ *             zero extra reads.
  *   lane      `land-dogfood-lane.mjs`, whose header is the authority on both questions and which this file only
  *             calls (`readDogfoodLane`), on the `GET /pulls/{n}` answer:
  *             edits    a marked pull whose own FILE LIST changes the lane's workflow is refused — a run on its head is
@@ -1495,7 +1497,8 @@ const USAGE = [
   '  --comment-file PATH beside a label/assignee change folds the comment (a Claim:, a Release:, a verdict) into the',
   '  SAME stroke, comment first, judged by post-stamped\'s own path (stamp, signature, keyed lines); --land appends',
   '  pr_ready then automerge_enable on a pull request. RELAY-ONLY; every part is read back on its own ④ line.',
-  '  --land on a pull whose title carries `!` or whose Clause-② line a (narrowing) arm first needs a `success` check run',
+  '  --land on a pull whose title carries `!`, whose Clause-② line a (narrowing) arm, or whose body `Metadata-protocol: narrowed`',
+  '  first needs a `success` check run',
   '  named `Dogfood battery (opt-in)` on the head sha (label `needs:dogfood-battery`), and a diff that leaves that lane alone; else exit 2.',
   '  A `## Contract review` record or a decision analysis naming CONTRACT_REVIEW_TIER folds only with --tier-evidence PATH,',
   '  the reviewing or analysing run\'s transcript, passed by verify-review-tier.mjs (post-stamped\'s rule; the path stays local),',
@@ -2388,7 +2391,7 @@ async function foldStroke(c) {
         ? `[${stamp()}] ② dogfood gate ✓ — marker: ${gate.marker} · \`${DOGFOOD_LANE_CHECK}\` concluded success on head \`${gate.head}\` (check run ${gate.check.id ?? 'id not read'}; ${gate.seen} run(s) of that name on the head: ${gate.tally}) · the pull's file list leaves \`${DOGFOOD_LANE_WORKFLOW}\` alone`
         : gate.noBattery
           ? `[${stamp()}] ② dogfood gate ✓ — not judged: ${repo} has no dogfood battery (only ${LAND_DOGFOOD_BATTERY_REPOS.join(', ')} carries one)`
-          : `[${stamp()}] ② dogfood gate — not judged: no \`!\` in the title and no \`(narrowing)\` arm`,
+          : `[${stamp()}] ② dogfood gate — not judged: no \`!\` in the title, no \`(narrowing)\` arm and no \`Metadata-protocol: narrowed\` on the body`,
     );
   }
   // A `--handoff --dry-run` may carry no comment (header): the per-round reading, which sends nothing.
@@ -3315,7 +3318,7 @@ export async function relayMissProbe({ route, send }) {
 const FOLD_BATTERY = "the fold: a claim (comment + labels + assignee) and a verdict (comment + pr_ready + automerge_enable) as ONE relay stroke, the comment judged on post-stamped's path, every part read back on its own line, a part that fails read-back exit 4 and never repaired, RELAY-ONLY";
 const REAL_TRANSPORT_BATTERY = "the real transport: a comment-bearing stroke (a fold, a release) through fleet-write's own sendFleetWrite — fake fetch, real dispatch, real read-back — settles, exit 0, every ④ line printed";
 const KIND_BATTERY = 'the kind rule: no pm state added to a pull request, no `pm:awaiting-merge` added to an issue, a removal never refused, an unreadable kind refused — on both write paths, before the transport';
-const LAND_DOGFOOD_BATTERY = "the --land dogfood gate: a `!` title or a `(narrowing)` arm lands only on a completed `success` check run named `Dogfood battery (opt-in)` on the pull's head sha — any such run on that sha, never the newest of that name — and only when the pull's own file list leaves the lane's workflow alone; nothing an agent typed is read; every NOT MEASURED refuses before any send; an unmarked pull, or one in a repository with no battery, is not judged";
+const LAND_DOGFOOD_BATTERY = "the --land dogfood gate: a `!` title, a `(narrowing)` arm or a body `Metadata-protocol: narrowed` lands only on a completed `success` check run named `Dogfood battery (opt-in)` on the pull's head sha — any such run on that sha, never the newest of that name — and only when the pull's own file list leaves the lane's workflow alone; nothing an agent typed is read; every NOT MEASURED refuses before any send; an unmarked pull, or one in a repository with no battery, is not judged";
 const STATELESS_BATTERY = 'the stateless write: an OPEN card never loses its last pm state unless the same write adds a state or needs-user-decision or closes it, a parked card never keeps an assignee a state or assignee move left there, a release stays legal — before the transport, zero writes';
 const PREFLIGHT_BATTERY = 'the round\'s writes: `--preflight FILE` judges every planned row by its act\'s own refusals and sends nothing, and a run under PM_WRITE_LEDGER appends its ledger line';
 const HAND_SET_BATTERY = "the hand-set grade: a `priority:*` whose newest `labeled` event is not the fleet's (no app, no bot actor), or is the fleet's with its own `Ruling-ref: <that grade>` fold beside it, is never changed — refused at step ② with zero writes unless the folded comment's `Ruling-ref:` names the grade it writes";
