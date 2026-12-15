@@ -23,4 +23,5 @@ succeeds and the declared target is one of those six endpoints, the console
 rereads the session as it does for a direct call. For that, `@object-ui/auth`
 now exports `ACTIVE_ORGANIZATION_MOVING_ENDPOINTS` (the one list of those
 endpoints), `movesActiveOrganization(url, method)` (its matcher) and
-`organizationChangeEvents` (the report's emitter, `emit` / `subscribe`).
+`notifyActiveOrganizationMayHaveMoved()` (raises the report; emit-only, the
+emitter stays package-internal).

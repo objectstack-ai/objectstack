@@ -71,14 +71,14 @@ export { createAuthenticatedFetch, ActiveOrganizationStorage } from './createAut
 // purge fired.
 export { getSessionOwnerChangeCount, subscribeSessionOwnerChange } from './ActiveOrganizationStorage.js';
 // objectstack#41383 — the one list of better-auth organization calls whose
-// success moves the session's active organization, its matcher and the hint
-// `AuthProvider` adopts from. The action door (`@object-ui/app-shell`) raises
-// the same hint for a declared action aimed at one of them; it never copies
-// the list.
+// success moves the session's active organization, its matcher and the
+// emit-only report of the hint `AuthProvider` adopts from (the emitter stays
+// package-internal). The action door (`@object-ui/app-shell`) raises the same
+// hint for a declared action aimed at one of them; it never copies the list.
 export {
   ACTIVE_ORGANIZATION_MOVING_ENDPOINTS,
   movesActiveOrganization,
-  organizationChangeEvents,
+  notifyActiveOrganizationMayHaveMoved,
 } from './organization-change-events.js';
 export { getUserInitials } from './types.js';
 

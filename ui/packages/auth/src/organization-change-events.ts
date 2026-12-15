@@ -88,3 +88,15 @@ export const organizationChangeEvents = {
     return () => { listeners.delete(listener); };
   },
 };
+
+/**
+ * Report that a call which may have moved the session's active organization
+ * succeeded, for a caller outside this package (the action door in
+ * `@object-ui/app-shell`, objectstack#41383). Emit-only: the emitter itself
+ * stays package-internal, so nothing outside `@object-ui/auth` can subscribe
+ * to or fake its listeners. The report is a hint; `AuthProvider` reads the
+ * session and adopts what the server now names.
+ */
+export function notifyActiveOrganizationMayHaveMoved(): void {
+  organizationChangeEvents.emit();
+}

@@ -16,8 +16,16 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { organizationChangeEvents } from '@object-ui/auth';
+import { notifyActiveOrganizationMayHaveMoved } from '@object-ui/auth';
 import { findDeclaredApiAction, isSameOriginApiTarget, sendApiActionThroughDoor } from '../apiActionDoor';
+
+// The door reaches the organization hint only through the emit-only export;
+// the emitter is `@object-ui/auth`-internal, so the door's calls are counted
+// on that function.
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@object-ui/auth')>()),
+  notifyActiveOrganizationMayHaveMoved: vi.fn(),
+}));
 
 describe('isSameOriginApiTarget — the server\'s predicate, restated', () => {
   it('admits a path on this origin', () => {
@@ -79,21 +87,17 @@ describe('sendApiActionThroughDoor — a declared organization move raises the o
   }));
 
   async function hintsFor(action: Record<string, unknown>, fetch: unknown = okFetch): Promise<number> {
-    let hints = 0;
-    const off = organizationChangeEvents.subscribe(() => { hints += 1; });
-    try {
-      await sendApiActionThroughDoor({
-        fetch: fetch as never,
-        baseUrl: '',
-        action: action as never,
-        objectName: 'sys_organization',
-        recordId: 'org_a',
-        params: {},
-      });
-    } finally {
-      off();
-    }
-    return hints;
+    const notify = vi.mocked(notifyActiveOrganizationMayHaveMoved);
+    notify.mockClear();
+    await sendApiActionThroughDoor({
+      fetch: fetch as never,
+      baseUrl: '',
+      action: action as never,
+      objectName: 'sys_organization',
+      recordId: 'org_a',
+      params: {},
+    });
+    return notify.mock.calls.length;
   }
 
   it('a successful Leave Organization (declared target /auth/organization/leave) raises it once', async () => {
