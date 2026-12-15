@@ -26,6 +26,10 @@
  * `requiredPermissions` capability, a permission set) are pinned at the HTTP
  * door in `packages/qa/dogfood/test/activity-text-predicate.dogfood.test.ts`.
  *
+ * The platform objects the parents' references name are registered by their
+ * titles (`__tests__/system-stand-ins.ts`), as a full deployment registers
+ * them, so that the control reader is served every title the text can name.
+ *
  * ⚠️ Disclosure discipline: no test title states a value or a column.
  */
 
@@ -40,6 +44,7 @@ import { AuditPlugin } from './audit-plugin.js';
 import { redactActivityRows } from './activity-field-redaction.js';
 import { ACTIVITY_QUERY_GUARD, AUDIT_LOG_QUERY_GUARD, namedValueBearingColumns, pinnedParentObject } from './parent-field-query-guard.js';
 import { singlePostureTenancy } from './__tests__/single-posture-tenancy.js';
+import { PLATFORM_TARGET_STAND_INS } from './__tests__/system-stand-ins.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
 const ACTIVITY = 'sys_activity';
@@ -214,7 +219,7 @@ describe('[#21154] a query over the activity text by a reader withheld a parent 
     const driver = new SqliteWasmDriver({ filename: ':memory:' });
     await driver.connect();
     engine.registerDriver(driver, true);
-    for (const object of [itemObject, labelledObject, openObject]) {
+    for (const object of [itemObject, labelledObject, openObject, ...PLATFORM_TARGET_STAND_INS]) {
       engine.registry.registerObject(object as any, HARNESS_PACKAGE);
     }
     await engine.syncSchemas();
