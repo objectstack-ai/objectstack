@@ -14,6 +14,9 @@
  * as before.
  */
 
+// The source under test reaches `@objectstack/metadata` through a lazy `import()`;
+// its first load is paid here, at collection, never inside a clocked case.
+import '@objectstack/metadata';
 import { describe, it, expect, vi } from 'vitest';
 import { createMemoryI18n } from '@objectstack/core';
 import type { PluginContext } from '@objectstack/core';

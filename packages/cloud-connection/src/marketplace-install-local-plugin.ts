@@ -407,6 +407,7 @@ import type {
     IFieldFileService, IMetadataService, IObjectQLEngine, ISecurityService,
 } from '@objectstack/spec/contracts';
 import { FIELD_FILE_SERVICE } from '@objectstack/spec/contracts';
+import type { II18nService } from '@objectstack/spec/contracts';
 import { EVERYONE_POSITION } from '@objectstack/spec/identity';
 import type {
     DeletePackageRequest,
@@ -2615,8 +2616,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * uninstall has already happened.
      */
     private withdrawTranslations = (ctx: PluginContext, manifestId: string): void => {
-        let i18nService: any;
-        try { i18nService = ctx.getService('i18n'); } catch { return; /* no slot — nothing was loaded */ }
+        let i18nService: (II18nService & { replacePackageTranslations?(id: string, byLocale: Record<string, never>): void }) | undefined;
+        try { i18nService = ctx.getService<II18nService>('i18n'); } catch { return; /* no slot — nothing was loaded */ }
         if (!i18nService) return;
         try {
             if (typeof i18nService.replacePackageTranslations === 'function') {

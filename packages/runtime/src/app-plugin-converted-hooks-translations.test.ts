@@ -32,6 +32,9 @@
  * three retired keys.
  */
 
+// The source under test reaches `@objectstack/metadata` through a lazy `import()`;
+// its first load is paid here, at collection, never inside a clocked case.
+import '@objectstack/metadata';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createMemoryI18n, materializeStackPlugin } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
