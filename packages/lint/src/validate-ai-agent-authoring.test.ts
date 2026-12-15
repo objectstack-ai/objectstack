@@ -122,6 +122,40 @@ describe('[ADR-0164 point 1] the declaration limb — a customer agent within it
     }
   });
 
+  it('[ADR-0165 D1] refuses a `trigger` on an agent with no `writeBack`, and accepts one with it', () => {
+    const trigger = { on: 'create', condition: "record.status == 'open'" };
+    const findings = validateAgentDeclarations({ agents: [{ name: 'ticket_triage', trigger }] });
+    expect(findings.map((f) => [f.severity, f.rule, f.path])).toEqual([
+      ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].trigger'],
+    ]);
+    expect(findings[0]!.message).toContain('`trigger` needs a `writeBack` target');
+    expect(
+      validateAgentDeclarations({
+        agents: [{ name: 'ticket_triage', trigger, writeBack: { object: 'ticket', field: 'summary' } }],
+      }),
+    ).toEqual([]);
+    // A `writeBack` alone is not judged here (its target is `validateAgentWriteBack`'s).
+    expect(validateAgentDeclarations({ agents: [{ name: 'a', writeBack: { object: 'ticket', field: 'summary' } }] })).toEqual([]);
+    // The shared predicate answers the same, for the install door.
+    expect(customerAgentBoundViolations({ name: 'a', trigger }, { skills: [], complete: true }).map((v) => v.key))
+      .toEqual(['trigger']);
+  });
+
+  it('[ADR-0032 1a, ADR-0165 D1] refuses a `trigger.condition` that is not a valid CEL predicate, in either evaluated-slot shape', () => {
+    const writeBack = { object: 'ticket', field: 'summary' };
+    const at = (condition: unknown) =>
+      customerAgentBoundViolations({ name: 'a', writeBack, trigger: { on: 'update', condition } }, { skills: [], complete: true });
+    // A broken parse, the template-brace trap, and an envelope of another dialect: each refused at the condition.
+    for (const condition of ['record.status ==', "{record.status} == 'open'", { dialect: 'cel', source: 'record.status ==' }, { dialect: 'template', source: 'x' }]) {
+      const v = at(condition);
+      expect(v.map((x) => x.key), JSON.stringify(condition)).toEqual(['trigger.condition']);
+      expect(v[0]!.message).toContain('`trigger.condition` is not a valid CEL predicate');
+    }
+    // The control: a valid predicate, bare or as an envelope, is within the bounds.
+    expect(at("record.status == 'open' && previous.status != 'open'")).toEqual([]);
+    expect(at({ dialect: 'cel', source: "record.status == 'open'" })).toEqual([]);
+  });
+
   it('reports every agent with stable paths and tolerates junk shapes', () => {
     const stack = { agents: [{ name: 'a', surface: 'build' }, { name: 'b' }, { name: 'ask' }] };
     expect(validateAgentDeclarations(stack).map((f) => f.path)).toEqual(['agents[0].surface', 'agents[2].name']);
@@ -379,5 +413,49 @@ describe('[ADR-0164 point 1] the build and the publish door refuse the same agen
     expect(atPublish(within, { skills: [{ name: 'triage_rules', surface: 'build' }], complete: true }))
       .toEqual(['agents[0].skills[0]']);
     expect(atPublish(within, { skills: [{ name: 'triage_rules', surface: 'ask' }], complete: true })).toEqual([]);
+  });
+});
+
+// [ADR-0165 D1] A trigger with no write-back target is refused at the three
+// doors ADR-0164 point 1 holds a definition's bounds at: the package build,
+// the runtime publish door (here) and install (the install-local door's own
+// suite, `marketplace-install-local-agent-bounds.test.ts`).
+describe('[ADR-0165 D1] the build and the publish door refuse a trigger without writeBack, or with a condition that does not parse', () => {
+  const bare = { name: 'ticket_triage', label: 'Triage', instructions: 'Summarise.', trigger: { on: 'write' } };
+  const bound = { ...bare, writeBack: { object: 'ticket', field: 'summary' } };
+
+  it.each(['validate', 'build', 'lint'] as const)('`os %s` refuses the trigger and passes it beside a writeBack', (command) => {
+    const paths = (stack: Record<string, unknown>) =>
+      runAuthoringRules(command, { parsed: stack, normalized: stack })
+        .filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN)
+        .map((f) => [f.severity, f.path]);
+    expect(paths({ agents: [bare] })).toEqual([['error', 'agents[0].trigger']]);
+    expect(paths({ agents: [bound] })).toEqual([]);
+  });
+
+  it('the runtime agent door refuses the trigger and passes it beside a writeBack', () => {
+    const atPublish = (item: Record<string, unknown>) =>
+      runRuntimeAuthoringRules({ type: 'agent', item, context: {} })
+        .errors.filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN).map((f) => f.path);
+    expect(atPublish(bare)).toEqual(['agents[0].trigger']);
+    expect(atPublish(bound)).toEqual([]);
+  });
+
+  // [ADR-0032 1a] A condition that does not parse is refused where it is
+  // written, at the path of the condition: the build and the publish door
+  // here, install in the install-local door's own suite.
+  const broken = { ...bound, trigger: { on: 'write', condition: 'record.status ==' } };
+
+  it.each(['validate', 'build', 'lint'] as const)('`os %s` refuses a condition that does not parse, at `agents[i].trigger.condition`', (command) => {
+    const found = runAuthoringRules(command, { parsed: { agents: [broken] }, normalized: { agents: [broken] } })
+      .filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN);
+    expect(found.map((f) => [f.severity, f.path])).toEqual([['error', 'agents[0].trigger.condition']]);
+    expect(found[0]!.message).toContain('source: `record.status ==`');
+  });
+
+  it('the runtime agent door refuses a condition that does not parse, at `agents[0].trigger.condition`', () => {
+    const errors = runRuntimeAuthoringRules({ type: 'agent', item: broken, context: {} })
+      .errors.filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN);
+    expect(errors.map((f) => f.path)).toEqual(['agents[0].trigger.condition']);
   });
 });

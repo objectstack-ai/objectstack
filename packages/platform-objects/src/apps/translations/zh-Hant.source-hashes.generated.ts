@@ -20,8 +20,12 @@
 export const zhHantGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.agent.fields.description.helpText": "bee3c1847108e279",
   "metadataForms.agent.fields.description.label": "779a4342c8eb6707",
+  "metadataForms.agent.fields.trigger.helpText": "301720dd32823730",
+  "metadataForms.agent.fields.trigger.label": "22ee7cba8919cf05",
   "metadataForms.agent.fields.writeBack.helpText": "c8c651844e585a57",
   "metadataForms.agent.fields.writeBack.label": "68ef6c9987c906f8",
+  "metadataForms.agent.sections.trigger.description": "1167d709693b8d2d",
+  "metadataForms.agent.sections.trigger.label": "58a8f55ec9bca300",
   "metadataForms.agent.sections.write_back.description": "6aa76c82e9577614",
   "metadataForms.agent.sections.write_back.label": "3e156c4f967ebb18",
   "metadataForms.ai_context.fields.body.field.helpText": "e25b48c15258b83d",

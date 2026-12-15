@@ -60,6 +60,17 @@ export const agentForm = defineMetadataForm({
       ],
     },
     {
+      // [ADR-0165 D1] The background trigger. Offered after the write-back
+      // section because it watches the write-back object and is refused
+      // without one.
+      name: 'trigger',
+      label: 'Background trigger',
+      description: 'Run the agent by itself when a record of its write-back object is created or updated.',
+      fields: [
+        { field: 'trigger', type: 'composite', helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner." },
+      ],
+    },
+    {
       // The section kept its `access` name, which keys its translations; its
       // title no longer advertises who may use the agent, a control that left
       // with the retired `access` / `permissions` keys (#40906). An agent acts

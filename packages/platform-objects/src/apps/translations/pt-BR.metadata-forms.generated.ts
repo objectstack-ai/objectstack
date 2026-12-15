@@ -3314,6 +3314,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Write-back",
         description: "Where a run writes its answer on the record it ran against."
       },
+      trigger: {
+        label: "Background trigger",
+        description: "Run the agent by itself when a record of its write-back object is created or updated."
+      },
       access: {
         label: "Segurança",
         description: "Salvaguardas e políticas de conteúdo que o agente aplica em cada execução."
@@ -3371,6 +3375,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       writeBack: {
         label: "Write Back",
         helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+      },
+      trigger: {
+        label: "Trigger",
+        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
       },
       guardrails: {
         label: "Salvaguardas",
