@@ -737,7 +737,14 @@ import {
   pullSizeFrom,
   recomputeProvenanceFor,
   readRuleChangeVerified,
+  readRulingRefVerified,
+  readOneBareLine,
   readWorkflowDiff,
+  RULED_NARROWING_RULING,
+  RULING_REF_KEY,
+  RULING_REF_VERIFIED_KEY,
+  lowRiskCardLabelReasons,
+  lowRiskRecordLineReasons,
   ruleChangeRecordStagePending,
   renderLiftApprovals,
   renderLowRiskLines,
@@ -3416,11 +3423,62 @@ export function readChangesetTexts(refs, runGit) {
 }
 
 /**
+ * The RULED-NARROWING arm (maintainer ruling 2026-12-15 on #41122, record 7726769763, 「已裁方向的交座位」): the one
+ * route by which a declared narrowing clears its HUMAN half with no approval and no enqueue. The maintainer already
+ * chose this narrowing on a decision card, so the second click buys nothing; anything that is not that, or that
+ * touches security, waits for him as before. Every condition must hold — the reasons it does not, or [] when it does:
+ *
+ *   ruling     the PR body carries ONE bare `Ruling-ref:` line (`readOneBareLine`, the reader the `Rule-change: ruled`
+ *              split reads the same line with — ⛔ never a second parser) quoting the words that chose it;
+ *   paths      no path of the pull is on the governed register (`governedPathsIn`): a governed path lands by its own
+ *              tier, never on this arm. The 3,000-line line stays the SIZE leg's, which this arm does not lift;
+ *   record     the review of record on the current head stands and reads a clean PASS at its face's tier, reads
+ *              `Security-touching: no`, is not a `Tier-evidence: declared` record, and was not carried over hops that
+ *              moved a changeset — the low-risk arm's own record stage, its reasons the register's
+ *              (`lowRiskRecordLineReasons`), called ⛔ never restated;
+ *   verified   the same comment reads `Ruling-ref-verified: yes` (`readRulingRefVerified`): the reviewer checked the
+ *              body's quotation chose THIS narrowing and names what is taken away, with its source and time;
+ *   cards      no card the pull names ever carried `security` — read LAST, and only when everything above holds, so a
+ *              pull that fails on a line costs no label read.
+ *
+ * `{ holds, reasons, unread }`: `unread` is true when the one question left open is a read that did not answer — a
+ * card's labels or timeline — so the leg refuses on its unreadable code, never on "nobody approved". Pure but for
+ * `readLabels`, which the caller hands in (`readCardLabels` bound to the pull's cards).
+ */
+export async function ruledNarrowingArm({ body, paths, repo, stage, recordBody = null, readLabels = null }) {
+  const reasons = [];
+  const ref = readOneBareLine(body, RULING_REF_KEY, null);
+  if (ref.state === 'missing') reasons.push(`the PR body carries no \`${RULING_REF_KEY}:\` line quoting the maintainer's words that chose this narrowing`);
+  else if (ref.state !== 'read') reasons.push(`the PR body's \`${RULING_REF_KEY}:\` line is unreadable: ${ref.reason ?? 'no reason recorded'}`);
+  const governed = Array.isArray(paths) ? governedPathsIn(paths, repo) : null;
+  if (governed === null) reasons.push('its paths were not read, so a governed path cannot be ruled out');
+  else if (governed.length > 0) reasons.push(`it touches a governed path (${governed.flatMap((s) => s.files ?? []).slice(0, 3).join(', ')}), which lands by its own tier and never on this arm`);
+  reasons.push(...lowRiskRecordLineReasons(stage));
+  if (stage?.measured === true && stage.located === 'found') {
+    const which = `its contract-review record (${stage.where ?? 'a'} comment ${stage.id ?? '(no id)'})`;
+    const verified = recordBody === null ? null : readRulingRefVerified(recordBody);
+    if (verified === null) reasons.push(`${which} was not among the rows read, so its \`${RULING_REF_VERIFIED_KEY}:\` line is unknown`);
+    else if (verified.state === 'missing') reasons.push(`${which} carries no \`${RULING_REF_VERIFIED_KEY}:\` line`);
+    else if (verified.state !== 'read') reasons.push(`the \`${RULING_REF_VERIFIED_KEY}:\` line of ${which} is unreadable: ${verified.reason ?? 'no reason recorded'}`);
+    else if (verified.value !== 'yes') reasons.push(`${which} reads \`${RULING_REF_VERIFIED_KEY}: ${verified.value}\``);
+  }
+  if (reasons.length > 0) return { holds: false, reasons, unread: false };
+  // Everything a line can say holds: the cards decide, read last.
+  const cardLabels = typeof readLabels === 'function' ? await readLabels() : { measured: false, reason: 'no label reader was supplied to this leg' };
+  const cardReasons = lowRiskCardLabelReasons(cardLabels);
+  if (cardReasons.length === 0) return { holds: true, reasons: [], unread: false };
+  // A `security` label found, on or removed from a card, is a fact and refuses; a card that could not be read is not.
+  const fact = cardReasons.some((r) => /carries the `security` label|shows the `security` label removed/.test(r));
+  return { holds: false, reasons: cardReasons, unread: !fact };
+}
+
+/**
  * ONE queued pull request, judged. Pure.
  *
  *   not-declared  neither its body nor a changeset its commits touch declares a narrowing — nothing is owed here;
  *   cleared       it declares one, AND a human half holds (an authorized APPROVED review, or the maintainer's own
- *                 enqueue from an authorized account — the 2026-10-26 ruling, as on a Tier H entry), AND the record
+ *                 enqueue from an authorized account — the 2026-10-26 ruling, as on a Tier H entry — or, in their
+ *                 place, the ruled-narrowing arm `arm` read as holding, `by: 'ruled'`), AND the record
  *                 half holds (a `## Contract review` record for the current head that stands at its face's tier and
  *                 reads PASS — `recordVerdict` then `recordPassVerdict`, the Tier S leg's own two readers);
  *   refused       it declares one and a half is missing, each named in `reasons`;
@@ -3428,7 +3486,7 @@ export function readChangesetTexts(refs, runGit) {
  *
  * ⛔ BOTH halves, never either: the approval is who lands it, the record is the review the narrowing face owes.
  */
-export function narrowedReading({ pr, body = null, changesets = null, approval = null, enqueue = null, record = null }) {
+export function narrowedReading({ pr, body = null, changesets = null, approval = null, enqueue = null, record = null, arm = null }) {
   if (typeof body !== 'string') return { pr, state: 'unreadable', declarations: [], reasons: ['its pull request body could not be read, so what it declares is unknown'] };
   if (!changesets || changesets.measured !== true) return { pr, state: 'unreadable', declarations: [], reasons: [`its changesets were not read (${changesets?.reason ?? 'no reading'}), so what they declare is unknown`] };
   const declarations = [
@@ -3438,14 +3496,19 @@ export function narrowedReading({ pr, body = null, changesets = null, approval =
   if (declarations.length === 0) return { pr, state: 'not-declared', declarations, reasons: [] };
   const reasons = [];
   let unreadable = false;
-  const human = approval?.state === 'approved' ? 'review' : enqueue?.state === 'authorized' ? 'enqueue' : null;
+  const human = approval?.state === 'approved' ? 'review' : enqueue?.state === 'authorized' ? 'enqueue' : arm?.holds === true ? 'ruled' : null;
   if (human === null) {
+    // The ruled-narrowing arm's words ride the human half's ONE reason: it is that half's third route, not a third half.
+    const armWords = arm === null
+      ? ''
+      : `; nor does the ruled-narrowing arm hold (${RULED_NARROWING_RULING}): ${arm.reasons.join('; ')}`;
     if (approval?.state === 'unreadable') {
       unreadable = true;
-      reasons.push(`the review list could not be read (${approval.reason ?? 'unknown error'})`);
+      reasons.push(`the review list could not be read (${approval.reason ?? 'unknown error'})${armWords}`);
     } else {
+      if (arm?.unread === true) unreadable = true;
       const outside = (approval?.unauthorizedApprovers ?? []).length > 0 ? `; APPROVED only by ${approval.unauthorizedApprovers.join(', ')}, outside GOVERNED_APPROVERS` : '';
-      reasons.push(`no authorized APPROVED review is on record (authorized: ${GOVERNED_APPROVERS.join(', ')})${outside}, and no authorized account enqueued it`);
+      reasons.push(`no authorized APPROVED review is on record (authorized: ${GOVERNED_APPROVERS.join(', ')})${outside}, and no authorized account enqueued it${armWords}`);
     }
   }
   if (record?.state !== 'stands' || record?.verdict !== 'PASS') {
@@ -3485,7 +3548,7 @@ export function narrowedGuardVerdict({ event, repo, pulls = [], readings = new M
  * read it), the timeline when no approval holds, and the record threads. A throw is caught into an
  * `unreadable` reading, never a pass and never an escaping rejection.
  */
-export async function runNarrowedGuard({ event, repo, rows, namedPull = null, fetchPull, fetchReviews = null, fetchTimeline = null, fetchComments = null, loadRecognisers = loadRecordRecognisers, approvals = new Map(), runGit = null, baseRef = null }) {
+export async function runNarrowedGuard({ event, repo, rows, namedPull = null, fetchPull, fetchReviews = null, fetchTimeline = null, fetchComments = null, fetchLabels = null, loadRecognisers = loadRecordRecognisers, approvals = new Map(), runGit = null, baseRef = null }) {
   assertGovernedRepo(repo, 'runNarrowedGuard');
   if (event !== EVENT_MERGE_GROUP) return narrowedGuardVerdict({ event, repo });
   const pulls = queuedPullsInGroup(rows, namedPull);
@@ -3548,6 +3611,7 @@ export async function runNarrowedGuard({ event, repo, rows, namedPull = null, fe
       }
     }
     let record;
+    let arm = null;
     if (recognisers.available !== true) record = recordVerdict({ pair: null, recognisers });
     else {
       const row = { number: pr, body: body ?? '', head: { ref: pull?.headRef ?? '' } };
@@ -3564,8 +3628,29 @@ export async function runNarrowedGuard({ event, repo, rows, namedPull = null, fe
       record = threads.unreadable !== null
         ? { state: 'unreadable', reason: threads.unreadable, cardNote }
         : recordPassVerdict(recordVerdict({ pair, recognisers, cardNote }), pair, recognisers);
+      // ⭐ The ruled-narrowing arm (#41122): read only where it could decide — no human half holds and the record half
+      // reads a clean PASS — off the threads just read, so it is MONOTONE (it never takes a clearance away) and FREE on
+      // every pull an approval, an enqueue or a missing record already decided.
+      const noHuman = approval.state !== 'approved' && enqueue?.state !== 'authorized';
+      if (noHuman && record?.state === 'stands' && record?.verdict === 'PASS') {
+        const stage = lowRiskRecordStage({ pair, recognisers });
+        const threadRows = (recognisers.threads ?? []).flatMap((thread) => (Array.isArray(pair[thread.rows]) ? pair[thread.rows] : []));
+        const recordBody = stage.measured === true && stage.id !== null && stage.id !== undefined ? threadRows.find((r) => r?.id === stage.id)?.body ?? null : null;
+        arm = await ruledNarrowingArm({
+          body: body ?? '',
+          paths: pathsByPull.get(pr) ?? [],
+          repo,
+          stage,
+          recordBody,
+          readLabels: async () => {
+            const labelled = await readCardLabels({ card, named: namedCardsOf(recognisers, row), fetchLabels, fetchTimeline });
+            apiCalls += labelled.apiCalls;
+            return labelled.reading;
+          },
+        });
+      }
     }
-    readings.set(pr, narrowedReading({ pr, body, changesets, approval, enqueue, record }));
+    readings.set(pr, narrowedReading({ pr, body, changesets, approval, enqueue, record, arm }));
   }
   return narrowedGuardVerdict({ event, repo, pulls, readings, apiCalls });
 }
@@ -3584,7 +3669,12 @@ export function renderNarrowedVerdict(verdict) {
   for (const entry of verdict.entries) {
     if (entry.state === 'not-declared') continue;
     if (entry.state === 'cleared') {
-      lines.push('', `  #${entry.pr} — ✅ declares a narrowing, and both halves are on record: ${entry.by === 'review' ? 'an authorized APPROVED review' : "the maintainer's own enqueue from an authorized account"}, and a PASS contract review for its head (${entry.record?.where ?? 'a'} comment ${entry.record?.id ?? '(no id)'}).`, ...declared(entry));
+      const human = entry.by === 'review'
+        ? 'an authorized APPROVED review'
+        : entry.by === 'ruled'
+          ? `the ruled-narrowing arm in its place (${RULED_NARROWING_RULING}: a \`${RULING_REF_KEY}:\` line, \`${RULING_REF_VERIFIED_KEY}: yes\` and \`Security-touching: no\` on its record, no governed path, no card ever labelled \`security\`)`
+          : "the maintainer's own enqueue from an authorized account";
+      lines.push('', `  #${entry.pr} — ✅ declares a narrowing, and both halves are on record: ${human}, and a PASS contract review for its head (${entry.record?.where ?? 'a'} comment ${entry.record?.id ?? '(no id)'}).`, ...declared(entry));
     } else {
       lines.push('', `  #${entry.pr} — ⛔ ${entry.declarations.length > 0 ? 'declares a narrowing and is NOT cleared' : 'could NOT be read'}:`, ...declared(entry), ...entry.reasons.map((r) => `        ⛔ ${r}`));
     }
@@ -3620,7 +3710,10 @@ export function renderNarrowedVerdict(verdict) {
     '      What satisfies this check — BOTH, on the pull request:',
     `        1. the human half: an APPROVED review by an account in GOVERNED_APPROVERS (${GOVERNED_APPROVERS.join(', ')}), on any commit, or the`,
     '           maintainer\'s own "Merge when ready" from such an account (2026-10-26); a dismissed, superseded or',
-    '           unauthorized approval never counts, and ⛔ no seat enqueues under such an account in its place;',
+    '           unauthorized approval never counts, and ⛔ no seat enqueues under such an account in its place —',
+    `           OR, in its place, the ruled-narrowing arm (${RULED_NARROWING_RULING}): ONE bare \`${RULING_REF_KEY}:\` line in the`,
+    '           body quoting the maintainer\'s words that chose this narrowing, no governed path, no card ever labelled `security`,',
+    `           and the record below reading \`${RULING_REF_VERIFIED_KEY}: yes\` and \`Security-touching: no\` (no \`Tier-evidence: declared\` line);`,
     `        2. the record half: a \`## Contract review\` comment on ${REVIEW_OF_RECORD_LOCATION} naming the CURRENT head, standing at the`,
     '           tier its face maps to (`Served-tier:`), one `**VERDICT: PASS**`, no FAIL and no open must-fix or should-fix.',
     '      Until both hold the pull request waits OUT of the queue, in draft (the pull-back of AGENTS.md Prime Directive #14).',
@@ -4225,6 +4318,7 @@ async function judgeRows({ context, repo, rowsRead, rows, lifted, notes, readers
     fetchReviews,
     fetchTimeline,
     fetchComments,
+    fetchLabels,
     approvals: new Map(verdict.entries.map((e) => [e.pr, e.enqueue === undefined ? e.approval : { ...e.approval, enqueue: e.enqueue }])),
     loadRecognisers,
     runGit,
