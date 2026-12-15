@@ -24,8 +24,11 @@
  *    and `current_user.can()` reads), over the plugin's own schema source, read
  *    through the spec's `objectPermissionGrants`;
  *  - the record depth: `PermissionEvaluator.getDeclaredScope` — widest wins,
- *    `org` on a bypass, and no opinion where no set declares one, so the
- *    object's own default record visibility decides;
+ *    `org` on a bypass, and no opinion where no set declares one. That is the
+ *    delegated path's reading; a holder's own request is stamped by
+ *    `getEffectiveScope`, where silence is `own`, the floor the object's own
+ *    default record visibility widens from. So `null` here reads "the
+ *    object's default decides", which is what a holder gets;
  *  - the attribution: `PermissionEvaluator.checkObjectPermission` per set, the
  *    per-set verdict `explain` lists as its grant sources.
  *

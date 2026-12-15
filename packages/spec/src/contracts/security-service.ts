@@ -210,16 +210,21 @@ export interface PositionObjectAccess {
   /** The position described. */
   position: string;
   /**
-   * Whether the `everyone` anchor's sets and the human baseline are included.
-   * Always `false` for `everyone` and `guest` themselves; `everyone`'s own
-   * description always carries the member baseline (`via: 'baseline'`).
+   * Whether the description was widened to what every member also has: the
+   * human baseline, and the `everyone` anchor's sets for a position whose
+   * holders hold `everyone` (an external position's do not, so it gains the
+   * external baseline only). Always `false` for `everyone` and `guest`
+   * themselves; `everyone`'s own description always carries the member
+   * baseline (`via: 'baseline'`).
    */
   includesEveryone: boolean;
   /** The sets the description is computed from, each once, in resolution order. */
   permissionSets: PositionObjectAccessSet[];
   /**
-   * Every registered object the sets grant at least one verb on, by object
-   * name. An object whose owning package is disabled is not listed.
+   * Every object the sets grant at least one verb on, by object name: the
+   * registered objects a wildcard reaches, and every object a set names
+   * explicitly, registered or not. An object whose owning package is disabled
+   * is not listed.
    */
   objects: PositionObjectAccessEntry[];
 }
