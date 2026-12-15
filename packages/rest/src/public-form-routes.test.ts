@@ -23,6 +23,7 @@ import { RestServer } from './rest-server';
 // `scripts/check-test-source-alias.mjs` (the clocked-window rule) and #10115 / PR #10120,
 // where the same shape cost 30 ejected merge-queue builds in one night.
 import { projectedFormsOf } from '@objectstack/spec/ui';
+import { renderValidationMessage as render } from '@objectstack/spec/system';
 
 // Pay the first transform of `@objectstack/objectql`, which the route source
 // reaches through a dynamic `import()`, at MODULE LOAD rather than inside a
@@ -637,5 +638,108 @@ describe('POST /forms/:slug/submit — a validation rule refuses in the visitor\
     const res = await submitWith('zh-CN', { first_name: 'Ada', email: 'a@b.c' });
     expect(res.statusCode, JSON.stringify(res.body)).toBe(201);
     expect(typeof res.body.id).toBe('string');
+  });
+});
+
+describe('POST /forms/:slug/submit — the door\'s own refusals speak the visitor\'s language (#41375)', () => {
+  // The door refuses a missing form-required field and a value outside an
+  // entry's `options` subset BEFORE the write (#24131, #27606). Those
+  // sentences were rendered with no locale, so a visitor on a translated form
+  // read them in English while the write's own refusals (#41334) answered in
+  // the visitor's language. Expected sentences come from the catalog itself
+  // for the locale under test: what is pinned is WHICH locale answers.
+  const caseObject = {
+    name: 'ticket',
+    label: 'Ticket',
+    fields: {
+      id: { type: 'text' },
+      subject: { type: 'text', label: 'Subject' },
+      priority: {
+        type: 'select',
+        label: 'Priority',
+        options: [
+          { label: 'Low', value: 'low' },
+          { label: 'High', value: 'high' },
+          { label: 'Critical', value: 'critical' },
+        ],
+      },
+      tags: {
+        type: 'multiselect',
+        label: 'Tags',
+        options: [
+          { label: 'Billing', value: 'billing' },
+          { label: 'Outage', value: 'outage' },
+          { label: 'Internal', value: 'internal' },
+        ],
+      },
+    },
+  };
+  const sections = [{
+    fields: [
+      { field: 'subject', required: true },
+      { field: 'priority', options: ['low', 'high'] },
+      { field: 'tags', options: ['billing', 'outage'] },
+    ],
+  }];
+
+  /** The three door refusals, rendered by the catalog for `locale`. */
+  const expected = (locale: string) => ({
+    subject: render({ messageKey: 'required', label: 'Subject', field: 'subject', params: {} }, { locale }),
+    priority: render({ messageKey: 'invalid_option', label: 'Priority', field: 'priority', params: { allowed: 'low, high' } }, { locale }),
+    tags: render({
+      messageKey: 'invalid_option_value', label: 'Tags', field: 'tags',
+      params: { allowed: 'billing, outage', value: 'internal' },
+    }, { locale }),
+  });
+
+  async function submitWith(acceptLanguage: string | undefined, body: Record<string, unknown>) {
+    const { submit, createData } = buildServer(sections, caseObject);
+    const res = mockRes();
+    const headers = acceptLanguage ? { 'accept-language': acceptLanguage } : {};
+    await submit.handler({ params: { slug: 'test' }, headers, query: {}, body } as any, res);
+    return { res, createData };
+  }
+
+  const refusing = { priority: 'critical', tags: ['billing', 'internal'] };
+  const messagesOf = (body: any): Record<string, string> =>
+    Object.fromEntries((body?.fields ?? []).map((f: any) => [f.field, f.message]));
+
+  it.each([
+    ['zh-CN', 'zh-CN', 'en'],
+    ['en', 'en', 'zh-CN'],
+    ['zh-CN,zh;q=0.9,en;q=0.5', 'zh-CN', 'en'],
+  ])('Accept-Language %s reads the required and invalid_option refusals in %s', async (header, locale, other) => {
+    const { res, createData } = await submitWith(header, refusing);
+    expect(res.statusCode, JSON.stringify(res.body)).toBe(400);
+    expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect((res.body.fields ?? []).map((f: any) => [f.field, f.code])).toEqual([
+      ['subject', 'required'],
+      ['priority', 'invalid_option'],
+      ['tags', 'invalid_option'],
+    ]);
+    expect(messagesOf(res.body)).toEqual(expected(locale));
+    // The other locale's sentences appear nowhere on the answer.
+    for (const sentence of Object.values(expected(other))) {
+      expect(JSON.stringify(res.body)).not.toContain(sentence);
+    }
+    expect(createData).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: the two locales\' sentences differ, so the pins above can tell them apart', () => {
+    const zh = expected('zh-CN');
+    const en = expected('en');
+    for (const field of Object.keys(en) as Array<keyof typeof en>) expect(zh[field]).not.toBe(en[field]);
+  });
+
+  it('CONTROL: with no Accept-Language the door answers in the default (en)', async () => {
+    const { res } = await submitWith(undefined, refusing);
+    expect(res.statusCode, JSON.stringify(res.body)).toBe(400);
+    expect(messagesOf(res.body)).toEqual(expected('en'));
+  });
+
+  it('CONTROL: a zh-CN submission the door admits is written', async () => {
+    const { res, createData } = await submitWith('zh-CN', { subject: '打印机坏了', priority: 'high', tags: ['outage'] });
+    expect(res.statusCode, JSON.stringify(res.body)).toBe(201);
+    expect(createData).toHaveBeenCalledTimes(1);
   });
 });

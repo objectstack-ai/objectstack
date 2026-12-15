@@ -779,12 +779,28 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                 // how to speak, not who is speaking: the engine builds no hook
                 // session from a locale alone. A service that cannot be
                 // resolved leaves the request's own parse.
+                //
+                // [#41375] The door's own refusals below (`required`,
+                // `invalid_option`) speak the same locale: rendered from the
+                // catalog (`renderValidationMessage`) for `visitorLocale`, with
+                // the service's `t` as the deployment's override hook, as the
+                // engine renders the object-level refusal of the same code.
                 let visitorLocale: string | undefined;
+                let messageI18n: any;
                 try {
-                    visitorLocale = this.extractLocale(req, await this.resolveI18nService(environmentId, req));
+                    messageI18n = await this.resolveI18nService(environmentId, req);
+                    visitorLocale = this.extractLocale(req, messageI18n);
                 } catch {
+                    messageI18n = undefined;
                     visitorLocale = this.extractLocale(req);
                 }
+                const doorT = typeof messageI18n?.t === 'function' ? messageI18n.t : undefined;
+                const doorMessageOptions = {
+                    ...(visitorLocale ? { locale: visitorLocale } : {}),
+                    ...(doorT
+                        ? { translate: (key: string, locale: string) => doorT.call(messageI18n, key, locale) as string }
+                        : {}),
+                };
                 const context: any = {
                     publicFormGrant: { object: match.object },
                     permissions: ['guest_portal'],
@@ -901,7 +917,7 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                         refused.push({
                             field: name,
                             code: 'required',
-                            message: renderValidationMessage({ messageKey: 'required', label, field: name, params: {} }),
+                            message: renderValidationMessage({ messageKey: 'required', label, field: name, params: {} }, doorMessageOptions),
                             label,
                         });
                     }
@@ -943,8 +959,8 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                                     label,
                                     field: name,
                                     params: { allowed, value: String(elements[outside]) },
-                                })
-                                : renderValidationMessage({ messageKey: 'invalid_option', label, field: name, params: { allowed } }),
+                                }, doorMessageOptions)
+                                : renderValidationMessage({ messageKey: 'invalid_option', label, field: name, params: { allowed } }, doorMessageOptions),
                             label,
                             constraint: { allowed },
                             // The offending element, as the engine's multi-valued
