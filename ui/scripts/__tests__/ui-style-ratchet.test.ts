@@ -55,11 +55,13 @@ describe('ui-style ratchet: the tree against its baseline', () => {
   });
 });
 
+// These start from the BASELINE's counts, not the tree's, so they say the same
+// thing whatever the tree holds today; the tree is compared once, above.
 describe('ui-style ratchet: one occurrence added or removed', () => {
   const [file, count] = Object.entries(baseline.rules['pixel-font-size'] as Record<string, number>)[0];
 
   it('turns red on one new occurrence in a baselined file, naming the replacement', () => {
-    const counts = structuredClone(tree.counts);
+    const counts = structuredClone(baseline.rules);
     counts['pixel-font-size'][file] = count + 1;
     const hits = { [file]: [...scanText('<span className="text-[11px]" />')] };
     const result = compare(counts, baseline);
@@ -68,7 +70,7 @@ describe('ui-style ratchet: one occurrence added or removed', () => {
   });
 
   it('turns red on one occurrence in a file with no entry', () => {
-    const counts = structuredClone(tree.counts);
+    const counts = structuredClone(baseline.rules);
     counts['hand-written-h1']['packages/new-place/src/NewPage.tsx'] = 1;
     expect(compare(counts, baseline).grown).toEqual([
       { rule: 'hand-written-h1', file: 'packages/new-place/src/NewPage.tsx', allowed: 0, found: 1 },
@@ -76,7 +78,7 @@ describe('ui-style ratchet: one occurrence added or removed', () => {
   });
 
   it('reports a removal as stale, and --shrink lowers the entry by exactly that one', () => {
-    const counts = structuredClone(tree.counts);
+    const counts = structuredClone(baseline.rules);
     counts['pixel-font-size'][file] = count - 1;
     if (count - 1 === 0) delete counts['pixel-font-size'][file];
     expect(compare(counts, baseline).stale).toEqual([
@@ -89,7 +91,7 @@ describe('ui-style ratchet: one occurrence added or removed', () => {
   });
 
   it('--shrink never raises an entry and never adds a file', () => {
-    const counts = structuredClone(tree.counts);
+    const counts = structuredClone(baseline.rules);
     counts['pixel-font-size'][file] = count + 5;
     counts['raw-status-colour']['packages/new-place/src/Badge.tsx'] = 3;
     const next = shrink(baseline, counts);
