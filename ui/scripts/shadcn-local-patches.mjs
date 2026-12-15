@@ -1148,6 +1148,60 @@ const badgeWeightPatches = [
 ];
 
 /**
+ * The badge tone patches (objectstack#41433, ADR-0167 D5).
+ *
+ * A status chip picks its colour pair with one `tone` prop — `neutral`,
+ * `info`, `success`, `warning` or `danger` — instead of a run of colour
+ * classes written at every call site. The pairs are the status tokens'
+ * subtle background and its text colour; the classes live in
+ * `packages/components/src/lib/badge-tone.ts`, which a sync never writes, and
+ * the primitive takes three anchored references: the import, the `tone`
+ * variant beside upstream's `variant`, and the call that drops `variant`'s
+ * colours (its default included) when a tone is set. Upstream's `variant`
+ * keeps its meaning when no tone is given. Every `find` was written from
+ * `scripts/__tests__/fixtures/shadcn-registry/badge.registry.txt`.
+ *
+ * @type {LocalPatch[]}
+ */
+const badgeTonePatches = [
+  {
+    id: 'badge-tone-import',
+    issue: 'objectstack#41433',
+    reason: 'Imports the tone colour pairs. Anchored on the `cn` import, which every Shadcn component carries.',
+    find: 'import { cn } from "../lib/utils"',
+    replace: 'import { cn } from "../lib/utils"\nimport { BADGE_TONE_CLASSES } from "../lib/badge-tone"',
+    marker: 'from "../lib/badge-tone"',
+    occurrences: 1,
+  },
+  {
+    id: 'badge-tone-variant',
+    issue: 'objectstack#41433',
+    reason: 'Declares `tone` as a cva variant beside `variant`, so `BadgeProps` types it and `badgeVariants` draws it.',
+    find: '        outline: "text-foreground",\n      },\n',
+    replace: '        outline: "text-foreground",\n      },\n      tone: BADGE_TONE_CLASSES,\n',
+    marker: '      tone: BADGE_TONE_CLASSES,\n',
+    occurrences: 1,
+  },
+  {
+    id: 'badge-tone-call',
+    issue: 'objectstack#41433',
+    reason:
+      'When `tone` is set it alone picks the colours: `variant` is passed as null, which also drops its ' +
+      '`default` fallback, so no primary background or hover is left under the tone pair.',
+    find:
+      'function Badge({ className, variant, ...props }: BadgeProps) {\n' +
+      '  return (\n' +
+      '    <div className={cn(badgeVariants({ variant }), className)} {...props} />',
+    replace:
+      'function Badge({ className, variant, tone, ...props }: BadgeProps) {\n' +
+      '  return (\n' +
+      '    <div className={cn(badgeVariants(tone ? { variant: null, tone } : { variant }), className)} {...props} />',
+    marker: 'badgeVariants(tone ? { variant: null, tone } : { variant })',
+    occurrences: 1,
+  },
+];
+
+/**
  * objectstack#37761 — a long unbroken token keeps an alert dialog inside
  * `max-w-lg`.
  *
@@ -1423,7 +1477,7 @@ export const LOCAL_PATCHES = {
     ...dropdownMenuShadowPatches,
   ],
   tabs: tabsTouchTargetPatches,
-  badge: badgeWeightPatches,
+  badge: [...badgeWeightPatches, ...badgeTonePatches],
   checkbox: checkboxCornerPatches,
   drawer: drawerSurfacePatches,
   popover: popoverShadowPatches,
