@@ -106,7 +106,9 @@ import {
   type NoApproverNote,
   type SubmitterApprovalRefusal,
 } from './no-approver-note.js';
-import { reassignSubmitterRefusalUserMessage, type ReassignSubmitterRefusal } from './reassign-refusal-user-message.js';
+import {
+  reassignAlreadyPendingUserMessage, reassignSubmitterRefusalUserMessage, type ReassignSubmitterRefusal,
+} from './reassign-refusal-user-message.js';
 import { RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from './record-deleted-cancel-note.js';
 import {
   flowNameOfProcess,
@@ -5474,7 +5476,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const pending = pendingSlateOf(raw);
     if (pending.includes(to)) {
-      throw new Error(`VALIDATION_FAILED: '${to}' is already a pending approver`);
+      // Beside the English `message` (unchanged byte for byte), the
+      // administrator's half in their language as the error's `userMessage`:
+      // the person by display name, never an id or an address, a position by
+      // its label.
+      const reader = this.display.readerLabels(context);
+      const position = addressedPosition(to);
+      const target = position !== undefined
+        ? { position: (await this.display.notePositionLabels([position], reader)).get(position) ?? position }
+        : { person: to.includes(':') ? undefined : (await this.display.resolveUserNames([to])).get(to) };
+      const err = new Error(`VALIDATION_FAILED: '${to}' is already a pending approver`) as Error & { userMessage?: string };
+      err.userMessage = reassignAlreadyPendingUserMessage(target, reader?.sentence);
+      throw err;
     }
     const isOverride = this.actors.isOverrideActor(context, raw.organization_id ?? null, pending);
     // The caller, resolved once: the slot test below and the own-slot test in
