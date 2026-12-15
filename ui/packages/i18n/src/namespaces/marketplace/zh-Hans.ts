@@ -155,6 +155,13 @@ const zh = {
         openApp: '打开 {{name}}',
         deployTimeout: '安装已记录，但当前环境尚未提供该应用。它可能仍在部署中，请稍后再次检查。如果一直没有出现，可能是软件包未能加载、不包含应用，或其应用需要你尚未拥有的权限。',
         checkAgain: '再次检查',
+        // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
+        progressElapsed: '已用时 {{time}}',
+        progressSlow: '安装可能需要一些时间。请保持此页面打开，安装完成后会自动更新。',
+        servedPending: '已安装，正在生效…',
+        servedLive: '已生效。打开该环境即可看到新应用。',
+        servedFailed: '已安装，但该环境未能加载它。',
+        servedTimeout: '已安装，但该环境尚未加载它，可能仍在生效中。请稍后再次检查。',
         // ADR-0131 D6 — the install modes a package's manifest permits, and
         // what an unmanaged install answers (MarketplacePackagePage).
         mode: {

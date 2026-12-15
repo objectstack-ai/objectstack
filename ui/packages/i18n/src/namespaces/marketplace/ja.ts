@@ -188,6 +188,13 @@ const ja = {
       openApp: "{{name}} を開く",
       deployTimeout: "インストールは記録されましたが、この環境ではまだアプリが提供されていません。デプロイ中の可能性があります。しばらくしてから再確認してください。表示されない場合は、パッケージが読み込まれていない、アプリが含まれていない、またはアプリにあなたが持っていない権限が必要な可能性があります。",
       checkAgain: "再確認",
+      // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
+      progressElapsed: "経過時間: {{time}}",
+      progressSlow: "インストールには時間がかかる場合があります。このページを開いたままにしてください。インストールが完了すると自動的に更新されます。",
+      servedPending: "インストールしました。環境での読み込みを待っています…",
+      servedLive: "有効になりました。環境を開くと新しいアプリを確認できます。",
+      servedFailed: "インストールしましたが、環境で読み込めませんでした。",
+      servedTimeout: "インストールしましたが、環境ではまだ読み込まれていません。ビルド中の可能性があります。しばらくしてから再確認してください。",
       // ADR-0131 D6 — the install modes a package's manifest permits, and
       // what an unmanaged install answers (MarketplacePackagePage).
       mode: {

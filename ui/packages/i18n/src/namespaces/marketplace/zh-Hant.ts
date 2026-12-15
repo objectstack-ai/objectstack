@@ -150,6 +150,13 @@ const zhHant = {
         openApp: '開啟 {{name}}',
         deployTimeout: '安裝已記錄，但當前環境尚未提供該應用。它可能仍在部署中，請稍後再次檢查。如果一直沒有出現，可能是軟體包未能載入、不包含應用，或其應用需要你尚未擁有的權限。',
         checkAgain: '再次檢查',
+        // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
+        progressElapsed: '已用時 {{time}}',
+        progressSlow: '安裝可能需要一些時間。請保持此頁面開啟，安裝完成後會自動更新。',
+        servedPending: '已安裝，正在生效…',
+        servedLive: '已生效。開啟該環境即可看到新應用。',
+        servedFailed: '已安裝，但該環境未能載入它。',
+        servedTimeout: '已安裝，但該環境尚未載入它，可能仍在生效中。請稍後再次檢查。',
         // ADR-0131 D6 — the install modes a package's manifest permits, and
         // what an unmanaged install answers (MarketplacePackagePage).
         mode: {
