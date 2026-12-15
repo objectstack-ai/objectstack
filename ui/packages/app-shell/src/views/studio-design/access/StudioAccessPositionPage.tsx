@@ -14,7 +14,9 @@
  *    Setup.
  *  - 能做什么: a read-only preview from the server
  *    (`describePositionObjectAccess`, objectstack#41279), widened with what
- *    every member has (`includeEveryone`). ⛔ No client-side union of sets.
+ *    every member has (`includeEveryone`), listing the objects the
+ *    position's own sets reach (`ownObjects`). ⛔ No client-side union of
+ *    sets: each row is the server's merged verdict.
  *    The server reads the position in force, so a pending draft or a
  *    never-published position is said in one line, and so is a deployment's
  *    customization, which that read includes.
@@ -521,6 +523,17 @@ function PickSetDialog({
   );
 }
 
+/**
+ * The objects the position's own default sets grant something on, each row
+ * still the server's merged answer (the member baseline widening it). An
+ * object only the baseline reaches is every member's, not this position's,
+ * so the preview leaves it out (mockup: 「只按本包的默认权限集计算」).
+ */
+export function ownObjects(answer: PositionObjectAccessAnswer): PositionObjectAccessAnswer {
+  const own = new Set(answer.permissionSets.filter((s) => s.via === 'position').map((s) => s.name));
+  return { ...answer, objects: answer.objects.filter((row) => row.grantedBy.some((set) => own.has(set))) };
+}
+
 type WhatRead =
   | { state: 'loading' }
   | { state: 'ready'; value: PositionObjectAccessAnswer }
@@ -555,7 +568,15 @@ function WhatPreview({
     }
     return map;
   }, [objectItems]);
-  const setLabels = React.useMemo(() => new Map(data.sets.map((s) => [s.name, accessLabelOf(s)])), [data.sets]);
+  const { items: catalogSets } = useMetadataType('permission');
+  const setLabels = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of Array.isArray(catalogSets) ? catalogSets : []) {
+      if (s && typeof s.name === 'string') map.set(s.name, typeof s.label === 'string' && s.label ? s.label : s.name);
+    }
+    for (const s of data.sets) map.set(s.name, accessLabelOf(s));
+    return map;
+  }, [catalogSets, data.sets]);
 
   React.useEffect(() => {
     if (!adapter || neverPublished) return undefined;
@@ -595,10 +616,16 @@ function WhatPreview({
         </Button>
       </div>
     );
+  } else if (ownObjects(read.value).objects.length === 0) {
+    body = (
+      <p className="text-sm text-muted-foreground" data-testid="studio-access-what-empty">
+        {c('what.empty')}
+      </p>
+    );
   } else {
     body = (
       <WhatTable
-        answer={read.value}
+        answer={ownObjects(read.value)}
         objectLabel={(o) => objectLabels.get(o) ?? o}
         setLabel={(s) => setLabels.get(s) ?? s}
       />

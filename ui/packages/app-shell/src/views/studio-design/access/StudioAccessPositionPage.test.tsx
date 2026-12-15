@@ -124,6 +124,18 @@ beforeEach(() => {
         writeScope: null,
         grantedBy: ['crm_rep'],
       },
+      {
+        object: 'sys_note',
+        allowRead: true,
+        allowCreate: true,
+        allowEdit: false,
+        allowDelete: false,
+        allowExport: false,
+        allowTransfer: false,
+        readScope: null,
+        writeScope: null,
+        grantedBy: ['member_default'],
+      },
     ],
   });
 });
@@ -167,6 +179,8 @@ describe('the position page', () => {
     expect(await screen.findByTestId('position-what-table')).toBeInTheDocument();
     expect(security.describePositionObjectAccess).toHaveBeenCalledWith('crm_lead', { includeEveryone: true });
     expect(screen.getByTestId('position-what-from')).toHaveTextContent('销售代表权限');
+    // An object only the member baseline reaches is every member's, not this position's.
+    expect(screen.queryByTestId('position-what-row-sys_note')).toBeNull();
   });
 
   it('asks nothing for a position never published', async () => {

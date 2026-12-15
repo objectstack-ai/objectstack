@@ -158,6 +158,7 @@ const EN = {
   'pos.draftLine': 'This position has unpublished changes. They take effect when the package is published.',
   'what.preview': 'Preview: computed from this package’s default permission sets plus the platform’s baseline; it leaves out what a company adjusts after install.',
   'what.previewPublished': 'The preview reads the published position: its unpublished changes show here once the package is published.',
+  'what.empty': 'The position’s default permission sets grant nothing on any object yet.',
   'what.neverPublished': 'This position has not been published yet, so there is nothing to preview. Publish the package, then come back.',
   'what.previewCustomized': 'This deployment customized this position in Setup, and the preview reads it as customized here.',
 };
@@ -302,6 +303,7 @@ const ZH: Record<StudioAccessCopyKey, string> = {
   'pos.draftLine': '这个岗位有未发布的改动，发布软件包后生效。',
   'what.preview': '预览：只按本包的默认权限集计算，加上平台的基础权限；不含安装后公司的调整。',
   'what.previewPublished': '预览按已发布的岗位计算：未发布的改动在发布软件包后才会显示在这里。',
+  'what.empty': '这个岗位的默认权限集还没有给任何对象授权。',
   'what.neverPublished': '这个岗位还没有发布，暂时没有可预览的内容。发布软件包后再来看。',
   'what.previewCustomized': '这个部署在设置中定制过这个岗位，这里的预览按定制后的岗位计算。',
 };
