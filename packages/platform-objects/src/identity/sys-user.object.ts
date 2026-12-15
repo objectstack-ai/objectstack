@@ -85,6 +85,45 @@ const MANAGED_REMOVE_PENDING_PERSON_VISIBLE =
   `${MANAGED_ADD_PERSON_VISIBLE} && has(record.source) && record.source == 'idp_pending'`;
 
 /**
+ * [#41302] An AI service account's row. It is no member of the hosting
+ * organization, so the managed deactivate / reactivate pair below, which
+ * speak of that organization, is not offered on it; the plain Ban / Unban
+ * pair stays offered there.
+ */
+const AGENT_ROW = `has(record.principal_kind) && record.principal_kind == "agent"`;
+
+/**
+ * [#41302] Who is offered the plain Ban / Unban pair: everywhere off a
+ * cloud-managed environment, and on one only on an AI service account's row.
+ * A person's row on a managed environment is offered the managed pair
+ * instead, whose words name the hosting organization: the host removes a
+ * deactivated person from it and invites a reactivated one again
+ * (`EnvironmentUserHost.userDeactivated` / `userReactivated`).
+ */
+const PLAIN_BAN_PAIR_ROW = `(!(has(features.cloudManaged) && features.cloudManaged == true) || (${AGENT_ROW}))`;
+
+/**
+ * [#41302] The managed pair's row: a cloud-managed environment, a person
+ * (not an AI service account) who is not pending. A pending person is taken
+ * back with Remove Pending User, or invited again with Resend Invitation (a
+ * deactivated one is reactivated: `MANAGED_REACTIVATE_ROW`).
+ */
+const MANAGED_PERSON_ROW =
+  `has(features.cloudManaged) && features.cloudManaged == true && !(${AGENT_ROW})`
+  + " && !(has(record.source) && record.source == 'idp_pending')";
+
+/**
+ * [#41302] Where the managed reactivation is offered: a cloud-managed
+ * environment, a person (not an AI service account), pending or not. A
+ * person deactivated while still pending (before the managed pair existed,
+ * Ban User was offered on a pending row) is otherwise left with Remove
+ * Pending User alone, which drops their positions and permission sets.
+ * `admin/unban-user` tells the host either way (`userReactivated`).
+ */
+const MANAGED_REACTIVATE_ROW =
+  `has(features.cloudManaged) && features.cloudManaged == true && !(${AGENT_ROW})`;
+
+/**
  * [#34225] Not on a row SSO-only mode keeps off local passwords: with SSO-only
  * mode on, `admin/set-user-password` refuses an IdP-provisioned user
  * (`sys_user.source = 'idp_provisioned'`) unless the platform administrator
@@ -275,7 +314,9 @@ export const SysUser = ObjectSchema.create({
       requiredPermissions: [...PLATFORM_ADMIN_USERS_GATE],
       // Platform-admin standing (ADR-0068 D4), then a user not banned yet —
       // see the block header above. A null `banned` reads as not banned.
-      visible: 'current_user.isPlatformAdmin == true && has(record.banned) && record.banned != true',
+      // [#41302] On a cloud-managed environment a person's row is offered
+      // `deactivate_managed_user` below instead (`PLAIN_BAN_PAIR_ROW`).
+      visible: `current_user.isPlatformAdmin == true && has(record.banned) && record.banned != true && ${PLAIN_BAN_PAIR_ROW}`,
       recordIdParam: 'userId',
       successMessage: 'User banned',
       refreshAfter: true,
@@ -313,7 +354,9 @@ export const SysUser = ObjectSchema.create({
       requiredPermissions: [...PLATFORM_ADMIN_USERS_GATE],
       // Platform-admin standing (ADR-0068 D4), then a banned user — see the
       // block header above.
-      visible: 'current_user.isPlatformAdmin == true && has(record.banned) && record.banned == true',
+      // [#41302] On a cloud-managed environment a person's row is offered
+      // `reactivate_managed_user` below instead (`PLAIN_BAN_PAIR_ROW`).
+      visible: `current_user.isPlatformAdmin == true && has(record.banned) && record.banned == true && ${PLAIN_BAN_PAIR_ROW}`,
       recordIdParam: 'userId',
       successMessage: 'User unbanned',
       refreshAfter: true,
@@ -325,6 +368,50 @@ export const SysUser = ObjectSchema.create({
           'Lift the ban on a banned user (the record), so they can sign in again. It resumes no AI service account, enables no OAuth application and restores no SCIM credential the ban ended. On the record of an AI service account it is refused and changes nothing: tell the person that an AI service account is resumed only by an administrator through POST /api/v1/auth/service-account/resume (the Console has no action for it), and only while its accountable owner\'s account is active. Platform administrators only. Ask the human to confirm before calling.',
         requiresConfirmation: true,
       },
+    },
+    // [#41302] The managed pair: the same two doors as Ban / Unban, offered
+    // on a person's row on a cloud-managed environment, in words that name
+    // what the host does there. Deactivating also removes the person from
+    // the hosting organization (`userDeactivated`, asked before the ban; an
+    // organization owner or admin is refused there and changed in the cloud
+    // console), and reactivating sends them a new invitation
+    // (`userReactivated`): Setup → Users then shows the host's roster state
+    // 「已移出组织 · 已停用」 on the row (`admin/roster-states`). No `ai`
+    // block: the agent keeps calling Ban / Unban, whose doors these are.
+    {
+      name: 'deactivate_managed_user',
+      label: 'Deactivate User',
+      icon: 'ban',
+      variant: 'danger',
+      locations: ['record'],
+      type: 'api',
+      target: '/api/v1/auth/admin/ban-user',
+      requiredPermissions: [...PLATFORM_ADMIN_USERS_GATE],
+      visible: `current_user.isPlatformAdmin == true && has(record.banned) && record.banned != true && ${MANAGED_PERSON_ROW}`,
+      recordIdParam: 'userId',
+      successMessage: 'User deactivated',
+      refreshAfter: true,
+      // The confirm question rides `description`, as on Ban User: this action
+      // collects params (ruling on #7278).
+      description: 'Deactivate this user? They are also removed from the hosting organization, which frees their seat there; reactivating them sends a new invitation. They are signed out, unable to sign in, and their API keys refused until reactivated, as are their OAuth access tokens and token refreshes. Deactivating also suspends the AI service accounts they are accountable for, disables the OAuth applications they registered and revokes the SCIM credentials they minted; reactivating restores none of these. An owner or admin of the hosting organization is changed in the cloud console instead.',
+      params: [
+        { name: 'banReason', label: 'Reason', type: 'text', required: false },
+      ],
+    },
+    {
+      name: 'reactivate_managed_user',
+      label: 'Reactivate (Resend Invitation)',
+      icon: 'check-circle-2',
+      variant: 'secondary',
+      locations: ['record'],
+      type: 'api',
+      target: '/api/v1/auth/admin/unban-user',
+      requiredPermissions: [...PLATFORM_ADMIN_USERS_GATE],
+      visible: `current_user.isPlatformAdmin == true && has(record.banned) && record.banned == true && ${MANAGED_REACTIVATE_ROW}`,
+      recordIdParam: 'userId',
+      confirmText: 'Reactivate this user and send them a new invitation to the hosting organization? They can sign in again once they accept it.',
+      successMessage: 'User reactivated',
+      refreshAfter: true,
     },
     {
       // ADR-0069 D2 — clear a brute-force lockout early (locked_until auto-
@@ -656,6 +743,38 @@ export const SysUser = ObjectSchema.create({
         + 'If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.',
       successMessage: 'Pending user removed',
       refreshAfter: true,
+    },
+    // [#41302] Send a pending person their invitation again: the re-add of
+    // `admin/add-sso-user`, which for a person still pending changes nothing
+    // and tells the host again (`userAdded`), so the host issues a new
+    // invitation. The remedy for the host's 「邀请已失效」 roster state, and
+    // offered on every pending row, since a live invitation can be lost in a
+    // mailbox too. The row's email rides `recordIdParam`, the door's one
+    // required key; a deactivated pending person is told `deactivated` there
+    // and is not offered it.
+    {
+      name: 'resend_sso_invitation',
+      label: 'Resend Invitation',
+      icon: 'mail',
+      variant: 'secondary',
+      locations: ['record'],
+      type: 'api',
+      target: '/api/v1/auth/admin/add-sso-user',
+      requiredPermissions: [...PLATFORM_ADMIN_USERS_GATE],
+      visible: `${MANAGED_REMOVE_PENDING_PERSON_VISIBLE} && !(has(record.banned) && record.banned == true)`,
+      recordIdParam: 'email',
+      recordIdField: 'email',
+      refreshAfter: true,
+      // The door answers whether the host took it (`host`); a host that could
+      // not be reached is said, never hidden behind a success toast.
+      resultDialog: {
+        title: 'Invitation Sent Again',
+        acknowledge: 'Done',
+        fields: [
+          { path: 'email', label: 'Email', format: 'text' },
+          { path: 'host.reason', label: 'Invitation not sent', format: 'text' },
+        ],
+      },
     },
     {
       name: 'set_user_password',

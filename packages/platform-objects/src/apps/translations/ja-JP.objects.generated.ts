@@ -202,6 +202,21 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "利用停止を解除",
         successMessage: "ユーザーの利用停止を解除しました"
       },
+      deactivate_managed_user: {
+        label: "ユーザーを無効化",
+        description: "このユーザーを無効化しますか？ホスト組織からも削除され、そこで使っていたシートが空きます。再有効化すると新しい招待が送信されます。無効化するとサインアウトされ、再有効化されるまでサインインできず、API キーも拒否されます。OAuth アクセストークンとトークンの更新も同様に拒否されます。無効化により、このユーザーが責任者である AI サービスアカウントも停止され、登録した OAuth アプリケーションは無効化、発行した SCIM 認証情報は失効します。再有効化してもこれらは元に戻りません。ホスト組織のオーナーまたは管理者は、クラウドコンソールで変更してください。",
+        successMessage: "ユーザーを無効化しました",
+        params: {
+          banReason: {
+            label: "理由"
+          }
+        }
+      },
+      reactivate_managed_user: {
+        label: "再有効化（招待を再送信）",
+        confirmText: "このユーザーを再有効化し、ホスト組織への新しい招待を送信しますか？招待を承諾すると再びサインインできます。",
+        successMessage: "ユーザーを再有効化しました"
+      },
       unlock_user: {
         label: "アカウントのロック解除",
         successMessage: "アカウントのロックを解除しました"
@@ -307,6 +322,17 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "保留中のユーザーを削除",
         confirmText: "まだサインインしていないこのユーザーを削除し、招待を取り消しますか？その間にサインインした場合、またはホスト組織に接続できない場合は、誰も削除されません。",
         successMessage: "保留中のユーザーを削除しました"
+      },
+      resend_sso_invitation: {
+        label: "招待を再送信",
+        resultDialog: {
+          title: "招待を再送信しました",
+          acknowledge: "完了",
+          fields: {
+            email: "メールアドレス",
+            "host.reason": "招待は送信されませんでした"
+          }
+        }
       },
       set_user_password: {
         label: "パスワードを設定",

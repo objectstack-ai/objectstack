@@ -202,6 +202,21 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Desbloquear usuario",
         successMessage: "Usuario desbloqueado"
       },
+      deactivate_managed_user: {
+        label: "Desactivar usuario",
+        description: "¿Desactivar a este usuario? También se le quita de la organización anfitriona, lo que libera su puesto allí; al reactivarlo se le envía una nueva invitación. Cerrará sesión, no podrá volver a iniciarla y sus claves de API se rechazarán hasta que se reactive, al igual que sus tokens de acceso OAuth y sus renovaciones de token. La desactivación también suspende las cuentas de servicio de IA de las que es responsable, desactiva las aplicaciones OAuth que registró y revoca las credenciales SCIM que emitió; la reactivación no restaura nada de esto. El propietario o un administrador de la organización anfitriona se cambia en la consola de la nube.",
+        successMessage: "Usuario desactivado",
+        params: {
+          banReason: {
+            label: "Motivo"
+          }
+        }
+      },
+      reactivate_managed_user: {
+        label: "Reactivar (reenviar invitación)",
+        confirmText: "¿Reactivar a este usuario y enviarle una nueva invitación a la organización anfitriona? Podrá volver a iniciar sesión cuando la acepte.",
+        successMessage: "Usuario reactivado"
+      },
       unlock_user: {
         label: "Desbloquear cuenta",
         successMessage: "Cuenta desbloqueada"
@@ -307,6 +322,17 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Quitar usuario pendiente",
         confirmText: "¿Quitar a esta persona, que aún no ha iniciado sesión, y cancelar su invitación? Si ha iniciado sesión mientras tanto o no se puede contactar con la organización anfitriona, no se quita a nadie.",
         successMessage: "Usuario pendiente quitado"
+      },
+      resend_sso_invitation: {
+        label: "Reenviar invitación",
+        resultDialog: {
+          title: "Invitación enviada de nuevo",
+          acknowledge: "Hecho",
+          fields: {
+            email: "Correo electrónico",
+            "host.reason": "Invitación no enviada"
+          }
+        }
       },
       set_user_password: {
         label: "Establecer contraseña",

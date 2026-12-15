@@ -202,6 +202,21 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "解除封禁",
         successMessage: "用户已解除封禁"
       },
+      deactivate_managed_user: {
+        label: "停用用户",
+        description: "要停用该用户吗？对方会同时被移出托管组织，释放其在那里占用的席位；重新启用时会重新发送邀请。停用后对方会立即登出，在重新启用前无法再次登录，其 API 密钥也会被拒绝，OAuth 访问令牌与令牌续期同样被拒绝。停用还会暂停该用户负责的 AI 服务账号、停用其注册的 OAuth 应用并吊销其创建的 SCIM 凭据；重新启用不会恢复这些。托管组织的所有者或管理员请在云端控制台中更改。",
+        successMessage: "用户已停用",
+        params: {
+          banReason: {
+            label: "原因"
+          }
+        }
+      },
+      reactivate_managed_user: {
+        label: "重新启用（重发邀请）",
+        confirmText: "重新启用该用户，并重新发送加入托管组织的邀请？对方接受邀请后即可再次登录。",
+        successMessage: "用户已重新启用"
+      },
       unlock_user: {
         label: "解锁账号",
         successMessage: "账号已解锁"
@@ -307,6 +322,17 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "移除待登录用户",
         confirmText: "移除这位尚未登录的人员并取消其邀请？如果对方在此期间已经登录，或无法联系到托管组织，则不会移除任何人。",
         successMessage: "已移除待登录用户"
+      },
+      resend_sso_invitation: {
+        label: "重发邀请",
+        resultDialog: {
+          title: "邀请已重新发送",
+          acknowledge: "完成",
+          fields: {
+            email: "邮箱",
+            "host.reason": "邀请未发出"
+          }
+        }
       },
       set_user_password: {
         label: "设置密码",
