@@ -41,6 +41,17 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SchemaRendererProvider } from '@object-ui/react';
 import { createI18n } from '@object-ui/i18n';
 import { FormPage } from './FormPage';
+// Every row widget is a lazy chunk of `fieldWidgetMap` (`@object-ui/fields`),
+// and `renderForm()` waits only for the Mood radiogroup (`RadioField`, which
+// also serves Priority). Import the other widgets at module scope, resolving to
+// the same files the map's `import('./widgets/…')` factories load, so they are
+// in the ESM cache before any case runs and a loaded queue cannot leave a row on
+// its Suspense skeleton (objectstack#41353; ui/AGENTS.md 测试纪律).
+import '../../../../packages/fields/src/widgets/date-picker/DatePickerField.js';
+import '../../../../packages/fields/src/widgets/NumberField.js';
+import '../../../../packages/fields/src/widgets/MultiSelectField.js';
+import '../../../../packages/fields/src/widgets/LookupField.js';
+import '../../../../packages/fields/src/widgets/BooleanField.js';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
