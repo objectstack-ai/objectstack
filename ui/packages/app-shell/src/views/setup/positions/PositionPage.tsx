@@ -65,10 +65,23 @@ export function positionPaths(pathname: string, rest: string): { position: strin
   return { position, list: position.slice(0, position.lastIndexOf('/')) };
 }
 
+/**
+ * The access overview a position page was opened from (objectstack#41282's
+ * 按岗位查看 and its chips pass it as router state), or `undefined`.
+ */
+export function overviewReturnOf(state: unknown): { path: string; label: string } | undefined {
+  const back = (state as { accessOverview?: { path?: unknown; label?: unknown } } | null)?.accessOverview;
+  return back && typeof back.path === 'string' && back.path.startsWith('/') && typeof back.label === 'string'
+    ? { path: back.path, label: back.label }
+    : undefined;
+}
+
 export function PositionPage(): React.ReactElement {
   const { name = '', '*': rest = '' } = useParams();
-  const { pathname } = useLocation();
+  const { pathname, state: routerState } = useLocation();
   const paths = positionPaths(pathname, rest);
+  // objectstack#41282 — opened from the access overview: a crumb back to it.
+  const overviewReturn = overviewReturnOf(routerState);
   const { data, canWrite } = usePositionsContext();
   const { c } = usePositionsCopy();
   const navigate = useNavigate();
@@ -109,6 +122,14 @@ export function PositionPage(): React.ReactElement {
     <div className="flex h-full flex-col overflow-auto" data-testid="position-page" data-position={position.name}>
       <div className="border-b px-4 pt-4 sm:px-6">
         <nav className="text-xs">
+          {overviewReturn ? (
+            <>
+              <Link to={overviewReturn.path} className="text-primary hover:underline" data-testid="position-page-overview-crumb">
+                {overviewReturn.label}
+              </Link>
+              <span className="text-muted-foreground"> / </span>
+            </>
+          ) : null}
           <Link to={paths.list} className="text-primary hover:underline" data-testid="position-page-crumb">
             {c('page.crumb')}
           </Link>
@@ -157,6 +178,7 @@ export function PositionPage(): React.ReactElement {
             <NavLink
               key={tab.id}
               to={`${paths.position}/${tab.id}`}
+              state={overviewReturn ? routerState : undefined}
               data-testid={`position-tab-link-${tab.id}`}
               className={({ isActive }) =>
                 cn(

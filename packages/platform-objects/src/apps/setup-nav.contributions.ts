@@ -126,6 +126,10 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
     // `builtinComponents`).
     priority: BASE_PRIORITY,
     items: [
+      // [objectstack#41282] The access overview: per object, who can use it and
+      // who sees its records by default. First in the group, as the approved
+      // mockup draws it; gated like the directory, whose catalog it reads.
+      { id: 'nav_access_overview', type: 'component', label: 'Access Overview', componentRef: 'security:access-overview', icon: 'scan-eye', requiredPermissions: ['studio.access'] },
       { id: 'nav_access_directory', type: 'component', label: 'Positions and Permissions', componentRef: 'security:access-directory', icon: 'key-round', requiredPermissions: ['studio.access'] },
     ],
   },

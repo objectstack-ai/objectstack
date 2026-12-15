@@ -251,6 +251,55 @@ export interface PositionObjectAccess {
   objects: PositionObjectAccessEntry[];
 }
 
+/** One position in {@link AccessOverview.positions}. */
+export interface AccessOverviewPosition {
+  /** The position's machine name. */
+  position: string;
+  /**
+   * How many people hold it in the organization, counted as
+   * {@link PositionGrantSummary.holderCount} is: `null` when the caller may not
+   * read the assignment rows, with no active organization, or when the read was
+   * truncated — never `0` for an unknown.
+   */
+  holderCount: number | null;
+}
+
+/** One object in {@link AccessOverview.objects}. */
+export interface AccessOverviewObject {
+  /** The object's machine name. */
+  object: string;
+  /**
+   * The positions in {@link AccessOverview.positions} whose holders may READ
+   * the object through that position alone — the objects
+   * {@link ISecurityService.describePositionObjectAccess} answers `allowRead`
+   * for, without `includeEveryone` — in that list's order.
+   */
+  positions: string[];
+  /**
+   * How many people read the object through a DIRECT grant (a permission set
+   * assigned to them, ADR-0090 D6 `direct`) while holding none of
+   * {@link AccessOverviewObject.positions}. A platform administrator and an AI
+   * service account are not counted. `null` when the caller may not read the
+   * grant rows, with no active organization, or when the rows or the people
+   * were too many to read whole — never `0` for an unknown.
+   */
+  exceptionHolderCount: number | null;
+}
+
+/** Return shape of {@link ISecurityService.describeAccessOverview}. */
+export interface AccessOverview {
+  /** The organization counted in: the caller's active one, `null` with none. */
+  organizationId: string | null;
+  /**
+   * Every position the overview lists, by name: the catalog's positions but
+   * `guest` (the anonymous principal) and `platform_admin` (who may always
+   * access everything, and is said so once rather than per object).
+   */
+  positions: AccessOverviewPosition[];
+  /** Every registered object whose package is enabled, by name. */
+  objects: AccessOverviewObject[];
+}
+
 /**
  * How a permission set reaches a user, in {@link EffectivePermissionSet}. One
  * kind per channel through which the resolver enforcement uses
@@ -1180,6 +1229,27 @@ export interface ISecurityService {
     permissionSets: readonly string[],
     context?: SecurityContext,
   ): Promise<PermissionSetUsageSummary[]>;
+
+  /**
+   * [#41282 ruling ①] The access overview: per object, which positions' holders
+   * may read it and how many other people read it through a grant of their
+   * own. Each position's objects are {@link describePositionObjectAccess}'s
+   * answer for it, computed by the same code, so a chip on the overview and
+   * the position page it opens cannot disagree.
+   *
+   * The counts disclose who holds what in the organization, so each is served
+   * only to a caller who may read the rows it counts (`sys_user_position` for
+   * holders, `sys_user_permission_set` for the exceptions); anyone else is told
+   * `null`. The positions and the objects describe catalog metadata and are
+   * served to any caller {@link describePositionObjectAccess} serves.
+   *
+   * **THROWS on a read failure** — a grant or a count that could not be read is
+   * never reported as none or as `0`.
+   *
+   * **OPTIONAL, and absence is a defined state.** A consumer feature-detects
+   * and serves no overview at all, ⛔ never an empty one.
+   */
+  describeAccessOverview?(context?: SecurityContext): Promise<AccessOverview>;
 
   /**
    * [#3544] Whether `context` may EXPORT `object` — the user-level export axis

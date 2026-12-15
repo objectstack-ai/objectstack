@@ -1,0 +1,21 @@
+---
+'@objectstack/spec': patch
+'@objectstack/plugin-security': patch
+'@objectstack/rest': patch
+'@objectstack/client': patch
+'@objectstack/platform-objects': patch
+'@object-ui/app-shell': patch
+---
+
+feat(security): Setup's access overview shows, per object, who can use it and who sees its records by default
+
+Clause-②: yes (widening)
+Metadata-protocol: none
+
+A new Setup page, 访问总览 / "Access Overview", first under Access & Sharing, lists every object with the positions whose holders can read it (each with its people count), how many other people read it through a personal exception (「另有 N 人（个人例外）」), and its default record visibility, read-only. Objects no position reads are marked 「仅管理员」 / "Admins only" and have their own filter; what every member reads of the platform folds under 「另有 N 个系统对象」. 「按岗位查看」 and each position chip open that position's 能做什么 tab, with a crumb back to the overview, and 「查某个人能否访问」 opens the existing explain panel. The entry needs `studio.access`, as the positions directory does.
+
+The chips and counts come from one new server read, built on the computation behind the position page's tab, so a chip and the tab it opens cannot disagree:
+
+- **`ISecurityService.describeAccessOverview(context?)`** (optional member, `@objectstack/spec/contracts`, with the `AccessOverview` types). Each position's objects are `describePositionObjectAccess`'s `allowRead` rows for it. The holder counts are `describePositionGrants`' counts, served only to a caller who may read `sys_user_position`. The exception count covers people whose own grants (the resolver's `direct` channel) read the object while they hold none of its listed positions, members of the organization only, platform administrators and AI service accounts excluded, served only to a caller who may read `sys_user_permission_set`. Any count the caller may not see, or that could not be read whole, is `null`, never `0`.
+- **`GET /api/v1/security/access-overview`**, with an empty closed query set. It requires an authenticated caller and answers `501` when the security service lacks the member.
+- **`client.security.describeAccessOverview()`** in `@objectstack/client`.
