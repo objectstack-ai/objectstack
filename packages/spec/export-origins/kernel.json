@@ -147,7 +147,7 @@
     "HotReloadConfig": "src/kernel/plugin-lifecycle-advanced.zod.ts#HotReloadConfig (type)",
     "HotReloadConfigParsed": "src/kernel/plugin-lifecycle-advanced.zod.ts#HotReloadConfigParsed (type)",
     "HotReloadConfigSchema": "src/kernel/plugin-lifecycle-advanced.zod.ts#HotReloadConfigSchema (const)",
-    "INSTALL_MODES": "src/kernel/manifest.zod.ts#INSTALL_MODES (const)",
+    "INSTALL_MODES": "src/kernel/install-modes.ts#INSTALL_MODES (const)",
     "InstallMode": "src/kernel/manifest.zod.ts#InstallMode (type)",
     "InstallModeSchema": "src/kernel/manifest.zod.ts#InstallModeSchema (const)",
     "InstallPackageRequest": "src/kernel/package-registry.zod.ts#InstallPackageRequest (type)",

@@ -353,7 +353,7 @@ const GUARDED_TYPES: ReadonlySet<string> = new Set(['script', 'cross_field', 'co
  * The rule types whose rule names one `field` and carries no guard. A new one
  * waits for that field and an error message (objectstack#26731).
  */
-const FIELD_TYPES: ReadonlySet<string> = new Set(['state_machine', 'format', 'json_schema']);
+const FIELD_RULE_TYPES: ReadonlySet<string> = new Set(['state_machine', 'format', 'json_schema']);
 
 /** What a new, not-yet-saved rule still lacks ({@link missingPart}). */
 type MissingPart = 'rule' | 'then' | 'field' | 'message';
@@ -497,7 +497,7 @@ function missingGuard(rule: ValidationRuleDraft): 'rule' | 'then' | null {
  * said yet which field the rule checks, or what it tells the user.
  */
 function missingPart(rule: ValidationRuleDraft): MissingPart | null {
-  if (typeof rule.type === 'string' && FIELD_TYPES.has(rule.type)) {
+  if (typeof rule.type === 'string' && FIELD_RULE_TYPES.has(rule.type)) {
     if (!(typeof rule.field === 'string' && rule.field.trim())) return 'field';
     if (!(typeof rule.message === 'string' && rule.message.trim())) return 'message';
     return null;
