@@ -1099,6 +1099,11 @@ jobs:
     # runner-min at the per-shard overhead measured below. The partitioner's
     # SHARD_COUNT header carries the table.
     #
+    # Still FOURTEEN with that slice taken (#36646, A1+ PR 2): runtime cut in 2
+    # and the CLI back at 3, the count pin 3c names on the 2026-12-14 dataset.
+    # Whole legs sit on nine shards at 1685-1691s; the CLI at 4 beside runtime
+    # at 2 would need fifteen, which is not added.
+    #
     # TWELVE from #36646 until then, for the wall, not the cap: a slice shard runs its
     # whole packages first and its CLI slice after them, so on a full plan the
     # slice shards were the slowest Test Core jobs (whole leg p50 287s, slice
@@ -1315,7 +1320,8 @@ jobs:
       #     The PR's merge base, the queue's `base_sha` and the push's `before`
       #     sha are all in it, and `git merge-base`, `git diff` and `turbo ls
       #     --affected` need the path from HEAD to them; a file's content at an
-      #     older commit is fetched on demand when something reads it. Without it turbo does not fail: measured on turbo 2.11.10 in
+      #     older commit is fetched on demand when something reads it. Without
+      #     it turbo does not fail: measured on turbo 2.11.10 in
       #     a depth-1 clone with the base fetched, it printed "unable to detect
       #     git range, assuming all files have changed" and selected all 131
       #     packages. select-shard-packages.sh now deepens or fails on a shallow
