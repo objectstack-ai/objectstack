@@ -3395,7 +3395,10 @@ function RepeaterField({
       {rows.map((row, idx) => {
         const isOpen = openIdx === idx;
         const { shown } = rowView(row);
+        // The discriminator leads the row but names no entry, so the summary
+        // skips it (a navigation row reads by its id, not by "page").
         const summary = shown
+          .filter(({ spec }) => spec.field !== disc?.key)
           .map(({ spec }) => row?.[spec.field])
           .find((v) => v != null && v !== '');
         return (

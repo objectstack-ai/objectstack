@@ -267,5 +267,7 @@ describe('repeater rows resolve their own union member (objectstack#41504)', () 
   it('draws the discriminator first in a union row', () => {
     render(<Harness initial={[{ id: 'accounts', type: 'object', objectName: 'account' }]} />);
     expect(labels(openRow(1))[0]).toBe('Type');
+    // The row's summary still names the entry, not its kind.
+    expect(screen.getByRole('button', { name: /^#1\b/ }).textContent).toBe('#1 — accounts');
   });
 });
