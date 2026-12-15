@@ -872,6 +872,7 @@
     "system/OidcProviderConfig:clientId",
     "system/OidcProviderConfig:clientSecret",
     "system/OidcProviderConfig:discoveryUrl",
+    "system/OidcProviderConfig:iconUrl",
     "system/OidcProviderConfig:issuer",
     "system/OidcProviderConfig:name",
     "system/OidcProviderConfig:pkce",
