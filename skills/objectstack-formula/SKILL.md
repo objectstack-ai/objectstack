@@ -113,8 +113,9 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
    `expression`.** `label(record.kind)` reads a select value's option label in the reader's
    locale, `''` for null; on a `multiple: true` select, every selected label in stored order
    joined with `, `; a stored field stores the declared label. In a predicate it faults:
-   compare the option value, never its label (✅ `record.kind == 'urgent'` ❌ `== 'Urgent'`,
-   which a field rule refuses: `field-rule-option-label`). The working-day functions (calendar
+   every condition, display rules and a line's header (`parent.F`) included, compares the
+   option value, never its label (✅ `record.kind == 'urgent'` ❌ `== 'Urgent'`, refused or
+   silently never true by position: **objectstack-data**). The working-day functions (calendar
    `code` a quoted literal) are refused anywhere else; with no default calendar, or a count past its maintained span, they
    read null.
 7. **A dynamic seed value is `` cel`…` ``, never a JavaScript date**: that is evaluated at
