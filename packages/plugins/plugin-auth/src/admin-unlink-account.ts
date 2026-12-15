@@ -20,7 +20,7 @@
  * the provider's account id). Other keys are not read. A success answers
  * `200 { userId, accountId, providerId, notified }`.
  *
- * ## Refusals — standard codes only, nothing written by any of them
+ * ## Refusals — standard codes only, nothing written by any but the last
  *
  * | refusal                                                     | status | code                  | details.reason        |
  * |-------------------------------------------------------------|--------|-----------------------|-----------------------|
@@ -33,6 +33,11 @@
  * | the person's last sign-in way                               | 409    | `RESOURCE_CONFLICT`   | `last_sign_in_method` |
  * | the unlink record cannot be written                         | 503    | `SERVICE_UNAVAILABLE` | —                     |
  * | a host `account.delete.before` hook kept the row            | 409    | `RESOURCE_CONFLICT`   | `kept_by_host`        |
+ *
+ * `kept_by_host` is read back after the delete, so the unlink record written
+ * before it is already there and stays: the binding still signs the person
+ * in, and the provider does not link them again on its own once it goes.
+ * No audit row and no notice are written for it.
  *
  * - **Self.** An administrator's own binding is removed through their own
  *   Linked accounts page (the vendor route), whose fresh-session rule this
@@ -93,7 +98,7 @@
  */
 
 import type { AdminActor } from './admin-user-endpoints.js';
-import { emitAuthSessionAuditEvent, type AuthEventAuditSurface } from './auth-session-audit.js';
+import { emitAuthSessionAuditEvent, type AuthEventAuditSurface, type SignInClientFingerprint } from './auth-session-audit.js';
 import { PLATFORM_IDP_PROVIDER_ID, writeUnlinkTombstone, type LinkingDbAdapter } from './implicit-account-linking.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { sendIdentityUnlinkNotice, type IdentityUnlinkMessagingSurface } from './identity-unlink-notice.js';
@@ -148,6 +153,12 @@ export interface AdminUnlinkEndpointDeps {
   getMessaging(): IdentityUnlinkMessagingSurface | undefined;
   /** The name a person reads for a provider (`AuthManager.getProviderDisplayName`). */
   providerDisplayName(providerId: string): string;
+  /**
+   * The administrator's client (`ip_address`, `user_agent`) for the audit row,
+   * resolved by the rule a person's own unlink row is stamped by
+   * (`signInClientFingerprint`). Absent: the row carries neither.
+   */
+  clientFingerprint?: SignInClientFingerprint;
   logger?: { warn(message: string, meta?: Record<string, unknown>): void };
 }
 
@@ -259,7 +270,8 @@ export async function runAdminUnlinkAccount(
   if (after.some((a) => str(a.id) === accountId)) {
     return conflict(
       'kept_by_host',
-      `The deployment's own account hook kept this sign-in method, so it was not removed. ${NOTHING_CHANGED}`,
+      "The deployment's own account hook kept this sign-in method, so it was not removed. "
+        + 'The unlink record written before the delete stays.',
     );
   }
 
@@ -271,6 +283,7 @@ export async function runAdminUnlinkAccount(
     action: 'identity_unlinked',
     userId,
     actor: keyboard,
+    ...(deps.clientFingerprint ?? {}),
     context: { provider_id: providerId, endpoint: ADMIN_UNLINK_ACCOUNT_PATH },
   });
 

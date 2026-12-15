@@ -179,6 +179,23 @@ describe('admin unlink — a success', () => {
     expect(JSON.stringify(events)).not.toMatch(/@/);
   });
 
+  it("the audit row carries the administrator's client (ip_address, user_agent) as a person's own unlink row does", async () => {
+    const w = world();
+    const { d, events } = deps(w, { clientFingerprint: { ipAddress: '203.0.113.7', userAgent: 'Setup/1.0' } });
+    const res = await runAdminUnlinkAccount(d, ADMIN, post({ userId: 'usr_target', accountId: 'acc_wecom' }));
+    expect(res.status).toBe(200);
+    expect(events).toEqual([
+      {
+        action: 'identity_unlinked',
+        userId: 'usr_target',
+        actor: ADMIN.id,
+        ipAddress: '203.0.113.7',
+        userAgent: 'Setup/1.0',
+        context: { provider_id: 'wecom', endpoint: '/admin/unlink-account' },
+      },
+    ]);
+  });
+
   it('an existing unlink record for the pair is kept, not written twice', async () => {
     const w = world();
     w.verification.push({ identifier: unlinkTombstoneIdentifier('usr_target', 'wecom') });
@@ -235,6 +252,11 @@ describe('admin unlink — fail closed', () => {
     const res = await runAdminUnlinkAccount(d, ADMIN, post({ userId: 'usr_target', accountId: 'acc_wecom' }));
     expect(res.status).toBe(409);
     expect(res.body.error).toMatchObject({ code: 'RESOURCE_CONFLICT', details: { reason: 'kept_by_host' } });
+    // The unlink record was written before the delete and stays; the answer says so.
+    expect(w.log).toEqual([`record:${unlinkTombstoneIdentifier('usr_target', 'wecom')}`, 'delete:acc_wecom']);
+    expect(w.verification.map((v) => v.identifier)).toContain(unlinkTombstoneIdentifier('usr_target', 'wecom'));
+    expect(res.body.error?.message).toMatch(/unlink record written before the delete stays/);
+    expect(res.body.error?.message).not.toMatch(/Nothing was changed/);
     expect(events).toEqual([]);
     expect(emit).not.toHaveBeenCalled();
   });

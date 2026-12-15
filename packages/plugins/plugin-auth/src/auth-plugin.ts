@@ -5221,6 +5221,10 @@ export class AuthPlugin implements Plugin {
                   try { return ctx.getService<IdentityUnlinkMessagingSurface>('messaging'); } catch { return undefined; }
                 },
                 providerDisplayName: (providerId) => this.authManager!.getProviderDisplayName(providerId),
+                clientFingerprint: signInClientFingerprint(
+                  { headers: c.req.raw.headers },
+                  this.authManager!.resolveClientAddress({ headers: (c.req.header() ?? {}) as Record<string, string>, ...transportOf(c) }),
+                ),
                 logger: ctx.logger,
               },
               actor,
