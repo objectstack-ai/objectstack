@@ -75,6 +75,9 @@ vi.mock('../../../../packages/auth/src/useAuth', async (importOriginal) => ({
 // `ErrorBoundary` and its fallback stay REAL, they are the subject.
 vi.mock('@object-ui/app-shell', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
+  ConnectedShell: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  RequireOrganization: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  RedirectWithSplash: () => <div data-testid="redirect" />,
   LoadingFallback: () => <div data-testid="loading" />,
   LoadingScreen: () => <div data-testid="error-screen" />,
   getProductName: () => 'ObjectOS',
@@ -103,6 +106,11 @@ vi.mock('./studioBuilder', () => ({
     return builderExport();
   },
 }));
+
+// Loaded once at module scope, outside every test window (ui/AGENTS.md 测试纪律):
+// the cases re-import it after `vi.resetModules()`, which then re-evaluates
+// modules already transformed instead of paying the first load inside a case.
+import './StudioRoute';
 
 const RELOAD_KEY = 'os-studio-chunk-reloads';
 
