@@ -385,14 +385,28 @@ a stored grant row at all, so it carries no validity window and nothing here
 dates it; it is revoked by changing the configuration.
 
 Because the date arrives without a write, the last-administrator guard judges
-an end date when it is written (ADR-0135 D5.2). A `sys_user_permission_set`
-write that sets or moves `valid_from` / `valid_until` is checked at every
-future instant an `admin_full_access` grant enters or leaves its window, and is
-refused when, from that instant, no unbanned platform administrator would be
-left who would still stand without the write. Leave the end date empty, grant
-the set to another user first, or declare an `OS_PLATFORM_OWNER_EMAIL`
-administrator. Extending or clearing an end date the row already carries is
-not refused: it ends no standing the stored row did not already end.
+every write that can change administrator standing at the later dates it
+leaves, not only at the moment it is written (ADR-0135 D5.2). Those dates are
+every future instant an `admin_full_access` grant, as stored or as the write
+leaves it, enters or leaves its window. At each one the guard reads the same
+population it reads now (platform administrators for a grant or
+activation-ledger write; every administrator who can sign in for a ban, a user
+removal, a membership change or an organization change) with and without the
+write, and refuses the write when, from that instant, nobody in it would be
+left who would still stand without the write. So setting an end date on the
+last platform administrator's grant is refused, and so is removing, banning or
+re-pointing an administrator whose only survivors' grants end later. Grant the
+set to another user with no end date first, leave the end date empty, or
+declare an `OS_PLATFORM_OWNER_EMAIL` administrator. A write that does not
+cause the lapse is not refused for it: extending or clearing an end date the
+row already carries ends no standing the stored row did not already end.
+
+What is not judged at a later date: everything other than a grant's window is
+read as it stands when the write is made. A ban that expires later still counts
+as a ban, and the `OS_PLATFORM_OWNER_EMAIL` administrators are the ones
+configured now. Two writes judged at the same moment are each judged without
+the other. The guard refuses a write that would leave nobody; it does not
+promise that nobody can ever be left.
 
 The explain engine reports an expired-but-present row as a dedicated
 contributor state ("held until 2026-08-01 — expired"), so "why did access
