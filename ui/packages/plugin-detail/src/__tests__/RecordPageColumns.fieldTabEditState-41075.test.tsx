@@ -26,7 +26,9 @@
  * Two more paths to the same loss (the contract review's re-read of the fix):
  * a table's ⤢ opened while editing must not draw a second editor on the same
  * handle, and crossing the pin width while editing must not move the editors
- * under another parent (the layout holds the shape editing began with).
+ * under another parent (the layout holds the shape editing began with). And
+ * the mirror: unpinned, the details are one tab among the others, so a table
+ * edited among them must survive opening a field tab.
  */
 
 import * as React from 'react';
@@ -139,12 +141,15 @@ const editSlot: RecordBodyTableEditorSlot = {
   render: ({ objectName, relationshipField }) => <StubEditor id={`${objectName}.${relationshipField}`} />,
 };
 
-function page(open: string | undefined, slot: RecordBodyTableEditorSlot | null) {
-  const columns = buildDefaultPageColumns(buildDefaultPageSchema(account, { related, hideDiscussion: true }))!;
+/** The same customer with its competitors table left in the details, beside the demand tab. */
+const mixed = { ...account, fieldTabs: [{ key: 'demand', groups: ['demand'] }] } as unknown as ObjectDefLike;
+
+function page(open: string | undefined, slot: RecordBodyTableEditorSlot | null, def: ObjectDefLike = account) {
+  const columns = buildDefaultPageColumns(buildDefaultPageSchema(def, { related, hideDiscussion: true }))!;
   const find = vi.fn(async () => ({ data: [{ id: 'x' }], total: 2 }));
   const dataSource = { find, getObjectSchema: vi.fn(async () => ({ fields: {} })) };
   return (
-    <RecordContextProvider objectName="account" recordId="a1" data={{ id: 'a1', name: 'Acme' }} objectSchema={account} dataSource={dataSource as any}>
+    <RecordContextProvider objectName="account" recordId="a1" data={{ id: 'a1', name: 'Acme' }} objectSchema={def} dataSource={dataSource as any}>
       <RecordBodyTableEditorSlotContext.Provider value={slot}>
         <RecordPageColumns
           tier="wide"
@@ -238,5 +243,25 @@ describe('RecordPageColumns — a field tab keeps its edited table across a tab 
     expect(container.querySelector('[data-record-page-pinned]')).not.toBeNull();
     expect(editor(DEMAND)).toBe(before);
     expect(registered.get(DEMAND)?.()).toBe('demand line');
+  });
+
+  it('narrow: a line edited in a table among the details survives opening a field tab, and the save still sees it', () => {
+    width = 600;
+    const { container, rerender } = render(page(undefined, editSlot, mixed));
+    expect(container.querySelector('[data-record-page-pinned]')).toBeNull();
+    fireEvent.change(editor(RIVALS)!, { target: { value: 'rival line' } });
+    const before = editor(RIVALS);
+
+    // The reader opens the demand tab to edit the other table.
+    rerender(page('fields:demand', editSlot, mixed));
+    expect(container.querySelector('[data-record-details-kept]')?.hasAttribute('hidden')).toBe(true);
+    fireEvent.change(editor(DEMAND)!, { target: { value: 'demand line' } });
+    expect(registered.get(RIVALS)?.()).toBe('rival line');
+    expect(registered.get(DEMAND)?.()).toBe('demand line');
+
+    // And back to the details: the same editor, with its line.
+    rerender(page(undefined, editSlot, mixed));
+    expect(container.querySelector('[data-record-details-kept]')?.hasAttribute('hidden')).toBe(false);
+    expect(editor(RIVALS)).toBe(before);
   });
 });

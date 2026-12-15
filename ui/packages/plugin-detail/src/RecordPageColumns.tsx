@@ -874,6 +874,10 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     );
   });
   const keptOpen = keptFieldTabs.some((tab) => tab.id === shownKept);
+  // The same for the details: unpinned, they are one tab among the others, so
+  // while the edit state edits a body table among them they stay mounted too,
+  // hidden while another tab is open.
+  const keepDetails = !!editorSlot && relatedListIdsIn(columns.details).some((id) => editorSlot.ids.has(id));
 
   let face: React.ReactNode = null;
   if (openTab === RECORD_PAGE_TIMELINE_PANEL) {
@@ -1000,6 +1004,7 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   const commitDetailsWidth = (width: number) => (onDetailsWidthChange ?? setLocalDetailsWidth)(width);
   const bounded = pinnedHeight !== null;
 
+  const detailsShown = !face && !keptOpen;
   let body: React.ReactNode;
   if (pinned) {
     body = (
@@ -1038,13 +1043,20 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
         {tabRow}
         {defaultChangedHint}
         {probesTimelineCount && <RecordTimelineCountProbe nodes={columns.timeline} onCount={reportTimelineCount} />}
-        {face ?? (keptOpen ? null : (
-          <div className="grid grid-cols-1 items-start gap-6" data-record-columns="" data-record-columns-shown="details">
+        {face}
+        {(detailsShown || keepDetails) && (
+          <div
+            className={detailsShown ? 'grid grid-cols-1 items-start gap-6' : 'hidden'}
+            hidden={!detailsShown}
+            data-record-columns={detailsShown ? '' : undefined}
+            data-record-columns-shown={detailsShown ? 'details' : undefined}
+            data-record-details-kept={keepDetails ? '' : undefined}
+          >
             <div className={COLUMN_STACK} data-record-column="details">
               {details}
             </div>
           </div>
-        ))}
+        )}
         {keptFaces}
       </>
     );
