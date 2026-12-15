@@ -1106,7 +1106,8 @@ describe('[#34041] the read naming no package serves the one enabled holder besi
   it('the enumeration: every type the registry does not read by package is pinned below, one-holder, or judged elsewhere', () => {
     expect([...TWO_HOLDER].sort()).toEqual(
       // [ADR-0150 addendum 2026-11-25] `ai_context` left this list: the registry reads it by `(package, name)`.
-      ['assignment_rule', 'datasource', 'doc', 'external_catalog', 'field', 'form', 'hook', 'job', 'object_extension', 'picklist_extension', 'queue', 'seed', 'sharing_rule', 'translation', 'view'],
+      // [ADR-0150 D5] `hook` left it too: its by-name read resolves by package.
+      ['assignment_rule', 'datasource', 'doc', 'external_catalog', 'field', 'form', 'job', 'object_extension', 'picklist_extension', 'queue', 'seed', 'sharing_rule', 'translation', 'view'],
     );
   });
 

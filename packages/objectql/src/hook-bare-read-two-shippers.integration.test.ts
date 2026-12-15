@@ -156,13 +156,15 @@ describe('CONTROL — what answered before answers the same', () => {
     expect(await facade.get('hook', 'nobody')).toBeUndefined();
   });
 
-  // [FROM the disabled body TO the enabled one's, `resolveItem` only] With the
-  // disabled shipper registered first, `main` served its body in process.
+  // [a fix, FROM the disabled body TO the enabled one's, in process only] With
+  // the disabled shipper registered first, `main`'s `resolveItem` and
+  // `MetadataFacade.get` served its body; the protocol read already did not.
   it.each(ORDERS)('(%s) one enabled and one disabled shipper: the enabled one\'s is served; re-enabled, refused naming both', async (_order, order) => {
     for (const id of order) ship('twin', id);
     registry.disablePackage(B);
     expect(labelOf((await protocol.getMetaItem({ type: 'hook', name: 'twin' }))?.item)).toBe('alpha hook');
     expect(labelOf(registry.resolveItem('hook', 'twin'))).toBe('alpha hook');
+    expect(labelOf(await facade.get('hook', 'twin'))).toBe('alpha hook');
     registry.enablePackage(B);
     await expectRefusedNamingBoth(() => protocol.getMetaItem({ type: 'hook', name: 'twin' }));
   });

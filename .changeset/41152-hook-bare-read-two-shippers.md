@@ -15,8 +15,10 @@ Metadata-protocol: none
 
 - `GET /api/v1/meta/hook/NAME` and its `/layers` read, with no `?package=`;
 - in process, `SchemaRegistry.resolveItem('hook', NAME)` and `MetadataFacade.get('hook', NAME)` (`exists` still answers `true`);
-- the delete naming no package (`deleteMetaItem`, which the REST door's `DELETE /api/v1/meta/hook/NAME` calls), which answered a no-op success and now asks for the package.
+- the delete naming no package (`deleteMetaItem`, which the REST door's `DELETE /api/v1/meta/hook/NAME` calls): FROM a no-op success ("already at artifact default") TO `409 RESOURCE_CONFLICT` asking for the package.
 
 The fix for a caller is to name the package: `?package=PKG`, or the qualified path `/api/v1/meta/hook/NAMESPACE/NAME`, which already answered each package's own hook and still do.
 
-Unchanged: a hook name one package ships, the environment's own hook, a name nothing holds (not found), the save (a shipped hook is sealed: `403 NOT_OVERRIDABLE`), and hook binding and dispatch, which never read a hook by name: both packages' hooks of one name still bind and run. With one of the two packages disabled, the enabled one's hook is served; in process, `resolveItem` now serves it too where it served the disabled package's hook when that package registered first.
+Unchanged: a hook name one package ships, the environment's own hook, a name nothing holds (not found), the save (a shipped hook is sealed: `403 NOT_OVERRIDABLE`), and hook binding and dispatch, which never read a hook by name: both packages' hooks of one name still bind and run. With one of the two packages disabled, the bare read serves the enabled one's hook, as before.
+
+Also a fix (a widening, not part of the narrowing): with one of the two packages disabled and registered first, in-process `SchemaRegistry.resolveItem('hook', NAME)` and `MetadataFacade.get` served the DISABLED package's hook; they now serve the enabled package's, as the `/meta` read already did.
