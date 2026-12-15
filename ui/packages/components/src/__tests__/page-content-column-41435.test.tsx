@@ -28,6 +28,10 @@ import { ComponentRegistry } from '@object-ui/core';
 // Module scope, not a hook: registers PageRenderer, `page:header`,
 // `page:tabs`, `table` and `element:text` (AGENTS.md §测试纪律).
 import '../renderers';
+// `PageRenderer` reaches `kind: 'react'` pages through a dynamic import of the
+// React runtime; pay that load during collection, not inside a clocked case
+// (`check:test-source-alias`).
+import '@object-ui/react-runtime';
 import {
   COLUMN_PAGE_TYPES,
   PAGE_TABLE_BLOCK_TYPES,

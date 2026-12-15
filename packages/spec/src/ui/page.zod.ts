@@ -863,11 +863,12 @@ export const PageVariableSchema = lazySchema(() => strictObject({
  * - `record` vs `record_detail`: `record` is a component-based layout page (FlexiPage style with regions),
  *   `record_detail` is a field-display page showing all fields of a single record (Airtable style).
  *   Use `record` for custom record pages with regions/components, `record_detail` for auto-generated detail views.
- * - `home`, `app` and `utility` are COLUMN pages and render alike (ADR-0167
- *   D1, D2): the page's title, its description and its regions, laid out by its
+ * - `home`, `app` and `utility` render alike, as COLUMN pages (ADR-0167 D1,
+ *   D2): the page's title, its description and its regions, laid out by its
  *   `template`, sit in one centred content column, 720px wide, or 960px when
  *   the page holds a table anywhere in its tree. The width is derived from the
- *   page's blocks, never from the type and never from a key; a `main` region
+ *   page's blocks, never from the type (an `app` page is no wider than the
+ *   other two) and never from a key; a `main` region
  *   declaring `width: 'full'` keeps the full width, and a source page
  *   (`kind: 'html'` / `'react'`) keeps its own layout. The renderer draws the
  *   page's `label` as its one `h1`, first in the column, unless a titled
