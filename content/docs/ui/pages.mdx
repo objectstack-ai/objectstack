@@ -227,8 +227,10 @@ keys nothing changes.
 - **A group can place a child table among the fields.** A group that names a child list
   (`relatedList: 'quote_line'`, with no `fields`) draws that list's table at its position in the
   details, and the record's create and edit forms enter the child rows with the record. The
-  list keeps its tab as well unless a declared `relatedLists` leaves it out. Write such a group
-  only where the table belongs among the fields; without one the list is only a tab.
+  list keeps its tab as well unless a declared `relatedLists` leaves it out. A field tab that
+  names the group (`fieldTabs`, below) draws the table in that tab instead, and the list then
+  has no tab of its own. Write such a group only where the table belongs among the fields;
+  without one the list is only a tab.
 
 {/* os:check */}
 ```typescript
