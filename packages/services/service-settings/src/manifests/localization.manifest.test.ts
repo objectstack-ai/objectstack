@@ -87,11 +87,13 @@ describe('localizationSettingsManifest', () => {
     expect(specs.filter((s) => s.type === 'group').map((s) => s.id)).not.toContain('formats');
   });
 
-  it('the timezone help says it is the zone in effect, and the organization record\'s does not change it (#25347)', () => {
-    // Two timezones, no rule shown: `sys_organization.timezone` has no reader,
-    // so this key is the one every date calculation uses, and its help says so.
+  it('the timezone help names no Organization record field, now that the record\'s timezone is hidden (#39047)', () => {
+    // #25347 had this help say the Organization record's Timezone field does
+    // not change it. #39047 item 9 hid that field from every form, so the
+    // sentence pointed at something the administrator cannot see; it is gone.
+    // The help still says what the zone decides.
     const tz = (localizationSettingsManifest.specifiers as any[]).find((s) => s.key === 'timezone');
-    expect(tz.description).toMatch(/the timezone in effect for the organization/);
-    expect(tz.description).toMatch(/the Timezone field on the Organization record does not change it/);
+    expect(tz.description).toMatch(/^Decides what "today" means in formulas/);
+    expect(tz.description).not.toMatch(/Organization record/);
   });
 });

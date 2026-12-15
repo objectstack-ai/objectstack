@@ -142,7 +142,7 @@ export const en: PlatformTranslationData = {
         finance: { title: 'Finance' },
       },
       keys: {
-        timezone: { label: 'Default timezone', help: 'Decides what "today" means in formulas, how reports group dates, and how dates and times are shown. This is the timezone in effect for the organization: the Timezone field on the Organization record does not change it. Accepts any IANA time zone name (e.g. Europe/Paris).' },
+        timezone: { label: 'Default timezone', help: 'Decides what "today" means in formulas, how reports group dates, and how dates and times are shown. Accepts any IANA time zone name (e.g. Europe/Paris).' },
         locale: { label: 'Default language', help: 'Sets the language for messages and how numbers and dates are formatted. Takes a BCP-47 language tag, e.g. en-US.' },
         default_country: {
           label: 'Default country',
