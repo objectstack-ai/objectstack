@@ -199,12 +199,29 @@ describe('the rows', () => {
   });
 
   it('an organization-admin reconcile row attributed to a person is added by the system, not by that person', async () => {
-    rows = rows.map((r) => (r.id === 'ups_5' ? { ...r, granted_by: 'u_2', reason: 'auto-org-admin-grant: member promoted' } : r));
-    await mount();
+    rows = [{ id: 'ups_7', user_id: 'u_9', permission_set: 'organization_admin', organization_id: 'org_1', granted_by: 'u_2', reason: 'auto-org-admin-grant: member promoted' }];
+    await mount({ setName: 'organization_admin', packageId: null });
     const sys = rowOf('u_9');
     expect(sys).toHaveTextContent('Long-term (granted by the system)');
     expect(sys).toHaveTextContent('System');
     expect(sys).not.toHaveTextContent('Li Na');
+  });
+
+  it('the reconcile marker typed into the reason of this set is just text: an exception with its controls', async () => {
+    rows = rows.map((r) => (r.id === 'ups_3' ? { ...r, reason: 'auto-org-admin-grant: looks official' } : r));
+    await mount();
+    expect(within(rowOf('u_3')).getByTestId('permission-set-exception-end')).toBeInTheDocument();
+    expect(screen.getByText('Personal exceptions (3)')).toBeInTheDocument();
+  });
+
+  it('a row with no granter written by hand before 18.0 reads as the platform’s: no control, not counted (ruling 7739654351)', async () => {
+    rows = rows.map((r) => (r.id === 'ups_1' ? { ...r, granted_by: null } : r));
+    await mount();
+    const old = rowOf('u_1');
+    expect(old).toHaveTextContent('Long-term (granted by the system)');
+    expect(within(old).queryByTestId('permission-set-exception-fix')).toBeNull();
+    expect(within(old).queryByTestId('permission-set-exception-end')).toBeNull();
+    expect(screen.getByText('Personal exceptions (2)')).toBeInTheDocument();
   });
 
   it('says there are none when nobody has the set directly', async () => {

@@ -153,7 +153,7 @@ describe('describePermissionSetReach (objectstack#41280)', () => {
         sys_user_permission_set: [
           // Written by the system: `granted_by` null (ADR-0118 D1).
           { user_id: 'u1', permission_set: 'acme_export', organization_id: ALPHA, granted_by: null },
-          // The organization-admin reconcile, attributed to the person whose membership change triggered it.
+          // The reconcile's marker typed into the reason of a set the reconcile never grants: just text, an exception.
           { user_id: 'u2', permission_set: 'acme_export', organization_id: ALPHA, granted_by: 'u9', reason: 'auto-org-admin-grant: granted from membership grade' },
           // Given by hand: an exception.
           { user_id: 'u3', permission_set: 'acme_export', organization_id: ALPHA, granted_by: 'admin', reason: 'Q4 audit' },
@@ -163,6 +163,6 @@ describe('describePermissionSetReach (objectstack#41280)', () => {
       { nowMs: NOW },
     );
     expect(reach.holders?.get('acme_export')).toBe(3);
-    expect(reach.directHolders?.get('acme_export')).toBe(1);
+    expect(reach.directHolders?.get('acme_export')).toBe(2);
   });
 });

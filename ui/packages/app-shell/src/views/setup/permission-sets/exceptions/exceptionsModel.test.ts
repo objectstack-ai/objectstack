@@ -15,7 +15,7 @@ const rows = exceptionRowsOf({
     { id: 'c', user_id: 'u2', permission_set: 's', organization_id: 'o', granted_by: 'adm', valid_from: iso(NOW + DAY) },
     { id: 'd', user_id: 'u3', permission_set: 's', organization_id: 'o', granted_by: 'adm', valid_until: iso(NOW - DAY) },
     { id: 'e', user_id: 'u4', permission_set: 's', organization_id: 'o', granted_by: null },
-    { id: 'f', user_id: 'u5', permission_set: 's', organization_id: 'o', granted_by: 'u5', reason: 'auto-org-admin-grant: …' },
+    { id: 'f', user_id: 'u5', permission_set: 's', organization_id: 'o', granted_by: null, reason: 'Covering east (written before 18.0)' },
     { id: '', user_id: 'u6', permission_set: 's' },
   ],
 });
@@ -50,7 +50,7 @@ describe('personal exceptions model (objectstack#41281)', () => {
     const ended = exceptionRowsOf({
       data: [
         { id: 'g', user_id: 'u8', permission_set: 's', organization_id: 'o', granted_by: null, valid_until: iso(NOW - DAY) },
-        { id: 'h', user_id: 'u9', permission_set: 's', organization_id: 'o', granted_by: 'u9', reason: 'auto-org-admin-grant: x', valid_until: iso(NOW - DAY) },
+        { id: 'h', user_id: 'u9', permission_set: 's', organization_id: 'o', granted_by: '', reason: 'old', valid_until: iso(NOW - DAY) },
       ],
     });
     expect(planException('u8', ended, NOW, 'o')).toEqual({ userId: 'u8', replaces: null, refusedSystemRow: true });
