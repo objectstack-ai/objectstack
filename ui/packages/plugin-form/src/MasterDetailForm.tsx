@@ -1642,9 +1642,10 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
           try {
             // ONE derivation for every entry that reaches here. With authored
             // `columns`, `deriveDetail` keeps them: its `columns` is
-            // `hydrateColumns(d.columns, childSchema)`, and its amount rule
-            // picks from that same set. An authored `amountField` still wins
-            // over the derived one. The sort field is the derived one, full
+            // `hydrateColumns(d.columns, childSchema)`. The amount column is
+            // not picked from that set: it is an authored `amountField`, else
+            // the FK's declared `inlineAmountField`, else none (no total
+            // line). The sort field is the derived one, full
             // stop: there is no authored override to weigh it against
             // (objectui#11070 round 9).
             const overrides = {
