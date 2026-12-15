@@ -206,4 +206,5 @@ describe('an install into another environment waits for its served reading (obje
     expect(await within(dialog).findByText('«marketplace.install.success»')).toBeInTheDocument();
     expect(within(dialog).queryByTestId('install-served-status')).toBeNull();
   });
+
 });

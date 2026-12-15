@@ -89,20 +89,30 @@ export type ServedInstallState =
 /**
  * Starts and holds the wait for `served`. `start` resolves to `false` when the
  * first answer carries no readable `served` (nothing is shown then: the caller
- * says what the install answer said, as before). A wait that settles after the
- * page unmounted changes nothing.
+ * says what the install answer said, as before). `reset` drops the state and
+ * stops the wait in flight; so do a new `start` and unmount. A wait that was
+ * stopped never writes its result back.
  */
 export function useServedInstallation() {
   const [state, setState] = useState<ServedInstallState | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
+  const current = useRef<AbortController | null>(null);
+  const stop = () => {
+    current.current?.abort();
+    current.current = null;
+  };
+  useEffect(() => stop, []);
+  const reset = () => {
+    stop();
+    setState(null);
+  };
   const start = async (read: () => Promise<ServedInstallReading>, updatedTo: string | null): Promise<boolean> => {
+    stop();
+    const controller = new AbortController();
+    current.current = controller;
     setState({ phase: 'waiting', read, updatedTo });
-    const wait = await waitForServedInstallation({ read });
-    if (!mounted.current) return true;
+    const wait = await waitForServedInstallation({ read, signal: controller.signal });
+    if (controller.signal.aborted) return true;
+    current.current = null;
     if (wait.state === 'unreadable') {
       setState(null);
       return false;
@@ -116,7 +126,7 @@ export function useServedInstallation() {
     );
     return true;
   };
-  return { state, start };
+  return { state, start, reset };
 }
 
 export function ServedInstallNote({

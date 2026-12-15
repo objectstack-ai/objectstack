@@ -110,6 +110,11 @@ export interface ServedInstallWaitOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Injected by tests; defaults to `Date.now`. */
   now?: () => number;
+  /**
+   * Stops the wait: no read goes out after it aborts. The answer is then
+   * `pending`, which a caller that aborted does not read.
+   */
+  signal?: AbortSignal;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -126,9 +131,11 @@ export async function waitForServedInstallation(options: ServedInstallWaitOption
     capMs = SERVED_INSTALL_WAIT_CAP_MS,
     sleep = defaultSleep,
     now = Date.now,
+    signal,
   } = options;
   const deadline = now() + capMs;
   for (;;) {
+    if (signal?.aborted) return { state: 'pending' };
     try {
       const reading = await read();
       if (reading.state !== 'pending') return reading;

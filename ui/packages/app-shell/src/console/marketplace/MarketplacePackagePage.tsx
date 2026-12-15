@@ -631,6 +631,9 @@ function MarketplacePackagePageBody() {
     setDialogUpdate(update);
     setInstallOpen(true);
     setInstallResult(null);
+    // objectstack#41380 — a reopened dialog is a new install: the last one's
+    // served reading named its environment, not the one about to be picked.
+    served.reset();
     setEnvsError(null);
 
     // When the runtime tells us which env we're on (tenant subdomain
@@ -2468,7 +2471,7 @@ function MarketplacePackagePageBody() {
             <div className="space-y-4">
               <div className="space-y-1.5">
                 <Label htmlFor="env-select">{t('marketplace.install.environment')}</Label>
-                <Select value={selectedEnv} onValueChange={setSelectedEnv}>
+                <Select value={selectedEnv} onValueChange={(env) => { setSelectedEnv(env); served.reset(); }}>
                   <SelectTrigger id="env-select">
                     <SelectValue placeholder={t('marketplace.install.environmentPlaceholder')} />
                   </SelectTrigger>

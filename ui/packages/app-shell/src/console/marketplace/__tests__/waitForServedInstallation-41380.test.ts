@@ -110,4 +110,16 @@ describe('waitForServedInstallation', () => {
     expect(await waitForServedInstallation(h.options)).toEqual({ state: 'pending' });
     expect(h.sleeps.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(20);
   });
+
+  it('sends no read after its signal aborts', async () => {
+    const h = harness([{ state: 'pending' }]);
+    const controller = new AbortController();
+    const wait = waitForServedInstallation({
+      ...h.options,
+      sleep: async (ms: number) => { h.sleeps.push(ms); controller.abort(); },
+      signal: controller.signal,
+    });
+    expect(await wait).toEqual({ state: 'pending' });
+    expect(h.reads()).toBe(1);
+  });
 });
