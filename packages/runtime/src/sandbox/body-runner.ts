@@ -1539,7 +1539,11 @@ function buildSandboxContext(
   // the engine face carries on a write with no origin. The source is the
   // engine's own `buildProvenance()` output, read off the execution context and
   // never off the payload, so nothing a request submits reaches it.
+  // [ADR-0165 D6] The agent chain, in its declared shape only (a well-formed
+  // chain, copied): a malformed one stays off the body's face, where nothing
+  // reads it for a bound, and the agent record trigger fails closed on it.
   const provenanceRaw = engineCtx?.provenance;
+  const chainReading = readAgentChain(provenanceRaw?.agentChain);
   const provenance = declaredStringMarks({
     flowRunId: provenanceRaw?.flowRunId,
     flowRootRunId: provenanceRaw?.flowRootRunId,
@@ -1552,14 +1556,9 @@ function buildSandboxContext(
     performedByConfirmationId: provenanceRaw?.performedByConfirmationId,
     performedByRunId: provenanceRaw?.performedByRunId,
     impersonatedBy: provenanceRaw?.impersonatedBy,
+  }, {
+    agentChain: chainReading.kind === 'chain' ? chainReading.chain : undefined,
   });
-  // [ADR-0165 D6] The agent chain, in its declared shape only (a well-formed
-  // chain, copied): a malformed one stays off the body's face, where nothing
-  // reads it for a bound, and the agent record trigger fails closed on it.
-  const chainReading = readAgentChain(provenanceRaw?.agentChain);
-  const provenanceWithChain = chainReading.kind === 'chain'
-    ? { ...(provenance ?? {}), agentChain: chainReading.chain }
-    : provenance;
 
   return {
     input: inputSnapshot ?? {},
@@ -1619,25 +1618,33 @@ function buildSandboxContext(
     // keeps no envelope key for this fact at all, so `ctx.api` carries nothing
     // a body could sniff instead.
     ...(engineCtx?.referentialCascadeDelete === true ? { referentialCascadeDelete: true } : {}),
-    provenance: provenanceWithChain,
+    provenance,
     crypto: globalThis.crypto,
   };
 }
 
 /**
- * The string-valued members of `marks`, or `undefined` when none is a string —
- * so a member in any other shape is left absent rather than guessed at, and an
- * all-absent envelope is no envelope at all.
+ * The string-valued members of `marks`, and the present members of
+ * `structured` (each already projected to its declared shape by the caller),
+ * or `undefined` when none survives — so a member in any other shape is left
+ * absent rather than guessed at, and an all-absent envelope is no envelope at
+ * all.
  */
-function declaredStringMarks<K extends string>(
+function declaredStringMarks<K extends string, S extends Record<string, unknown>>(
   marks: Record<K, unknown>,
-): Partial<Record<K, string>> | undefined {
-  const out: Partial<Record<K, string>> = {};
+  structured?: S,
+): (Partial<Record<K, string>> & Partial<S>) | undefined {
+  const out: Record<string, unknown> = {};
   for (const key of Object.keys(marks) as K[]) {
     const value = marks[key];
     if (typeof value === 'string') out[key] = value;
   }
-  return Object.keys(out).length > 0 ? out : undefined;
+  // A structured member arrives already projected to its declared shape, or
+  // `undefined`; only a present one is copied.
+  for (const [key, value] of Object.entries(structured ?? {})) {
+    if (value !== undefined) out[key] = value;
+  }
+  return Object.keys(out).length > 0 ? out as Partial<Record<K, string>> & Partial<S> : undefined;
 }
 
 function buildActionSandboxContext(
