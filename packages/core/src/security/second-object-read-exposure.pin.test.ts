@@ -215,6 +215,17 @@ const CALLERS: Record<string, Classification> = {
       'admission a reader is judged against; the title was read at write time, only from a target whose exposure ' +
       'serves `get` (`servesSummaryTitleTarget`). Pinned in `activity-field-redaction.test.ts`',
   },
+  // The activity query guard's referenced-title judgement: the query side of the redaction row above.
+  'packages/plugins/plugin-audit/src/parent-field-query-guard.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "the activity query guard names the object a parent's reference field points at only to decide whether a " +
+      "reader may filter, sort, group or search the activity stream's own text columns: it asks the redaction's " +
+      '`referenceTitlesPerRead` (the target\'s title field and read admission) and, for an unregistered target, whether ' +
+      'it is a cloud-only object. It reads no record of the target and serves nothing of it; the rows it admits are ' +
+      "the activity stream's, whose stored titles were read at write time only from a target whose exposure serves " +
+      '`get` (`servesSummaryTitleTarget`). Pinned in `activity-reference-title-query.integration.test.ts`',
+  },
   // The engine's relation group join: an analytics cross-object dimension as one `LEFT JOIN … GROUP BY`.
   'packages/objectql/src/relation-group-join.ts': {
     kind: 'decided',

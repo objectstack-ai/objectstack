@@ -557,6 +557,40 @@ alias tax on every API.
 > 2026-11-15 amendment note records the same ruling chain for phase 1. Rule 4 and the 2026-09-20
 > note are left as written; read them with this note.
 
+> **Note (2026-12-15, card [#41067](https://github.com/objectstack-ai/objectstack/issues/41067); built by
+> PR [#41056](https://github.com/objectstack-ai/objectstack/pull/41056) for
+> [#40904](https://github.com/objectstack-ai/objectstack/issues/40904), merge `0302b6c0d`) — a run id is
+> stamped for an agent run, as `performedBy.runId`.** The 2026-09-20 status above says "no **run id**
+> is stamped and none is pending", and the 2026-11-20 note says "the room for a run id stays
+> reserved". Neither describes `main` since PR #41056. No decision changes, and both passages are
+> left as written.
+>
+> - **What a run is.** [ADR-0164](./0164-customer-agents.md) (PR #40941, merge `823adbde`) defines
+>   the agent run: the in-product AI path runs an agent on one record, outside a conversation, and
+>   the server opens a run record for it. Its D6 attributes the run's write to the agent and to the
+>   run.
+> - **The key.** `packages/spec/src/kernel/execution-context.zod.ts#performedBy` carries `runId`, in
+>   the room the 2026-09-20 status reserved. It is the id of the run record the server opened and
+>   never a value a request named, so the refusal of caller-controlled ids above (`traceId`,
+>   `requestId`) stays whole. It is set beside `agentId`, for an agent run only and never for a chat
+>   turn, so a run's write and a chat's write are told apart by the key being there.
+>   `conversationId` is still not the run id.
+> - **Hooks** read it as `HookContext.provenance.performedByRunId`
+>   (`packages/objectql/src/engine-execution-plumbing.ts#buildProvenance`).
+> - **Audit rows** carry it as `metadata.agent_run_id`, and only when the in-product agent is the
+>   performer the row records
+>   (`packages/plugins/plugin-audit/src/audit-writers.ts#auditPerformerMetadata`). The key is not
+>   `run_id`: on an action-invocation row `run_id` stays the paused flow run a `resume_run`
+>   continued, and one row can carry both.
+>
+> The 2026-09-20 status names what would reopen it: task-scoped, time-boxed agent grants, with the
+> grant id as the run id. The run id did not arrive that way. It came with ADR-0164's run record, and
+> its value is that record's id, not a grant's. The door that resolves an OAuth agent still names
+> its client in `clientId` and nothing else
+> (`packages/core/src/security/assemble-execution-context.ts#entryFields`), so a delegated OAuth
+> agent's write carries no run id. Rule 4 is left as written; read it, the 2026-09-20 status and
+> the 2026-11-20 note with this note.
+
 #### Amendment (2026-10-31, #28367) — the agent forward credential (rule 5) [ruled]
 
 **What this decides.** How an agent principal crosses an `api` action's in-process forward. A

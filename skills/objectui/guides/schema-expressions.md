@@ -159,12 +159,12 @@ template iteration" below.
 > |---|---|---|
 > | `data` bound to the adapter, which has no `status` member | `false` | `false` |
 > | `data` present and `undefined` | `false` | `false` |
-> | no `data` root at all — what you get now unless you publish one | **fails soft to `true`** | **the template's own source characters are printed on screen** |
+> | no `data` root at all — what you get now unless you publish one | **faults: node not rendered** | **the template's own source characters are printed on screen** |
 >
-> Read both columns. The predicate layer fails soft, so
+> Read both columns. A node gate that faults fails closed, so
 > `"visible": "${data.status == 'draft'}"` written against the old wiring was
-> **hidden on every row** and is now **shown on every row**; spelled `"hidden"`
-> it flips the other way. The interpolation layer does not fail soft to
+> **hidden on every row** and still is; spelled `"hidden"` it was shown and
+> is now hidden too. The interpolation layer does not fail soft to
 > anything — it hands back the characters you typed, so a `content` built from
 > a missing root renders the literal text `${data.status == 'draft'}` to the
 > user. The node-gate diagnostic warns about the predicate case.
@@ -327,9 +327,9 @@ Expression"; the cascading-select and options-vs-lookup decision is
 
 Three renderer-side facts that live nowhere else:
 
-- **Failure direction is not uniform.** A row action's `visible` **fails
-  closed** (a broken predicate hides the action and warns), matching the
-  record-header `ActionEngine`; `disabled` fails soft (not disabled, warns);
+- **Failure direction is not uniform.** A row action's `visible` and
+  `disabled` both **fail closed**, matching the record header (a broken
+  `visible` hides the action, a broken `disabled` greys it out; both warn once);
   a field-level `visibleWhen` fails open. Do not generalise from one to another.
 - **Authoring takes `{ condition, style }` only.** On every list carrier (grid,
   list view, kanban) a rule is `{ condition, style }`; the native `{ field,

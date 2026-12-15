@@ -346,7 +346,7 @@ export const jaJP: PlatformTranslationData = {
         finance: { title: '財務' },
       },
       keys: {
-        timezone: { label: '既定のタイムゾーン', help: '数式での「今日」がどの日か、レポートでの日付のまとめ方、日付と時刻の表示方法を決めます。これが組織で実際に使われるタイムゾーンです。組織レコードの「タイムゾーン」フィールドではこれは変わりません。任意の IANA タイムゾーン名（例:Asia/Tokyo）を指定できます。' },
+        timezone: { label: '既定のタイムゾーン', help: '数式での「今日」がどの日か、レポートでの日付のまとめ方、日付と時刻の表示方法を決めます。任意の IANA タイムゾーン名（例:Asia/Tokyo）を指定できます。' },
         locale: { label: '既定の言語', help: 'メッセージの言語と、数値・日付の表示形式を決めます。BCP-47 ロケール（例：ja-JP）で指定します。' },
         default_country: {
           label: '既定の国',

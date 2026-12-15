@@ -31,7 +31,7 @@ import { SourceBadge, positionLabelOf, usePositionSourceOf, usePositionsContext 
 import { tabsFor } from './positionTabs.js';
 import { PositionFormDialog } from './PositionFormDialog.js';
 import { ConfirmWriteDialog } from './ConfirmWriteDialog.js';
-import { deletePosition, refusalSentence } from './positionWrites.js';
+import { deletePosition, draftUnreadableSentence, refusalSentence } from './positionWrites.js';
 
 function introOf(
   position: ServedPosition,
@@ -201,6 +201,8 @@ export function PositionPage(): React.ReactElement {
               position.name,
               typeof position._packageId === 'string' ? position._packageId : null,
             );
+            if (outcome.kind === 'pending-draft') return c('write.pendingDraft');
+            if (outcome.kind === 'draft-unreadable') return draftUnreadableSentence(outcome.error, c);
             if (outcome.kind === 'refused') return c('write.failed', { reason: refusalSentence(outcome.error) });
             toast.success(c('delete.done', { position: label }));
             await data.refresh();

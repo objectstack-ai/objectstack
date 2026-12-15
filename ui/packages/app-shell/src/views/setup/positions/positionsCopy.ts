@@ -84,7 +84,7 @@ const EN = {
   'sets.state.platformGuest': 'Provided by the platform: the guest baseline',
   'sets.state.declared': 'Declared in the project’s code',
   'sets.state.accepted': 'Suggested by an app for everyone, accepted',
-  'sets.readFailed': 'Could not read this permission set.',
+  'sets.state.notInForce': 'Not in force: holders do not get it now, because the set or this position is switched off',
   'sets.notFound': 'This permission set is not served.',
   'sets.summaryNone': 'Grants nothing on objects',
   'sets.summarySystem': 'System functions: {n}',
@@ -134,10 +134,11 @@ const EN = {
   'form.description': 'Description',
   'form.descriptionPlaceholder': 'What holders of this position are responsible for',
   'form.sets': 'Permission sets (you can add them later)',
-  'form.delegatable': 'Let holders hand this position to someone else temporarily (up to 30 days)',
+  'form.delegatable': 'Let holders hand this position to someone else temporarily (by default up to 30 days)',
   'form.key': 'System name: {key} (generated)',
   'form.keyHint': 'Used for import, export and code references. It cannot be changed after creation.',
   'form.keyInvalid': 'Use lowercase letters, digits and underscores, starting with a letter.',
+  'form.keyReserved': '“{key}” is the address of the new-position form. Choose another system name.',
   'form.nameRequired': 'Enter a name.',
   'form.where': 'Saved in “Organization customization”.',
   'form.create': 'Create',
@@ -156,6 +157,9 @@ const EN = {
 
   'write.failed': 'Not saved: {reason}',
   'write.conflict': 'Someone else changed this position just now. It has been read again; please try once more.',
+  'write.draftUnreadable': 'Not saved: this position has a change waiting to be published that you cannot read, so nothing was written over it.',
+  'write.pendingDraft':
+    'This position has an unpublished change (for example from Studio or the assistant). Publish or discard it under Studio → Changes first; nothing was changed here.',
   'write.working': 'Saving…',
 } as const;
 
@@ -224,7 +228,7 @@ const ZH: Record<PositionsCopyKey, string> = {
   'sets.state.platformGuest': '平台提供，访客的基础权限',
   'sets.state.declared': '在项目代码中声明',
   'sets.state.accepted': '应用建议给全体成员，已接受',
-  'sets.readFailed': '无法读取这个权限集。',
+  'sets.state.notInForce': '未生效：权限集或这个岗位已停用，担任者现在拿不到它',
   'sets.notFound': '服务器上没有这个权限集。',
   'sets.summaryNone': '没有对象权限',
   'sets.summarySystem': '系统功能 {n} 项',
@@ -274,10 +278,11 @@ const ZH: Record<PositionsCopyKey, string> = {
   'form.description': '说明',
   'form.descriptionPlaceholder': '这个岗位的人负责什么',
   'form.sets': '权限集（可以稍后再加）',
-  'form.delegatable': '允许担任者把这个岗位临时代理给别人（最长 30 天）',
+  'form.delegatable': '允许担任者把这个岗位临时代理给别人（默认最长 30 天）',
   'form.key': '系统名称：{key}（自动生成）',
   'form.keyHint': '用于导入导出和代码引用，创建后不能修改。',
   'form.keyInvalid': '只能用小写字母、数字和下划线，并以字母开头。',
+  'form.keyReserved': '「{key}」是新建岗位表单的地址，请换一个系统名称。',
   'form.nameRequired': '请填写名称。',
   'form.where': '保存在「组织定制」。',
   'form.create': '创建',
@@ -295,6 +300,8 @@ const ZH: Record<PositionsCopyKey, string> = {
 
   'write.failed': '保存没有成功：{reason}',
   'write.conflict': '这个岗位刚被别人改过，已重新读取。请再操作一次。',
+  'write.draftUnreadable': '保存没有成功：这个岗位有一份你无法读取的待发布修改，没有覆盖它。',
+  'write.pendingDraft': '这个岗位有一份还没发布的修改（比如来自 Studio 或 AI 助手）。请先在 Studio 的「更改」里发布或放弃它；这里没有做任何改动。',
   'write.working': '正在保存…',
 };
 

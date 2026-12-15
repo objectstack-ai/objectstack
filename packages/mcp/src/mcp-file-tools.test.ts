@@ -439,7 +439,7 @@ describe('read_file', () => {
     const bridge = fullBridge();
     const result = await callTool(runtime, bridge, 'read_file', { objectName: 'sys_user', recordId: 'u1', field: 'avatar' });
     expect(result.isError).toBe(true);
-    expect(textOf(result.content[0])).toContain('system object');
+    expect(JSON.parse(textOf(result.content[0])).error).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
     expect(bridge.calls).toEqual([]);
   });
 

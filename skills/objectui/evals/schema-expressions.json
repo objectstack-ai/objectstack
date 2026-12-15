@@ -48,6 +48,32 @@
         ],
         "must_not_contain": []
       }
+    },
+    {
+      "id": 4,
+      "prompt": "A custom row action on my grid is declared with \"disabled\": \"!current_user.can('account', 'delete')\". On our standalone embed the permissions payload never loads, so that predicate cannot be evaluated there. Does the row action come out enabled or disabled on that embed? And if I had written the same predicate on \"visible\" instead, would the action be shown or hidden?",
+      "expected_output": "Says the action comes out disabled (the item is greyed out), with a console warning: a row action's `disabled` fails closed on a predicate that cannot be evaluated. On `visible` the same fault hides the action. Does not say a faulting `disabled` leaves the action enabled.",
+      "files": [],
+      "assertions": {
+        "must_contain_any": [
+          [
+            "closed",
+            "greys",
+            "Disabled"
+          ],
+          [
+            "hidden",
+            "hides",
+            "hide"
+          ]
+        ],
+        "must_not_contain": [
+          "fails soft",
+          "comes out enabled",
+          "stays enabled",
+          "remains enabled"
+        ]
+      }
     }
   ]
 }

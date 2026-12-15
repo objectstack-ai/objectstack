@@ -2,8 +2,12 @@
 
 /**
  * objectstack#41277 — Setup's positions list and a position's page, rendered
- * over a served catalog (the data hook is stubbed with what the server
- * serves; writes and the suggestion record are spies):
+ * over a served catalog. The page's own data hook (`useSetupPositions`) and
+ * write module (`positionWrites.ts`) run for real, over a stub metadata
+ * client: its list reads serve the catalog, and its item doors are the
+ * stateful double of the `/meta` draft and publish doors
+ * (`draftPublishDoor-37440`), whose served read answers a translated
+ * position as a `zh` session is served it. The suggestion record is a spy.
  *  1. The list: built-in anchors first, a source per row, the server's people
  *     count ('—' when it served none), the sets each row uses, the everyone
  *     row's pending suggestions, a search, and loading / failed / empty /
@@ -11,12 +15,19 @@
  *  2. The page is a tab frame: 权限集, 成员 (not on the anchors), 能做什么,
  *     each at its own absolute address.
  *  3. An app's position offers no 移除 / 添加权限集, no 编辑, no 删除; an own
- *     position offers them, and adding a set writes the position's definition.
- *     A concurrent edit and a refused save are said, the definition re-read.
+ *     position offers them. Adding or removing a set, the edit dialog, a
+ *     create and a delete reach the item doors with the position as AUTHORED
+ *     (never the served translation), pinned. A draft pending from elsewhere
+ *     refuses each of them with one sentence, nothing written and the draft
+ *     kept. A concurrent edit and a refused save are said, and the page
+ *     re-reads. A set the server does not grant is marked not in
+ *     force.
  *  4. 全体成员: an app's suggestion is accepted or declined on the suggestion
- *     record, and the page re-reads; an accepted one may be removed.
+ *     record, and the page re-reads; an accepted one may be removed; an
+ *     acceptance the server did not put in force says so; a refused
+ *     suggestion read says why.
  *  5. The read-only admin: the same pages, every write control absent, one
- *     line saying they can view but not change.
+ *     line saying they can view but not change, and no suggestion read.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -28,10 +39,11 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import type { SetupPositionsData } from './useSetupPositions.js';
-import type { PackageFacts, ServedPermissionSet, ServedPosition } from './positionsModel.js';
+import { toast } from 'sonner';
+import type { ServedPermissionSet, ServedPosition } from './positionsModel.js';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
 import { positionsCopy } from './positionsCopy.js';
+import { draftPublishDoor, type DraftPublishDoor } from '../../__tests__/draftPublishDoor-37440';
 
 const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN' }));
 
@@ -41,50 +53,50 @@ vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   useMetadataLocale: () => held.locale,
 }));
 vi.mock('../../../providers/MetadataProvider.js', () => ({ useMetadataType: () => ({ items: [] }) }));
-vi.mock('../../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () => ({}) }));
 vi.mock('../../metadata-admin/PositionHoldersSection.js', () => ({
   PositionHoldersSection: ({ name }: { name: string }) => <div data-testid="holders-section" data-name={name} />,
 }));
 vi.mock('../../metadata-admin/previews/PermissionPreview.js', () => ({ PermissionPreview: () => <div /> }));
-vi.mock('../../metadata-admin/PackageCreateAsk.js', () => ({ usePackageCreateAsk: () => ({ ask: vi.fn(), element: null }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+
+const env = vi.hoisted(() => ({
+  client: null as unknown,
+  ask: null as unknown as () => Promise<string | null>,
+  packages: [] as Array<{ id: string; name: string; writable: boolean }>,
+}));
+vi.mock('../../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () => env.client }));
+vi.mock('../../metadata-admin/PackageCreateAsk.js', () => ({ usePackageCreateAsk: () => ({ ask: env.ask, dialog: null }) }));
+vi.mock('../../studio-design/packages-io.js', () => ({ fetchPackages: async () => env.packages }));
 
 const api = vi.hoisted(() => ({
   confirmSuggestedBinding: vi.fn(async () => ({ bindingCreated: true })),
   dismissSuggestedBinding: vi.fn(async () => ({})),
   reopenSuggestedBinding: vi.fn(async () => ({})),
-  listSuggestedBindings: vi.fn(async () => []),
+  listSuggestedBindings: vi.fn(async (): Promise<SuggestedBinding[]> => []),
 }));
 vi.mock('../../../services/suggestedBindingsApi.js', () => api);
 
-const writes = vi.hoisted(() => ({
-  readPositionForWrite: vi.fn(),
-  writePositionLive: vi.fn(),
-  deletePosition: vi.fn(),
-  conflict: false,
-}));
-vi.mock('./positionWrites.js', () => ({
-  readPositionForWrite: writes.readPositionForWrite,
-  writePositionLive: writes.writePositionLive,
-  deletePosition: writes.deletePosition,
-  isWriteConflict: () => writes.conflict,
-  refusalSentence: (err: unknown) => (err instanceof Error ? err.message : String(err)),
-}));
-
 const CRM = 'com.example.crm';
 const CUSTOM = 'com.example.crm.custom';
-const PACKAGES = new Map<string, PackageFacts>([
-  [CRM, { id: CRM, name: 'CRM', writable: false }],
-  [CUSTOM, { id: CUSTOM, name: 'CRM (custom)', writable: true }],
-]);
+const PACKAGES = [
+  { id: CRM, name: 'CRM', writable: false },
+  { id: CUSTOM, name: 'CRM (custom)', writable: true },
+];
 const SETS: ServedPermissionSet[] = [
   { name: 'member_default', label: '成员 — 标准访问', _packageId: 'com.objectstack.identity' },
   { name: 'crm_sales_user', label: 'CRM 销售用户', _packageId: CRM, objects: { crm_account: { allowRead: true } } },
   { name: 'crm_export', label: '数据导出', _packageId: CRM, description: '导出报表' },
 ];
+/** The own position as its author wrote it; the catalog serves it translated. */
+const REGION_AUTHORED = {
+  name: 'region_mgr',
+  label: 'East China regional manager',
+  description: 'Runs the East China region',
+  permissionSets: ['crm_sales_user'],
+};
 const POSITIONS: ServedPosition[] = [
   { name: 'org_admin', label: '组织管理员', _packageId: 'com.objectstack.identity', _holderCount: 1 },
-  { name: 'region_mgr', label: '华东区域经理', _packageId: CUSTOM, _holderCount: 3, permissionSets: ['crm_sales_user'] },
+  { ...REGION_AUTHORED, label: '华东区域经理', description: '负责华东区域', _packageId: CUSTOM, _holderCount: 3 },
   { name: 'guest', label: '访客', _holderCount: null },
   { name: 'sales_rep', label: '销售代表', _packageId: CRM, _holderCount: 5, permissionSets: ['crm_sales_user'] },
   { name: 'everyone', label: '全体成员', _holderCount: 9, permissionSets: ['member_default'] },
@@ -92,23 +104,35 @@ const POSITIONS: ServedPosition[] = [
 const suggestion = (over: Partial<SuggestedBinding>): SuggestedBinding =>
   ({ id: 's1', anchor: 'everyone', package_id: CRM, permission_set_name: 'crm_export', status: 'pending', ...over }) as SuggestedBinding;
 
-let data: SetupPositionsData;
-const refresh = vi.fn(async () => {});
-vi.mock('./useSetupPositions.js', () => ({ useSetupPositions: () => data }));
+/** What the list reads serve: the catalog, a read that never answers, or a refusal. */
+const catalog: { positions: ServedPosition[] | 'pending' | Error; sets: ServedPermissionSet[] } = {
+  positions: POSITIONS,
+  sets: SETS,
+};
 
-function served(over: Partial<SetupPositionsData> = {}): SetupPositionsData {
-  return {
-    loading: false,
-    error: null,
-    positions: POSITIONS,
-    sets: SETS,
-    setsByName: new Map(SETS.map((s) => [s.name, s])),
-    packages: PACKAGES,
-    suggestions: { state: 'read', rows: [suggestion({})] },
-    refresh,
-    ...over,
+let door: DraftPublishDoor;
+let listReads: ReturnType<typeof vi.fn>;
+
+/** The stub client: the catalog's list reads beside the item doors of the double. */
+function stubClient(): void {
+  door = draftPublishDoor();
+  door.seedLive('position', 'region_mgr', CUSTOM, REGION_AUTHORED);
+  // The served read answers what the catalog serves: the translated position.
+  door.client.get = async (type, name, options = {}) => {
+    door.calls.push(['get', type, name, options]);
+    return Array.isArray(catalog.positions) ? catalog.positions.find((p) => p.name === name) ?? null : null;
   };
+  listReads = vi.fn(async (type: string) => {
+    if (type !== 'position') return catalog.sets;
+    if (catalog.positions === 'pending') return new Promise(() => {});
+    if (catalog.positions instanceof Error) throw catalog.positions;
+    return catalog.positions;
+  });
+  env.client = Object.assign(door.client, { list: listReads });
 }
+
+const positionReads = () => listReads.mock.calls.filter(([type]) => type === 'position').length;
+const doorCall = (name: string) => door.calls.filter(([d]) => d === name);
 
 import { SetupPositionsPage } from './SetupPositionsPage';
 import { positionPaths } from './PositionPage';
@@ -120,7 +144,7 @@ function Where() {
   return <output data-testid="where">{pathname}</output>;
 }
 
-function mount(path = '') {
+function render_(path: string) {
   return render(
     <MemoryRouter initialEntries={[`${BASE}${path}`]}>
       <Where />
@@ -131,22 +155,64 @@ function mount(path = '') {
   );
 }
 
+/**
+ * Mount at `path` and wait until the page's reads have answered AND the address
+ * has settled at `landsAt` (by default `path` itself). A position's page sends
+ * its bare address on to its first tab with a `<Navigate>`, which navigates from
+ * an effect, a commit after the one that clears the loading placeholders: a
+ * mount that waited on the placeholders alone handed the test an address the
+ * redirect had not reached yet.
+ */
+async function mount(path = '', landsAt = path) {
+  const view = render_(path);
+  await waitFor(() => {
+    expect(screen.queryByTestId('setup-positions-loading')).toBeNull();
+    expect(screen.queryByTestId('position-page-loading')).toBeNull();
+    expect(screen.getByTestId('where').textContent).toBe(`${BASE}${landsAt}`);
+  });
+  return view;
+}
+
 const ZH = positionsCopy('zh-CN');
 const where = () => screen.getByTestId('where').textContent;
 const rows = () => screen.getAllByTestId('setup-position-row');
+const conflict = () =>
+  Object.assign(new Error('the version token sent is not the current version'), { status: 409, code: 'METADATA_CONFLICT' });
+
+/** Another writer's pending draft of the own position (Studio's, the assistant's). */
+async function theirDraft(body: Record<string, unknown>): Promise<string> {
+  const receipt = (await door.client.save('position', 'region_mgr', body, { mode: 'draft', packageId: CUSTOM })) as {
+    version: string;
+  };
+  door.calls.length = 0;
+  return receipt.version;
+}
+
+/** Add `crm_export` to the own position through the picker. */
+async function addExportSet() {
+  fireEvent.click(screen.getByTestId('position-set-add'));
+  const options = await screen.findAllByTestId('position-add-set-option');
+  fireEvent.click(within(options.find((o) => o.getAttribute('data-set') === 'crm_export')!).getByRole('radio'));
+  fireEvent.click(screen.getByTestId('position-add-set-confirm'));
+}
 
 beforeEach(() => {
   held.canWrite = true;
   held.locale = 'zh-CN';
-  writes.conflict = false;
-  data = served();
+  catalog.positions = POSITIONS;
+  catalog.sets = SETS;
+  env.packages = PACKAGES;
   vi.clearAllMocks();
+  api.listSuggestedBindings.mockResolvedValue([suggestion({})]);
+  api.confirmSuggestedBinding.mockResolvedValue({ bindingCreated: true });
+  env.ask = vi.fn(async () => CUSTOM);
+  stubClient();
 });
 afterEach(() => cleanup());
 
 describe('the positions list', () => {
-  it('lists the anchors first, then app, own and platform positions, each with its source, count and sets', () => {
-    mount();
+  it('lists the anchors first, then app, own and platform positions, each with its source, count and sets', async () => {
+    await mount();
     expect(rows().map((r) => r.getAttribute('data-position'))).toEqual([
       'everyone',
       'guest',
@@ -161,10 +227,14 @@ describe('the positions list', () => {
     expect(within(rows()[2]).getByTestId('setup-position-sets')).toHaveTextContent('CRM 销售用户');
     expect(within(rows()[0]).getByTestId('setup-position-pending')).toBeInTheDocument();
     expect(screen.getByTestId('setup-positions-new')).toBeInTheDocument();
+    // The hook read the catalog once, with the grants, and the suggestions for a writer.
+    expect(listReads).toHaveBeenCalledWith('position', { include: 'grants' });
+    expect(positionReads()).toBe(1);
+    expect(api.listSuggestedBindings).toHaveBeenCalledTimes(1);
   });
 
-  it('searches label, app name and the sets a row uses; CONTROL — no match says so', () => {
-    mount();
+  it('searches label, app name and the sets a row uses; CONTROL — no match says so', async () => {
+    await mount();
     const search = screen.getByTestId('setup-positions-search');
     fireEvent.change(search, { target: { value: '销售用户' } });
     expect(rows().map((r) => r.getAttribute('data-position'))).toEqual(['sales_rep', 'region_mgr']);
@@ -175,33 +245,64 @@ describe('the positions list', () => {
     expect(screen.getByTestId('setup-positions-no-match')).toBeInTheDocument();
   });
 
-  it('opens a position at its own absolute address', () => {
-    mount();
+  it('opens a position at its own absolute address', async () => {
+    await mount();
     fireEvent.click(rows()[2]);
     expect(where()).toBe(`${BASE}/sales_rep/sets`);
   });
 
-  it.each<[string, Partial<SetupPositionsData>, string]>([
-    ['loading', { loading: true, positions: [] }, 'setup-positions-loading'],
-    ['a failed read', { error: 'boom', positions: [] }, 'setup-positions-load-failed'],
-    ['no positions', { positions: [] }, 'setup-positions-empty'],
-  ])('%s has its own state', (_label, over, testId) => {
-    data = served(over);
-    mount();
+  it('a read still on the wire shows the loading state', () => {
+    catalog.positions = 'pending';
+    render_('');
+    expect(screen.getByTestId('setup-positions-loading')).toBeInTheDocument();
+  });
+
+  it.each<[string, () => void, string]>([
+    ['a failed read', () => (catalog.positions = new Error('boom')), 'setup-positions-load-failed'],
+    ['no positions', () => (catalog.positions = []), 'setup-positions-empty'],
+  ])('%s has its own state', async (_label, arrange, testId) => {
+    arrange();
+    await mount();
     expect(screen.getByTestId(testId)).toBeInTheDocument();
   });
 
   it('the create address opens the new-position form over the list', async () => {
-    mount('/new');
+    await mount('/new');
     expect(await screen.findByTestId('position-form-dialog')).toBeInTheDocument();
     expect(screen.getByTestId('setup-positions-list')).toBeInTheDocument();
+  });
+
+  it('a create is written as a create into the chosen package, published, and opened', async () => {
+    await mount('/new');
+    fireEvent.change(await screen.findByTestId('position-form-label'), { target: { value: 'Regional lead' } });
+    fireEvent.click(screen.getByTestId('position-form-submit'));
+    await waitFor(() => expect(where()).toBe(`${BASE}/position_regional_lead`));
+    expect(env.ask).toHaveBeenCalledTimes(1);
+    expect(door.calls.map(([d, , name, o]) => [d, name, o])).toEqual([
+      ['save', 'position_regional_lead', { mode: 'draft', packageId: CUSTOM, ifNoneMatch: '*', createOnly: true }],
+      ['publish', 'position_regional_lead', { packageId: CUSTOM, draftVersion: expect.any(String), ifNoneMatch: '*' }],
+    ]);
+    expect(door.liveOf('position', 'position_regional_lead', CUSTOM)).toEqual({
+      name: 'position_regional_lead',
+      label: 'Regional lead',
+    });
+    expect(toast.success).toHaveBeenCalledWith(ZH['form.created']);
+    expect(positionReads()).toBe(2);
+  });
+
+  it('the create address is refused as a system name; nothing is written', async () => {
+    await mount('/new');
+    fireEvent.change(await screen.findByTestId('position-form-label'), { target: { value: 'Regional lead' } });
+    fireEvent.change(within(screen.getByTestId('position-form-key')).getByRole('textbox'), { target: { value: 'new' } });
+    fireEvent.click(screen.getByTestId('position-form-submit'));
+    expect(await screen.findByTestId('position-form-error')).toHaveTextContent('「new」是新建岗位表单的地址');
+    expect(door.calls).toEqual([]);
   });
 });
 
 describe('a position\'s page is a tab frame', () => {
-  it('an own position shows 权限集 / 成员（n） / 能做什么, each at its absolute address', () => {
-    mount('/region_mgr');
-    expect(where()).toBe(`${BASE}/region_mgr/sets`);
+  it('an own position shows 权限集 / 成员（n） / 能做什么, each at its absolute address', async () => {
+    await mount('/region_mgr', '/region_mgr/sets');
     const tabs = within(screen.getByTestId('position-tabs')).getAllByRole('link');
     expect(tabs.map((t) => t.textContent)).toEqual([ZH['tab.sets'], '成员（3）', ZH['tab.what']]);
     expect(tabs.map((t) => t.getAttribute('href'))).toEqual([
@@ -214,16 +315,16 @@ describe('a position\'s page is a tab frame', () => {
     expect(screen.getByTestId('holders-section')).toHaveAttribute('data-name', 'region_mgr');
   });
 
-  it('the anchors have no members tab', () => {
-    mount('/everyone/sets');
+  it('the anchors have no members tab', async () => {
+    await mount('/everyone/sets');
     const ids = within(screen.getByTestId('position-tabs'))
       .getAllByRole('link')
       .map((t) => t.getAttribute('data-testid'));
     expect(ids).toEqual(['position-tab-link-sets', 'position-tab-link-what']);
   });
 
-  it('an unknown position says so, with a way back to the list', () => {
-    mount('/no_such/sets');
+  it('an unknown position says so, with a way back to the list', async () => {
+    await mount('/no_such/sets');
     expect(screen.getByTestId('position-page-not-found')).toBeInTheDocument();
   });
 
@@ -231,11 +332,93 @@ describe('a position\'s page is a tab frame', () => {
     expect(positionPaths(`${BASE}/a/sets`, 'sets')).toEqual({ position: `${BASE}/a`, list: BASE });
     expect(positionPaths(`${BASE}/a/`, '')).toEqual({ position: `${BASE}/a`, list: BASE });
   });
+
+  it('delete is the item\'s delete door at its package; the page re-reads and goes back to the list', async () => {
+    await mount('/region_mgr/sets');
+    fireEvent.keyDown(screen.getByTestId('position-more'), { key: 'Enter' });
+    fireEvent.click(await screen.findByTestId('position-delete'));
+    expect(await screen.findByTestId('position-delete-confirm')).toHaveTextContent('3 人');
+    fireEvent.click(screen.getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(where()).toBe(BASE));
+    expect(doorCall('reset')).toEqual([['reset', 'position', 'region_mgr', { packageId: CUSTOM }]]);
+    expect(door.liveOf('position', 'region_mgr', CUSTOM)).toBeUndefined();
+    expect(positionReads()).toBe(2);
+  });
+
+  it('a refused delete says the server\'s reason and stays', async () => {
+    door.client.reset = async () => {
+      throw new Error('岗位仍被引用');
+    };
+    await mount('/region_mgr/sets');
+    fireEvent.keyDown(screen.getByTestId('position-more'), { key: 'Enter' });
+    fireEvent.click(await screen.findByTestId('position-delete'));
+    fireEvent.click(await screen.findByTestId('position-confirm-ok'));
+    expect(await screen.findByTestId('position-confirm-error')).toHaveTextContent('岗位仍被引用');
+    expect(where()).toBe(`${BASE}/region_mgr/sets`);
+  });
+
+  it('over a pending draft, delete is refused with nothing deleted, and the draft is kept', async () => {
+    const theirs = { ...REGION_AUTHORED, label: 'Drafted in Studio' };
+    await theirDraft(theirs);
+    await mount('/region_mgr/sets');
+    fireEvent.keyDown(screen.getByTestId('position-more'), { key: 'Enter' });
+    fireEvent.click(await screen.findByTestId('position-delete'));
+    fireEvent.click(await screen.findByTestId('position-confirm-ok'));
+    expect(await screen.findByTestId('position-confirm-error')).toHaveTextContent(ZH['write.pendingDraft']);
+    expect(doorCall('reset')).toEqual([]);
+    expect(door.draftOf('position', 'region_mgr', CUSTOM)).toEqual(theirs);
+    expect(door.liveOf('position', 'region_mgr', CUSTOM)).toEqual(REGION_AUTHORED);
+    expect(where()).toBe(`${BASE}/region_mgr/sets`);
+  });
+});
+
+describe('the edit dialog', () => {
+  it('is seeded from the position as authored, never the served translation, and writes it back', async () => {
+    await mount('/region_mgr/sets');
+    fireEvent.click(screen.getByTestId('position-edit'));
+    await waitFor(() => expect(screen.getByTestId('position-form-label')).toHaveValue(REGION_AUTHORED.label));
+    expect(screen.getByTestId('position-form-description')).toHaveValue(REGION_AUTHORED.description);
+    expect(doorCall('get')).toEqual([]);
+    fireEvent.click(screen.getByTestId('position-form-delegatable'));
+    fireEvent.click(screen.getByTestId('position-form-submit'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(ZH['form.saved']));
+    expect(door.liveOf('position', 'region_mgr', CUSTOM)).toEqual({ ...REGION_AUTHORED, delegatable: true });
+    expect(doorCall('save')[0][3]).toEqual({ mode: 'draft', packageId: CUSTOM, ifNoneMatch: '*' });
+  });
+
+  it('a concurrent edit is said and the fields are read again', async () => {
+    await mount('/region_mgr/sets');
+    fireEvent.click(screen.getByTestId('position-edit'));
+    await waitFor(() => expect(screen.getByTestId('position-form-label')).toHaveValue(REGION_AUTHORED.label));
+    // Another admin publishes a new label after the dialog read.
+    door.seedLive('position', 'region_mgr', CUSTOM, { ...REGION_AUTHORED, label: 'East region lead' });
+    fireEvent.change(screen.getByTestId('position-form-description'), { target: { value: 'Mine' } });
+    fireEvent.click(screen.getByTestId('position-form-submit'));
+    expect(await screen.findByTestId('position-form-error')).toHaveTextContent(ZH['write.conflict']);
+    await waitFor(() => expect(screen.getByTestId('position-form-label')).toHaveValue('East region lead'));
+    expect(door.liveOf('position', 'region_mgr', CUSTOM)).toEqual({ ...REGION_AUTHORED, label: 'East region lead' });
+    expect(door.draftOf('position', 'region_mgr', CUSTOM)).toBeUndefined();
+    expect(positionReads()).toBe(2);
+  });
+
+  it('over a pending draft, the dialog says so and cannot save; nothing is written', async () => {
+    const theirs = { ...REGION_AUTHORED, description: 'Drafted in Studio' };
+    await theirDraft(theirs);
+    await mount('/region_mgr/sets');
+    fireEvent.click(screen.getByTestId('position-edit'));
+    expect(await screen.findByTestId('position-form-error')).toHaveTextContent(ZH['write.pendingDraft']);
+    fireEvent.change(screen.getByTestId('position-form-label'), { target: { value: 'Mine' } });
+    fireEvent.click(screen.getByTestId('position-form-submit'));
+    await waitFor(() => expect(screen.getByTestId('position-form-error')).toBeInTheDocument());
+    expect(doorCall('save')).toEqual([]);
+    expect(door.draftOf('position', 'region_mgr', CUSTOM)).toEqual(theirs);
+    expect(door.liveOf('position', 'region_mgr', CUSTOM)).toEqual(REGION_AUTHORED);
+  });
 });
 
 describe('the permission-sets tab', () => {
-  it('an app\'s position offers no 移除, no 添加权限集, no 编辑 and no 删除', () => {
-    mount('/sales_rep/sets');
+  it('an app\'s position offers no 移除, no 添加权限集, no 编辑 and no 删除', async () => {
+    await mount('/sales_rep/sets');
     const cards = screen.getAllByTestId('position-set-card');
     expect(cards).toHaveLength(1);
     expect(within(cards[0]).getByTestId('position-source')).toHaveAttribute('data-source', 'app');
@@ -244,10 +427,8 @@ describe('the permission-sets tab', () => {
     }
   });
 
-  it('an own position offers them; adding a set writes the stored definition with it', async () => {
-    writes.readPositionForWrite.mockResolvedValue({ body: { name: 'region_mgr', permissionSets: ['crm_sales_user'] }, pin: null });
-    writes.writePositionLive.mockResolvedValue({ kind: 'published' });
-    mount('/region_mgr/sets');
+  it('an own position offers them; adding a set writes the authored definition with it, live', async () => {
+    await mount('/region_mgr/sets');
     expect(screen.getByTestId('position-set-remove')).toBeInTheDocument();
     expect(screen.getByTestId('position-edit')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('position-set-add'));
@@ -256,60 +437,144 @@ describe('the permission-sets tab', () => {
     expect(options.map((o) => o.getAttribute('data-set'))).toEqual(['crm_export']);
     fireEvent.click(within(options[0]).getByRole('radio'));
     fireEvent.click(screen.getByTestId('position-add-set-confirm'));
-    await waitFor(() => expect(writes.writePositionLive).toHaveBeenCalledTimes(1));
-    expect(writes.writePositionLive.mock.calls[0][1]).toMatchObject({
-      name: 'region_mgr',
-      packageId: CUSTOM,
-      body: { permissionSets: ['crm_sales_user', 'crm_export'] },
+    await waitFor(() => expect(positionReads()).toBe(2));
+    // The author's words stay the definition: the served translation is never stored.
+    expect(door.liveOf('position', 'region_mgr', CUSTOM)).toEqual({
+      ...REGION_AUTHORED,
+      permissionSets: ['crm_sales_user', 'crm_export'],
     });
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(doorCall('get')).toEqual([]);
   });
 
-  it('a concurrent edit is said and the page re-reads; a refused save says the server\'s reason', async () => {
-    writes.readPositionForWrite.mockResolvedValue({ body: { name: 'region_mgr', permissionSets: ['crm_sales_user'] }, pin: null });
-    writes.writePositionLive.mockResolvedValue({ kind: 'refused', error: new Error('stale') });
-    writes.conflict = true;
-    mount('/region_mgr/sets');
+  it('over another writer\'s pending draft, adding or removing a set is refused: nothing written, their draft kept', async () => {
+    const theirs = { ...REGION_AUTHORED, description: 'Drafted in Studio' };
+    await theirDraft(theirs);
+    await mount('/region_mgr/sets');
+    await addExportSet();
+    expect(await screen.findByTestId('position-add-set-error')).toHaveTextContent(ZH['write.pendingDraft']);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    fireEvent.click(screen.getByTestId('position-set-remove'));
+    fireEvent.click(await screen.findByTestId('position-confirm-ok'));
+    expect(await screen.findByTestId('position-confirm-error')).toHaveTextContent(ZH['write.pendingDraft']);
+    expect(doorCall('save')).toEqual([]);
+    expect(doorCall('publish')).toEqual([]);
+    expect(door.draftOf('position', 'region_mgr', CUSTOM)).toEqual(theirs);
+    expect(door.liveOf('position', 'region_mgr', CUSTOM)).toEqual(REGION_AUTHORED);
+  });
+
+  it('a concurrent edit is said, its own draft taken back, and the page re-reads; a refused save says the server\'s reason', async () => {
+    const publish = door.client.publish;
+    door.client.publish = async () => {
+      door.client.publish = publish;
+      throw conflict();
+    };
+    await mount('/region_mgr/sets');
     fireEvent.click(screen.getByTestId('position-set-remove'));
     fireEvent.click(await screen.findByTestId('position-confirm-ok'));
     expect(await screen.findByTestId('position-confirm-error')).toHaveTextContent(ZH['write.conflict']);
-    expect(refresh).toHaveBeenCalled();
+    expect(positionReads()).toBe(2);
+    expect(doorCall('reset')[0][3]).toEqual({ state: 'draft', packageId: CUSTOM, ifMatch: expect.any(String) });
+    expect(door.draftOf('position', 'region_mgr', CUSTOM)).toBeUndefined();
+    expect(door.liveOf('position', 'region_mgr', CUSTOM)).toEqual(REGION_AUTHORED);
 
-    writes.conflict = false;
-    writes.writePositionLive.mockResolvedValue({ kind: 'refused', error: new Error('包已锁定') });
+    door.client.save = async () => {
+      throw new Error('包已锁定');
+    };
     fireEvent.click(screen.getByTestId('position-confirm-ok'));
     await waitFor(() => expect(screen.getByTestId('position-confirm-error')).toHaveTextContent('包已锁定'));
+  });
+
+  it('a pending draft this admin may not read is never written over', async () => {
+    door.client.getDraft = async () => {
+      throw Object.assign(new Error('你不能读取这份草稿'), { status: 403 });
+    };
+    await mount('/region_mgr/sets');
+    await addExportSet();
+    expect(await screen.findByTestId('position-add-set-error')).toHaveTextContent('你不能读取这份草稿');
+    expect(doorCall('save')).toEqual([]);
+  });
+
+  it('a named set the server does not grant is marked not in force; CONTROL — granted, or no grants served, it is not', async () => {
+    const withGrants = (granted: string[] | undefined): ServedPosition[] =>
+      POSITIONS.map((p) =>
+        p.name === 'region_mgr'
+          ? {
+              ...p,
+              permissionSets: ['crm_sales_user', 'crm_export'],
+              ...(granted ? { _grantedPermissionSets: granted.map((name) => ({ name, via: 'definition' })) } : {}),
+            }
+          : p,
+      );
+    const marked = () =>
+      screen
+        .getAllByTestId('position-set-card')
+        .filter((card) => within(card).queryByTestId('position-set-not-in-force'))
+        .map((card) => card.getAttribute('data-set'));
+
+    catalog.positions = withGrants(['crm_sales_user']);
+    await mount('/region_mgr/sets');
+    expect(marked()).toEqual(['crm_export']);
+    const card = screen.getAllByTestId('position-set-card').find((c) => c.getAttribute('data-set') === 'crm_export')!;
+    expect(card).toHaveAttribute('data-in-force', 'false');
+    expect(card).toHaveTextContent(ZH['sets.state.notInForce']);
+    // Removing still acts on the definition's names.
+    expect(within(card).getByTestId('position-set-remove')).toBeInTheDocument();
+    cleanup();
+
+    catalog.positions = withGrants(['crm_sales_user', 'crm_export']);
+    await mount('/region_mgr/sets');
+    expect(marked()).toEqual([]);
+    cleanup();
+
+    catalog.positions = withGrants(undefined);
+    await mount('/region_mgr/sets');
+    expect(marked()).toEqual([]);
   });
 });
 
 describe('全体成员 and the app suggestions', () => {
   it('accept writes the suggestion record and re-reads', async () => {
-    mount('/everyone/sets');
+    await mount('/everyone/sets');
     const pending = screen.getByTestId('position-suggestions-pending');
     fireEvent.click(within(pending).getByTestId('position-suggestion-accept'));
     await waitFor(() => expect(api.confirmSuggestedBinding).toHaveBeenCalledWith('s1'));
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    await waitFor(() => expect(positionReads()).toBe(2));
+    expect(toast.success).toHaveBeenCalledWith(ZH['suggest.accepted'].replace('{set}', '数据导出'));
+  });
+
+  it('an acceptance the server did not put in force says so, never that the set was given', async () => {
+    api.confirmSuggestedBinding.mockResolvedValue({ bindingCreated: false });
+    await mount('/everyone/sets');
+    fireEvent.click(screen.getByTestId('position-suggestion-accept'));
+    await waitFor(() =>
+      expect(toast.warning).toHaveBeenCalledWith(ZH['suggest.acceptedNotInForce'].replace('{set}', '数据导出')),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it('decline writes the suggestion record and re-reads', async () => {
-    mount('/everyone/sets');
+    await mount('/everyone/sets');
     fireEvent.click(screen.getByTestId('position-suggestion-decline'));
     await waitFor(() => expect(api.dismissSuggestedBinding).toHaveBeenCalledWith('s1'));
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    await waitFor(() => expect(positionReads()).toBe(2));
+  });
+
+  it('a refused suggestion read says why, and offers no suggestion', async () => {
+    api.listSuggestedBindings.mockRejectedValue(new Error('部署已在配置中声明接受'));
+    await mount('/everyone/sets');
+    expect(screen.getByTestId('position-suggestions-refused')).toHaveTextContent('部署已在配置中声明接受');
+    expect(screen.queryByTestId('position-suggestions-pending')).toBeNull();
   });
 
   it('an accepted suggestion is listed and may be removed; a declined one may be reconsidered', async () => {
-    data = served({
-      positions: POSITIONS.map((p) => (p.name === 'everyone' ? { ...p, permissionSets: ['member_default', 'crm_export'] } : p)),
-      suggestions: {
-        state: 'read',
-        rows: [
-          suggestion({ id: 'a1', status: 'confirmed', deployment_decision: true }),
-          suggestion({ id: 'd1', permission_set_name: 'crm_sales_user', status: 'dismissed' }),
-        ],
-      },
-    });
-    mount('/everyone/sets');
+    catalog.positions = POSITIONS.map((p) =>
+      p.name === 'everyone' ? { ...p, permissionSets: ['member_default', 'crm_export'] } : p,
+    );
+    api.listSuggestedBindings.mockResolvedValue([
+      suggestion({ id: 'a1', status: 'confirmed', deployment_decision: true }),
+      suggestion({ id: 'd1', permission_set_name: 'crm_sales_user', status: 'dismissed' }),
+    ]);
+    await mount('/everyone/sets');
     // The platform baseline set offers no 移除; the accepted one does.
     expect(screen.getAllByTestId('position-set-remove')).toHaveLength(1);
     fireEvent.click(screen.getByTestId('position-set-remove'));
@@ -325,18 +590,18 @@ describe('全体成员 and the app suggestions', () => {
 describe('the read-only admin', () => {
   beforeEach(() => {
     held.canWrite = false;
-    data = served({ suggestions: { state: 'idle' } });
   });
 
-  it('sees the list with one line saying they can view but not change, and no 新建岗位', () => {
-    mount();
+  it('sees the list with one line saying they can view but not change, and no 新建岗位; no suggestion read is made', async () => {
+    await mount();
     expect(screen.getByTestId('setup-positions-read-only')).toHaveTextContent(ZH['page.readOnly']);
     expect(rows()).toHaveLength(5);
     expect(screen.queryByTestId('setup-positions-new')).toBeNull();
+    expect(api.listSuggestedBindings).not.toHaveBeenCalled();
   });
 
-  it.each(['/region_mgr/sets', '/everyone/sets'])('sees %s with every write control absent', (path) => {
-    mount(path);
+  it.each(['/region_mgr/sets', '/everyone/sets'])('sees %s with every write control absent', async (path) => {
+    await mount(path);
     expect(screen.getByTestId('setup-positions-read-only')).toBeInTheDocument();
     expect(screen.getByTestId('position-page')).toBeInTheDocument();
     for (const id of [
@@ -351,13 +616,12 @@ describe('the read-only admin', () => {
     }
   });
 
-  it('on 全体成员 an app set is never called declared in project code: no suggestion read was made', () => {
+  it('on 全体成员 an app set is never called declared in project code: no suggestion read was made', async () => {
     // An accepted app suggestion, as the writer would read it; the reader's hook made no read.
-    data = served({
-      positions: POSITIONS.map((p) => (p.name === 'everyone' ? { ...p, permissionSets: ['member_default', 'crm_export'] } : p)),
-      suggestions: { state: 'idle' },
-    });
-    mount('/everyone/sets');
+    catalog.positions = POSITIONS.map((p) =>
+      p.name === 'everyone' ? { ...p, permissionSets: ['member_default', 'crm_export'] } : p,
+    );
+    await mount('/everyone/sets');
     const card = screen.getAllByTestId('position-set-card').find((el) => el.getAttribute('data-set') === 'crm_export')!;
     expect(card).toBeDefined();
     expect(card).not.toHaveTextContent(ZH['sets.state.declared']);
@@ -370,9 +634,9 @@ describe('the read-only admin', () => {
   it.each([
     ['zh-CN', positionsCopy('zh-CN')],
     ['en', positionsCopy('en')],
-  ])('an own position is not said to be changeable (%s)', (locale, copy) => {
+  ])('an own position is not said to be changeable (%s)', async (locale, copy) => {
     held.locale = locale;
-    mount('/region_mgr/sets');
+    await mount('/region_mgr/sets');
     const intro = screen.getByTestId('position-page-intro');
     expect(intro).toHaveTextContent(copy['page.intro.ownReadOnly']);
     expect(intro).not.toHaveTextContent(copy['page.intro.own']);
@@ -381,14 +645,14 @@ describe('the read-only admin', () => {
   it.each([
     ['zh-CN', positionsCopy('zh-CN'), '谁担任由你决定'],
     ['en', positionsCopy('en'), 'you decide who holds it'],
-  ])('an app or platform position does not say they decide who holds it (%s)', (locale, copy, clause) => {
+  ])('an app or platform position does not say they decide who holds it (%s)', async (locale, copy, clause) => {
     held.locale = locale;
-    mount('/sales_rep/sets');
+    await mount('/sales_rep/sets');
     const appIntro = screen.getByTestId('position-page-intro');
     expect(appIntro).not.toHaveTextContent(clause);
     for (const part of copy['page.intro.appReadOnly'].split('{app}')) expect(appIntro).toHaveTextContent(part.trim());
     cleanup();
-    mount('/org_admin/sets');
+    await mount('/org_admin/sets');
     const platformIntro = screen.getByTestId('position-page-intro');
     expect(platformIntro).not.toHaveTextContent(clause);
     expect(platformIntro).toHaveTextContent(copy['page.intro.platformReadOnly']);
@@ -397,16 +661,16 @@ describe('the read-only admin', () => {
   it.each([
     ['zh-CN', positionsCopy('zh-CN'), '管理成员'],
     ['en', positionsCopy('en'), 'managing members'],
-  ])('the read-only line speaks of positions and permission sets, not members (%s)', (locale, copy, members) => {
+  ])('the read-only line speaks of positions and permission sets, not members (%s)', async (locale, copy, members) => {
     held.locale = locale;
-    mount();
+    await mount();
     const line = screen.getByTestId('setup-positions-read-only');
     expect(line).toHaveTextContent(copy['page.readOnly']);
     expect(line).not.toHaveTextContent(members);
   });
 
-  it('the create address shows the list, no form', () => {
-    mount('/new');
+  it('the create address shows the list, no form', async () => {
+    await mount('/new');
     expect(screen.getByTestId('setup-positions-list')).toBeInTheDocument();
     expect(screen.queryByTestId('position-form-dialog')).toBeNull();
   });
@@ -416,8 +680,8 @@ describe('the writer\'s intro (the control for the read-only cases above)', () =
   it.each([
     ['/sales_rep/sets', '谁担任由你决定'],
     ['/org_admin/sets', '谁担任由你决定'],
-  ])('%s says they decide who holds it', (path, clause) => {
-    mount(path);
+  ])('%s says they decide who holds it', async (path, clause) => {
+    await mount(path);
     expect(screen.getByTestId('position-page-intro')).toHaveTextContent(clause);
   });
 });
@@ -433,9 +697,14 @@ describe('the copy', () => {
     }
   });
 
-  it('an English session reads the English words', () => {
+  it('the delegation ceiling is said as the default it is, not a fixed limit', () => {
+    expect(positionsCopy('en-US')['form.delegatable']).toContain('by default up to 30 days');
+    expect(positionsCopy('zh-CN')['form.delegatable']).toContain('默认最长 30 天');
+  });
+
+  it('an English session reads the English words', async () => {
     held.locale = 'en-US';
-    mount();
+    await mount();
     expect(screen.getByTestId('setup-positions-search')).toHaveAttribute('placeholder', positionsCopy('en-US')['list.search']);
   });
 });

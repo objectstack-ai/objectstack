@@ -42,6 +42,7 @@ import {
   isGuest,
   listedSetsOf,
   matchesSearch,
+  NEW_POSITION_SEGMENT,
   orderPositions,
 } from './positionsModel.js';
 import {
@@ -54,8 +55,6 @@ import {
 } from './positionsUi.js';
 import { PositionFormDialog } from './PositionFormDialog.js';
 
-/** The create address below the list (`position/new`): the list with the new-position form open. */
-export const NEW_POSITION_SEGMENT = 'new';
 
 export function PositionsListPage({ creatingAtStart = false }: { creatingAtStart?: boolean }): React.ReactElement {
   const { data, canWrite } = usePositionsContext();
@@ -77,6 +76,7 @@ export function PositionsListPage({ creatingAtStart = false }: { creatingAtStart
     data.suggestions.state === 'read' ? everyoneSuggestions(data.suggestions.rows).pending.length : 0;
 
   // Absolute: a relative link resolves against the enclosing splat route's whole match.
+  // The create address (`position/NEW_POSITION_SEGMENT`) is the list with the new-position form open.
   const listPath = creatingAtStart
     ? pathname.replace(/\/+$/, '').replace(new RegExp(`/${NEW_POSITION_SEGMENT}$`), '')
     : pathname.replace(/\/+$/, '');

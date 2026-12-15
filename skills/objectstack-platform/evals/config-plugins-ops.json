@@ -204,6 +204,7 @@
         ],
         "must_not_contain": [
           "overrides: { package: 'hotcrm.custom'",
+          "overrides: { package: \"hotcrm.custom\"",
           "PUT /api/v1/meta/permission/crm_sales_rep"
         ]
       }
@@ -225,7 +226,8 @@
           "BEGIN PRIVATE KEY",
           "privateKey:",
           "serviceAccount:",
-          "\"private_key\""
+          "\"private_key\"",
+          "'private_key'"
         ]
       }
     },

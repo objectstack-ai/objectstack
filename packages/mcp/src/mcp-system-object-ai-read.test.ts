@@ -26,7 +26,8 @@ import type { McpDataBridge } from './mcp-http-tools.js';
 const READABLE = 'sys_approval_request';
 const SEALED = 'sys_approval_action';
 const APP = 'todo_task';
-const REFUSAL = 'is a system object and is not exposed via MCP';
+/** The guard's refusal of a system object, in the ADR-0112 envelope every coded tool error carries. */
+const REFUSAL = { code: 'PERMISSION_DENIED', status: 403 };
 
 type Calls = { reads: string[]; writes: string[] };
 
@@ -90,6 +91,11 @@ async function call(bridge: McpDataBridge, name: string, args: Record<string, un
   return { isError: json.result?.isError === true, text: String(json.result?.content?.[0]?.text ?? '') };
 }
 
+/** The `error` member of a coded tool error's text. */
+function errorOf(answer: { text: string }): Record<string, unknown> {
+  return (JSON.parse(answer.text) as { error: Record<string, unknown> }).error;
+}
+
 const READS: Array<[string, (o: string) => Record<string, unknown>]> = [
   ['describe_object', (o) => ({ objectName: o })],
   ['query_records', (o) => ({ objectName: o, where: { status: 'pending' } })],
@@ -124,7 +130,7 @@ describe('everything else about system objects stays refused (#32442)', () => {
     const bridge = makeBridge(attestsOne);
     const answer = await call(bridge, tool, args(SEALED));
     expect(answer.isError).toBe(true);
-    expect(answer.text).toContain(REFUSAL);
+    expect(errorOf(answer)).toMatchObject(REFUSAL);
     expect(bridge.calls.reads).toEqual([]);
   });
 
@@ -132,7 +138,7 @@ describe('everything else about system objects stays refused (#32442)', () => {
     const bridge = makeBridge(async () => true);
     const answer = await call(bridge, tool, args);
     expect(answer.isError).toBe(true);
-    expect(answer.text).toContain(REFUSAL);
+    expect(errorOf(answer)).toMatchObject(REFUSAL);
     expect(bridge.calls.writes).toEqual([]);
   });
 
@@ -141,7 +147,7 @@ describe('everything else about system objects stays refused (#32442)', () => {
     for (const [tool, args] of READS) {
       const answer = await call(bridge, tool, args(READABLE));
       expect(answer.isError, tool).toBe(true);
-      expect(answer.text).toContain(REFUSAL);
+      expect(errorOf(answer)).toMatchObject(REFUSAL);
     }
     const listed = await call(bridge, 'list_objects', {});
     expect((JSON.parse(listed.text).objects as Array<{ name: string }>).map((o) => o.name)).toEqual([APP]);
@@ -154,7 +160,7 @@ describe('everything else about system objects stays refused (#32442)', () => {
     });
     const answer = await call(bridge, 'query_records', { objectName: READABLE });
     expect(answer.isError).toBe(true);
-    expect(answer.text).toContain(REFUSAL);
+    expect(errorOf(answer)).toMatchObject(REFUSAL);
     const listed = await call(bridge, 'list_objects', {});
     expect((JSON.parse(listed.text).objects as Array<{ name: string }>).map((o) => o.name)).toEqual([APP]);
     expect(bridge.calls.reads).toEqual([]);
@@ -169,6 +175,35 @@ describe('everything else about system objects stays refused (#32442)', () => {
     const answer = await call(bridge, 'query_records', { objectName: APP });
     expect(answer.isError, answer.text).toBe(false);
     expect(asked).toEqual([]);
+  });
+});
+
+describe('the object-name guard answers in the ADR-0112 envelope', () => {
+  const ALL: Array<[string, (o: string) => Record<string, unknown>]> = [
+    ...READS,
+    ['create_record', (o) => ({ objectName: o, data: { status: 'approved' } })],
+    ['update_record', (o) => ({ objectName: o, recordId: 'r1', data: { status: 'approved' } })],
+    ['delete_record', (o) => ({ objectName: o, recordId: 'r1' })],
+  ];
+
+  it.each(ALL)('%s refuses a system object with PERMISSION_DENIED / 403 naming the object', async (tool, args) => {
+    const bridge = makeBridge('omit');
+    const answer = await call(bridge, tool, args(SEALED));
+    expect(answer.isError).toBe(true);
+    expect(errorOf(answer)).toEqual({
+      code: 'PERMISSION_DENIED',
+      status: 403,
+      message: expect.stringContaining(`"${SEALED}"`),
+    });
+    expect([...bridge.calls.reads, ...bridge.calls.writes]).toEqual([]);
+  });
+
+  it.each(ALL)('%s refuses an empty objectName with MISSING_REQUIRED_FIELD / 400', async (tool, args) => {
+    const bridge = makeBridge(async () => true);
+    const answer = await call(bridge, tool, args(''));
+    expect(answer.isError).toBe(true);
+    expect(errorOf(answer)).toMatchObject({ code: 'MISSING_REQUIRED_FIELD', status: 400 });
+    expect([...bridge.calls.reads, ...bridge.calls.writes]).toEqual([]);
   });
 });
 

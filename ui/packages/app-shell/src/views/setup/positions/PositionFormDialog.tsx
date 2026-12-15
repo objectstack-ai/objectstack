@@ -14,8 +14,14 @@
  * "saved in Organization customization" line is not shown, because it would
  * not be true.
  *
- * Edit: name, description and delegation, written over the definition as
- * stored, pinned to the published version read when the dialog saves.
+ * Edit: name, description and delegation, read when the dialog opens from the
+ * position as authored (`readPositionForWrite`: the published item as
+ * stored, ⛔ never the served, translated item) and written back over that
+ * read, pinned to the versions it read. A draft pending from elsewhere is not
+ * edited over: the dialog says so and cannot save. A concurrent edit re-reads
+ * and re-seeds the fields.
+ *
+ * The system name `new` is refused: `position/new` is the create address.
  */
 
 import * as React from 'react';
@@ -33,8 +39,9 @@ import {
 import { toast } from 'sonner';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { usePackageCreateAsk } from '../../metadata-admin/PackageCreateAsk.js';
-import { usePositionsCopy } from './positionsCopy.js';
+import { fill, positionsCopy, usePositionsCopy, type PositionsCopyKey } from './positionsCopy.js';
 import {
+  NEW_POSITION_SEGMENT,
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
   generatedPositionName,
   isValidPositionName,
@@ -42,10 +49,12 @@ import {
 } from './positionsModel.js';
 import { SourceBadge, usePositionSourceOf, usePositionsContext } from './positionsUi.js';
 import {
+  draftUnreadableSentence,
   isWriteConflict,
   readPositionForWrite,
   refusalSentence,
   writePositionLive,
+  type PositionForWrite,
 } from './positionWrites.js';
 
 export type PositionFormDialogProps =
@@ -54,15 +63,18 @@ export type PositionFormDialogProps =
 
 export function PositionFormDialog(props: PositionFormDialogProps): React.ReactElement {
   const { data } = usePositionsContext();
-  const { c } = usePositionsCopy();
+  const { c, locale } = usePositionsCopy();
   const client = useMetadataClient();
   const sourceOf = usePositionSourceOf();
   const { ask, dialog: askDialog } = usePackageCreateAsk();
   const editing = props.mode === 'edit' ? props.position : null;
 
-  const [label, setLabel] = React.useState(editing ? String(editing.label ?? '') : '');
-  const [description, setDescription] = React.useState(editing ? String(editing.description ?? '') : '');
-  const [delegatable, setDelegatable] = React.useState(editing ? editing.delegatable === true : false);
+  const [label, setLabel] = React.useState('');
+  const [description, setDescription] = React.useState('');
+  const [delegatable, setDelegatable] = React.useState(false);
+  // Edit: the authored position the fields are seeded from and the write
+  // starts from; `null` while it is read, or when the read was refused.
+  const [read, setRead] = React.useState<Extract<PositionForWrite, { kind: 'read' }> | null>(null);
   const [sets, setSets] = React.useState<string[]>([]);
   const [key, setKey] = React.useState('');
   const [keyTouched, setKeyTouched] = React.useState(false);
@@ -82,6 +94,49 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
     if (!busy) props.onClose();
   };
 
+  const editingName = editing?.name;
+  const editingPackage = editing && typeof editing._packageId === 'string' ? editing._packageId : null;
+  // Bumped to read the position again (after a concurrent edit).
+  const [readRound, setReadRound] = React.useState(0);
+  // The client the dialog opened with: a memoised identity is never an effect key (ui/AGENTS.md #10).
+  const [readClient] = React.useState(client);
+
+  // Edit: read the position as authored and seed the fields from it, keyed on
+  // the primitives the read takes (ui/AGENTS.md #10). A failed read is said,
+  // and the dialog cannot save.
+  React.useEffect(() => {
+    if (!editingName) return;
+    let current = true;
+    const say = (key: PositionsCopyKey, values: Record<string, string> = {}) => fill(positionsCopy(locale)[key], values);
+    void (async () => {
+      let sentence: string;
+      try {
+        const answer = await readPositionForWrite(readClient, editingName, editingPackage);
+        if (!current) return;
+        if (answer.kind === 'read') {
+          setRead(answer);
+          setLabel(typeof answer.body.label === 'string' ? answer.body.label : '');
+          setDescription(typeof answer.body.description === 'string' ? answer.body.description : '');
+          setDelegatable(answer.body.delegatable === true);
+          return;
+        }
+        sentence =
+          answer.kind === 'not-found'
+            ? say('page.notFound', { name: editingName })
+            : answer.kind === 'pending-draft'
+              ? say('write.pendingDraft')
+              : draftUnreadableSentence(answer.error, say);
+      } catch (err) {
+        if (!current) return;
+        sentence = say('write.failed', { reason: refusalSentence(err) });
+      }
+      setError(sentence);
+    })();
+    return () => {
+      current = false;
+    };
+  }, [readClient, editingName, editingPackage, locale, readRound]);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -93,7 +148,7 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
     try {
       if (props.mode === 'create') {
         if (!isValidPositionName(effectiveKey)) {
-          setError(c('form.keyInvalid'));
+          setError(c(effectiveKey === NEW_POSITION_SEGMENT ? 'form.keyReserved' : 'form.keyInvalid', { key: effectiveKey }));
           return;
         }
         const packageId = landsInOrgPackage
@@ -118,21 +173,25 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
         return;
       }
       const position = props.position;
-      const packageId = typeof position._packageId === 'string' ? position._packageId : null;
-      const read = await readPositionForWrite(client, position.name, packageId);
-      if (!read) {
-        setError(c('page.notFound', { name: position.name }));
-        return;
-      }
+      if (!read) return;
       const body: Record<string, unknown> = { ...read.body, label: label.trim() };
       if (description.trim()) body.description = description.trim();
       else delete body.description;
       if (delegatable) body.delegatable = true;
       else delete body.delegatable;
-      const outcome = await writePositionLive(client, { name: position.name, packageId, body, pin: read.pin });
+      const outcome = await writePositionLive(client, {
+        name: position.name,
+        packageId: editingPackage,
+        body,
+        pin: read.pin,
+        draftPin: read.draftPin,
+      });
       if (outcome.kind === 'refused') {
         if (isWriteConflict(outcome.error)) {
           await data.refresh();
+          // Read again: the fields are re-seeded from what the other writer left.
+          setRead(null);
+          setReadRound((n) => n + 1);
           setError(c('write.conflict'));
         } else {
           setError(c('write.failed', { reason: refusalSentence(outcome.error) }));
@@ -235,7 +294,7 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
               <Button type="button" variant="outline" onClick={close} disabled={busy}>
                 {c('form.cancel')}
               </Button>
-              <Button type="submit" disabled={busy} data-testid="position-form-submit">
+              <Button type="submit" disabled={busy || (props.mode === 'edit' && !read)} data-testid="position-form-submit">
                 {busy ? c('write.working') : c(props.mode === 'create' ? 'form.create' : 'form.save')}
               </Button>
             </DialogFooter>

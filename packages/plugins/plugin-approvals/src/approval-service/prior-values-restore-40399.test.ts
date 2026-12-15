@@ -15,8 +15,11 @@ import {
   restorePriorValues,
   restoreRefusalCause,
   restoreRefusalCauseOfNote,
+  restoreRefusedNoteText,
+  restoreRefusedRuleOfNote,
   RESTORE_PLATFORM_REFUSALS,
   type PriorValuesRestoreHost,
+  type RestoreRefusalCause,
 } from './prior-values-restore.js';
 import { noticeRefusedRestore } from './restore-refused-notice.js';
 import { canonicalFieldValue, fieldTypesOf, sameFieldValue } from './stored-value-equality.js';
@@ -281,6 +284,21 @@ describe('#40399 N1: each cause of a refused restore has its own sentence', () =
     expect(restoreRefusalCause(outcome?.refusal)).toBe('app');
   });
 
+  it('the rule an app refusal names reads back off the sentence that names it, and off no other', () => {
+    for (const rule of ['lock_amount', "o'brien_rule", 'rule by rule \'x\'']) {
+      const note = restoreRefusedNoteText({ constraint: { rule } });
+      expect(restoreRefusalCauseOfNote(note)).toBe('app');
+      expect(restoreRefusedRuleOfNote(note)).toBe(rule);
+    }
+    // A field's constraint names it too, as restoreRefusedNoteText reads it.
+    expect(restoreRefusedRuleOfNote(restoreRefusedNoteText({ fields: [{ constraint: { rule: 'min_amount' } }] }))).toBe('min_amount');
+    expect(restoreRefusedRuleOfNote(restoreRefusedNoteText(new Error('Amount may not go down')))).toBeUndefined();
+    for (const cause of ['unreadable', 'kept_changing', 'unguarded'] as const) {
+      expect(restoreRefusedRuleOfNote(restoreRefusedNoteText(undefined, cause))).toBeUndefined();
+    }
+    for (const other of [undefined, null, '', 'by rule \'x\'.', 42]) expect(restoreRefusedRuleOfNote(other)).toBeUndefined();
+  });
+
   it('the administrators\' notice: four causes, four bodies, in English and in Chinese; only the app\'s blames a rule or a hook', async () => {
     const refusals = [RESTORE_PLATFORM_REFUSALS.unreadable, RESTORE_PLATFORM_REFUSALS.kept_changing, RESTORE_PLATFORM_REFUSALS.unguarded, 'Amount may not go down'];
     const notices = await Promise.all(refusals.map((refusal) => noticeFor({ status: 'refused', restored: [], skipped: [], refusal })));
@@ -439,5 +457,43 @@ describe('#40399 R5: the activity entry of a restore', () => {
     const copy: Record<string, unknown> = { ...row, metadata: JSON.stringify(metadata) };
     localizeApprovalActivityRow(copy, zhLabels);
     expect(copy.summary).toBe('未能恢复为提交前的值');
+  });
+});
+
+describe('a refused restore\'s stored sentence is a stored format: rows of any age read back their cause and rule', () => {
+  // The ledger of every sentence a release may have stored as a refused
+  // `restore` row's `comment`, written out in full, never built from the
+  // module's constants. APPEND-ONLY: an entry is a row some database may
+  // hold. A rewording of the writer fails the first test below; the way out
+  // is a new entry beside the old one, never an edit of it, and the second
+  // test then holds the readers to every older entry.
+  const STORED_SENTENCES: ReadonlyArray<{ comment: string; cause: string; rule?: string }> = [
+    { comment: 'The values before submission were not put back: the record could not be read.', cause: 'unreadable' },
+    { comment: 'The values before submission were not put back: the record kept changing through three attempts.', cause: 'kept_changing' },
+    {
+      comment: 'The values before submission were not put back: the record has no updated_at stamp and a value to put back '
+        + 'is one no condition can name, so it was not written unguarded.',
+      cause: 'unguarded',
+    },
+    { comment: 'The values before submission were not put back: the write was refused.', cause: 'app' },
+    { comment: "The values before submission were not put back: the write was refused by rule 'lock_amount'.", cause: 'app', rule: 'lock_amount' },
+  ];
+  const ledger = new Set(STORED_SENTENCES.map((s) => s.comment));
+
+  it('every sentence the writer stores today is in the ledger, byte for byte', () => {
+    // Each platform cause the module knows (a new one joins by itself), and the app's two shapes.
+    const written = [
+      ...Object.keys(RESTORE_PLATFORM_REFUSALS).map((cause) => restoreRefusedNoteText(undefined, cause as RestoreRefusalCause)),
+      restoreRefusedNoteText(new Error('Amount may not go down')),
+      restoreRefusedNoteText({ constraint: { rule: 'lock_amount' } }),
+    ];
+    for (const comment of written) expect(ledger.has(comment), `not in the stored-sentence ledger: ${comment}`).toBe(true);
+  });
+
+  it('every sentence in the ledger reads back the cause and the rule it was stored with', () => {
+    for (const { comment, cause, rule } of STORED_SENTENCES) {
+      expect(restoreRefusalCauseOfNote(comment), comment).toBe(cause);
+      expect(restoreRefusedRuleOfNote(comment), comment).toBe(rule);
+    }
   });
 });

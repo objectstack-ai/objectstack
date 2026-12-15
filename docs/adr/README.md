@@ -13,12 +13,12 @@
 
 ## Summary
 
-166 records under `docs/adr/` (161 numbers), 11 under `ui/docs/adr/` (listed separately below).
+167 records under `docs/adr/` (162 numbers), 11 under `ui/docs/adr/` (listed separately below).
 
 | Status | Records |
 |---|---|
 | Accepted | 140 |
-| Proposed | 12 |
+| Proposed | 13 |
 | Superseded | 4 |
 | Draft | 3 |
 | Deferred | 2 |
@@ -26,7 +26,7 @@
 | Amended | 1 |
 | Partially implemented | 1 |
 | Revised | 1 |
-| **Total** | **166** |
+| **Total** | **167** |
 
 ## Shared numbers
 
@@ -233,6 +233,7 @@ A bare `ADR-0006` names the decision; its current text is [0006-project-environm
 | [ADR-0163](./0163-field-write-locks-two-tiers-two-forms-two-levels-ui-prefix-admission.md) | A field's write lock has two tiers, two forms and two levels — `readonly` / `readonlyWhen` keep every client… | Accepted — 2026-11-26 — maintainer ruling on #36806, ruling record `718046… | 2026-11-28 | — | — |
 | [ADR-0164](./0164-customer-agents.md) | A customer builds agents in its own package — authored by an administrator, never overridden, run from the St… | Proposed — 2026-12-11 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-11 | — | — |
 | [ADR-0165](./0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-agent-chain-that-bounds-hand-overs.md) | An agent's record trigger — what fires it, what the dispatch promises, a background run as its AI service acc… | Proposed — 2026-12-11 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-11 | — | — |
+| [ADR-0166](./0166-identity-link-and-runtime-provider-fields.md) | Identity-based explicit linking and runtime sign-in provider fields — a signed-in person may bind an external… | Proposed — 2026-12-14 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-14 | — | — |
 
 ## ObjectUI registry — `ui/docs/adr/` (`ui-` prefix)
 

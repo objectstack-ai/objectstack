@@ -6651,12 +6651,13 @@ export class ObjectStackProtocolImplementation implements
         artifactBacked: boolean,
         itemLock: ItemLock,
         storedRowServed = false,
+        readPackageId?: string | null,
     ): ReturnType<typeof resolveLockState> {
         // [#25467 cut 10] The body moved to `protocol-lock-state.ts` (see `LockStateHost`).
         const host: ThisParameterType<typeof servedLockState> = {
             packagedBaseRefusal: (...a) => this.packagedBaseRefusal(...a),
         };
-        return servedLockState.call(host, type, name, document, artifactBacked, itemLock, storedRowServed);
+        return servedLockState.call(host, type, name, document, artifactBacked, itemLock, storedRowServed, readPackageId);
     }
 
     /**
@@ -7136,7 +7137,7 @@ export class ObjectStackProtocolImplementation implements
     }
 
     /** Docblock and body: {@link ProtocolWriteGatesFacet.refusePackagedBaseRemoval} in `protocol-write-gates.ts` [#29985 codemod]. */
-    private refusePackagedBaseRemoval(request: { type: string; name: string }): void {
+    private refusePackagedBaseRemoval(request: { type: string; name: string; packageId?: string | null }): void {
         // [#29985 codemod] The body moved to `protocol-write-gates.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolWriteGatesFacet.refusePackagedBaseRemoval(protocolHost(this), request);
     }

@@ -22,9 +22,10 @@
  * override a shipped item?" asks {@link isOwnPackageItem}, never the name
  * alone, so that every door that asks answers one verdict per row. The reads,
  * the lists, the boot report and the registry slot (the hydrator lays an own
- * item's row into its own package's slot) ask it now; the save, publish and
- * delete doors are to ask it when they are judged the same way (#34402's
- * write part):
+ * item's row into its own package's slot) ask it; so do the write doors
+ * (#34402's write part): the save door's seal, the removal seal, the store
+ * intent at save, promote, undo, restore and delete, and the served item's
+ * lock face:
  *
  *  - a write is its package's own item when it is addressed to a package
  *    that is no shipper of the name, no shipper's customization pair, does
@@ -51,7 +52,7 @@ import {
     bareNameHoldersMeet,
     isBareNameOneHolderType,
     isPairOf,
-    isPlatformRequestedBareName,
+    isPlatformRequestedReadName,
     packageDependencyClosure,
     type PackageClosureRegistry,
     type PackageScopedType,
@@ -115,10 +116,11 @@ export function declaresOverride(body: unknown): boolean {
  * {@link OWN_PACKAGE_ITEM_TYPES}, for no package, and, when `body` is given
  * (a stored row's), for a body that declares `overrides`.
  *
- * The read doors pass the row's body. A write door, once it asks this
- * (#34402's write part), asks it with the address alone: a write that carries
- * `overrides` is judged by the override write gate, which answers for it
- * before any door that asks this.
+ * The read doors pass the row's body. A write door asks it with the address
+ * alone: a write that carries `overrides` is judged by the override write
+ * gate, which answers for it before any door that asks this. The delete's
+ * store intent asks {@link isOwnPackageItemRow} with the row it removes, so a
+ * stored row that declares `overrides` keeps the sealed removal.
  */
 export function isOwnPackageItem(
     engine: unknown,
@@ -177,8 +179,10 @@ export function ownItemShippersOf(engine: unknown, type: string, name: string): 
  *   (`@objectstack/metadata-core`, the copy objectql's install gate re-exports);
  * - every other package-scoped type: ADR-0150 D2, co-owners of a namespace
  *   keep a name unique, so two holders meet unless both declare a namespace
- *   and the two differ (`namespacedHoldersMeet`, `@objectstack/spec`), and a
- *   name the platform requests by its bare spelling keeps one holder.
+ *   and the two differ (`namespacedHoldersMeet`, `@objectstack/spec`).
+ * Before any of them: a name the platform requests by its bare spelling
+ * (`isPlatformRequestedReadName`, both tables, the platform agents' names
+ * included) keeps one holder.
  */
 export function packageHoldersMeet(
     type: PackageScopedType,
@@ -187,8 +191,8 @@ export function packageHoldersMeet(
     name: string,
 ): boolean {
     if (type === 'permission') return permissionSetHoldersMeet(writerNamespace, shipperNamespace, name);
+    if (isPlatformRequestedReadName(type, name)) return true;
     if (isBareNameOneHolderType(type)) return bareNameHoldersMeet(type, writerNamespace, shipperNamespace, name);
-    if (isPlatformRequestedBareName(type, name)) return true;
     return namespacedHoldersMeet(writerNamespace, shipperNamespace);
 }
 

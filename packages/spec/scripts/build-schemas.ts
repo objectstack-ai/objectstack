@@ -810,6 +810,16 @@ const TOMBSTONE_DATING_TAG = `@objectstack/spec@${CURRENT_MAJOR - TOMBSTONE_AGE_
 const MIGRATION_ENTRIES_README = `packages/spec/${ENTRIES_DIR}/README.md`;
 const MIGRATION_REGISTRY_COMMAND = 'pnpm --filter @objectstack/spec gen:migration-registry';
 
+/**
+ * The major a NEW entry file is named under: `PROTOCOL_MAJOR`, the value
+ * `scripts/check-adr-0087-registration.mjs` refuses an added entry below — not
+ * this package's `CURRENT_MAJOR`. The two may differ (`protocol-version.ts`: in
+ * Changesets pre mode the protocol may already name the major the pending
+ * release publishes), and a remedy that names the package major there prints a
+ * file name the gate refuses.
+ */
+const REGISTRATION_MAJOR = Kernel.PROTOCOL_MAJOR;
+
 /** The repo-relative directory one kind of entry file lives in, with its trailing slash. */
 function entryDirOf(kind: Kind): string {
   const { dir } = KINDS.find((k) => k.kind === kind)!;
@@ -822,12 +832,12 @@ function entryFileOf(kind: Kind, major: number, id: string): string {
 }
 
 /**
- * The entry files to ADD for ids this build retires: each file under this
- * build's major, and the one declaration it carries.
+ * The entry files to ADD for ids this build retires: each file under
+ * `REGISTRATION_MAJOR`, and the one declaration it carries.
  */
 function renderNewEntryFiles(kind: 'retired-key' | 'retired-def', ids: readonly string[]): string {
   return ids
-    .map((id) => `        ${entryFileOf(kind, CURRENT_MAJOR, id)}\n          export const entry = '${id}';\n`)
+    .map((id) => `        ${entryFileOf(kind, REGISTRATION_MAJOR, id)}\n          export const entry = '${id}';\n`)
     .join('');
 }
 
@@ -3485,7 +3495,7 @@ if (!defaultsBaseline) {
         `   the build emits — so the declaration dies the moment it stops being true.\n\n` +
         `   If the default was NOT meant to move, restore it in the schema. And if the value\n` +
         `   genuinely has to change for existing documents too, add a \`semantic\` entry for major\n` +
-        `   ${CURRENT_MAJOR} — one entry file under ${entryDirOf('semantic')}, named per\n` +
+        `   ${REGISTRATION_MAJOR} — one entry file under ${entryDirOf('semantic')}, named per\n` +
         `   ${MIGRATION_ENTRIES_README}, then \`${MIGRATION_REGISTRY_COMMAND}\`\n` +
         `   (the step's list is generated, ⛔ never typed) — so it reaches spec-changes.json,\n` +
         `   the upgrade guide and \`os migrate meta\`.`,

@@ -6114,6 +6114,9 @@ export class AuthManager {
           name: p.name ?? (p.providerId.charAt(0).toUpperCase() + p.providerId.slice(1)),
           enabled: true,
           type: 'oidc' as const,
+          // The host's own button image (`OidcProviderConfig.iconUrl`), served
+          // as configured; absent ⇒ the button draws its default mark.
+          ...(p.iconUrl ? { iconUrl: p.iconUrl } : {}),
         });
       }
     }

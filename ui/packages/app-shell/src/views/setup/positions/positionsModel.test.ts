@@ -26,6 +26,7 @@ import {
   holderCountOf,
   isEditableSource,
   isValidPositionName,
+  NEW_POSITION_SEGMENT,
   listedSetsOf,
   matchesSearch,
   objectGrantGroups,
@@ -173,6 +174,11 @@ describe('a generated name (generatedPositionName)', () => {
 
   it('CONTROL — the name rule refuses what the server refuses', () => {
     for (const bad of ['1abc', 'Abc', 'a-b', '', '岗位']) expect(isValidPositionName(bad), bad).toBe(false);
+  });
+
+  it('refuses the create address as a name, and only it', () => {
+    expect(isValidPositionName(NEW_POSITION_SEGMENT)).toBe(false);
+    for (const ok of ['news', 'new_hire', 'renew']) expect(isValidPositionName(ok), ok).toBe(true);
   });
 });
 

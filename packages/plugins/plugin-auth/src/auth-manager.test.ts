@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { AuthProviderInfoSchema } from '@objectstack/spec/api';
 import { AuthManager, ipMatchesRange } from './auth-manager';
 import { vendorClientAddressOptions } from './client-address-vendor';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/objectql';
@@ -3180,6 +3181,36 @@ describe('AuthManager', () => {
   });
 
   describe('getPublicConfig', () => {
+    it('serves an OIDC provider\'s configured iconUrl on its public entry, and none when unset', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const manager = new AuthManager({
+        secret: 'test-secret-at-least-32-chars-long',
+        baseUrl: 'http://localhost:3000',
+        oidcProviders: [
+          {
+            providerId: 'corp_sso',
+            name: 'Corp SSO',
+            clientId: 'corp-client-id',
+            clientSecret: 'corp-client-secret',
+            iconUrl: 'https://idp.example.com/mark.svg',
+          },
+          { providerId: 'plain_sso', clientId: 'plain-client-id', clientSecret: 'plain-client-secret' },
+        ],
+      });
+      warnSpy.mockRestore();
+
+      const { socialProviders } = manager.getPublicConfig();
+
+      expect(socialProviders).toEqual([
+        { id: 'corp_sso', name: 'Corp SSO', enabled: true, type: 'oidc', iconUrl: 'https://idp.example.com/mark.svg' },
+        { id: 'plain_sso', name: 'Plain_sso', enabled: true, type: 'oidc' },
+      ]);
+      expect(socialProviders[1]).not.toHaveProperty('iconUrl');
+      // The served list is the public contract's shape, the new key included.
+      for (const entry of socialProviders) expect(AuthProviderInfoSchema.safeParse(entry).success).toBe(true);
+      expect(AuthProviderInfoSchema.parse(socialProviders[0]).iconUrl).toBe('https://idp.example.com/mark.svg');
+    });
+
     it('should return safe public configuration', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const manager = new AuthManager({

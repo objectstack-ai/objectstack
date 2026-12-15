@@ -56,6 +56,15 @@
  * keys are not bounds of `agent-authoring-withdrawn` any more; the row carries
  * no rule, only the tombstone's words, so each key keeps one prescription.
  *
+ * [#41204] On the managed branch, an agent that passes both judgements above
+ * is then parsed whole by the schema the save door judges an agent by
+ * ({@link agentSpecInstallRefusal}): the registration stores an agent body
+ * unparsed, so without this a key the strict agent shape refuses (`tenantId`,
+ * `knowledge`, any unknown key) or a value it refuses registered intact,
+ * while the unmanaged copy writes each agent through the save door and is
+ * refused `422 INVALID_METADATA`. The managed refusal takes that code and
+ * status. The unmanaged branch is not judged here: the save door answers it.
+ *
  * Pure: it reads what it is handed and writes nothing.
  */
 
@@ -63,6 +72,7 @@ import { artifactPackageId } from '@objectstack/core';
 import { unclaimedTopLevel } from '@objectstack/metadata';
 import { AGENT_AUTHORING_WITHDRAWN, customerAgentBoundViolations } from '@objectstack/lint/runtime';
 import { AgentSchema } from '@objectstack/spec/ai';
+import { getMetadataTypeSchema } from '@objectstack/spec/kernel';
 
 type Rec = Record<string, any>;
 
@@ -111,6 +121,17 @@ export interface AgentBoundsInstallRefusal {
 export interface RetiredAgentKeyInstallRefusal {
     readonly agent: string;
     readonly path: string;
+    readonly message: string;
+    /** The delivered package the agent belongs to — on a multi-package artifact only. */
+    readonly packageId?: string;
+}
+
+/** [#41204] The first delivered agent the save door's agent schema refuses. */
+export interface AgentSpecInstallRefusal {
+    readonly agent: string;
+    /** Its path in the posted artifact, e.g. `agents[0]`. */
+    readonly path: string;
+    /** `agent 'NAME' failed spec validation: FINDINGS`, as the unmanaged copy words it. */
     readonly message: string;
     /** The delivered package the agent belongs to — on a multi-package artifact only. */
     readonly packageId?: string;
@@ -270,3 +291,34 @@ export function retiredAgentKeyInstallRefusals(delivered: DeliveredAgents): Reti
         });
     });
 }
+
+/**
+ * [#41204] The first agent of `delivered` — the CONVERTED artifact's — that
+ * the save door's schema for an agent (`getMetadataTypeSchema('agent')`, the
+ * registry `resolveOverlaySchema` reads) refuses, with its findings rendered
+ * the way the unmanaged copy's refusal renders them (the first three as
+ * `path: message`, root issues at `<root>`, then a `(+N more)` tail), or
+ * `undefined` when every agent parses. The first only, as the unmanaged
+ * copy stops at its first refused item.
+ */
+export function agentSpecInstallRefusal(delivered: DeliveredAgents): AgentSpecInstallRefusal | undefined {
+    const schema = getMetadataTypeSchema('agent') ?? AgentSchema;
+    for (const d of delivered.agents) {
+        const parsed = schema.safeParse(d.agent);
+        if (parsed.success) continue;
+        const issues = parsed.error.issues;
+        const findings = issues.slice(0, 3)
+            .map((i) => `${i.path.map(String).join('.') || '<root>'}: ${i.message}`)
+            .join('; ')
+            + (issues.length > 3 ? ` (+${issues.length - 3} more)` : '');
+        const label = d.name ?? d.path;
+        return {
+            ...(d.packageId !== undefined ? { packageId: d.packageId } : {}),
+            agent: label,
+            path: d.path,
+            message: `agent '${label}' failed spec validation: ${findings}`,
+        };
+    }
+    return undefined;
+}
+

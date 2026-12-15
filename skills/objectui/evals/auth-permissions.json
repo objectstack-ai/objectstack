@@ -16,6 +16,7 @@
         ],
         "must_not_contain": [
           "localStorage.setItem('token'",
+          "localStorage.setItem(\"token\"",
           "document.cookie ="
         ]
       }

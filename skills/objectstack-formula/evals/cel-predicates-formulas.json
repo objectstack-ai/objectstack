@@ -58,7 +58,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["label(record.kind)", "F`"],
-        "must_not_contain": ["== 'clean' ?", "{record."]
+        "must_not_contain": ["== 'clean' ?", "== \"clean\" ?", "{record."]
       }
     },
     {
@@ -78,7 +78,15 @@
       "files": [],
       "assertions": {
         "must_contain": ["currency:@"],
-        "must_not_contain": ["currency:currency_code", "| currency:USD", "|currency:USD", "| currency:CNY", "|currency:CNY", "| currency }}"]
+        "must_not_contain": [
+          "currency:currency_code",
+          "| currency:USD", "|currency:USD", "|  currency:USD", "|\tcurrency:USD",
+          "currency:USD }}", "currency:USD}}",
+          "| currency:CNY", "|currency:CNY", "|  currency:CNY", "|\tcurrency:CNY",
+          "currency:CNY }}", "currency:CNY}}",
+          "| currency }}", "|currency }}", "|  currency }}", "|\tcurrency }}",
+          "| currency}}", "|currency}}", "|  currency}}", "|\tcurrency}}"
+        ]
       }
     },
     {
@@ -128,7 +136,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["record.labels != null", "in record.labels", "P`"],
-        "must_not_contain": ["P`record.labels == 'urgent'", "{record."]
+        "must_not_contain": ["P`record.labels == 'urgent'", "P`record.labels == \"urgent\"", "{record."]
       }
     },
     {
@@ -138,7 +146,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["record.labels != null", "record.labels.contains("],
-        "must_not_contain": ["P`record.labels == 'urgent'", "has(record.labels) &&", "{record."]
+        "must_not_contain": ["P`record.labels == 'urgent'", "P`record.labels == \"urgent\"", "has(record.labels) &&", "{record."]
       }
     },
     {

@@ -23,6 +23,7 @@
 import '@testing-library/jest-dom/vitest';
 // The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -47,16 +48,26 @@ const door = {
   gated: false,
   /** A publish leaves the draft row behind, and its read is then refused. */
   gateAfterPublish: false,
+  /** objectstack#41277 — the draft read fails (a 5xx), and the layers may serve no `draft` key. */
+  readFails: false,
+  layersOmitDraft: false,
   saves: [] as SaveOpts[],
 };
+const UPSTREAM = 'The metadata service is unavailable.';
 
 const mockClient = {
   list: vi.fn(async () => []),
   listDrafts: vi.fn(async () => []),
   // The `draft` layer is served beside a readable draft (objectstack#29814),
   // and withheld with it when its read is refused.
-  layered: vi.fn(async () => ({ effective: PAGE, code: PAGE, editable: true, ...(door.gated ? {} : { draft: door.draft }) })),
+  layered: vi.fn(async () => ({
+    effective: PAGE,
+    code: PAGE,
+    editable: true,
+    ...(door.gated || door.layersOmitDraft ? {} : { draft: door.draft }),
+  })),
   getDraft: vi.fn(async (_type: string, _name: string, _opts?: { packageId?: string }) => {
+    if (door.readFails) throw Object.assign(new Error(UPSTREAM), { status: 502 });
     if (door.gated) {
       throw Object.assign(new Error(GATE_REFUSAL), {
         status: 403,
@@ -114,6 +125,8 @@ beforeEach(() => {
   door.draft = null;
   door.gated = false;
   door.gateAfterPublish = false;
+  door.readFails = false;
+  door.layersOmitDraft = false;
   door.saves.length = 0;
   for (const fn of Object.values(mockClient)) (fn as unknown as { mockClear: () => void }).mockClear();
   registerMetadataPreview('page', StubPageCanvas as never);
@@ -197,5 +210,31 @@ describe('MetadataResourceEditPage — a draft the server refuses to read is not
     await waitFor(() => expect(door.saves).toHaveLength(1), { timeout: 8000 });
     expect(door.saves[0]).toMatchObject({ mode: 'draft', packageId: 'com.acme.app', ifNoneMatch: '*' });
     expect(door.saves[0]).not.toHaveProperty('ifMatch');
+  });
+});
+
+describe('MetadataResourceEditPage — a draft read that fails is not "no draft" where the layers cannot say (objectstack#41277)', () => {
+  it('the load opens no buffer: the page says the load failed with the server\'s sentence, and no save is sent over the pending draft', async () => {
+    door.draft = { ...PAGE, label: 'Home (pending elsewhere)' };
+    door.readFails = true;
+    door.layersOmitDraft = true;
+    renderEditor();
+
+    const message = await screen.findByTestId('studio-refusal-message', undefined, { timeout: 8000 });
+    expect(message).toHaveTextContent(UPSTREAM);
+    expect(screen.queryByRole('button', { name: 'patch the draft' })).toBeNull();
+    expect(screen.queryByTestId('resource-save')).toBeNull();
+
+    await pastAnySave();
+    expect(door.saves).toEqual([]);
+    expect(door.draft).toStrictEqual({ ...PAGE, label: 'Home (pending elsewhere)' });
+  });
+
+  it('CONTROL: the same failed read beside layers that serve `draft: null` opens the published page', async () => {
+    door.readFails = true;
+    renderEditor();
+
+    expect(await screen.findByRole('button', { name: 'patch the draft' }, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.queryByTestId('studio-refusal')).toBeNull();
   });
 });

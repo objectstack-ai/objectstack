@@ -48,7 +48,9 @@
           "id"
         ],
         "must_not_contain": [
-          "\"path\": \"/projects\""
+          "\"path\": \"/projects\"",
+          "path: '/projects'",
+          "path: \"/projects\""
         ]
       }
     },

@@ -235,9 +235,16 @@ export function generatedPositionName(label: string, random: () => number = Math
   return `position_${stem}`;
 }
 
-/** The machine-name rule a position's `name` follows. */
+/** The create address below the positions list (`position/new`), the convention every metadata type's create follows. */
+export const NEW_POSITION_SEGMENT = 'new';
+
+/**
+ * The machine-name rule a position's `name` follows here: the platform's, less
+ * {@link NEW_POSITION_SEGMENT}, which a created position would never get a
+ * page at (its address is the create form's).
+ */
 export function isValidPositionName(name: string): boolean {
-  return /^[a-z][a-z0-9_]*$/.test(name);
+  return /^[a-z][a-z0-9_]*$/.test(name) && name !== NEW_POSITION_SEGMENT;
 }
 
 /** The keys a served item carries that are decorations, not its definition. */

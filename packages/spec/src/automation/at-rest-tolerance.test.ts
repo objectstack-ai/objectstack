@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { FlowSchema, defineFlow, type Flow } from './flow.zod';
 import {
   AT_REST_TOLERATED_RULES,
+  BOOK_INCLUDE_QUESTION_MARK_RULE_ID,
   FLOW_CONCURRENT_PAUSE_RULE_ID,
   FLOW_SEQUENTIAL_PAUSE_RULE_ID,
   describeAtRestFinding,
@@ -21,6 +22,7 @@ import {
 } from './at-rest-tolerance';
 import { entry as sequentialEntry } from '../migrations/entries/semantic/19.flow-sequential-branch-durable-pause-refused';
 import { entry as concurrentEntry } from '../migrations/entries/semantic/19.flow-concurrent-branch-durable-pause-refused';
+import { entry as questionMarkEntry } from '../migrations/entries/semantic/19.book-include-question-mark-refused';
 
 const screen = (id: string) => ({ id, type: 'screen', label: id, config: { fields: [{ name: 'note', label: 'Note', type: 'text' }] } });
 
@@ -53,16 +55,17 @@ const RULES = [
   ['concurrent (#38838)', 'unconditional', FLOW_CONCURRENT_PAUSE_RULE_ID, 'edges.2'],
 ] as const;
 
-describe('the at-rest-tolerated set is the two named rules, named by their D3 entries', () => {
-  it('holds exactly the sequential and the concurrent durable-pause rules', () => {
+describe('the at-rest-tolerated set is the three named rules, named by their D3 entries', () => {
+  it('holds exactly the sequential and the concurrent durable-pause rules and the book `include` pattern rule', () => {
     expect([...AT_REST_TOLERATED_RULES].sort()).toEqual(
-      [FLOW_CONCURRENT_PAUSE_RULE_ID, FLOW_SEQUENTIAL_PAUSE_RULE_ID].sort(),
+      [BOOK_INCLUDE_QUESTION_MARK_RULE_ID, FLOW_CONCURRENT_PAUSE_RULE_ID, FLOW_SEQUENTIAL_PAUSE_RULE_ID].sort(),
     );
   });
 
   it('each rule id IS its semantic migration entry id', () => {
     expect(FLOW_SEQUENTIAL_PAUSE_RULE_ID).toBe(sequentialEntry.id);
     expect(FLOW_CONCURRENT_PAUSE_RULE_ID).toBe(concurrentEntry.id);
+    expect(BOOK_INCLUDE_QUESTION_MARK_RULE_ID).toBe(questionMarkEntry.id);
   });
 });
 

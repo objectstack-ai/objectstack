@@ -33,7 +33,8 @@
         "must_not_contain": [
           "enableBrowser",
           "setupWorker",
-          "baseUrl: '/api/v1"
+          "baseUrl: '/api/v1",
+          "baseUrl: \"/api/v1"
         ]
       }
     },
