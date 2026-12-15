@@ -817,9 +817,9 @@ describe('POST /forms/:slug/submit — the door\'s own refusals speak the visito
     });
 
     it.each([
-      ['malformed', 'zh_CN!'],
-      ['overlong', 'zh-CN-abcdefgh-abcdefgh-abcdefgh-abcd'],
-    ])('a %s visitor locale falls back to the deployment default', async (_kind, header) => {
+      ['a malformed', 'zh_CN!'],
+      ['an overlong', 'zh-CN-abcdefgh-abcdefgh-abcdefgh-abcd'],
+    ])('%s visitor locale falls back to the deployment default', async (_kind, header) => {
       const { res } = await submitServed(header, refusing);
       expect(res.statusCode, JSON.stringify(res.body)).toBe(400);
       expect(messagesOf(res.body).subject, JSON.stringify(res.body)).toBe(fill(OVERRIDE_ES));
