@@ -1,6 +1,6 @@
 # ADR-0035: Config-driven master-detail (declare on the relationship, forms derive)
 
-**Status**: Accepted · **Amended** (2026-10-28, [#27069](https://github.com/objectstack-ai/objectstack/issues/27069), maintainer rulings on that card: 「A」, an ordered list on the parent, and 「明细行的子表放在右侧合适嘛？」 / 「他如果做到放在基本信息下面，而条款和备注在后面」, line items in the record body) — `relatedList: 'primary'` is a **placement** (the record body, as a full-width table), no longer a prominence hint that orders lists; the order is the parent object's `relatedLists`; and an omitted `relatedList` on a `master_detail` FK that sets `inlineEdit` is now `'primary'` by default. See the note under the read-side table. · **Amended** (2026-11-19, [#35597](https://github.com/objectstack-ai/objectstack/issues/35597), under the record-page epic [#35590](https://github.com/objectstack-ai/objectstack/issues/35590), maintainer's words on that card: 「就是master-detail表类型的子表」 / 「主从的子表是否应该默认出现在概览的左侧区域？关键字段下面。」) — an omitted `relatedList` on ANY `master_detail` FK is `'primary'` (a body table) by default, `inlineEdit` or not; its totals are server-owned. See the second note under the read-side table. · **Amended** (2026-11-20, [#35889](https://github.com/objectstack-ai/objectstack/issues/35889), same epic, maintainer's words on that card: 「主从子表我认为不应该自动申明放在概览中，除非我通过 fieldGroup 强制指定」) — that default is withdrawn: an omitted `relatedList` on a `master_detail` FK is a tab, and the list is a body table (in the record page, the parent's forms and its edit state) only where a parent field group names it, and `inlineEdit` no longer inlines a child in the form by itself. See the third note under the read-side table. · **Amended** (2026-11-20, [#35897](https://github.com/objectstack-ai/objectstack/issues/35897) and [#35899](https://github.com/objectstack-ai/objectstack/issues/35899), epic [#35896](https://github.com/objectstack-ai/objectstack/issues/35896), maintainer's words: 「其实除了 overview，我们直接用 relatedLists 是不是就可以。」 / 「三个内置项，是不是可以直接用对应的对象名」) — a declared `relatedLists` is the record page's tab list (unlisted side lists show no tab), with the attachments, approvals and activity-stream tabs placed by object name and an entry's own title and columns. See the fourth note under the read-side table. · **Amended** (2026-12-02, [#38140](https://github.com/objectstack-ai/objectstack/issues/38140), ruling record [`7303122859`](https://github.com/objectstack-ai/objectstack/issues/38140#issuecomment-7303122859) of 2026-12-01, the option the maintainer chose: 「退役这个配置」) — the layered surface loses its middle layer: a form view's `subforms` is retired at protocol 19, and authoring it is refused. A child table entered with its parent is declared on the parent object, by the field group of the third note under the read-side table. See the note under the layered-surface table and the note under "Where derivation is wired".
+**Status**: Accepted · **Amended** (2026-10-28, [#27069](https://github.com/objectstack-ai/objectstack/issues/27069), maintainer rulings on that card: 「A」, an ordered list on the parent, and 「明细行的子表放在右侧合适嘛？」 / 「他如果做到放在基本信息下面，而条款和备注在后面」, line items in the record body) — `relatedList: 'primary'` is a **placement** (the record body, as a full-width table), no longer a prominence hint that orders lists; the order is the parent object's `relatedLists`; and an omitted `relatedList` on a `master_detail` FK that sets `inlineEdit` is now `'primary'` by default. See the note under the read-side table. · **Amended** (2026-11-19, [#35597](https://github.com/objectstack-ai/objectstack/issues/35597), under the record-page epic [#35590](https://github.com/objectstack-ai/objectstack/issues/35590), maintainer's words on that card: 「就是master-detail表类型的子表」 / 「主从的子表是否应该默认出现在概览的左侧区域？关键字段下面。」) — an omitted `relatedList` on ANY `master_detail` FK is `'primary'` (a body table) by default, `inlineEdit` or not; its totals are server-owned. See the second note under the read-side table. · **Amended** (2026-11-20, [#35889](https://github.com/objectstack-ai/objectstack/issues/35889), same epic, maintainer's words on that card: 「主从子表我认为不应该自动申明放在概览中，除非我通过 fieldGroup 强制指定」) — that default is withdrawn: an omitted `relatedList` on a `master_detail` FK is a tab, and the list is a body table (in the record page, the parent's forms and its edit state) only where a parent field group names it, and `inlineEdit` no longer inlines a child in the form by itself. See the third note under the read-side table. · **Amended** (2026-11-20, [#35897](https://github.com/objectstack-ai/objectstack/issues/35897) and [#35899](https://github.com/objectstack-ai/objectstack/issues/35899), epic [#35896](https://github.com/objectstack-ai/objectstack/issues/35896), maintainer's words: 「其实除了 overview，我们直接用 relatedLists 是不是就可以。」 / 「三个内置项，是不是可以直接用对应的对象名」) — a declared `relatedLists` is the record page's tab list (unlisted side lists show no tab), with the attachments, approvals and activity-stream tabs placed by object name and an entry's own title and columns. See the fourth note under the read-side table. · **Amended** (2026-12-02, [#38140](https://github.com/objectstack-ai/objectstack/issues/38140), ruling record [`7303122859`](https://github.com/objectstack-ai/objectstack/issues/38140#issuecomment-7303122859) of 2026-12-01, the option the maintainer chose: 「退役这个配置」) — the layered surface loses its middle layer: a form view's `subforms` is retired at protocol 19, and authoring it is refused. A child table entered with its parent is declared on the parent object, by the field group of the third note under the read-side table. See the note under the layered-surface table and the note under "Where derivation is wired". · **Amended** (2026-12-15, [#41409](https://github.com/objectstack-ai/objectstack/issues/41409), under the layout topic [#41407](https://github.com/objectstack-ai/objectstack/issues/41407), the maintainer's principle as that card records it: 「这种还是应该以主动声明为准」) — the derived order of related lists is no longer owned (`master_detail`) children first: with no `relatedLists` on the parent they come in discovery order (the child objects in the order the stack serves them, each child's FK fields in field order), and the relationship's type orders nothing. See the sixth note under the read-side table.
 **Author**: surfaced while making master-detail (parent + child line-item) entry a first-class, low-config capability
 **Affects**: `@objectstack/spec` (field schema), `@object-ui/plugin-form`, `@object-ui/plugin-view`, `@object-ui/app-shell`; builds on ADR-0034 (atomic multi-write) and the cross-object batch endpoint (#1604)
 
@@ -259,6 +259,40 @@ a self-referential FK surfaces a "children" list.
 > subforms), keep the table below the record's fields. The table is the same
 > one: it still saves with the record in one batch, and the document totals
 > stay at the foot of the form.
+
+> **Amended (2026-12-15, #41409; layout topic #41407).** "owned
+> (`master_detail`) children are ordered first" in the paragraph above no
+> longer holds, and neither does the "(owned first)" beside "the derived
+> order" in the 2026-10-28 note and in the sentence of it that the fourth
+> note quotes. The derived order is now DISCOVERY order: the child objects in
+> the order the stack serves them, and each child's FK fields in that child's
+> field order, `master_detail` and `lookup` children interleaved as they are
+> declared. The relationship's type orders nothing, so a `lookup` child
+> served before a `master_detail` child has its list first. The maintainer's
+> principle of that date, as the card records it: 「这种还是应该以主动声明为准」.
+> An order read off a field's type is not a declaration; a parent that wants
+> a particular order declares `relatedLists`. Read "in the derived order"
+> wherever these notes say it as this order, the fourth note's "an undeclared
+> or empty `relatedLists` shows every list in the derived order" included.
+> The lists a declared `relatedLists` names are unaffected: they come first,
+> in its order. The lists it does not name but still keeps follow them in the
+> same discovery order, where they used to follow owned first: a body table
+> no entry names (the fourth note), a list another package brings
+> ([ADR-0085](./0085-object-semantic-roles-over-surface-hint-blocks.md)'s
+> note of 2026-11-22) and the lists the environment's tab list keeps shown
+> ([ADR-0146](./0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md#d10)
+> D10's note of 2026-11-24). Unchanged: which lists show, `false` suppressing
+> a list, where a body table is drawn, and a list's title and columns.
+> `isOwned` stays on each derived list as a fact about the relationship and
+> orders nothing; the approval page's child tables still select by it
+> (`ui/packages/app-shell/src/views/approval-decision/SubmittedRecord.tsx#SubmittedChildTables`).
+> Built by PR #41430 (merge `71acf59b`):
+> `ui/packages/app-shell/src/utils/deriveRelatedLists.ts#deriveRelatedLists`,
+> pinned in
+> `ui/packages/app-shell/src/utils/__tests__/deriveRelatedLists.declarationOrder-41409.test.ts`.
+> At this date the `relatedLists` description in `@objectstack/spec` and
+> Studio's hint for an undeclared `relatedLists` still state the old order;
+> card #41411 carries both.
 
 The derivation is a pure function — `deriveRelatedLists(objectDef, objects)` in
 `@object-ui/app-shell` (`utils/deriveRelatedLists.ts`) — the read-side analogue
