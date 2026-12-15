@@ -54,6 +54,8 @@ const A = 'com.acme.alpha';
 const B = 'com.acme.beta';
 /** A third package that declares a dependency on B, and holds no hook. */
 const C = 'com.acme.gamma';
+/** A fourth package that declares dependencies on A and B, and holds no hook. */
+const D = 'com.acme.delta';
 const ORDERS = [['alpha first', [A, B]], ['beta first', [B, A]]] as const;
 
 let registry: SchemaRegistry;
@@ -131,10 +133,10 @@ beforeEach(() => {
   };
   protocol = new ObjectStackProtocolImplementation(engine as never);
   facade = new MetadataFacade(registry);
-  for (const id of [A, B, C]) {
+  for (const id of [A, B, C, D]) {
     registry.installPackage({
       id, name: id, version: '1.0.0', type: 'app', namespace: id.split('.').pop()!,
-      ...(id === C ? { dependencies: { [B]: '^1.0.0' } } : {}),
+      ...(id === C ? { dependencies: { [B]: '^1.0.0' } } : id === D ? { dependencies: { [A]: '^1.0.0', [B]: '^1.0.0' } } : {}),
     } as never, 'code');
   }
 });
@@ -158,6 +160,8 @@ describe('NARROWING — two code packages ship hook X: a read naming no package 
     for (const id of order) ship('twin', id);
     await expectRefusedNamingBoth(() => registry.resolveItem('hook', 'twin'));
     await expectRefusedNamingBoth(() => facade.get('hook', 'twin'));
+    // `getEntry` takes no package, and now throws the same refusal, synchronously.
+    await expectRefusedNamingBoth(() => facade.getEntry('hook', 'twin'));
     // Two holders are a fact, not an absence.
     expect(await facade.exists('hook', 'twin')).toBe(true);
   });
@@ -175,12 +179,32 @@ describe('NARROWING — two code packages ship hook X: a read naming no package 
     expect(labelOf((await protocol.getMetaItem({ type: 'hook', name: 'twin', packageId: B }))?.item)).toBe('beta hook');
   });
 
-  it('[FROM the stored hook TO 409] a shipped hook beside another package\'s own stored hook of the name: the bare reads name both', async () => {
-    ship('mix', A);
-    registry.registerItem('hook', { ...hookBody('mix', 'beta own'), _packageId: B, _provenance: 'org' }, 'name' as never, undefined, { storedRowPackage: B } as never);
+  it.each([['shipped first', true], ['stored first', false]] as const)('[in process, FROM the stored hook TO 409] (%s) a shipped hook beside another package\'s own stored hook of the name: the /meta read refused already; the in-process reads now refuse too, and the shipper reading as itself gets its own', async (_order, shippedFirst) => {
+    const storeOwn = () => {
+      storedRows.push({
+        id: 'row_beta_mix', type: 'hook', name: 'mix', state: 'active', package_id: B,
+        metadata: JSON.stringify({ ...hookBody('mix', 'beta own'), _packageId: B }),
+      });
+      registry.registerItem('hook', { ...hookBody('mix', 'beta own'), _packageId: B, _provenance: 'org' }, 'name' as never, undefined, { storedRowPackage: B } as never);
+    };
+    if (shippedFirst) {
+      ship('mix', A);
+      storeOwn();
+    } else {
+      storeOwn();
+      ship('mix', A);
+    }
+    // CONTROL: `main` answered the /meta read this way already, and each address its own.
     await expectRefusedNamingBoth(() => protocol.getMetaItem({ type: 'hook', name: 'mix' }));
+    expect(labelOf((await protocol.getMetaItem({ type: 'hook', name: 'mix', packageId: A }))?.item)).toBe('alpha hook');
+    expect(labelOf((await protocol.getMetaItem({ type: 'hook', name: 'mix', packageId: B }))?.item)).toBe('beta own hook');
+    // FROM B's stored hook TO 409, in process.
     await expectRefusedNamingBoth(() => registry.resolveItem('hook', 'mix'));
     await expectRefusedNamingBoth(() => facade.get('hook', 'mix'));
+    await expectRefusedNamingBoth(() => facade.getEntry('hook', 'mix'));
+    // FROM B's stored hook TO A's own, for the shipper reading as itself.
+    expect(labelOf(registry.resolveItem('hook', 'mix', A))).toBe('alpha hook');
+    expect(labelOf(await facade.get('hook', 'mix', A))).toBe('alpha hook');
   });
 });
 
@@ -218,6 +242,23 @@ describe('NARROWING — a reader naming its own package resolves by ADR-0150 D3'
     }
     // CONTROL: a caller with no package is still served it.
     expect(labelOf(registry.resolveItem('hook', 'mine'))).toBe('env hook');
+  });
+
+  it.each(ORDERS)('[FROM the first registered TO 409] (%s) two holders inside the reader\'s declared closure, the reader holding none (D3 step 2)', async (_order, order) => {
+    for (const id of order) ship('twin', id);
+    for (const read of [() => registry.resolveItem('hook', 'twin', D), () => facade.get('hook', 'twin', D)]) {
+      const err = await refusalOf(read);
+      expect([err.code, err.status, err.refusal.reason]).toEqual(['RESOURCE_CONFLICT', 409, 'ambiguous-in-closure']);
+      expect(err.message).toContain(`package "${A}"`);
+      expect(err.message).toContain(`package "${B}"`);
+    }
+  });
+
+  it('[FROM the first registered TO the one in reach] a holder outside the reader\'s closure registered first: the holder inside it is served (D3 step 2)', async () => {
+    ship('reach', A);
+    ship('reach', B);
+    expect(labelOf(registry.resolveItem('hook', 'reach', C))).toBe('beta hook');
+    expect(labelOf(await facade.get('hook', 'reach', C))).toBe('beta hook');
   });
 
   it('[FROM served TO 409] a hook only a package outside the reader\'s declared closure holds (D3 step 3)', async () => {
