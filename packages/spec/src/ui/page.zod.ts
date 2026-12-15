@@ -863,20 +863,25 @@ export const PageVariableSchema = lazySchema(() => strictObject({
  * - `record` vs `record_detail`: `record` is a component-based layout page (FlexiPage style with regions),
  *   `record_detail` is a field-display page showing all fields of a single record (Airtable style).
  *   Use `record` for custom record pages with regions/components, `record_detail` for auto-generated detail views.
- * - `home`, `app` and `utility` render alike — the page's regions, laid out by
- *   its `template` — and differ only in the content width the console gives
- *   them: `home` the widest, then `app`, then `utility` (objectui
- *   `packages/components/src/renderers/layout/page.tsx`, `getPageMaxWidth`).
- * - `home` is a wide region page. It is NOT a landing declaration: an app opens
+ * - `home`, `app` and `utility` are COLUMN pages and render alike (ADR-0167
+ *   D1, D2): the page's title, its description and its regions, laid out by its
+ *   `template`, sit in one centred content column, 720px wide, or 960px when
+ *   the page holds a table anywhere in its tree. The width is derived from the
+ *   page's blocks, never from the type and never from a key; a `main` region
+ *   declaring `width: 'full'` keeps the full width, and a source page
+ *   (`kind: 'html'` / `'react'`) keeps its own layout. The renderer draws the
+ *   page's `label` as its one `h1`, first in the column, unless a titled
+ *   `page:header` in a region takes that place (ADR-0167 D3).
+ * - `home` is a region page. It is NOT a landing declaration: an app opens
  *   on its first navigation item (by `order`; `HOME_PAGE_ID_RETIRED`,
  *   `app.zod.ts`), and the root landing follows the APP's `isDefault`. To land
  *   on a `home` page, put its navigation entry first. `isDefault` on it is
  *   refused ({@link checkPageDefaultPlacement}).
- * - `utility` is an ordinary inline page in the main column, the narrowest of
- *   the three. The console has no floating or docked shell slot for it — no
- *   utility bar, no panel beside the page a user is on — and none is declared.
- *   The type stays because two readers branch on it: the print door
- *   ({@link PRINT_PAGE_TYPES} leaves it out) and the page-type width.
+ * - `utility` is an ordinary inline page in the main column. The console has
+ *   no floating or docked shell slot for it — no utility bar, no panel beside
+ *   the page a user is on — and none is declared. The print door
+ *   ({@link PRINT_PAGE_TYPES} leaves it out) still branches on it; a source
+ *   page of this type also keeps the narrower cap the type had.
  * - `record` binds one record of its `object`; `list` draws a record list
  *   through `interfaceConfig`.
  *
@@ -894,9 +899,9 @@ export const PageVariableSchema = lazySchema(() => strictObject({
 export const PageTypeSchema = lazySchema(() => z.enum([
   // Platform page types (Salesforce FlexiPage style) — region/component composition
   'record',         // Component-based record layout page with regions
-  'home',           // Wide region page — NOT the landing: an app opens on its first navigation item
-  'app',            // Region page at app width
-  'utility',        // Narrow inline region page — no floating or docked shell slot exists
+  'home',           // Column region page — NOT the landing: an app opens on its first navigation item
+  'app',            // Column region page
+  'utility',        // Column region page — no floating or docked shell slot exists
   // Interface page type (Airtable parity). NOTE: grid/kanban/calendar/gallery/
   // timeline are NOT page types — they are visualizations of a `list` page
   // (interfaceConfig.appearance.allowedVisualizations).

@@ -86,3 +86,88 @@ export const PAGE_BLOCK_SPAN_CLASS: Readonly<Record<PageBlockSpan, string>> = {
   6: 'col-span-12 xl:col-span-6',
   12: 'col-span-12',
 };
+
+/**
+ * The registered block types that draw rows in columns (ADR-0167 D2,
+ * objectstack#41435). A column page (`utility`, `home`, `app`) that holds one
+ * of these ANYWHERE in its tree gets the 960px content column; every other
+ * column page gets 720px. Like {@link PAGE_BLOCK_SPANS} it is DERIVED, never
+ * authored: no page key picks the width, and the only way out of the column
+ * is the existing `main` region `width: 'full'`.
+ *
+ * The keys are registry keys, bare and namespaced, as the registrations store
+ * them. A block that draws rows in columns and is not named here gets the
+ * 720px column, so a new table-like block belongs in this set. The page
+ * renderer (`PageRenderer` in `./page.tsx`) and the Studio page designer
+ * (app-shell `PageBlockCanvas`) both read it through {@link pageColumnWidth}.
+ */
+export const PAGE_TABLE_BLOCK_TYPES: ReadonlySet<string> = new Set<string>([
+  // Static tables.
+  'table',
+  'ui:table',
+  'data-table',
+  'ui:data-table',
+  // Object grids and list views (a list view's default visualization is a grid).
+  'object-grid',
+  'plugin-grid:object-grid',
+  'view:grid',
+  'list-view',
+  'plugin-list:list-view',
+  'view:list',
+  // Record blocks that draw a related object's rows in columns.
+  'record:related_list',
+  'record:line_items',
+  // The console's product row table.
+  'row-table',
+  'app-shell:row-table',
+]);
+
+/** The page types drawn in the column posture (ADR-0167 D1). */
+export const COLUMN_PAGE_TYPES: ReadonlySet<string> = new Set<string>(['utility', 'home', 'app']);
+
+/** Content-box widths of the page column, in px (ADR-0167 D2). */
+export type PageColumnWidth = 720 | 960;
+
+/**
+ * Does any node in this tree draw a table? Walks every array and plain object
+ * under it, so a table nested in a container, a tab's content (a hidden tab
+ * included, so the column does not change width when the user switches tabs)
+ * or a region's `components` all count. Bounded in depth, and safe on cycles.
+ */
+export function pageHoldsTable(tree: unknown): boolean {
+  const seen = new Set<unknown>();
+  const walk = (node: unknown, depth: number): boolean => {
+    if (depth > 24 || node === null || typeof node !== 'object' || seen.has(node)) return false;
+    seen.add(node);
+    if (Array.isArray(node)) return node.some((n) => walk(n, depth + 1));
+    const type = (node as { type?: unknown }).type;
+    if (typeof type === 'string' && PAGE_TABLE_BLOCK_TYPES.has(type)) return true;
+    return Object.values(node as Record<string, unknown>).some((v) => walk(v, depth + 1));
+  };
+  return walk((tree as { regions?: unknown })?.regions, 0) || walk((tree as { children?: unknown })?.children, 0);
+}
+
+/**
+ * The content column a page is drawn in (ADR-0167 D2): 960 when a column page
+ * holds a table, 720 otherwise; `null` when the page is not drawn in a column
+ * — a `list` or `record` page, a source page (`kind: 'html'` / `'react'`,
+ * which keeps its type's cap), or a page whose `main` region declares
+ * `width: 'full'`.
+ */
+export function pageColumnWidth(page: {
+  type?: unknown;
+  pageType?: unknown;
+  kind?: unknown;
+  regions?: unknown;
+  children?: unknown;
+}): PageColumnWidth | null {
+  const pageType = typeof page?.pageType === 'string' ? page.pageType : page?.type;
+  if (typeof pageType !== 'string' || !COLUMN_PAGE_TYPES.has(pageType)) return null;
+  if (page.kind === 'html' || page.kind === 'react') return null;
+  const regions = Array.isArray(page.regions) ? (page.regions as Array<{ name?: unknown; width?: unknown }>) : [];
+  const fullWidth = regions.some(
+    (r) => typeof r?.name === 'string' && r.name.toLowerCase() === 'main' && r.width === 'full',
+  );
+  if (fullWidth) return null;
+  return pageHoldsTable(page) ? 960 : 720;
+}

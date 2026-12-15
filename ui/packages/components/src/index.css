@@ -184,6 +184,27 @@
   --leading-xs-prose: 1.125rem;
 }
 
+/* The page title (ADR-0167 D3 / D6 / D7, objectstack#41435): the one `h1` a
+   column page (`utility`, `home`, `app`) draws first in its content column.
+   24px with a 32px line from 768px up; 20px with a 28px line below it, the
+   phone. 20px is not a step of the type scale, so it is written here, in this
+   one named rule, and never as a utility class at a call site. Held equal in
+   both sheets (`apps/console/src/page-title-rule-41435.test.ts`). */
+@layer components {
+  .page-title {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+  }
+  @media (min-width: 768px) {
+    .page-title {
+      font-size: 1.5rem;
+      line-height: 2rem;
+    }
+  }
+}
+
 /* CSS custom properties for theme */
 :root {
   /* Tell the UA to render native controls (date/time picker indicators,

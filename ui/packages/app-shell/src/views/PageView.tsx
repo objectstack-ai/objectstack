@@ -20,6 +20,13 @@
  * description move into that header (`PageTitleHostContext`); what the author
  * composed is drawn as written. The floating pencil is the phone's alone: the
  * phone keeps the face it had.
+ *
+ * objectstack#41435 (ADR-0167 D3) — a COLUMN page (`utility`, `home`, `app`)
+ * is the exception: the page renderer draws its title (the page's one `h1`)
+ * and its description first in the content column, so this route does not set
+ * `PageTitleHostContext` for it, and the header is the 44px bar with the
+ * page's name as plain text (`posture="column"`), the actions and the button
+ * group on its right. Every other page type keeps the header above.
  */
 
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
@@ -52,6 +59,7 @@ import {
   EmptyDescription,
   PageActionAddressContext,
   PageTitleHostContext,
+  COLUMN_PAGE_TYPES,
   Spinner,
 } from '@object-ui/components';
 import { FileText, Pencil, RotateCw } from 'lucide-react';
@@ -486,6 +494,11 @@ export function PageView() {
   // as a dashboard's do into its header; an authored `page:header` stays as
   // written, its title one heading level down.
   const consoleHeader = !phone && !interfacePage;
+  // ADR-0167 D1 — the posture is read from the page's type, never authored.
+  const columnPage = !interfacePage && COLUMN_PAGE_TYPES.has(String((page as any).type ?? ''));
+  // Who draws the page's `h1`: the console header for a toolbar page, the
+  // page renderer in its column for a column page (ADR-0167 D3).
+  const hostOwnsTitle = consoleHeader && !columnPage;
   const openInStudio = () => {
     if (studioPath === null) return;
     navigate(studioPath);
@@ -548,8 +561,9 @@ export function PageView() {
           {consoleHeader && (
             <PageHeader
               title={pageLabel}
-              subtitle={pageDescription || undefined}
+              subtitle={columnPage ? undefined : pageDescription || undefined}
               icon={<FileText className="h-4 w-4" />}
+              posture={columnPage ? 'column' : undefined}
             />
           )}
           <div className="flex-1 min-h-0 overflow-auto relative">
@@ -582,7 +596,7 @@ export function PageView() {
               // The record page's bridge, mounted inside this page's action
               // runtime so its executor dispatches through the page's runner;
               // `serve` publishes the page's own value over it (objectui#12870).
-              <PageTitleHostContext.Provider value={consoleHeader}>
+              <PageTitleHostContext.Provider value={hostOwnsTitle}>
               <RelatedRecordActionsBridge
                 appName={appName}
                 objects={objects}

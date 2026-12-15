@@ -3794,7 +3794,9 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
           {explicitTitle && (titleDemoted ? (
             <h2 className="text-2xl font-semibold tracking-tight">{explicitTitle}</h2>
           ) : (
-            <h1 className="text-2xl font-semibold tracking-tight">{explicitTitle}</h1>
+            // ADR-0167 D3 — the authored title takes the frame title's place
+            // at the same size (`.page-title`: 24px, 20px below 768px).
+            <h1 className="page-title">{explicitTitle}</h1>
           ))}
           {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
           {explicitTitle && pageDescription && (
