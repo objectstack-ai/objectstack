@@ -780,10 +780,11 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                 // session from a locale alone. A service that cannot be
                 // resolved leaves the request's own parse.
                 //
-                // [#41375] The door's own refusals below (`required`,
-                // `invalid_option`) speak the same locale: rendered from the
-                // catalog (`renderValidationMessage`) for `visitorLocale`, with
-                // the service's `t` as the deployment's override hook, as the
+                // [#41375] The door's own refusals below (`required`, the file
+                // field's `public_form_file_refused`, `invalid_option`) speak
+                // the same locale: rendered from the catalog
+                // (`renderValidationMessage`) for `visitorLocale`, with the
+                // service's `t` as the deployment's override hook, as the
                 // engine renders the object-level refusal of the same code.
                 let visitorLocale: string | undefined;
                 let messageI18n: any;
@@ -929,8 +930,7 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                         refused.push({
                             field: name,
                             code: 'invalid_value',
-                            message: `${label} cannot take a file here: an anonymous public-form submission carries no file. `
-                                + 'Leave it empty, or sign in and provide the file from your account.',
+                            message: renderValidationMessage({ messageKey: 'public_form_file_refused', label, field: name, params: {} }, doorMessageOptions),
                             label,
                         });
                     }

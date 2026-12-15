@@ -642,8 +642,9 @@ describe('POST /forms/:slug/submit — a validation rule refuses in the visitor\
 });
 
 describe('POST /forms/:slug/submit — the door\'s own refusals speak the visitor\'s language (#41375)', () => {
-  // The door refuses a missing form-required field and a value outside an
-  // entry's `options` subset BEFORE the write (#24131, #27606). Those
+  // The door refuses a missing form-required field, a value in a file field
+  // and a value outside an entry's `options` subset BEFORE the write (#24131,
+  // #25572, #27606). Those
   // sentences were rendered with no locale, so a visitor on a translated form
   // read them in English while the write's own refusals (#41334) answered in
   // the visitor's language. Expected sentences come from the catalog itself
@@ -654,6 +655,7 @@ describe('POST /forms/:slug/submit — the door\'s own refusals speak the visito
     fields: {
       id: { type: 'text' },
       subject: { type: 'text', label: 'Subject' },
+      receipt: { type: 'file', label: 'Receipt' },
       priority: {
         type: 'select',
         label: 'Priority',
@@ -677,14 +679,16 @@ describe('POST /forms/:slug/submit — the door\'s own refusals speak the visito
   const sections = [{
     fields: [
       { field: 'subject', required: true },
+      { field: 'receipt' },
       { field: 'priority', options: ['low', 'high'] },
       { field: 'tags', options: ['billing', 'outage'] },
     ],
   }];
 
-  /** The three door refusals, rendered by the catalog for `locale`. */
+  /** The four door refusals, rendered by the catalog for `locale`. */
   const expected = (locale: string) => ({
     subject: render({ messageKey: 'required', label: 'Subject', field: 'subject', params: {} }, { locale }),
+    receipt: render({ messageKey: 'public_form_file_refused', label: 'Receipt', field: 'receipt', params: {} }, { locale }),
     priority: render({ messageKey: 'invalid_option', label: 'Priority', field: 'priority', params: { allowed: 'low, high' } }, { locale }),
     tags: render({
       messageKey: 'invalid_option_value', label: 'Tags', field: 'tags',
@@ -700,7 +704,7 @@ describe('POST /forms/:slug/submit — the door\'s own refusals speak the visito
     return { res, createData };
   }
 
-  const refusing = { priority: 'critical', tags: ['billing', 'internal'] };
+  const refusing = { receipt: 'file_receipt_1', priority: 'critical', tags: ['billing', 'internal'] };
   const messagesOf = (body: any): Record<string, string> =>
     Object.fromEntries((body?.fields ?? []).map((f: any) => [f.field, f.message]));
 
@@ -708,12 +712,13 @@ describe('POST /forms/:slug/submit — the door\'s own refusals speak the visito
     ['zh-CN', 'zh-CN', 'en'],
     ['en', 'en', 'zh-CN'],
     ['zh-CN,zh;q=0.9,en;q=0.5', 'zh-CN', 'en'],
-  ])('Accept-Language %s reads the required and invalid_option refusals in %s', async (header, locale, other) => {
+  ])('Accept-Language %s reads the required, file-field and invalid_option refusals in %s', async (header, locale, other) => {
     const { res, createData } = await submitWith(header, refusing);
     expect(res.statusCode, JSON.stringify(res.body)).toBe(400);
     expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED' });
     expect((res.body.fields ?? []).map((f: any) => [f.field, f.code])).toEqual([
       ['subject', 'required'],
+      ['receipt', 'invalid_value'],
       ['priority', 'invalid_option'],
       ['tags', 'invalid_option'],
     ]);
