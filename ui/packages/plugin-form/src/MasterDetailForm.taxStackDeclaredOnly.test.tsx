@@ -15,7 +15,9 @@
  * Two derived entries under a parent with a tax rate: `po_line`'s FK declares
  * `inlineAmountField: 'line_total'`; `po_misc`'s FK declares nothing, yet its
  * child has an `amount` column. The line enters 100, the misc row 50, the rate
- * 10%: the stack reads 100 / 10 / 110, never 150 / 15 / 165.
+ * 10%: the stack reads 100 / 10 / 110, never 150 / 15 / 165. The same holds
+ * when the sibling entry names only a `totalField` and no `amountField`: the
+ * stack sums the entries `totalsCurrency` reads its currency from, and no other.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -70,8 +72,7 @@ function dataSource() {
   } as never;
 }
 
-describe('the tax stack Subtotal adds only declared amounts', () => {
-  it('an undeclared sibling entry with an `amount` column is not summed by name', async () => {
+async function stackFor(miscDetail: Record<string, unknown>) {
     const view = render(
       <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
         <LocalizationProvider value={{ locale: 'en' }}>
@@ -81,7 +82,7 @@ describe('the tax stack Subtotal adds only declared amounts', () => {
                 objectName: PARENT,
                 mode: 'create',
                 fields: ['ref', 'tax_rate'],
-                details: [{ childObject: 'po_line' }, { childObject: 'po_misc', title: 'Misc' }],
+                details: [{ childObject: 'po_line' }, miscDetail],
               } as never
             }
             dataSource={dataSource()}
@@ -116,7 +117,20 @@ describe('the tax stack Subtotal adds only declared amounts', () => {
       expect(read('md-tax')).not.toBe('0.00');
       expect(read('md-subtotal')).not.toBe('0.00');
     });
-    expect({ subtotal: read('md-subtotal'), tax: read('md-tax'), total: read('md-grand-total') }).toEqual({
+    return { subtotal: read('md-subtotal'), tax: read('md-tax'), total: read('md-grand-total') };
+}
+
+describe('the tax stack Subtotal adds only declared amounts', () => {
+  it('an undeclared sibling entry with an `amount` column is not summed by name', async () => {
+    expect(await stackFor({ childObject: 'po_misc', title: 'Misc' })).toEqual({
+      subtotal: '100.00',
+      tax: '10.00',
+      total: '110.00',
+    });
+  });
+
+  it('a sibling entry naming only a `totalField` is not summed into the stack', async () => {
+    expect(await stackFor({ childObject: 'po_misc', title: 'Misc', totalField: 'misc_total' })).toEqual({
       subtotal: '100.00',
       tax: '10.00',
       total: '110.00',
