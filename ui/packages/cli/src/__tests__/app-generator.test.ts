@@ -1873,3 +1873,39 @@ describe('generated stylesheet carries the ten-token chart palette (objectstack#
     }
   });
 });
+
+describe('generated stylesheet carries the library status colours, value for value', () => {
+  const STATUS = /^\s*(--(?:success|warning|info)(?:-foreground)?|--(?:neutral|info|success|warning|danger)-subtle(?:-foreground)?)\s*:\s*([^;]+);/gm;
+  /** Status-colour declarations inside one top-level block, `:root` or `.dark`. */
+  const statusValuesIn = (css: string, selector: ':root' | '.dark'): Record<string, string> => {
+    const head = selector === ':root' ? /^:root\s*\{([\s\S]*?)\n\}/m : /^\.dark\s*\{([\s\S]*?)\n\}/m;
+    const block = head.exec(css)?.[1] ?? '';
+    return Object.fromEntries([...block.matchAll(STATUS)].map((m) => [m[1], m[2].trim()]));
+  };
+  const library = readFileSync(resolve(REPO_ROOT, 'packages/components/src/index.css'), 'utf-8');
+
+  it('declares the status fills and subtle pairs in light and dark with the library\'s values', () => {
+    const libraryLight = statusValuesIn(library, ':root');
+    const libraryDark = statusValuesIn(library, '.dark');
+    // Non-vacuity: six fills plus five subtle pairs, in both themes.
+    expect(Object.keys(libraryLight)).toHaveLength(16);
+    expect(Object.keys(libraryDark)).toHaveLength(16);
+    for (const [shape, files] of Object.entries({ plain: plainFiles(), routed: routedFiles() })) {
+      const css = files['src/index.css'];
+      expect(statusValuesIn(css, ':root'), `${shape} light`).toEqual(libraryLight);
+      expect(statusValuesIn(css, '.dark'), `${shape} dark`).toEqual(libraryDark);
+    }
+  });
+
+  it('declares the prose line heights with the library\'s values', () => {
+    const PROSE = /^\s*(--leading-(?:sm|xs)-prose)\s*:\s*([^;]+);/gm;
+    const proseIn = (css: string) => {
+      const block = /@theme\s*\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
+      return Object.fromEntries([...block.matchAll(PROSE)].map((m) => [m[1], m[2].trim()]));
+    };
+    expect(proseIn(library)).toEqual({ '--leading-sm-prose': '1.375rem', '--leading-xs-prose': '1.125rem' });
+    for (const [shape, files] of Object.entries({ plain: plainFiles(), routed: routedFiles() })) {
+      expect(proseIn(files['src/index.css']), shape).toEqual(proseIn(library));
+    }
+  });
+});

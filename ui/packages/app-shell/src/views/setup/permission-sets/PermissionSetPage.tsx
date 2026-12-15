@@ -48,6 +48,7 @@ import { toast } from 'sonner';
 import { registerUnsavedEdits } from '../../../chrome/unsavedEdits.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { definitionOf, holderCountOf, isEditableSource } from '../positions/positionsModel.js';
+import { PersonalExceptionsSection } from './exceptions/PersonalExceptionsSection.js';
 import { SourceBadge } from '../positions/positionsUi.js';
 import { ConfirmWriteDialog } from '../positions/ConfirmWriteDialog.js';
 import { isWriteConflict, refusalSentence } from '../positions/positionWrites.js';
@@ -118,6 +119,8 @@ function usageLine(set: ServedPermissionSetUsage, c: PermissionSetsC): string {
 function UsageTab({ set }: { set: ServedPermissionSetUsage }): React.ReactElement {
   const { data } = usePermissionSetsContext();
   const { c } = usePermissionSetsCopy();
+  const { label: objectLabel } = useObjectLabels();
+  const highBit = highPrivilegeBitOfSet(definitionOf(set), data.declaredCapabilities);
   const sourceOf = useSourceOf();
   const { pathname } = useLocation();
   const used = usedByPositionsOf(set) ?? [];
@@ -158,6 +161,16 @@ function UsageTab({ set }: { set: ServedPermissionSetUsage }): React.ReactElemen
           </Table>
         </div>
       )}
+      {/* objectstack#41281: the people the set is given to directly, not through a position. */}
+      <div className="pt-4">
+        <PersonalExceptionsSection
+          setName={set.name}
+          setLabel={permissionSetLabelOf(set)}
+          packageId={typeof set._packageId === 'string' && set._packageId ? set._packageId : null}
+          highPrivilege={highBit ? bitWords(highBit, c, objectLabel) : null}
+          onChanged={data.refresh}
+        />
+      </div>
     </div>
   );
 }
@@ -248,7 +261,8 @@ export function PermissionSetPage(): React.ReactElement {
       case 'apps':
         return c('tab.apps');
       case 'usage':
-        return c('tab.usage', { n: used.length + (direct ?? 0) });
+        // No count is a fact for this reader (the served exception count is null): name the tab, print no number.
+        return direct === null ? c('tab.usageBare') : c('tab.usage', { n: used.length + direct });
     }
   };
 
