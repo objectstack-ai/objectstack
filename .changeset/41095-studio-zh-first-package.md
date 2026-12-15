@@ -1,7 +1,7 @@
 ---
-'@object-ui/app-shell': minor
-'@object-ui/i18n': minor
-'@object-ui/console': minor
+'@object-ui/app-shell': patch
+'@object-ui/i18n': patch
+'@object-ui/console': patch
 ---
 
 fix(studio): a Chinese-speaking admin's first package reads in Chinese in Studio and Installed Apps
