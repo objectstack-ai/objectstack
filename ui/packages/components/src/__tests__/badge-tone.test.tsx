@@ -18,7 +18,7 @@ import { render } from '@testing-library/react';
 import { SchemaRenderer } from '@object-ui/react';
 import type { BadgeSchema } from '@object-ui/types';
 import { BADGE_TONES } from '../lib/badge-tone';
-import '../renderers';
+import '../renderers/data-display/badge';
 
 function drawBadge(schema: Omit<BadgeSchema, 'type'>): HTMLElement {
   const { getByText } = render(<SchemaRenderer schema={{ type: 'badge', ...schema }} />);
