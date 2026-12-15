@@ -99,7 +99,10 @@ describe('[#27681] run_action: a sys_* action runs only where list_actions lists
     const bridge = makeBridge([EXPOSED, UNATTESTED]);
     const json = await call(bridge, toolsCall(2, 'run_action', { actionName: 'unban_user', objectName: SYS, recordId: 'u1' }));
     expect(json.result.isError).toBe(true);
-    expect(String(json.result.content[0].text)).toMatch(/system object "sys_user" is not exposed via MCP/);
+    // An authorization verdict, never an argument fault: the ADR-0112 envelope, as resume_run and the runtime's door answer it.
+    const body = JSON.parse(json.result.content[0].text);
+    expect({ code: body.error.code, status: body.error.status }).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
+    expect(body.error.message).toMatch(/system object "sys_user" is not exposed via MCP/);
     expect(bridge.runs).toEqual([]);
   });
 
@@ -107,6 +110,7 @@ describe('[#27681] run_action: a sys_* action runs only where list_actions lists
     const bridge = makeBridge([APP]);
     const json = await call(bridge, toolsCall(3, 'run_action', { actionName: 'ban_user', objectName: SYS, recordId: 'u1' }));
     expect(json.result.isError).toBe(true);
+    expect(JSON.parse(json.result.content[0].text).error).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
     expect(bridge.runs).toEqual([]);
   });
 
@@ -162,7 +166,9 @@ describe('[#30771] run_action: a sys_* action left out for the caller\'s capabil
     const bridge = withCapabilityRefusal([APP]);
     const json = await call(bridge, toolsCall(8, 'run_action', { actionName: 'unban_user', objectName: SYS, recordId: 'u1' }));
     expect(json.result.isError).toBe(true);
-    expect(String(json.result.content[0].text)).toMatch(/system object "sys_user" is not exposed via MCP/);
+    const body = JSON.parse(json.result.content[0].text);
+    expect(body.error).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    expect(body.error.message).toMatch(/system object "sys_user" is not exposed via MCP/);
     expect(bridge.runs).toEqual([]);
   });
 
