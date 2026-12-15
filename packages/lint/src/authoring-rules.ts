@@ -3688,6 +3688,14 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // same way for `flow-condition-option-label`), and the object-door halves
   // judge only those carried objects, the same in every pass, so the
   // differential charges the write with its own rules alone. No new entry.
+  //
+  // [#40293] Ruling 7690647748 item 2 step 2: `display-rule-option-label` also
+  // judges a `form` item's section and field `visibleWhen`, a page component's
+  // `visibleWhen` (against the page's row object) and an `object-form` block's
+  // `customFields[]` predicates. So `form` joins the doors: a `form` write's
+  // snapshot carries `objects` as context (`validateFormLayout` above reads it
+  // the same way), and a position whose single bound object it does not carry
+  // is not judged.
   {
     name: 'validateValidationRuleOptionLabels',
     tier: 'gating',
@@ -3695,7 +3703,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     commands: ALL,
     source: 'packages/lint/src/validate-validation-rule-option-labels.ts',
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['object', 'object_extension', 'view', 'page'],
+    runtimeTypes: ['object', 'object_extension', 'view', 'form', 'page'],
     run: (stack) => validateValidationRuleOptionLabels(stack),
   },
   // [#25189] The email half of #25082 (ruling `6335348115`, F1 A2): a hole an

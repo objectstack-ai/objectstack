@@ -119,6 +119,26 @@
  * and a `parent.F` in a `settledWhen` (`parent` is unbound there for every
  * spelling: a root-binding defect, not a label one).
  *
+ * [#40293] Step 2 of the same ruling, at the `form` and `page` doors, each a
+ * cross-type read of the ONE object the position binds (the `objects` the
+ * runtime gate carries on those writes, as for the row formatting rules
+ * below): a `form` item's section `visibleWhen` and section field
+ * `visibleWhen` (the form renderer, the form's values as `record` and the
+ * saved row as `previous`, against the form's `object`); a page component's
+ * `visibleWhen` (the node evaluator, the page's row as `record`: a record
+ * page's `object`, an app page's `record` binding); and an `object-form`
+ * block's `customFields[]` `visibleWhen` / `readonlyWhen` / `requiredWhen`
+ * (the same form renderer, against the block's `dataSource.object`, then its
+ * `objectName`). Not judged, each because no single object answers for the
+ * row: a page with no row (a `home`, `utility` or list page, an app page with
+ * no `record` binding, a page drawn through `interfaceConfig.source`); a
+ * component nested under one that binds a row of its own (`dataSource`,
+ * `parentDataSource`), whose `record` is that block's; an `object-form` bound
+ * to no object; a field the form re-declares (a form field entry's own
+ * `options` or `type`, a `customFields` member, which replaces the generated
+ * field whole); a bare form view in `views[]` (a metadata form, whose root is
+ * `data`); and a `parent.F` on any of these (no header is bound).
+ *
  * ## [#40293] Row formatting rules — `conditional-formatting-option-label`
  *
  * The same mistake in a list view's `conditionalFormatting[].condition`, at
@@ -168,6 +188,7 @@ import { indexSelectOptions, optionLabelComparisons, selectOptionsOf, type Field
 import { objectExtensionsByTarget, objectsAsServed, recordsOf } from './object-graph.js';
 import { walkPageComponents } from './page-walk.js';
 import { MAX_RULE_NESTING_DEPTH, walkObjectValidationRules } from './validate-rule-compilability.js';
+import { formItemName, formItemSites } from './view-walk.js';
 
 export const VALIDATION_CONDITION_OPTION_LABEL = 'validation-condition-option-label';
 
@@ -177,8 +198,10 @@ export const FIELD_RULE_OPTION_LABEL = 'field-rule-option-label';
 /**
  * [#39792] The same comparand in a rule the console evaluates to draw a record:
  * `uiReadonlyWhen` (object and field), `settledWhen`, `fieldGroups[].visibleWhen`,
- * `inlineColumns[].readonlyWhen` / `.requiredWhen`; [#40293] and a row CRUD
- * override's `visibleWhen` / `disabledWhen`.
+ * `inlineColumns[].readonlyWhen` / `.requiredWhen`; [#40293] a row CRUD
+ * override's `visibleWhen` / `disabledWhen`, a `form`'s section and field
+ * `visibleWhen`, a page component's `visibleWhen` and an `object-form`'s
+ * `customFields[]` predicates.
  */
 export const DISPLAY_RULE_OPTION_LABEL = 'display-rule-option-label';
 
@@ -271,6 +294,7 @@ export function validateValidationRuleOptionLabels(stack: unknown): ValidationRu
   judgeValidationRules(stack, optionFields, findings);
   judgeFieldRules(stack as AnyRec, optionFields, masters, findings);
   judgeDisplayRules(stack as AnyRec, optionFields, findings);
+  judgeFormPagePredicates(stack as AnyRec, optionFields, findings);
   judgeConditionalFormatting(stack as AnyRec, optionFields, findings);
   return findings;
 }
@@ -703,6 +727,104 @@ function judgeDisplayRules(
       }
     });
   }
+}
+
+/**
+ * [#40293] What a label comparand does to a form or page predicate: with `==`
+ * or `in` (never true), then with `!=` or a negated `in` (always true).
+ */
+const FORM_PAGE_CONSEQUENCE = {
+  'section visibleWhen': ['the section is never shown on the form', 'it is shown on every record'],
+  visibleWhen: ['the field is never shown on the form', 'it is shown on every record'],
+  readonlyWhen: ['the field is never read-only on the form', 'it is read-only on every record'],
+  requiredWhen: ['the field is never required on the form', 'it is required on every record'],
+  'component visibleWhen': ['the component is never shown', 'it is shown on every record'],
+} as const;
+
+/** [#40293] The three predicates an `object-form`'s custom field carries. */
+const CUSTOM_FIELD_SLOTS = ['visibleWhen', 'readonlyWhen', 'requiredWhen'] as const;
+
+/**
+ * [#40293] The object a page's row is read from: a record page's `object`, an
+ * app page's `record` binding. `undefined` on every other page, and on a page
+ * drawn through `interfaceConfig.source`, which reads no row.
+ */
+function pageRowObject(page: AnyRec): string | undefined {
+  if (isRec(page.interfaceConfig) && page.interfaceConfig.source !== undefined) return undefined;
+  const type = page.type ?? 'record'; // `PageSchema.type`'s default
+  if (type === 'record') return nameOf(page.object);
+  return type === 'app' && isRec(page.record) ? nameOf(page.record.object) : undefined;
+}
+
+/** [#40293] The form and page half: a `form`'s sections and fields, page components, `object-form` custom fields. */
+function judgeFormPagePredicates(
+  stack: AnyRec,
+  optionFields: Map<string, ReadonlyMap<string, SelectOptions>>,
+  findings: ValidationRuleOptionLabelFinding[],
+): void {
+  // The bound object's options, less the fields the form re-declares: its own definition answers for those.
+  const readsOf = (objectName: string | undefined, redeclared: ReadonlySet<string>, reads: FieldReads): ReadSet[] => {
+    const options = objectName === undefined ? undefined : optionFields.get(objectName);
+    const kept = new Map([...(options ?? [])].filter(([name]) => !redeclared.has(name)));
+    return kept.size > 0 ? [{ objectName: objectName!, options: kept, reads }] : [];
+  };
+  const judge = (src: unknown, reads: ReadSet[], slot: keyof typeof FORM_PAGE_CONSEQUENCE, where: string, path: string) =>
+    pushLabelFindings(findings, DISPLAY_RULE_OPTION_LABEL, celSourceOf(src), reads, FORM_PAGE_CONSEQUENCE[slot], where, path);
+
+  for (const site of formItemSites(stack)) {
+    const buckets = (['sections', 'groups'] as const).map((bucket) => ({
+      bucket,
+      sections: Array.isArray(site.view[bucket]) ? (site.view[bucket] as unknown[]) : [],
+    }));
+    const entries = buckets.flatMap(({ sections }) => sections.flatMap((s) => (isRec(s) && Array.isArray(s.fields) ? s.fields : [])));
+    const redeclared = new Set(
+      entries.filter((e): e is AnyRec => isRec(e) && (e.options !== undefined || e.type !== undefined)).map((e) => nameOf(e.field) ?? ''),
+    );
+    const reads = readsOf(nameOf(site.view.object), redeclared, VALIDATION_RULE_READS);
+    if (reads.length === 0) continue;
+    const where = `form '${formItemName(site)}'`;
+    for (const { bucket, sections } of buckets) {
+      sections.forEach((section, s) => {
+        if (!isRec(section)) return;
+        const at = `${site.path}.${bucket}[${s}]`;
+        judge(section.visibleWhen, reads, 'section visibleWhen', `${where} · ${bucket}[${s}] visibleWhen`, `${at}.visibleWhen`);
+        if (!Array.isArray(section.fields)) return;
+        section.fields.forEach((entry: unknown, f: number) => {
+          if (!isRec(entry)) return;
+          const name = nameOf(entry.field) ?? String(f);
+          judge(entry.visibleWhen, reads, 'visibleWhen', `${where} · field '${name}' visibleWhen`, `${at}.fields[${f}].visibleWhen`);
+        });
+      });
+    }
+  }
+
+  const pages = Array.isArray(stack.pages) ? stack.pages : [];
+  pages.forEach((page: unknown, pi: number) => {
+    if (!isRec(page)) return;
+    const label = nameOf(page.name) ?? `#${pi}`;
+    const rowReads = readsOf(pageRowObject(page), new Set(), ROW_READS);
+    // Components under a block that binds a row of its own read that block's row as `record`.
+    const rebound: string[] = [];
+    for (const { component, path } of walkPageComponents(page, `pages[${pi}]`)) {
+      const type = nameOf(component.type) ?? 'component';
+      const props = isRec(component.properties) ? component.properties : {};
+      if (!rebound.some((p) => path.startsWith(`${p}.`))) {
+        judge(component.visibleWhen, rowReads, 'component visibleWhen', `page '${label}' · ${type} visibleWhen`, `${path}.visibleWhen`);
+      }
+      if (isRec(component.dataSource) || isRec(props.parentDataSource)) rebound.push(path);
+      if (type !== 'object-form' || !Array.isArray(props.customFields)) continue;
+      const members = props.customFields.filter(isRec);
+      const bound = nameOf(isRec(component.dataSource) ? component.dataSource.object : undefined) ?? nameOf(props.objectName);
+      const reads = readsOf(bound, new Set(members.map((m) => nameOf(m.name) ?? '')), VALIDATION_RULE_READS);
+      props.customFields.forEach((member: unknown, i: number) => {
+        if (!isRec(member)) return;
+        const name = nameOf(member.name) ?? String(i);
+        for (const slot of CUSTOM_FIELD_SLOTS) {
+          judge(member[slot], reads, slot, `page '${label}' · object-form · custom field '${name}' ${slot}`, `${path}.properties.customFields[${i}].${slot}`);
+        }
+      });
+    }
+  });
 }
 
 /**
