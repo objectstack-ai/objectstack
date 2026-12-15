@@ -1190,7 +1190,7 @@ identity to that account automatically (an *implicit* link) only under these rul
   again explicitly from **Account → Linked Accounts** (`POST /api/v1/auth/link-social` while signed in),
   which also ends the refusal. If the unlink cannot be recorded, the unlink itself fails and
   the provider stays linked.
-  An administrator who removes a person's linked provider
+  An administrator who removes a provider from a person's Linked Accounts
   (`POST /api/v1/auth/admin/unlink-account`) records the same unlink, so the same holds.
 
 An explicit link from Linked Accounts does not depend on whether the signed-in user's
