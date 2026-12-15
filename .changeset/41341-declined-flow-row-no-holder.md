@@ -4,7 +4,7 @@
 
 fix(metadata-protocol): a package's shipped flow keeps running when another package stores a declined flow row of the same name
 
-Clause-②: yes (widening) — a package's shipped flow is armed where it was armed at no step
+Clause-②: yes (widening) — a package's shipped flow beside a same-named stored row of a package the own-item verdict declines (co-owner, dependent, no-namespace, unlisted, or a row declaring `overrides`) arms in its slot at the boot pull, `kernel:ready` and re-sync, where it armed at no step; the declined row stays unarmed
 Metadata-protocol: none
 
 Package `crm` ships a flow `X`. A second package stores a flow row named `X` that the own-item verdict declines: a co-owner of `crm`'s namespace, a package depending on `crm`, a package that declares no namespace, a package the registry does not list, or a row declaring `overrides` that the reads do not serve. Every other package-scoped type already left such a row out of the registry; a flow row was still registered by name under its own package, so the registry counted that package as a second holder of `X`.
