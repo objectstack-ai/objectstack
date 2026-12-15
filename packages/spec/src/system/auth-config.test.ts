@@ -606,6 +606,43 @@ describe('OidcProviderConfig.iconUrl (sign-in button icon)', () => {
   });
 });
 
+describe('OidcProviderConfig runtime data keys (ADR-0166 D2): authorizationUrlParams and disableSignUp', () => {
+  const base = { providerId: 'corp_im', clientId: 'id', clientSecret: 'secret' };
+
+  it('accepts both keys on an entry and keeps them as written', () => {
+    const parsed = OidcProviderConfigSchema.safeParse({
+      ...base,
+      authorizationUrlParams: { appid: 'corp-app', agentid: '1000002' },
+      disableSignUp: true,
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.authorizationUrlParams).toEqual({ appid: 'corp-app', agentid: '1000002' });
+    expect(parsed.data?.disableSignUp).toBe(true);
+  });
+
+  it('both are optional: an entry without them parses and carries neither', () => {
+    const parsed = OidcProviderConfigSchema.safeParse(base);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty('authorizationUrlParams');
+    expect(parsed.data).not.toHaveProperty('disableSignUp');
+  });
+
+  it('refuses a parameter value that is not a string, and a disableSignUp that is not a boolean', () => {
+    const badParam = OidcProviderConfigSchema.safeParse({ ...base, authorizationUrlParams: { agentid: 1000002 } });
+    expect(badParam.success).toBe(false);
+    expect(badParam.error!.issues[0].path).toEqual(['authorizationUrlParams', 'agentid']);
+    const badFlag = OidcProviderConfigSchema.safeParse({ ...base, disableSignUp: 'yes' });
+    expect(badFlag.success).toBe(false);
+    expect(badFlag.error!.issues[0].path).toEqual(['disableSignUp']);
+  });
+
+  it('the functions are NOT schema keys: the plain object drops a getToken it is handed', () => {
+    const parsed = OidcProviderConfigSchema.safeParse({ ...base, getToken: async () => ({}) });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty('getToken');
+  });
+});
+
 describe('OidcProviderConfig.linkByIdentity (ADR-0166 D1)', () => {
   const base = { providerId: 'corp_im', clientId: 'id', clientSecret: 'secret' };
 

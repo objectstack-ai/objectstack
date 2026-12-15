@@ -53,8 +53,8 @@ vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   useMetadataLocale: () => held.locale,
 }));
 vi.mock('../../../providers/MetadataProvider.js', () => ({ useMetadataType: () => ({ items: [] }) }));
-vi.mock('../../metadata-admin/PositionHoldersSection.js', () => ({
-  PositionHoldersSection: ({ name }: { name: string }) => <div data-testid="holders-section" data-name={name} />,
+vi.mock('./members/MembersTab.js', () => ({
+  MembersTab: ({ position }: { position: { name: string } }) => <div data-testid="members-tab" data-name={position.name} />,
 }));
 vi.mock('../../metadata-admin/previews/PermissionPreview.js', () => ({ PermissionPreview: () => <div /> }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
@@ -312,7 +312,7 @@ describe('a position\'s page is a tab frame', () => {
     ]);
     expect(tabs[0]).toHaveAttribute('aria-current', 'page');
     fireEvent.click(tabs[1]);
-    expect(screen.getByTestId('holders-section')).toHaveAttribute('data-name', 'region_mgr');
+    expect(screen.getByTestId('members-tab')).toHaveAttribute('data-name', 'region_mgr');
   });
 
   it('the anchors have no members tab', async () => {

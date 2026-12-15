@@ -59,8 +59,9 @@
  * The fields asked are judged against the record AS IT STANDS, on every
  * render, not frozen at the pick (objectstack#36036). A 409 re-reads the
  * record (`RecordContextValue.reread`, else the host's `refresh`; the record
- * view provides `reread` on the page and in a drawer alike), and the re-read row reaches this hook later through the record
- * context (the page's re-read is a bus notice, not a fetch it can await), so
+ * view provides `reread` on the page and in a drawer alike), and the re-read
+ * row reaches this hook later through the record context (the page's re-read
+ * is a bus notice, not a fetch it can await), so
  * the list follows that row when it lands: a field another writer filled in
  * the meantime leaves the dialog, the move no longer sends it, and a value the
  * reader typed for it stops counting toward the fields it would chain in. When

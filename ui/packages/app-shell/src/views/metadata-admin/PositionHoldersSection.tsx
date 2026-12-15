@@ -72,7 +72,7 @@ import {
   Button,
   buttonVariants,
 } from '@object-ui/components';
-import { useAuth, type DelegableScope } from '@object-ui/auth';
+import { useAuth } from '@object-ui/auth';
 import { resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { RecordPickerDialog } from '@object-ui/fields';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -81,6 +81,7 @@ import { extractWriteErrorMessage, useAdapter, useMetadata } from '@object-ui/re
 import { AlertCircle, Loader2, Plus, UserCheck, X } from 'lucide-react';
 import { membershipOrganization, readOrganizationMemberIds, type MemberFilter } from './organization-members.js';
 import { useDelegableScope } from './AssignedUsersSection.js';
+import { outsideDelegatedPositionScope } from '../setup/positions/members/membersModel.js';
 
 export interface PositionHoldersSectionProps {
   /** The position's machine name. */
@@ -187,15 +188,10 @@ function useCopy() {
 
 /**
  * Does the caller's delegable-scope report put `position` outside what it may
- * assign (module doc)? `true` only where the report names delegated scopes and
- * its `assignablePositions` does not list the position. No report, a
- * tenant-level administrator and a caller holding no delegated scope answer
- * `false` — the server decides.
+ * assign (module doc)? Shared with the position page's Members tab, which
+ * owns it now.
  */
-export function outsideDelegatedPositionScope(report: DelegableScope | null | undefined, position: string): boolean {
-  if (!report || report.isTenantAdmin || report.scopes.length === 0) return false;
-  return !report.assignablePositions.includes(position);
-}
+export { outsideDelegatedPositionScope };
 
 export function PositionHoldersSection({ name }: PositionHoldersSectionProps): React.ReactElement {
   const adapter = useAdapter() as any;

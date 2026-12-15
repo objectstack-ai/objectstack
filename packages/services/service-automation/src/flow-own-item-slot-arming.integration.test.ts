@@ -25,8 +25,9 @@
  * crm's pair's row (no `overrides`) is shadowed by it. A row the own-item
  * verdict declines — a co-owner of crm's namespace, a dependent of crm, a
  * package with no namespace, an unlisted package, hr's row declaring it
- * overrides crm's flow — is judged as before: the registry counts its
- * package as a second holder, so nothing is armed and both are named.
+ * overrides crm's flow — is no holder (#41341): crm's flow is armed in its
+ * slot and the row is not; both orders and the controls beside it are in
+ * `flow-declined-row-holder.integration.test.ts`.
  *
  * ## Why this harness
  *
@@ -324,27 +325,27 @@ describe('[#41306] CONTROL: what the own-item verdict does not admit is armed as
         }, 60_000);
     }
 
-    // As on main b5470232, cell by cell: the registry counts the row's package
-    // as a second holder, the verdict declines the row, so nothing is armed
-    // and every step names both. Not this card's to move (see the PR).
-    for (const [what, pkgs, rows, second] of [
-        ["a co-owner of crm's namespace", ['crm', 'co-owner'], ['co-owner'], CO_OWNER],
-        ['a dependent of crm', ['crm', 'dependent'], ['dependent'], DEPENDENT],
-        ['a package that declares no namespace', ['crm', 'no-namespace'], ['no-namespace'], NO_NAMESPACE],
-        ['a package the registry does not list', ['crm'], ['unlisted'], UNLISTED],
-        ["hr's row declaring it overrides crm's flow", ['hr', 'crm'], ['hr-overrides'], HR],
+    // [#41341] FROM (main b5470232 through 22fbd34a), cell by cell: the
+    // registry counted the row's package as a second holder, the verdict
+    // declined the row, so nothing was armed and every step named both. TO:
+    // the declined row is no holder, so crm's flow is armed in its slot at
+    // every step and the row is not.
+    for (const [what, pkgs, rows] of [
+        ["a co-owner of crm's namespace", ['crm', 'co-owner'], ['co-owner']],
+        ['a dependent of crm', ['crm', 'dependent'], ['dependent']],
+        ['a package that declares no namespace', ['crm', 'no-namespace'], ['no-namespace']],
+        ['a package the registry does not list', ['crm'], ['unlisted']],
+        ["hr's row declaring it overrides crm's flow", ['hr', 'crm'], ['hr-overrides']],
     ] as const) {
-        it(`${what}: judged as before, nothing armed, both named`, async () => {
+        it(`${what}: crm's flow armed at every step, the row is no holder and unarmed`, async () => {
             const booted = await measure(pkgs, rows);
-            expect(booted.holders).toEqual([CRM, second].sort());
+            expect(booted.holders).toEqual([CRM]);
             for (const step of [booted.pull, booted.ready, booted.resync]) {
-                expect(step.slots).toEqual({});
-                expect(step.fired).toEqual([]);
+                expect(step.slots).toEqual({ [CRM]: 'CRM' });
+                expect(step.fired).toEqual([`${FLOW} → CRM`]);
             }
-            expect(booted.collisions.length).toBeGreaterThan(0);
-            expect(booted.collisions.every((line) => line.includes('arming neither'))).toBe(true);
-            expect(booted.refusals.length).toBeGreaterThan(0);
-            expect(booted.refusals.every((r) => r.includes(`package "${CRM}"`) && r.includes(`package "${second}"`))).toBe(true);
+            expect(booted.collisions).toEqual([]);
+            expect(booted.refusals).toEqual([]);
         }, 60_000);
     }
 });

@@ -15,7 +15,7 @@ import * as React from 'react';
 import type { PositionsCopyKey } from './positionsCopy.js';
 import { holderCountOf, isAudienceAnchor, type PositionSource, type ServedPosition } from './positionsModel.js';
 import { PositionSetsTab } from './PositionSetsTab.js';
-import { PositionMembersTab } from './PositionMembersTab.js';
+import { MembersTab } from './members/MembersTab.js';
 import { PositionWhatTab } from './PositionWhatTab.js';
 
 export interface PositionTabProps {
@@ -43,7 +43,7 @@ export const POSITION_TABS: readonly PositionTabDefinition[] = [
       return n === null ? c('tab.members') : c('tab.membersCount', { n });
     },
     visible: (p) => !isAudienceAnchor(p.name),
-    component: PositionMembersTab,
+    component: MembersTab,
   },
   { id: 'what', label: (c) => c('tab.what'), component: PositionWhatTab },
 ];

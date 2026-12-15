@@ -22,7 +22,8 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { FieldSchema } from '@objectstack/spec/data';
+import { FieldSchema, FieldType as SpecFieldType } from '@objectstack/spec/data';
+import { dropServedPicklistOptions } from '@object-ui/data-objectstack';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // The inspector loads the CEL lint and formula engines through dynamic
 // imports; pull them in at module top so their first load is paid at
@@ -49,6 +50,7 @@ vi.mock('../previews/useObjectFields', () => ({
 }));
 
 import { ObjectFieldInspector } from './ObjectFieldInspector';
+import { readsReference } from '../previews/object-fields-io';
 import { t, type SupportedLocale } from '../i18n';
 
 // The zh case reads the lazy `studio` catalogue; load it at import so no
@@ -255,5 +257,43 @@ describe('a retype removes reference on a type that reads none', () => {
 
     expect(saved().type).toBe('number');
     expect(has(saved(), 'reference')).toBe(false);
+  });
+});
+
+// A `user` field's target is fixed to `sys_user` and the parse refuses any
+// other name; no target picker is drawn on `user`. Retyping to `user` is the
+// author choosing the person, so a foreign target goes with the retype.
+describe('a retype to user removes a target other than sys_user', () => {
+  it('a retype from a lookup on another object to user removes reference, so the parse accepts it', async () => {
+    const { saved } = renderField(LOOKUP);
+    expect(rejections({ ...LOOKUP, type: 'user' })).toEqual(['custom@[reference]']);
+
+    await retypeTo('User');
+
+    expect(saved().type).toBe('user');
+    expect(has(saved(), 'reference')).toBe(false);
+    expect(rejections(saved())).toEqual([]);
+    expect(publishRefusals(saved())).toEqual([]);
+  });
+
+  it('a retype from a lookup on sys_user to user keeps reference', async () => {
+    const { saved } = renderField({ type: 'lookup', label: 'Buyer', reference: 'sys_user' });
+
+    await retypeTo('User');
+
+    expect(saved().type).toBe('user');
+    expect(saved().reference).toBe('sys_user');
+    expect(rejections(saved())).toEqual([]);
+  });
+});
+
+// The object save path drops a stray `reference` in `dropServedPicklistOptions`
+// (`@object-ui/data-objectstack`), which cannot import this package; it spells
+// the designer's type set again, and this holds the two equal.
+describe('the save-body conversion drops reference on exactly the types readsReference refuses', () => {
+  it.each(SpecFieldType.options)('%s', (type) => {
+    const body = dropServedPicklistOptions({ name: 'po', fields: { party: { type, reference: 'vendor' } } });
+    const kept = has((body.fields as Record<string, Def>).party, 'reference');
+    expect(kept).toBe(readsReference(type));
   });
 });

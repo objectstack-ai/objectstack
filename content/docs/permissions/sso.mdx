@@ -335,8 +335,53 @@ const oidcProviders = [
 | `clientSecret` | ✅ | OAuth2 client secret |
 | `scopes` | — | Requested scopes (default: `openid email profile`) |
 | `pkce` | — | Enable PKCE — recommended for public clients |
+| `authorizationUrlParams` | — | Extra query parameters on the authorization URL, as a map of strings. A default, not a guarantee: a sign-in or link request that sends a parameter of the same name wins. Naming a parameter the flow sets itself (`state`, `client_id`, `redirect_uri`, `response_type`, `code_challenge`, `code_challenge_method`, `nonce`, `scope`) stops the server at start. |
+| `disableSignUp` | — | `true`: this provider never creates a person. An identity bound to no account whose address matches no person is sent back with `error=signup_disabled`, under every audience posture and whatever invitation is pending. An identity whose address matches an existing person follows the implicit account-linking rules, which this key does not change; a bound identity signs its person in. An `oidcProviders` entry never meets the audience gate, so this is the only stop on it creating people. |
 
-*Either `discoveryUrl` or `authorizationUrl` + `tokenUrl` must be provided.
+*Either `discoveryUrl` or `authorizationUrl` + `tokenUrl` (or a `getToken` function, below) must be provided.
+
+### Runtime provider functions (code only)
+
+A provider whose token or userinfo answer is not standard OAuth 2.0 / OIDC
+supplies functions instead of URLs (ADR-0166 D2). Functions are code: they are
+accepted only on an entry written in code (the plugin's `oidcProviders` option,
+or an entry an `auth:configure` handler adds), never from a settings store, an
+environment variable or metadata. `@objectstack/plugin-auth` exports the entry
+type as `OidcProviderEntry`.
+
+| Field | Description |
+|---|---|
+| `getToken` | Turns the authorization code into tokens, in place of the token request. Answer only the person's own tokens, or only their id inside `raw`; never a token that speaks for the organisation or its app. |
+| `getUserInfo` | Turns the tokens into the person's profile, in place of the userinfo request. A provider with no trustworthy address answers a fresh random placeholder under `.invalid` that does not claim to be verified. |
+| `accountSubject` | Chooses the identity's id at the provider, which keys the binding. A stable id, never an address. |
+| `storeTokens` | `true` stores the tokens `getToken` answers. **Off by default**: for an entry with a `getToken` function no token column of a binding holds anything after a link or a sign-in (a sign-in clears tokens an earlier one stored), while the whole answer still reaches `getUserInfo` and `accountSubject`. Refused at start without a `getToken` function. |
+
+The server refuses to start when a function field holds something other than a
+function, naming the entry and the field. An entry with no `getToken` function
+stores what its token request returns, as always. `overrideUserInfo`,
+`mapProfileToUser` and `disableImplicitSignUp` are never passed to the
+provider, whatever an entry carries.
+
+```ts
+import type { OidcProviderEntry } from '@objectstack/plugin-auth';
+
+const corpIm: OidcProviderEntry = {
+  providerId: 'corp-im',
+  name: 'Corp IM',
+  authorizationUrl: 'https://im.example.com/oauth/authorize',
+  authorizationUrlParams: { appid: 'corp-app-id' },
+  clientId: 'corp-app-id',
+  clientSecret: 'corp-app-secret',
+  disableSignUp: true, // never create a person
+  getToken: async ({ code }) => ({ raw: { memberId: await lookUpMemberId(code) } }),
+  getUserInfo: async (tokens) => ({
+    id: String(tokens.raw?.memberId),
+    email: `${crypto.randomUUID()}@placeholder.invalid`,
+    emailVerified: false,
+  }),
+  accountSubject: ({ profile }) => String(profile.id),
+};
+```
 
 ### Domain verification (opt-in)
 
