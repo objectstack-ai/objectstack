@@ -670,6 +670,12 @@ export const CEILINGS = new Map([
   // description's "not by authoring `*.agent.ts`" sentence. The file is 8940 bytes before and
   // after (8920 priced), so the row does not move and the entry stays under the 9 KB router
   // target.
+  // 2230 -> 2230 (#41472): the same pointer bullet says how a package's agent starts, ", by
+  // hand or by `trigger`," (+26 bytes), now that `references/agents.md` (row below) teaches the
+  // agent `trigger` key. PAID IN FULL in this file: the heading "## Context packs — one record's
+  // material" drops its tagline (-26 bytes; home: the section's first sentence, "A context pack
+  // (...) is the material of one record that `get_record_context` hands a model"). The file is
+  // 8940 bytes before and after (8920 priced), so the row does not move.
   ['skills/objectstack-ai/SKILL.md', 2230],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
@@ -3420,7 +3426,19 @@ export const CEILINGS = new Map([
   // and the whole +302 bytes is raised at the measurement under ruling 6513306068 letter B
   // 「A:先削重复,余额按实测提高」.
   //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(2516 / 4)
-  ['skills/objectstack-ai/references/agents.md', 629],
+  // RAISED 629 -> 924 (#41472): the page teaches the agent `trigger` key (ADR-0165 D1) as main
+  // ships it: `on` and the object it watches, `condition`, the two refusals at build, publish and
+  // install, the update of the write-back field alone that starts no run, that no other chain
+  // bound exists yet, what the open edition does with a trigger, and the identity of a triggered
+  // run ("it acts as the person who runs it" was true only of a run a person starts). PAID DOWN
+  // FIRST in this file: the last bullet's lead "**Not a chat agent.** It is not offered in chat,"
+  // is now "**Not offered in chat**:" (-21 bytes; home: the opening paragraph's "It is a job, not
+  // a chat persona"), and the two trigger refusals join the `agent-authoring-withdrawn` bullet
+  // instead of restating its three doors and its rule id. No other line on the page restates
+  // another, so the remainder is raised at the measurement under ruling 6513306068 letter B
+  // 「A:先削重复,余额按实测提高」: 2516 -> 3694 bytes (+1178) -> 924 tokens, zero headroom.
+  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(3694 / 4)
+  ['skills/objectstack-ai/references/agents.md', 924],
 
   // ── 2026-10-26 the objectui bundle joins the catalog — decision C, #25832 ──
   // The maintainer ruled (decision C, 2026-10-25, recorded as item 17d of the
