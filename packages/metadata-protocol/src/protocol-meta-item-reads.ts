@@ -447,11 +447,10 @@ export async function servedFromDisabledHolder(
 
 /**
  * [ADR-0150 D3, red line 2] Is the MetadataService's answer to a read that
- * names a package (`?package=X`) another package's item? Asked by a read only
- * where the exact qualifier admitted no address ({@link admitExactQualifier}:
- * a type outside the set ADR-0150 addresses by `(package, name)`, a `doc`
- * among them), so no check below the layers replaces such an answer; and by
- * the save's credential carry-forward at a package address of any type.
+ * names a package (`?package=X`) another package's item? Asked only where the
+ * exact qualifier admitted no address ({@link admitExactQualifier}: a type
+ * outside the set ADR-0150 addresses by `(package, name)`, a `doc` among
+ * them), so no check below the layers replaces such an answer.
  *
  * The service keeps such a type by name alone: the item of the package
  * registered last. Served at step 2, it answered X's address with that
