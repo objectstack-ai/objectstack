@@ -1029,6 +1029,13 @@ export class ProtocolRegistryHydrationFacet {
         // row without end. Named, the walk retires the slot
         // (`removePackageOverlaySlots`) and the next pass finds no
         // tenant-authored entry, as a restart registers none.
+        // [#41341] A FLOW row takes this arm too. Registered by name, the
+        // stranger's row stood in the bare slot stamped with its own package,
+        // so the registry counted that package as a second holder of the name
+        // (ADR-0150 D4), the flow-name resolver refused the bare name (D3) and
+        // the shipper's own flow was armed at no step. Unlike the package-less
+        // arm above, there is no receipt to keep: the boot pull never reported
+        // such a row (it armed nothing), and the reads already decline it.
         // [seat L2 7701777582 N2] One read of the name's shipping set per
         // bound row, for this arm and the own-item verdict below.
         const rowShippers = scoped && boundPackageOf(options.packageId) !== undefined
