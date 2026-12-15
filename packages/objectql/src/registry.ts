@@ -4377,6 +4377,11 @@ export class SchemaRegistry {
     return ItemsFacet.packagelessActionEntryToRetire(collection, name);
   }
 
+  /** Docblock and body: `ItemsFacet.packagelessActionsAsideOf` in `registry-items.ts` (see `ItemsHost`). */
+  packagelessActionsAsideOf(name: string): unknown[] {
+    return ItemsFacet.packagelessActionsAsideOf.call(itemsHost.of(this), name);
+  }
+
   private retirePackagelessActionSlot(collection: Map<string, any>, name: string, key: string): void {
     // [#33949 codemod] The body moved to `registry-items.ts`, its docblock with it (see `ItemsHost`).
     return ItemsFacet.retirePackagelessActionSlot.call(itemsHost.of(this), collection, name, key);

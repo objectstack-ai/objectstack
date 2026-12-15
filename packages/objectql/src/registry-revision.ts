@@ -124,6 +124,7 @@ export const SCHEMA_REGISTRY_METHOD_KINDS: Readonly<Record<SchemaRegistryMethodN
   removeRuntimeShadow: 'write',
   removeOverlayEntry: 'write',
   listItems: 'read',
+  packagelessActionsAsideOf: 'read',
   isPackageDisabled: 'read',
   isObjectPackageDisabled: 'read',
   isFlowOfDisabledPackage: 'read',

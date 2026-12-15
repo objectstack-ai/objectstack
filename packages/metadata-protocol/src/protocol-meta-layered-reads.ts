@@ -1000,9 +1000,10 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     const artifactBacked = host.isArtifactBacked(request.type, request.name);
     // [#21670] …joined with the locked-packaged-base verdict the write
     // doors answer — the same derivation `getMetaItem` publishes.
+    // [#34402] …at the address this read names ({@link servedLockState}).
     const lockState = host.servedLockState(
         request.type, request.name, code ?? overlay ?? {}, artifactBacked, itemLock,
-        overlay !== null && overlay !== undefined && !orphaned,
+        overlay !== null && overlay !== undefined && !orphaned, request.packageId,
     );
 
     // [#8154] The per-type credential redaction, on the ONE read exit
