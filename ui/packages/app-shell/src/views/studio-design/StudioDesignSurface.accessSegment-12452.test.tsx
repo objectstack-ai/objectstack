@@ -217,7 +217,8 @@ function shieldMarkup(): string {
 }
 
 describe('Studio menu: Access is a group of its own, and More is gone (objectui#12452, objectstack#36899)', () => {
-  it('the Access group holds the permission-set entry, a link to the area list, with no More trigger', async () => {
+  // objectstack#41283 — rewritten on purpose: the entry now opens Access's own set list, not the area list.
+  it('the Access group holds the permission-set entry, a link to Access\'s set list, with no More trigger', async () => {
     renderAt(`/studio/${PKG}/data`);
     await screen.findByTestId('studio-top-left');
 
@@ -225,7 +226,7 @@ describe('Studio menu: Access is a group of its own, and More is gone (objectui#
     expect(group).toHaveTextContent(ACCESS);
     expect(within(group).getByTestId(PERMISSION_ENTRY)).toHaveAttribute(
       'href',
-      `/studio/${PKG}/metadata/permission?package=${PKG}`,
+      `/studio/${PKG}/access-sets`,
     );
     expect(screen.queryByTestId('studio-nav-more')).toBeNull();
     expect(screen.queryByTestId('studio-pillar-nav')).toBeNull();

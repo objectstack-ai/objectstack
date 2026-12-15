@@ -1,0 +1,726 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * Studio → Access → one permission set of the open package (objectstack#41283,
+ * mockup `set:<name>:<tab>`): the header (back to the list, the label, the
+ * 高权限 tag, 未发布 while a draft is pending, its description and system
+ * name), six tabs at `?tab=`, and the save bar.
+ *
+ *  - The four editor tabs are Setup's (objectstack#41280, U4): one editor, not
+ *    a second implementation. Studio narrows only what it offers: 「添加对象」
+ *    lists the package's closure (the publish gate's own rule, through
+ *    `usePackageObjectClosure`), and 应用可见 lists the package's own apps.
+ *  - 「建议给全体成员」 sits above the object permissions: the set's `isDefault`
+ *    (ADR-0090 D5), an install-time suggestion an administrator accepts in
+ *    Setup. It cannot be turned on while the set holds a bit the `everyone`
+ *    anchor forbids, and an edit that gives a suggested set such a bit turns
+ *    it off and says so — the runtime's verdict (`studioAccessModel.ts`).
+ *  - 委派管理 is the set's `adminScope`, defined here only.
+ *  - 使用情况 lists the package's own positions that name the set.
+ *  - Saving writes the set's DRAFT, pinned to the draft the page read
+ *    (`studioAccessWrites.ts`); the top bar's Publish makes it take effect.
+ *    While a draft is pending the page shows it, says so, and offers
+ *    「放弃草稿」 (asked first). Leaving the set with unsaved edits asks first; moving
+ *    between its tabs does not.
+ *  - Read-only (installed, declared in code, or a caller who may not author):
+ *    the same page with no write control and one line saying why.
+ */
+
+import * as React from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  Label,
+  Skeleton,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  cn,
+} from '@object-ui/components';
+import { toast } from 'sonner';
+import { registerUnsavedEdits } from '../../../chrome/unsavedEdits.js';
+import { useMetadataType } from '../../../providers/MetadataProvider.js';
+import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
+import type { DraftPin } from '../../metadata-admin/draftVersionGuard.js';
+import { usePackageObjectClosure } from '../../metadata-admin/inspectors/objectPickerClosure.js';
+import {
+  AppVisibilityTab,
+  ObjectPermissionsTab,
+  RecordRulesTab,
+  SystemFunctionsTab,
+  type CapabilityRow,
+} from '../../setup/permission-sets/PermissionSetEditorTabs.js';
+import { usePermissionSetsCopy } from '../../setup/permission-sets/permissionSetsCopy.js';
+import { definitionsDiffer, isHighPrivilege, type SetDefinition } from '../../setup/permission-sets/permissionSetsModel.js';
+import { HighPrivilegeTag, bitWords, useObjectLabels } from '../../setup/permission-sets/permissionSetsUi.js';
+import { ConfirmWriteDialog } from '../../setup/positions/ConfirmWriteDialog.js';
+import { isWriteConflict, refusalSentence } from '../../setup/positions/positionWrites.js';
+import type { PositionSource } from '../../setup/positions/positionsModel.js';
+import {
+  STUDIO_ACCESS_SET_PARAM,
+  STUDIO_ACCESS_SET_TABS,
+  studioAccessSetPath,
+  studioAccessSetTabOf,
+  studioAccessSetsPath,
+  type StudioAccessSetTab,
+} from './studioAccessAddress.js';
+import { useStudioAccessCopy } from './studioAccessCopy.js';
+import {
+  accessDescriptionOf,
+  accessLabelOf,
+  adminScopeOf,
+  afterEdit,
+  isSuggested,
+  orderAccessItems,
+  packagePositionsUsing,
+  suggestionBlockOf,
+  withAdminScope,
+  withSuggestion,
+  type AdminScopeDraft,
+} from './studioAccessModel.js';
+import { discardSetDraft, readSetForDraft, saveSetDraft } from './studioAccessWrites.js';
+import { DraftChip, StudioAccessReadOnlyLine, type StudioAccessReadOnly } from './StudioAccessSetsSection.js';
+import type { StudioAccessItem, StudioAccessSetsData } from './useStudioAccessSets.js';
+
+/** What the page holds of the set: the body it edits, the pin its next save carries, whether that body is a draft. */
+type Loaded =
+  | { kind: 'loading' }
+  | { kind: 'read'; body: SetDefinition; pin: DraftPin | null; fromDraft: boolean }
+  | { kind: 'missing' }
+  | { kind: 'unreadable' }
+  | { kind: 'failed'; reason: string };
+
+export interface StudioAccessSetPageProps {
+  packageId: string;
+  name: string;
+  data: StudioAccessSetsData;
+  readOnlyReason: StudioAccessReadOnly;
+  /** This deployment customized the set (an override in the base's pair). */
+  customized: boolean;
+  onDraftSaved?: () => void;
+}
+
+export function StudioAccessSetPage({
+  packageId,
+  name,
+  data,
+  readOnlyReason,
+  customized,
+  onDraftSaved,
+}: StudioAccessSetPageProps): React.ReactElement {
+  const { c } = useStudioAccessCopy();
+  const { c: pc } = usePermissionSetsCopy();
+  const client = useMetadataClient();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [searchParams] = useSearchParams();
+  const tab = studioAccessSetTabOf(searchParams);
+  const { label: objectLabel, objects } = useObjectLabels();
+  const { items: appItems } = useMetadataType('app');
+  const closure = usePackageObjectClosure(packageId);
+
+  const [loaded, setLoaded] = React.useState<Loaded>({ kind: 'loading' });
+  const [readNonce, setReadNonce] = React.useState(0);
+  const [edit, setEdit] = React.useState<SetDefinition | null>(null);
+  const [saving, setSaving] = React.useState(false);
+  const [saveError, setSaveError] = React.useState<string | null>(null);
+  const [dialog, setDialog] = React.useState<'edit' | 'admin' | 'discard' | null>(null);
+
+  // The set as its author stored it, and the pin of its next draft save; read
+  // again after every write and every publish (the list's refresh key).
+  const listed = data.sets.find((s) => s.name === name) ?? null;
+  const listedKey = listed ? `${listed.draft}:${listed.published}` : 'none';
+  React.useEffect(() => {
+    let cancelled = false;
+    setLoaded({ kind: 'loading' });
+    readSetForDraft(client, name, packageId).then(
+      (read) => {
+        if (cancelled) return;
+        if (read.kind === 'read') setLoaded({ kind: 'read', body: read.body as SetDefinition, pin: read.pin, fromDraft: read.fromDraft });
+        else setLoaded(read);
+      },
+      (err: unknown) => {
+        if (!cancelled) setLoaded({ kind: 'failed', reason: refusalSentence(err) });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [client, name, packageId, readNonce, listedKey]);
+
+  // A re-read starts from what it read; a conflict's sentence stays until the next edit or save.
+  React.useEffect(() => {
+    setEdit(null);
+  }, [loaded]);
+
+  const base = loaded.kind === 'read' ? loaded.body : null;
+  const current = edit ?? base;
+  const dirty = !!(edit && base && definitionsDiffer(edit, base));
+  const canWrite = readOnlyReason === null;
+
+  // Leaving the set drops the edit; its own tabs keep it.
+  React.useEffect(() => {
+    if (!dirty) return undefined;
+    return registerUnsavedEdits(c('save.leave'), {
+      keeps: (url) => url.pathname === pathname && url.searchParams.get(STUDIO_ACCESS_SET_PARAM) === name,
+    });
+  }, [dirty, c, pathname, name]);
+
+  const declared = data.declaredCapabilities;
+  const change = React.useCallback(
+    (next: SetDefinition) => {
+      const { definition, turnedOff } = afterEdit(next, declared);
+      if (turnedOff) toast.message(c('suggest.turnedOff', { what: bitWords(turnedOff, pc, objectLabel) }));
+      setSaveError(null);
+      setEdit(definition);
+    },
+    [declared, c, pc, objectLabel],
+  );
+  const onChange = canWrite ? change : undefined;
+
+  const listPath = studioAccessSetsPath(packageId);
+  if (loaded.kind === 'loading' || (data.loading && !listed)) {
+    return (
+      <div className="space-y-3 p-4 sm:p-6" role="status" aria-label={c('loading')} data-testid="studio-access-set-loading">
+        <Skeleton className="h-6 w-48" />
+        <Skeleton className="h-4 w-96 max-w-full" />
+        <Skeleton className="h-24 w-full" />
+      </div>
+    );
+  }
+  if (loaded.kind !== 'read' || !current || !base) {
+    const sentence =
+      loaded.kind === 'unreadable'
+        ? c('save.unreadable')
+        : loaded.kind === 'failed'
+          ? c('loadFailed', { reason: loaded.reason })
+          : c('set.notFound', { name });
+    return (
+      <div className="space-y-3 p-4 sm:p-6" data-testid="studio-access-set-not-found">
+        <p className="text-sm">{sentence}</p>
+        <Button asChild variant="outline" size="sm">
+          <Link to={listPath}>{c('set.back')}</Link>
+        </Button>
+      </div>
+    );
+  }
+
+  const item: StudioAccessItem = { name, body: current, draft: loaded.fromDraft, published: listed?.published ?? true };
+  const label = accessLabelOf(item);
+  const description = accessDescriptionOf(item);
+  const used = packagePositionsUsing(name, data.positions);
+  const suggestionBlock = suggestionBlockOf(current, declared);
+  const suggested = isSuggested(current);
+
+  const appsOfPackage = new Set(
+    (Array.isArray(appItems) ? appItems : [])
+      .filter((a) => a && typeof a.name === 'string' && a._packageId === packageId)
+      .map((a) => a.name as string),
+  );
+  const admitted = closure
+    ? closure.admittedNames(
+        objects.map((o) => {
+          const served = o as { name: string; isSystem?: unknown; _packageId?: unknown };
+          return {
+            name: o.name,
+            isSystem: served.isSystem === true,
+            ...(typeof served._packageId === 'string' ? { packageId: served._packageId } : {}),
+          };
+        }),
+      )
+    : null;
+
+  const capabilities: CapabilityRow[] = data.capabilities.map((cap) => {
+    const owner = typeof cap._packageId === 'string' && cap._packageId ? cap._packageId : null;
+    const source: PositionSource = owner ? { kind: 'app', app: owner } : { kind: 'platform' };
+    return {
+      name: cap.name,
+      label: typeof cap.label === 'string' && cap.label ? cap.label : cap.name,
+      description: typeof cap.description === 'string' ? cap.description : '',
+      source,
+    };
+  });
+
+  const tabLabel = (t: StudioAccessSetTab): string =>
+    t === 'usage' ? c('tab.usage', { n: used.length }) : c(`tab.${t}` as const);
+
+  async function save() {
+    if (!edit || loaded.kind !== 'read') return;
+    setSaving(true);
+    setSaveError(null);
+    const outcome = await saveSetDraft(client, { name, packageId, body: edit, pin: loaded.pin });
+    setSaving(false);
+    if (outcome.kind === 'refused') {
+      if (isWriteConflict(outcome.error)) {
+        setSaveError(c('save.conflict'));
+        setReadNonce((n) => n + 1);
+        await data.refresh();
+      } else {
+        setSaveError(c('save.failed', { reason: refusalSentence(outcome.error) }));
+      }
+      return;
+    }
+    toast.success(c('save.saved'));
+    onDraftSaved?.();
+    await data.refresh();
+    setReadNonce((n) => n + 1);
+  }
+
+  const neverPublished = listed ? !listed.published : false;
+  async function discardDraft(): Promise<string | null> {
+    const outcome = await discardSetDraft(client, name, packageId);
+    if (outcome.kind === 'refused') return c('draft.discardFailed', { reason: refusalSentence(outcome.error) });
+    toast.success(c('draft.discarded', { label }));
+    onDraftSaved?.();
+    await data.refresh();
+    if (neverPublished) navigate(listPath);
+    else setReadNonce((n) => n + 1);
+    return null;
+  }
+
+  const tabHref = (t: StudioAccessSetTab) => studioAccessSetPath(packageId, name, t);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col overflow-auto" data-testid="studio-access-set-page" data-set={name}>
+      <div className="border-b px-4 pt-4 sm:px-6">
+        <nav className="text-xs">
+          <Link to={listPath} className="text-primary hover:underline" data-testid="studio-access-set-crumb">
+            {c('set.crumb')}
+          </Link>
+          <span className="text-muted-foreground"> /</span>
+        </nav>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <h1 className="text-lg font-semibold" data-testid="studio-access-set-title">
+            {label}
+          </h1>
+          {isHighPrivilege(current, declared) && <HighPrivilegeTag />}
+          {loaded.fromDraft && <DraftChip />}
+          {canWrite && (
+            <div className="ml-auto flex items-center gap-1.5">
+              <Button size="sm" variant="outline" onClick={() => setDialog('edit')} data-testid="studio-access-set-edit">
+                {c('set.edit')}
+              </Button>
+            </div>
+          )}
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {description}
+          {description ? ' · ' : ''}
+          {c('set.systemName')} <span className="font-mono">{name}</span>
+        </p>
+        <nav className="mt-3 flex gap-5 overflow-x-auto text-sm" data-testid="studio-access-set-tabs">
+          {STUDIO_ACCESS_SET_TABS.map((t) => (
+            <Link
+              key={t}
+              to={tabHref(t)}
+              aria-current={t === tab ? 'page' : undefined}
+              data-testid={`studio-access-set-tab-${t}`}
+              className={cn(
+                'whitespace-nowrap border-b-2 pb-2',
+                t === tab ? 'border-foreground font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {tabLabel(t)}
+            </Link>
+          ))}
+        </nav>
+      </div>
+      <div className="flex-1 space-y-3 p-4 sm:p-6">
+        <StudioAccessReadOnlyLine reason={readOnlyReason} />
+        {customized && (
+          <div className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground" data-testid="studio-access-set-customized-line">
+            {c('set.customized')}
+          </div>
+        )}
+        {loaded.fromDraft && (
+          <div
+            className="flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"
+            data-testid="studio-access-set-draft-line"
+          >
+            <span className="min-w-0 flex-1">{c('draft.line')}</span>
+            {canWrite && (
+              <Button size="sm" variant="outline" onClick={() => setDialog('discard')} data-testid="studio-access-set-discard-draft">
+                {c('draft.discard')}
+              </Button>
+            )}
+          </div>
+        )}
+        {tab === 'objects' && (
+          <>
+            <SuggestionRow
+              on={suggested}
+              block={suggestionBlock ? bitWords(suggestionBlock, pc, objectLabel) : null}
+              onToggle={onChange && !suggestionBlock ? (on) => onChange(withSuggestion(current, on)) : undefined}
+            />
+            <ObjectPermissionsTab
+              definition={current}
+              onChange={onChange}
+              offerObject={admitted ? (o) => admitted.has(o) : undefined}
+              addObjectHint={c('obj.addHint')}
+            />
+          </>
+        )}
+        {tab === 'system' && <SystemFunctionsTab definition={current} onChange={onChange} capabilities={capabilities} />}
+        {tab === 'rules' && <RecordRulesTab definition={current} onChange={onChange} />}
+        {tab === 'apps' && (
+          <AppVisibilityTab definition={current} onChange={onChange} offerApp={(app) => appsOfPackage.has(app)} />
+        )}
+        {tab === 'admin' && (
+          <DelegatedAdminTab
+            scope={adminScopeOf(current)}
+            setLabel={(set) => accessLabelOf(data.sets.find((s) => s.name === set) ?? { name: set, body: {} })}
+            canWrite={canWrite}
+            onEdit={() => setDialog('admin')}
+            onRemove={() => onChange?.(withAdminScope(current, null))}
+          />
+        )}
+        {tab === 'usage' && <UsageTab packageId={packageId} used={used} />}
+      </div>
+      {canWrite && dirty && (
+        <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-muted px-4 py-2 text-sm sm:px-6" data-testid="studio-access-set-save-bar" role="region">
+          <span className="min-w-0 flex-1">
+            {c('save.dirty')}
+            {saveError && (
+              <span className="mt-1 block text-destructive" role="alert" data-testid="studio-access-set-save-error">
+                {saveError}
+              </span>
+            )}
+          </span>
+          <Button size="sm" variant="outline" disabled={saving} onClick={() => setEdit(null)} data-testid="studio-access-set-discard">
+            {c('save.discard')}
+          </Button>
+          <Button size="sm" disabled={saving} onClick={() => void save()} data-testid="studio-access-set-save">
+            {saving ? c('save.saving') : c('save.save')}
+          </Button>
+        </div>
+      )}
+      {!dirty && saveError && (
+        <p className="px-4 pb-3 text-sm text-destructive sm:px-6" role="alert" data-testid="studio-access-set-save-error">
+          {saveError}
+        </p>
+      )}
+      {dialog === 'edit' && (
+        <EditSetDialog
+          label={label}
+          description={description}
+          onClose={() => setDialog(null)}
+          onDone={(nextLabel, nextDescription) => {
+            const next: SetDefinition = { ...current, label: nextLabel };
+            if (nextDescription) next.description = nextDescription;
+            else delete next.description;
+            change(next);
+            setDialog(null);
+          }}
+        />
+      )}
+      {dialog === 'discard' && (
+        <ConfirmWriteDialog
+          title={c('draft.discard')}
+          body={c(neverPublished ? 'draft.discardConfirmNew' : 'draft.discardConfirm', { label })}
+          confirm={c('draft.discard')}
+          onConfirm={discardDraft}
+          onClose={() => setDialog(null)}
+          testId="studio-access-discard-confirm"
+        />
+      )}
+      {dialog === 'admin' && (
+        <AdminScopeDialog
+          scope={adminScopeOf(current)}
+          sets={orderAccessItems(data.sets)}
+          onClose={() => setDialog(null)}
+          onDone={(scope) => {
+            change(withAdminScope(current, scope));
+            setDialog(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** 「建议给全体成员」 (mockup pin 11): the switch, what it means, and why it is off-limits when it is. */
+function SuggestionRow({
+  on,
+  block,
+  onToggle,
+}: {
+  on: boolean;
+  /** The words for the bit that blocks it, or `null`. */
+  block: string | null;
+  onToggle?: (on: boolean) => void;
+}): React.ReactElement {
+  const { c } = useStudioAccessCopy();
+  return (
+    <div className="flex items-start gap-3 rounded-md border px-3 py-2" data-testid="studio-access-suggest">
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-medium">{c('suggest.title')}</div>
+        <div className="text-xs text-muted-foreground">{c('suggest.body')}</div>
+        {block && (
+          <div className="text-xs text-red-700 dark:text-red-300" data-testid="studio-access-suggest-blocked">
+            {c('suggest.blocked', { what: block })}
+          </div>
+        )}
+      </div>
+      <Switch
+        checked={on}
+        disabled={!onToggle}
+        onCheckedChange={(v) => onToggle?.(v === true)}
+        aria-label={c('suggest.title')}
+        data-testid="studio-access-suggest-switch"
+      />
+    </div>
+  );
+}
+
+/** 委派管理 (mockup pin 14): the set's delegated-admin scope as stored, and the way to change it. */
+function DelegatedAdminTab({
+  scope,
+  setLabel,
+  canWrite,
+  onEdit,
+  onRemove,
+}: {
+  scope: AdminScopeDraft | null;
+  setLabel: (name: string) => string;
+  canWrite: boolean;
+  onEdit: () => void;
+  onRemove: () => void;
+}): React.ReactElement {
+  const { c } = useStudioAccessCopy();
+  if (!scope) {
+    return (
+      <div className="space-y-2" data-testid="studio-access-admin">
+        <p className="text-sm text-muted-foreground" data-testid="studio-access-admin-none">
+          {c('admin.none')}
+        </p>
+        {canWrite && (
+          <Button size="sm" variant="outline" onClick={onEdit} data-testid="studio-access-admin-set">
+            {c('admin.set')}
+          </Button>
+        )}
+      </div>
+    );
+  }
+  const unit = c(scope.includeSubtree ? 'admin.unitSubtree' : 'admin.unitOnly', { unit: scope.businessUnit });
+  return (
+    <div className="space-y-1.5 text-sm" data-testid="studio-access-admin">
+      <p data-testid="studio-access-admin-line">{c('admin.line', { unit })}</p>
+      {!scope.manageAssignments && <p className="text-muted-foreground">{c('admin.noAssignments')}</p>}
+      <p className="text-muted-foreground">
+        {scope.assignablePermissionSets.length === 0
+          ? c('admin.assignNone')
+          : c('admin.assign', { sets: scope.assignablePermissionSets.map(setLabel).join('、') })}
+      </p>
+      <p className="text-xs text-muted-foreground">{c('admin.hint')}</p>
+      {canWrite && (
+        <div className="flex gap-2 pt-1">
+          <Button size="sm" variant="outline" onClick={onEdit} data-testid="studio-access-admin-change">
+            {c('admin.change')}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={onRemove} data-testid="studio-access-admin-remove">
+            {c('admin.remove')}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 使用情况 (mockup pin 15): the package's own positions that name the set; who holds it is Setup's. */
+function UsageTab({ packageId, used }: { packageId: string; used: StudioAccessItem[] }): React.ReactElement {
+  const { c } = useStudioAccessCopy();
+  return (
+    <div className="space-y-2" data-testid="studio-access-set-usage">
+      <h3 className="text-sm font-medium">{c('usage.positions', { n: used.length })}</h3>
+      {used.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{c('usage.none')}</p>
+      ) : (
+        <div className="overflow-x-auto rounded-md border">
+          <Table className="text-sm">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{c('usage.position')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {used.map((p) => (
+                <TableRow key={p.name} data-position={p.name} data-package={packageId}>
+                  <TableCell>{accessLabelOf(p)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">{c('usage.hint')}</p>
+    </div>
+  );
+}
+
+/** 编辑权限集 (mockup `editSet`): name and description, kept in the page's edit until it is saved. */
+function EditSetDialog({
+  label,
+  description,
+  onClose,
+  onDone,
+}: {
+  label: string;
+  description: string;
+  onClose: () => void;
+  onDone: (label: string, description: string) => void;
+}): React.ReactElement {
+  const { c } = useStudioAccessCopy();
+  const [nextLabel, setNextLabel] = React.useState(label);
+  const [nextDescription, setNextDescription] = React.useState(description);
+  const [error, setError] = React.useState<string | null>(null);
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md" data-testid="studio-access-set-edit-dialog">
+        <DialogHeader>
+          <DialogTitle>{c('edit.title')}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-1">
+            <Label htmlFor="studio-access-edit-label">{c('new.name')}</Label>
+            <Input id="studio-access-edit-label" value={nextLabel} onChange={(e) => setNextLabel(e.target.value)} />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="studio-access-edit-description">{c('new.description')}</Label>
+            <Input id="studio-access-edit-description" value={nextDescription} onChange={(e) => setNextDescription(e.target.value)} />
+          </div>
+          {error && (
+            <p className="text-sm text-destructive" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={onClose}>
+            {c('new.cancel')}
+          </Button>
+          <Button
+            size="sm"
+            data-testid="studio-access-set-edit-done"
+            onClick={() => {
+              if (!nextLabel.trim()) {
+                setError(c('new.nameRequired'));
+                return;
+              }
+              onDone(nextLabel.trim(), nextDescription.trim());
+            }}
+          >
+            {c('admin.done')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The delegated-admin scope's editor: the spec's current keys, the package's own sets offered for hand-out. */
+function AdminScopeDialog({
+  scope,
+  sets,
+  onClose,
+  onDone,
+}: {
+  scope: AdminScopeDraft | null;
+  sets: StudioAccessItem[];
+  onClose: () => void;
+  onDone: (scope: AdminScopeDraft) => void;
+}): React.ReactElement {
+  const { c } = useStudioAccessCopy();
+  const [draft, setDraft] = React.useState<AdminScopeDraft>(
+    scope ?? { businessUnit: '', includeSubtree: true, manageAssignments: true, assignablePermissionSets: [] },
+  );
+  const [error, setError] = React.useState<string | null>(null);
+  const toggleSet = (name: string, on: boolean) =>
+    setDraft((d) => ({
+      ...d,
+      assignablePermissionSets: on ? [...d.assignablePermissionSets, name] : d.assignablePermissionSets.filter((s) => s !== name),
+    }));
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md" data-testid="studio-access-admin-dialog">
+        <DialogHeader>
+          <DialogTitle>{c('admin.dialogTitle')}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3 text-sm">
+          <div className="space-y-1">
+            <Label htmlFor="studio-access-admin-unit">{c('admin.unit')}</Label>
+            <Input
+              id="studio-access-admin-unit"
+              className="font-mono"
+              value={draft.businessUnit}
+              onChange={(e) => setDraft((d) => ({ ...d, businessUnit: e.target.value }))}
+              data-testid="studio-access-admin-unit"
+            />
+            <p className="text-xs text-muted-foreground">{c('admin.unitHint')}</p>
+          </div>
+          <label className="flex items-center gap-2">
+            <Checkbox checked={draft.includeSubtree} onCheckedChange={(v) => setDraft((d) => ({ ...d, includeSubtree: v === true }))} />
+            {c('admin.subtree')}
+          </label>
+          <label className="flex items-center gap-2">
+            <Checkbox
+              checked={draft.manageAssignments}
+              onCheckedChange={(v) => setDraft((d) => ({ ...d, manageAssignments: v === true }))}
+              data-testid="studio-access-admin-manage"
+            />
+            {c('admin.manage')}
+          </label>
+          <div className="space-y-1">
+            <div className="font-medium">{c('admin.sets')}</div>
+            <p className="text-xs text-muted-foreground">{c('admin.setsHint')}</p>
+            <div className="max-h-48 space-y-1 overflow-auto rounded-md border p-2">
+              {sets.map((s) => (
+                <label key={s.name} className="flex items-center gap-2" data-set={s.name}>
+                  <Checkbox
+                    checked={draft.assignablePermissionSets.includes(s.name)}
+                    onCheckedChange={(v) => toggleSet(s.name, v === true)}
+                  />
+                  {accessLabelOf(s)}
+                </label>
+              ))}
+            </div>
+          </div>
+          {error && (
+            <p className="text-destructive" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={onClose}>
+            {c('admin.cancel')}
+          </Button>
+          <Button
+            size="sm"
+            data-testid="studio-access-admin-done"
+            onClick={() => {
+              if (!draft.businessUnit.trim()) {
+                setError(c('admin.unitRequired'));
+                return;
+              }
+              onDone({ ...draft, businessUnit: draft.businessUnit.trim() });
+            }}
+          >
+            {c('admin.done')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+

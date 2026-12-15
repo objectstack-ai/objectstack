@@ -237,7 +237,26 @@ function FieldRows({
   );
 }
 
-export function ObjectPermissionsTab({ definition, onChange }: EditorTabProps): React.ReactElement {
+/**
+ * objectstack#41283 — what Studio's Access group narrows on the shared editor:
+ * the objects 「添加对象」 offers (the package's closure), the apps 应用可见
+ * lists (the package's own), and the line under 「添加对象」. Setup passes none.
+ */
+export interface EditorTabNarrowing {
+  /** Whether 「添加对象」 offers this object; absent: every object. */
+  offerObject?: (name: string) => boolean;
+  /** Said beside 「添加对象」. */
+  addObjectHint?: string;
+  /** Whether 应用可见 lists this app (one the set already names is always listed); absent: every app. */
+  offerApp?: (name: string) => boolean;
+}
+
+export function ObjectPermissionsTab({
+  definition,
+  onChange,
+  offerObject,
+  addObjectHint,
+}: EditorTabProps & Pick<EditorTabNarrowing, 'offerObject' | 'addObjectHint'>): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   const { label, objects } = useObjectLabels();
   const [open, setOpen] = React.useState<string | null>(null);
@@ -245,7 +264,7 @@ export function ObjectPermissionsTab({ definition, onChange }: EditorTabProps): 
   const rows = objectGrantsOf(definition);
   const ro = !onChange;
   const columns: ObjectFlag[] = [...OBJECT_FLAG_COLUMNS];
-  const candidates = objects.filter((o) => !rows.some(([name]) => name === o.name));
+  const candidates = objects.filter((o) => !rows.some(([name]) => name === o.name) && (!offerObject || offerObject(o.name)));
   const flag = (object: string, f: ObjectFlag, on: boolean) => onChange?.(withObjectFlag(definition, object, f, on));
 
   return (
@@ -378,9 +397,12 @@ export function ObjectPermissionsTab({ definition, onChange }: EditorTabProps): 
             ))}
           </select>
         ) : (
-          <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)} data-testid="permission-set-object-add">
-            {c('obj.add')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)} data-testid="permission-set-object-add">
+              {c('obj.add')}
+            </Button>
+            {addObjectHint && <span className="text-xs text-muted-foreground">{addObjectHint}</span>}
+          </div>
         ))}
       <p className="text-xs text-muted-foreground">{c('obj.hint')}</p>
     </div>
@@ -672,11 +694,16 @@ export function RecordRulesTab({ definition, onChange }: EditorTabProps): React.
 
 // ─── App visibility ────────────────────────────────────────────────────────
 
-export function AppVisibilityTab({ definition, onChange }: EditorTabProps): React.ReactElement {
+export function AppVisibilityTab({
+  definition,
+  onChange,
+  offerApp,
+}: EditorTabProps & Pick<EditorTabNarrowing, 'offerApp'>): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   const { items } = useMetadataType('app');
   const apps = (Array.isArray(items) ? items : [])
     .filter((a) => a && typeof a.name === 'string')
+    .filter((a) => !offerApp || offerApp(a.name as string))
     .map((a) => ({ name: a.name as string, label: typeof a.label === 'string' && a.label ? a.label : (a.name as string) }));
   const known = new Set(apps.map((a) => a.name));
   for (const name of Object.keys(definition.tabPermissions ?? {})) if (!known.has(name)) apps.push({ name, label: name });
