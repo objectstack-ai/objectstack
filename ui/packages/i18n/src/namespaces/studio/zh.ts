@@ -4064,9 +4064,12 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.position.sets.notFound': '未找到权限集"{name}"。',
   'engine.position.sets.readFailed': '无法读取权限集"{name}"。',
   'engine.position.sets.open': '打开此权限集',
-  'engine.list.emptyType': '暂无 {type} 条目',
+  'engine.list.noProjectPackages': '尚未安装项目软件包',
+  'engine.list.noProjectPackagesHint':
+    '应用搭建只显示属于项目软件包的元数据。安装或新建一个项目软件包后，即可在这里管理它的元数据。',
+  'engine.list.emptyType': '暂无{type}',
   'engine.list.emptyQuery': '没有匹配 "{query}" 的结果',
-  'engine.list.createHint': '点击上方"新建"创建第一个 {type}。',
+  'engine.list.createHint': '点击上方"新建"创建第一个{type}。',
   // objectstack#36907 — a Studio dashboard list's New opens an app's design mode.
   'engine.list.dashboardNewNoApp': '新仪表盘在应用的设计模式中创建，这样它会挂在菜单上。这个包没有可以创建它的应用。',
   'engine.list.dashboardNewWiderScreen': '新仪表盘在应用的设计模式中创建，请在更宽的屏幕上操作。',
@@ -4526,6 +4529,18 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.enum.type.conditional': '条件',
   'engine.enum.type.fault': '故障(错误路径)',
   'engine.enum.type.back': '回边(退回修改环)',
+  // 软件包 Type 枚举值(ManifestSchema `type`)—— 新建/编辑软件包对话框的下拉与已安装应用详情。
+  'engine.enum.type.plugin': '插件',
+  'engine.enum.type.module': '模块',
+  'engine.enum.type.app': '应用',
+  'engine.enum.type.ui': '界面',
+  'engine.enum.type.driver': '驱动',
+  'engine.enum.type.server': '服务器',
+  'engine.enum.type.theme': '主题',
+  'engine.enum.type.agent': '智能体',
+  'engine.enum.type.objectql': 'ObjectQL 数据引擎',
+  'engine.enum.type.gateway': '网关(已弃用)',
+  'engine.enum.type.adapter': '适配器',
   // 流程结构校验(flow-sim-validate)—— 画布横幅、问题面板、调试模拟器。
   'engine.flowValidate.nodeMissingId': '有节点缺少 id。',
   'engine.flowValidate.duplicateNodeId': '重复的节点 id “{id}”。',

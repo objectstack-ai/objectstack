@@ -32,6 +32,9 @@
  * three retired keys.
  */
 
+// The source under test reaches `@objectstack/metadata` through a lazy `import()`;
+// its first load is paid here, at collection, never inside a clocked case.
+import '@objectstack/metadata';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createMemoryI18n, materializeStackPlugin } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
@@ -165,7 +168,8 @@ describe('#23090: a plugins[] bundle entry authored by 17.x tooling', () => {
 
     it('one conversion: the binder and the i18n service are handed the very items the manifest service registered', async () => {
         const i18n = createMemoryI18n();
-        const load = vi.spyOn(i18n, 'loadTranslations');
+        // [#41089] The boot hands the list to the package seam, under the app's id.
+        const load = vi.spyOn(i18n, 'replacePackageTranslations');
         const h = capturingBoot({ i18n });
         await h.boot(retiredArtifact());
 
@@ -174,7 +178,7 @@ describe('#23090: a plugins[] bundle entry authored by 17.x tooling', () => {
         // A second pass would hand over equal-looking copies; identity tells them apart.
         expect(h.bound[0]).toBe(payload.hooks[0]);
         expect(load.mock.calls).toHaveLength(1);
-        expect(load.mock.calls[0][1]).toBe(payload.translations[0]['zh-CN']);
+        expect((load.mock.calls[0][1] as any[])[0]['zh-CN']).toBe(payload.translations[0]['zh-CN']);
     });
 
     it('a legacy nested manifest.hooks / manifest.translations list: converted once, bound and loaded once', async () => {
@@ -196,14 +200,15 @@ describe('#23090 control: an artifact authored in the current spellings is read 
     it('the hook and the translation bundle are handed over by reference, and the hook is still bounded', async () => {
         const authored = currentArtifact();
         const i18n = createMemoryI18n();
-        const load = vi.spyOn(i18n, 'loadTranslations');
+        const load = vi.spyOn(i18n, 'replacePackageTranslations');
         const h = capturingBoot({ i18n });
         await h.boot(authored);
 
         expect(h.bound).toHaveLength(1);
         expect(h.bound[0]).toBe(authored.hooks[0]);
-        expect(load.mock.calls).toStrictEqual([['zh-CN', authored.translations[0]['zh-CN']]]);
-        expect(load.mock.calls[0][1]).toBe(authored.translations[0]['zh-CN']);
+        expect(load.mock.calls).toHaveLength(1);
+        expect(load.mock.calls[0][1]).toStrictEqual([{ 'zh-CN': authored.translations[0]['zh-CN'] }]);
+        expect((load.mock.calls[0][1] as any[])[0]['zh-CN']).toBe(authored.translations[0]['zh-CN']);
         expect(await insertAfter(h.ql, [5_000])).toStrictEqual(["rejected: Hook 'audit' timed out after 5000ms"]);
     });
 
@@ -240,14 +245,17 @@ describe('#23090 control: an artifact authored in the current spellings is read 
 
         for (const [shape, expected] of Object.entries(shapes)) {
             const i18n = createMemoryI18n();
-            const load = vi.spyOn(i18n, 'loadTranslations');
+            const load = vi.spyOn(i18n, 'replacePackageTranslations');
             const h = capturingBoot({ i18n });
             await h.boot(expected.bundle);
 
             expect(h.bound.length, shape).toBe(expected.hooks.length);
             expected.hooks.forEach((hook, i) => expect(h.bound[i], `${shape} hook ${i}`).toBe(hook));
-            expect(load.mock.calls.length, shape).toBe(expected.bundles.length);
-            expected.bundles.forEach((b, i) => expect(load.mock.calls[i][1], `${shape} bundle ${i}`).toBe(b['zh-CN']));
+            // [#41089] One seam call carrying the whole list, in order.
+            expect(load.mock.calls.length, shape).toBe(1);
+            const handed = load.mock.calls[0][1] as any[];
+            expect(handed.length, shape).toBe(expected.bundles.length);
+            expected.bundles.forEach((b, i) => expect(handed[i]['zh-CN'], `${shape} bundle ${i}`).toBe(b['zh-CN']));
         }
     });
 });

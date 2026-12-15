@@ -518,6 +518,8 @@ describe('record page decision actions — a GROUP approver (objectui#3055)', ()
     expect(body).toEqual({
       recordId: REQUEST_ID,
       params: { comment: 'looks good', 'outputs.next_reviewer': 'u_plant_mgr' },
+      // The console sends the viewer's zone on every door click (objectstack#41301).
+      browserTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
   });
 });

@@ -105,6 +105,14 @@ export function createMemoryI18n() {
   // whole authored layer (clear-then-reload — deleted keys must not linger),
   // while authored values win over static bundle values on read.
   const authored = new Map<string, Record<string, unknown>>();
+  // [#41089] Every bundle that reached the static map, in arrival order, with
+  // the package it came from when the caller named one. `translations` stays
+  // the deep-merge of these, so a store nobody removes from answers exactly as
+  // it did before. The list is what lets `replacePackageTranslations` take a
+  // package's own rows out again: the locales it touched are re-merged from
+  // what is left, in the same order, and a key only that package carried is
+  // gone with no restart.
+  const contributions: Array<{ source?: string; locale: string; data: Record<string, unknown> }> = [];
   let defaultLocale = 'en';
   // [#7679] The app's DECLARED `i18n.supportedLocales`, injected by
   // `AppPlugin.loadTranslations` the same way `defaultLocale` is. `undefined`
@@ -137,6 +145,17 @@ export function createMemoryI18n() {
       current = (current as Record<string, unknown>)[part];
     }
     return typeof current === 'string' ? current : undefined;
+  }
+
+  /** Re-merge one locale's static bundle from the contributions still held. */
+  function rebuildLocale(locale: string): void {
+    let merged: Record<string, unknown> | undefined;
+    for (const entry of contributions) {
+      if (entry.locale !== locale) continue;
+      merged = merged ? deepMerge(merged, entry.data) : { ...entry.data };
+    }
+    if (merged) translations.set(locale, merged);
+    else translations.delete(locale);
   }
 
   /** Merged (static ⊕ authored) view of a single, exact locale key. */
@@ -211,12 +230,51 @@ export function createMemoryI18n() {
     loadTranslations(locale: string, data: Record<string, unknown>): void {
       // One language, one bundle: `zh-CN` and `zh-Hans` merge under the table tag.
       locale = bundleKey(locale);
+      contributions.push({ locale, data });
       const existing = translations.get(locale);
       if (existing) {
         translations.set(locale, deepMerge(existing, data));
       } else {
         translations.set(locale, { ...data });
       }
+    },
+
+    /**
+     * Replace everything one package contributed to the static layer (#41089).
+     *
+     * The package's earlier rows, whichever locales they were in, are taken
+     * out, and `byLocale` goes in under the package's id at the end of the
+     * arrival order, the place a `loadTranslations` of the same bundles would
+     * take. Every locale either set touches is re-merged from what is left.
+     * So a key the new version dropped stops resolving at once, and rows other
+     * packages or platform plugins loaded stay as they were. An empty
+     * `byLocale` withdraws the package: that is the uninstall, and a version
+     * that ships no translations at all. `byLocale` may also be the package's
+     * list of bundles (`translations`, one `Record<locale, data>` each), loaded
+     * in list order as that many `loadTranslations` calls would be.
+     *
+     * Not on `II18nService` yet (#41419 adds it); callers probe for it, the
+     * way the authored-translation sync probes `replaceAuthoredTranslations`.
+     */
+    replacePackageTranslations(
+      packageId: string,
+      byLocale: Record<string, Record<string, unknown>> | ReadonlyArray<Record<string, unknown>>,
+    ): void {
+      const affected = new Set<string>();
+      for (let i = contributions.length - 1; i >= 0; i--) {
+        if (contributions[i].source !== packageId) continue;
+        affected.add(contributions[i].locale);
+        contributions.splice(i, 1);
+      }
+      for (const bundle of Array.isArray(byLocale) ? byLocale : [byLocale ?? {}]) {
+        for (const [locale, data] of Object.entries(bundle ?? {})) {
+          if (!data || typeof data !== 'object') continue;
+          const key = bundleKey(locale);
+          contributions.push({ source: packageId, locale: key, data: data as Record<string, unknown> });
+          affected.add(key);
+        }
+      }
+      for (const locale of affected) rebuildLocale(locale);
     },
 
     /**

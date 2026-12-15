@@ -68,6 +68,14 @@ export {
   ACTION_ERROR_TEMPLATE_ROOTS,
   actionConfirmTemplateRoots,
 } from './action-copy-template';
+// [#41301] The `${ctx.X}` scope an action `target` interpolates — the console's
+// runner and the action door fill (`browserTimeZone` among it); a documented list.
+export {
+  ACTION_TARGET_CONTEXT_MEMBERS,
+  ACTION_TARGET_CONTEXT_DESCRIPTIONS,
+  misspeltBrowserTimeZoneHole,
+  type ActionTargetContextMember,
+} from './action-target-context';
 // Action-param value validation (ADR-0104 D2)
 export * from './action-params.zod';
 export * from './page.zod';

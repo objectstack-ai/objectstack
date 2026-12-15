@@ -230,7 +230,7 @@ describe('RecordDetailView api handler — a declared same-origin click goes thr
     const { out, url, body } = await clickOnPage(RECALC, 200, { success: true, data: { recalculated: 1 } });
 
     expect(url.endsWith(`${DOOR}${OBJECT_NAME}/${RECALC.name}`)).toBe(true);
-    expect(body).toEqual({ recordId: RECORD_ID, params: {} });
+    expect(body).toEqual({ recordId: RECORD_ID, params: {}, browserTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
     expect(out).toEqual({ success: true, data: { recalculated: 1 }, reload: false });
   });
 
@@ -269,7 +269,7 @@ describe('RecordDetailView api handler — a declared same-origin click goes thr
     );
 
     expect(url.endsWith(`${DOOR}showcase_subtask/close_subtask`)).toBe(true);
-    expect(body).toEqual({ recordId: 'sub-7', params: {} });
+    expect(body).toEqual({ recordId: 'sub-7', params: {}, browserTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
   });
 
   it('an off-origin target is called directly', async () => {

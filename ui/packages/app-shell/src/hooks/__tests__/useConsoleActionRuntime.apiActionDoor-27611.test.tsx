@@ -29,6 +29,9 @@ import { render, screen, renderHook, act } from '@testing-library/react';
 import React from 'react';
 import { builtInLocales, registerBuiltInLocales } from '@object-ui/i18n/locales';
 
+/** objectstack#41301 — the zone this test's browser reports, which every door body carries. */
+const VIEWER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 const { navigateSpy } = vi.hoisted(() => ({ navigateSpy: vi.fn() }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => navigateSpy }));
 
@@ -178,7 +181,8 @@ describe('objectstack#27611 — a declared same-origin api click goes through th
     const req = sent();
     expect(req.url.endsWith(`${DOOR}sys_user/ban_user`)).toBe(true);
     expect(req.method).toBe('POST');
-    expect(req.body).toEqual({ recordId: 'u_target', params: { banReason: 'spam' } });
+    // objectstack#41301 — and the viewer's zone, which fills a `${ctx.browserTimeZone}` hole at the door.
+    expect(req.body).toEqual({ recordId: 'u_target', params: { banReason: 'spam' }, browserTimeZone: VIEWER_ZONE });
   });
 
   it('a switched-off action answers the door\'s 409 ACTION_DISABLED as its sentence, never the bare code', async () => {
@@ -221,7 +225,7 @@ describe('objectstack#27611 — a declared same-origin api click goes through th
 
     const req = sent();
     expect(req.url.endsWith(`${DOOR}sys_user/post_note`)).toBe(true);
-    expect(req.body).toEqual({ params: { text: 'hello' } });
+    expect(req.body).toEqual({ params: { text: 'hello' }, browserTimeZone: VIEWER_ZONE });
   });
 });
 
@@ -311,7 +315,7 @@ describe('objectstack#27611 — what the door answers once objectstack#27738 lan
 
     const req = sent();
     expect(req.url.endsWith(`${DOOR}sys_approval_request/approval_approve`)).toBe(true);
-    expect(req.body).toEqual({ recordId: 'req_1', params: { comment: 'ok', 'outputs.reason': 'within budget' } });
+    expect(req.body).toEqual({ recordId: 'req_1', params: { comment: 'ok', 'outputs.reason': 'within budget' }, browserTimeZone: VIEWER_ZONE });
     expect(out).toEqual({ success: true, data: { request: { id: 'req_1', record_title: 'Q4 budget' } }, reload: true });
   });
 });
