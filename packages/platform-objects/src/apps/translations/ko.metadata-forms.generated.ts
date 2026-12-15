@@ -3376,6 +3376,14 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Write Back",
         helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
+      "writeBack.object": {
+        label: "Object",
+        helpText: "The object whose records a run writes its answer to."
+      },
+      "writeBack.field": {
+        label: "Field",
+        helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
+      },
       trigger: {
         label: "Trigger",
         helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
