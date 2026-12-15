@@ -3477,7 +3477,7 @@ export async function ruledNarrowingArm({ body, paths, repo, stage, recordBody =
   const ref = readOneBareLine(body, RULING_REF_KEY, null);
   if (ref.state === 'missing') reasons.push(`the PR body carries no \`${RULING_REF_KEY}:\` line quoting the maintainer's words that chose this narrowing`);
   else if (ref.state !== 'read') reasons.push(`the PR body's \`${RULING_REF_KEY}:\` line is unreadable: ${ref.reason ?? 'no reason recorded'}`);
-  if (narrowingDeclarationsIn(body).length === 0) reasons.push('the PR body itself declares no narrowing — only a committed changeset does — and the battery owed on the head is read off the body\'s declaration when the seat lands it, so it would land unmeasured');
+  if (narrowingDeclarationsIn(body).length === 0) reasons.push('the PR body itself declares no narrowing — only a committed changeset does — and the battery owed on the head is read off the body\'s declaration when the seat lands it, so it would land unmeasured: the body declares it too, or the maintainer lands it');
   let governed;
   let pathsUnread = false;
   try {
@@ -3715,7 +3715,7 @@ export function renderNarrowedVerdict(verdict) {
       const human = entry.by === 'review'
         ? 'an authorized APPROVED review'
         : entry.by === 'ruled'
-          ? `the ruled-narrowing arm in its place (${RULED_NARROWING_RULING}: a \`${RULING_REF_KEY}:\` line, \`${RULING_REF_VERIFIED_KEY}: yes\` and \`Security-touching: no\` on its record, no governed path, no card ever labelled \`security\`)`
+          ? `the ruled-narrowing arm in its place (${RULED_NARROWING_RULING}: a \`${RULING_REF_KEY}:\` line and the narrowing declared in its body, \`${RULING_REF_VERIFIED_KEY}: yes\` and \`Security-touching: no\` on its record, no governed path, no card ever labelled \`security\`)`
           : "the maintainer's own enqueue from an authorized account";
       lines.push('', `  #${entry.pr} — ✅ declares a narrowing, and both halves are on record: ${human}, and a PASS contract review for its head (${entry.record?.where ?? 'a'} comment ${entry.record?.id ?? '(no id)'}).`, ...declared(entry));
     } else {
@@ -3755,7 +3755,8 @@ export function renderNarrowedVerdict(verdict) {
     '           maintainer\'s own "Merge when ready" from such an account (2026-10-26); a dismissed, superseded or',
     '           unauthorized approval never counts, and ⛔ no seat enqueues under such an account in its place —',
     `           OR, in its place, the ruled-narrowing arm (${RULED_NARROWING_RULING}): ONE bare \`${RULING_REF_KEY}:\` line in the`,
-    '           body quoting the maintainer\'s words that chose this narrowing, no governed path, no card ever labelled `security`,',
+    '           body quoting the maintainer\'s words that chose this narrowing, the narrowing declared in that body (a changeset',
+    '           alone is not enough), no governed path, a card named and no card it names ever labelled `security`,',
     `           and the record below reading \`${RULING_REF_VERIFIED_KEY}: yes\` and \`Security-touching: no\` (no \`Tier-evidence: declared\` line);`,
     `        2. the record half: a \`## Contract review\` comment on ${REVIEW_OF_RECORD_LOCATION} naming the CURRENT head, standing at the`,
     '           tier its face maps to (`Served-tier:`), one `**VERDICT: PASS**`, no FAIL and no open must-fix or should-fix.',

@@ -2305,7 +2305,7 @@ async function handoffGate(c) {
     const arm = await (deps.ruledArm ?? handoffRuledArm)({ doCall, repo, body, paths, pair, recognisers, pull: pull.json });
     if (arm.unread) return stop(unread(`whether the ruled-narrowing arm clears it is unknown: ${arm.reasons.join('; ')}`));
     if (arm.holds) {
-      return stop(refuse(`the ruled-narrowing arm clears it with no human approval (${RULED_NARROWING_RULING}): its \`Ruling-ref:\` line, PASS comment ${pass.id} reading \`Ruling-ref-verified: yes\` and \`Security-touching: no\`, no governed path and no card ever labelled \`security\` — nobody is owed a hand-off; the seat lands it with --land once every check is green`));
+      return stop(refuse(`the ruled-narrowing arm clears it with no human approval (${RULED_NARROWING_RULING}): its \`Ruling-ref:\` line, the narrowing its body declares, PASS comment ${pass.id} reading \`Ruling-ref-verified: yes\` and \`Security-touching: no\`, no governed path and no card ever labelled \`security\` — nobody is owed a hand-off; the seat lands it with --land once every check is green`));
     }
     record(`[${stamp()}] ② ruled-narrowing arm ✗ — ${arm.reasons.join('; ')}: the maintainer is handed it`);
   }
