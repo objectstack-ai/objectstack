@@ -324,3 +324,114 @@ describe('the enlarged state is the active tab (objectstack#27524, Target 9)', (
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('a built-in tab sits where the served relatedLists places it (objectstack#41320)', () => {
+  const APPROVALS = { count: 1, node: { approvals: { available: true, requests: [{ id: 'r1' }] } } };
+  const declaredColumns = (relatedLists?: unknown[]) =>
+    buildDefaultPageColumns(
+      buildDefaultPageSchema({ name: 'lead', fields: {}, enable: { files: true }, ...(relatedLists ? { relatedLists } : {}) } as any, {
+        related: RELATED,
+        hideDiscussion: false,
+        approvals: APPROVALS,
+      }),
+    )!;
+  const row = (columns: ReturnType<typeof declaredColumns>, arranged?: ReturnType<typeof editRelatedArrangement>) => {
+    render(
+      <RecordPageColumns
+        tier="wide"
+        columns={columns}
+        relatedArrangement={arranged}
+        onRelatedArrangementChange={vi.fn()}
+        onEnlargeRelated={vi.fn()}
+      />,
+    );
+    return tabIds();
+  };
+
+  it('附件 and 审批 listed among the lists are drawn there, each where the list puts it', () => {
+    expect(row(declaredColumns(['sys_approval_request', 'task', 'sys_attachment', 'note', 'call']))).toEqual([
+      'overview', 'approvals', 'task.lead_id', 'attachments', 'note.parent_id', 'call.lead_id', RECORD_PAGE_TIMELINE_PANEL,
+    ]);
+  });
+
+  it('the row draws the strip the synthesizer wrote: same order, tab for tab', () => {
+    const relatedLists = ['task', 'sys_attachment', 'call', 'sys_approval_request', 'note'];
+    const strip = buildDefaultPageSchema({ name: 'lead', fields: {}, enable: { files: true }, relatedLists } as any, {
+      related: RELATED,
+      hideDiscussion: false,
+      approvals: APPROVALS,
+    });
+    const tabs = (strip.regions[0].components.find((n: any) => n.type === 'page:tabs').properties.items as any[])
+      .map((item) => (item.value === 'details' ? 'overview' : item.value.replace(/^related:/, '')));
+    expect(row(declaredColumns(relatedLists))).toEqual(tabs);
+  });
+
+  it('CONTROL: undeclared, the row is as before — every list, then 附件, 审批 and 动态 last', () => {
+    expect(row(declaredColumns())).toEqual([
+      'overview', 'task.lead_id', 'note.parent_id', 'call.lead_id', 'attachments', 'approvals', RECORD_PAGE_TIMELINE_PANEL,
+    ]);
+  });
+
+  it('CONTROL: declared with the built-ins unlisted or closing the list, they close the row as before', () => {
+    expect(row(declaredColumns(['call', 'task', 'note', 'sys_attachment']))).toEqual([
+      'overview', 'call.lead_id', 'task.lead_id', 'note.parent_id', 'attachments', 'approvals', RECORD_PAGE_TIMELINE_PANEL,
+    ]);
+  });
+
+  it('动态 listed among the lists is drawn there, on the wide page and on a phone (the stack)', () => {
+    const declared = declaredColumns(['task', 'sys_activity', 'note', 'call']);
+    const expected = ['overview', 'task.lead_id', RECORD_PAGE_TIMELINE_PANEL, 'note.parent_id', 'call.lead_id', 'approvals'];
+    expect(row(declared)).toEqual(expected);
+    cleanup();
+    render(<RecordPageColumns tier="stack" columns={declared} onEnlargeRelated={vi.fn()} />);
+    expect(tabIds()).toEqual(expected);
+  });
+
+  it('动态 between a list and a built-in keeps its side of each: the row is the strip, tab for tab', () => {
+    const relatedLists = ['task', 'sys_activity', 'sys_attachment', 'note', 'sys_approval_request', 'call'];
+    expect(row(declaredColumns(relatedLists))).toEqual([
+      'overview', 'task.lead_id', RECORD_PAGE_TIMELINE_PANEL, 'attachments', 'note.parent_id', 'approvals', 'call.lead_id',
+    ]);
+    const strip = buildDefaultPageSchema({ name: 'lead', fields: {}, enable: { files: true }, relatedLists } as any, {
+      related: RELATED,
+      hideDiscussion: false,
+      approvals: APPROVALS,
+    });
+    const tabs = (strip.regions[0].components.find((n: any) => n.type === 'page:tabs').properties.items as any[])
+      .map((item) => (item.value === 'details' ? 'overview' : item.value.replace(/^related:/, '')));
+    expect(tabIds()).toEqual(tabs);
+  });
+
+  it("a list the reader hid ahead of 动态 no longer counts: 动态 moves up with the lists after it", () => {
+    const declared = declaredColumns(['task', 'sys_activity', 'note', 'call']);
+    const hidden = editRelatedArrangement(['task.lead_id', 'note.parent_id', 'call.lead_id'], undefined, { kind: 'hide', id: 'task.lead_id' }, Date.now());
+    expect(row(declared, hidden)).toEqual([
+      'overview', RECORD_PAGE_TIMELINE_PANEL, 'note.parent_id', 'call.lead_id', 'approvals',
+    ]);
+  });
+
+  it('CONTROL: 动态 listed last, or unlisted, closes the row as before', () => {
+    expect(row(declaredColumns(['task', 'note', 'call', 'sys_attachment', 'sys_approval_request', 'sys_activity']))).toEqual([
+      'overview', 'task.lead_id', 'note.parent_id', 'call.lead_id', 'attachments', 'approvals', RECORD_PAGE_TIMELINE_PANEL,
+    ]);
+    cleanup();
+    expect(row(declaredColumns(['task', 'sys_attachment', 'note', 'call']))).toEqual([
+      'overview', 'task.lead_id', 'attachments', 'note.parent_id', 'call.lead_id', 'approvals', RECORD_PAGE_TIMELINE_PANEL,
+    ]);
+  });
+
+  it("the reader's arrangement moves and hides the lists around a built-in that keeps its place", () => {
+    const declared = declaredColumns(['task', 'sys_attachment', 'note', 'call']);
+    const lists = ['task.lead_id', 'note.parent_id', 'call.lead_id'];
+    const moved = editRelatedArrangement(lists, undefined, { kind: 'move', id: 'call.lead_id', to: 0 }, Date.now());
+    expect(row(declared, moved)).toEqual([
+      'overview', 'call.lead_id', 'attachments', 'task.lead_id', 'note.parent_id', 'approvals', RECORD_PAGE_TIMELINE_PANEL,
+    ]);
+    cleanup();
+    // A hidden list ahead of it no longer counts: 附件 moves up with the lists after it.
+    const hidden = editRelatedArrangement(lists, undefined, { kind: 'hide', id: 'task.lead_id' }, Date.now());
+    expect(row(declared, hidden)).toEqual([
+      'overview', 'attachments', 'note.parent_id', 'call.lead_id', 'approvals', RECORD_PAGE_TIMELINE_PANEL,
+    ]);
+  });
+});

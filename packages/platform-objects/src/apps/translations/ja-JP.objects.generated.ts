@@ -520,6 +520,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "SSO プロバイダー",
         help: "このセッションのサインインに使われた SSO プロバイダー（ある場合）。そのプロバイダーを削除するとセッションは終了します。システム管理。"
       },
+      sso_provider_recorded: {
+        label: "サインイン記録済み",
+        help: "このセッションがサインイン方法（SSO プロバイダー、またはなし）を記録しているかどうか。システム管理。提供されることはありません。"
+      },
       active_organization_id: {
         label: "アクティブ組織"
       },

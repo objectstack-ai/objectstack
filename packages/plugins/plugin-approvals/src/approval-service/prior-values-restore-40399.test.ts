@@ -15,6 +15,8 @@ import {
   restorePriorValues,
   restoreRefusalCause,
   restoreRefusalCauseOfNote,
+  restoreRefusedNoteText,
+  restoreRefusedRuleOfNote,
   RESTORE_PLATFORM_REFUSALS,
   type PriorValuesRestoreHost,
 } from './prior-values-restore.js';
@@ -279,6 +281,21 @@ describe('#40399 N1: each cause of a refused restore has its own sentence', () =
     expect(row.comment).toBe('The values before submission were not put back: the write was refused.');
     expect(restoreRefusalCauseOfNote(row.comment)).toBe('app');
     expect(restoreRefusalCause(outcome?.refusal)).toBe('app');
+  });
+
+  it('the rule an app refusal names reads back off the sentence that names it, and off no other', () => {
+    for (const rule of ['lock_amount', "o'brien_rule", 'rule by rule \'x\'']) {
+      const note = restoreRefusedNoteText({ constraint: { rule } });
+      expect(restoreRefusalCauseOfNote(note)).toBe('app');
+      expect(restoreRefusedRuleOfNote(note)).toBe(rule);
+    }
+    // A field's constraint names it too, as restoreRefusedNoteText reads it.
+    expect(restoreRefusedRuleOfNote(restoreRefusedNoteText({ fields: [{ constraint: { rule: 'min_amount' } }] }))).toBe('min_amount');
+    expect(restoreRefusedRuleOfNote(restoreRefusedNoteText(new Error('Amount may not go down')))).toBeUndefined();
+    for (const cause of ['unreadable', 'kept_changing', 'unguarded'] as const) {
+      expect(restoreRefusedRuleOfNote(restoreRefusedNoteText(undefined, cause))).toBeUndefined();
+    }
+    for (const other of [undefined, null, '', 'by rule \'x\'.', 42]) expect(restoreRefusedRuleOfNote(other)).toBeUndefined();
   });
 
   it('the administrators\' notice: four causes, four bodies, in English and in Chinese; only the app\'s blames a rule or a hook', async () => {

@@ -520,6 +520,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "SSO-Anbieter",
         help: "Der SSO-Anbieter, über den diese Sitzung angemeldet wurde, falls vorhanden. Das Löschen dieses Anbieters beendet die Sitzung. Vom System verwaltet."
       },
+      sso_provider_recorded: {
+        label: "Anmeldung erfasst",
+        help: "Ob diese Sitzung erfasst, wie sie angemeldet wurde (ihren SSO-Anbieter oder keinen). Vom System verwaltet; wird nie ausgeliefert."
+      },
       active_organization_id: {
         label: "Aktive Organisation"
       },

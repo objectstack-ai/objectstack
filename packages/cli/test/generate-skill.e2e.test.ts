@@ -188,7 +188,8 @@ beforeAll(async () => {
     const probe = join(dir, 'parse-probe.ts');
     writeFileSync(
       probe,
-      `import skill from './src/skills/${writtenName}';\n`
+      // The scaffold exports its binding by name only (`scaffoldBinding`).
+      `import { LeadQualificationSkill as skill } from './src/skills/${writtenName}';\n`
       + 'process.stdout.write(JSON.stringify(skill));\n',
     );
     parseProbe = await runChild(TSX, [probe], dir);
@@ -321,10 +322,9 @@ describe('[#11071] the same rule reaches the other generators, end to end', () =
     const objectBarrel = readFileSync(join(objectDir, 'index.ts'), 'utf-8');
     // Rebuilt from the metadata name rather than the filename, this would read
     // `'./customer'` and resolve to nothing. The line re-exports the scaffold's
-    // named binding, the starter's barrel shape (`exportsByName` on the `object`
-    // generator, commit 0dac4dcf3).
+    // PascalCase binding by name, the starter's barrel shape.
     expect(objectBarrel).toContain(
-      `export { customer } from './${written.replace(/\.ts$/, '.js')}';`,
+      `export { Customer } from './${written.replace(/\.ts$/, '.js')}';`,
     );
   });
 });

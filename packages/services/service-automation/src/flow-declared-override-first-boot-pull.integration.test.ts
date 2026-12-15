@@ -106,11 +106,19 @@ const otherStack = () =>
  * Whether, and before or after the shipping package, OTHER is registered: as code packages in `init()`, or
  * [M2] installed, at `kernel:ready` as the install-local rehydrate does (`installed-both`: BASE too, in that order).
  */
-type Second = 'none' | 'before' | 'after' | 'installed-after' | 'installed-both' | 'installed-both-reversed';
+type Second = 'none' | 'before' | 'after' | 'installed-after' | 'installed-both' | 'installed-both-reversed' | 'hr';
 
-type Row = 'override' | 'legacy' | 'other-override';
+/** [#34402 R2] A package of its own namespace that ships no flow and has no claim on BASE: its FLOW row is its own item. */
+const HR = 'com.acme.hr';
+const hrStack = () =>
+    defineStack({ manifest: { ...pluginManifest(HR), namespace: 'hr', name: 'hr' } } as never, { strict: false }) as Record<string, unknown>;
+
+type Row = 'override' | 'legacy' | 'other-override' | 'hr-own';
 
 const storedRow = (row: Row) =>
+    row === 'hr-own'
+        ? { id: 'meta_hr_own', name: FLOW, type: 'flow', state: 'active', package_id: HR, metadata: JSON.stringify(ticketFlow('HR-OWN')) }
+        :
     // [#32613] OTHER's declared override, in OTHER's own pair.
     row === 'other-override'
         ? {
@@ -210,6 +218,7 @@ async function boot(
             if (ledger) ctx.getService<ObjectQL>('objectql').registry.registerObject(SysMetadataActivation as never, 'qa-31696-ledger', 'qa-31696-ledger');
             const manifests = ctx.getService<{ register(m: unknown): Promise<void> }>('manifest');
             const registerStack = (stack: Record<string, unknown>) => manifests.register({ ...(stack.manifest as object), ...stack });
+            if (second === 'hr') await registerStack(hrStack());
             if (second === 'before') await registerStack(otherStack());
             if (!second.startsWith('installed-both')) await registerStack(shippingStack(base));
             if (second === 'after') await registerStack(otherStack());
@@ -246,7 +255,7 @@ async function measuredBoot(
     const file = join(dir, 'store.db');
     const first = await boot(file, async (ql) => {
         for (const row of rows) await ql.insert('sys_metadata', storedRow(row), { context: SYS } as never);
-    }, 'none', false, base);
+    }, second === 'hr' ? 'hr' : 'none', false, base);
     await first.kernel.shutdown();
     kernels.splice(kernels.indexOf(first.kernel), 1);
     const warn = vi.spyOn(ObjectLogger.prototype, 'warn');
@@ -522,5 +531,38 @@ describe('[#31696] a name a second package also ships: each package\'s flow is a
                 `an override in '${PAIR}' (overrides: { package: '${BASE}', basedOn }), or save it under a new name.`,
         ]);
         expect(collisionMeta).toEqual([{ flow: FLOW, armed: { source: 'package', packageId: BASE }, shadowed: [{ source: 'runtime' }] }]);
+    });
+});
+
+/**
+ * [#34402 R2, seat L2 7701777582 flow arming; #41306] hr, a package of its
+ * own namespace with no claim on BASE, stores its own FLOW: its own item
+ * (ruling A 7666203447), so two packages hold the name. R2 registers the row
+ * in hr's overlay slot rather than letting it contest the bare slot.
+ * FROM (`main` b5470232): the boot pull and the `kernel:ready` re-sync named
+ * both holders and armed NEITHER, so no definition dispatched. TO (#41306):
+ * each is armed in its own `(package, name)` slot and a record change runs
+ * both, while the bare name, which no caller-less read can choose, stays
+ * refused naming both. Both registration orders, the re-sync and the
+ * controls: `flow-own-item-slot-arming.integration.test.ts`.
+ */
+describe("[#34402 R2, #41306] an unrelated package's own flow of a shipped name: each armed in its own slot", () => {
+    it("BASE's flow and hr's flow are both armed and dispatched; the bare name names both", async () => {
+        let slotsAtPull: Record<string, string | undefined> | undefined;
+        const { fired, automation, collisions } = await measuredBoot(['hr-own'], async (ql, engine) => {
+            slotsAtPull = Object.fromEntries(engine.getFlowSlots(FLOW).map((slot) => [
+                slot.packageId, (engine.getFlowSlot(slot.packageId, FLOW) as { label?: string } | null)?.label,
+            ]));
+            await insertTicket(ql, 'hr own row');
+        }, 'hr');
+        expect(automation.packagedFlowSlotOwner(FLOW, BASE), "control: the loader's set holds BASE's flow").toBe(BASE);
+        expect(slotsAtPull).toEqual({ [BASE]: 'BASE', [HR]: 'HR-OWN' });
+        // `fired` reads each binding's key by the bare getFlow, which a slot key does not answer: two firings.
+        expect(fired).toHaveLength(2);
+        expect((automation.getFlowSlot(BASE, FLOW) as { label?: string } | null)?.label).toBe('BASE');
+        expect((automation.getFlowSlot(HR, FLOW) as { label?: string } | null)?.label).toBe('HR-OWN');
+        await expect(automation.getFlow(FLOW)).rejects.toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+        expect(automation.getShadowedFlows()).toEqual([]);
+        expect(collisions).toEqual([]);
     });
 });

@@ -31,8 +31,9 @@
  *
  * ## What this seam does not cover, and why it need not
  *
- * - **A host `secondaryStorage`** (`storeInDatabase: true`, see
- *   `auth-manager-auth-instance.ts`): better-auth still writes the cache copy
+ * - **A better-auth `secondaryStorage`** with `verification.storeInDatabase`,
+ *   reachable only through a host-built `authInstance` (the host session store
+ *   option is retired, `host-session-cache-retired.ts`): better-auth still writes the cache copy
  *   of a vetoed row and treats it as created, so the request mails a link
  *   that lives in the cache only. The answer is the same uniform `200`, so the
  *   door still says nothing about the account; only the row is missing.

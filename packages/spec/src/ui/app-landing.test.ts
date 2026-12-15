@@ -84,10 +84,11 @@ describe('app.landing — refused at parse, at the entry\'s own path', () => {
     ['group', 'grp_service'],
     ['action', 'nav_new_case'],
     ['separator', 'sep_one'],
-    // A `url` entry leaves the app; the app-root landing is an in-app redirect,
-    // so a `url` landing would land nobody (#28450).
+    // A `url` entry opens its address as written (an in-app path included),
+    // never as a route of this app; the app-root landing is a redirect to a
+    // route of this app, so a `url` landing would land nobody (#28450).
     ['url', 'nav_help_site'],
-  ])('refuses an item naming a `%s` entry, which opens no page inside the app', (type, item) => {
+  ])('refuses an item naming a `%s` entry, which the landing redirect cannot open', (type, item) => {
     const issues = issuesOf(AppSchema.safeParse(app({ landing: [{ item, visible: 'true' }] })));
     expect(issues).toHaveLength(1);
     expect(issues[0]).toMatchObject({ code: 'custom', path: 'landing.0.item' });

@@ -339,16 +339,12 @@ export function getOtpSendGuard(this: Pick<EmailSmsDeliveryHost, '_otpSendGuard'
     const otpCfg = this.config.phoneOtp ?? {};
     // WHERE the budget is counted decides whether it is a budget at all
     // (#4790): counted per process, a declared "5 per hour" is 5×N across N
-    // nodes. Precedence, most deliberate first:
-    //  1. a host-supplied `secondaryStorage` — an explicit cross-node KV;
-    //  2. `sharedCounterStore` — AuthPlugin's lazily-resolved kernel `cache`,
-    //     which also announces the degraded (no cache) case loudly;
-    //  3. neither → the guard's own bounded per-process store.
-    const storeOption = this.config.secondaryStorage
-      ? { storage: this.config.secondaryStorage }
-      : this.config.sharedCounterStore
-        ? { resolveStore: this.config.sharedCounterStore }
-        : {};
+    // nodes. `sharedCounterStore` — AuthPlugin's lazily-resolved kernel
+    // `cache`, which also announces the degraded (no cache) case loudly;
+    // absent → the guard's own bounded per-process store.
+    const storeOption = this.config.sharedCounterStore
+      ? { resolveStore: this.config.sharedCounterStore }
+      : {};
     this._otpSendGuard = new OtpSendGuard({
       ...(otpCfg.cooldownSeconds != null ? { cooldownSeconds: otpCfg.cooldownSeconds } : {}),
       ...(otpCfg.maxPerHour != null ? { maxPerHour: otpCfg.maxPerHour } : {}),

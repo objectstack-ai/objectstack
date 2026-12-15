@@ -566,7 +566,8 @@ const DetailsWidthHandle: React.FC<{
  * The synthesized default record page, laid out by the width it has
  * (objectstack#26678; one rule since objectstack#27524, Target 6): one record
  * header, the record's tab row (objectstack#35595: 「详情」, one tab per
- * related list in the reader's arrangement, 附件, 审批, then 动态 last — every
+ * related list in the reader's arrangement, 附件, 审批, then 动态 last, a
+ * built-in the served `relatedLists` places earlier at its place — every
  * tab there at first paint, an empty list muted with no number, the width the
  * row's only fold), then the open tab's face drawn the full width. A page with
  * only the details draws no tab row.
@@ -742,11 +743,30 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     label: fieldTabTitle(tab),
     ...(tab.icon ? { icon: tab.icon } : {}),
   })));
-  otherTabs.push(...resolved.order.map(arrangedTab));
+  // objectstack#41320 (ADR-0035's amendment of 2026-11-20) — a built-in tab
+  // holds the place the strip gives it (the served `relatedLists`): after as
+  // many related tabs as precede it there, less those the reader hid. The
+  // reader's arrangement moves and hides related tabs only. Unlisted or
+  // undeclared, the built-ins follow every related tab, 动态 last
+  // (objectstack#34590); the stream's place is the partition's `timelineAt`.
+  const builtinAt = (index: number) => {
+    const ahead = new Set(columns.related.slice(0, index).map(relatedNodeId));
+    return { index, at: resolved.order.filter((id) => ahead.has(id)).length };
+  };
+  const builtins: Array<{ index: number; at: number; tab: RecordTab }> = [];
+  if (attachmentsNode) builtins.push({ ...builtinAt(columns.related.indexOf(attachmentsNode)), tab: { id: RECORD_TAB_ATTACHMENTS, label: attachmentsTitle, count: attachmentCount } });
+  if (approvalsNode) builtins.push({ ...builtinAt(columns.related.indexOf(approvalsNode)), tab: { id: RECORD_TAB_APPROVALS, label: approvalsTitle, dot: approvalPending } });
+  // The stream sits before the related node at `timelineAt`: half a place
+  // ahead of a built-in the strip puts right after it.
+  const timelineSlot = columns.timelineAt === undefined
+    ? { index: Infinity, at: Infinity }
+    : { ...builtinAt(columns.timelineAt), index: columns.timelineAt - 0.5 };
+  if (hasTimeline) builtins.push({ ...timelineSlot, tab: { id: RECORD_PAGE_TIMELINE_PANEL, label: timelineTitle, count: streamCount } });
+  builtins.sort((a, b) => a.at - b.at || a.index - b.index);
+  const builtinsAt = (slot: number) => builtins.filter((b) => b.at === slot).map((b) => b.tab);
+  resolved.order.forEach((id, index) => otherTabs.push(...builtinsAt(index), arrangedTab(id, index)));
   if (bodyTableNode) otherTabs.push({ id: enlargedRelated!, label: relatedNodeTitle(bodyTableNode) });
-  if (attachmentsNode) otherTabs.push({ id: RECORD_TAB_ATTACHMENTS, label: attachmentsTitle, count: attachmentCount });
-  if (approvalsNode) otherTabs.push({ id: RECORD_TAB_APPROVALS, label: approvalsTitle, dot: approvalPending });
-  if (hasTimeline) otherTabs.push({ id: RECORD_PAGE_TIMELINE_PANEL, label: timelineTitle, count: streamCount });
+  otherTabs.push(...builtins.filter((b) => b.at >= resolved.order.length).map((b) => b.tab));
   const hiddenTabs = resolved.hidden.map(panelTab);
 
   // ── Pinned or not: the page content's own width decides ────────────────

@@ -478,7 +478,7 @@
  *     `Rule-change-verified:` line equal to the declared value
  *     (`ruleChangeRecordVerdict`), and a record carried across a head move must
  *     not have crossed a `.claude/**` hunk (`ruleChangeCarryRefusal`);
- *   - the four guard instruments and this guard's own workflow file are plain
+ *   - the guard instruments and this guard's own workflow file are plain
  *     Tier H rows of the register, so nothing here names them;
  *   - the `pull_request` early-warning leg reads the body its event payload
  *     carries (the body as of the event: an edit after it is read by the next
@@ -763,6 +763,9 @@ import {
   deferredFrom,
   firstPassDecision,
   firstPassExit,
+  GUARD_CORE_ROOTS,
+  staticImportClosure,
+  staticImportsIn,
   judgedTreeFrom,
   judgmentPassFrom,
   queueInstrumentReasons,
@@ -841,7 +844,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⚖️ #35321: a declared narrowing lands like Tier H — an authorized approval AND a PASS record': 24,
   // The queue leg's instruments come from the base (maintainer ruling 2026-11-21, option A): the readers, the YAML,
   // and the regression fixture with its control.
-  '⚖️ the queue leg judges a change with the base\'s instruments': 40,
+  '⚖️ the queue leg judges a change with the base\'s instruments': 43,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -4559,7 +4562,7 @@ export async function selfTest() {
   assert('an-unapproved-workflow-PR-is-REFUSED-at-the-queue-on-the-Tier-H-terminal', wfRefused.exitCode === EXIT_REFUSED_UNAPPROVED && renderGuardVerdict(wfRefused).includes(WF) && /landing tier: H/.test(renderGuardVerdict(wfRefused)), renderGuardVerdict(wfRefused));
   assert('and-an-authorized-approval-on-the-head-clears-it', run('merge_group', [row(23043, [WF])], new Map([[23043, authorizedPass()]])).exitCode === EXIT_CLEAR);
   const wfClearText = renderGuardVerdict(run('merge_group', [row(3, ['.github/ISSUE_TEMPLATE/bug.md'])]));
-  assert('the-clear-words-count-the-rows-that-govern-THIS-repository-and-name-it', /17 surfaces govern objectstack/.test(wfClearText), wfClearText);
+  assert('the-clear-words-count-the-rows-that-govern-THIS-repository-and-name-it', /24 surfaces govern objectstack/.test(wfClearText), wfClearText);
   const threw = (fn) => { try { fn(); return null; } catch (error) { return error; } };
   assert('⛔ decomposeGovernedWork-without-a-repository-is-an-ERROR-never-a-clear', threw(() => decomposeGovernedWork([row(1, [WF])])) instanceof TypeError && /decomposeGovernedWork wants the repository/.test(threw(() => decomposeGovernedWork([row(1, [WF])])).message));
   const liftRejects = await liftGeneratedExceptions('/w', 'base', [], []).then(() => null, (error) => error);
@@ -6370,6 +6373,36 @@ export async function selfTest() {
         /^\s*node-version-file:\s*\.nvmrc\s*$/m.test(prNode.body) && firstPass !== undefined && queueNode.i < firstPass.i,
       JSON.stringify(setupNode.map((s) => s.body)),
     );
+    // S1 (option D, 2026-12-14): every module the guard, the register and the instruments import statically — the
+    // whole closure, read off the sources — is a Tier H register row of this repository, so the core set cannot drift.
+    const readRel = (rel) => readFileSync(join(repoRoot, rel), 'utf8');
+    const isCoreRow = (register) => (p) => register.some((r) => r.exact === p && r.tier === GOVERNED_TIER_H && Array.isArray(r.repos) && r.repos.includes('objectstack'));
+    const unrowed = (closure, register) => closure.filter((p) => !isCoreRow(register)(p));
+    const core = staticImportClosure(GUARD_CORE_ROOTS, readRel);
+    assert(
+      '⭐ S1: every static import of the guard, the register and the instruments — transitively — is a Tier H register row',
+      core.length >= GUARD_CORE_ROOTS.length + 6 && unrowed(core, GOVERNED_SURFACES).length === 0,
+      JSON.stringify({ unrowed: unrowed(core, GOVERNED_SURFACES), core }),
+    );
+    assert(
+      'S1 control: the closure follows a transitive edge, and a register one row short names that file',
+      core.includes('scripts/cli-build-prerequisite.mjs') && !staticImportsIn(readRel(GUARD_CORE_ROOTS[1])).some((s) => s.endsWith('cli-build-prerequisite.mjs')) &&
+        JSON.stringify(unrowed(core, GOVERNED_SURFACES.filter((r) => r.exact !== 'scripts/git-env.mjs'))) === JSON.stringify(['scripts/git-env.mjs']),
+      JSON.stringify(core),
+    );
+    const throwsOnMissing = (() => {
+      try {
+        staticImportClosure(['a.mjs'], (rel) => (rel === 'a.mjs' ? "import { x } from './missing.mjs';\n" : readFileSync(join(repoRoot, '.no-such-dir', rel), 'utf8')));
+        return false;
+      } catch {
+        return true;
+      }
+    })();
+    assert(
+      'S1 control: a static import is read in every spelling; a dynamic import, a comment and a string are not; an import that reads nowhere throws',
+      JSON.stringify(staticImportsIn("import a from './a.mjs';\nimport {\n  b,\n} from '../b.mjs';\nexport { c } from './c.mjs';\nimport './d.mjs';\nconst e = await import('./e.mjs');\n// import f from './f.mjs';\n  import g from './g.mjs';\nimport h from 'node:fs';\n")) ===
+        JSON.stringify(['./a.mjs', '../b.mjs', './c.mjs', './d.mjs']) && throwsOnMissing,
+    );
 
     // The pass readers and the first pass's decision.
     const passThrows = (() => {
@@ -7313,7 +7346,7 @@ export async function selfTest() {
     const live = codeownersMirrorVerdict({ text: onDisk });
     assert('⭐ the-file-on-disk-mirrors-the-register-and-the-approver-list', live.ok, live.problems.join(' | '));
     assert('every-Tier-H-row-that-governs-this-repository-is-a-pattern-the-file-carries-or-an-arm-row-it-leaves-out', live.tierHPatterns.length + live.armPatterns.length === governedSurfacesFor(REPO).filter((s) => s.tier === GOVERNED_TIER_H).length && live.tierHPatterns.every((p) => live.rows.some((r) => r.pattern === p)) && live.armPatterns.every((p) => !live.rows.some((r) => r.pattern === p)), JSON.stringify([live.tierHPatterns, live.armPatterns]));
-    assert('the-patterns-are-the-register-rows-root-anchored-prefix-or-exact', live.tierHPatterns.join() === '/AGENTS.md,/CLAUDE.md,/docs/NORTH-STAR.md,/.github/workflows/,/scripts/pm/check-governed-merges.mjs,/scripts/pm/check-governed-queue-guard.mjs,/scripts/pm/record-recognisers.mjs,/scripts/pm/dispatch-gates.mjs,/ui/docs/adr/,/ui/.claude/,/ui/AGENTS.md,/ui/CLAUDE.md,/ui/.github/workflows/', live.tierHPatterns.join());
+    assert('the-patterns-are-the-register-rows-root-anchored-prefix-or-exact', live.tierHPatterns.join() === '/AGENTS.md,/CLAUDE.md,/docs/NORTH-STAR.md,/.github/workflows/,/scripts/pm/check-governed-merges.mjs,/scripts/pm/check-governed-queue-guard.mjs,/scripts/pm/record-recognisers.mjs,/scripts/pm/dispatch-gates.mjs,/scripts/pm/governed-instruments.mjs,/scripts/pm/clause2-line.mjs,/scripts/pm/git-history.mjs,/scripts/git-env.mjs,/scripts/invoked-as.mjs,/scripts/import-prerequisite.mjs,/scripts/cli-build-prerequisite.mjs,/ui/docs/adr/,/ui/.claude/,/ui/AGENTS.md,/ui/CLAUDE.md,/ui/.github/workflows/', live.tierHPatterns.join());
     // Ruling record 6891850019: the rows carrying the low-risk arm leave the file — read off the register's `lowRisk`, never a list here.
     assert('⭐ the-arm-patterns-are-the-register-rows-carrying-the-low-risk-arm-here', live.armPatterns.join() === '/docs/adr/,/skills/,/ui/skills/' && live.armPatterns.join() === governedSurfacesFor(REPO).filter((s) => s.tier === GOVERNED_TIER_H && s.lowRisk?.repos?.includes(REPO)).map((s) => `/${s.prefix ?? s.exact}`).join(), live.armPatterns.join());
     assert('every-line-on-disk-names-every-approver-spelled-as-a-login', live.rows.every((r) => GOVERNED_APPROVERS.every((a) => r.owners.includes(`@${a}`))) && live.rows.length >= live.tierHPatterns.length, JSON.stringify(live.rows));

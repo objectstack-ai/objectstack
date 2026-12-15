@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { PACKAGE_SCOPED_TYPES } from '@objectstack/metadata-core';
 import { SchemaRegistry } from './registry.js';
 import { MetadataFacade } from './metadata-facade.js';
 
@@ -311,5 +312,87 @@ describe('#7221 — MetadataFacade.unregisterPackage', () => {
 
     expect(await facade.get('page', 'home')).toMatchObject({ title: 'Tenant edit' });
     expect(warn.mock.calls.some(([m]) => String(m).includes('page/home'))).toBe(true);
+  });
+});
+
+/**
+ * [#41195, ADR-0150 D4, ruling 7666203447 option A] A package's stored row of a
+ * name sits in that package's overlay slot, beside another package's code item
+ * of the same name. Uninstalling the first package takes its row out of the
+ * running registry, as it takes its code items: the row no longer holds the
+ * name and is read at no address, with no restart. Before, the slot stayed:
+ * the uninstalled package was still counted as a holder of the name (the read
+ * naming no package refused naming it), and at the other package's address
+ * the protocol served its row. A package-less row in the bare slot stays
+ * (the ADR-0005 ruling above), and so does another package's slot.
+ */
+describe('#41195 — an uninstalled package takes its stored rows out of the running registry', () => {
+  const CRM = 'com.qa.crm';
+  const HR = 'com.qa.hr';
+  /** A package id that `HR` is a prefix of: its slot is not `HR`'s. */
+  const HR_TWO = 'com.qa.hr2';
+  const X = 'qa_shared_x';
+  const NUL = '\u0000';
+
+  const setUp = (type: string) => {
+    const reg = quiet();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const [id, namespace] of [[CRM, 'crm'], [HR, 'hr'], [HR_TWO, 'hrtwo']]) {
+      reg.installPackage({ id, name: id, version: '1.0.0', type: 'app', namespace } as any, 'authored');
+    }
+    reg.registerItem(type, bodyOf(type, 'CRM-SHIPPED'), 'name', CRM);
+    reg.registerItem(type, { ...bodyOf(type, 'HR-OWN'), _packageId: HR }, 'name', undefined, { storedRowPackage: HR });
+    return reg;
+  };
+  /** A body of `type` that its registration accepts: an action is stored as its schema parse. */
+  const bodyOf = (type: string, label: string): any => ({
+    name: X, label, ...(type === 'action' ? { type: 'script', body: { language: 'expression', source: '1 + 1' } } : {}),
+  });
+  /** The labels in the bare slot of the name (a bundled type's members too): package-less rows. */
+  const bareLabelsOf = (reg: SchemaRegistry, type: string) => [...((reg as any).metadata.get(type)?.entries() ?? [])]
+    .filter(([key]: [string]) => !key.includes(':') && !key.startsWith(NUL)).map(([, item]: [string, unknown]) => labelOf(item));
+  const labelOf = (item: unknown) => (item as { label?: string } | undefined)?.label;
+  const slotPackagesOf = (reg: SchemaRegistry, type: string) => [...((reg as any).metadata.get(type)?.keys() ?? [])]
+    .filter((key: string) => key.startsWith(NUL)).map((key: string) => key.split(NUL)[1]).sort();
+
+  for (const type of PACKAGE_SCOPED_TYPES) {
+    it(`${type}: hr's row leaves with hr, crm's item answers every read of the name`, () => {
+      const reg = setUp(type);
+      // The state hr's uninstall starts from: its row holds the name beside crm's item.
+      expect(slotPackagesOf(reg, type)).toEqual([HR]);
+      expect(reg.packageScopedHoldersOf(type, X).sort()).toEqual([CRM, HR].sort());
+
+      expect(reg.uninstallPackage(HR)).toBe(true);
+
+      expect(slotPackagesOf(reg, type), 'package overlay slots').toEqual([]);
+      expect(reg.packageScopedHoldersOf(type, X), 'holders of the name').toEqual([CRM]);
+      expect(labelOf(reg.getPackageScopedItem(type, X, CRM)), "crm's address").toBe('CRM-SHIPPED');
+      expect(labelOf(reg.getItem(type, X)), 'the read naming no package').toBe('CRM-SHIPPED');
+      expect(reg.listItems(type).map(labelOf), 'the list').toEqual(['CRM-SHIPPED']);
+    });
+
+    it(`${type}: CONTROL — a package-less row and another package's row stay`, () => {
+      const reg = setUp(type);
+      reg.registerItem(type, bodyOf(type, 'ENV-OWN'), 'name');
+      reg.registerItem(type, { ...bodyOf(type, 'HR2-OWN'), _packageId: HR_TWO }, 'name', undefined, { storedRowPackage: HR_TWO });
+
+      expect(reg.uninstallPackage(HR)).toBe(true);
+
+      expect(bareLabelsOf(reg, type), 'the bare slot (ADR-0005)').toEqual(['ENV-OWN']);
+      expect(slotPackagesOf(reg, type), 'package overlay slots').toEqual([HR_TWO]);
+    });
+  }
+
+  it('reports the row it took under its storage key, and logs it by its name', () => {
+    const reg = setUp('page');
+    const logged: string[] = [];
+    (reg as any).log = (line: string) => { logged.push(line); };
+    const { removed, orphanedOverlays } = reg.unregisterItemsByPackage(HR);
+    expect(removed).toEqual([`page/${NUL}${HR}${NUL}${X}`]);
+    // Nothing of hr's was under the row: it is no overlay left behind.
+    expect(orphanedOverlays).toEqual([]);
+    expect(logged.some((line) => line.includes(NUL))).toBe(false);
+    expect(logged).toContain(`[Registry] Unregistered page: ${X} (package ${HR} uninstalled)`);
   });
 });

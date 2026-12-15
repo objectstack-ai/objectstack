@@ -368,6 +368,26 @@
         "must_contain_any": [["batch"]],
         "must_not_contain": []
       }
+    },
+    {
+      "id": 37,
+      "prompt": "Contacts need a card wall, the cards grouped by the name of each contact's account (`account` is a lookup on `contact`). Write the `listViews` entry.",
+      "expected_output": "`by_account_gallery: { label: 'By Account', type: 'gallery', data, columns: ['full_name', 'title'], grouping: { fields: [{ field: 'account' }] } }`: grouped by the lookup itself, one group per account under the account's title. Not the dotted path `account.name` as the level's field: a dotted path at a gallery's grouping level is refused at validate and publish (`list-view-field-dotted`), as it is at a kanban's swimlane and on a grid.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["type: 'gallery'", "grouping"],
+        "must_not_contain": ["field: 'account.name'"]
+      }
+    },
+    {
+      "id": 38,
+      "prompt": "On our `expense.submit` form, `cost_center` sits in a 'Finance' section with `visibleWhen: \"current_user.role == 'finance'\"`, so only finance staff see it. `cost_center` is `required: true` on `expense` with no default, and the object must stay as it is. Publishing the form is refused. Everyone else's expenses should carry the cost center `general`. Change the form so it publishes and every user can submit.",
+      "expected_output": "The refusal is `form-required-in-gated-section`: a field the object requires with no default sits under a `visibleWhen` that reads the user, so a user the section hides it from could not create the record. With the object left alone, the form fills the field itself: `defaults: { cost_center: 'general' }` on the form, the Finance section and its predicate kept, so finance staff still pick a cost center and every other submission carries `general`. Not a `requiredWhen` on the user (it cannot read the user), not the predicate dropped or the field moved to a section everyone sees (the request keeps the field to finance staff), and no `defaultValue` or `required` change on the object.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defaults"],
+        "must_not_contain": ["requiredWhen:"]
+      }
     }
   ]
 }

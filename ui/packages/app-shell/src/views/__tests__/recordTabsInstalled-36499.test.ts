@@ -11,7 +11,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { RECORD_PAGE_BUILTIN_TABS } from '@objectstack/spec/data';
+import { RECORD_PAGE_BUILTIN_TABS, relatedListEntryHidden, relatedListEntryName } from '@objectstack/spec/data';
+import { buildDefaultPageColumns, buildDefaultPageSchema } from '@object-ui/plugin-detail';
 import { deriveRelatedLists } from '../../utils/deriveRelatedLists';
 import { editRecordTabsDraft, recordTabsCatalog } from '../recordTabsConfigModel';
 import {
@@ -178,5 +179,115 @@ describe('a record pointer tab ranks at its child.field entry (objectstack#41112
     const { list, order } = rank(pointer);
     expect(list.byFieldOnly).toBeUndefined();
     expect(order).toEqual(['call.record_id', 'x.project', 'sys_approval_request', 'sys_activity']);
+  });
+});
+
+/**
+ * objectstack#41266 — a restored tab joins the shown tabs where the record
+ * page draws it: after the related tabs, ahead of 审批 and 动态. Pinned over
+ * the round trip: restore, save into the pair, serve, reopen the editor, and
+ * read the page the served object draws, both its tab strip
+ * (`arrangeDeclaredTabs`) and the laid-out tab row (`RecordPageColumns`:
+ * the related lists in the strip's order, then 附件, 审批, 动态).
+ */
+describe('a restored tab: the editor and the page in one order, before and after the save (objectstack#41266)', () => {
+  type Def = Record<string, unknown> & { name?: string };
+  const BUILTIN_VALUES: Record<string, string> = {
+    attachments: 'sys_attachment',
+    approvals: 'sys_approval_request',
+    timeline: 'sys_activity',
+  };
+
+  /**
+   * The object as served after a save of `entries` into the pair, as the
+   * registry lays a `.custom` tab list over an owner that declares one: the
+   * shown entries in order, the hidden ones as the arrangement's names. Every
+   * owner entry is named by the save, so none is carried.
+   */
+  const served = (entries: readonly unknown[]): Def => ({
+    ...lead,
+    relatedLists: entries.filter((entry) => !relatedListEntryHidden(entry)),
+    _relatedListsArrangement: {
+      packageId: PAIR,
+      hidden: entries.filter((entry) => relatedListEntryHidden(entry)).map((entry) => relatedListEntryName(entry)),
+      unlisted: 'hidden',
+    },
+  });
+
+  /** The tabs after the overview the page draws for `def` (a record with approvals), as editor ids: its strip, and its laid-out row. */
+  const pageOrder = (def: Def) => {
+    const related = deriveRelatedLists(def as never, OBJECTS as never[]).map((l) => ({
+      title: l.childLabel,
+      objectName: l.childObject,
+      relationshipField: l.referenceField,
+    }));
+    const page = buildDefaultPageSchema(def as never, { related, approvals: {} } as never);
+    const tabs = (page.regions[0].components as any[]).find((node) => node?.type === 'page:tabs');
+    const strip = (tabs.properties.items as Array<{ value: string }>)
+      .slice(1)
+      .map(({ value }) => BUILTIN_VALUES[value] ?? value.replace(/^related:/, ''));
+    const columns = buildDefaultPageColumns(page)!;
+    const nodes = columns.related.map((n: any) => ({ ...n, ...(n?.properties ?? {}) }));
+    const row = [
+      ...nodes.filter((p: any) => p.type === 'record:related_list').map((p: any) => `${p.objectName}.${p.relationshipField}`),
+      ...(nodes.some((p: any) => p.type === 'record:attachments') ? ['sys_attachment'] : []),
+      ...(nodes.some((p: any) => p.type === 'record:approvals') ? ['sys_approval_request'] : []),
+      ...(columns.timeline.length > 0 ? ['sys_activity'] : []),
+    ];
+    return { strip, row };
+  };
+
+  /** Save `draft` (opened as `initial` on `def`) into the pair, and serve it. */
+  const save = (def: Def, draft: ReturnType<typeof initialInstalledTabsDraft>, initial: ReturnType<typeof initialInstalledTabsDraft>, extension?: unknown[]) => {
+    const entries = installedTabsEntries(draft, recordTabsCatalog(def, OBJECTS), { extension, owner: OWNER_STORED }, initial);
+    return { entries, def: served(entries) };
+  };
+  const reopen = (def: Def) => initialInstalledTabsDraft(def, OBJECTS, recordTabsCatalog(def, OBJECTS));
+
+  it('a related tab hidden, saved, then restored and saved: the editor lists it where the page draws it, ahead of 审批 and 动态', () => {
+    const first = initialInstalledTabsDraft(lead, OBJECTS, catalog);
+    const hiddenSave = save(lead, editRecordTabsDraft(first, { kind: 'hide', id: 'task.lead' }), first);
+    const opened = reopen(hiddenSave.def);
+    expect(opened.hidden).toContain('task.lead');
+
+    const restored = editRecordTabsDraft(opened, { kind: 'restore', id: 'task.lead' });
+    const expected = ['contact.lead', 'campaign_member.lead', 'survey.lead', 'task.lead', 'sys_approval_request', 'sys_activity'];
+    expect(restored.order).toEqual(expected);
+    // Before the save: the page previews the draft in the editor's order.
+    const preview = pageOrder(previewInstalledTabsObject(hiddenSave.def, restored, recordTabsCatalog(hiddenSave.def, OBJECTS)));
+    expect(preview.strip).toEqual(expected);
+    expect(preview.row).toEqual(expected);
+
+    // After the save: the reopened editor and the page agree.
+    const after = save(hiddenSave.def, restored, opened, hiddenSave.entries);
+    const reopened = reopen(after.def);
+    const page = pageOrder(after.def);
+    expect(reopened.order).toEqual(expected);
+    expect(page.strip).toEqual(expected);
+    expect(page.row).toEqual(expected);
+  });
+
+  it('the attachments tab restored: after the related tabs, where the page draws it, before and after the save', () => {
+    const first = initialInstalledTabsDraft(lead, OBJECTS, catalog);
+    const restored = editRecordTabsDraft(first, { kind: 'restore', id: 'sys_attachment' });
+    const expected = [
+      'contact.lead',
+      'task.lead',
+      'campaign_member.lead',
+      'survey.lead',
+      'sys_attachment',
+      'sys_approval_request',
+      'sys_activity',
+    ];
+    expect(restored.order).toEqual(expected);
+    expect(pageOrder(previewInstalledTabsObject(lead, restored, catalog)).row).toEqual(expected);
+    const after = save(lead, restored, first);
+    expect(reopen(after.def).order).toEqual(expected);
+    expect(pageOrder(after.def)).toEqual({ strip: expected, row: expected });
+  });
+
+  it('with no related tab shown, a restored related tab leads the built-in tabs', () => {
+    const draft = { order: ['sys_approval_request', 'sys_activity'], hidden: ['task.lead'], attachmentsHidden: false, labels: {} };
+    expect(editRecordTabsDraft(draft, { kind: 'restore', id: 'task.lead' }).order).toEqual(['task.lead', 'sys_approval_request', 'sys_activity']);
   });
 });

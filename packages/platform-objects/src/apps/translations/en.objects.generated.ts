@@ -514,11 +514,15 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Revoke Reason",
-        help: "Why the session was revoked (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, sso_provider_deleted, …)."
+        help: "Why the session was revoked (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, sso_provider_deleted, sso_sign_in_renewal, …)."
       },
       sso_provider_id: {
         label: "SSO Provider",
         help: "The SSO provider this session was signed in through, if any. Deleting that provider ends the session. System-managed."
+      },
+      sso_provider_recorded: {
+        label: "Sign-in Recorded",
+        help: "Whether this session records how it was signed in (its SSO provider, or none). System-managed; never served."
       },
       active_organization_id: {
         label: "Active Organization"

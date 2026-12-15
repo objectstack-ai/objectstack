@@ -282,6 +282,12 @@ const RESTORE_PLATFORM_REFUSED_NOTES: Readonly<Record<Exclude<RestoreRefusalCaus
     + 'is one no condition can name, so it was not written unguarded.',
 });
 
+/** The app-refusal sentence of {@link restoreRefusedNoteText}, up to its optional rule. */
+const APP_REFUSED_NOTE_HEAD = 'The values before submission were not put back: the write was refused';
+/** What wraps the rule's name in that sentence, when the refusal names one. */
+const APP_REFUSED_NOTE_RULE_OPEN = " by rule '";
+const APP_REFUSED_NOTE_RULE_CLOSE = "'";
+
 /**
  * A refused `restore` row's English `comment`: a fixed sentence for its
  * cause, never the refusal's message. For a refusal by the app, the rule's
@@ -291,7 +297,7 @@ const RESTORE_PLATFORM_REFUSED_NOTES: Readonly<Record<Exclude<RestoreRefusalCaus
 export function restoreRefusedNoteText(err?: any, cause: RestoreRefusalCause = 'app'): string {
   if (cause !== 'app') return RESTORE_PLATFORM_REFUSED_NOTES[cause];
   const rule = [err?.constraint, ...(Array.isArray(err?.fields) ? err.fields : []).map((f: any) => f?.constraint)].find((c) => typeof c?.rule === 'string' && c.rule)?.rule;
-  return `The values before submission were not put back: the write was refused${rule ? ` by rule '${rule}'` : ''}.`;
+  return `${APP_REFUSED_NOTE_HEAD}${rule ? `${APP_REFUSED_NOTE_RULE_OPEN}${rule}${APP_REFUSED_NOTE_RULE_CLOSE}` : ''}.`;
 }
 
 /**
@@ -305,6 +311,21 @@ export function restoreRefusalCauseOfNote(comment: unknown): RestoreRefusalCause
     if (comment === note) return cause as RestoreRefusalCause;
   }
   return 'app';
+}
+
+/**
+ * The rule a refused `restore` row's app refusal names, read off its stored
+ * `comment` as {@link restoreRefusedNoteText} wrote it; `undefined` for a row
+ * not refused by the app, or refused by one that named no rule.
+ */
+export function restoreRefusedRuleOfNote(comment: unknown): string | undefined {
+  if (restoreRefusalCauseOfNote(comment) !== 'app') return undefined;
+  const open = `${APP_REFUSED_NOTE_HEAD}${APP_REFUSED_NOTE_RULE_OPEN}`;
+  const close = `${APP_REFUSED_NOTE_RULE_CLOSE}.`;
+  const note = comment as string;
+  if (!note.startsWith(open) || !note.endsWith(close)) return undefined;
+  const rule = note.slice(open.length, note.length - close.length);
+  return rule || undefined;
 }
 
 /**
@@ -509,6 +530,16 @@ export async function restorePriorValues(
 export function storedRestoreFields(raw: unknown): RestoreFieldOutcomes | undefined {
   const parsed = parseJson<unknown>(raw, undefined);
   return isPlainObject(parsed) ? (parsed as RestoreFieldOutcomes) : undefined;
+}
+
+/**
+ * [ADR-0019 amendment R5] Whether a restore whose stored record is `fields`
+ * put back no field: none of its members is `restored`. The one reading of
+ * "nothing was put back", for the activity feed's `unchanged` entry and the
+ * actions route's `restore_unchanged` alike.
+ */
+export function restorePutBackNothing(fields: RestoreFieldOutcomes): boolean {
+  return !Object.values(fields).includes('restored');
 }
 
 /** The field-keyed record of an outcome: each field it names, with what became of it. */

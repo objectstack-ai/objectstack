@@ -57,7 +57,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateObjectNamespacePrefix } from '@objectstack/spec/kernel';
-import { GENERATOR_SCAFFOLD_TARGETS } from '../src/commands/generate.js';
+import { GENERATOR_SCAFFOLD_TARGETS, barrelExportLine, barrelModuleSpecifier } from '../src/commands/generate.js';
 import { childEnv } from './helpers/serve-process.js';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
@@ -127,7 +127,8 @@ export default defineStack({
 `,
   );
   writeFileSync(join(dir, 'src', 'objects', `${stem}.object.ts`), objectTemplate!.generate(stem, objectNamespace));
-  writeFileSync(join(dir, 'src', 'objects', 'index.ts'), `export { default as ${stem} } from './${stem}.object';\n`);
+  // The line `os g object` itself appends: the scaffold's named binding.
+  writeFileSync(join(dir, 'src', 'objects', 'index.ts'), `${barrelExportLine('object', stem, barrelModuleSpecifier(`${stem}.object.ts`)).line}\n`);
 }
 
 const barrelOf = (dir: string) => readFileSync(join(dir, 'src', 'objects', 'index.ts'), 'utf-8');

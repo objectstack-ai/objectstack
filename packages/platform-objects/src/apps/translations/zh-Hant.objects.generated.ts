@@ -520,6 +520,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "SSO 提供方",
         help: "此工作階段登入時所經由的 SSO 提供方（如有）。刪除該提供方會結束此工作階段。由系統管理。"
       },
+      sso_provider_recorded: {
+        label: "已記錄登入方式",
+        help: "此工作階段是否記錄了其登入方式（其 SSO 提供者，或無）。由系統管理；從不對外提供。"
+      },
       active_organization_id: {
         label: "目前組織"
       },
