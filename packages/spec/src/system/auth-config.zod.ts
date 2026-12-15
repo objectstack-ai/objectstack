@@ -318,10 +318,11 @@ export const OidcProviderConfigSchema = lazySchema(() => z.object({
     'code_challenge, code_challenge_method, nonce, scope) is refused when the server starts.'
   ),
   disableSignUp: z.boolean().optional().describe(
-    'When true this provider never creates a person: an identity bound to no account is sent back to the ' +
-    'sign-in page with error=signup_disabled, under every audience posture and whatever invitation is pending. ' +
-    'An identity already bound to an account signs that person in. A provider entry never meets the audience ' +
-    'gate, so this is the only stop on it creating people.'
+    'When true this provider never creates a person: an identity bound to no account whose address matches ' +
+    'no person is sent back to the sign-in page with error=signup_disabled, under every audience posture and ' +
+    'whatever invitation is pending. An identity whose address matches an existing person follows the implicit ' +
+    'account-linking rules, which this key does not change; an identity already bound to an account signs that ' +
+    'person in. A provider entry never meets the audience gate, so this is the only stop on it creating people.'
   ),
 }).describe('OIDC / Generic OAuth2 provider configuration for enterprise SSO'));
 

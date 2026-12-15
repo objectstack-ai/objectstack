@@ -336,7 +336,7 @@ const oidcProviders = [
 | `scopes` | — | Requested scopes (default: `openid email profile`) |
 | `pkce` | — | Enable PKCE — recommended for public clients |
 | `authorizationUrlParams` | — | Extra query parameters on the authorization URL, as a map of strings. A default, not a guarantee: a sign-in or link request that sends a parameter of the same name wins. Naming a parameter the flow sets itself (`state`, `client_id`, `redirect_uri`, `response_type`, `code_challenge`, `code_challenge_method`, `nonce`, `scope`) stops the server at start. |
-| `disableSignUp` | — | `true`: this provider never creates a person. An identity bound to no account is sent back with `error=signup_disabled`, under every audience posture and whatever invitation is pending; a bound identity signs its person in. An `oidcProviders` entry never meets the audience gate, so this is the only stop on it creating people. |
+| `disableSignUp` | — | `true`: this provider never creates a person. An identity bound to no account whose address matches no person is sent back with `error=signup_disabled`, under every audience posture and whatever invitation is pending. An identity whose address matches an existing person follows the implicit account-linking rules, which this key does not change; a bound identity signs its person in. An `oidcProviders` entry never meets the audience gate, so this is the only stop on it creating people. |
 
 *Either `discoveryUrl` or `authorizationUrl` + `tokenUrl` (or a `getToken` function, below) must be provided.
 
@@ -372,7 +372,7 @@ const corpIm: OidcProviderEntry = {
   authorizationUrlParams: { appid: 'corp-app-id' },
   clientId: 'corp-app-id',
   clientSecret: 'corp-app-secret',
-  disableSignUp: true, // bind existing people only
+  disableSignUp: true, // never create a person
   getToken: async ({ code }) => ({ raw: { memberId: await lookUpMemberId(code) } }),
   getUserInfo: async (tokens) => ({
     id: String(tokens.raw?.memberId),

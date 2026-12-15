@@ -324,6 +324,31 @@ describe('② a function getToken\'s tokens are stored only when the entry asks 
     for (const s of Object.values(S)) expect(dump.filter((r) => r.row.includes(s))).toEqual([]);
   });
 
+  it('default: linking an already-bound identity again (the link update, not a create) stores no token', async () => {
+    const OWNER = 'relinker@acme.example.test';
+    const { entry: e, seen } = entry({ id: 'member-10', email: OWNER, emailVerified: true });
+    const { manager, knex } = await boot(e);
+    const user = await existingUser(manager, OWNER);
+
+    await roundTrip(manager, 'link-social', user.cookies);
+    const first = await accountRows(knex);
+    expect(first).toHaveLength(1);
+
+    // Same identity, same person: the vendor finds the binding and UPDATES it with the
+    // answered tokens (link-account.mjs, the existingAccount branch), so only the
+    // account.update.before stop keeps them out.
+    const { location } = await roundTrip(manager, 'link-social', user.cookies);
+    expect(location.href).toBe(AFTER);
+    expect(seen.getToken).toHaveLength(2);
+    const rows = await accountRows(knex);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe(first[0].id);
+    expect(rows[0].user_id).toBe(user.id);
+    expect(tokenColumns(rows[0])).toEqual(ALL_NULL);
+    const dump = await dumpStore(knex);
+    for (const s of Object.values(S)) expect(dump.filter((r) => r.row.includes(s))).toEqual([]);
+  });
+
   it('storeTokens: true: the answered tokens land, on the sign-in and on the link', async () => {
     const { entry: e } = entry({ id: 'member-7', email: 'member-7-b2@placeholder.invalid' }, { storeTokens: true });
     const { manager, knex } = await boot(e);
