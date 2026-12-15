@@ -148,6 +148,14 @@ export class FileI18nAdapter implements II18nService {
    * linger forever. Authored values win over static bundle values on read.
    */
   private readonly authoredTranslations = new Map<string, Record<string, unknown>>();
+  /**
+   * [#41089] Every bundle that reached `translations`, in arrival order, with
+   * the package it came from when the caller named one. `translations` stays
+   * the deep-merge of these, so a store nobody removes from answers exactly
+   * as before; `replacePackageTranslations` re-merges the locales a package
+   * touched from what is left once its rows are out.
+   */
+  private readonly contributions: Array<{ source?: string; locale: string; data: Record<string, unknown> }> = [];
   /** Per-locale merged view (static ⊕ authored), invalidated on any write. */
   private readonly mergedCache = new Map<string, Record<string, unknown>>();
   private defaultLocale: string;
@@ -233,6 +241,7 @@ export class FileI18nAdapter implements II18nService {
    */
   loadTranslations(locale: string, translations: Record<string, unknown>): void {
     locale = bundleKey(locale);
+    this.contributions.push({ locale, data: translations });
     const existing = this.translations.get(locale);
     if (existing) {
       // Deep-merge so multiple plugins can contribute to the same nested keys
@@ -242,6 +251,53 @@ export class FileI18nAdapter implements II18nService {
       this.translations.set(locale, { ...translations });
     }
     this.mergedCache.delete(locale);
+  }
+
+  /**
+   * Replace everything one package contributed to the static layer (#41089).
+   *
+   * The package's earlier rows, whichever locales they were in, are taken
+   * out, and `byLocale` goes in under the package's id at the end of the
+   * arrival order, the place a `loadTranslations` of the same bundles would
+   * take. Every locale either set touches is re-merged from what is left.
+   * So a key the new version dropped stops resolving at once (a reinstall or
+   * an upgrade), and rows other packages or platform plugins loaded stay as
+   * they were. An empty `byLocale` withdraws the package: the uninstall, and
+   * a version that ships no translations at all. `byLocale` may also be the
+   * package's list of bundles (`translations`, one `Record<locale, data>`
+   * each), loaded in list order as that many `loadTranslations` calls would be.
+   *
+   * Not on `II18nService` yet (#41419 adds it); callers probe for it, the way
+   * the authored-translation sync probes `replaceAuthoredTranslations`.
+   */
+  replacePackageTranslations(
+    packageId: string,
+    byLocale: Record<string, Record<string, unknown>> | ReadonlyArray<Record<string, unknown>>,
+  ): void {
+    const affected = new Set<string>();
+    for (let i = this.contributions.length - 1; i >= 0; i--) {
+      if (this.contributions[i].source !== packageId) continue;
+      affected.add(this.contributions[i].locale);
+      this.contributions.splice(i, 1);
+    }
+    for (const bundle of Array.isArray(byLocale) ? byLocale : [byLocale ?? {}]) {
+      for (const [locale, data] of Object.entries(bundle ?? {})) {
+        if (!data || typeof data !== 'object') continue;
+        const key = bundleKey(locale);
+        this.contributions.push({ source: packageId, locale: key, data: data as Record<string, unknown> });
+        affected.add(key);
+      }
+    }
+    for (const locale of affected) {
+      let merged: Record<string, unknown> | undefined;
+      for (const entry of this.contributions) {
+        if (entry.locale !== locale) continue;
+        merged = merged ? deepMerge(merged, entry.data) : { ...entry.data };
+      }
+      if (merged) this.translations.set(locale, merged);
+      else this.translations.delete(locale);
+      this.mergedCache.delete(locale);
+    }
   }
 
   /**
