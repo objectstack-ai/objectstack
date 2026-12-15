@@ -874,6 +874,7 @@
     "system/OidcProviderConfig:discoveryUrl",
     "system/OidcProviderConfig:iconUrl",
     "system/OidcProviderConfig:issuer",
+    "system/OidcProviderConfig:linkByIdentity",
     "system/OidcProviderConfig:name",
     "system/OidcProviderConfig:pkce",
     "system/OidcProviderConfig:providerId",

@@ -254,8 +254,21 @@ async function existingUser(manager: AuthManager, email: string) {
   return { id: user.id, cookies: cookiesFrom(res) };
 }
 
+// The provider declares `linkByIdentity` (ADR-0166 D1): plugin-auth pins the vendor's global
+// `allowDifferentEmails` on and refuses a host that sets it, and only a declaring provider's explicit
+// link may carry another address. It is trusted automatically and must stop sign-up.
 const LINK_CONFIG = {
-  account: { accountLinking: { allowDifferentEmails: true, trustedProviders: [PROVIDER] } },
+  oidcProviders: [
+    {
+      providerId: PROVIDER,
+      clientId: `${PROVIDER}-client`,
+      clientSecret: `${PROVIDER}-secret`,
+      authorizationUrl: `${IDP}/authorize`,
+      pkce: false,
+      linkByIdentity: true,
+      disableSignUp: true,
+    },
+  ],
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -376,7 +389,7 @@ describe('② an answer carrying no token still completes the sign-in', () => {
 });
 
 describe('③ a placeholder address never replaces the linked user\'s address (overrideUserInfo unset)', () => {
-  it('control: without allowDifferentEmails the vendor refuses the link and writes nothing', async () => {
+  it('control: through a provider that does not declare linkByIdentity the link is refused and writes nothing', async () => {
     const { manager, knex } = await boot({ account: { accountLinking: { trustedProviders: [PROVIDER] } } });
     const user = await existingUser(manager, 'control@acme.example.test');
     provide({}, { id: 'member-6', email: placeholderEmail('member-6') });
