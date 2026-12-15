@@ -38,7 +38,7 @@
  */
 
 import * as React from 'react';
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../../../assistant/assistantBus.js';
 import {

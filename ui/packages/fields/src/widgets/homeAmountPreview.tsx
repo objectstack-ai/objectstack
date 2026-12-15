@@ -11,8 +11,7 @@ import { SchemaRendererContext, classifyLoadError } from '@object-ui/react';
 import { useLocalization, useDisplayLocale, formatDisplayNumber, resolveFieldCurrency, type FieldCurrencyConfig } from '@object-ui/i18n';
 import { formatDate } from '@object-ui/core';
 import { toScaledDecimal, divideToPlaces, formatScaledDecimal, documentDateOf } from '@objectstack/formula';
-import { CURRENCY_FRACTION_DIGITS } from '@objectstack/spec/data';
-import { isValueDomainMember } from '@objectstack/spec/shared';
+import { CURRENCY_FRACTION_DIGITS, isValueDomainMember } from '@objectstack/spec/browser-safe';
 import { useFieldTranslation } from './useFieldTranslation.js';
 import { formatCurrency } from './number-format.js';
 

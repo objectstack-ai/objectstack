@@ -34,7 +34,8 @@ import {
 } from '@object-ui/components';
 import { getBadgeColorClasses, getBadgeHexAppearance } from '@object-ui/fields';
 import { ChevronLeft } from 'lucide-react';
-import { DATE_RANGE_PRESET_MACRO_WINDOWS, type DateRangePreset } from '@objectstack/spec/data';
+import { DATE_RANGE_PRESET_MACRO_WINDOWS } from '@objectstack/spec/browser-safe';
+import type { DateRangePreset } from '@objectstack/spec/data';
 import {
   isValuelessOperator,
   quickFilterFamily,

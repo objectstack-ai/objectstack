@@ -61,8 +61,8 @@ describe('objectui#10789 — only INVALID_FILTER is re-raised', () => {
     // worker had already loaded this seam — and would leak into later files.
     const defect = new TypeError('not a refusal');
     vi.resetModules();
-    vi.doMock('@objectstack/spec/data', async (importOriginal) => {
-      const actual = await importOriginal<typeof import('@objectstack/spec/data')>();
+    vi.doMock('@objectstack/spec/browser-safe', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('@objectstack/spec/browser-safe')>();
       return {
         ...actual,
         parseFilterAST: (() => {
@@ -74,7 +74,7 @@ describe('objectui#10789 — only INVALID_FILTER is re-raised', () => {
       const fresh = await import('../drill-down');
       expect(refusalOf(() => fresh.composeDrillFilter({ region: 'emea' }, { stage: 'won' }))).toBe(defect);
     } finally {
-      vi.doUnmock('@objectstack/spec/data');
+      vi.doUnmock('@objectstack/spec/browser-safe');
       vi.resetModules();
     }
   });

@@ -655,3 +655,93 @@ describe('GET /security/positions/:name/object-access (#41279)', () => {
     expect(res.body.error.code).toBe('INTERNAL_ERROR');
   });
 });
+
+describe('GET /security/access-overview (#41282)', () => {
+  const PATH = '/api/v1/security/access-overview';
+  const ANSWER = {
+    organizationId: 'org_a',
+    positions: [{ position: 'sales_rep', holderCount: 12 }],
+    objects: [
+      { object: 'account', positions: ['sales_rep'], exceptionHolderCount: 1 },
+      { object: 'forecast', positions: [], exceptionHolderCount: null },
+    ],
+  };
+
+  function door(securityProvider?: any, opts: { callerCtx?: any } = { callerCtx: CALLER }) {
+    const server = mockServer();
+    const rest = new RestServer(
+      server as any, mockProtocol() as any, { api: { requireAuth: false } } as any,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      securityProvider,
+    );
+    vi.spyOn(rest as any, 'resolveExecCtx').mockResolvedValue(opts.callerCtx);
+    rest.registerRoutes();
+    const route = rest.getRoutes().find((r) => r.method === 'GET' && r.path === PATH);
+    return {
+      route,
+      async call(query: Record<string, unknown> = {}) {
+        const res = mockRes();
+        await route!.handler({ method: 'GET', params: {}, headers: {}, query } as any, res);
+        return res;
+      },
+    };
+  }
+
+  it('is registered under the security tag', () => {
+    const { route } = door(async () => ({ describeAccessOverview: vi.fn() }));
+    expect(route).toBeTruthy();
+    expect(route!.metadata?.tags).toContain('security');
+  });
+
+  it('relays the service\'s answer, bare, for the caller', async () => {
+    const describeAccessOverview = vi.fn().mockResolvedValue(ANSWER);
+    const res = await door(async () => ({ describeAccessOverview })).call();
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual(ANSWER);
+    expect(describeAccessOverview).toHaveBeenCalledWith(CALLER);
+  });
+
+  it('an anonymous caller is 401ed before the service runs', async () => {
+    const describeAccessOverview = vi.fn();
+    const res = await door(async () => ({ describeAccessOverview }), { callerCtx: undefined }).call();
+    expect(res.statusCode).toBe(401);
+    expect(describeAccessOverview).not.toHaveBeenCalled();
+  });
+
+  it('any query parameter is 400 VALIDATION_ERROR and the service is never called', async () => {
+    const describeAccessOverview = vi.fn();
+    const res = await door(async () => ({ describeAccessOverview })).call({ organizationId: 'org_b' });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(res.body.error.message).toContain('"organizationId"');
+    expect(describeAccessOverview).not.toHaveBeenCalled();
+  });
+
+  it('a security service without the member, or none at all, answers 501 — never an empty overview', async () => {
+    for (const provider of [async () => ({ explain: vi.fn() }), undefined]) {
+      const res = await door(provider).call();
+      expect(res.statusCode).toBe(501);
+      expect(res.body.error.code).toBe('NOT_IMPLEMENTED');
+    }
+  });
+
+  it("the service's refusal of a caller without studio.access is 403 PERMISSION_DENIED", async () => {
+    const refusal = Object.assign(new Error(
+      '[Security] Access denied: reading the access overview requires the `studio.access` capability.',
+    ), { name: 'PermissionDeniedError', code: 'PERMISSION_DENIED', status: 403, statusCode: 403 });
+    const res = await door(async () => ({ describeAccessOverview: vi.fn().mockRejectedValue(refusal) })).call();
+    expect(res.statusCode).toBe(403);
+    expect(res.body.error.code).toBe('PERMISSION_DENIED');
+  });
+
+  it('a classified refusal keeps its status; an unclassified fault is 500 in the nested envelope', async () => {
+    const classified = Object.assign(new Error('this filter cannot be evaluated'), { code: 'INVALID_FILTER', status: 400 });
+    const refused = await door(async () => ({ describeAccessOverview: vi.fn().mockRejectedValue(classified) })).call();
+    expect(refused.statusCode).toBe(400);
+    expect(refused.body.error.code).toBe('INVALID_FILTER');
+    const res = await door(async () => ({ describeAccessOverview: vi.fn().mockRejectedValue(new Error('store exploded')) })).call();
+    expect(res.statusCode).toBe(500);
+    expect(res.body.error.code).toBe('INTERNAL_ERROR');
+  });
+});

@@ -352,7 +352,6 @@ import { INLINE_GRID_SORT_FIELD_LIST } from '../data/inline-grid-sort-fields';
 // together or none.
 // ---------------------------------------------------------------------------
 
-
 /**
  * What silently happened to an undeclared prop before these shapes were closed
  * — the one sentence every rejection on this file carries.
@@ -1877,18 +1876,9 @@ export const RecordRelatedListProps = strictObject({
   aria: AriaPropsSchema.optional().describe('ARIA accessibility attributes'),
 });
 
-/**
- * How many of an object's declared `highlightFields` (ADR-0085), after the
- * record's title field leaves the list, a SYNTHESIZED key-field strip draws.
- * The default record page draws no such strip and leaves every highlighted
- * field in its group; the strip is built only for a page that places one in
- * its `highlights` slot, by the record page synthesizer in
- * `@object-ui/plugin-detail`, which cuts the list with this count.
- *
- * Not the bound of an authored `record:highlights` block's `fields`
- * ({@link RecordHighlightsProps}): an authored page writes its own strip.
- */
-export const RECORD_HIGHLIGHTS_MAX = 6;
+// [#40029] Declared in the zod-free `./record-highlights-max`, so a browser's first load reads it
+// without this schema module; served from here as before.
+export { RECORD_HIGHLIGHTS_MAX } from './record-highlights-max';
 
 /**
  * ⚠️ The object arm is CLOSED, and closing a union arm is a different act from

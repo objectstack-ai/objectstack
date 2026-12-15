@@ -261,7 +261,8 @@ export function PermissionSetPage(): React.ReactElement {
       case 'apps':
         return c('tab.apps');
       case 'usage':
-        return c('tab.usage', { n: used.length + (direct ?? 0) });
+        // No count is a fact for this reader (the served exception count is null): name the tab, print no number.
+        return direct === null ? c('tab.usageBare') : c('tab.usage', { n: used.length + direct });
     }
   };
 

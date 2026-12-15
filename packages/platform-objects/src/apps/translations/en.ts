@@ -146,6 +146,7 @@ export const en: TranslationData = {
         // list; the label is the short form of that object's `pluralLabel`.
         nav_scim_credentials: { label: 'SCIM Credentials' },
         nav_api_keys: { label: 'API Keys' },
+        nav_access_overview: { label: 'Access Overview' },
         nav_access_directory: { label: 'Positions and Permissions' },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left

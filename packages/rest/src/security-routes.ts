@@ -142,6 +142,12 @@ export const EFFECTIVE_ACCESS_QUERY_PARAMS: readonly string[] = [];
 export const POSITION_OBJECT_ACCESS_QUERY_PARAMS: readonly string[] = ['includeEveryone'];
 
 /**
+ * [#41282] `GET {basePath}/security/access-overview` reads no query
+ * parameter: its closed set is empty (AGENTS.md, route rule 5).
+ */
+export const ACCESS_OVERVIEW_QUERY_PARAMS: readonly string[] = [];
+
+/**
  * Register the access-explanation endpoints —
  * `RestServer#registerSecurityExplainEndpoints`' body, called by that method
  * with the server as `this`. The method's own docblock, which the published
@@ -645,6 +651,75 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
         handler: positionObjectAccessHandler,
         metadata: {
             summary: 'What a holder of one position alone is granted, per object, with the sets each grant comes from',
+            tags: ['security'],
+        },
+    });
+
+    /**
+     * [#41282 ruling ①] The access overview: per object, which positions read
+     * it and how many other people read it through a grant of their own.
+     *
+     *   GET {basePath}/security/access-overview
+     *
+     * Relays the security service's `describeAccessOverview`, the spec member
+     * whose docblock is the contract: the door decides no access of its own.
+     * The service admits only a holder of `studio.access`, as it does for the
+     * per-position read, and refuses anyone else with a
+     * `PermissionDeniedError`, answered here `403 PERMISSION_DENIED`; each
+     * count is further gated by the service on the rows it counts. The door
+     * adds only the authenticated-caller `401`.
+     *
+     * No query parameter is read (AGENTS.md route rule 5); one is refused
+     * `400 VALIDATION_ERROR`. A security service without the member answers
+     * `501`, never an empty overview.
+     */
+    const accessOverviewHandler = async (req: any, res: any) => {
+        try {
+            const environmentId = isScoped ? req.params?.environmentId : undefined;
+            const context = await this.resolveExecCtx(environmentId, req);
+            if (this.enforceAuth(req, res, context)) return;
+            if (!context?.userId) {
+                return respondError(
+                    res, 401, 'UNAUTHORIZED',
+                    'The access overview endpoint requires an authenticated caller.',
+                );
+            }
+            const unknownQuery = unknownQueryParamRefusalMessage(req.query, ACCESS_OVERVIEW_QUERY_PARAMS);
+            if (unknownQuery !== undefined) return respondError(res, 400, 'VALIDATION_ERROR', unknownQuery);
+
+            const svc = await resolveService(environmentId, req);
+            if (!svc || typeof svc.describeAccessOverview !== 'function') {
+                return respondError(
+                    res, 501, 'NOT_IMPLEMENTED',
+                    'The access overview is not available on this deployment (no security service with describeAccessOverview).',
+                );
+            }
+
+            res.json(await svc.describeAccessOverview(context));
+        } catch (error: any) {
+            if (respondUnresolvable(res, error)) return;
+            const msg = String(error?.message ?? error ?? '');
+            if (error?.code === 'PERMISSION_DENIED' || error?.name === 'PermissionDeniedError') {
+                return respondError(res, 403, 'PERMISSION_DENIED', msg.slice(0, 1000));
+            }
+            const refusal = classifiedRefusalAnswer(error);
+            if (refusal) {
+                const code = typeof refusal.body.code === 'string'
+                    ? refusal.body.code as ErrorCode
+                    : standardErrorCodeForHttpStatus(refusal.status);
+                return respondError(res, refusal.status, code, String(refusal.body.error ?? ''));
+            }
+            logError('[REST] Access overview error:', error);
+            respondError(res, 500, 'INTERNAL_ERROR', msg.slice(0, 500));
+        }
+    };
+
+    this.routeManager.register({
+        method: 'GET',
+        path: `${basePath}/security/access-overview`,
+        handler: accessOverviewHandler,
+        metadata: {
+            summary: 'Per object, which positions read it and how many others read it through their own grants',
             tags: ['security'],
         },
     });

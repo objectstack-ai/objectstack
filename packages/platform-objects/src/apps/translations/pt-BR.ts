@@ -98,6 +98,7 @@ export const ptBR: TranslationData = {
         // of `sys_scim_connection_credential.pluralLabel`.
         nav_scim_credentials: { label: 'Credenciais SCIM' },
         nav_api_keys: { label: 'Chaves de API' },
+        nav_access_overview: { label: 'Visão geral de acesso' },
         nav_access_directory: { label: 'Cargos e permissões' },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left

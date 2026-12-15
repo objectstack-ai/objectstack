@@ -17,11 +17,8 @@
  * @module
  */
 
-import {
-  OBJECT_ACTION_LAYOUT_BUILTINS,
-  OBJECT_ACTION_LAYOUT_PINNED_LIMIT,
-  type ObjectActionLayoutScope,
-} from '@objectstack/spec/data';
+import { OBJECT_ACTION_LAYOUT_BUILTINS, OBJECT_ACTION_LAYOUT_PINNED_LIMIT } from '@objectstack/spec/browser-safe';
+import type { ObjectActionLayoutScope } from '@objectstack/spec/data';
 import { actionRendersAt, readActionLayoutArm, type ActionLayoutArm } from '@object-ui/types';
 import { objectChangeName, type ObjectChange } from './designModeObjectChange.js';
 

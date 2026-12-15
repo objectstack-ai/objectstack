@@ -81,21 +81,9 @@ export const RECORD_PAGE_MAX_ACTIVITY_ROWS = 200;
 /** The most attachment rows the `attachments` part may ask for: the Attachments panel's window. */
 export const RECORD_PAGE_MAX_ATTACHMENT_ROWS = 100;
 
-/**
- * [#28737] The `sys_activity.type` values the record page's 动态 stream draws
- * no entry for: a comment and a mention are the discussion's own rows
- * (`sys_comment`), and a sign-in and a sign-out are account events, not the
- * record's. The one definition: the `timeline` part's count leaves these out,
- * and the console's activity reading (`ACTIVITY_TYPE_TO_FEED_TYPE`) maps
- * exactly these to no entry. Every other value, an author-extended one
- * included, is an entry.
- */
-export const RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES = [
-  'commented',
-  'mentioned',
-  'login',
-  'logout',
-] as const satisfies readonly SysActivityBuiltinType[];
+// [#40029] Declared in the zod-free `./record-timeline-undrawn-activity-types`, so a browser's first load reads it
+// without this schema module; served from here as before.
+export { RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES } from './record-timeline-undrawn-activity-types';
 
 /**
  * [#28737] The `sys_activity.type` of an update, which steps aside in the
