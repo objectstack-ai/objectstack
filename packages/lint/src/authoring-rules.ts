@@ -3677,6 +3677,17 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // extension entry) and a `master_detail` field's `inlineColumns[]`
   // `readonlyWhen` / `requiredWhen`, whose `parent.F` reads the header's
   // options; and a field rule's `parent.F` under its own id. No new entry.
+  //
+  // [#40293] Ruling 7690647748 item 1 (option A): the same entry judges a list
+  // view's row formatting rules, `conditionalFormatting[].condition`, under a
+  // fourth id (`conditional-formatting-option-label`): on a view's list views
+  // and on the `object-grid`, `object-kanban` and `list-view` page blocks,
+  // against the options of the object each binds. So its doors widen to `view`
+  // and `page`: a view or page write carries the live objects in every pass, so
+  // the options it reads are the bound object's (the flow door reads them the
+  // same way for `flow-condition-option-label`), and the object-door halves
+  // judge only those carried objects, the same in every pass, so the
+  // differential charges the write with its own rules alone. No new entry.
   {
     name: 'validateValidationRuleOptionLabels',
     tier: 'gating',
@@ -3684,7 +3695,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     commands: ALL,
     source: 'packages/lint/src/validate-validation-rule-option-labels.ts',
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['object', 'object_extension'],
+    runtimeTypes: ['object', 'object_extension', 'view', 'page'],
     run: (stack) => validateValidationRuleOptionLabels(stack),
   },
   // [#25189] The email half of #25082 (ruling `6335348115`, F1 A2): a hole an

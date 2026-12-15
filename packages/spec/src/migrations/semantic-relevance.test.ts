@@ -170,6 +170,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:validation-rule-message-template-holes': ['objects', 'objectExtensions', 'translations'],
   '19:validation-rule-required-when-injected-column-null-guard': ['objects', 'objectExtensions'],
   '19:view-bulk-actions-declared-on-the-action': ['views', 'objects', 'pages'],
+  '19:view-conditional-formatting-option-label-refused': ['views', 'pages'],
 };
 
 /** The keys the evaluation reads as carriers of other definitions, never as a family. */
