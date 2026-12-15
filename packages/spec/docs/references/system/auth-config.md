@@ -138,6 +138,8 @@ OIDC / Generic OAuth2 provider configuration for enterprise SSO
 | **scopes** | `string[]` | optional | Requested scopes (default: openid email profile) |
 | **pkce** | `boolean` | optional | Enable PKCE (recommended for public clients) |
 | **iconUrl** | `string` | optional | Absolute URL of the image drawn on this provider's sign-in button (e.g. an https: or data: URL of an SVG or square raster; drawn at 16 px). Served unchanged in the public auth config; when absent the button draws its default mark. The Console serves only https: or data: images here: its content security policy blocks a plain http: URL on another origin, and the button then draws its default mark. |
+| **authorizationUrlParams** | `Record<string, string>` | optional | Extra query parameters added to this provider's authorization URL (e.g. a vendor's own app id parameter). A default, not a guarantee: a sign-in or link request that carries a parameter of the same name wins. Naming a parameter the sign-in flow sets itself (state, client_id, redirect_uri, response_type, code_challenge, code_challenge_method, nonce, scope) is refused when the server starts. |
+| **disableSignUp** | `boolean` | optional | When true this provider never creates a person: an identity bound to no account is sent back to the sign-in page with error=signup_disabled, under every audience posture and whatever invitation is pending. An identity already bound to an account signs that person in. A provider entry never meets the audience gate, so this is the only stop on it creating people. |
 
 ### Nested Shape: `AuthConfig.emailAndPassword`
 
@@ -314,6 +316,8 @@ OIDC / Generic OAuth2 provider configuration for enterprise SSO
 | **scopes** | `string[]` | optional | Requested scopes (default: openid email profile) |
 | **pkce** | `boolean` | optional | Enable PKCE (recommended for public clients) |
 | **iconUrl** | `string` | optional | Absolute URL of the image drawn on this provider's sign-in button (e.g. an https: or data: URL of an SVG or square raster; drawn at 16 px). Served unchanged in the public auth config; when absent the button draws its default mark. The Console serves only https: or data: images here: its content security policy blocks a plain http: URL on another origin, and the button then draws its default mark. |
+| **authorizationUrlParams** | `Record<string, string>` | optional | Extra query parameters added to this provider's authorization URL (e.g. a vendor's own app id parameter). A default, not a guarantee: a sign-in or link request that carries a parameter of the same name wins. Naming a parameter the sign-in flow sets itself (state, client_id, redirect_uri, response_type, code_challenge, code_challenge_method, nonce, scope) is refused when the server starts. |
+| **disableSignUp** | `boolean` | optional | When true this provider never creates a person: an identity bound to no account is sent back to the sign-in page with error=signup_disabled, under every audience posture and whatever invitation is pending. An identity already bound to an account signs that person in. A provider entry never meets the audience gate, so this is the only stop on it creating people. |
 
 
 ---
