@@ -20,9 +20,11 @@ import { describe, expect, it } from 'vitest';
 import { runAuthoringRules } from './authoring-rules.js';
 import { runRuntimeAuthoringRules, runtimeAuthoringRulesFor } from './runtime-gate.js';
 import {
+  CONDITIONAL_FORMATTING_OPTION_LABEL,
   DISPLAY_RULE_OPTION_LABEL,
   FIELD_RULE_OPTION_LABEL,
   VALIDATION_CONDITION_OPTION_LABEL,
+  validateConditionalFormattingOptionLabels,
   validateValidationRuleOptionLabels,
 } from './validate-validation-rule-option-labels.js';
 
@@ -797,6 +799,222 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
     it('another stored object\'s label display rule is never charged to this write', () => {
       const sibling = { ...line({ uiReadonlyWhen: "record.status == 'Closed'" }), name: 'fx_other' };
       expect(displayFindings(atDoor(line(), [ORDER, sibling]).errors)).toEqual([]);
+    });
+  });
+});
+
+/**
+ * [#40293] Ruling 7690647748 item 1 (option A): a list view's row formatting
+ * rule (`conditionalFormatting[].condition`) comparing a choice field of the
+ * BOUND object with one of its option labels is refused at the view and page
+ * doors and by `os validate`. Measured before (reading 7626403449, at
+ * 80c4f2f36d): the view door ran 3 rules and the page door 12, none this one,
+ * 0 errors; `resolveConditionalFormatting` answered `{}` for the label and
+ * `{ color: 'red' }` for the value.
+ */
+describe('#40293 — a list view\'s conditionalFormatting comparing a choice field with an option label', () => {
+  const ORDER = {
+    name: 'fx_order',
+    label: 'Order',
+    sharingModel: 'private',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      status: { type: 'select', label: 'Status', options: [{ label: 'Confirmed', value: 'confirmed' }, { label: 'Draft', value: 'draft' }] },
+    },
+  };
+  /** Another object whose `status` options differ, so a test can tell whose options were read. */
+  const TASK = {
+    name: 'fx_task',
+    label: 'Task',
+    sharingModel: 'private',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      status: { type: 'select', label: 'Status', options: [{ label: 'Open', value: 'open' }, { label: 'Done', value: 'done' }] },
+    },
+  };
+
+  const cf = (condition: string) => [{ condition, style: { color: 'red' } }];
+
+  const view = (condition: string, extra: Record<string, unknown> = {}) => ({
+    name: 'fx_order_views',
+    objectName: 'fx_order',
+    list: { type: 'grid', columns: ['name', 'status'], conditionalFormatting: cf(condition) },
+    ...extra,
+  });
+
+  const block = (type: string, condition: string, props: Record<string, unknown> = { objectName: 'fx_order' }, extra: Record<string, unknown> = {}) => ({
+    type,
+    properties: { ...props, conditionalFormatting: cf(condition) },
+    ...extra,
+  });
+
+  const page = (...components: unknown[]) => ({ name: 'fx_board', type: 'app', regions: [{ name: 'main', components }] });
+
+  const cfFindings = <T extends { rule: string }>(fs: readonly T[]): T[] =>
+    fs.filter((f) => f.rule === CONDITIONAL_FORMATTING_OPTION_LABEL);
+
+  const atViewDoor = (item: unknown, objects: unknown[] = [ORDER, TASK]) =>
+    runRuntimeAuthoringRules({ type: 'view', item, context: { objects } });
+  const atPageDoor = (item: unknown, objects: unknown[] = [ORDER, TASK]) =>
+    runRuntimeAuthoringRules({ type: 'page', item, context: { objects } });
+
+  const LABEL = "record.status == 'Confirmed'";
+  const VALUE = "record.status == 'confirmed'";
+
+  describe('#40293 — the doors that save views and pages run the label check', () => {
+    it('its own entry: on the view and page publish doors and on all three CLI commands, not on the object doors', () => {
+      for (const type of ['view', 'page']) {
+        expect(runtimeAuthoringRulesFor(type).map((r) => r.name), type).toContain('validateConditionalFormattingOptionLabels');
+      }
+      for (const type of ['object', 'object_extension']) {
+        expect(runtimeAuthoringRulesFor(type).map((r) => r.name), type).not.toContain('validateConditionalFormattingOptionLabels');
+      }
+      for (const command of ['build', 'validate', 'lint'] as const) {
+        const stack = { objects: [ORDER], views: [view(LABEL)], pages: [page(block('object-grid', LABEL))] };
+        expect(cfFindings(runAuthoringRules(command, { normalized: stack, parsed: stack })).map((f) => f.path), command).toEqual([
+          'views[0].list.conditionalFormatting[0].condition',
+          'pages[0].regions[0].components[0].properties.conditionalFormatting[0].condition',
+        ]);
+      }
+    });
+
+    it('⭐ a label comparand in a view\'s list view is REFUSED at the view door, naming the bound object\'s value', () => {
+      const result = atViewDoor(view(LABEL));
+      const errs = cfFindings(result.errors);
+      expect(errs.map((f) => [f.where, f.path]), dump(result)).toEqual([
+        ["view 'fx_order_views' · list · conditionalFormatting[0] condition", 'views.fx_order_views.list.conditionalFormatting[0].condition'],
+      ]);
+      expect(errs[0]!.severity).toBe('error');
+      expect(errs[0]!.message).toContain("compares 'fx_order.status' with 'Confirmed'");
+      expect(errs[0]!.message).toContain('the rule never styles a row or card');
+      expect(errs[0]!.hint).toBe("Compare with the option's value: write 'confirmed' in place of 'Confirmed'");
+    });
+
+    it('⭐ a label comparand in an object-grid, object-kanban or list-view page block is REFUSED at the page door', () => {
+      const result = atPageDoor(
+        page(
+          block('object-grid', LABEL),
+          block('object-kanban', LABEL),
+          block('list-view', LABEL, { data: { provider: 'object', object: 'fx_order' } }),
+        ),
+      );
+      const errs = cfFindings(result.errors);
+      expect(errs.map((f) => [f.where, f.path]), dump(result)).toEqual([
+        ["page 'fx_board' · object-grid · conditionalFormatting[0] condition", 'pages.fx_board.regions[0].components[0].properties.conditionalFormatting[0].condition'],
+        ["page 'fx_board' · object-kanban · conditionalFormatting[0] condition", 'pages.fx_board.regions[0].components[1].properties.conditionalFormatting[0].condition'],
+        ["page 'fx_board' · list-view · conditionalFormatting[0] condition", 'pages.fx_board.regions[0].components[2].properties.conditionalFormatting[0].condition'],
+      ]);
+      for (const f of errs) {
+        expect(f.severity).toBe('error');
+        expect(f.hint).toBe("Compare with the option's value: write 'confirmed' in place of 'Confirmed'");
+      }
+    });
+
+    it('⭐ the stored VALUE saves at both doors', () => {
+      const v = atViewDoor(view(VALUE));
+      expect(cfFindings(v.errors), dump(v)).toEqual([]);
+      const p = atPageDoor(page(block('object-grid', VALUE), block('object-kanban', VALUE), block('list-view', VALUE, { data: { provider: 'object', object: 'fx_order' } })));
+      expect(cfFindings(p.errors), dump(p)).toEqual([]);
+    });
+
+    it('⭐ a non-select field compared with the same text is untouched at both doors', () => {
+      const text = "record.name == 'Confirmed'";
+      expect(cfFindings(atViewDoor(view(text)).errors)).toEqual([]);
+      expect(cfFindings(atPageDoor(page(block('object-grid', text), block('object-kanban', text))).errors)).toEqual([]);
+    });
+
+    it('the negated comparands are refused with the opposite consequence named', () => {
+      for (const negated of ["record.status != 'Confirmed'", "!(record.status in ['Confirmed'])"]) {
+        const errs = cfFindings(atViewDoor(view(negated)).errors);
+        expect(errs, negated).toHaveLength(1);
+        expect(errs[0]!.message.split('and with `!=` or a negated `in` ')[1]).toBe(
+          'it styles every row or card, and no rule after it is ever reached',
+        );
+      }
+    });
+
+    it('os validate refuses the same rule with the door\'s finding (rule, message, hint)', () => {
+      const door = cfFindings(atViewDoor(view(LABEL)).errors);
+      const stack = { objects: [ORDER, TASK], views: [view(LABEL)] };
+      const cli = cfFindings(runAuthoringRules('validate', { normalized: stack, parsed: stack }));
+      expect(cli.map(({ rule, message, hint }) => ({ rule, message, hint }))).toEqual(
+        door.map(({ rule, message, hint }) => ({ rule, message, hint })),
+      );
+    });
+  });
+
+  describe('#40293 — which object\'s options each list view reads', () => {
+    it('every rung of a view: list, each listViews entry, a flattened list view and a ViewItem record', () => {
+      const stack = {
+        objects: [ORDER, TASK],
+        views: [
+          view(LABEL, { listViews: { mine: { label: 'Mine', conditionalFormatting: cf("record.status == 'Draft'") } } }),
+          { name: 'fx_flat', objectName: 'fx_order', viewKind: 'list', conditionalFormatting: cf(LABEL) },
+          { name: 'fx_item', objectName: 'fx_order', viewKind: 'list', config: { conditionalFormatting: cf(LABEL) } },
+        ],
+      };
+      expect(validateConditionalFormattingOptionLabels(stack).map((f) => f.path)).toEqual([
+        'views[0].list.conditionalFormatting[0].condition',
+        'views[0].listViews.mine.conditionalFormatting[0].condition',
+        'views[1].conditionalFormatting[0].condition',
+        'views[2].config.conditionalFormatting[0].condition',
+      ]);
+    });
+
+    it('a list view\'s own data.object wins over the view\'s objectName; a block\'s dataSource.object over its objectName', () => {
+      const retargeted = view("record.status == 'Done'", {
+        list: { type: 'grid', data: { provider: 'object', object: 'fx_task' }, conditionalFormatting: cf("record.status == 'Done'") },
+      });
+      expect(validateConditionalFormattingOptionLabels({ objects: [ORDER, TASK], views: [retargeted] }).map((f) => f.message)).toEqual([
+        expect.stringContaining("compares 'fx_task.status' with 'Done'"),
+      ]);
+      // Read against the view's objectName instead, 'Done' is no label of fx_order: nothing to report.
+      expect(validateConditionalFormattingOptionLabels({ objects: [ORDER, TASK], views: [view("record.status == 'Done'")] })).toEqual([]);
+
+      const bound = page(block('object-grid', "record.status == 'Done'", { objectName: 'fx_order' }, { dataSource: { object: 'fx_task' } }));
+      expect(validateConditionalFormattingOptionLabels({ objects: [ORDER, TASK], pages: [bound] }).map((f) => f.message)).toEqual([
+        expect.stringContaining("compares 'fx_task.status' with 'Done'"),
+      ]);
+    });
+
+    it('a block or view bound to no object this stack holds, or to none at all, is not judged', () => {
+      const stack = {
+        objects: [ORDER],
+        views: [view(LABEL, { objectName: 'fx_elsewhere' })],
+        pages: [page(block('object-grid', LABEL, {}), block('object-grid', LABEL, { objectName: 'fx_elsewhere' }))],
+      };
+      expect(validateConditionalFormattingOptionLabels(stack)).toEqual([]);
+    });
+
+    it('another block type, and an object\'s own listViews (the object door, not this ruling\'s), are not judged', () => {
+      const stack = {
+        objects: [{ ...ORDER, listViews: { all: { label: 'All', conditionalFormatting: cf(LABEL) } } }],
+        pages: [page(block('object-calendar', LABEL))],
+      };
+      expect(validateConditionalFormattingOptionLabels(stack)).toEqual([]);
+      expect(cfFindings(validateValidationRuleOptionLabels(stack))).toEqual([]);
+    });
+
+    it('a readonly choice field, a picklist-bound one, a label that is also a value and a non-CEL dialect are not judged', () => {
+      const object = {
+        ...ORDER,
+        fields: {
+          ...ORDER.fields,
+          stage: { type: 'select', label: 'Stage', readonly: true, options: [{ label: 'Done', value: 'done' }] },
+          region: { type: 'select', label: 'Region', picklist: 'regions', options: [{ label: 'North', value: 'north' }] },
+          tier: { type: 'radio', label: 'Tier', options: [{ label: 'gold', value: 'silver' }, { label: 'Silver', value: 'gold' }] },
+        },
+      };
+      const list = {
+        type: 'grid',
+        conditionalFormatting: [
+          { condition: "record.stage == 'Done'", style: { color: 'red' } },
+          { condition: "record.region == 'North'", style: { color: 'red' } },
+          { condition: "record.tier == 'gold'", style: { color: 'red' } },
+          { condition: { dialect: 'js', source: LABEL }, style: { color: 'red' } },
+        ],
+      };
+      expect(validateConditionalFormattingOptionLabels({ objects: [object], views: [view(LABEL, { list })] })).toEqual([]);
     });
   });
 });

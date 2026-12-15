@@ -96,14 +96,44 @@
  * settles, the group never shows, the cell is never read-only or required;
  * with `!=` or a negated `in`, each holds on every record. Its own id, so the
  * refusal says the rule it judged draws the screen; the same reading and
- * exclusions as above. Not judged: a list view's `conditionalFormatting`
- * (another door, left unbuilt by the ruling) and a field's own
- * `conditionalFormatting` (no reader: its route is enforce-or-remove).
+ * exclusions as above. Not judged here: a list view's `conditionalFormatting`
+ * (another door, the next section) and a field's own `conditionalFormatting`
+ * (no reader: its route is enforce-or-remove).
+ *
+ * ## [#40293] Row formatting rules — `conditional-formatting-option-label`
+ *
+ * The same mistake in a list view's `conditionalFormatting[].condition`, at
+ * the view and page doors (ruling 7690647748 item 1, option A, superseding
+ * ruling 7500722162's "not built" line for these positions). The grid, the
+ * list and the board each paint a row or card through
+ * `resolveConditionalFormatting` (`@object-ui/core`), which evaluates every
+ * rule's condition with `evalRowPredicate`: the stored row as `record` and no
+ * other root that reads it, so the roots read are {@link ROW_READS}. The first
+ * rule whose condition holds wins. A label comparand never equals the field:
+ * with `==` or `in` the rule never styles a row; with `!=` or a negated `in`
+ * it styles every row, and no rule after it is ever reached.
+ *
+ * Its own id, so the refusal names the position it judged and the doors it
+ * runs at are its own (`view`, `page`). A cross-type read: the rule's options
+ * are the BOUND object's, read from the snapshot's `objects`, which the
+ * runtime gate carries on every write type ({@link validateConditionalFormattingOptionLabels}).
+ * Judged on each list view a `views[]` entry carries (the rungs
+ * `validate-list-view-field-refs.ts` walks: the flattened list overlay, the
+ * ViewItem record's `config`, `list`, each `listViews.<key>`, bound by its own
+ * `data.object` before the entry's `objectName` / `object`), and on each
+ * `object-grid`, `object-kanban` and `list-view` page block (bound by the
+ * block's `dataSource.object` before its own `objectName`, or a `list-view`
+ * block's `data.object`, the bindings `validate-sortable-fields.ts` reads).
+ * The same reading and exclusions as above. Not judged: an object's own
+ * `listViews` (the object door, outside this ruling's doors), a block bound
+ * to no object of its own, and a report (its `conditionalFormatting` is not a
+ * key: the parse refuses it).
  */
 
 import { referenceTargetOf } from '@objectstack/spec/data';
 import { indexSelectOptions, optionLabelComparisons, type FieldReads, type SelectOptions } from './flow-select-options.js';
 import { objectExtensionsByTarget, objectsAsServed, recordsOf } from './object-graph.js';
+import { walkPageComponents } from './page-walk.js';
 import { MAX_RULE_NESTING_DEPTH, walkObjectValidationRules } from './validate-rule-compilability.js';
 
 export const VALIDATION_CONDITION_OPTION_LABEL = 'validation-condition-option-label';
@@ -118,9 +148,20 @@ export const FIELD_RULE_OPTION_LABEL = 'field-rule-option-label';
  */
 export const DISPLAY_RULE_OPTION_LABEL = 'display-rule-option-label';
 
+/**
+ * [#40293] The same comparand in a list view's row formatting rule:
+ * `conditionalFormatting[].condition` on a view's list views and on an
+ * `object-grid`, `object-kanban` or `list-view` page block.
+ */
+export const CONDITIONAL_FORMATTING_OPTION_LABEL = 'conditional-formatting-option-label';
+
 export interface ValidationRuleOptionLabelFinding {
   severity: 'error';
-  rule: typeof VALIDATION_CONDITION_OPTION_LABEL | typeof FIELD_RULE_OPTION_LABEL | typeof DISPLAY_RULE_OPTION_LABEL;
+  rule:
+    | typeof VALIDATION_CONDITION_OPTION_LABEL
+    | typeof FIELD_RULE_OPTION_LABEL
+    | typeof DISPLAY_RULE_OPTION_LABEL
+    | typeof CONDITIONAL_FORMATTING_OPTION_LABEL;
   where: string;
   path: string;
   message: string;
@@ -395,7 +436,7 @@ interface ReadSet {
  */
 function pushLabelFindings(
   findings: ValidationRuleOptionLabelFinding[],
-  rule: typeof FIELD_RULE_OPTION_LABEL | typeof DISPLAY_RULE_OPTION_LABEL,
+  rule: typeof FIELD_RULE_OPTION_LABEL | typeof DISPLAY_RULE_OPTION_LABEL | typeof CONDITIONAL_FORMATTING_OPTION_LABEL,
   src: string | undefined,
   reads: readonly ReadSet[],
   [never, always]: readonly [string, string],
@@ -506,4 +547,130 @@ function judgeDisplayRules(
       }
     });
   }
+}
+
+/**
+ * [#40293] What a label comparand does to a row formatting rule: with `==` or
+ * `in` (never true), then with `!=` or a negated `in` (always true; the first
+ * rule that holds wins, so the rules after it are never reached).
+ */
+const CONDITIONAL_FORMATTING_CONSEQUENCE = [
+  'the rule never styles a row or card',
+  'it styles every row or card, and no rule after it is ever reached',
+] as const;
+
+/**
+ * [#40293] The page blocks that paint rows through a list view's
+ * `conditionalFormatting`, and the position in `properties` that names the
+ * object each binds when no `dataSource.object` does (the bindings
+ * `validate-sortable-fields.ts` reads for the same blocks).
+ */
+const FORMATTING_BLOCK_OBJECT_PROP: Readonly<Record<string, readonly string[]>> = {
+  'object-grid': ['objectName'],
+  'object-kanban': ['objectName'],
+  'list-view': ['data', 'object'],
+};
+
+const nameOf = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
+
+/** A list view's own object binding: `data: { provider: 'object', object }`. */
+const listViewObject = (listView: AnyRec): string | undefined =>
+  isRec(listView.data) ? nameOf(listView.data.object) : undefined;
+
+/** One list view a `views[]` entry carries, with its binding and location. */
+interface ListViewSite {
+  listView: AnyRec;
+  objectName: string | undefined;
+  where: string;
+  basePath: string;
+}
+
+/**
+ * Every list view a `views[]` entry carries: the rungs and the binding order
+ * of `validate-list-view-field-refs.ts` (its own `data.object`, then the
+ * entry's `objectName`, then its `object`).
+ */
+function viewListSites(stack: AnyRec): ListViewSite[] {
+  const sites: ListViewSite[] = [];
+  const views = Array.isArray(stack.views) ? stack.views : [];
+  views.forEach((view: unknown, vi: number) => {
+    if (!isRec(view)) return;
+    const label = nameOf(view.name) ?? nameOf(view.objectName) ?? `#${vi}`;
+    const fallback = nameOf(view.objectName) ?? nameOf(view.object);
+    const add = (listView: unknown, where: string, basePath: string) => {
+      if (!isRec(listView)) return;
+      sites.push({ listView, objectName: listViewObject(listView) ?? fallback, where, basePath });
+    };
+    if (view.viewKind === 'list' && !isRec(view.config)) add(view, `view '${label}'`, `views[${vi}]`);
+    if (view.viewKind === 'list' && isRec(view.config)) add(view.config, `view '${label}' · config`, `views[${vi}].config`);
+    add(view.list, `view '${label}' · list`, `views[${vi}].list`);
+    if (isRec(view.listViews)) {
+      for (const [key, lv] of Object.entries(view.listViews)) {
+        add(lv, `view '${label}' · listViews.${key}`, `views[${vi}].listViews.${key}`);
+      }
+    }
+  });
+  return sites;
+}
+
+/** Every `object-grid`, `object-kanban` and `list-view` block on every page, with its binding. */
+function pageBlockSites(stack: AnyRec): ListViewSite[] {
+  const sites: ListViewSite[] = [];
+  const pages = Array.isArray(stack.pages) ? stack.pages : [];
+  pages.forEach((page: unknown, pi: number) => {
+    if (!isRec(page)) return;
+    const label = nameOf(page.name) ?? `#${pi}`;
+    for (const { component, path } of walkPageComponents(page, `pages[${pi}]`)) {
+      const type = nameOf(component.type);
+      const objectProp = type === undefined ? undefined : FORMATTING_BLOCK_OBJECT_PROP[type];
+      if (!objectProp || !isRec(component.properties)) continue;
+      const props = component.properties;
+      let bound: unknown = props;
+      for (const key of objectProp) bound = isRec(bound) ? bound[key] : undefined;
+      const dataSource = isRec(component.dataSource) ? component.dataSource : undefined;
+      sites.push({
+        listView: props,
+        objectName: nameOf(dataSource?.object) ?? nameOf(bound),
+        where: `page '${label}' · ${type}`,
+        basePath: `${path}.properties`,
+      });
+    }
+  });
+  return sites;
+}
+
+/**
+ * [#40293] Refuse every list-view row formatting rule (`conditionalFormatting[].condition`)
+ * that compares a choice field of the bound object with one of that field's
+ * option labels, on a view's list views and on the `object-grid`,
+ * `object-kanban` and `list-view` page blocks. A cross-type read: the options
+ * are those of the object the list view binds, read from the stack's
+ * `objects` (at the publish door, the objects the runtime gate carries beside
+ * the written view or page). A binding to no object this stack holds is not
+ * judged. Pure `(stack) => findings`; never throws.
+ */
+export function validateConditionalFormattingOptionLabels(stack: unknown): ValidationRuleOptionLabelFinding[] {
+  const findings: ValidationRuleOptionLabelFinding[] = [];
+  if (!isRec(stack)) return findings;
+  const optionFields = writableOptionFields(stack);
+  if (optionFields.size === 0) return findings;
+  for (const { listView, objectName, where, basePath } of [...viewListSites(stack), ...pageBlockSites(stack)]) {
+    if (objectName === undefined || !Array.isArray(listView.conditionalFormatting)) continue;
+    const options = optionFields.get(objectName);
+    if (!options) continue;
+    const reads: ReadSet[] = [{ objectName, options, reads: ROW_READS }];
+    listView.conditionalFormatting.forEach((rule: unknown, i: number) => {
+      if (!isRec(rule)) return;
+      pushLabelFindings(
+        findings,
+        CONDITIONAL_FORMATTING_OPTION_LABEL,
+        celSourceOf(rule.condition),
+        reads,
+        CONDITIONAL_FORMATTING_CONSEQUENCE,
+        `${where} · conditionalFormatting[${i}] condition`,
+        `${basePath}.conditionalFormatting[${i}].condition`,
+      );
+    });
+  }
+  return findings;
 }
