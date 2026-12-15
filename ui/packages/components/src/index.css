@@ -386,16 +386,16 @@
   --info-foreground: 0 0% 10%;
 
   /* Status pairs, dark: a deep tint and light text. */
-  --neutral-subtle: 240 3.7% 15.9%; /* #27272a */
+  --neutral-subtle: 240 5% 20%; /* #303036 */
   --neutral-subtle-foreground: 212.7 26.8% 83.9%; /* #cbd5e1 */
-  --info-subtle: 226.2 57% 21%; /* #172554 */
-  --info-subtle-foreground: 211.7 96.4% 78.4%; /* #93c5fd */
-  --success-subtle: 144.9 80.4% 10%; /* #052e16 */
-  --success-subtle-foreground: 141.7 76.6% 73.1%; /* #86efac */
-  --warning-subtle: 20.9 91.7% 14.1%; /* #451a03 */
-  --warning-subtle-foreground: 45.9 96.7% 64.5%; /* #fcd34d */
-  --danger-subtle: 0 74.7% 15.5%; /* #450a0a */
-  --danger-subtle-foreground: 0 93.5% 81.8%; /* #fca5a5 */
+  --info-subtle: 219 47% 20%; /* #1b2c4b */
+  --info-subtle-foreground: 211 98% 83%; /* #a9d2fe */
+  --success-subtle: 148 45% 14%; /* #143423 */
+  --success-subtle-foreground: 143 68% 73%; /* #8be9af */
+  --warning-subtle: 35 66% 15%; /* #3f2a0d */
+  --warning-subtle-foreground: 43 89% 70%; /* #f7d06e */
+  --danger-subtle: 0 43% 19%; /* #451c1c */
+  --danger-subtle-foreground: 1 100% 85%; /* #ffb4b3 */
 }
 
 * {

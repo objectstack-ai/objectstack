@@ -607,16 +607,16 @@ const APP_THEME_VARIABLES = `:root {
   --info-foreground: 0 0% 10%;
 
   /* Status pairs, dark: a deep tint and light text */
-  --neutral-subtle: 240 3.7% 15.9%;
+  --neutral-subtle: 240 5% 20%;
   --neutral-subtle-foreground: 212.7 26.8% 83.9%;
-  --info-subtle: 226.2 57% 21%;
-  --info-subtle-foreground: 211.7 96.4% 78.4%;
-  --success-subtle: 144.9 80.4% 10%;
-  --success-subtle-foreground: 141.7 76.6% 73.1%;
-  --warning-subtle: 20.9 91.7% 14.1%;
-  --warning-subtle-foreground: 45.9 96.7% 64.5%;
-  --danger-subtle: 0 74.7% 15.5%;
-  --danger-subtle-foreground: 0 93.5% 81.8%;
+  --info-subtle: 219 47% 20%;
+  --info-subtle-foreground: 211 98% 83%;
+  --success-subtle: 148 45% 14%;
+  --success-subtle-foreground: 143 68% 73%;
+  --warning-subtle: 35 66% 15%;
+  --warning-subtle-foreground: 43 89% 70%;
+  --danger-subtle: 0 43% 19%;
+  --danger-subtle-foreground: 1 100% 85%;
 }`;
 
 /**
