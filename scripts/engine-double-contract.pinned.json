@@ -3367,6 +3367,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/objectql/src/hook-bare-read-two-shippers.integration.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/objectql/src/hook-run-as.test.ts",
       "verb": "delete",
       "pinned": 1
