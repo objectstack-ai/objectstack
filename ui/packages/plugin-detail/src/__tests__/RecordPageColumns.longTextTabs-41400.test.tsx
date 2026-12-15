@@ -152,10 +152,14 @@ describe('RecordPageColumns — a long-text field draws in its group unless a ta
     expect(tabIds()).toEqual(['overview', 'task.article_id']);
     expect(selectedTab()).toBe('overview');
     expect(detailsColumn(narrow.container)!.textContent).toContain(BODY_TEXT);
+    expect(narrow.container.querySelector('[data-related-enlarged]')).toBeNull();
     cleanup();
     width = 1600;
-    draw(article, { open: 'field:body' });
+    const pinned = draw(article, { open: 'field:body' });
     expect(selectedTab()).toBe('task.article_id');
+    // The row's highlight alone falls back to its first tab whatever the page
+    // opened; the face drawn beside the details is what the address decided.
+    expect(pinned.container.querySelector('[data-related-enlarged="task.article_id"]')).not.toBeNull();
     cleanup();
     draw(declared, { open: 'fields:content' });
     expect(selectedTab()).toBe('fields:content');
