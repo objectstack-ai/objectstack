@@ -1,5 +1,6 @@
 ---
 '@objectstack/objectql': patch
+'@objectstack/plugin-audit': patch
 ---
 
 fix(objectql): a stalled connection no longer hangs the taking of a database session lock
