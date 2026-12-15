@@ -33,7 +33,9 @@
  *     `trustedProviders`, so the vendor's refusal of an untrusted provider
  *     that does not vouch for the address does not refuse a placeholder), and
  *     an entry that declares `linkByIdentity` without `disableSignUp: true` is
- *     refused when the server starts.
+ *     refused when the server starts. So is a declaring id that more than one
+ *     entry carries: the trust and the exemption go by id, and the vendor
+ *     serves the first entry of an id, which need not be the declaring one.
  *
  * ## The vendor's readers of the option (better-auth 1.7.29)
  *
@@ -180,6 +182,22 @@ export function assertIdentityLinkConfig(config: IdentityLinkConfig | undefined)
       );
     }
   });
+  // The exemption and the automatic trust are granted per provider id, while
+  // rule 6's stop is checked per entry, and the vendor serves the FIRST entry
+  // of an id (a duplicate id only warns). So a declaring id that another entry
+  // also carries could be served by an entry without `disableSignUp: true`:
+  // trusted, linking any address, and still creating people. Refused here.
+  const entries = (config?.oidcProviders ?? []).map((raw) => (raw ?? {}) as IdentityLinkEntry);
+  for (const providerId of linkByIdentityProviderIds(config)) {
+    const carriers = entries.filter((entry) => entry.providerId === providerId).length;
+    if (carriers > 1) {
+      throw new Error(
+        `[auth] oidcProviders: ${carriers} entries carry the id "${providerId}", and one of them declares ` +
+          `linkByIdentity (${IDENTITY_LINK_DECISION}, rule 6). The sign-in flow serves only the first entry of an id, ` +
+          'so the declaration and its disableSignUp: true may not be the entry that runs. Keep one entry for this id.',
+      );
+    }
+  }
 }
 
 /** Is this `validateUserInfo` source a generic-OAuth sign-in through a declaring provider? */

@@ -99,6 +99,34 @@ describe('assertIdentityLinkConfig — start-time refusals (D1 rules 3 and 6)', 
     );
     expect([...linkByIdentityProviderIds((manager as unknown as { config: never }).config)]).toEqual(['corp-im']);
   });
+
+  describe('a declaring provider id carried by more than one entry (the vendor serves the first)', () => {
+    const base = { secret: 'test-secret-at-least-32-chars-long-identity', baseUrl: 'http://localhost:3000' };
+    const DUPLICATE = /2 entries carry the id "corp-im", and one of them declares linkByIdentity.*rule 6/;
+
+    it('is refused whichever entry declares, and two ids that differ are not', () => {
+      expect(() => assertIdentityLinkConfig({ oidcProviders: [entry(), DECLARING] })).toThrow(DUPLICATE);
+      expect(() => assertIdentityLinkConfig({ oidcProviders: [DECLARING, entry()] })).toThrow(DUPLICATE);
+      expect(() => assertIdentityLinkConfig({ oidcProviders: [DECLARING, DECLARING] })).toThrow(DUPLICATE);
+      expect(() =>
+        assertIdentityLinkConfig({ oidcProviders: [entry({ providerId: 'other-idp' }), DECLARING] }),
+      ).not.toThrow();
+      // Two plain entries of one id are not this rule's: nothing is exempt or trusted by their id.
+      expect(() => assertIdentityLinkConfig({ oidcProviders: [entry(), entry()] })).not.toThrow();
+    });
+
+    it('the auth manager refuses it at construction', () => {
+      expect(() => new AuthManager({ ...base, oidcProviders: [entry(), DECLARING] } as never)).toThrow(DUPLICATE);
+    });
+
+    it('the auth manager refuses it on a runtime patch, and the standing config keeps ruling', () => {
+      const manager = new AuthManager({ ...base, oidcProviders: [DECLARING] } as never);
+      expect(() => manager.applyConfigPatch({ oidcProviders: [entry(), DECLARING] } as never)).toThrow(DUPLICATE);
+      expect((manager as unknown as { config: { oidcProviders: unknown[] } }).config.oidcProviders).toEqual([
+        DECLARING,
+      ]);
+    });
+  });
 });
 
 describe('who declares', () => {

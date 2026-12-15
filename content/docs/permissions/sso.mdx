@@ -1196,7 +1196,9 @@ email is verified. It still requires the provider to vouch for the email (a trus
 provider or an `email_verified` claim) and the email to match the account's: a different
 email is refused with `error=email_does_not_match`, and so is an identity that carries no
 email. The platform makes that comparison itself on every link, explicit or implicit, and
-refuses the link when it cannot read what it compares. Only the redirect form of the link is
+refuses the link when it cannot read what it compares. The email is compared first, so a link
+that fails both checks (another email, not vouched for) answers `email_does_not_match`, not
+`unable_to_link_account`. Only the redirect form of the link is
 served: `POST /api/v1/auth/link-social` with an `idToken` in its body is refused with
 `400 ACCOUNT_LINK_ID_TOKEN_REFUSED`, for every provider.
 
@@ -1226,14 +1228,18 @@ Through that provider, and only through it:
 - **Only that explicit link binds.** An implicit link through the provider is always refused
   with `error=account_not_linked`, even when the identity's email matches a verified account.
   A sign-in through the provider signs in only the person a link names.
-- **It creates no one.** An entry that declares `linkByIdentity` without `disableSignUp: true`
-  refuses to start. The provider is trusted automatically, so its identity need not vouch for
-  an email.
+- **It creates no one.** A sign-in by an identity that no one has linked, whose email matches no
+  account, is refused with `error=signup_disabled`. An entry that declares `linkByIdentity`
+  without `disableSignUp: true` refuses to start, and so does a configuration with more than one
+  entry of that provider's id. The provider is trusted automatically, so its identity need not
+  vouch for an email.
 
 Every other provider keeps the same-email rule above. `account.accountLinking.allowDifferentEmails`
 is held by the platform, because the library's switch would lift the email check for every
 provider at once: a configuration that sets it, to any value, refuses to start. Declare
-`linkByIdentity` on the one provider that needs it instead.
+`linkByIdentity` on the one provider that needs it instead. Only an `oidcProviders` entry can
+declare it: a built-in social provider or an SSO connection has no way to link an identity whose
+email differs from the account's.
 
 Every link a person gains and every unlink they make is recorded in the audit log as
 `identity_linked` or `identity_unlinked`, naming the person and the provider, never an email or
