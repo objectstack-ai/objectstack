@@ -1010,7 +1010,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       inlineEdit: {
         label: "内嵌编辑方式",
-        helpText: "父对象的字段分组指向此子对象（fieldGroups[].relatedList）时，父对象表单编辑此子对象各行的方式。未设置：根据本对象的字段自动选择。",
+        helpText: "父对象的字段分组指向此子对象（fieldGroups[].relatedList）时，父对象表单编辑此子对象各行的方式。未设置：表格，与本对象的字段无关。",
         options: {
           grid: "表格（在表格中编辑各行）",
           form: "表单（在完整表单中打开每行）"

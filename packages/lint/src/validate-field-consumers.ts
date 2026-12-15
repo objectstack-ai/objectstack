@@ -955,8 +955,8 @@ function creditInlineGridSortField(
  * [#21091] An inline collection's form factor when it is DECLARED — `grid` or
  * `form`, the values `inlineEdit` and a detail entry's `inlineMode` both name.
  * Anything else (absent; a boolean, which the spec refuses since #35926 and
- * the renderer reads as absent) leaves it to the renderer to resolve, which
- * this rule does not reproduce: `undefined`.
+ * the renderer reads as absent) is the renderer's default, `'grid'` (#41410);
+ * this rule still answers `undefined` for it, which credits conservatively.
  */
 function formFactorOf(v: unknown): 'grid' | 'form' | undefined {
   return v === 'grid' || v === 'form' ? v : undefined;
@@ -975,8 +975,8 @@ function formFactorOf(v: unknown): 'grid' | 'form' | undefined {
  * The derived grid's columns are a subset of the derived form's fields, so
  * the condition decides nothing the columns had not already credited: a form
  * that is not offered has no field the grid does not draw. That is why an
- * `inlineMode` this rule cannot resolve (the renderer's smart default for an
- * absent `inlineEdit`) is passed as `undefined` without changing the verdict.
+ * undeclared `inlineMode` (the renderer's `'grid'` default for an absent
+ * `inlineEdit`) is passed as `undefined` without changing the verdict.
  */
 function creditDerivedRowForm(
   ledger: ConsumerLedger,
@@ -1013,7 +1013,7 @@ function creditDerivedRowForm(
  *     the form only when the list is longer than the grid.
  *   - **Derived** — anything else. A declared `inlineMode` is kept, and an
  *     omitted one is resolved from the relationship's `inlineEdit`, else
- *     from the child's shape — a resolution this rule does not reproduce, so
+ *     `'grid'` (#41410) — this rule does not follow that resolution, so
  *     with an omitted mode the list is credited as drawn. With a declared
  *     mode the predicate decides whenever the grid can be counted: authored
  *     columns, or the derived grid when the entry names its
@@ -1336,7 +1336,7 @@ function walkObject(ledger: ConsumerLedger, obj: AnyRec, objectName: string, obj
       if (!hasAuthoredColumns(field.inlineColumns)) {
         // [#21091] The derived grid's per-row expand form draws more of THIS
         // object. An explicit `grid` / `form` is the form factor; anything
-        // else is the renderer's smart default, which this rule does not resolve.
+        // else is the renderer's `'grid'` default, passed here as undefined.
         const rowForm = { inlineMode: formFactorOf(field.inlineEdit) };
         creditDerivedInlineGrid(ledger, objectName, fieldName, rowForm, 'objects', fieldPath);
       }
