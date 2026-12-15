@@ -1,4 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+// test-budget: 60 — spawns the real producer once per single-cause fixture: 284 in-process cases, one per capability gate, face and receiver shape, each lowering a body with the real extractor, the parity and rebound cases then judging it with the publish rule's own runAuthoringRules build pass, every case a single gate through a single receiver; slowest CI reading 46.92 s (run 49494204781) of the eight merge_group CI runs 49490260321, 49493146447, 49494201215, 49494204781, 49499359427, 49501756127, 49503385619, 49508667129, x 1.25, rounded up
 
 /**
  * A body-local alias of a capability-bearing context member.
