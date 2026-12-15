@@ -260,6 +260,22 @@ a self-referential FK surfaces a "children" list.
 > one: it still saves with the record in one batch, and the document totals
 > stay at the foot of the form.
 
+> **Note (2026-12-15, #41075, ruling of record `7725445217`, option A).** A
+> body table that a field group places (the 2026-11-20 note) may now sit in a
+> record-page field tab instead of the overview: when the parent's
+> `fieldTabs` names the placing group, the record page draws the child's
+> table in that tab, at the group's position, and the child's own tab is not
+> drawn, so the child shows once. The maintainer's principle, verbatim:
+> 「问题一，关于子表放在哪里，属于布局，不应该定义在字段上。」 The parent's forms
+> are unchanged: they still draw the table at the group (the 2026-11-21
+> note). Nothing is added to the child's FK, and `relatedList: true` on it is
+> not what moves the table. The table is still one of the record's body
+> tables, read from the field tab as from the overview
+> (`ui/packages/plugin-detail/src/synth/recordPageColumns.ts#bodyTableIdsOf`),
+> so its totals line is drawn in the tab. See
+> [ADR-0085](./0085-object-semantic-roles-over-surface-hint-blocks.md)'s note
+> of the same date. Built by #41418.
+
 The derivation is a pure function — `deriveRelatedLists(objectDef, objects)` in
 `@object-ui/app-shell` (`utils/deriveRelatedLists.ts`) — the read-side analogue
 of `attachInlineSubforms`. `RecordDetailView` feeds its output into the
