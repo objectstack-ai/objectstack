@@ -882,7 +882,7 @@ describe('#40293 — a list view\'s conditionalFormatting comparing a choice fie
       const result = atViewDoor(view(LABEL));
       const errs = cfFindings(result.errors);
       expect(errs.map((f) => [f.where, f.path]), dump(result)).toEqual([
-        ["view 'fx_order_views' · list · conditionalFormatting[0] condition", 'views.fx_order_views.list.conditionalFormatting[0].condition'],
+        ["view 'fx_order_views' · list · conditionalFormatting[0] condition", 'views[0].list.conditionalFormatting[0].condition'],
       ]);
       expect(errs[0]!.severity).toBe('error');
       expect(errs[0]!.message).toContain("compares 'fx_order.status' with 'Confirmed'");
@@ -900,9 +900,9 @@ describe('#40293 — a list view\'s conditionalFormatting comparing a choice fie
       );
       const errs = cfFindings(result.errors);
       expect(errs.map((f) => [f.where, f.path]), dump(result)).toEqual([
-        ["page 'fx_board' · object-grid · conditionalFormatting[0] condition", 'pages.fx_board.regions[0].components[0].properties.conditionalFormatting[0].condition'],
-        ["page 'fx_board' · object-kanban · conditionalFormatting[0] condition", 'pages.fx_board.regions[0].components[1].properties.conditionalFormatting[0].condition'],
-        ["page 'fx_board' · list-view · conditionalFormatting[0] condition", 'pages.fx_board.regions[0].components[2].properties.conditionalFormatting[0].condition'],
+        ["page 'fx_board' · object-grid · conditionalFormatting[0] condition", 'pages[0].regions[0].components[0].properties.conditionalFormatting[0].condition'],
+        ["page 'fx_board' · object-kanban · conditionalFormatting[0] condition", 'pages[0].regions[0].components[1].properties.conditionalFormatting[0].condition'],
+        ["page 'fx_board' · list-view · conditionalFormatting[0] condition", 'pages[0].regions[0].components[2].properties.conditionalFormatting[0].condition'],
       ]);
       for (const f of errs) {
         expect(f.severity).toBe('error');
