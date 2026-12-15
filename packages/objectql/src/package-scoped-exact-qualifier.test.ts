@@ -20,14 +20,14 @@ import './__fixtures__/lint-root-preload.testkit.js';
  * outside the nine.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ObjectStackProtocolImplementation, carryForwardRedactedValues, hasMetadataRedactor, redactMetadataItem } from '@objectstack/metadata-protocol';
 import { declaredRefusalMessage, resolveThrownHttpError } from '@objectstack/types';
-import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
+import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { SchemaRegistry } from './registry.js';
 import { PACKAGE_SCOPED_READ_TYPES, PackageScopedNameRefusedError } from './package-scoped-read.js';
 import { ENGINE_FUNCTION_TYPE, NAMESPACE_SCOPED_BARE_NAME_TYPES, PACKAGE_SCOPED_TYPES } from '@objectstack/core';
-import { MetadataTypeSchema } from '@objectstack/spec/kernel';
+import { MetadataTypeSchema, getMetadataTypeRedactor, registerMetadataTypeRedactor } from '@objectstack/spec/kernel';
 
 /** ADR-0150's covered types whose by-name readers no child of the epic has wired yet. */
 const UNWIRED_COVERED_TYPES = PACKAGE_SCOPED_TYPES.filter(
@@ -3742,5 +3742,185 @@ describe('[#33401] the read naming no package withholds a package-less row of a 
     const answer = await bare();
     expect(answer?.item).toBeUndefined();
     expect(JSON.stringify(answer ?? null)).not.toContain('custom fr-FR');
+  });
+});
+
+/**
+ * The save's credential carry-forward, through the save door over the real
+ * `SchemaRegistry`: a first save at a package address carries that package's
+ * own withheld credential, the environment's, or none, for every type whose
+ * items carry one. Its own engine double stores the rows a save writes.
+ */
+describe('a first save at a package address carries only that package\'s own credential, on the real registry', () => {
+  type Row = Record<string, unknown>;
+  const keyOf = (w: Row) => `${w.type}|${w.name}|${w.organization_id ?? '__env__'}|${w.state ?? 'active'}|${w.package_id ?? '__nopkg__'}`;
+  // Equality and `$in`, and nothing else: any other operator or combinator is
+  // refused loudly rather than read as a field.
+  const rowMatches = (r: Row, w: Row | undefined) => Object.entries(w ?? {}).every(([k, v]) => {
+    if (k.startsWith('$')) throw new Error(`engine double: logical operator ${k} is not implemented`);
+    if (v === undefined) return true;
+    if (v !== null && typeof v === 'object') {
+      const ops = Object.keys(v);
+      if (ops.length !== 1 || ops[0] !== '$in' || !Array.isArray((v as { $in?: unknown }).$in)) {
+        throw new Error(`engine double: operator ${ops.join(', ')} is not implemented`);
+      }
+      return (v as { $in: unknown[] }).$in.includes(r[k]);
+    }
+    return (r[k] ?? null) === v;
+  });
+  /** A save door over `reg`: the `sys_metadata` rows it writes, in a map. */
+  const saveDoor = (reg: SchemaRegistry) => {
+    const stored = new Map<string, Row>();
+    let next = 0;
+    const findRow = (w: Row | undefined) => {
+      for (const [key, row] of stored) if (rowMatches(row, w)) return { key, row };
+      return null;
+    };
+    const double = {
+      registry: reg,
+      async findOne(object: string, opts: { where?: Row }) {
+        assertEngineFindOnePredicate(object, opts as never);
+        return object === 'sys_metadata' ? findRow(opts.where)?.row ?? null : null;
+      },
+      async find(object: string, opts?: { where?: Row; limit?: number }) {
+        const hits = object === 'sys_metadata' ? [...stored.values()].filter((r) => rowMatches(r, opts?.where)) : [];
+        return typeof opts?.limit === 'number' ? hits.slice(0, opts.limit) : hits;
+      },
+      async insert(object: string, data: Row) {
+        if (object !== 'sys_metadata') return { id: 'side_table' };
+        const row = { id: `r_${++next}`, ...data };
+        stored.set(keyOf(data), row);
+        return { id: row.id };
+      },
+      async update(object: string, data: Row, opts: { where: Row }) {
+        assertEngineUpdateDispatch(data as never, opts as never);
+        if (object !== 'sys_metadata') return { id: null };
+        const found = findRow(opts.where);
+        if (!found) return { id: null };
+        const merged = { ...found.row, ...data };
+        stored.delete(found.key);
+        stored.set(keyOf(merged), merged);
+        return { id: found.row.id };
+      },
+      async delete(_object: string, opts?: Row) {
+        assertEngineDeleteDispatch(opts as never);
+        return { deleted: 0 };
+      },
+      async count() { return 0; },
+      async aggregate() { return []; },
+      async transaction<T>(cb: (ctx: unknown, info: { owned: boolean }) => Promise<T>) { return cb(undefined, { owned: true }); },
+      async syncObjectSchema() { /* no DDL */ },
+    };
+    return { door: new ObjectStackProtocolImplementation(double as never), stored };
+  };
+  const tag = (pkg: string) => pkg.split('.').pop()!;
+  const connector = (pkg: string, withCredential: boolean) => ({
+    name: 'vendor_api', label: `${tag(pkg)} connector`, type: 'api', provider: 'rest',
+    providerConfig: { baseUrl: `https://${tag(pkg)}.example/v1`, ...(withCredential ? { headers: { Authorization: `Bearer ${tag(pkg)}-credential` } } : {}) },
+    auth: { type: 'bearer', credentialRef: `${tag(pkg).toUpperCase()}_TOKEN` },
+  });
+  const webhook = (pkg: string, withCredential: boolean) => ({
+    name: 'vendor_hook', label: `${tag(pkg)} webhook`, url: `https://${tag(pkg)}.example/hook`,
+    ...(withCredential ? { secret: `${tag(pkg)}-webhook-secret` } : {}),
+  });
+  const flow = (pkg: string, withCredential: boolean) => ({
+    name: 'inbound_hook', label: `${tag(pkg)} hook`, type: 'api',
+    nodes: [
+      { id: 'finish', type: 'end', label: 'End' },
+      { id: 'begin', type: 'start', label: 'On Webhook', config: { triggerType: 'api', hookId: 'intake', ...(withCredential ? { secret: `${tag(pkg)}-hook-secret` } : {}) } },
+    ],
+    edges: [{ id: 'e1', source: 'begin', target: 'finish' }],
+  });
+  /** The `flow` redactor ships with the automation service; this stand-in withholds the same start-node position. */
+  const flowStandIn = (item: Record<string, unknown>) => {
+    const nodes = item.nodes;
+    if (!Array.isArray(nodes)) return { item, redactedKeys: [] as string[] };
+    const redactedKeys: string[] = [];
+    const projected = nodes.map((node: { type?: string; config?: Record<string, unknown> }, index: number) => {
+      if (node?.type !== 'start' || !node.config || !('secret' in node.config)) return node;
+      const { secret: _s, ...rest } = node.config;
+      void _s;
+      redactedKeys.push(`nodes.${index}.config.secret`);
+      return { ...node, config: rest };
+    });
+    return redactedKeys.length === 0 ? { item, redactedKeys } : { item: { ...item, nodes: projected }, redactedKeys };
+  };
+  const credentialIn = (type: string, body: Record<string, any>) =>
+    type === 'connector' ? body.providerConfig?.headers?.Authorization
+      : type === 'webhook' ? body.secret
+        : body.nodes?.find((n: { type?: string }) => n.type === 'start')?.config?.secret;
+  const BODIES = { connector, webhook } as const;
+  const ORDERS = [[A, B], [B, A]] as const;
+
+  let flowRedactorBefore: ReturnType<typeof getMetadataTypeRedactor>;
+  beforeEach(() => {
+    flowRedactorBefore = getMetadataTypeRedactor('flow');
+    registerMetadataTypeRedactor('flow', flowStandIn as never);
+  });
+  afterEach(() => {
+    if (flowRedactorBefore) registerMetadataTypeRedactor('flow', flowRedactorBefore);
+  });
+
+  const freshRegistry = (order: readonly string[]) => {
+    const reg = new SchemaRegistry({ multiTenant: false });
+    for (const id of order) reg.installPackage(manifest(id), 'code');
+    return reg;
+  };
+  const rowAt = (stored: Map<string, Row>, type: string, state: string) =>
+    [...stored.values()].find((r) => r.type === type && r.package_id === A && r.state === state);
+
+  for (const [type, body] of Object.entries(BODIES)) {
+    it(`${type}: a package shipping none of the name carries none, active and draft, from another package's shipped or stored item, in both install orders`, async () => {
+      expect(hasMetadataRedactor(type), `the ${type} credential is withheld`).toBe(true);
+      const shapes: Record<string, (reg: SchemaRegistry) => void> = {
+        shipped: (reg) => reg.registerItem(type, body(B, true), 'name' as never, B),
+        stored: (reg) => reg.registerItem(type, { ...body(B, true), _packageId: B, _provenance: 'org' }, 'name' as never, undefined, { storedRowPackage: B }),
+      };
+      for (const order of ORDERS) for (const [shape, ship] of Object.entries(shapes)) for (const state of ['active', 'draft'] as const) {
+        const reg = freshRegistry(order);
+        ship(reg);
+        const { door, stored } = saveDoor(reg);
+        await door.saveMetaItem({ type, name: body(A, false).name, item: body(A, false), packageId: A, ...(state === 'draft' ? { mode: 'draft' as const } : {}) });
+        const row = rowAt(stored, type, state);
+        expect(row, `${type}, B's ${shape} item, ${order.join(' then ')}, ${state}: stored at A`).toBeDefined();
+        expect(credentialIn(type, JSON.parse(row!.metadata as string)), `${type}, B's ${shape} item, ${order.join(' then ')}, ${state}`).toBeUndefined();
+      }
+    });
+
+    it(`CONTROL — ${type}: the environment's own item is still the code layer at a package address`, async () => {
+      const reg = freshRegistry([A, B]);
+      reg.registerItem(type, body('com.acme.environment', true), 'name' as never);
+      const { door, stored } = saveDoor(reg);
+      await door.saveMetaItem({ type, name: body(A, false).name, item: body(A, false), packageId: A });
+      expect(credentialIn(type, JSON.parse(rowAt(stored, type, 'active')!.metadata as string))).toBe(credentialIn(type, body('com.acme.environment', true)));
+    });
+  }
+
+  it('connector: another package\'s shipped item beside the environment\'s own item leaves the first save at a package carrying none, in both install orders', async () => {
+    for (const order of ORDERS) {
+      const reg = freshRegistry(order);
+      reg.registerItem('connector', connector('com.acme.environment', true), 'name' as never);
+      reg.registerItem('connector', connector(B, true), 'name' as never, B);
+      const { door, stored } = saveDoor(reg);
+      await door.saveMetaItem({ type: 'connector', name: 'vendor_api', item: connector(A, false), packageId: A });
+      const row = rowAt(stored, 'connector', 'active');
+      expect(row, order.join(' then ')).toBeDefined();
+      expect(credentialIn('connector', JSON.parse(row!.metadata as string)), order.join(' then ')).toBeUndefined();
+    }
+  });
+
+  it('flow: a first save with no secret of its own is refused 422, and one with its own secret stores it, in both install orders', async () => {
+    for (const order of ORDERS) {
+      const reg = freshRegistry(order);
+      reg.registerItem('flow', flow(B, true), 'name' as never, B);
+      const { door, stored } = saveDoor(reg);
+      const err = await door.saveMetaItem({ type: 'flow', name: 'inbound_hook', item: flow(A, false), packageId: A })
+        .then(() => undefined, (e: { status?: number; code?: string; message?: string }) => e);
+      expect([err?.status, err?.code], order.join(' then ')).toEqual([422, 'INVALID_METADATA']);
+      expect(err?.message).toContain('flow-api-trigger-secret-missing');
+      expect(rowAt(stored, 'flow', 'active')).toBeUndefined();
+      await door.saveMetaItem({ type: 'flow', name: 'inbound_hook', item: flow(A, true), packageId: A });
+      expect(credentialIn('flow', JSON.parse(rowAt(stored, 'flow', 'active')!.metadata as string))).toBe(`${tag(A)}-hook-secret`);
+    }
   });
 });
