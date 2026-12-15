@@ -86,7 +86,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       fieldTabs: {
         label: "Field Tabs",
-        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group that places a related list draws that table in the tab instead of the overview; the forms still show it at the group. A group named twice and a group no Field Groups entry declares are refused."
       },
       "fieldTabs.key": {
         label: "Key",
@@ -94,7 +94,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldTabs.groups": {
         label: "Groups",
-        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills draws that table here."
       },
       searchableFields: {
         label: "Searchable Fields",

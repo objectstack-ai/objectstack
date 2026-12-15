@@ -1,6 +1,11 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { z } from 'zod';
+// The two vocabularies' values, declared zod-free so `@objectstack/spec/browser-safe`
+// can serve them (#40029); re-exported here so `./data` serves the same arrays.
+import { FEED_FILTER_MODES, FEED_ITEM_TYPES } from './feed-vocabulary';
+
+export { FEED_FILTER_MODES, FEED_ITEM_TYPES } from './feed-vocabulary';
 
 /**
  * Activity-timeline UI config enums, and the `sys_activity.type` built-in set.
@@ -27,33 +32,14 @@ import { z } from 'zod';
  * Unified activity types for the record timeline.
  * Covers comments, field changes, tasks, events, and system activities.
  */
-export const FeedItemType = z.enum([
-  'comment',
-  'field_change',
-  'task',
-  'event',
-  'email',
-  'call',
-  'note',
-  'file',
-  'record_create',
-  'record_delete',
-  'approval',
-  'sharing',
-  'system',
-]);
+export const FeedItemType = z.enum(FEED_ITEM_TYPES);
 export type FeedItemType = z.input<typeof FeedItemType>;
 
 /**
  * Feed Filter Mode
  * Controls which feed item types to display in the timeline.
  */
-export const FeedFilterMode = z.enum([
-  'all',
-  'comments_only',
-  'changes_only',
-  'tasks_only',
-]);
+export const FeedFilterMode = z.enum(FEED_FILTER_MODES);
 export type FeedFilterMode = z.input<typeof FeedFilterMode>;
 
 /**
