@@ -111,7 +111,9 @@ function valueAt(body: unknown, segments: readonly string[]): unknown {
  * [#39737, maintainer ruling A 2026-12-07T11:25Z] A copy of `record` holding,
  * at each position the save dropped (dotted, `config.password`), what the row
  * at rest holds there: the value a read serves for `record` at that position
- * ({@link servedFormOf}), or no key where the served form holds none.
+ * ({@link servedFormOf}), or no key where the served form holds none. So it
+ * REPLACES a position as often as it removes one; the name says the served
+ * form, not a removal.
  *
  * A dropped position keeps what the save's body held there, and the body this
  * door sends is the served form: a withheld slot the read removes
@@ -120,7 +122,7 @@ function valueAt(body: unknown, segments: readonly string[]): unknown {
  * position outright would leave the registry slot without a URL the row still
  * holds. The other positions keep `record`'s value, which the save restored.
  */
-export function withoutPositions(record: StoredDatasource, positions: readonly string[]): StoredDatasource {
+export function withServedFormAt(record: StoredDatasource, positions: readonly string[]): StoredDatasource {
   if (positions.length === 0) return record;
   const copy: Record<string, unknown> = structuredClone(record as unknown as Record<string, unknown>);
   const served: unknown = servedFormOf(record);

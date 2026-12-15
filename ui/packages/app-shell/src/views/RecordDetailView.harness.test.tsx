@@ -1843,8 +1843,9 @@ describe('RecordDetailView.feedRefusal-11195', () => {
  * objectstack#27069 / objectstack#27241 — the record page's default related
  * order reads the object's declared `relatedLists`: a reader who never
  * arranged the related panels sees the cards in that order, the rest after
- * them in the derived order (owned `master_detail` children first, then
- * lookups). Measured from a real `RecordDetailView` mount at 1440 px, details
+ * them in the derived order (discovery order, objectstack#41409: the
+ * children as the registry serves them, whatever the relationship's type).
+ * Measured from a real `RecordDetailView` mount at 1440 px, details
  * beside the right column (the `recordPageTiers-26678` harness: the root's
  * measured width is the one input varied).
  */
@@ -1953,7 +1954,7 @@ describe('RecordDetailView.relatedListsOrder-27241', () => {
   });
 
   describe('RecordDetailView — the related lists\' tabs follow the object\'s relatedLists (objectstack#27069, objectstack#35595)', () => {
-    it('without relatedLists: the derived order — the owned child first, then the lookups in declaration order', async () => {
+    it('without relatedLists: the derived order — the children in discovery order (objectstack#41409)', async () => {
       const { container } = renderPage(objectsWith());
       await waitFor(() => expect(cardOrder(container)).toHaveLength(3), { timeout: 5000 });
       expect(cardOrder(container)).toEqual(['showcase_task.project', 'showcase_note.project', 'showcase_call.project']);

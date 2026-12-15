@@ -47,7 +47,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           audit_signing_key_change: "감사 서명 키 변경",
           dataset_query: "데이터 세트 쿼리",
           scim_manager_unresolved: "SCIM 관리자 확인 불가",
-          restore: "복원"
+          restore: "복원",
+          identity_linked: "ID 연결됨",
+          identity_unlinked: "ID 연결 해제됨"
         }
       },
       user_id: {

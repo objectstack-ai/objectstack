@@ -682,6 +682,7 @@ const RELATED_LIST_BLOCK = 'packages/plugin-detail/src/renderers/record-related-
 // permission-set editor, the position editor, the record renderer) is gated.
 const ASSIGNED_USERS = 'packages/app-shell/src/views/metadata-admin/AssignedUsersSection.tsx';
 const POSITION_HOLDERS = 'packages/app-shell/src/views/metadata-admin/PositionHoldersSection.tsx';
+const POSITION_MEMBERS_TAB = 'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx';
 // Setup's declared sharing rules: the list offers Clone only where the caller
 // holds the authored object's create grant.
 const RESOURCE_LIST_PAGE = 'packages/app-shell/src/views/metadata-admin/ResourceListPage.tsx';
@@ -769,6 +770,17 @@ const WRITE_SITES: Record<string, WriteSite> = {
     mapped(['relatedNew'], POSITION_HOLDERS),
   'packages/app-shell/src/views/metadata-admin/PositionHoldersSection.tsx :: PositionHoldersSection > removeHolder :: delete':
     mapped(['relatedRowDelete'], POSITION_HOLDERS),
+  // The position page's Members tab (objectstack#41278) is the same junction, read the same way: Add creates
+  // rows (`relatedNew`); Remove and End early delete one (`relatedRowDelete`).
+  'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx :: MembersTab > add :: create':
+    mapped(['relatedNew'], POSITION_MEMBERS_TAB),
+  'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx :: MembersTab > add :: delete': outOfFamily(
+    "a step of Add, not an affordance: a picked person's ENDED row is deleted before their fresh one is written, so " +
+      'the unique index never answers a duplicate. It runs only inside an Add the `relatedNew` row offered; the ' +
+      'server asks the delete grant of it like any other, and a refusal is shown in its words.',
+  ),
+  'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx :: MembersTab > remove :: delete':
+    mapped(['relatedRowDelete'], POSITION_MEMBERS_TAB),
   // A declared sharing rule's Clone (objectui#12982) creates a `sys_sharing_rule`
   // record; the list page draws Clone only when that create's row is held.
   'packages/app-shell/src/views/metadata-admin/SharingRuleCloneDialog.tsx :: SharingRuleCloneDialog > submit :: create':

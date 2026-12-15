@@ -295,6 +295,15 @@ function expectationsFor(targetUserId: string): Record<string, RouteExpectation>
       body: { userId: targetUserId },
       note: 'the gate runs first; off a managed environment the admin gets 409 RESOURCE_CONFLICT and no one is removed',
     },
+    // ── #41302 — the roster states the host reports (a read) ───────────────
+    // An ObjectStack raw mount whose FIRST statement is the ADR-0068 gate,
+    // then the closed `{ userIds }` body. Off a managed environment no host is
+    // asked and the admin gets 200 with `{ states: {} }`.
+    'POST /api/v1/auth/admin/roster-states': {
+      bucket: 'objectstack-gate',
+      body: { userIds: [targetUserId] },
+      note: 'a read: the gate runs first; off a managed environment no host is asked and the admin gets 200 with no states',
+    },
     // ── ADR-0095 D3 — the platform-admin roster (a read; no body is read) ───
     'POST /api/v1/auth/admin/list-platform-admins': {
       bucket: 'objectstack-gate',

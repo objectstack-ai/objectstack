@@ -28,7 +28,7 @@ export interface MappingArtifactLike {
     fieldMapping: Array<{
         source: string | string[];
         target: string | string[];
-        transform?: 'none' | 'constant' | 'lookup' | 'split' | 'join' | 'javascript' | 'map';
+        transform?: 'none' | 'constant' | 'lookup' | 'split' | 'join' | 'javascript' | 'map' | ImportTextTransform;
         params?: {
             value?: unknown;
             valueMap?: Record<string, unknown>;
@@ -40,6 +40,25 @@ export interface MappingArtifactLike {
 }
 
 export type MappingFailure = { ok: false; status: number; code: string; error: string };
+
+/**
+ * The text transforms both import mapping doors declare, in ONE implementation:
+ * a saved mapping's `fieldMapping[].transform` (spec `TransformType`, applied
+ * by {@link applyMappingToRows}) and an inline request entry's `transform`
+ * (`FieldMappingEntry`, applied by the import door in `@objectstack/rest`).
+ * Each rewrites a string cell; the caller never hands it a blank cell (what
+ * cell coercion calls blank: absent, empty, whitespace or one of the request's
+ * `nullValues`), since a case transform would rewrite a `nullValues` sentinel,
+ * matched exactly, out of being one. Both doors apply it before the rows reach
+ * the upsert-key match, so a key the object stores lower-cased matches a cell
+ * typed in any letter case once the mapping declares `lowercase`.
+ */
+export const IMPORT_TEXT_TRANSFORMS = {
+    trim: (s: string): string => s.trim(),
+    uppercase: (s: string): string => s.toUpperCase(),
+    lowercase: (s: string): string => s.toLowerCase(),
+} as const;
+export type ImportTextTransform = keyof typeof IMPORT_TEXT_TRANSFORMS;
 
 /**
  * [#20150] Refuse a mapping whose `fieldMapping` names a target that is no
@@ -216,6 +235,17 @@ export function applyMappingToRows(
                 }
                 case 'constant': {
                     write(first(entry.target), entry.params?.value);
+                    break;
+                }
+                case 'trim':
+                case 'uppercase':
+                case 'lowercase': {
+                    // A blank cell is never transformed and stays blank, as on
+                    // the inline door; any value that is not a string passes through.
+                    const raw = row[first(entry.source)];
+                    write(first(entry.target), typeof raw === 'string' && !isBlank(raw, options.nullValues)
+                        ? IMPORT_TEXT_TRANSFORMS[transform](raw)
+                        : raw);
                     break;
                 }
                 case 'map': {

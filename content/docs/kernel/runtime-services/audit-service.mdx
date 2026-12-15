@@ -28,7 +28,7 @@ The slot's entire surface is one method:
 
 ```ts
 services.audit.recordAuthEvent(event: {
-  action: 'login' | 'logout' | 'login_failed' | 'account_locked';
+  action: 'login' | 'logout' | 'login_failed' | 'account_locked' | 'identity_linked' | 'identity_unlinked';
   userId?: string;
   sessionId?: string;
   organizationId?: string;
@@ -53,6 +53,13 @@ services.audit.recordAuthEvent(event: {
     device grant; `reason: 'ACCOUNT_LOCKED'`), or any `/sign-in/*` request the IP
     allow-list refused (ADR-0069 D5) — and the refused password sign-in that stamped the
     account lockout (`lockoutThreshold`, ADR-0069 D2). They exist without any session.
+  - `identity_linked` / `identity_unlinked` are **binding events** (ADR-0166 D5): a sign-in
+    method's identity bound to a person (every `sys_account` row of a provider created,
+    never the password row) and a person's own unlink (`/unlink-account`). Like an account
+    event the row is about the person (`object_name` `sys_user`, `record_id` their id), but
+    somebody acted, so `actor` is the person unless the event names another principal (an
+    administrator's unlink). `context` names the provider (`provider_id`) and the endpoint,
+    never a token, an email or the provider's answer.
 - **`userId`** must be a real `sys_user` id when given — it lands on the strict `user_id`
   lookup. On an account event it is the account the sign-in named. Every event names one
   except a `login_failed` refused before any account could be resolved: the deployment's

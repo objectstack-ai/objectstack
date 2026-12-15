@@ -10,6 +10,11 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import {
+  ManagedUserRowMarkers,
+  ROSTER_STATES_PATH,
+  RosterStateLoader,
+  rosterStateReadVia,
+  rosterStatesFrom,
   UnauthorizedUserMarker,
   UserGrantLoader,
   isGrantActive,
@@ -220,5 +225,141 @@ describe('UnauthorizedUserMarker', () => {
     const source = { find: vi.fn(async () => { throw new Error('403'); }) };
     await mountMarkers(source, ['u1']);
     expect(screen.getByTestId('row-u1')).toBeEmptyDOMElement();
+  });
+});
+
+// ─── objectstack#41302 — the roster state the hosting cloud reports ─────────
+
+describe('[#41302] rosterStatesFrom — ⛔ a state that cannot be read is no state', () => {
+  it('reads the two names, and every other shape as none', () => {
+    const states = rosterStatesFrom(
+      {
+        u1: { state: 'invitation_lapsed', since: '2026-12-14T00:00:00Z' },
+        u2: { state: 'removed_from_organization', since: '2026-12-14T00:00:00Z' },
+        u3: { state: 'removed' },
+        u4: 'removed_from_organization',
+        u5: { state: 'REMOVED_FROM_ORGANIZATION' },
+      },
+      ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'],
+    );
+    expect(Object.fromEntries(states)).toEqual({
+      u1: 'invitation_lapsed',
+      u2: 'removed_from_organization',
+      u3: 'none',
+      u4: 'none',
+      u5: 'none',
+      u6: 'none',
+    });
+    for (const answer of [undefined, null, 'x', ['u1'], 7]) {
+      expect(rosterStatesFrom(answer, ['u1']).get('u1')).toBe('none');
+    }
+  });
+
+  it('an entry that throws when read is none, and the rest still read', () => {
+    const answer = {
+      u1: { state: 'invitation_lapsed', since: '2026-12-14T00:00:00Z' },
+      get u2(): never {
+        throw new Error('getter exploded');
+      },
+    };
+    expect(Object.fromEntries(rosterStatesFrom(answer, ['u1', 'u2']))).toEqual({ u1: 'invitation_lapsed', u2: 'none' });
+  });
+});
+
+describe('[#41302] ManagedUserRowMarkers', () => {
+  const t = (key: string, opts?: Record<string, unknown>) => String(opts?.defaultValue ?? key);
+  /** Every user beyond the baseline, so 「未授权」 never draws unless asserted. */
+  const granted = {
+    find: vi.fn(async (resource: string, params?: any) =>
+      resource === 'sys_user_permission_set'
+        ? { data: (params?.$filter?.user_id?.$in ?? []).map((id: string) => ({ user_id: id, permission_set: 'sales' })) }
+        : { data: [] },
+    ),
+  };
+
+  async function mountRows(read: (ids: readonly string[]) => Promise<unknown>, rows: Array<Record<string, unknown>>) {
+    const grantLoader = new UserGrantLoader(granted, registry);
+    const rosterLoader = new RosterStateLoader(read);
+    render(
+      <>
+        {rows.map((row) => (
+          <div key={String(row.id)} data-testid={`row-${row.id}`}>
+            <ManagedUserRowMarkers grantLoader={grantLoader} rosterLoader={rosterLoader} row={row} t={t} />
+          </div>
+        ))}
+      </>,
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  }
+
+  it('draws each reported state, with one read for the page of rows', async () => {
+    const read = vi.fn(async (_ids: readonly string[]) => ({
+      lapsed: { state: 'invitation_lapsed', since: '2026-12-14T00:00:00Z' },
+      removed: { state: 'removed_from_organization', since: '2026-12-14T00:00:00Z' },
+      kept: { state: 'removed_from_organization', since: '2026-12-14T00:00:00Z' },
+      sqlRow: { state: 'removed_from_organization', since: '2026-12-14T00:00:00Z' },
+    }));
+    await mountRows(read, [
+      { id: 'lapsed', banned: false },
+      { id: 'removed', banned: true },
+      // The last-admin exception, or a row reactivated whose invitation is
+      // not yet accepted: the host keeps the state, the row is active.
+      { id: 'kept', banned: false },
+      // A SQL store answers the boolean as 1 (L2 N5).
+      { id: 'sqlRow', banned: 1 },
+      { id: 'plain', banned: false },
+    ]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect([...read.mock.calls[0]![0]].sort()).toEqual(['kept', 'lapsed', 'plain', 'removed', 'sqlRow']);
+    expect(screen.getByTestId('row-lapsed')).toHaveTextContent('Invitation lapsed');
+    expect(screen.getByTestId('row-removed')).toHaveTextContent('Removed from organization · Deactivated');
+    expect(screen.getByTestId('row-sqlRow')).toHaveTextContent('Removed from organization · Deactivated');
+    expect(screen.getByTestId('row-plain')).toBeEmptyDOMElement();
+  });
+
+  it('L2 N3: a removed_from_organization row that is not deactivated draws no 「已移出组织」 (the 「未授权」 rule decides)', async () => {
+    await mountRows(async () => ({ kept: { state: 'removed_from_organization', since: '2026-12-14T00:00:00Z' } }), [
+      { id: 'kept', banned: false },
+      { id: 'unset' },
+    ]);
+    expect(screen.queryAllByTestId('managed-users-roster-state')).toHaveLength(0);
+    expect(screen.getByTestId('row-kept')).toBeEmptyDOMElement();
+  });
+
+  it('⛔ a failed or unreadable read draws no state, never 「已移出组织」', async () => {
+    await mountRows(async () => { throw new Error('503'); }, [{ id: 'a', banned: true }]);
+    expect(screen.getByTestId('row-a')).toBeEmptyDOMElement();
+    cleanup();
+    await mountRows(async () => ({ a: { state: 'deactivation_deferred' } }), [{ id: 'a', banned: true }]);
+    expect(screen.getByTestId('row-a')).toBeEmptyDOMElement();
+  });
+
+  it('a row with no state still draws 「未授权」 when the grant read says baseline only', async () => {
+    const grantLoader = new UserGrantLoader({ find: vi.fn(async () => ({ data: [] })) }, registry);
+    render(
+      <div data-testid="row-u">
+        <ManagedUserRowMarkers grantLoader={grantLoader} rosterLoader={new RosterStateLoader(async () => ({}))} row={{ id: 'u' }} t={t} />
+      </div>,
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.getByTestId('row-u')).toHaveTextContent('Not authorized');
+  });
+
+  it('rosterStateReadVia posts the ids to the door and rejects a refused answer', async () => {
+    const authFetch = vi.fn(async (_url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify({ success: true, data: { states: { u1: { state: 'invitation_lapsed' } } } }), { status: 200 }),
+    );
+    const read = rosterStateReadVia(authFetch, 'https://env.example');
+    expect(await read(['u1'])).toEqual({ u1: { state: 'invitation_lapsed' } });
+    expect(authFetch.mock.calls[0]![0]).toBe(`https://env.example${ROSTER_STATES_PATH}`);
+    expect(JSON.parse(String(authFetch.mock.calls[0]![1]!.body))).toEqual({ userIds: ['u1'] });
+    const refused = rosterStateReadVia(async () => new Response('{}', { status: 403 }), '');
+    await expect(refused(['u1'])).rejects.toThrow('403');
   });
 });

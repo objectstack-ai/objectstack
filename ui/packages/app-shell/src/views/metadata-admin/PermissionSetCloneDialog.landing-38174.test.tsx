@@ -83,7 +83,7 @@ function renderDialog(sourcePackage?: string) {
 }
 
 const DOOR = '/api/v1/security/permission-sets/sales_rep/clone';
-const BODY = '{"name":"my_rep","label":"My rep"}';
+const BODY = '{"name":"my_rep","label":"My rep","description":""}';
 
 describe('PermissionSetCloneDialog — a copy with no package to land in (objectstack#38174)', () => {
   it('CONTROL: an accepted clone sends no package in the body', async () => {
@@ -113,7 +113,7 @@ describe('PermissionSetCloneDialog — a copy with no package to land in (object
     expect(onCloned.mock.calls[0][0]).toMatchObject({ name: 'my_rep', package: 'com.acme.sales' });
     expect(calls).toEqual([
       { url: `${DOOR}?package=com.acme.base`, body: BODY },
-      { url: `${DOOR}?package=com.acme.base`, body: '{"name":"my_rep","label":"My rep","package":"com.acme.sales"}' },
+      { url: `${DOOR}?package=com.acme.base`, body: '{"name":"my_rep","label":"My rep","description":"","package":"com.acme.sales"}' },
     ]);
   });
 

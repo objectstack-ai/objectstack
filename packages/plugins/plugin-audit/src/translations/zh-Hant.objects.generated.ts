@@ -47,7 +47,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           audit_signing_key_change: "稽核簽章金鑰變更",
           dataset_query: "資料集查詢",
           scim_manager_unresolved: "SCIM 上級無法解析",
-          restore: "還原"
+          restore: "還原",
+          identity_linked: "身分已綁定",
+          identity_unlinked: "身分已解除綁定"
         }
       },
       user_id: {

@@ -236,6 +236,13 @@ const ar = {
       openApp: "فتح {{name}}",
       deployTimeout: "تم تسجيل التثبيت، لكن هذه البيئة لا تقدّم التطبيق بعد. قد يكون النشر لا يزال جاريًا — تحقّق مرة أخرى بعد قليل. إذا لم يظهر أبدًا، فربما لم تُحمَّل الحزمة، أو لا تتضمن أي تطبيق، أو يتطلب تطبيقها إذنًا لا تملكه.",
       checkAgain: "تحقّق مرة أخرى",
+      // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
+      progressElapsed: "الوقت المنقضي: {{time}}",
+      progressSlow: "قد يستغرق التثبيت بعض الوقت. أبقِ هذه الصفحة مفتوحة؛ ستتحدّث عند انتهاء التثبيت.",
+      servedPending: "تم التثبيت. في انتظار أن تحمّله البيئة…",
+      servedLive: "أصبح فعّالًا. افتح البيئة لترى التطبيق الجديد.",
+      servedFailed: "تم التثبيت، لكن البيئة أخفقت في تحميله.",
+      servedTimeout: "تم التثبيت، لكن البيئة لم تحمّله بعد. قد يكون البناء لا يزال جاريًا — تحقّق مرة أخرى لاحقًا.",
       // ADR-0131 D6 — the install modes a package's manifest permits, and
       // what an unmanaged install answers (MarketplacePackagePage).
       mode: {

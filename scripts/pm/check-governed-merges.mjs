@@ -3023,7 +3023,7 @@ export function lowRiskRecordStageReasons(record, cardLabels, { legDeferred = fa
 }
 
 /** The record stage's first conjunct: the review of record on this head stands on the record leg and reads `Security-touching: no`. Pure. */
-function lowRiskRecordLineReasons(record, legDeferred = false) {
+export function lowRiskRecordLineReasons(record, legDeferred = false) {
   const key = LOW_RISK_RECORD_LINE.split(':')[0];
   if (!record || record.measured !== true) {
     return [`its contract-review record was not read (${record?.reason ?? 'no reading'}), so no \`${LOW_RISK_RECORD_LINE}\` line is established`];
@@ -3061,7 +3061,7 @@ function cardLabelFacts(reading, card) {
  * `Part of` beside a `Fixes`, a `Refs`, the card its branch is named for; `readCardLabels`, the queue
  * guard). ⛔ A reading that does not say it read the others is a reason, never "it names no other". Pure.
  */
-function lowRiskCardLabelReasons(cardLabels) {
+export function lowRiskCardLabelReasons(cardLabels) {
   if (!cardLabels || cardLabels.measured !== true || !Array.isArray(cardLabels.labels)) {
     return [`the labels of its card were not read (${cardLabels?.reason ?? 'no reading'}), so a \`security\` label on the card cannot be ruled out`];
   }
@@ -3215,6 +3215,30 @@ export function readOneBareLine(text, key, values = null) {
 /** The record's `Rule-change-verified:` line, off a whole comment body: `{ state, value?, reason? }`. Pure. */
 export function readRuleChangeVerified(body) {
   return readOneBareLine(body, RULE_CHANGE_VERIFIED_KEY, RULE_CHANGE_VALUES);
+}
+
+// ── the ruled-narrowing arm's record line (maintainer ruling 2026-12-15 on #41122) ──
+
+/**
+ * Where the arm is ruled, printed on every reading of it. The ruling of record is triage's comment 7726769763 on
+ * #41122: option B, 「已裁方向的交座位」, the maintainer's word 「41282 41122 同意」.
+ */
+export const RULED_NARROWING_RULING = 'maintainer ruling 2026-12-15 on #41122 (record 7726769763), 「已裁方向的交座位」';
+
+/**
+ * The record's `Ruling-ref-verified:` line — the ONE machine line the queue guard's ruled-narrowing arm reads beside
+ * `Security-touching: no` (`ruledNarrowingArm`, the guard). `yes` is the reviewer's own statement that the PR
+ * body's `Ruling-ref:` line quotes the maintainer's words that chose THIS narrowing, names what is taken away, and
+ * says where and when they were said — checked against the quoted words, never re-ruled. Anything else is `no`, and
+ * `no` is what a template prints, so a record nobody filled in clears nothing. Read with `readOneBareLine`: a missing
+ * line, a second line, a quoted, fenced or code-indented line, or anything after the value does not verify.
+ */
+export const RULING_REF_VERIFIED_KEY = 'Ruling-ref-verified';
+export const RULING_REF_VERIFIED_VALUES = Object.freeze(['yes', 'no']);
+
+/** The record's `Ruling-ref-verified:` line, off a whole comment body: `{ state, value?, reason? }`. Pure. */
+export function readRulingRefVerified(body) {
+  return readOneBareLine(body, RULING_REF_VERIFIED_KEY, RULING_REF_VERIFIED_VALUES);
 }
 
 /**
@@ -8740,6 +8764,13 @@ async function selfTest() {
         readRuleChangeVerified('Rule-change: none').state === 'missing' && readRuleChangeVerified('Rule-change-verified: ruled').value === 'ruled' && readRuleChangeVerified('Rule-change-verified: maybe').state === 'unreadable');
     assert('the-vocabulary-is-three-values-two-of-them-a-seats-and-the-keys-are-the-three-the-prose-names',
       RULE_CHANGE_VALUES.join() === 'none,ruled,yes' && RULE_CHANGE_SEAT_VALUES.join() === 'none,ruled' && [RULE_CHANGE_KEY, RULING_REF_KEY, RULE_CHANGE_VERIFIED_KEY].join() === 'Rule-change,Ruling-ref,Rule-change-verified');
+    // The ruled-narrowing arm's record line (#41122): the same one-bare-line reader, two values, `no` the safe one.
+    assert('the-Ruling-ref-verified-line-reads-yes-or-no-once-and-bare-anything-else-is-missing-or-unreadable',
+      readRulingRefVerified('Ruling-ref-verified: yes').value === 'yes' && readRulingRefVerified('- **Ruling-ref-verified: no**').value === 'no' &&
+        readRulingRefVerified('Ruling-ref: 「同意」').state === 'missing' && readRulingRefVerified('').state === 'missing' &&
+        ['Ruling-ref-verified: maybe', 'Ruling-ref-verified: yes — checked', '> Ruling-ref-verified: yes', 'Ruling-ref-verified: yes\nRuling-ref-verified: yes', '```\nRuling-ref-verified: yes\n```', '`Ruling-ref-verified: yes`']
+          .every((t) => readRulingRefVerified(t).state === 'unreadable') &&
+        RULING_REF_VERIFIED_KEY === 'Ruling-ref-verified' && RULING_REF_VERIFIED_VALUES.join() === 'yes,no' && RULED_NARROWING_RULING.includes('7726769763'));
 
     // The words, and the chain.
     const words = (reading) => renderTestVerdict(testVerdict([WORDING], { repo: REPO, lowRisk: reading }));

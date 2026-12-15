@@ -48,14 +48,18 @@
  *
  * Leg 7 records a VERDICT MOVE, measured rather than assumed. `data` was a key
  * whose value happened to be undefined-at-every-path; it is now ABSENT. The
- * engine distinguishes the two: `data.status == 'draft'` against
+ * engine distinguishes the two: `${data.status == 'draft'}` against
  * `{ data: undefined }` is a clean `false`, and against a scope with no `data`
  * key at all it THROWS `data is not defined` — which `evaluateCondition`
- * answers fail-soft with `true`. So a node whose `visible` gate read `data.*`
- * was hidden on every row before this card and is SHOWN on every row after it,
- * and the objectui#5454 reporter — which is the loud one, and the true one —
- * names it. That is the breaking half of this change, and it is pinned here
- * rather than discovered in a console.
+ * alone answers fail-soft with `true`. The node gate does not draw on that
+ * answer: a declared visibility predicate that faults WITHHOLDS its node
+ * (objectui#13299). So a node whose `visible` gate read `data.*` was hidden on
+ * every row before this card by a constant `false`, and is not rendered on
+ * any row after it because the predicate cannot be evaluated; the
+ * objectui#5454 reporter — which is the loud one, and the true one — names
+ * it. That move is pinned here rather than discovered in a console. The
+ * `${…}` spelling of the same gate, and a `data` that is present without the
+ * member, are pinned in `SchemaRenderer.dataRootTemplate-41370.test.tsx`.
  *
  * Module-scope imports, never `beforeAll` (AGENTS.md 测试纪律): registering a
  * renderer is an unbounded module load and must not be billed to a bounded

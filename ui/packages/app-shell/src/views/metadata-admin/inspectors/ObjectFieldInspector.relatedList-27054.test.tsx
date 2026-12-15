@@ -42,6 +42,7 @@ vi.mock('../useMetadata', () => ({ useMetadataClient: () => h.client }));
 // The inspector's dynamic imports, paid at collection, not in a clocked case.
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { ObjectFieldInspector } from './ObjectFieldInspector';
 import { deriveRelatedLists } from '../../../utils/deriveRelatedLists';
 import { t } from '../i18n';
@@ -64,8 +65,9 @@ const taskWith = (leadFk: Row): Row => ({
 });
 
 /**
- * An owned child of the lead: without `primary`, owned lists come first. It
- * declares `relatedList: true` to stay a side card (objectstack#35597: a
+ * An owned child of the lead, served before the task: without `primary`, its
+ * list comes first, in discovery order (objectstack#41409). It declares
+ * `relatedList: true` to stay a side card (objectstack#35597: a
  * `master_detail` with no `relatedList` is a body table).
  */
 const NOTE = {
@@ -102,7 +104,7 @@ const radio = (mode: 'shown' | 'hidden' | 'primary') => screen.getByTestId(`fiel
 
 /** The child object of every related list the synthesized lead page draws, in tab order. */
 function relatedOrderOnLeadPage(task: Row): string[] {
-  const derived = deriveRelatedLists(LEAD as any, [task as any, NOTE as any]);
+  const derived = deriveRelatedLists(LEAD as any, [NOTE as any, task as any]);
   const page = buildDefaultPageSchema(LEAD as any, {
     related: derived.map((d) => ({
       title: d.title ?? d.childLabel,
@@ -129,7 +131,7 @@ function relatedOrderOnLeadPage(task: Row): string[] {
 describe('ObjectFieldInspector — the related list on the parent (relatedList / relatedListFilter)', () => {
   it('「主要」 on the task → lead FK writes `primary`, and the synthesized lead page puts tasks first', () => {
     const initial = taskWith({ type: 'lookup', label: 'Lead', reference: 'lead' });
-    // Control: without the flag the owned notes come first.
+    // Control: without the flag the notes, served first, come first.
     expect(relatedOrderOnLeadPage(initial)).toEqual(['note', 'task']);
 
     const drafts: Row[] = [];

@@ -186,7 +186,7 @@ function resolveGatedInput(path: string): { visibleSource: string | undefined } 
  * input gated the other way cannot be booked there. These are: Setup → Users'
  * managed counterparts of `create_user` and the invitation mirrors, whose
  * doors (`admin/add-sso-user`, `admin/import-sso-users`) answer only on a
- * cloud-managed environment. Each must carry the flag's INVERSE as `&&`
+ * cloud-managed environment, and the managed lifecycle actions (#41302). Each must carry the flag's INVERSE as `&&`
  * conjuncts — `has(features.F)` (so a console holding no flag hides it rather
  * than faulting, and a faulting action predicate SHOWS) and
  * `features.F == true` — and its verdicts are pinned in
@@ -197,6 +197,11 @@ const SHOWN_WHEN_ON: ReadonlyArray<[string, PublicAuthFeatureName]> = [
   ['sys_user.actions.add_sso_user', 'cloudManaged'],
   ['sys_user.actions.import_sso_users', 'cloudManaged'],
   ['sys_user.actions.remove_sso_user', 'cloudManaged'],
+  // [#41302] the managed lifecycle actions, whose words name the hosting
+  // organization; pinned in `identity/managed-user-lifecycle-visibility.test.ts`.
+  ['sys_user.actions.deactivate_managed_user', 'cloudManaged'],
+  ['sys_user.actions.reactivate_managed_user', 'cloudManaged'],
+  ['sys_user.actions.resend_sso_invitation', 'cloudManaged'],
 ];
 
 /**
@@ -204,7 +209,8 @@ const SHOWN_WHEN_ON: ReadonlyArray<[string, PublicAuthFeatureName]> = [
  * on, never the input as a whole — the other polarity the registry does not
  * model (its gates are whole-input conjuncts). These are: Set Password, whose
  * door refuses an IdP-provisioned user under SSO-only mode unless the caller
- * names themselves (#34225). Each must carry, as one `&&` conjunct, the
+ * names themselves (#34225); and the plain Ban / Unban pair, which a
+ * cloud-managed environment keeps only on an AI service account's row (#41302). Each must carry, as one `&&` conjunct, the
  * negation of a group that starts `has(features.F) && features.F == true`, so
  * a console holding no flag keeps the input offered (a faulting action
  * predicate SHOWS anyway), and the flag on hides only the rows the rest of the
@@ -213,6 +219,12 @@ const SHOWN_WHEN_ON: ReadonlyArray<[string, PublicAuthFeatureName]> = [
  */
 const ROW_SCOPED_HIDES: ReadonlyArray<[string, PublicAuthFeatureName]> = [
   ['sys_user.actions.set_user_password', 'ssoEnforced'],
+  // [#41302] the plain Ban / Unban pair: hidden on a person's row on a
+  // cloud-managed environment (the managed pair replaces it there), kept on
+  // an AI service account's row; pinned in
+  // `identity/managed-user-lifecycle-visibility.test.ts`.
+  ['sys_user.actions.ban_user', 'cloudManaged'],
+  ['sys_user.actions.unban_user', 'cloudManaged'],
 ];
 
 describe('feature-gate completeness guard (#2874)', () => {

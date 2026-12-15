@@ -260,12 +260,13 @@ export type ApiRouteType = keyof ApiRoutes;
  * list to one package (`?package=`); `names` narrows it to those items in one
  * request (`?names=a,b,c`); `include` asks for what the list omits by default
  * (`?include=`): `'content'` keeps each `doc`'s body (ADR-0046), `'grants'`
- * adds each `position`'s grants.
+ * adds each `position`'s grants, `'usage'` each `permission` set's positions
+ * and people (objectstack#41280).
  */
 export interface MetaItemsListOptions {
   packageId?: string;
   names?: readonly string[];
-  include?: 'content' | 'grants';
+  include?: 'content' | 'grants' | 'usage';
 }
 
 /**
@@ -2237,7 +2238,7 @@ export class ObjectStackClient {
      *   which the server refuses with `400`; leave `names` out to list every item.
      *   `include` asks for what the list leaves out by default (`?include=`):
      *   `'content'` keeps each `doc`'s body (ADR-0046), `'grants'` adds each
-     *   `position`'s grants.
+     *   `position`'s grants, `'usage'` each `permission` set's positions and people.
      */
     getItems: async (type: string, options?: MetaItemsListOptions): Promise<GetMetaItemsResponse> => {
         const route = this.getRoute('metadata');

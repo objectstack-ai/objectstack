@@ -406,6 +406,9 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
       // (`validateSearchableFields` / `validateSortableFields`) on the
       // per-write snapshot — see `runtime-gate.view-writes.test.ts`.
       'validateReferenceIntegrity',
+      // #40293 — a list view's `conditionalFormatting` option-label comparand,
+      // read against the bound object's options carried beside the write.
+      'validateValidationRuleOptionLabels',
     ]);
   });
 

@@ -1863,11 +1863,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         )}
         {!loading && !error && !envScope && !host && projectPackages !== null && projectPackages.length === 0 && (
           <Empty>
-            <EmptyTitle>No project packages installed</EmptyTitle>
-            <EmptyDescription>
-              Studio only shows metadata that belongs to a project software package.
-              Install or create a project package to manage its metadata here.
-            </EmptyDescription>
+            <EmptyTitle>{t('engine.list.noProjectPackages', locale)}</EmptyTitle>
+            <EmptyDescription>{t('engine.list.noProjectPackagesHint', locale)}</EmptyDescription>
           </Empty>
         )}
         {!loading && !error && !packagesPending && (envScope || !!host || (projectPackages?.length ?? 0) > 0) && filtered.length === 0 && (

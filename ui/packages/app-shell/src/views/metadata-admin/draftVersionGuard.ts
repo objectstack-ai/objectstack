@@ -227,6 +227,31 @@ export function isDraftReadUnresolved(read: DraftReadForSave<unknown>, layers: u
   return 'failed' in read && !(layers !== null && typeof layers === 'object' && 'draft' in layers);
 }
 
+/**
+ * objectstack#41348 — the draft read a caller installs and pins its next draft
+ * save with, a FAILED one settled against the layered read beside it. A read
+ * that did not fail is answered as it is. A failed read says nothing about the
+ * row, so only the layers can stand in, and only where both name one address
+ * (`sameAddress`: the layers' package is the draft read's) and the layers say
+ * no draft is pending there (`draft: null`): that answers "no pending draft",
+ * pinned with the first-write pin (`If-None-Match: *`), which the door
+ * refuses if a draft has landed since. Every other failed read answers `null`,
+ * unresolved: the layers serve no `draft` ({@link isDraftReadUnresolved});
+ * they serve a pending draft, whose version no read served, so a save would
+ * go out unpinned over it; or they were read at another address and say
+ * nothing about the row the save writes. The caller installs nothing and
+ * refuses the save.
+ */
+export function settleDraftRead<T>(
+  read: DraftReadForSave<T>,
+  layers: unknown,
+  sameAddress: boolean,
+): DraftReadForSave<T> | null {
+  if (!('failed' in read)) return read;
+  const servesNone = !isDraftReadUnresolved(read, layers) && (layers as { draft?: unknown }).draft === null;
+  return sameAddress && servesNone ? { answer: null, pin: draftPinOf(null) } : null;
+}
+
 function itemKey(type: string, name: string, packageId: string | null | undefined): string {
   return JSON.stringify([type, name, packageId ?? null]);
 }

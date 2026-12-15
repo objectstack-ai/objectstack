@@ -245,7 +245,12 @@
  *             among the 8521 commit subjects of objectstack-ai/objectstack `origin/main` at `22438726f`, 0 disagreeing;
  *             or a `(narrowing)` arm read by `clause2-line.mjs`'s ONE reader — a `malformed` or a `near-miss` line is
  *             unreadable and refuses, never an absent arm; a body with no `Clause-②:` line at all declares no arm and
- *             is not judged, as Check Changeset reads it. No marker ⇒ not judged, zero extra reads.
+ *             is not judged, as Check Changeset reads it; or ANY narrowing the body declares as the queue guard's
+ *             narrowed leg reads a body (`narrowingDeclarationsIn`, line by line: a `Metadata-protocol: narrowed` line,
+ *             an arm on a second `Clause-②:` line). The ruled-narrowing arm lands a narrowing with no human, and holds
+ *             only for one the BODY declares (`ruledNarrowingArm`, `declared`): every pull it lands is marked here.
+ *             ⛔ A narrowing only a committed changeset declares is not read here: a human lands that one.
+ *             No marker ⇒ not judged, zero extra reads.
  *   lane      `land-dogfood-lane.mjs`, whose header is the authority on both questions and which this file only
  *             calls (`readDogfoodLane`), on the `GET /pulls/{n}` answer:
  *             edits    a marked pull whose own FILE LIST changes the lane's workflow is refused — a run on its head is
@@ -293,6 +298,13 @@
  *             older head carried by a `Regen-provenance:` line is the guard's `regenCarry` to judge: the pair hands
  *             it this checkout's git (`handoffGitReader`, none for another repository) and the pull's `base.sha`.
  *             A `## 维护者速读` comment must be on the thread or be the request itself — H48's brief half.
+ *   ruled     a pull admitted on the `narrowed` route ALONE (no Tier H path, the size limb clear) is then asked the
+ *             queue guard's ruled-narrowing arm (`ruledNarrowingArm`, maintainer ruling 2026-12-15 on #41122, record
+ *             7726769763), on the threads the records step read and the record it chose, the cards' labels and
+ *             timelines read last (`handoffRuledArm`). Holding, nobody is owed a hand-off: REFUSED, zero writes, and the
+ *             seat lands it with `--land`. Not holding, the reasons are printed and the hand-off proceeds — a pull that
+ *             names no card, or more cards than the guard reads, was read and is handed over. A card read that did not
+ *             answer is exit 3.
  *   plan      the approvers not requested, assigned or holding a submitted review (H43's union, over EVERY page of
  *             the pull's reviews — a thread still full on the last page is exit 3), each login matched EXACTLY, as
  *             H43 matches it, so the plan and the row read one coverage: a mis-cased `GOVERNED_APPROVERS` entry is
@@ -533,7 +545,7 @@ import {
   // …and the ONE bounce reading H48 asks (`bounce-reading.mjs`, wired there): a pull sent back is no hand-off.
   h48BounceReading,
 } from './check-half-states.mjs';
-import { GOVERNED_TIER_H, GOVERNED_TIER_S, LOW_RISK_CHANGESET_PATH, sizeLimbFires, slugFromRemote } from './check-governed-merges.mjs';
+import { GOVERNED_TIER_H, GOVERNED_TIER_S, LOW_RISK_CHANGESET_PATH, RULED_NARROWING_RULING, sizeLimbFires, slugFromRemote } from './check-governed-merges.mjs';
 // The `--land` dogfood gate's readers (header: `--land` on a breaking or narrowing pull), each CALLED from its owner:
 // the one `Clause-②:` reader, and the lane's conclusion on the head (`land-dogfood-lane.mjs`).
 import { quoteLine, readClause2Line } from './clause2-line.mjs';
@@ -544,7 +556,7 @@ import { ASK_RULE_PATH, ASK_RULE_PHRASES, dispatchAskHold, foldedAskRuling } fro
 import { ledgerDelegated, withWriteLedger } from './round-open.mjs';
 import { PREFLIGHT_TOOLS, PREFLIGHT_UNREAD, parsePreflightLine, preflightFor } from './label-write.preflight.mjs';
 export { PREFLIGHT_TOOLS, PREFLIGHT_UNREAD, parsePreflightLine };
-import { GOVERNED_APPROVERS, NARROWED_RULING, RECOGNISER_SOURCES, loadRecordRecognisers, narrowedReading, readRecordThreads, recordAuthorTrusted, recordPassVerdict, recordVerdict } from './check-governed-queue-guard.mjs';
+import { GOVERNED_APPROVERS, NARROWED_RULING, RECOGNISER_SOURCES, loadRecordRecognisers, lowRiskRecordStage, namedCardsOf, narrowedReading, narrowingDeclarationsIn, readCardLabels, readRecordThreads, recordAuthorTrusted, recordPassVerdict, recordVerdict, ruledNarrowingArm } from './check-governed-queue-guard.mjs';
 // `--handoff`'s record reading loads the guard's recognisers through the guard's OWN loader, handed these two
 // namespaces for the two specifiers it imports (`RECOGNISER_SOURCES`). ⛔ Never a dynamic import from here:
 // `check-handover.mjs` imports post-stamped, which reaches this file through `fleet-write/dispatch.mjs`, so a dynamic
@@ -1487,7 +1499,7 @@ const USAGE = [
   '  --comment-file PATH beside a label/assignee change folds the comment (a Claim:, a Release:, a verdict) into the',
   '  SAME stroke, comment first, judged by post-stamped\'s own path (stamp, signature, keyed lines); --land appends',
   '  pr_ready then automerge_enable on a pull request. RELAY-ONLY; every part is read back on its own ④ line.',
-  '  --land on a pull whose title carries `!` or whose Clause-② line a (narrowing) arm first needs a `success` check run',
+  '  --land on a pull whose title carries `!` or whose body declares a narrowing (either line) first needs a `success` check run',
   '  named `Dogfood battery (opt-in)` on the head sha (label `needs:dogfood-battery`), and a diff that leaves that lane alone; else exit 2.',
   '  A `## Contract review` record or a decision analysis naming CONTRACT_REVIEW_TIER folds only with --tier-evidence PATH,',
   '  the reviewing or analysing run\'s transcript, passed by verify-review-tier.mjs (post-stamped\'s rule; the path stays local),',
@@ -1692,7 +1704,7 @@ export async function runLabelWrite(options, deps = {}) {
   // ── `--comment-file`: the comment (and `--land`) folded into this ONE stroke, RELAY-ONLY (header) ──
   if (options.commentFile || options.handoff) {
     const readText = deps.readText ?? ((p) => readFileSync(p, 'utf8'));
-    const handoffDeps = { tierReading: deps.tierReading, recognisers: deps.recognisers, approvers: deps.approvers, gitReader: deps.gitReader };
+    const handoffDeps = { tierReading: deps.tierReading, recognisers: deps.recognisers, approvers: deps.approvers, gitReader: deps.gitReader, ruledArm: deps.ruledArm };
     const folded = await foldStroke({ options, repo, issue, base, labels, assignees, kind: targetKind.kind, card: read.json, route, send, clock, readText, record, stamp, result, doCall, httpCalls, handoffDeps });
     // A landed `pm:blocked` fold raises each lower fleet-set blocker grade (`label-write.blocker-grade.mjs`).
     return raiseBlockerGrades({ folded, options, repo, issue, labels, card: read.json, read: (path) => doCall('blocker-read', path, {}), strokeDeps: { call, send, route, now: clock, readText }, lw: { runLabelWrite, parseOptions, EXIT_OK, EXIT_PREREQUISITE, HAND_SET_RULE_PATH }, record, stamp });
@@ -1909,9 +1921,11 @@ export function titleBreakingMarker(title) {
 
 /**
  * The markers that put a pull under the gate, read off step ①'s own card read (the issues endpoint answers a pull's
- * `title` and `body`): the title's `!`, and a `(narrowing)` arm on the body's `Clause-②:` line through the ONE reader
- * of that line (`readClause2Line`). A `malformed` line and a `near-miss` one are UNREADABLE, never an absent arm —
- * `clause2-line.mjs`'s own fail-closed direction; a body with no declaration at all declares no arm. Pure.
+ * `title` and `body`): the title's `!`, a `(narrowing)` arm on the body's `Clause-②:` line through the ONE reader
+ * of that line (`readClause2Line`), and every narrowing the queue guard's narrowed leg reads off the same body
+ * (`narrowingDeclarationsIn`, called, ⛔ never a second reading of what declares one). A `malformed` line and a
+ * `near-miss` one are UNREADABLE, never an absent arm — `clause2-line.mjs`'s own fail-closed direction; a body with no
+ * declaration at all declares no arm. Pure.
  *
  * @returns {{ markers: string[] } | { unreadable: string, clear: string }}
  */
@@ -1925,7 +1939,16 @@ export function landDogfoodMarkers({ title, body } = {}) {
   }
   const markers = [];
   if (bang) markers.push('`!` before the colon of the title');
-  if (clause2?.kind === 'declared' && clause2.arm === 'narrowing') markers.push(`the \`(narrowing)\` arm on the body's line ${clause2.line}`);
+  const arm = clause2?.kind === 'declared' && clause2.arm === 'narrowing' ? clause2.line : null;
+  if (arm !== null) markers.push(`the \`(narrowing)\` arm on the body's line ${arm}`);
+  // EVERY narrowing the body declares is a marker, read with the queue guard's own reader of a body: its ruled-narrowing
+  // arm lands a body-declared narrowing with no human, so a declaration that reader finds and this gate missed — a
+  // narrowed KIND, an arm on a `Clause-②:` line below the first — would land with the battery unread on its head.
+  for (const d of narrowingDeclarationsIn(body)) {
+    if (d.key === 'Clause-②' && d.line === arm) continue;
+    const marker = d.key === 'Metadata-protocol' ? `the narrowed kind on the body's line ${d.line}` : `a narrowing on the body's further \`Clause-②:\` line ${d.line}`;
+    if (!markers.includes(marker)) markers.push(marker);
+  }
   return { markers };
 }
 
@@ -2276,6 +2299,16 @@ async function handoffGate(c) {
     return stop(refuse(`the pull was sent back for changes — ${s.ref} (${s.trigger}, ${s.at ?? 'undated'}) — and no \`## Contract review\` PASS on the head \`${sha12}\` is newer than that: a bounced pull gets no piece of the hand-off back, \`${GOVERNED_PR_AWAITING_MERGE_LABEL}\` included, until its re-review passes (「复审过再挂、入队,其间不补四件」)`));
   }
   record(`[${stamp()}] ② hand-off records ✓ — ACCEPT ${handoffPr.record.createdAt} newer than head \`${sha12}\` · PASS comment ${pass.id} on the ${pass.where}, the \`${pass.face}\` face at \`Served-tier: ${pass.tierName}\``);
+  // The ruled-narrowing arm (header: `--handoff`, ruled): a pull handed here for its declared narrowing ALONE is owed
+  // to no human when the queue guard's own arm clears it — read with the guard's function on the threads just read.
+  if (tier.route === 'narrowed') {
+    const arm = await (deps.ruledArm ?? handoffRuledArm)({ doCall, repo, body, paths, pair, recognisers, pull: pull.json });
+    if (arm.unread) return stop(unread(`whether the ruled-narrowing arm clears it is unknown: ${arm.reasons.join('; ')}`));
+    if (arm.holds) {
+      return stop(refuse(`the ruled-narrowing arm clears it with no human approval (${RULED_NARROWING_RULING}): its \`Ruling-ref:\` line, the narrowing its body declares, PASS comment ${pass.id} reading \`Ruling-ref-verified: yes\` and \`Security-touching: no\`, no governed path and no card ever labelled \`security\` — nobody is owed a hand-off; the seat lands it with --land once every check is green`));
+    }
+    record(`[${stamp()}] ② ruled-narrowing arm ✗ — ${arm.reasons.join('; ')}: the maintainer is handed it`);
+  }
 
   // The gate's own verdict is what the rows are told: the hand-off is DUE, on the PASS the guard's reading chose.
   const handoff = { ...handoffPr, state: 'due', passed: true, review: { id: pass.id, sha: pass.sha, verdict: 'PASS', createdAt: pass.at } };
@@ -2284,6 +2317,43 @@ async function handoffGate(c) {
   const named = (l) => (l.length ? l.map((x) => `\`${x}\``).join(', ') : 'none');
   record(`[${stamp()}] ② hand-off plan — covered ${named(plan.covered)} · request ${named(plan.toRequest)} · assign the author ${named(plan.toAssign)} · \`${GOVERNED_PR_AWAITING_MERGE_LABEL}\` ${labels.includes(GOVERNED_PR_AWAITING_MERGE_LABEL) ? 'already on' : 'to add'}`);
   return { ok: true, plan, tier, slice, pull: pull.json, reviewed, rows, handoff, headSha, approvers, nowClean, bounce, hasBrief: latestMarkedComment(rows, MAINTAINER_BRIEF_MARKER) !== null };
+}
+
+/**
+ * The queue guard's ruled-narrowing arm (`ruledNarrowingArm`), read for `--handoff` off the pair whose threads the gate
+ * already read: the record stage (`lowRiskRecordStage`), the `Ruling-ref-verified:` line of the comment it chose, and —
+ * only when every line holds — the labels and timeline of each card the pull names, through this file's own reads
+ * (`card-read`, `events-list` on the timeline, every page). A read that does not answer throws into the guard's
+ * reader, which reads it as NOT MEASURED. Returns `{ holds, reasons, unread }`. ⛔ Writes nothing.
+ */
+async function handoffRuledArm({ doCall, repo, body, paths, pair, recognisers, pull }) {
+  const stage = lowRiskRecordStage({ pair, recognisers });
+  const rows = (recognisers.threads ?? []).flatMap((thread) => (Array.isArray(pair[thread.rows]) ? pair[thread.rows] : []));
+  const recordBody = stage.measured === true && stage.id !== null && stage.id !== undefined ? rows.find((r) => r?.id === stage.id)?.body ?? null : null;
+  const fetchLabels = async (n) => {
+    const r = await doCall('card-read', `/repos/${repo}/issues/${n}`, {});
+    if (r.verdict !== 'ok' || !r.json) throw new Error(`${r.call} -> HTTP ${r.status}`);
+    return (Array.isArray(r.json.labels) ? r.json.labels : []).map((l) => (typeof l === 'string' ? l : l?.name ?? ''));
+  };
+  const fetchTimeline = async (n) => {
+    const all = [];
+    for (let page = 1; page <= HANDOFF_COMMENT_PAGE_CAP; page += 1) {
+      const r = await doCall('events-list', `/repos/${repo}/issues/${n}/timeline?per_page=100&page=${page}`, {});
+      if (r.verdict !== 'ok' || !Array.isArray(r.json)) throw new Error(`${r.call} -> HTTP ${r.status}`);
+      all.push(...r.json);
+      if (r.json.length < 100) return all;
+    }
+    throw new Error(`#${n}'s timeline is still full after ${HANDOFF_COMMENT_PAGE_CAP} pages`);
+  };
+  const card = recognisers.deliveredCard(pull);
+  return ruledNarrowingArm({
+    body,
+    paths,
+    repo: pair.repo,
+    stage,
+    recordBody,
+    readLabels: async () => (await readCardLabels({ card, named: namedCardsOf(recognisers, pull), fetchLabels, fetchTimeline })).reading,
+  });
 }
 
 /** A dry run's exit: 0, or under `--handoff` `EXIT_HANDOFF_OWED` when a `now` row reads ✗ (header: exit codes). */
@@ -2329,7 +2399,7 @@ async function foldStroke(c) {
         ? `[${stamp()}] ② dogfood gate ✓ — marker: ${gate.marker} · \`${DOGFOOD_LANE_CHECK}\` concluded success on head \`${gate.head}\` (check run ${gate.check.id ?? 'id not read'}; ${gate.seen} run(s) of that name on the head: ${gate.tally}) · the pull's file list leaves \`${DOGFOOD_LANE_WORKFLOW}\` alone`
         : gate.noBattery
           ? `[${stamp()}] ② dogfood gate ✓ — not judged: ${repo} has no dogfood battery (only ${LAND_DOGFOOD_BATTERY_REPOS.join(', ')} carries one)`
-          : `[${stamp()}] ② dogfood gate — not judged: no \`!\` in the title and no \`(narrowing)\` arm`,
+          : `[${stamp()}] ② dogfood gate — not judged: no \`!\` in the title and no narrowing declared on the body`,
     );
   }
   // A `--handoff --dry-run` may carry no comment (header): the per-round reading, which sends nothing.
@@ -3181,7 +3251,7 @@ async function driveOffline(argv, boardInit = {}, extra = {}) {
     if (p in files) return files[p];
     throw new Error(`ENOENT: no such file, open '${p}'`);
   };
-  const res = await runLabelWrite(parsed.options, { call: fake.call, log: (l) => out.push(l), route: extra.route ?? DIRECT_ROUTE, send, readText, now: extra.now, tierReading: extra.tierReading, recognisers: extra.recognisers, approvers: extra.approvers, gitReader: extra.gitReader ?? (() => null) });
+  const res = await runLabelWrite(parsed.options, { call: fake.call, log: (l) => out.push(l), route: extra.route ?? DIRECT_ROUTE, send, readText, now: extra.now, tierReading: extra.tierReading, recognisers: extra.recognisers, approvers: extra.approvers, gitReader: extra.gitReader ?? (() => null), ruledArm: extra.ruledArm });
   return { parsed, exit: res.exit, res, fake, out, sent, text: out.join('\n') };
 }
 
@@ -3256,7 +3326,7 @@ export async function relayMissProbe({ route, send }) {
 const FOLD_BATTERY = "the fold: a claim (comment + labels + assignee) and a verdict (comment + pr_ready + automerge_enable) as ONE relay stroke, the comment judged on post-stamped's path, every part read back on its own line, a part that fails read-back exit 4 and never repaired, RELAY-ONLY";
 const REAL_TRANSPORT_BATTERY = "the real transport: a comment-bearing stroke (a fold, a release) through fleet-write's own sendFleetWrite — fake fetch, real dispatch, real read-back — settles, exit 0, every ④ line printed";
 const KIND_BATTERY = 'the kind rule: no pm state added to a pull request, no `pm:awaiting-merge` added to an issue, a removal never refused, an unreadable kind refused — on both write paths, before the transport';
-const LAND_DOGFOOD_BATTERY = "the --land dogfood gate: a `!` title or a `(narrowing)` arm lands only on a completed `success` check run named `Dogfood battery (opt-in)` on the pull's head sha — any such run on that sha, never the newest of that name — and only when the pull's own file list leaves the lane's workflow alone; nothing an agent typed is read; every NOT MEASURED refuses before any send; an unmarked pull, or one in a repository with no battery, is not judged";
+const LAND_DOGFOOD_BATTERY = "the --land dogfood gate: a `!` title or a narrowing the body declares lands only on a completed `success` check run named `Dogfood battery (opt-in)` on the pull's head sha — any such run on that sha, never the newest of that name — and only when the pull's own file list leaves the lane's workflow alone; nothing an agent typed is read; every NOT MEASURED refuses before any send; an unmarked pull, or one in a repository with no battery, is not judged";
 const STATELESS_BATTERY = 'the stateless write: an OPEN card never loses its last pm state unless the same write adds a state or needs-user-decision or closes it, a parked card never keeps an assignee a state or assignee move left there, a release stays legal — before the transport, zero writes';
 const PREFLIGHT_BATTERY = 'the round\'s writes: `--preflight FILE` judges every planned row by its act\'s own refusals and sends nothing, and a run under PM_WRITE_LEDGER appends its ledger line';
 const HAND_SET_BATTERY = "the hand-set grade: a `priority:*` whose newest `labeled` event is not the fleet's (no app, no bot actor), or is the fleet's with its own `Ruling-ref: <that grade>` fold beside it, is never changed — refused at step ② with zero writes unless the folded comment's `Ruling-ref:` names the grade it writes";
@@ -4202,6 +4272,22 @@ export async function selfTest() {
     // The pure readers.
     t('the title marker: `!` as the last character before the first colon, with or without a scope; none in prose or after the colon; an empty title unreadable',
       ['feat!: x', 'fix(pm)!: x', 'fix(pm) !: x', 'fix(pm): x!', 'fix(pm): a!: b', 'Bump x', '', null].map(titleBreakingMarker), [true, true, true, false, false, false, null, null]);
+    t('the markers (#41122): a `Metadata-protocol: narrowed` body line is one, beside the `(narrowing)` arm a second, and `added`/`none`/the unfilled menu none',
+      [landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: no\nMetadata-protocol: narrowed' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: no (narrowing)\nMetadata-protocol: narrowed' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: no\nMetadata-protocol: added' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Metadata-protocol: none' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Metadata-protocol: added | narrowed | semantic | none' }).markers.length],
+      [1, 2, 0, 0, 0]);
+    t('the markers: a narrowing on a `Clause-②:` line BELOW the first — an arm, or a near-arm the guard reads fail-closed — is one, the queue guard\'s reader called; the first line\'s arm is counted once',
+      [landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: no\nClause-②: no (narrowing)\nMetadata-protocol: none' }).markers, landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: yes\nClause-②: no (narrowed)' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: no (narrowing)\nClause-②: no (narrowing)' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: no\nClause-②: yes (widening)' }).markers.length],
+      [['a narrowing on the body\'s further `Clause-②:` line Clause-②: no (narrowing)'], 1, 1, 0]);
+    // ⭐ What the ruled-narrowing arm stands on (its `declared` conjunct): a body the queue guard reads a narrowing off
+    // is never an unmarked pull here — marked, or unreadable and refused.
+    t('⭐ every body the queue guard\'s narrowed leg reads a narrowing off is MARKED or UNREADABLE at this gate, never unjudged — and one it reads none off, with no `!`, carries no marker',
+      [
+        ['Clause-②: no\nMetadata-protocol: narrowed', 'Clause-②: no (narrowing)\nMetadata-protocol: none', 'Clause-②: yes (narrowing)', 'Clause-②: no\nClause-②: no (narrowing)', 'Clause-②: yes\nClause-②: no (narrowed)', 'Clause-②: no (narrowed)', 'Clause-②: no\nMetadata-protocol: none\nMetadata-protocol: narrowed', 'Clause-②: no\nMetadata-protocol: narrowing', 'Metadata-protocol: narrowed | none', '- Clause-②: no (narrowing)']
+          .map((body) => { const m = landDogfoodMarkers({ title: 'fix: x', body }); return narrowingDeclarationsIn(body).length > 0 && (typeof m.unreadable === 'string' || m.markers.length > 0); }),
+        ['Clause-②: no\nMetadata-protocol: none', 'Clause-②: yes (widening)\nMetadata-protocol: added', 'Metadata-protocol: added | narrowed | semantic | none', 'The line `Metadata-protocol: narrowed` is described here.', '']
+          .map((body) => narrowingDeclarationsIn(body).length === 0 && landDogfoodMarkers({ title: 'fix: x', body }).markers?.length === 0),
+      ],
+      [Array(10).fill(true), Array(5).fill(true)]);
     t('the markers: the title\'s `!`, a `(narrowing)` arm on the body\'s Clause-② line (either value), neither, and a malformed line UNREADABLE',
       [landDogfoodMarkers({ title: 'fix!: x', body: 'Clause-②: no' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: yes (narrowing)' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: no (narrowing)' }).markers.length, landDogfoodMarkers({ title: 'fix!: x', body: 'Clause-②: no (narrowing)' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: yes (widening)' }).markers.length, typeof landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: maybe' }).unreadable, typeof landDogfoodMarkers({ title: 'fix: x', body: 'Clause-2: no (narrowing)' }).unreadable, landDogfoodMarkers({ title: 'fix: x', body: 'No declaration here.' }).markers.length],
       [1, 1, 1, 2, 0, 'string', 'string', 0]);
@@ -4257,6 +4343,13 @@ export async function selfTest() {
     const narrowNone = await land(pull({ title: 'fix(pm): narrowing fixture', body: 'Fixes #8\n\nClause-②: no (narrowing)\nMetadata-protocol: narrowed\n', runs: {} }));
     t('a `(narrowing)` arm is judged the same way, both ways: a lane success on the head lands it, none refuses it and names the arm', [narrowLane.exit, ...refused(narrowNone), narrowNone.text.includes('`(narrowing)` arm')], [EXIT_OK, ...REFUSED, true], narrowNone.text.slice(-600));
 
+    const kindNone = await land(pull({ title: 'fix(pm): narrowing fixture', body: 'Fixes #8\n\nClause-②: no\nMetadata-protocol: narrowed\n', runs: {} }));
+    const lowerNone = await land(pull({ title: 'fix(pm): narrowing fixture', body: 'Fixes #8\n\nClause-②: no\nClause-②: no (narrowing)\nMetadata-protocol: none\n', runs: {} }));
+    const lowerLane = await land(pull({ title: 'fix(pm): narrowing fixture', body: 'Fixes #8\n\nClause-②: no\nClause-②: no (narrowing)\nMetadata-protocol: none\n' }));
+    t('⭐ every narrowing the BODY declares is judged the same way — a narrowed kind beside a bare clause line, an arm on a second clause line: no lane success refuses and names the line, a success lands',
+      [...refused(kindNone), kindNone.text.includes('marker: the narrowed kind on the body\'s line Metadata-protocol: narrowed'), ...refused(lowerNone), lowerNone.text.includes('marker: a narrowing on the body\'s further `Clause-②:` line Clause-②: no (narrowing)'), lowerLane.exit],
+      [...REFUSED, true, ...REFUSED, true, EXIT_OK], lowerNone.text.slice(-600));
+
     // ⭐ Seat order 2: a pull may not certify itself with a lane it edits.
     const selfCert = await land(pull({ files: [{ filename: 'scripts/pm/fixture.mjs', status: 'modified' }, LANE_FILE] }));
     t('⭐ REFUSED: a marked pull whose file list changes the lane\'s workflow, EVEN WITH a success on its head — exit 2, zero sends; the refusal names the file and says the lane change lands on its own', [...refused(selfCert), selfCert.text.includes(`why: this pull changes \`${DOGFOOD_LANE_WORKFLOW}\` (modified: \`${DOGFOOD_LANE_WORKFLOW}\`)`), selfCert.text.includes('a pull may not certify itself with a lane it edits'), selfCert.text.includes(`to clear: land the change to \`${DOGFOOD_LANE_WORKFLOW}\` on its own`)], [...REFUSED, true, true, true], selfCert.text.slice(-800));
@@ -4274,7 +4367,7 @@ export async function selfTest() {
 
     // Not judged: no marker, or a repository with no battery.
     const plain = await land(pull({ title: 'fix(pm): an ordinary fixture', runs: {} }));
-    t('⭐ NOT JUDGED: no `!` and no `(narrowing)` arm lands as before — with no lane check anywhere — and no gate read at all', [plain.exit, plain.text.includes('not judged'), opsOf(plain)], [EXIT_OK, true, ['card-read', 'card-read', 'comments-list', 'pull-read']]);
+    t('⭐ NOT JUDGED: no `!` and no narrowing declared on the body lands as before — with no lane check anywhere — and no gate read at all', [plain.exit, plain.text.includes('② dogfood gate — not judged: no `!` in the title and no narrowing declared on the body'), opsOf(plain)], [EXIT_OK, true, ['card-read', 'card-read', 'comments-list', 'pull-read']]);
     const widening = await land(pull({ title: 'feat(pm): a widening fixture', body: 'Fixes #8\n\nClause-②: yes (widening)\n', runs: {} }));
     t('…a `(widening)` arm is not a marker either', [widening.exit, widening.text.includes('not judged')], [EXIT_OK, true]);
     const absent = await land(pull({ title: 'fix(pm): no declaration', body: 'Fixes #8\n\nNo declaration line at all.\n', runs: {} }));
@@ -4473,7 +4566,7 @@ export async function selfTest() {
       ...over,
     });
     const argv = ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--comment-file', REQ_FILE, '--handoff'];
-    const hand = (b, extra = {}) => driveOffline(extra.argv ?? argv, b, { route, relay: extra.relay ?? 'success', files: { [REQ_FILE]: extra.request ?? REQUEST }, now: NOW, tierReading: extra.tier ?? TIER_H, recognisers, approvers: extra.approvers ?? PAIR, ...(extra.send ? { send: extra.send } : {}), ...(extra.gitReader ? { gitReader: extra.gitReader } : {}) });
+    const hand = (b, extra = {}) => driveOffline(extra.argv ?? argv, b, { route, relay: extra.relay ?? 'success', files: { [REQ_FILE]: extra.request ?? REQUEST }, now: NOW, tierReading: extra.tier ?? TIER_H, recognisers, approvers: extra.approvers ?? PAIR, ...(extra.send ? { send: extra.send } : {}), ...(extra.gitReader ? { gitReader: extra.gitReader } : {}), ...(extra.ruledArm ? { ruledArm: extra.ruledArm } : {}) });
     const writesOf = (run) => run.fake.calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`);
     const RELAY_AUTHORS = { available: true, admits: (r) => r?.user?.login === RELAY_COMMENT_AUTHOR };
     const handoffOf = (b) => h43HandoffReading(b.comments, b.head.sha, RELAY_AUTHORS);
@@ -4659,6 +4752,42 @@ export async function selfTest() {
     const CS = '.changeset/narrow.md';
     const narrowedCs = await hand(board({ body: 'Fixes #35\n\nMetadata-protocol: none\n', files: { [CS]: '---\n---\n\nMetadata-protocol: narrowed\n' } }), { tier: UNGOVERNED([...CODE_PATHS, CS]) });
     t('…a narrowing declared only in a committed changeset, read at the head, is the same population: exit 0', [narrowedCs.exit, narrowedCs.text.includes(`\`${CS}\``)], [EXIT_OK, true], narrowedCs.text.slice(-600));
+    // R — the RULED-NARROWING arm (#41122, ruling record 7726769763): the queue guard's own arm, read on the threads the
+    // gate read. Holding, nobody is owed a hand-off (refused, zero writes); any conjunct missing, the maintainer is handed it.
+    const RULED_BODY = `${NARROW_BODY}Ruling-ref: 「同意」 — the maintainer, the decision card's triage record, 2026-12-15T07:07Z\n`;
+    const ARM_PASS = (lines = ['Security-touching: no', 'Ruling-ref-verified: yes']) => PASS().replace('Local-runs: none\n', `Local-runs: none\n${lines.join('\n')}\n`);
+    const ruledBoard = (over = {}) => board({ body: RULED_BODY, comments: [row(501, '2026-11-08T14:00:00Z', RECORD()), row(502, '2026-11-08T14:10:00Z', ARM_PASS())], issues: { 35: { number: 35, state: 'open', labels: [{ name: 'area:fleet' }] } }, ...over });
+    const ruledArmRun = await hand(ruledBoard(), { tier: UNGOVERNED() });
+    t('⭐ R1: a ruled narrowing the guard\'s arm clears — `Ruling-ref:`, `Ruling-ref-verified: yes`, `Security-touching: no`, no governed path, a clean card — is REFUSED a hand-off, zero writes: the seat lands it',
+      [...zero(ruledArmRun), ruledArmRun.text.includes('the ruled-narrowing arm clears it with no human approval'), ruledArmRun.text.includes('7726769763')], [EXIT_USAGE, 0, 0, true, true], ruledArmRun.text.slice(-900));
+    const armMisses = {
+      'no `Ruling-ref:` line': [board({ body: NARROW_BODY, comments: [row(501, '2026-11-08T14:00:00Z', RECORD()), row(502, '2026-11-08T14:10:00Z', ARM_PASS())] }), 'carries no `Ruling-ref:` line'],
+      '`Ruling-ref-verified: no`': [ruledBoard({ comments: [row(501, '2026-11-08T14:00:00Z', RECORD()), row(502, '2026-11-08T14:10:00Z', ARM_PASS(['Security-touching: no', 'Ruling-ref-verified: no']))] }), 'reads `Ruling-ref-verified: no`'],
+      '`Security-touching: yes`': [ruledBoard({ comments: [row(501, '2026-11-08T14:00:00Z', RECORD()), row(502, '2026-11-08T14:10:00Z', ARM_PASS(['Security-touching: yes', 'Ruling-ref-verified: yes']))] }), 'reads `Security-touching: yes`'],
+      'a card labelled `security`': [ruledBoard({ issues: { 35: { number: 35, state: 'open', labels: [{ name: 'security' }] } } }), 'carries the `security` label'],
+    };
+    for (const [name, [b, why]] of Object.entries(armMisses)) {
+      const run = await hand(b, { tier: UNGOVERNED() });
+      t(`⛔ R2: ${name} — the arm does not hold, the maintainer is handed it (all three written, exit 0) and the log says why`, [run.exit, run.sent.length, run.text.includes('② ruled-narrowing arm ✗'), run.text.includes(why)], [EXIT_OK, 1, true, true], run.text.slice(-900));
+    }
+    const armUnread = await hand(ruledBoard(), { tier: UNGOVERNED(), ruledArm: async () => ({ holds: false, reasons: ['card #35\'s labels could not be read (HTTP 502)'], unread: true }) });
+    t('⛔ R3: an arm whose card read did not answer is PREREQUISITE (exit 3), zero writes — never a hand-off on a guess, never a silent land', [armUnread.exit, armUnread.sent.length, armUnread.text.includes('whether the ruled-narrowing arm clears it is unknown')], [EXIT_PREREQUISITE, 0, true], armUnread.text.slice(-600));
+    // R5 — what was READ is never "unknown": a pull naming no card, or more cards than the guard reads, is handed to the
+    // maintainer (the arm cannot hold for it, and exit 3 on every attempt would leave it with no way to land at all).
+    const manyCards = Array.from({ length: 9 }, (_, i) => `Part of #${36 + i}`).join('\n');
+    const armOverLimit = await hand(ruledBoard({ body: `${RULED_BODY}${manyCards}\n` }), { tier: UNGOVERNED() });
+    t('⛔ R5: a ruled narrowing that names more cards than the guard reads was READ — the arm does not hold, the maintainer is handed it (exit 0, one send), never exit 3',
+      [armOverLimit.exit, armOverLimit.sent.length, armOverLimit.text.includes('② ruled-narrowing arm ✗'), armOverLimit.text.includes('it names 9 more cards'), armOverLimit.text.includes('whether the ruled-narrowing arm clears it is unknown')], [EXIT_OK, 1, true, true, false], armOverLimit.text.slice(-900));
+    const armNoCard = await hand(ruledBoard({ body: RULED_BODY.replace('Fixes #35\n\n', ''), head: { sha: HEAD, ref: 'claude/wording-fixture' }, cards: {} }), { tier: UNGOVERNED() });
+    t('⛔ R5: …and one that names no card at all the same way: handed over, the log saying no card could be derived, never exit 3',
+      [armNoCard.exit, armNoCard.sent.length, armNoCard.text.includes('② ruled-narrowing arm ✗'), armNoCard.text.includes('no card could be derived for it'), armNoCard.text.includes('whether the ruled-narrowing arm clears it is unknown')], [EXIT_OK, 1, true, true, false], armNoCard.text.slice(-900));
+    // R6 — the arm holds only for a narrowing the BODY declares: that is the text `--land` reads the battery marker off.
+    const CS_ONLY_BODY = `Fixes #35\n\nClause-②: no\nMetadata-protocol: none\n${RULED_BODY.slice(NARROW_BODY.length)}`;
+    const armCsOnly = await hand(ruledBoard({ body: CS_ONLY_BODY, files: { [CS]: '---\n---\n\nMetadata-protocol: narrowed\n' } }), { tier: UNGOVERNED([...CODE_PATHS, CS]) });
+    t('⛔ R6: a ruled narrowing only a committed changeset declares — every other line holding — is handed to the maintainer: `--land` would read no battery marker off its body',
+      [armCsOnly.exit, armCsOnly.sent.length, armCsOnly.text.includes('② ruled-narrowing arm ✗'), armCsOnly.text.includes('the PR body itself declares no narrowing — only a committed changeset does'), CS_ONLY_BODY.includes('Ruling-ref: '), landDogfoodMarkers({ title: 'fix: x', body: CS_ONLY_BODY }).markers?.length], [EXIT_OK, 1, true, true, true, 0], armCsOnly.text.slice(-900));
+    const armOnH = await hand(ruledBoard(), { tier: TIER_H, ruledArm: async () => { throw new Error('the arm must not be read off the narrowed route'); } });
+    t('R4: on the Tier H route the paths decide and the arm is never read — the hand-off proceeds as before', [armOnH.exit, armOnH.sent.length], [EXIT_OK, 1], armOnH.text.slice(-600));
     const NARROW_SLICE = handoffSlice(handoffTierVerdict(await UNGOVERNED()(), DECL), CODE_PATHS);
     const narrowDue = { ...handoffOf(board()), state: 'due', passed: true };
     t('⭐ control for the rows on the narrowed leg: the register\'s slice is empty, both rows stand down; the hand-off slice fires both before', [rowsOn(fakeBoard(board()).board, [], narrowDue), Object.values(rowsOn(fakeBoard(board()).board, NARROW_SLICE, narrowDue)).map((v) => v !== null)], [{ h43: null, h48: null }, [true, true]]);
