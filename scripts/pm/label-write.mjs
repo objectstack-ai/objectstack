@@ -245,7 +245,9 @@
  *             among the 8521 commit subjects of objectstack-ai/objectstack `origin/main` at `22438726f`, 0 disagreeing;
  *             or a `(narrowing)` arm read by `clause2-line.mjs`'s ONE reader — a `malformed` or a `near-miss` line is
  *             unreadable and refuses, never an absent arm; a body with no `Clause-②:` line at all declares no arm and
- *             is not judged, as Check Changeset reads it. No marker ⇒ not judged, zero extra reads.
+ *             is not judged, as Check Changeset reads it; or a `Metadata-protocol: narrowed` line, read by the queue
+ *             guard's `narrowingDeclarationsIn` — the ruled-narrowing arm (#41122) lands such a pull with no human,
+ *             so the battery on its head is owed here whichever line declared it. No marker ⇒ not judged, zero extra reads.
  *   lane      `land-dogfood-lane.mjs`, whose header is the authority on both questions and which this file only
  *             calls (`readDogfoodLane`), on the `GET /pulls/{n}` answer:
  *             edits    a marked pull whose own FILE LIST changes the lane's workflow is refused — a run on its head is
@@ -293,6 +295,12 @@
  *             older head carried by a `Regen-provenance:` line is the guard's `regenCarry` to judge: the pair hands
  *             it this checkout's git (`handoffGitReader`, none for another repository) and the pull's `base.sha`.
  *             A `## 维护者速读` comment must be on the thread or be the request itself — H48's brief half.
+ *   ruled     a pull admitted on the `narrowed` route ALONE (no Tier H path, the size limb clear) is then asked the
+ *             queue guard's ruled-narrowing arm (`ruledNarrowingArm`, maintainer ruling 2026-12-15 on #41122, record
+ *             7726769763), on the threads the records step read and the record it chose, the cards' labels and
+ *             timelines read last (`handoffRuledArm`). Holding, nobody is owed a hand-off: REFUSED, zero writes, and the
+ *             seat lands it with `--land`. Not holding, the reasons are printed and the hand-off proceeds. A card read
+ *             that did not answer is exit 3.
  *   plan      the approvers not requested, assigned or holding a submitted review (H43's union, over EVERY page of
  *             the pull's reviews — a thread still full on the last page is exit 3), each login matched EXACTLY, as
  *             H43 matches it, so the plan and the row read one coverage: a mis-cased `GOVERNED_APPROVERS` entry is
@@ -544,7 +552,7 @@ import { ASK_RULE_PATH, ASK_RULE_PHRASES, dispatchAskHold, foldedAskRuling } fro
 import { ledgerDelegated, withWriteLedger } from './round-open.mjs';
 import { PREFLIGHT_TOOLS, PREFLIGHT_UNREAD, parsePreflightLine, preflightFor } from './label-write.preflight.mjs';
 export { PREFLIGHT_TOOLS, PREFLIGHT_UNREAD, parsePreflightLine };
-import { GOVERNED_APPROVERS, NARROWED_RULING, RECOGNISER_SOURCES, loadRecordRecognisers, lowRiskRecordStage, namedCardsOf, narrowedReading, readCardLabels, readRecordThreads, recordAuthorTrusted, recordPassVerdict, recordVerdict, ruledNarrowingArm } from './check-governed-queue-guard.mjs';
+import { GOVERNED_APPROVERS, NARROWED_RULING, RECOGNISER_SOURCES, loadRecordRecognisers, lowRiskRecordStage, namedCardsOf, narrowedReading, narrowingDeclarationsIn, readCardLabels, readRecordThreads, recordAuthorTrusted, recordPassVerdict, recordVerdict, ruledNarrowingArm } from './check-governed-queue-guard.mjs';
 // `--handoff`'s record reading loads the guard's recognisers through the guard's OWN loader, handed these two
 // namespaces for the two specifiers it imports (`RECOGNISER_SOURCES`). ⛔ Never a dynamic import from here:
 // `check-handover.mjs` imports post-stamped, which reaches this file through `fleet-write/dispatch.mjs`, so a dynamic
@@ -1926,6 +1934,10 @@ export function landDogfoodMarkers({ title, body } = {}) {
   const markers = [];
   if (bang) markers.push('`!` before the colon of the title');
   if (clause2?.kind === 'declared' && clause2.arm === 'narrowing') markers.push(`the \`(narrowing)\` arm on the body's line ${clause2.line}`);
+  // A narrowed KIND is a narrowing too, read as the queue guard's narrowed leg reads it: the ruled-narrowing arm lands
+  // such a pull with no human, so its battery is owed here whichever line declared it (#41122).
+  const kind = narrowingDeclarationsIn(body).find((d) => d.key === 'Metadata-protocol');
+  if (kind) markers.push(`the narrowed kind on the body's line ${kind.line}`);
   return { markers };
 }
 
@@ -4249,6 +4261,9 @@ export async function selfTest() {
     // The pure readers.
     t('the title marker: `!` as the last character before the first colon, with or without a scope; none in prose or after the colon; an empty title unreadable',
       ['feat!: x', 'fix(pm)!: x', 'fix(pm) !: x', 'fix(pm): x!', 'fix(pm): a!: b', 'Bump x', '', null].map(titleBreakingMarker), [true, true, true, false, false, false, null, null]);
+    t('the markers (#41122): a `Metadata-protocol: narrowed` body line is one, beside the `(narrowing)` arm a second, and `added`/`none`/the unfilled menu none',
+      [landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: no\nMetadata-protocol: narrowed' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: no (narrowing)\nMetadata-protocol: narrowed' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: no\nMetadata-protocol: added' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Metadata-protocol: none' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Metadata-protocol: added | narrowed | semantic | none' }).markers.length],
+      [1, 2, 0, 0, 0]);
     t('the markers: the title\'s `!`, a `(narrowing)` arm on the body\'s Clause-② line (either value), neither, and a malformed line UNREADABLE',
       [landDogfoodMarkers({ title: 'fix!: x', body: 'Clause-②: no' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: yes (narrowing)' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: no (narrowing)' }).markers.length, landDogfoodMarkers({ title: 'fix!: x', body: 'Clause-②: no (narrowing)' }).markers.length, landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: yes (widening)' }).markers.length, typeof landDogfoodMarkers({ title: 'fix: x', body: 'Clause-②: maybe' }).unreadable, typeof landDogfoodMarkers({ title: 'fix: x', body: 'Clause-2: no (narrowing)' }).unreadable, landDogfoodMarkers({ title: 'fix: x', body: 'No declaration here.' }).markers.length],
       [1, 1, 1, 2, 0, 'string', 'string', 0]);
