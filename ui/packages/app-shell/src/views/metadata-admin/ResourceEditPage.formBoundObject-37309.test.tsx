@@ -240,7 +240,7 @@ describe('MetadataResourceEditPage — an agent\'s write-back Field picker offer
         </MemoryRouter>,
       );
       await waitFor(() => expect(mockClient.get).toHaveBeenCalledWith('object', 'acme_ticket'), { timeout: 8000 });
-      fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }, { timeout: 8000 }))[0]!);
+      // An org-authored agent opens editable: the form is on screen with no Edit step.
       const picker = await screen.findByRole('combobox', { name: /^Field/ }, { timeout: 8000 });
       fireEvent.keyDown(picker, { key: 'ArrowDown' });
       const listbox = await screen.findByRole('listbox', {}, { timeout: 8000 });
