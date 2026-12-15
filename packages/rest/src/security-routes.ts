@@ -639,7 +639,7 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
         path: `${basePath}/security/positions/:name/object-access`,
         handler: positionObjectAccessHandler,
         metadata: {
-            summary: 'What a holder of one position alone is granted, per object, with the sets each grant comes from (#41279)',
+            summary: 'What a holder of one position alone is granted, per object, with the sets each grant comes from',
             tags: ['security'],
         },
     });
