@@ -1212,8 +1212,15 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // not merely show a collection the wrong grid, it MIS-COMPUTED the document
   // total: each entry summed a different collection's rows, under its own
   // `amountField` (objectui#6371).
+  // Only a DECLARED amount is added: an entry's `amountField`, else the
+  // `'amount'` column its `totalField` documents. An entry that declares
+  // neither contributes nothing, even when its child has a column named
+  // `amount`: the same entries `totalsCurrency` reads the currency from.
   const subtotal = entries.reduce(
-    (acc, e) => acc + sumRows(rowState[e.id]?.rows ?? [], e.config.amountField || 'amount'),
+    (acc, e) =>
+      e.config.amountField || e.config.totalField
+        ? acc + sumRows(rowState[e.id]?.rows ?? [], e.config.amountField || 'amount')
+        : acc,
     0,
   );
   const showTaxStack = taxRate !== null && entries.some((e) => !!e.config.amountField);
