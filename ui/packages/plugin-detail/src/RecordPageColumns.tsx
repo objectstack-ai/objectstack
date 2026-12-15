@@ -800,7 +800,15 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   const [frameEl, setFrameEl] = React.useState<HTMLDivElement | null>(null);
   const [gridEl, setGridEl] = React.useState<HTMLDivElement | null>(null);
   const contentWidth = useContentWidth(contentEl);
-  const pinned = recordPagePinsDetails(contentWidth, columns, fullPage, pinOverview) && otherTabs.length > 0;
+  const pinsNow = recordPagePinsDetails(contentWidth, columns, fullPage, pinOverview) && otherTabs.length > 0;
+  // objectstack#41075 — while the edit state is open the layout holds the
+  // shape it had when editing began: the pinned and the unpinned page draw the
+  // tabs under different parents, so crossing the pin width (a resize, a side
+  // panel opening) would remount every body-table editor and drop its lines.
+  const editLayout = React.useRef<boolean | null>(null);
+  if (!editorSlot) editLayout.current = null;
+  else if (editLayout.current === null && contentWidth > 0) editLayout.current = pinsNow;
+  const pinned = editorSlot && editLayout.current !== null ? editLayout.current : pinsNow;
   const pinnedHeight = usePinnedHeight(pinned ? gridEl : null, frameEl);
   // objectstack#36147 — the field area is one column wherever it is drawn
   // beside other tabs or as one of them: a drawer, a phone, a narrow page and
@@ -848,8 +856,15 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   const keptFieldTabs = editorSlot
     ? fieldTabs.filter((tab) => (tab.tables ?? []).some((id) => editorSlot.ids.has(id)))
     : [];
+  // A table the edit state edits, opened by its ⤢, is shown where its one
+  // editor is — its kept field tab, or the details — never as a second editor
+  // on the same handle.
+  const editedTableOpen = !!editorSlot && !!openTab && editorSlot.ids.has(openTab);
+  const shownKept = editedTableOpen
+    ? keptFieldTabs.find((tab) => (tab.tables ?? []).includes(openTab!))?.id
+    : openTab;
   const keptFaces = keptFieldTabs.map((tab) => {
-    const open = tab.id === openTab;
+    const open = tab.id === shownKept;
     return (
       <div key={tab.id} className={open ? 'contents' : undefined} hidden={!open} data-record-field-tab-kept={tab.id}>
         <EnlargedFace id={tab.id} title={fieldTabTitle(tab)} onClose={open ? closeFace : undefined}>
@@ -858,7 +873,7 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
       </div>
     );
   });
-  const keptOpen = keptFieldTabs.some((tab) => tab.id === openTab);
+  const keptOpen = keptFieldTabs.some((tab) => tab.id === shownKept);
 
   let face: React.ReactNode = null;
   if (openTab === RECORD_PAGE_TIMELINE_PANEL) {
@@ -876,8 +891,8 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
         <LongTextTabBody key={tab.id} tab={tab} />
       </EnlargedFace>
     );
-  } else if (openTab && keptFieldTabs.some((tab) => tab.id === openTab)) {
-    // Drawn below, among the kept field tabs.
+  } else if (openTab && (editedTableOpen || keptFieldTabs.some((tab) => tab.id === openTab))) {
+    // Drawn below among the kept field tabs, or in the details, by its one editor.
   } else if (openTab && fieldTabs.some((tab) => tab.id === openTab)) {
     const tab = fieldTabs.find((t) => t.id === openTab)!;
     face = (

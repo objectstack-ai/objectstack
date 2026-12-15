@@ -22,11 +22,16 @@
  * editor is a stand-in with local state that registers itself while mounted,
  * as the real one registers with the edit session. Beside its control: with
  * no edit state open, only the open tab is drawn, as before.
+ *
+ * Two more paths to the same loss (the contract review's re-read of the fix):
+ * a table's ⤢ opened while editing must not draw a second editor on the same
+ * handle, and crossing the pin width while editing must not move the editors
+ * under another parent (the layout holds the shape editing began with).
  */
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, fireEvent } from '@testing-library/react';
+import { render, cleanup, fireEvent, act } from '@testing-library/react';
 import { RelatedCountStore } from '@object-ui/components';
 import { RecordContextProvider } from '@object-ui/react';
 import { RecordBodyTableEditorSlotContext, type RecordBodyTableEditorSlot } from '../relatedListCompact';
@@ -68,8 +73,22 @@ import { buildDefaultPageColumns } from '../synth/recordPageColumns';
 import { buildDefaultPageSchema, type ObjectDefLike } from '../synth/buildDefaultPageSchema';
 
 let width = 0;
+/** Every ResizeObserver the page holds, fired by hand (jsdom has none). */
+let resizeCallbacks: Array<() => void> = [];
 beforeEach(() => {
   width = 0;
+  resizeCallbacks = [];
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        resizeCallbacks.push(() => callback());
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   registered.clear();
   RelatedCountStore._reset();
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width);
@@ -77,7 +96,16 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
+
+/** The page's content narrows (or widens) to `next`, as a resize or an opening side panel does. */
+function resizeTo(next: number) {
+  width = next;
+  act(() => {
+    for (const fire of resizeCallbacks) fire();
+  });
+}
 
 /** The card's customer sheet: two child tables, each in a field tab of its own. */
 const account = {
@@ -179,5 +207,36 @@ describe('RecordPageColumns — a field tab keeps its edited table across a tab 
     expect(registered.get(RIVALS)?.()).toBe('rival line');
     // One editor per table: the kept tab is not drawn a second time as the open face.
     expect(document.querySelectorAll(`[data-editor="${RIVALS}"]`)).toHaveLength(1);
+  });
+
+  it('a table\'s ⤢ opened while editing shows its one editor, in its field tab', () => {
+    width = 1600;
+    const { rerender } = render(page('fields:demand', editSlot));
+    fireEvent.change(editor(DEMAND)!, { target: { value: 'demand line' } });
+
+    rerender(page(DEMAND, editSlot));
+    expect(document.querySelectorAll(`[data-editor="${DEMAND}"]`)).toHaveLength(1);
+    expect(keptHidden('fields:demand')).toBe(false);
+    expect(registered.get(DEMAND)?.()).toBe('demand line');
+  });
+
+  it('CONTROL: outside the edit state, the page unpins when it narrows', () => {
+    width = 1600;
+    const { container } = render(page('fields:demand', null));
+    expect(container.querySelector('[data-record-page-pinned]')).not.toBeNull();
+    resizeTo(600);
+    expect(container.querySelector('[data-record-page-pinned]')).toBeNull();
+  });
+
+  it('while editing, the page keeps the layout editing began with, so no editor is moved and its lines stay', () => {
+    width = 1600;
+    const { container } = render(page('fields:demand', editSlot));
+    fireEvent.change(editor(DEMAND)!, { target: { value: 'demand line' } });
+    const before = editor(DEMAND);
+
+    resizeTo(600);
+    expect(container.querySelector('[data-record-page-pinned]')).not.toBeNull();
+    expect(editor(DEMAND)).toBe(before);
+    expect(registered.get(DEMAND)?.()).toBe('demand line');
   });
 });
