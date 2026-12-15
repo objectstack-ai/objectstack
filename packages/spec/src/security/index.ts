@@ -19,6 +19,8 @@ export * from './permission-set-owner-binding';
 export * from './permission.metadata-form';
 export * from './capabilities';
 export * from './high-privilege';
+// [objectstack#41281] Which stored direct grant the platform maintains (never a personal exception).
+export * from './system-grant';
 export * from './public-form';
 export * from './explain.zod';
 export * from './sharing.zod';
