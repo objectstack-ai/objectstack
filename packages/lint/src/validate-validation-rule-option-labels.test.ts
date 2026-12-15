@@ -674,7 +674,7 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
       });
       expect(validateValidationRuleOptionLabels({ objects: [orphan] })).toEqual([]);
     });
-    it('a lookup field\'s `inlineColumns` are not judged on either root: the ruling names a master_detail line grid', () => {
+    it('a lookup field that draws no line grid has its `inlineColumns` left unjudged on either root (#40293: a `relatedList: \'primary\'` one is judged)', () => {
       // Both roots carry a label of the object they would read: the line's `Open`, the header's `Confirmed`.
       const columns = [{ name: 'note', readonlyWhen: "record.status == 'Open'", requiredWhen: "parent.status == 'Confirmed'" }];
       const lookup = line({}, { order: { type: 'lookup', label: 'Order', reference: 'fx_order', inlineColumns: columns } });
@@ -1100,6 +1100,222 @@ describe('#40293 — a list view\'s conditionalFormatting comparing a choice fie
         ],
       };
       expect(validateConditionalFormattingOptionLabels({ objects: [object], views: [view(LABEL, { list })] })).toEqual([]);
+    });
+  });
+});
+
+/**
+ * [#40293] Ruling 7690647748 item 2 (option A), step 1: the object-definition
+ * positions `display-rule-option-label` did not read. Measured before (reading
+ * 7626403449, at 80c4f2f36d; re-read on this branch's base c115ab3c38 by the
+ * same fixtures below, every one 0 findings): each accepted with no finding,
+ * and the console's evaluator answered false for the label and true for the
+ * value — the line grid's `resolveFieldRuleState` (the header bound as
+ * `parent`), and `useRowPredicate` → `evalRowPredicate` for a row CRUD
+ * override. `parent.F` in a `settledWhen` is not here: `parent` is unbound
+ * there for every spelling, a separate root-binding defect.
+ */
+describe('#40293 — object-door display positions comparing a choice field with an option label', () => {
+  const ORDER = {
+    name: 'fx_order',
+    label: 'Order',
+    sharingModel: 'private',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      status: { type: 'select', label: 'Status', options: [{ label: 'Confirmed', value: 'confirmed' }, { label: 'Draft', value: 'draft' }] },
+    },
+  };
+
+  /** A line of `fx_order`: its own `status` options differ from the header's; `size` is TEXT on the object. */
+  const line = (extra: Record<string, unknown> = {}, fields: Record<string, unknown> = {}, order: Record<string, unknown> = {}) => ({
+    name: 'fx_line',
+    label: 'Line',
+    sharingModel: 'controlled_by_parent',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      status: { type: 'select', label: 'Status', options: [{ label: 'Open', value: 'open' }, { label: 'Closed', value: 'closed' }] },
+      size: { type: 'text', label: 'Size' },
+      note: { type: 'text', label: 'Note' },
+      order: { type: 'master_detail', label: 'Order', reference: 'fx_order', ...order },
+      ...fields,
+    },
+    ...extra,
+  });
+
+  /** A column declaring its own choice options over the TEXT child field `size`. */
+  const SIZE_COLUMN = { name: 'size', type: 'select', options: [{ label: 'Large', value: 'lg' }, { label: 'Small', value: 'sm' }] };
+
+  const displayFindings = <T extends { rule: string }>(fs: readonly T[]): T[] =>
+    fs.filter((f) => f.rule === DISPLAY_RULE_OPTION_LABEL);
+
+  const atDoor = (item: unknown, objects: unknown[] = [ORDER]) =>
+    runRuntimeAuthoringRules({ type: 'object', item, context: { objects } });
+
+  /**
+   * Every position of this step, the header read as `parent.status` and the
+   * line as `record.status` / `record.size`, each written by `spell(field, literal)`.
+   */
+  const everyPosition = (spell: (read: string, literal: string) => string, labels: boolean) => {
+    const [header, own, size] = labels ? ['Draft', 'Closed', 'Large'] : ['draft', 'closed', 'lg'];
+    return line(
+      {
+        userActions: {
+          edit: { visibleWhen: spell('record.status', own) },
+          delete: { disabledWhen: spell('record.status', own) },
+          transfer: { visibleWhen: spell('record.status', own), disabledWhen: spell('record.status', own) },
+        },
+      },
+      {
+        note: { type: 'text', label: 'Note', uiReadonlyWhen: spell('parent.status', header) },
+        dossier: {
+          type: 'lookup',
+          label: 'Dossier',
+          reference: 'fx_order',
+          relatedList: 'primary',
+          inlineColumns: [{ name: 'note', readonlyWhen: spell('record.status', own), requiredWhen: spell('parent.status', header) }],
+        },
+      },
+      { inlineColumns: [SIZE_COLUMN, { name: 'note', readonlyWhen: spell('record.size', size) }] },
+    );
+  };
+  const EQ = (read: string, literal: string) => `${read} == '${literal}'`;
+  const NE = (read: string, literal: string) => `${read} != '${literal}'`;
+
+  it('⭐ each position comparing a choice field with an option label is REFUSED at the object door, naming the value', () => {
+    const result = atDoor(everyPosition(EQ, true));
+    const errs = displayFindings(result.errors);
+    expect(errs.map((f) => [f.where, f.path]), dump(result)).toEqual([
+      ["object 'fx_line' · userActions.edit visibleWhen", 'objects.fx_line.userActions.edit.visibleWhen'],
+      ["object 'fx_line' · userActions.delete disabledWhen", 'objects.fx_line.userActions.delete.disabledWhen'],
+      ["object 'fx_line' · userActions.transfer visibleWhen", 'objects.fx_line.userActions.transfer.visibleWhen'],
+      ["object 'fx_line' · userActions.transfer disabledWhen", 'objects.fx_line.userActions.transfer.disabledWhen'],
+      ["object 'fx_line' · field 'note' uiReadonlyWhen", 'objects.fx_line.fields.note.uiReadonlyWhen'],
+      ["object 'fx_line' · field 'order' · column 'note' readonlyWhen", 'objects.fx_line.fields.order.inlineColumns[1].readonlyWhen'],
+      ["object 'fx_line' · field 'dossier' · column 'note' readonlyWhen", 'objects.fx_line.fields.dossier.inlineColumns[0].readonlyWhen'],
+      ["object 'fx_line' · field 'dossier' · column 'note' requiredWhen", 'objects.fx_line.fields.dossier.inlineColumns[0].requiredWhen'],
+    ]);
+    for (const f of errs) expect(f.severity).toBe('error');
+    for (const i of [0, 1, 2, 3, 6]) {
+      expect(errs[i]!.message).toContain("compares 'fx_line.status' with 'Closed'");
+      expect(errs[i]!.hint).toBe("Compare with the option's value: write 'closed' in place of 'Closed'");
+    }
+    for (const i of [4, 7]) {
+      expect(errs[i]!.message).toContain("compares 'fx_order.status' (the header record, read as `parent`) with 'Draft'");
+      expect(errs[i]!.hint).toBe("Compare with the option's value: write 'draft' in place of 'Draft'");
+    }
+    expect(errs[5]!.message).toContain("compares 'fx_line.size' (this grid column's own options) with 'Large'");
+    expect(errs[5]!.hint).toBe("Compare with the option's value: write 'lg' in place of 'Large'");
+    // Each slot names what the label does to it.
+    expect(errs[0]!.message).toContain('the button is never shown');
+    expect(errs[1]!.message).toContain('the button is never disabled');
+    expect(errs[4]!.message).toContain('the cell is never locked by hand in the line grid');
+    expect(errs[5]!.message).toContain('the cell is never read-only');
+    expect(errs[7]!.message).toContain('the cell is never flagged required');
+  });
+
+  it('the stored VALUE saves, in every position', () => {
+    const result = atDoor(everyPosition(EQ, false));
+    expect(result.errors.filter((f) => f.rule.endsWith('-option-label')), dump(result)).toEqual([]);
+  });
+
+  it('⭐ the negated comparands are refused with the opposite consequence named', () => {
+    const errs = displayFindings(atDoor(everyPosition(NE, true)).errors);
+    expect(errs.map((f) => f.message.split('and with `!=` or a negated `in` ')[1])).toEqual([
+      'it is shown on every record',
+      'it is disabled on every record',
+      'it is shown on every record',
+      'it is disabled on every record',
+      'it is locked by hand on every line of the grid',
+      'it is read-only on every row',
+      'it is read-only on every row',
+      'it is flagged required on every row',
+    ]);
+  });
+
+  it('the build and validate commands refuse the same positions with the door\'s findings', () => {
+    const body = everyPosition(EQ, true);
+    const door = displayFindings(atDoor(body).errors);
+    const stack = { objects: [ORDER, body] };
+    for (const command of ['build', 'validate'] as const) {
+      expect(displayFindings(runAuthoringRules(command, { normalized: stack, parsed: stack })), command).toEqual(door);
+    }
+  });
+
+  describe('#40293 — what is not judged', () => {
+    it('a comparison with a field that is not a choice field is untouched, in every position', () => {
+      const text = (read: string, literal: string) => `${read.split('.')[0]}.name == '${literal}'`;
+      expect(validateValidationRuleOptionLabels({ objects: [ORDER, everyPosition(text, true)] })).toEqual([]);
+    });
+
+    it('a column\'s own options are read only on a column that declares a choice `type`', () => {
+      const flag = { name: 'size', type: 'boolean', options: [{ label: 'Large', value: 'true' }, { label: 'Small', value: 'false' }] };
+      const untyped = { name: 'size', options: [{ label: 'Large', value: 'lg' }] };
+      for (const column of [flag, untyped]) {
+        const body = line({}, {}, { inlineColumns: [column, { name: 'note', readonlyWhen: "record.size == 'Large'" }] });
+        expect(validateValidationRuleOptionLabels({ objects: [ORDER, body] }), JSON.stringify(column)).toEqual([]);
+      }
+    });
+
+    it('a column\'s own options answer for its own name only: another column\'s child field keeps the child\'s options', () => {
+      const body = line({}, {}, { inlineColumns: [SIZE_COLUMN, { name: 'note', readonlyWhen: "record.status == 'Open' && record.size == 'sm'" }] });
+      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [ORDER, body] })).map((f) => f.hint)).toEqual([
+        "Compare with the option's value: write 'open' in place of 'Open'",
+      ]);
+    });
+
+    it('`create` and `import` overrides are not judged: they read the host record of a related list, another object\'s row', () => {
+      const body = line({
+        userActions: {
+          create: { visibleWhen: "record.status == 'Closed'" },
+          import: { disabledWhen: "record.status == 'Closed'" },
+          edit: true,
+        },
+      });
+      expect(validateValidationRuleOptionLabels({ objects: [ORDER, body] })).toEqual([]);
+    });
+
+    it('a lookup that draws no line grid (not `relatedList: \'primary\'`) has its `inlineColumns` left unjudged on either root', () => {
+      const columns = [{ name: 'note', readonlyWhen: "record.status == 'Open'", requiredWhen: "parent.status == 'Confirmed'" }];
+      for (const relatedList of [undefined, true, false]) {
+        const body = line({}, { dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_order', relatedList, inlineColumns: columns } });
+        expect(validateValidationRuleOptionLabels({ objects: [ORDER, body] }), String(relatedList)).toEqual([]);
+      }
+    });
+
+    it('a field\'s `uiReadonlyWhen` `parent.F` is not judged where the grid has no single header', () => {
+      const OTHER = { ...ORDER, name: 'fx_other' };
+      const note = { type: 'text', label: 'Note', uiReadonlyWhen: "parent.status == 'Confirmed'" };
+      // Two grid-drawing relationships to two different headers: no single `parent`.
+      const two = line({}, { note, dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_other', relatedList: 'primary' } });
+      expect(validateValidationRuleOptionLabels({ objects: [ORDER, OTHER, two] })).toEqual([]);
+      // The only master_detail draws no grid (an auxiliary panel): nothing binds `parent`.
+      const panel = line({}, { note }, { relatedList: true });
+      expect(validateValidationRuleOptionLabels({ objects: [ORDER, panel] })).toEqual([]);
+      // Control: two grid-drawing relationships to the SAME header bind it.
+      const same = line({}, { note, dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_order', relatedList: 'primary' } });
+      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [ORDER, same] })).map((f) => f.path)).toEqual([
+        'objects.fx_line.fields.note.uiReadonlyWhen',
+      ]);
+    });
+
+    it('`parent.F` in a `settledWhen` is not judged: `parent` is unbound there for every spelling', () => {
+      const body = line({}, { due: { type: 'date', label: 'Due', dueLike: true, settledWhen: "parent.status == 'Confirmed'" } });
+      expect(validateValidationRuleOptionLabels({ objects: [ORDER, body] })).toEqual([]);
+    });
+  });
+
+  describe('#40293 — a stored object the publish door already holds', () => {
+    it('a re-publish that leaves a label override unchanged is judged; writing the value republishes clean', () => {
+      const stored = line({ userActions: { delete: { visibleWhen: "record.status == 'Closed'" } } });
+      const relabelled = { ...stored, label: 'Order Line' };
+      expect(displayFindings(atDoor(relabelled, [ORDER, stored]).errors)).toHaveLength(1);
+      const fixed = { ...line({ userActions: { delete: { visibleWhen: "record.status == 'closed'" } } }), label: 'Order Line' };
+      expect(displayFindings(atDoor(fixed, [ORDER, stored]).errors)).toEqual([]);
+    });
+
+    it('another stored object\'s label override is never charged to this write', () => {
+      const sibling = { ...line({ userActions: { edit: { visibleWhen: "record.status == 'Closed'" } } }), name: 'fx_other' };
+      expect(displayFindings(atDoor(line(), [ORDER, sibling]).errors)).toEqual([]);
     });
   });
 });
