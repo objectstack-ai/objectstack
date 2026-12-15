@@ -114,7 +114,7 @@ describe('hero', () => {
 });
 
 describe('hero status tone', () => {
-  it.each(['neutral', 'info', 'success', 'warning', 'danger'])('draws statusTone %s as the badge tone pair', (tone) => {
+  it.each(['neutral', 'info', 'success', 'warning', 'danger'] as const)('draws statusTone %s as the badge tone pair', (tone) => {
     renderBlock({ type: 'hero', properties: { title: 'Your workspace', status: 'Active', statusTone: tone } });
     const chip = screen.getByTestId('hero-status');
     expect(chip.className).toContain(`bg-${tone}-subtle`);
