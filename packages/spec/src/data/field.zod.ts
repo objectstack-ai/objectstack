@@ -2390,8 +2390,11 @@ export const FieldSchema = lazySchema(() => {
    * the record page and stays out of the form, whatever this key says.
    *
    * The value selects the EDITING FORM FACTOR of a placed child:
-   *   - absent → auto: the UI picks `grid` or `form` from the child's shape
-   *                (rich types / many fields → `form`, else `grid`).
+   *   - absent → `'grid'`. The form factor is never picked from the child's
+   *                shape (#41410, ruling Q2 on #41407): only a declared
+   *                `'form'` draws the per-row form, and `os lint` asks the
+   *                author of a placed child with long-text or JSON fields to
+   *                declare one.
    *   - `'grid'` → an editable line-item grid (fast bulk entry; thin children
    *                like invoice lines / order items).
    *   - `'form'` → a compact read-only list; "Add" / per-row edit opens the
@@ -2406,7 +2409,7 @@ export const FieldSchema = lazySchema(() => {
    */
   inlineEdit: z.enum(['grid', 'form'], {
     error: (issue) => (typeof issue.input === 'boolean' ? INLINE_EDIT_BOOLEAN_RETIRED : undefined),
-  }).optional().describe('How the parent\'s form edits these child records inline (atomic master-detail) when a field group of the parent names this child (fieldGroups[].relatedList); a child no group names is not inlined, whatever this says. Absent = auto-pick grid/form by child shape; \'grid\' = editable line-item grid; \'form\' = list + per-row full form. A boolean is refused: true and false both read as absent.'),
+  }).optional().describe('How the parent\'s form edits these child records inline (atomic master-detail) when a field group of the parent names this child (fieldGroups[].relatedList); a child no group names is not inlined, whatever this says. Absent = \'grid\', whatever the child\'s fields; \'grid\' = editable line-item grid; \'form\' = list + per-row full form, drawn only where written. A boolean is refused: true and false both read as absent.'),
   /** Optional section title for the inline grid (defaults to the child object label). */
   inlineTitle: z.string().optional().describe('Title for the inline master-detail grid'),
   /**
