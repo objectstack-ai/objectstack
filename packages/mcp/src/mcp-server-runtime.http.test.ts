@@ -166,7 +166,7 @@ describe('MCPServerRuntime.handleHttpRequest (Streamable HTTP)', () => {
       bridge,
     );
     expect(json.result.isError).toBe(true);
-    expect(json.result.content[0].text).toMatch(/system object/i);
+    expect(JSON.parse(json.result.content[0].text).error).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
     // The bridge must never be consulted for a blocked system object.
     expect(bridge.calls.find((c) => c[0] === 'describeObject')).toBeUndefined();
   });
@@ -319,7 +319,7 @@ describe('aggregate_records (GROUP BY aggregation tool)', () => {
       bridge,
     );
     expect(json.result.isError).toBe(true);
-    expect(json.result.content[0].text).toMatch(/system object/i);
+    expect(JSON.parse(json.result.content[0].text).error).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
     expect(bridge.calls.find((c: any[]) => c[0] === 'aggregate')).toBeUndefined();
   });
 

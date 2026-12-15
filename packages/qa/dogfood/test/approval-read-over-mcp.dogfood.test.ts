@@ -432,13 +432,13 @@ describe('an approver\'s agent lists the approvals waiting on them over MCP (#32
     for (const [name, args] of writes) {
       const refused = await tool({ bearer: approver }, name, args);
       expect(refused.isError, `${name}: ${refused.text}`).toBe(true);
-      expect(refused.text).toContain('is a system object and is not exposed via MCP');
+      expect(refused.payload?.error, name).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
     }
     expect((await requestRow(first.requestId)).status).toBe('pending');
 
     const sibling = await tool({ bearer: approver }, 'query_records', { objectName: 'sys_approval_action' });
     expect(sibling.isError, sibling.text).toBe(true);
-    expect(sibling.text).toContain('is a system object and is not exposed via MCP');
+    expect(sibling.payload?.error).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
   });
 
   it('⭐ the query tool\'s text tells an agent the "pending for me" filter shape', async () => {
