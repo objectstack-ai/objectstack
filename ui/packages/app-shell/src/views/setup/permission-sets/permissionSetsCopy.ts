@@ -62,6 +62,7 @@ const EN = {
   'tab.rules': 'Record access rules',
   'tab.apps': 'App visibility',
   'tab.usage': 'Usage ({n})',
+  'tab.usageBare': 'Usage',
 
   'obj.object': 'Object',
   'obj.allowRead': 'Read',
@@ -175,6 +176,7 @@ const EN = {
   'ex.conflict': 'Someone changed these personal exceptions just now; they have been read again.',
   'ex.systemRowEnded': "This person's earlier grant of this set is one the platform maintains, and it has ended. It can't be replaced from here; the platform keeps that record as it wrote it.",
   'ex.failed': 'Not saved: {reason}',
+  'ex.replacedThenRefused': "Not saved: {reason}\nThis person's ended exception was already removed to make room for the new one, so its earlier end date, reason and who added it are no longer stored.",
   'ex.refused': 'the server refused the change',
   'ex.addTitle': 'Give “{set}” to one person',
   'ex.addPerson': 'Member',
@@ -306,6 +308,7 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'tab.rules': '记录范围规则',
   'tab.apps': '应用可见',
   'tab.usage': '使用情况（{n}）',
+  'tab.usageBare': '使用情况',
 
   'obj.object': '对象',
   'obj.allowRead': '读取',
@@ -418,6 +421,7 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'ex.conflict': '刚刚有人改过这里的个人例外，已重新读取。',
   'ex.systemRowEnded': '此人之前的这项授权由平台维护，且已结束，不能在这里替换；这条记录由平台保留原样。',
   'ex.failed': '没有保存：{reason}',
+  'ex.replacedThenRefused': '没有保存：{reason}\n为了写入新的个人例外，此人已结束的那条记录已先被删除，它原来的到期时间、原因和添加人不再保留。',
   'ex.refused': '服务器拒绝了这次修改',
   'ex.addTitle': '给某个人单独开「{set}」',
   'ex.addPerson': '成员',

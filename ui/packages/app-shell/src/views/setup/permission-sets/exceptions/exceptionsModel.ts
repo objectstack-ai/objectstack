@@ -135,6 +135,9 @@ export interface PlannedException {
  * grant of a set per person and organization is a unique key, so the ended
  * row is removed first, then the new row is written, and the new row's
  * `granted_by` and `created_at` name this add.
+ * The two are separate requests: if the delete is admitted and the create
+ * is then refused, the ended row's stored end, reason and granter are gone,
+ * and the section says so in the refusal (`ex.replacedThenRefused`).
  *
  * An ended row the platform maintains (`isSystemPermissionSetGrant`) is never
  * removed from here: the plan carries `refusedSystemRow` and the add writes

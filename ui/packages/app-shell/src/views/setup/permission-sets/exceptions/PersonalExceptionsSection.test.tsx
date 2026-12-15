@@ -300,6 +300,27 @@ describe('adding an exception', () => {
     expect(adapter.delete.mock.invocationCallOrder[0]).toBeLessThan(adapter.create.mock.invocationCallOrder[0]);
   });
 
+  it('a create refused after the ended row was removed says the old record is gone (L2 N3)', async () => {
+    await openAdd();
+    fireEvent.click(screen.getAllByTestId('permission-set-exceptions-add-option').find((o) => o.getAttribute('data-user') === 'u_4')!);
+    fireEvent.change(screen.getByTestId('permission-set-exceptions-add-reason'), { target: { value: 'Back again' } });
+    writeRefusal = Object.assign(new Error('Permission denied: create sys_user_permission_set'), { code: 'PERMISSION_DENIED' });
+    fireEvent.click(screen.getByTestId('permission-set-exceptions-add-submit'));
+    await waitFor(() => expect(screen.getByTestId('permission-set-exceptions-add-error')).toHaveTextContent('already removed'));
+    expect(screen.getByTestId('permission-set-exceptions-add-error')).toHaveTextContent('Permission denied: create sys_user_permission_set');
+    expect(adapter.delete).toHaveBeenCalledWith('sys_user_permission_set', 'ups_4');
+  });
+
+  it('a create refused with no row removed is the plain refusal', async () => {
+    await openAdd();
+    fireEvent.click(screen.getAllByTestId('permission-set-exceptions-add-option').find((o) => o.getAttribute('data-user') === 'u_5')!);
+    fireEvent.change(screen.getByTestId('permission-set-exceptions-add-reason'), { target: { value: 'New' } });
+    writeRefusal = Object.assign(new Error('Permission denied'), { code: 'PERMISSION_DENIED' });
+    fireEvent.click(screen.getByTestId('permission-set-exceptions-add-submit'));
+    await waitFor(() => expect(screen.getByTestId('permission-set-exceptions-add-error')).toHaveTextContent('Not saved: Permission denied'));
+    expect(screen.getByTestId('permission-set-exceptions-add-error')).not.toHaveTextContent('already removed');
+  });
+
   it('refuses, in a sentence, an add that would delete an ended row the platform maintains, and writes nothing', async () => {
     rows = rows.map((r) => (r.id === 'ups_4' ? { ...r, granted_by: null } : r));
     await openAdd();

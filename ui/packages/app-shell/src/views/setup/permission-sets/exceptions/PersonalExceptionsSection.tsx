@@ -212,16 +212,24 @@ export function PersonalExceptionsSection({
         return null;
       }
       if (plan.refusedSystemRow) return c('ex.systemRowEnded');
+      // The replace is two requests: once the ended row is deleted, a refused
+      // create leaves neither row, so that refusal says the old record is gone.
+      let removedEnded = false;
       try {
         if (plan.replaces) {
           try {
             await adapter.delete(GRANT_OBJECT, plan.replaces);
+            removedEnded = true;
           } catch (err) {
             if (!isRowAlreadyGone(err)) throw err;
           }
         }
         await adapter.create(GRANT_OBJECT, newExceptionPayload(setName, choice.userId, validUntil, choice.reason));
       } catch (err) {
+        if (removedEnded && !isRowAlreadyThere(err)) {
+          await settle();
+          return c('ex.replacedThenRefused', { reason: said(err) || c('ex.refused') });
+        }
         return refused(err);
       }
       await settle();
