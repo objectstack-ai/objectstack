@@ -618,8 +618,8 @@ describe('POST /forms/:slug/submit — a validation rule refuses in the visitor\
     return res;
   }
 
-  /** The rule's sentence wherever the refusal carries it: the envelope's text and the rule's field entry. */
-  const sentenceOf = (body: any): string => JSON.stringify(body);
+  /** The rule's own entry on the refusal's `fields[]`. */
+  const ruleEntry = (body: any) => (body?.fields ?? []).find((f: any) => f?.code === 'rule_violation');
 
   it.each([
     ['zh-CN', AUTHORED_ZH, AUTHORED_EN],
@@ -628,8 +628,9 @@ describe('POST /forms/:slug/submit — a validation rule refuses in the visitor\
     const res = await submitWith(header, { email: 'a@b.c' });
     expect(res.statusCode, JSON.stringify(res.body)).toBe(400);
     expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED' });
-    expect(sentenceOf(res.body)).toContain(expected);
-    expect(sentenceOf(res.body)).not.toContain(other);
+    expect(ruleEntry(res.body)?.message, JSON.stringify(res.body)).toBe(expected);
+    // Nowhere on the answer does the other locale's sentence appear.
+    expect(JSON.stringify(res.body)).not.toContain(other);
   });
 
   it('CONTROL: a submission the rule admits is written, so the refusals above are the rule\'s', async () => {
