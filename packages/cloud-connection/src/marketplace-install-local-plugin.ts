@@ -913,6 +913,25 @@ type UnmanagedCopySeedNameStore = Pick<IObjectQLEngine, 'find'>;
  */
 const UNMANAGED_COPY_SEED_TYPE = 'seed';
 
+/** The i18n slots already warned about by {@link warnNoPackageTranslationSeam}. */
+const warnedNoPackageTranslationSeam = new WeakSet<object>();
+
+/**
+ * [#41089] Said once per i18n slot: the registered engine has no
+ * `replacePackageTranslations`, so an install can only merge a package's
+ * translations over its earlier ones, and an uninstall cannot withdraw them.
+ */
+function warnNoPackageTranslationSeam(ctx: PluginContext, i18nService: object, packageId: string): void {
+    if (warnedNoPackageTranslationSeam.has(i18nService)) return;
+    warnedNoPackageTranslationSeam.add(i18nService);
+    ctx.logger?.warn?.(
+        `[MarketplaceInstallLocal] the registered i18n service has no replacePackageTranslations, so "${packageId}" `
+        + 'and every later package install only ADDS translations: a key a new version drops, and every key of an '
+        + 'uninstalled package, is still served until the runtime restarts. The built-in engines '
+        + '(@objectstack/service-i18n, the core in-memory fallback) replace them at once. Said once for this service.',
+    );
+}
+
 /** [#30808] The uninstall cleanup that removes the door's record of a copy ({@link UnmanagedCopyRecord}). */
 const UNMANAGED_COPY_RECORD_UNINSTALL_CLEANUP = 'install-local:unmanaged-copy-record';
 
@@ -2583,6 +2602,31 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ctx.logger?.warn?.(
                 `[MarketplaceInstallLocal] uninstalled ${manifestId}, but its seed datasets stay on the shared replay list `
                 + 'until the next restart, so an organization founded before then still replays them. '
+                + `Cause: ${err?.message ?? err}`,
+            );
+        }
+    };
+
+    /**
+     * [#41089] Take an uninstalled package's translations out of the i18n
+     * slot, through its `replacePackageTranslations` seam with nothing to put
+     * back. A slot without the seam cannot withdraw them: they are served
+     * until the next restart, and the warning says so. Never throws — the
+     * uninstall has already happened.
+     */
+    private withdrawTranslations = (ctx: PluginContext, manifestId: string): void => {
+        let i18nService: any;
+        try { i18nService = ctx.getService('i18n'); } catch { return; /* no slot — nothing was loaded */ }
+        if (!i18nService) return;
+        try {
+            if (typeof i18nService.replacePackageTranslations === 'function') {
+                i18nService.replacePackageTranslations(manifestId, {});
+            } else {
+                warnNoPackageTranslationSeam(ctx, i18nService, manifestId);
+            }
+        } catch (err: any) {
+            ctx.logger?.warn?.(
+                `[MarketplaceInstallLocal] uninstalled ${manifestId}, but its translations are still served until the next restart. `
                 + `Cause: ${err?.message ?? err}`,
             );
         }
@@ -4825,6 +4869,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // withdrawal: the package stays loaded until the restart, its datasets
         // with it.
         if (!withdrawal) await this.withdrawSeedDatasets(ctx, manifestId);
+        // [#41089] …and its translations leave the i18n slot, under the id the
+        // install loaded them under ({@link applySideEffects}), so its labels,
+        // help texts and option names stop being served with no restart. Never
+        // on a refused withdrawal, for the same reason as the datasets.
+        if (!withdrawal) this.withdrawTranslations(ctx, manifestId);
         const copies: UninstallCleanupOutcome[] = [];
         for (const memberId of withdrawn) {
             const kept = await this.withdrawObjectCopies(ctx, memberId);
@@ -8285,39 +8334,52 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // top-level `translations`, and the top-level read loaded none of its
         // labels. A resolver refusal lands in this step's catch, as any other
         // failure of it does.
+        //
+        // [#41089] The bundles REPLACE what this package loaded before, through
+        // the slot's `replacePackageTranslations` seam: a key an upgrade or a
+        // reinstall dropped stops resolving at once, instead of staying under
+        // the deep-merge until a restart. Not behind "the package ships
+        // bundles": a version that ships none withdraws the previous one's.
+        // A slot without the seam (a third-party engine) is loaded as before
+        // and warned about once.
         try {
             const bundles: Array<Record<string, unknown>> = [];
             bundles.push(...(resolveStackCollection(manifest, 'translations') as Array<Record<string, unknown>>));
 
-            if (bundles.length > 0) {
-                let i18nService: any;
-                try { i18nService = ctx.getService('i18n'); } catch { /* not registered */ }
-                if (!i18nService) {
-                    try {
-                        const mod = await import('@objectstack/core');
-                        const createMemoryI18n = (mod as any).createMemoryI18n;
-                        if (typeof createMemoryI18n === 'function') {
-                            i18nService = createMemoryI18n();
-                            (ctx as any).registerService?.('i18n', i18nService);
-                            ctx.logger?.info?.(`[MarketplaceInstallLocal] auto-registered in-memory i18n fallback for "${appId}"`);
-                        }
-                    } catch { /* fallback unavailable */ }
+            let i18nService: any;
+            try { i18nService = ctx.getService('i18n'); } catch { /* not registered */ }
+            if (!i18nService && bundles.length > 0) {
+                try {
+                    const mod = await import('@objectstack/core');
+                    const createMemoryI18n = (mod as any).createMemoryI18n;
+                    if (typeof createMemoryI18n === 'function') {
+                        i18nService = createMemoryI18n();
+                        (ctx as any).registerService?.('i18n', i18nService);
+                        ctx.logger?.info?.(`[MarketplaceInstallLocal] auto-registered in-memory i18n fallback for "${appId}"`);
+                    }
+                } catch { /* fallback unavailable */ }
+            }
+            if (typeof i18nService?.replacePackageTranslations === 'function') {
+                for (const bundle of bundles) {
+                    for (const data of Object.values(bundle ?? {})) if (data && typeof data === 'object') translationsLoaded++;
                 }
-                if (i18nService?.loadTranslations) {
-                    for (const bundle of bundles) {
-                        for (const [locale, data] of Object.entries(bundle)) {
-                            if (data && typeof data === 'object') {
-                                try {
-                                    i18nService.loadTranslations(locale, data as Record<string, unknown>);
-                                    translationsLoaded++;
-                                } catch (err: any) {
-                                    ctx.logger?.warn?.(`[MarketplaceInstallLocal] failed to load ${appId} translations for ${locale}: ${err?.message ?? err}`);
-                                }
+                i18nService.replacePackageTranslations(appId, bundles);
+                ctx.logger?.info?.(`[MarketplaceInstallLocal] loaded ${translationsLoaded} locale bundle(s) for ${appId}, replacing its earlier ones`);
+            } else if (bundles.length > 0 && i18nService?.loadTranslations) {
+                warnNoPackageTranslationSeam(ctx, i18nService, appId);
+                for (const bundle of bundles) {
+                    for (const [locale, data] of Object.entries(bundle)) {
+                        if (data && typeof data === 'object') {
+                            try {
+                                i18nService.loadTranslations(locale, data as Record<string, unknown>);
+                                translationsLoaded++;
+                            } catch (err: any) {
+                                ctx.logger?.warn?.(`[MarketplaceInstallLocal] failed to load ${appId} translations for ${locale}: ${err?.message ?? err}`);
                             }
                         }
                     }
-                    ctx.logger?.info?.(`[MarketplaceInstallLocal] loaded ${translationsLoaded} locale bundle(s) for ${appId}`);
                 }
+                ctx.logger?.info?.(`[MarketplaceInstallLocal] loaded ${translationsLoaded} locale bundle(s) for ${appId}`);
             }
         } catch (err: any) {
             ctx.logger?.warn?.(`[MarketplaceInstallLocal] i18n side-effect failed for ${appId}: ${err?.message ?? err}`);
