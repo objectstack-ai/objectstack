@@ -555,3 +555,103 @@ describe('GET /security/users/:id/effective-access (ADR-0090 D6/D12)', () => {
     expect(res.body.error.code).toBe('INTERNAL_ERROR');
   });
 });
+
+describe('GET /security/positions/:name/object-access (#41279)', () => {
+  const PATH = '/api/v1/security/positions/:name/object-access';
+  const ANSWER = {
+    position: 'sales_rep',
+    includesEveryone: false,
+    permissionSets: [{ name: 'crm_sales_user', via: 'position' }],
+    objects: [{
+      object: 'account', allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false,
+      allowExport: false, allowTransfer: false, readScope: null, writeScope: null, grantedBy: ['crm_sales_user'],
+    }],
+  };
+
+  function door(securityProvider?: any, opts: { callerCtx?: any } = { callerCtx: CALLER }) {
+    const server = mockServer();
+    const rest = new RestServer(
+      server as any, mockProtocol() as any, { api: { requireAuth: false } } as any,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      securityProvider,
+    );
+    vi.spyOn(rest as any, 'resolveExecCtx').mockResolvedValue(opts.callerCtx);
+    rest.registerRoutes();
+    const route = rest.getRoutes().find((r) => r.method === 'GET' && r.path === PATH);
+    return {
+      route,
+      async call(name: string, query: Record<string, unknown> = {}) {
+        const res = mockRes();
+        await route!.handler({ method: 'GET', params: { name }, headers: {}, query } as any, res);
+        return res;
+      },
+    };
+  }
+
+  it('is registered under the security tag', () => {
+    const { route } = door(async () => ({ describePositionObjectAccess: vi.fn() }));
+    expect(route).toBeTruthy();
+    expect(route!.metadata?.tags).toContain('security');
+  });
+
+  it('relays the service\'s answer, bare, for the path name, the toggle and the caller', async () => {
+    const describePositionObjectAccess = vi.fn().mockResolvedValue(ANSWER);
+    const d = door(async () => ({ describePositionObjectAccess }));
+    const res = await d.call('sales_rep');
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual(ANSWER);
+    expect(describePositionObjectAccess).toHaveBeenLastCalledWith('sales_rep', { includeEveryone: false }, CALLER);
+    await d.call('sales_rep', { includeEveryone: 'true' });
+    expect(describePositionObjectAccess).toHaveBeenLastCalledWith('sales_rep', { includeEveryone: true }, CALLER);
+    await d.call('sales_rep', { includeEveryone: 'false' });
+    expect(describePositionObjectAccess).toHaveBeenLastCalledWith('sales_rep', { includeEveryone: false }, CALLER);
+  });
+
+  it('an anonymous caller is 401ed before the service runs', async () => {
+    const describePositionObjectAccess = vi.fn();
+    const res = await door(async () => ({ describePositionObjectAccess }), { callerCtx: undefined }).call('sales_rep');
+    expect(res.statusCode).toBe(401);
+    expect(describePositionObjectAccess).not.toHaveBeenCalled();
+  });
+
+  it('an unknown query parameter, or a toggle that is not true/false, is 400 VALIDATION_ERROR and the service is never called', async () => {
+    const describePositionObjectAccess = vi.fn();
+    const d = door(async () => ({ describePositionObjectAccess }));
+    const unknown = await d.call('sales_rep', { organizationId: 'org_b' });
+    expect(unknown.statusCode).toBe(400);
+    expect(unknown.body.error.code).toBe('VALIDATION_ERROR');
+    expect(unknown.body.error.message).toContain('"organizationId"');
+    const bad = await d.call('sales_rep', { includeEveryone: 'yes' });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.body.error.code).toBe('VALIDATION_ERROR');
+    expect(describePositionObjectAccess).not.toHaveBeenCalled();
+  });
+
+  it('a security service without the member, or none at all, answers 501 — never an empty description', async () => {
+    for (const provider of [async () => ({ explain: vi.fn() }), undefined]) {
+      const res = await door(provider).call('sales_rep');
+      expect(res.statusCode).toBe(501);
+      expect(res.body.error.code).toBe('NOT_IMPLEMENTED');
+    }
+  });
+
+  it("the service's refusal of a caller without studio.access is 403 PERMISSION_DENIED", async () => {
+    const refusal = Object.assign(new Error(
+      '[Security] Access denied: describing what a position grants requires the `studio.access` capability.',
+    ), { name: 'PermissionDeniedError', code: 'PERMISSION_DENIED', status: 403, statusCode: 403 });
+    const res = await door(async () => ({ describePositionObjectAccess: vi.fn().mockRejectedValue(refusal) })).call('sales_rep');
+    expect(res.statusCode).toBe(403);
+    expect(res.body.error.code).toBe('PERMISSION_DENIED');
+  });
+
+  it('a classified refusal keeps its status; an unclassified fault is 500 in the nested envelope', async () => {
+    const classified = Object.assign(new Error('this filter cannot be evaluated'), { code: 'INVALID_FILTER', status: 400 });
+    const refused = await door(async () => ({ describePositionObjectAccess: vi.fn().mockRejectedValue(classified) })).call('sales_rep');
+    expect(refused.statusCode).toBe(400);
+    expect(refused.body.error.code).toBe('INVALID_FILTER');
+    const res = await door(async () => ({ describePositionObjectAccess: vi.fn().mockRejectedValue(new Error('store exploded')) })).call('sales_rep');
+    expect(res.statusCode).toBe(500);
+    expect(res.body.error.code).toBe('INTERNAL_ERROR');
+  });
+});

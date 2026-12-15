@@ -425,16 +425,16 @@ describe('resolveInlineMode (grid vs form)', () => {
 });
 
 describe('deriveDetail', () => {
-  it('resolves relationshipField + columns + amountField from the child schema', () => {
+  it('resolves relationshipField + columns from the child schema, and no amountField nobody declared', () => {
     const d = deriveDetail('showcase_task', taskSchema, 'showcase_project', { booleanLabel });
     expect(d.relationshipField).toBe('project');
     expect(d.columns.map((c) => c.name)).toContain('estimate_hours');
-    // The running total prefers the (last) currency column over a raw number
-    // like hours — a line-grid footer is almost always a money total.
-    expect(d.amountField).toBe('budget');
+    // A currency and a number column are present, and neither is a total:
+    // only a declared `inlineAmountField` names one (ruling 7720512413).
+    expect(d.amountField).toBeUndefined();
   });
 
-  it('maps a field expression to a read-only computed column and totals it', () => {
+  it('maps a field expression to a read-only computed column, and does not total it undeclared', () => {
     const lineSchema = {
       fields: {
         invoice: { type: 'master_detail', reference: 'inv' },
@@ -450,7 +450,7 @@ describe('deriveDetail', () => {
     expect(amountCol.computed).toBe(true);
     expect(amountCol.expr).toBe('record.quantity * record.unit_price');
     expect(amountCol.required).toBe(false); // computed → never user-required
-    expect(d.amountField).toBe('amount'); // running total prefers the computed line total
+    expect(d.amountField).toBeUndefined(); // a computed column is not a declared total
   });
 
   it('detects a sort/position field, excludes it from columns, and reports it as sortField', () => {
@@ -695,5 +695,58 @@ describe('line-item columns and the hand lock (#36806)', () => {
     expect(typedWhen!.uiReadonlyWhen).toBe("record.status != 'draft'");
     expect(plain!.uiReadonly).toBeUndefined();
     expect(plain!.uiReadonlyWhen).toBeUndefined();
+  });
+});
+
+// Ruling 7720512413: a totals line is drawn only where the metadata declares
+// one (the child FK's `inlineAmountField`, or a page `subforms[].amountField`
+// handed in as the `amountField` override). Nothing is derived from columns.
+describe('deriveDetail draws a total only where it is declared', () => {
+  const lineSchema = (fk: Record<string, unknown> = {}) => ({
+    fields: {
+      invoice: { type: 'master_detail', reference: 'inv', ...fk },
+      product: { type: 'text', label: 'Product', required: true },
+      quantity: { type: 'number', label: 'Qty' },
+      unit_price: { type: 'currency', label: 'Unit Price' },
+      // A column whose NAME reads as a total.
+      amount: { type: 'currency', label: 'Amount' },
+      // A computed numeric column.
+      line_total: { type: 'currency', label: 'Line Total', expression: { dialect: 'cel', source: 'record.quantity * record.unit_price' } },
+    },
+  });
+
+  it('no declaration: no amountField, though currency, amount-named and computed columns are present', () => {
+    const d = deriveDetail('inv_line', lineSchema(), 'inv', { booleanLabel });
+    const byName = new Map(d.columns.map((c) => [c.name, c]));
+    // The bait is really there: a currency column, an `amount` column and a computed one.
+    expect(byName.get('unit_price')?.type).toBe('currency');
+    expect(byName.has('amount')).toBe(true);
+    expect(byName.get('line_total')?.computed).toBe(true);
+    expect(d.amountField).toBeUndefined();
+  });
+
+  it('no declaration with authored columns: still no amountField', () => {
+    const d = deriveDetail('inv_line', lineSchema(), 'inv', {
+      booleanLabel,
+      relationshipField: 'invoice',
+      columns: [{ name: 'quantity' }, { name: 'amount' }] as any,
+    });
+    expect(d.amountField).toBeUndefined();
+  });
+
+  it("the FK's inlineAmountField is the total, on the derived and the authored-columns paths", () => {
+    const schema = lineSchema({ inlineAmountField: 'unit_price' });
+    expect(deriveDetail('inv_line', schema, 'inv', { booleanLabel }).amountField).toBe('unit_price');
+    expect(deriveDetail('inv_line', schema, 'inv', {
+      booleanLabel,
+      relationshipField: 'invoice',
+      columns: [{ name: 'unit_price' }] as any,
+    }).amountField).toBe('unit_price');
+  });
+
+  it('a declared amountField override (a page subforms entry) wins over the FK declaration', () => {
+    const d = deriveDetail('inv_line', lineSchema({ inlineAmountField: 'unit_price' }), 'inv', { booleanLabel, amountField: 'amount' });
+    expect(d.amountField).toBe('amount');
+    expect(deriveDetail('inv_line', lineSchema(), 'inv', { booleanLabel, amountField: 'line_total' }).amountField).toBe('line_total');
   });
 });
