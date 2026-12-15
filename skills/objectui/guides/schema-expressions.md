@@ -327,9 +327,9 @@ Expression"; the cascading-select and options-vs-lookup decision is
 
 Three renderer-side facts that live nowhere else:
 
-- **Failure direction is not uniform.** A row action's `visible` **fails
-  closed** (a broken predicate hides the action and warns), matching the
-  record-header `ActionEngine`; `disabled` fails soft (not disabled, warns);
+- **Failure direction is not uniform.** A row action's `visible` and
+  `disabled` both **fail closed**, matching the record header (a broken
+  `visible` hides the action, a broken `disabled` greys it out; both warn once);
   a field-level `visibleWhen` fails open. Do not generalise from one to another.
 - **Authoring takes `{ condition, style }` only.** On every list carrier (grid,
   list view, kanban) a rule is `{ condition, style }`; the native `{ field,
