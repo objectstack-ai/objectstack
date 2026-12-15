@@ -36,14 +36,26 @@ see **objectstack-formula**.
 An ordering or arithmetic operator on a field with no `required: true` /
 `defaultValue` is refused at publish unless a `!= null` test guards it.
 
-A `select` (or other choice) field is compared with its option `value`:
-`record.status == 'approved'`. Its label (`== 'Approved'`) never matches, and
-`os validate` and publish refuse it (`validation-condition-option-label`). A
-stored rule that compares a label blocks the object's next publish: write the
-value, or switch the rule off with `active: false`.
-
 **⚠️ CRITICAL:** For `script` **and** `cross_field`, the predicate expresses
 the **failure** condition — validation **fails** when it evaluates to `true`.
+
+### Option Values
+
+Every condition compares a choice field with its option `value`
+(`record.status == 'approved'`); its label (`== 'Approved'`) never matches.
+`os validate` and publish refuse the label in:
+
+- a validation `condition` / `when` (`validation-condition-option-label`). A
+  stored rule that compares a label blocks the object's next publish: write the
+  value, or switch the rule off with `active: false`.
+- a field's `visibleWhen`, `requiredWhen`, `readonlyWhen` and an option's
+  `visibleWhen`, a line's header (`parent.F`) too (`field-rule-option-label`).
+- `uiReadonlyWhen`, `settledWhen`, a field group's `visibleWhen` and
+  `master_detail` `inlineColumns` (`display-rule-option-label`).
+
+Accepted, silently unmatched: `parent.F` in `uiReadonlyWhen`, a `userActions`
+override, `lookup` `inlineColumns`, a view's or page block's
+`conditionalFormatting`, a form's or page's `visibleWhen`.
 
 ## Script Validation
 
