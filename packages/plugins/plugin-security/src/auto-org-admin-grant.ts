@@ -48,7 +48,7 @@
  */
 
 import { ORGANIZATION_ADMIN, ORGANIZATION_ADMIN_NO_BYPASS } from '@objectstack/spec';
-import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
+import { AUTO_ORG_ADMIN_GRANT_REASON_PREFIX, postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { securityCatalogReaderOf } from '@objectstack/core';
 import { keysetWalk } from '@objectstack/types';
 // [#11670] The per-organization catalog's scan budget, which the legacy
@@ -293,7 +293,9 @@ export function isAdminRole(raw: unknown): boolean {
  * which writer minted it and which membership triggered it, so the chain is
  * followable instead of inferred.
  */
-export const AUTO_ORG_ADMIN_GRANT_REASON_PREFIX = 'auto-org-admin-grant';
+// [objectstack#41281] The marker now lives in spec beside the rule that reads it
+// (`isSystemPermissionSetGrant`); re-exported here for this package's callers.
+export { AUTO_ORG_ADMIN_GRANT_REASON_PREFIX };
 
 /**
  * The `reason` text for an auto-granted org-admin row: the machine marker, the
