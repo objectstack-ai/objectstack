@@ -177,21 +177,21 @@ describe('SetupPage — the first-run owner bootstrap exits into the SPA', () =>
       const mount = await completeTheWizard('embedded');
       const target = await exitTarget();
 
-      expect(lands(target)).toBe('/_console/');
+      expect(lands(target)).toBe('/_console/setup');
       // The pre-fix spelling — a root-relative '/' — could not satisfy this.
       expect(lands(target).startsWith(mount.prefix)).toBe(true);
     });
 
     it('THE FIX: lands inside the mount on a pinned-base console', async () => {
       await completeTheWizard('pinned');
-      expect(lands(await exitTarget())).toBe('/_console/');
+      expect(lands(await exitTarget())).toBe('/_console/setup');
     });
 
     it('is unchanged on the default `/` mount', async () => {
       await completeTheWizard('standalone');
       const target = await exitTarget();
-      expect(target).toBe('/');
-      expect(lands(target)).toBe('/');
+      expect(target).toBe('/setup');
+      expect(lands(target)).toBe('/setup');
     });
 
     it('still renames the bootstrap organization before exiting', async () => {
@@ -218,17 +218,17 @@ describe('SetupPage — the first-run owner bootstrap exits into the SPA', () =>
 
     it('THE FIX: lands inside the mount on an embedded console', async () => {
       await bounce('embedded');
-      expect(lands(await exitTarget())).toBe('/_console/');
+      expect(lands(await exitTarget())).toBe('/_console/setup');
     });
 
     it('THE FIX: lands inside the mount on a pinned-base console', async () => {
       await bounce('pinned');
-      expect(lands(await exitTarget())).toBe('/_console/');
+      expect(lands(await exitTarget())).toBe('/_console/setup');
     });
 
     it('is unchanged on the default `/` mount', async () => {
       await bounce('standalone');
-      expect(await exitTarget()).toBe('/');
+      expect(await exitTarget()).toBe('/setup');
     });
   });
 
@@ -247,6 +247,39 @@ describe('SetupPage — the first-run owner bootstrap exits into the SPA', () =>
     expect(assign).toHaveBeenCalledTimes(1);
     // A router navigation would have changed the SPA's location instead.
     expect(window.location.pathname).toBe('/_console/setup');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SetupPage — the new owner lands in Setup (objectstack#39047 item 11, step 2)
+// ---------------------------------------------------------------------------
+
+describe('SetupPage — the owner the wizard creates lands in Setup, not the landing order', () => {
+  it('every full-page exit of a real sign-up targets Setup, so the two exits never race', async () => {
+    // A real `signUp()` sets the session while the submit is still running.
+    // The submit's `finally` then re-renders with a user and no submission in
+    // flight, so the bounce effect navigates as well. Both navigations must
+    // name the same page: a later `location.assign` to `/` would replace the
+    // one to Setup.
+    const mount = mountConsole('standalone', '/setup');
+    stubBootstrapStatus(false);
+    setupAuth({
+      signUp: vi.fn(async () => {
+        authState.user = { id: 'usr_owner' };
+      }),
+    });
+    renderAt(mount.basename, <SetupPage />);
+
+    await userEvent.type(await screen.findByLabelText('Your name'), 'Ada');
+    await userEvent.type(screen.getByLabelText('Organization name'), 'Acme Inc.');
+    await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com');
+    await userEvent.type(screen.getByLabelText('Password'), 'hunter2hunter2');
+    await userEvent.click(screen.getByRole('button', { name: 'Create owner account' }));
+
+    await waitFor(() => expect(assign.mock.calls.length).toBeGreaterThanOrEqual(2));
+    for (const [target] of assign.mock.calls) {
+      expect(lands(target as string)).toBe('/setup');
+    }
   });
 });
 

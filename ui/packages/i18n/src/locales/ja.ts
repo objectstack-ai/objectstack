@@ -1832,6 +1832,9 @@ const ja = {
     approvalPendingTooltip: "このレコードには承認待ちのリクエストがありますが、このステップでは編集できます",
     approvalPending: "承認中",
     approvalPendingStep: "承認中 · {{step}}",
+    approvalAdminRescueYours: "承認待ち · 承認者が見つかりません",
+    approvalAdminRescueStep: "承認中 · {{step}} · 管理者に転送済み",
+    approvalAdminRescue: "承認中 · 管理者に転送済み",
     approvalPendingNotEditableTooltip: "このレコードには承認待ちのリクエストがあります",
     approvalProgress: "承認 — {{need}} 件中 {{got}} 件",
     approvalProgressGroups: "合議 — {{need}} グループ中 {{got}} グループ",
@@ -2953,9 +2956,14 @@ const ja = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "この環境はクラウドで管理されています。メンバーの招待はクラウドの組織で行ってください。招待されたユーザーは初回サインイン時にここに表示されます。「未認可」と表示されたユーザーは、全メンバー共通のアクセス以外に何も持っていません。権限セットまたは役職を割り当ててください。",
+        inviteLine: "クラウドで管理されています。メンバーはクラウドの組織で招待してください。「未認可」のユーザーは基本的なアクセスのみです。権限セットまたは役職を割り当ててください。",
         unauthorized: "未認可",
         unauthorizedHint: "サインイン済みの全メンバーが持つ基本権限以外の権限セットを持っていません。権限セットまたは役職を割り当ててください。",
+        // objectstack#41302 — the roster state the hosting cloud reports for a row.
+        invitationLapsed: '招待が失効',
+        invitationLapsedHint: 'ホスト組織への招待は取り消された、辞退された、または期限切れになりました。行メニューから招待を再送信するか、このユーザーを削除してください。',
+        removedDeactivated: '組織から削除済み · 無効',
+        removedHint: 'ホスト組織のメンバーではなくなりました。行メニューから再有効化すると、新しい招待が送信されます。',
       },
       viewTypeTree: "ツリー",
       viewTypeTreeDesc: "親項目によって自己参照レコードを階層に入れ子にします。",
@@ -3925,7 +3933,7 @@ const ja = {
       noneHidden: 'なし',
       contributed: 'このタブは別のパッケージが追加しています。配置はそちらで行います。',
       renameSourceOnly: 'タブ名はアプリのソース言語でのみ変更できます',
-      builtinFixed: 'このタブはプラットフォームが最後に固有の名前で表示します。',
+      builtinFixed: '組み込みタブは移動や非表示にできますが、名前の変更はできません。',
       builtinMoves: '組み込みタブは移動できますが、非表示や名前の変更はできません。',
       sourceBase: '元のパッケージ',
       sourcePackage: '{{name}} から',
@@ -5529,6 +5537,8 @@ const ja = {
     submittedAgo: '{{when}}に申請',
     completedAt: '{{when}}に完了',
     waitingOn: '承認待ちの担当者',
+    adminRescueNotice: "このステップで指定された承認者が見つからなかったため、申請は組織の管理者に回されました。理由は下のアクティビティに記載されています。",
+    adminRescueHint: "後続の申請が届くよう、このステップの承認者を設定してください（役職なら担当者を割り当てるなど）。この申請は「再割り当て」で適切な人に渡せます。",
     approverNameSeparator: '、',
     approverUnstaffed: '{{seat}}（現在の担当者なし）',
     history: '承認履歴',

@@ -28,6 +28,7 @@ import {
   SystemObjectName,
   type DemoStaffParsed,
 } from '@objectstack/spec/system';
+import type { OidcProviderEntry } from './oidc-provider-entries.js';
 // [#11767] The shared bootstrap population predicate — the audience gate's
 // bootstrap bypass and plugin-security's first-user detection must answer the
 // same question. [#14157] The dev-admin seed no longer GATES on it (a
@@ -338,6 +339,13 @@ interface MetaItemReaderSurface {
  * Extends AuthConfig from spec with additional runtime options
  */
 export interface AuthPluginOptions extends Partial<AuthConfig> {
+  /**
+   * OIDC / Generic OAuth2 providers for enterprise SSO, with the runtime
+   * provider fields of ADR-0166 D2 ({@link OidcProviderEntry}): the three
+   * vendor functions are code and arrive here or from an `auth:configure`
+   * handler only. `AuthManager` judges every entry at start.
+   */
+  oidcProviders?: OidcProviderEntry[];
   /**
    * ADR-0093 D1 — deployment membership policy. `'auto'` (default) auto-binds
    * every new user to the single-org default org via the reconciler; invite-only
@@ -5497,6 +5505,32 @@ export class AuthPlugin implements Plugin {
         } catch (error) {
           const err = error instanceof Error ? error : new Error(String(error));
           ctx.logger.error('[AuthPlugin] admin/remove-sso-user failed', err);
+          return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
+        }
+      });
+
+      // [#41302] The roster states the host reports for a page of Setup →
+      // Users rows (「邀请已失效」, 「已移出组织」). Read-only and fail-open:
+      // off managed, with no host, or with a host that cannot answer, it
+      // answers no states and the list draws as before. Same gate as the
+      // doors above; logic in `roster-states-endpoint.ts`.
+      rawApp.post(`${basePath}/admin/roster-states`, async (c: any) => {
+        try {
+          const actor = await gateAdmin(c);
+          if (actor instanceof Response) return actor;
+          const { runReadRosterStates } = await import('./roster-states-endpoint.js');
+          const { status, body } = await runReadRosterStates(
+            {
+              isCloudManaged: () => isCloudManaged(),
+              ...(this.options.environmentUserHost ? { host: this.options.environmentUserHost } : {}),
+              logger: ctx.logger,
+            },
+            c.req.raw,
+          );
+          return c.json(body, status as any);
+        } catch (error) {
+          const err = error instanceof Error ? error : new Error(String(error));
+          ctx.logger.error('[AuthPlugin] admin/roster-states failed', err);
           return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
         }
       });

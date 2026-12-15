@@ -545,14 +545,19 @@ function SortableTabChip(props: ChipProps & { sortable: boolean }) {
 
 /**
  * The tab row in design mode: the shown tabs in order, each with a drag
- * handle, a rename and a hide; then 附件 (hide only), 审批 and 动态 (fixed,
- * where the page draws them last); then the 「Hidden」 area, from which a tab
- * is shown again; and 「Field layout」, which opens the field area's editor.
+ * handle, a related tab with a rename and a hide; the built-in tabs (附件,
+ * 审批, 动态) among them where the page draws them, each moved as a related
+ * tab is (objectstack#41333: the page draws a built-in where the object's
+ * list names it), 附件 hidden too on an object of its own; then the 「Hidden」
+ * area, from which a tab is shown again; and 「Field layout」, which opens the
+ * field area's editor. Another package's lists are drawn fixed, where the
+ * page draws them: after the arranged tabs, ahead of a closing run of 审批 /
+ * 动态.
  *
  * On an installed object (`installed`), every tab is in the draft's order and
- * moves: another package's list and the built-in tabs too; a related tab
- * hides, a built-in one does not (the `.custom` list cannot hide it); each
- * related tab carries where it comes from.
+ * moves: another package's list too; a related tab hides, a built-in one
+ * does not (the `.custom` list cannot hide it); each related tab carries
+ * where it comes from.
  */
 export function RecordTabsEditor({
   catalog,
@@ -599,7 +604,7 @@ export function RecordTabsEditor({
     defaultValue: "Tab names are changed in the app's source language",
   });
   const builtinFixed = t('designMode.recordTabs.builtinFixed', {
-    defaultValue: 'The platform draws this tab last, under its own name.',
+    defaultValue: 'A built-in tab can be moved or hidden, not renamed.',
   });
   const builtinMoves = t('designMode.recordTabs.builtinMoves', {
     defaultValue: 'A built-in tab can be moved, not hidden or renamed.',
@@ -664,6 +669,54 @@ export function RecordTabsEditor({
     hiddenNames.push({ id: 'sys_attachment', label: attachments, restore: () => onEdit({ kind: 'restore', id: 'sys_attachment' }) });
   }
 
+  const chip = (id: RecordTabId) => {
+    if (isRecordPageBuiltinTab(id)) {
+      // An object's own list hides the attachments tab by leaving it out; 审批
+      // and 动态 it cannot hide, nor an installed object's `.custom` list any.
+      const hides = !installed && id === 'sys_attachment';
+      return (
+        <SortableTabChip
+          key={id}
+          id={id}
+          label={labelOf(id)}
+          sortable
+          disabled={disabled}
+          fixedReason={hides ? builtinFixed : builtinMoves}
+          hide={hides ? { label: hideLabel(attachments), onHide: () => onEdit({ kind: 'attachments', hidden: true }) } : undefined}
+        />
+      );
+    }
+    const candidate = byId.get(id);
+    const fixed = !installed && candidate?.fromPackage !== undefined;
+    const label = labelOf(id);
+    return (
+      <SortableTabChip
+        key={id}
+        id={id}
+        label={label}
+        sortable={!fixed}
+        disabled={disabled}
+        fixedReason={fixed ? contributed : undefined}
+        rename={
+          fixed
+            ? undefined
+            : {
+                open: renameOpen(id),
+                hint: sourceOnly,
+                onRename: (next) => onEdit({ kind: 'rename', id, label: next === defaultLabel(id) ? undefined : next }),
+              }
+        }
+        hide={fixed ? undefined : { label: hideLabel(label), onHide: () => onEdit({ kind: 'hide', id }) }}
+        source={candidate && installed ? sourceTag(candidate.list) : undefined}
+      />
+    );
+  };
+  // Where a closing run of 审批 / 动态 starts: another package's lists are drawn ahead of it, as the page draws them.
+  let closingAt = draft.order.length;
+  while (closingAt > 0 && (draft.order[closingAt - 1] === 'sys_approval_request' || draft.order[closingAt - 1] === 'sys_activity')) {
+    closingAt -= 1;
+  }
+
   return (
     <div
       role="region"
@@ -674,44 +727,7 @@ export function RecordTabsEditor({
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={[...draft.order]} strategy={horizontalListSortingStrategy}>
           <ul className="flex min-w-0 flex-wrap items-center gap-2" aria-label={t('designMode.recordTabs.shown', { defaultValue: 'Tabs' })}>
-            {draft.order.map((id) => {
-              if (isRecordPageBuiltinTab(id)) {
-                return (
-                  <SortableTabChip
-                    key={id}
-                    id={id}
-                    label={labelOf(id)}
-                    sortable
-                    disabled={disabled}
-                    fixedReason={builtinMoves}
-                  />
-                );
-              }
-              const candidate = byId.get(id);
-              const fixed = !installed && candidate?.fromPackage !== undefined;
-              const label = labelOf(id);
-              return (
-                <SortableTabChip
-                  key={id}
-                  id={id}
-                  label={label}
-                  sortable={!fixed}
-                  disabled={disabled}
-                  fixedReason={fixed ? contributed : undefined}
-                  rename={
-                    fixed
-                      ? undefined
-                      : {
-                          open: renameOpen(id),
-                          hint: sourceOnly,
-                          onRename: (next) => onEdit({ kind: 'rename', id, label: next === defaultLabel(id) ? undefined : next }),
-                        }
-                  }
-                  hide={fixed ? undefined : { label: hideLabel(label), onHide: () => onEdit({ kind: 'hide', id }) }}
-                  source={candidate && installed ? sourceTag(candidate.list) : undefined}
-                />
-              );
-            })}
+            {draft.order.slice(0, closingAt).map(chip)}
             {/* Another package's lists: placed by that package, after this object's own (objectstack#35901). */}
             {catalog.candidates
               .filter((candidate) => !installed && candidate.fromPackage !== undefined)
@@ -720,28 +736,7 @@ export function RecordTabsEditor({
                   <TabChipBody id={candidate.id} label={labelOf(candidate.id)} fixedReason={contributed} disabled={disabled} />
                 </li>
               ))}
-            {!installed && catalog.files && !draft.attachmentsHidden && (
-              <li className={cn(CHIP, 'bg-background')} data-record-tabs-tab="sys_attachment">
-                <TabChipBody
-                  id="sys_attachment"
-                  label={attachments}
-                  fixedReason={builtinFixed}
-                  disabled={disabled}
-                  hide={{ label: hideLabel(attachments), onHide: () => onEdit({ kind: 'attachments', hidden: true }) }}
-                />
-              </li>
-            )}
-            {(installed ? [] : [t('detail.approvalsPanelTitle', { defaultValue: 'Approvals' }), t('detail.timeline', { defaultValue: 'Activity' })]).map(
-              (label, index) => (
-                <li
-                  key={label}
-                  className={cn(CHIP, 'bg-muted/40 text-muted-foreground')}
-                  data-record-tabs-tab={index === 0 ? 'sys_approval_request' : 'sys_activity'}
-                >
-                  <TabChipBody id={label} label={label} fixedReason={builtinFixed} disabled={disabled} />
-                </li>
-              ),
-            )}
+            {draft.order.slice(closingAt).map(chip)}
           </ul>
         </SortableContext>
       </DndContext>

@@ -10,7 +10,6 @@ import type {
   AuthConfig,
   EmailAndPasswordConfig,
   AuthPluginConfig,
-  OidcProvidersConfig,
 } from '@objectstack/spec/system';
 import {
   SystemObjectName,
@@ -342,6 +341,7 @@ import { resolveTurnstileKeys } from './turnstile-sign-up.js';
 import { publicBaseUrlOf } from './public-base-url.js';
 import { publicPasswordLength } from './public-password-length.js';
 import { assertTrustedAppSchemes, registeredAppSchemesOf } from './one-time-token-handoff.js';
+import { assertOidcProviderEntries, type OidcProviderEntry } from './oidc-provider-entries.js';
 import type { MintScimConnectionCredentialInput, MintedScimConnectionCredential } from './scim-connection-service.js';
 import type { OrganizationBoundaryJudge } from './scim-group-projection.js';
 import type { OidcAuthorizeGateAnswer, OidcAuthorizeGateRefusal } from './oauth-authorize-refusal.js';
@@ -1053,9 +1053,12 @@ export interface AuthManagerOptions extends Partial<AuthConfig> {
 
   /**
    * OIDC / Generic OAuth2 providers for enterprise SSO.
-   * Each entry is passed to better-auth's genericOAuth plugin.
+   * Each entry is passed to better-auth's genericOAuth plugin: its static
+   * fields and the runtime provider fields of ADR-0166 D2
+   * ({@link OidcProviderEntry}, `oidc-provider-entries.ts`), judged at start
+   * by {@link assertOidcProviderEntries}.
    */
-  oidcProviders?: OidcProvidersConfig;
+  oidcProviders?: OidcProviderEntry[];
 
   /**
    * Direct sign-in (`direct-sign-in.ts`): with it set, a person who opens the
@@ -2055,6 +2058,13 @@ export class AuthManager {
     // (`secondaryStorage`) is refused here, never dropped
     // (`host-session-cache-retired.ts`). `applyConfigPatch` runs it on the patch.
     assertNoHostSessionCache(config);
+    // [ADR-0166 D2, D6 T8] The `oidcProviders` entries, same boot-loudly
+    // rationale: a function field that is not a function, a reserved
+    // authorization parameter and a `storeTokens` with no `getToken` are
+    // refused here, never dropped (`oidc-provider-entries.ts`). An
+    // `auth:configure` handler's entry is judged too: the hook fires before
+    // this manager is built. `applyConfigPatch` re-runs it on the merged result.
+    assertOidcProviderEntries(config.oidcProviders);
 
     // WebContainer (StackBlitz) compatibility — install a synchronous
     // AsyncLocalStorage polyfill for better-auth's request-state global
@@ -2562,6 +2572,11 @@ export class AuthManager {
     }
     if ('trustedAppSchemes' in patch) {
       assertTrustedAppSchemes(next.trustedAppSchemes);
+    }
+    // [ADR-0166 D2] Same entry validation the constructor runs, on the merged
+    // list: a patch cannot bring in an entry the boot would refuse.
+    if ('oidcProviders' in patch) {
+      assertOidcProviderEntries(next.oidcProviders);
     }
 
     this.config = next;
@@ -6114,6 +6129,9 @@ export class AuthManager {
           name: p.name ?? (p.providerId.charAt(0).toUpperCase() + p.providerId.slice(1)),
           enabled: true,
           type: 'oidc' as const,
+          // The host's own button image (`OidcProviderConfig.iconUrl`), served
+          // as configured; absent ⇒ the button draws its default mark.
+          ...(p.iconUrl ? { iconUrl: p.iconUrl } : {}),
         });
       }
     }

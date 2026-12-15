@@ -162,6 +162,14 @@ export interface DraftReadForSave<T> {
    * from the published layer would be saved over the draft it never read.
    */
   refused?: unknown;
+  /**
+   * The error, present only when the read FAILED for any other reason (a
+   * network fault, a 5xx). A 404, "no pending draft", is no failure: the
+   * client answers it `null`, served as `answer: null` with the first-write
+   * pin. A failure says nothing about the row, so `answer` and `pin` are both
+   * `null`; {@link isDraftReadUnresolved} says whether the layers can stand in.
+   */
+  failed?: unknown;
 }
 
 /**
@@ -169,9 +177,10 @@ export interface DraftReadForSave<T> {
  * write — with the pin it serves for that address. Read and pin come from one
  * call so a load cannot pin a save to a read of another address (see the
  * module header). A read that fails resolves `answer: null`, as the loads'
- * `.catch(() => null)` always did, and pins nothing: a failure says nothing
- * about the row. A read refused `403` says the row is there and withheld, and
- * carries the refusal as `refused`. Record the pin with `recordRead` where the
+ * `.catch(() => null)` always did, pins nothing, and carries the error as
+ * `failed`: a failure says nothing about the row ({@link isDraftReadUnresolved}).
+ * A read refused `403` says the row is there and withheld, and carries the
+ * refusal as `refused`. Record the pin with `recordRead` where the
  * buffer is installed, not here: a load that is cancelled installs nothing.
  */
 export async function readDraftForSave<T = unknown>(
@@ -190,8 +199,57 @@ export async function readDraftForSave<T = unknown>(
     });
     return { answer, pin: draftPinOf(answer) };
   } catch (err) {
-    return isDraftReadRefused(err) ? { answer: null, pin: null, refused: err } : { answer: null, pin: null };
+    if (isDraftReadRefused(err)) return { answer: null, pin: null, refused: err };
+    // A 404 is the server's "no pending draft" (`NO_DRAFT`), never a failure.
+    // The client answers it `null` itself, which pins the first write; a
+    // client that throws it instead pins nothing, as it always did.
+    if (isNoDraft(err)) return { answer: null, pin: null };
+    return { answer: null, pin: null, failed: err };
   }
+}
+
+/** Whether a draft read answered 404, "no pending draft": told apart by status, never by prose. */
+function isNoDraft(err: unknown): boolean {
+  return (err as { status?: unknown } | null | undefined)?.status === 404;
+}
+
+/**
+ * objectstack#41277 — whether a draft read that FAILED (`failed`) leaves the
+ * caller unable to tell a pending draft from none: the layered read at the
+ * same address carries no `draft` key, which the spec reads as "not served",
+ * never "no draft" (`GetMetaItemLayeredResponseSchema.draft`). A save from
+ * there would go out unpinned and could land over a draft nobody read, so
+ * the caller installs nothing and refuses the save. A clean read answers
+ * `false` (a 404 included), and so does a failed one whose layers serve
+ * `draft`: `null` says none is pending, a document says one is.
+ */
+export function isDraftReadUnresolved(read: DraftReadForSave<unknown>, layers: unknown): boolean {
+  return 'failed' in read && !(layers !== null && typeof layers === 'object' && 'draft' in layers);
+}
+
+/**
+ * objectstack#41348 — the draft read a caller installs and pins its next draft
+ * save with, a FAILED one settled against the layered read beside it. A read
+ * that did not fail is answered as it is. A failed read says nothing about the
+ * row, so only the layers can stand in, and only where both name one address
+ * (`sameAddress`: the layers' package is the draft read's) and the layers say
+ * no draft is pending there (`draft: null`): that answers "no pending draft",
+ * pinned with the first-write pin (`If-None-Match: *`), which the door
+ * refuses if a draft has landed since. Every other failed read answers `null`,
+ * unresolved: the layers serve no `draft` ({@link isDraftReadUnresolved});
+ * they serve a pending draft, whose version no read served, so a save would
+ * go out unpinned over it; or they were read at another address and say
+ * nothing about the row the save writes. The caller installs nothing and
+ * refuses the save.
+ */
+export function settleDraftRead<T>(
+  read: DraftReadForSave<T>,
+  layers: unknown,
+  sameAddress: boolean,
+): DraftReadForSave<T> | null {
+  if (!('failed' in read)) return read;
+  const servesNone = !isDraftReadUnresolved(read, layers) && (layers as { draft?: unknown }).draft === null;
+  return sameAddress && servesNone ? { answer: null, pin: draftPinOf(null) } : null;
 }
 
 function itemKey(type: string, name: string, packageId: string | null | undefined): string {

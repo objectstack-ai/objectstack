@@ -33,7 +33,7 @@ metadata:
    required and a bare-string predicate as `{}`.
 4. **Verify before reporting done.** `os validate` (`npm run validate` in a
    scaffolded project), then `os lint`
-   ([its rules](./references/lint-rules.md)). Most traps below pass both.
+   ([its rules](./references/lint-rules.md)).
 
 **Nothing to read yet?** Say so in a line, then still give the whole
 definition as code.
@@ -77,9 +77,9 @@ definition as code.
 `visibleWhen`, `requiredWhen` and `readonlyWhen` go on the **field**, as CEL
 over `record.*`, so every form and API write honours them.
 
-- **A `select` is compared with its option `value`, never its label**:
-  ✅ `P\`record.status == 'paid'\`` ❌ `== 'Paid'` is refused
-  (`field-rule-option-label`).
+- **Any condition compares a `select` by option `value`, never label**,
+  `parent.F` too: ❌ `== 'Paid'` is refused or silently unmatched
+  [by position](./rules/validation.md#option-values).
 - **`readonlyWhen` and `readonly: true` drop the value; they do not refuse the
   write**, a declarative action's included. A field that only actions, imports
   and the API change is `uiReadonly`

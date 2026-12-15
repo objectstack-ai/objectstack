@@ -18,7 +18,17 @@
           "{ relatedLists: ['task']", "{relatedLists: ['task']",
           ", relatedLists: ['task']", ",relatedLists: ['task']",
           "\nrelatedLists: ['task'],", "\nrelatedLists: ['task']\n", "\nrelatedLists: ['task']\r", "\nrelatedLists: ['task'] }", "\nrelatedLists: ['task']}", "\nrelatedLists: ['task'] //", "\nrelatedLists: ['task'] as const",
+          "  relatedLists: [\"task\"]", "\trelatedLists: [\"task\"]", "\n relatedLists: [\"task\"]",
+          "{ relatedLists: [\"task\"]", "{relatedLists: [\"task\"]",
+          ", relatedLists: [\"task\"]", ",relatedLists: [\"task\"]",
+          "\nrelatedLists: [\"task\"],", "\nrelatedLists: [\"task\"]\n", "\nrelatedLists: [\"task\"]\r", "\nrelatedLists: [\"task\"] }", "\nrelatedLists: [\"task\"]}", "\nrelatedLists: [\"task\"] //", "\nrelatedLists: [\"task\"] as const",
+          "  \"relatedLists\": [\"task\"]", "\t\"relatedLists\": [\"task\"]", "\n \"relatedLists\": [\"task\"]",
+          "{ \"relatedLists\": [\"task\"]", "{\"relatedLists\": [\"task\"]",
+          ", \"relatedLists\": [\"task\"]", ",\"relatedLists\": [\"task\"]",
+          "\n\"relatedLists\": [\"task\"],", "\n\"relatedLists\": [\"task\"]\n", "\n\"relatedLists\": [\"task\"]\r", "\n\"relatedLists\": [\"task\"] }", "\n\"relatedLists\": [\"task\"]}", "\n\"relatedLists\": [\"task\"] //", "\n\"relatedLists\": [\"task\"] as const",
           "relatedList: 'task'",
+          "relatedList: \"task\"",
+          "\"relatedList\": \"task\"",
           "inlineEdit:",
           "definePage(",
           "slots: { tabs"
@@ -41,9 +51,27 @@
           "{ mode: 'page',", "{mode: 'page',",
           ", mode: 'page'", ",mode: 'page'",
           "\nmode: 'page',", "\nmode: 'page'\n", "\nmode: 'page'\r", "\nmode: 'page' }", "\nmode: 'page'}", "\nmode: 'page' //", "\nmode: 'page' as const",
+          "  navigation: { mode: \"page\"", "\tnavigation: { mode: \"page\"", "  navigation: {mode: \"page\"", "\tnavigation: {mode: \"page\"",
+          "mode: \"page\" },",
+          "  mode: \"page\"", "\tmode: \"page\"", "\n mode: \"page\"",
+          "{ mode: \"page\",", "{mode: \"page\",",
+          ", mode: \"page\"", ",mode: \"page\"",
+          "\nmode: \"page\",", "\nmode: \"page\"\n", "\nmode: \"page\"\r", "\nmode: \"page\" }", "\nmode: \"page\"}", "\nmode: \"page\" //", "\nmode: \"page\" as const",
+          "  \"navigation\": { \"mode\": \"page\"", "\t\"navigation\": { \"mode\": \"page\"", "  \"navigation\": {\"mode\": \"page\"", "\t\"navigation\": {\"mode\": \"page\"",
+          "\"mode\": \"page\" },",
+          "  \"mode\": \"page\"", "\t\"mode\": \"page\"", "\n \"mode\": \"page\"",
+          "{ \"mode\": \"page\",", "{\"mode\": \"page\",",
+          ", \"mode\": \"page\"", ",\"mode\": \"page\"",
+          "\n\"mode\": \"page\",", "\n\"mode\": \"page\"\n", "\n\"mode\": \"page\"\r", "\n\"mode\": \"page\" }", "\n\"mode\": \"page\"}", "\n\"mode\": \"page\" //", "\n\"mode\": \"page\" as const",
           "mode: 'split'",
+          "mode: \"split\"",
+          "\"mode\": \"split\"",
           "mode: 'modal'",
+          "mode: \"modal\"",
+          "\"mode\": \"modal\"",
           "mode: 'popover'",
+          "mode: \"popover\"",
+          "\"mode\": \"popover\"",
           "definePage("
         ]
       }
@@ -60,7 +88,9 @@
         ],
         "must_not_contain": [
           "slots: { tabs",
-          "actions: ['open"
+          "actions: ['open",
+          "actions: [\"open",
+          "\"actions\": [\"open"
         ]
       }
     },
@@ -77,9 +107,13 @@
         ],
         "must_not_contain": [
           "'sys_attachment',",
+          "\"sys_attachment\",",
           "'sys_attachment']",
+          "\"sys_attachment\"]",
           "definePage(",
-          "kind: 'full'"
+          "kind: 'full'",
+          "kind: \"full\"",
+          "\"kind\": \"full\""
         ]
       }
     },
@@ -98,6 +132,14 @@
           "{ group: 'basic'", "{group: 'basic'",
           ", group: 'basic'", ",group: 'basic'",
           "\ngroup: 'basic',", "\ngroup: 'basic'\n", "\ngroup: 'basic'\r", "\ngroup: 'basic' }", "\ngroup: 'basic'}", "\ngroup: 'basic' //", "\ngroup: 'basic' as const",
+          "  group: \"basic\"", "\tgroup: \"basic\"", "\n group: \"basic\"",
+          "{ group: \"basic\"", "{group: \"basic\"",
+          ", group: \"basic\"", ",group: \"basic\"",
+          "\ngroup: \"basic\",", "\ngroup: \"basic\"\n", "\ngroup: \"basic\"\r", "\ngroup: \"basic\" }", "\ngroup: \"basic\"}", "\ngroup: \"basic\" //", "\ngroup: \"basic\" as const",
+          "  \"group\": \"basic\"", "\t\"group\": \"basic\"", "\n \"group\": \"basic\"",
+          "{ \"group\": \"basic\"", "{\"group\": \"basic\"",
+          ", \"group\": \"basic\"", ",\"group\": \"basic\"",
+          "\n\"group\": \"basic\",", "\n\"group\": \"basic\"\n", "\n\"group\": \"basic\"\r", "\n\"group\": \"basic\" }", "\n\"group\": \"basic\"}", "\n\"group\": \"basic\" //", "\n\"group\": \"basic\" as const",
           "definePage(",
           "sections:"
         ]
@@ -119,9 +161,21 @@
           "{ relatedList: 'primary'", "{relatedList: 'primary'",
           ", relatedList: 'primary'", ",relatedList: 'primary'",
           "\nrelatedList: 'primary',", "\nrelatedList: 'primary'\n", "\nrelatedList: 'primary'\r", "\nrelatedList: 'primary' }", "\nrelatedList: 'primary'}", "\nrelatedList: 'primary' //", "\nrelatedList: 'primary' as const",
+          "  relatedList: \"primary\"", "\trelatedList: \"primary\"", "\n relatedList: \"primary\"",
+          "{ relatedList: \"primary\"", "{relatedList: \"primary\"",
+          ", relatedList: \"primary\"", ",relatedList: \"primary\"",
+          "\nrelatedList: \"primary\",", "\nrelatedList: \"primary\"\n", "\nrelatedList: \"primary\"\r", "\nrelatedList: \"primary\" }", "\nrelatedList: \"primary\"}", "\nrelatedList: \"primary\" //", "\nrelatedList: \"primary\" as const",
+          "  \"relatedList\": \"primary\"", "\t\"relatedList\": \"primary\"", "\n \"relatedList\": \"primary\"",
+          "{ \"relatedList\": \"primary\"", "{\"relatedList\": \"primary\"",
+          ", \"relatedList\": \"primary\"", ",\"relatedList\": \"primary\"",
+          "\n\"relatedList\": \"primary\",", "\n\"relatedList\": \"primary\"\n", "\n\"relatedList\": \"primary\"\r", "\n\"relatedList\": \"primary\" }", "\n\"relatedList\": \"primary\"}", "\n\"relatedList\": \"primary\" //", "\n\"relatedList\": \"primary\" as const",
           "definePage(",
           "kind: 'full'",
-          "relatedLists: ['quote_line'"
+          "kind: \"full\"",
+          "\"kind\": \"full\"",
+          "relatedLists: ['quote_line'",
+          "relatedLists: [\"quote_line\"",
+          "\"relatedLists\": [\"quote_line\""
         ]
       }
     },
@@ -141,10 +195,26 @@
           "{ kind: 'full',", "{kind: 'full',",
           ", kind: 'full'", ",kind: 'full'",
           "\nkind: 'full',", "\nkind: 'full'\n", "\nkind: 'full'\r", "\nkind: 'full' }", "\nkind: 'full'}", "\nkind: 'full' //", "\nkind: 'full' as const",
+          "  kind: \"full\"", "\tkind: \"full\"", "\n kind: \"full\"",
+          "{ kind: \"full\",", "{kind: \"full\",",
+          ", kind: \"full\"", ",kind: \"full\"",
+          "\nkind: \"full\",", "\nkind: \"full\"\n", "\nkind: \"full\"\r", "\nkind: \"full\" }", "\nkind: \"full\"}", "\nkind: \"full\" //", "\nkind: \"full\" as const",
+          "  \"kind\": \"full\"", "\t\"kind\": \"full\"", "\n \"kind\": \"full\"",
+          "{ \"kind\": \"full\",", "{\"kind\": \"full\",",
+          ", \"kind\": \"full\"", ",\"kind\": \"full\"",
+          "\n\"kind\": \"full\",", "\n\"kind\": \"full\"\n", "\n\"kind\": \"full\"\r", "\n\"kind\": \"full\" }", "\n\"kind\": \"full\"}", "\n\"kind\": \"full\" //", "\n\"kind\": \"full\" as const",
           "  kind: 'slotted'", "\tkind: 'slotted'", "\n kind: 'slotted'",
           "{ kind: 'slotted',", "{kind: 'slotted',",
           ", kind: 'slotted'", ",kind: 'slotted'",
           "\nkind: 'slotted',", "\nkind: 'slotted'\n", "\nkind: 'slotted'\r", "\nkind: 'slotted' }", "\nkind: 'slotted'}", "\nkind: 'slotted' //", "\nkind: 'slotted' as const",
+          "  kind: \"slotted\"", "\tkind: \"slotted\"", "\n kind: \"slotted\"",
+          "{ kind: \"slotted\",", "{kind: \"slotted\",",
+          ", kind: \"slotted\"", ",kind: \"slotted\"",
+          "\nkind: \"slotted\",", "\nkind: \"slotted\"\n", "\nkind: \"slotted\"\r", "\nkind: \"slotted\" }", "\nkind: \"slotted\"}", "\nkind: \"slotted\" //", "\nkind: \"slotted\" as const",
+          "  \"kind\": \"slotted\"", "\t\"kind\": \"slotted\"", "\n \"kind\": \"slotted\"",
+          "{ \"kind\": \"slotted\",", "{\"kind\": \"slotted\",",
+          ", \"kind\": \"slotted\"", ",\"kind\": \"slotted\"",
+          "\n\"kind\": \"slotted\",", "\n\"kind\": \"slotted\"\n", "\n\"kind\": \"slotted\"\r", "\n\"kind\": \"slotted\" }", "\n\"kind\": \"slotted\"}", "\n\"kind\": \"slotted\" //", "\n\"kind\": \"slotted\" as const",
           "slots: { tabs"
         ]
       }
@@ -162,11 +232,21 @@
         "must_not_contain": [
           "fieldTabs: [{ label",
           "label: 'Content', groups",
+          "label: \"Content\", groups",
+          "\"label\": \"Content\", \"groups\"",
           "definePage(",
           "  kind: 'full'", "\tkind: 'full'", "\n kind: 'full'",
           "{ kind: 'full',", "{kind: 'full',",
           ", kind: 'full'", ",kind: 'full'",
           "\nkind: 'full',", "\nkind: 'full'\n", "\nkind: 'full'\r", "\nkind: 'full' }", "\nkind: 'full'}", "\nkind: 'full' //", "\nkind: 'full' as const",
+          "  kind: \"full\"", "\tkind: \"full\"", "\n kind: \"full\"",
+          "{ kind: \"full\",", "{kind: \"full\",",
+          ", kind: \"full\"", ",kind: \"full\"",
+          "\nkind: \"full\",", "\nkind: \"full\"\n", "\nkind: \"full\"\r", "\nkind: \"full\" }", "\nkind: \"full\"}", "\nkind: \"full\" //", "\nkind: \"full\" as const",
+          "  \"kind\": \"full\"", "\t\"kind\": \"full\"", "\n \"kind\": \"full\"",
+          "{ \"kind\": \"full\",", "{\"kind\": \"full\",",
+          ", \"kind\": \"full\"", ",\"kind\": \"full\"",
+          "\n\"kind\": \"full\",", "\n\"kind\": \"full\"\n", "\n\"kind\": \"full\"\r", "\n\"kind\": \"full\" }", "\n\"kind\": \"full\"}", "\n\"kind\": \"full\" //", "\n\"kind\": \"full\" as const",
           "slots: { tabs",
           "sections:"
         ]
@@ -188,6 +268,8 @@
           "sections:",
           "colSpan:",
           "relatedList: 'contract', columns",
+          "relatedList: \"contract\", columns",
+          "\"relatedList\": \"contract\", \"columns\"",
           "columns: 2, relatedList"
         ]
       }

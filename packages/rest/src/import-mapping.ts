@@ -17,7 +17,9 @@
  *     routinely carry junk columns that must not leak into the write path).
  *
  * Transform support (Prime Directive #10 — implement or reject loudly):
- *   none/constant/map/split/join — applied here.
+ *   none/constant/map/split/join/trim/uppercase/lowercase — applied here
+ *     (the three text transforms by the implementation the inline entry
+ *     shares, `IMPORT_TEXT_TRANSFORMS`, before the upsert-key match).
  *   lookup — the value is copied through; the import pipeline's built-in
  *     reference resolution (metaMap) turns lookup names into record ids,
  *     so a dedicated re-implementation here would be a second dialect.

@@ -789,6 +789,7 @@
     "data/ObjectFieldGroup:description",
     "data/ObjectFieldGroup:fields",
     "data/ObjectFieldGroup:icon",
+    "data/ObjectFieldGroup:initialRows",
     "data/ObjectFieldGroup:key",
     "data/ObjectFieldGroup:label",
     "data/ObjectFieldGroup:relatedList",

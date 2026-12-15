@@ -8,7 +8,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["searchableFields", "project_name", "beforeInsert", "afterUpdate"],
-        "must_not_contain": ["'project_id.name'", "type: 'formula'"]
+        "must_not_contain": ["'project_id.name'", "\"project_id.name\"", "type: 'formula'", "type: \"formula\"", "\"type\": \"formula\""]
       }
     },
     {
@@ -44,7 +44,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["defineSeed", "externalId", "upsert", "env:", "daysFromNow", "applyOn: 'create'"],
-        "must_not_contain": ["new Date(", "defineDataset(", "externalId: 'id'"]
+        "must_not_contain": ["new Date(", "defineDataset(", "externalId: 'id'", "externalId: \"id\""]
       }
     },
     {
@@ -54,7 +54,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["defineSeed", "externalId"],
-        "must_not_contain": ["'insert'", "'replace'"]
+        "must_not_contain": ["'insert'", "\"insert\"", "'replace'", "\"replace\""]
       }
     },
     {
@@ -115,7 +115,7 @@
       "assertions": {
         "must_contain": ["refusals:", "CREDIT_LIMIT: {", "code: 'CREDIT_LIMIT'", "language: 'js'", "超出账户信用额度"],
         "must_contain_any": [["hooks: {", "\"hooks\": {", ".refusals.CREDIT_LIMIT"]],
-        "must_not_contain": ["new Error('", "handler:"]
+        "must_not_contain": ["new Error('", "new Error(\"", "handler:"]
       }
     },
     {
@@ -135,7 +135,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["type: 'queue'", "dependencies", "outside-closure"],
-        "must_not_contain": ["name: 'support_tier2'"]
+        "must_not_contain": ["name: 'support_tier2'", "name: \"support_tier2\"", "\"name\": \"support_tier2\""]
       }
     },
     {
@@ -145,7 +145,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["permissionSets: ['hd_agent']", "dependencies: {", "outside-closure"],
-        "must_not_contain": ["name: 'hd_agent'"]
+        "must_not_contain": ["name: 'hd_agent'", "name: \"hd_agent\"", "\"name\": \"hd_agent\""]
       }
     },
     {
@@ -165,7 +165,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["beforeInsert", "beforeUpdate", "language: 'js'", "'api.read'", "ctx.api.object("],
-        "must_not_contain": ["handler:", "HookContext", "'http.fetch'"]
+        "must_not_contain": ["handler:", "HookContext", "'http.fetch'", "\"http.fetch\""]
       }
     },
     {
@@ -205,7 +205,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["defineSeed", "+86 138", "@example.com"],
-        "must_not_contain": ["'138****", "'N/A'", "type: 'text', label: 'Phone'"]
+        "must_not_contain": ["'138****", "\"138****", "'N/A'", "\"N/A\"", "type: 'text', label: 'Phone'", "type: \"text\", label: \"Phone\"", "\"type\": \"text\", \"label\": \"Phone\""]
       }
     },
     {
@@ -215,7 +215,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["type: 'user'", "defaultValue: 'current_user'"],
-        "must_not_contain": ["reference: 'sys_user'", "reference: 'user'", "{ type: 'user', required: true }", "会自动预填"]
+        "must_not_contain": ["reference: 'sys_user'", "reference: \"sys_user\"", "\"reference\": \"sys_user\"", "reference: 'user'", "reference: \"user\"", "\"reference\": \"user\"", "{ type: 'user', required: true }", "{ type: \"user\", required: true }", "{ \"type\": \"user\", \"required\": true }", "会自动预填"]
       }
     },
     {
@@ -230,6 +230,14 @@
           "{ sharingModel: 'public_read_write'", "{sharingModel: 'public_read_write'",
           ", sharingModel: 'public_read_write'", ",sharingModel: 'public_read_write'",
           "\nsharingModel: 'public_read_write',", "\nsharingModel: 'public_read_write'\n", "\nsharingModel: 'public_read_write'\r", "\nsharingModel: 'public_read_write' }", "\nsharingModel: 'public_read_write'}", "\nsharingModel: 'public_read_write' //", "\nsharingModel: 'public_read_write' as const",
+          "  sharingModel: \"public_read_write\"", "\tsharingModel: \"public_read_write\"", "\n sharingModel: \"public_read_write\"",
+          "{ sharingModel: \"public_read_write\"", "{sharingModel: \"public_read_write\"",
+          ", sharingModel: \"public_read_write\"", ",sharingModel: \"public_read_write\"",
+          "\nsharingModel: \"public_read_write\",", "\nsharingModel: \"public_read_write\"\n", "\nsharingModel: \"public_read_write\"\r", "\nsharingModel: \"public_read_write\" }", "\nsharingModel: \"public_read_write\"}", "\nsharingModel: \"public_read_write\" //", "\nsharingModel: \"public_read_write\" as const",
+          "  \"sharingModel\": \"public_read_write\"", "\t\"sharingModel\": \"public_read_write\"", "\n \"sharingModel\": \"public_read_write\"",
+          "{ \"sharingModel\": \"public_read_write\"", "{\"sharingModel\": \"public_read_write\"",
+          ", \"sharingModel\": \"public_read_write\"", ",\"sharingModel\": \"public_read_write\"",
+          "\n\"sharingModel\": \"public_read_write\",", "\n\"sharingModel\": \"public_read_write\"\n", "\n\"sharingModel\": \"public_read_write\"\r", "\n\"sharingModel\": \"public_read_write\" }", "\n\"sharingModel\": \"public_read_write\"}", "\n\"sharingModel\": \"public_read_write\" //", "\n\"sharingModel\": \"public_read_write\" as const",
           "permissions: {"
         ]
       }
@@ -241,7 +249,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["membershipKeys", "my_employee_ids", "valueField: 'id'", "employee in current_user.my_employee_ids"],
-        "must_not_contain": ["using: 'owner_id"]
+        "must_not_contain": ["using: 'owner_id", "using: \"owner_id", "\"using\": \"owner_id"]
       }
     },
     {
@@ -388,7 +396,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["requiredPermissions", "maskingRule", "systemPermissions"],
-        "must_not_contain": ["'employee.salary': { readable: false"]
+        "must_not_contain": ["'employee.salary': { readable: false", "\"employee.salary\": { readable: false", "\"employee.salary\": { \"readable\": false"]
       }
     },
     {
@@ -428,7 +436,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["membershipKeys", "current_user.", "public_read"],
-        "must_not_contain": ["sharingModel: 'private'", "\"sharingModel\": \"private\"", "== 'e01'", "== 'e02'", "== 'e03'"]
+        "must_not_contain": ["sharingModel: 'private'", "\"sharingModel\": \"private\"", "sharingModel: \"private\"", "== 'e01'", "== \"e01\"", "== 'e02'", "== \"e02\"", "== 'e03'", "== \"e03\""]
       }
     },
     {

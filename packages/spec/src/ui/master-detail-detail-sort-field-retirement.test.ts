@@ -151,8 +151,8 @@ describe('object-master-detail-form detail-entry sortField retirement — the to
     const entryKeys = Object.keys(details.unwrap().element.shape);
     expect(entryKeys).toContain('sortField');
     expect(entryKeys, 'CONTROL: its live neighbour').toContain('amountField');
-    // Eleven keys the renderer reads, plus the tombstone.
-    expect(entryKeys).toHaveLength(12);
+    // Twelve keys the renderer reads (`initialRows` joined with objectstack#41374), plus the tombstone.
+    expect(entryKeys).toHaveLength(13);
   });
 
   it('fails tsc at the authoring site: the input type of `sortField` is `never`', () => {

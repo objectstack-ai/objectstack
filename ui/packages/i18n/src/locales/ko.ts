@@ -1748,6 +1748,9 @@ const ko = {
     approvalPendingTooltip: "이 레코드에 대기 중인 승인 요청이 있지만 이 단계에서는 편집할 수 있습니다",
     approvalPending: "승인 진행 중",
     approvalPendingStep: "승인 진행 중 · {{step}}",
+    approvalAdminRescueYours: "승인 대기 · 승인자를 찾을 수 없음",
+    approvalAdminRescueStep: "승인 진행 중 · {{step}} · 관리자에게 전달됨",
+    approvalAdminRescue: "승인 진행 중 · 관리자에게 전달됨",
     approvalPendingNotEditableTooltip: "이 레코드에 대기 중인 승인 요청이 있습니다",
     approvalProgress: "승인 — {{need}}건 중 {{got}}건",
     approvalProgressGroups: "합의 — {{need}}개 그룹 중 {{got}}개",
@@ -2951,9 +2954,14 @@ const ko = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "이 환경은 클라우드에서 관리됩니다. 클라우드의 조직에서 사용자를 초대하세요. 초대된 사용자는 처음 로그인할 때 여기에 표시됩니다. '권한 없음'으로 표시된 사용자는 모든 구성원이 가진 액세스 외에는 아무것도 없습니다. 권한 세트나 직위를 부여하세요.",
+        inviteLine: "클라우드에서 관리됩니다. 클라우드 조직에서 멤버를 초대하세요. '권한 없음' 사용자는 기본 접근 권한만 있으니 권한 세트나 직위를 지정하세요.",
         unauthorized: "권한 없음",
         unauthorizedHint: "로그인한 모든 구성원이 가진 기본 권한 외에 권한 세트가 없습니다. 권한 세트나 직위를 부여하세요.",
+        // objectstack#41302 — the roster state the hosting cloud reports for a row.
+        invitationLapsed: '초대 만료',
+        invitationLapsedHint: '호스트 조직으로의 초대가 취소, 거절 또는 만료되었습니다. 행 메뉴에서 초대를 다시 보내거나 이 사람을 제거하세요.',
+        removedDeactivated: '조직에서 제거됨 · 비활성화됨',
+        removedHint: '더 이상 호스트 조직의 구성원이 아닙니다. 행 메뉴에서 다시 활성화하면 새 초대가 전송됩니다.',
       },
       viewTypeTree: "트리",
       viewTypeTreeDesc: "상위 필드를 기준으로 자기 참조 레코드를 계층 구조로 중첩합니다.",
@@ -3923,7 +3931,7 @@ const ko = {
       noneHidden: '없음',
       contributed: '다른 패키지가 이 탭을 추가합니다. 배치는 그곳에서 합니다.',
       renameSourceOnly: '탭 이름은 앱의 원본 언어에서만 변경할 수 있습니다',
-      builtinFixed: '이 탭은 플랫폼이 고유한 이름으로 마지막에 표시합니다.',
+      builtinFixed: '기본 제공 탭은 이동하거나 숨길 수 있지만 이름을 바꿀 수 없습니다.',
       builtinMoves: '기본 제공 탭은 이동할 수 있지만 숨기거나 이름을 바꿀 수 없습니다.',
       sourceBase: '원본 패키지',
       sourcePackage: '{{name}}에서',
@@ -5526,6 +5534,8 @@ const ko = {
     submittedAgo: '{{when}} 제출됨',
     completedAt: '{{when}} 완료됨',
     waitingOn: '대기 중인 승인자',
+    adminRescueNotice: "이 단계에서 지정한 승인자를 찾을 수 없어 요청이 조직 관리자에게 전달되었습니다. 이유는 아래 활동에 있습니다.",
+    adminRescueHint: "이후 요청이 전달되도록 이 단계의 승인자를 지정하세요(예: 직위에 담당자 지정). 이 요청은 「재배정」으로 적절한 사람에게 넘길 수 있습니다.",
     approverNameSeparator: ', ',
     approverUnstaffed: '{{seat}}(현재 담당자 없음)',
     history: '승인 활동',

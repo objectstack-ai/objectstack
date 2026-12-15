@@ -18,7 +18,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["supportedLocales", "--locales=ja", "os i18n extract", "fallbackLocale"],
-        "must_not_contain": ["'jp'", "ja_JP", "--locales=ja-JP"]
+        "must_not_contain": ["'jp'", "\"jp\"", "ja_JP", "--locales=ja-JP"]
       }
     },
     {
@@ -108,7 +108,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["_actions", "crm_renew", "preflight", "fields", "verdict.summary"],
-        "must_not_contain": ["title:", "verdict: { summary: '"]
+        "must_not_contain": ["title:", "verdict: { summary: '", "verdict: { summary: \"", "\"verdict\": { \"summary\": \""]
       }
     },
     {
@@ -118,7 +118,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["sourceLocale", "defaultLocale: 'zh-Hans'", "supportedLocales"],
-        "must_not_contain": ["defaultLocale: 'en'", "sourceLocale: 'zh-Hans'", "sourceLocale: 'zh-CN'"]
+        "must_not_contain": ["defaultLocale: 'en'", "defaultLocale: \"en\"", "sourceLocale: 'zh-Hans'", "sourceLocale: \"zh-Hans\"", "sourceLocale: 'zh-CN'", "sourceLocale: \"zh-CN\""]
       }
     },
     {
@@ -172,7 +172,7 @@
           ["nav_users: {", "\"nav_users\": {", "navigation.nav_users.label"],
           ["label: '设置'", "label: \"设置\"", "\"label\": \"设置\""]
         ],
-        "must_not_contain": ["defineApp", "name: 'setup'"]
+        "must_not_contain": ["defineApp", "name: 'setup'", "name: \"setup\"", "\"name\": \"setup\""]
       }
     },
     {

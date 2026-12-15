@@ -1796,6 +1796,9 @@ const es = {
     approvalPendingTooltip: "Este registro tiene una solicitud de aprobación pendiente; este paso todavía permite la edición",
     approvalPending: "En aprobación",
     approvalPendingStep: "En aprobación · {{step}}",
+    approvalAdminRescueYours: "Pendiente de tu aprobación · no se encontraron aprobadores",
+    approvalAdminRescueStep: "En aprobación · {{step}} · enviada a los administradores",
+    approvalAdminRescue: "En aprobación · enviada a los administradores",
     approvalPendingNotEditableTooltip: "Este registro tiene una solicitud de aprobación pendiente",
     approvalProgress: "Aprobaciones — {{got}} de {{need}}",
     approvalProgressGroups: "Firmas — {{got}} de {{need}} grupos",
@@ -3027,9 +3030,14 @@ const es = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "Este entorno se gestiona desde la nube. Invite a las personas a su organización allí; aparecerán aquí cuando inicien sesión por primera vez. Un usuario marcado como «No autorizado» solo tiene el acceso que tiene todo miembro: asígnele un conjunto de permisos o un puesto.",
+        inviteLine: "Gestionado desde la nube: invite a las personas en su organización de la nube. Los usuarios marcados como «No autorizado» solo tienen acceso básico; asígneles un conjunto de permisos o un puesto.",
         unauthorized: "No autorizado",
         unauthorizedHint: "No tiene ningún conjunto de permisos más allá del básico que tiene todo miembro con sesión iniciada. Asígnele un conjunto de permisos o un puesto.",
+        // objectstack#41302 — the roster state the hosting cloud reports for a row.
+        invitationLapsed: 'Invitación caducada',
+        invitationLapsedHint: 'La invitación a la organización anfitriona se canceló, se rechazó o caducó. Reenvíala desde el menú de la fila o quita a esta persona.',
+        removedDeactivated: 'Quitado de la organización · Desactivado',
+        removedHint: 'Ya no es miembro de la organización anfitriona. Al reactivarlo desde el menú de la fila se le envía una nueva invitación.',
       },
       viewTypeTree: "Árbol",
       viewTypeTreeDesc: "Anida los registros autorreferenciados en una jerarquía mediante un campo principal.",
@@ -4005,7 +4013,7 @@ const es = {
       noneHidden: 'Ninguna',
       contributed: 'Otro paquete añade esta pestaña y la coloca allí.',
       renameSourceOnly: 'Los nombres de las pestañas se cambian en el idioma de origen de la app',
-      builtinFixed: 'La plataforma muestra esta pestaña al final, con su propio nombre.',
+      builtinFixed: 'Una pestaña integrada se puede mover u ocultar, pero no renombrar.',
       builtinMoves: 'Una pestaña integrada se puede mover, pero no ocultar ni renombrar.',
       sourceBase: 'Paquete original',
       sourcePackage: 'De {{name}}',
@@ -5638,6 +5646,8 @@ const es = {
     submittedAgo: 'Enviada {{when}}',
     completedAt: 'Completada {{when}}',
     waitingOn: 'A la espera de',
+    adminRescueNotice: "No se encontró ningún aprobador de este paso, así que la solicitud pasó a los administradores de la organización. La actividad de abajo indica el motivo.",
+    adminRescueHint: "Asigna los aprobadores del paso (por ejemplo, un titular para un puesto) para que las próximas solicitudes les lleguen, y pasa esta a la persona adecuada con Reasignar.",
     approverNameSeparator: ', ',
     approverUnstaffed: '{{seat}} (actualmente sin titular)',
     history: 'Actividad',

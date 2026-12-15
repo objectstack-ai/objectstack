@@ -1800,6 +1800,9 @@ const pt = {
     approvalPendingTooltip: "Este registro tem uma solicitação de aprovação pendente; esta etapa ainda permite a edição",
     approvalPending: "Em aprovação",
     approvalPendingStep: "Em aprovação · {{step}}",
+    approvalAdminRescueYours: "Aguardando sua aprovação · aprovadores não encontrados",
+    approvalAdminRescueStep: "Em aprovação · {{step}} · enviada aos administradores",
+    approvalAdminRescue: "Em aprovação · enviada aos administradores",
     approvalPendingNotEditableTooltip: "Este registro tem uma solicitação de aprovação pendente",
     approvalProgress: "Aprovações — {{got}} de {{need}}",
     approvalProgressGroups: "Assinaturas — {{got}} de {{need}} grupos",
@@ -3022,9 +3025,14 @@ const pt = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "Este ambiente é gerenciado pela nuvem. Convide pessoas para sua organização lá; elas aparecem aqui quando entram pela primeira vez. Um usuário marcado como “Não autorizado” tem apenas o acesso que todo membro tem: atribua a ele um conjunto de permissões ou um cargo.",
+        inviteLine: "Gerenciado pela nuvem: convide pessoas na sua organização da nuvem. Usuários marcados como “Não autorizado” têm só acesso básico; atribua um conjunto de permissões ou um cargo.",
         unauthorized: "Não autorizado",
         unauthorizedHint: "Não tem nenhum conjunto de permissões além do básico que todo membro conectado tem. Atribua um conjunto de permissões ou um cargo.",
+        // objectstack#41302 — the roster state the hosting cloud reports for a row.
+        invitationLapsed: 'Convite expirado',
+        invitationLapsedHint: 'O convite para a organização anfitriã foi cancelado, recusado ou expirou. Reenvie-o pelo menu da linha ou remova esta pessoa.',
+        removedDeactivated: 'Removido da organização · Desativado',
+        removedHint: 'Não é mais membro da organização anfitriã. Reativar pelo menu da linha envia um novo convite.',
       },
       viewTypeTree: "Árvore",
       viewTypeTreeDesc: "Aninha registros autorreferenciados em uma hierarquia por um campo pai.",
@@ -4000,7 +4008,7 @@ const pt = {
       noneHidden: 'Nenhuma',
       contributed: 'Outro pacote adiciona esta aba e a posiciona lá.',
       renameSourceOnly: 'Os nomes das abas são alterados no idioma de origem do app',
-      builtinFixed: 'A plataforma exibe esta aba por último, com o próprio nome.',
+      builtinFixed: 'Uma aba integrada pode ser movida ou ocultada, mas não renomeada.',
       builtinMoves: 'Uma aba integrada pode ser movida, mas não ocultada nem renomeada.',
       sourceBase: 'Pacote original',
       sourcePackage: 'De {{name}}',
@@ -5633,6 +5641,8 @@ const pt = {
     submittedAgo: 'Enviada {{when}}',
     completedAt: 'Concluída {{when}}',
     waitingOn: 'Aguardando',
+    adminRescueNotice: "Nenhum aprovador desta etapa foi encontrado, então a solicitação foi para os administradores da organização. A atividade abaixo diz o motivo.",
+    adminRescueHint: "Defina os aprovadores da etapa (por exemplo, um titular para um cargo) para que as próximas solicitações cheguem a eles, e passe esta para a pessoa certa com Reatribuir.",
     approverNameSeparator: ', ',
     approverUnstaffed: '{{seat}} (atualmente sem titular)',
     history: 'Atividade',

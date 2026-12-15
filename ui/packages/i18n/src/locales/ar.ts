@@ -1941,6 +1941,9 @@ const ar = {
     approvalPendingTooltip: "يحتوي هذا السجل على طلب موافقة معلق، لكن هذه الخطوة لا تزال تسمح بالتعديل",
     approvalPending: "قيد الموافقة",
     approvalPendingStep: "قيد الموافقة · {{step}}",
+    approvalAdminRescueYours: "بانتظار موافقتك · لم يُعثر على معتمدين",
+    approvalAdminRescueStep: "قيد الموافقة · {{step}} · أُحيل إلى المسؤولين",
+    approvalAdminRescue: "قيد الموافقة · أُحيل إلى المسؤولين",
     approvalPendingNotEditableTooltip: "يحتوي هذا السجل على طلب موافقة معلق",
     approvalProgress: "الموافقات — {{got}} من {{need}}",
     approvalProgressGroups: "التوقيعات — {{got}} من {{need}} مجموعات",
@@ -3247,9 +3250,14 @@ const ar = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "تُدار هذه البيئة من السحابة. ادعُ الأشخاص إلى مؤسستك هناك؛ وسيظهرون هنا عند تسجيل دخولهم لأول مرة. المستخدم الموسوم بـ «غير مخوّل» لا يملك سوى الوصول المتاح لكل عضو: امنحه مجموعة أذونات أو منصباً.",
+        inviteLine: "تُدار من السحابة: ادعُ الأشخاص من مؤسستك السحابية. المستخدمون المميَّزون بـ «غير مخوّل» لديهم وصول أساسي فقط؛ امنحهم مجموعة أذونات أو منصبًا.",
         unauthorized: "غير مخوّل",
         unauthorizedHint: "لا يملك أي مجموعة أذونات تتجاوز الأساس الذي يملكه كل عضو مسجّل الدخول. امنحه مجموعة أذونات أو منصباً.",
+        // objectstack#41302 — the roster state the hosting cloud reports for a row.
+        invitationLapsed: 'انتهت صلاحية الدعوة',
+        invitationLapsedHint: 'أُلغيت الدعوة إلى المؤسسة المضيفة أو رُفضت أو انتهت صلاحيتها. أعد إرسالها من قائمة الصف، أو أزل هذا الشخص.',
+        removedDeactivated: 'أُزيل من المؤسسة · معطّل',
+        removedHint: 'لم يعد عضوًا في المؤسسة المضيفة. إعادة التفعيل من قائمة الصف ترسل دعوة جديدة.',
       },
       viewTypeTree: "شجرة",
       viewTypeTreeDesc: "يرتّب السجلات ذاتية المرجعية في تسلسل هرمي عبر حقل أب.",
@@ -4246,7 +4254,7 @@ const ar = {
       noneHidden: 'لا شيء',
       contributed: 'تضيف حزمة أخرى علامة التبويب هذه وتضعها هناك.',
       renameSourceOnly: 'تُغيَّر أسماء علامات التبويب بلغة المصدر للتطبيق',
-      builtinFixed: 'تعرض المنصة علامة التبويب هذه أخيرًا باسمها الخاص.',
+      builtinFixed: 'يمكن نقل علامة التبويب المضمنة أو إخفاؤها، لكن لا يمكن إعادة تسميتها.',
       builtinMoves: 'يمكن نقل علامة التبويب المضمنة، لكن لا يمكن إخفاؤها أو إعادة تسميتها.',
       sourceBase: 'الحزمة الأصلية',
       sourcePackage: 'من {{name}}',
@@ -5969,6 +5977,8 @@ const ar = {
     submittedAgo: 'قُدِّم {{when}}',
     completedAt: 'اكتمل {{when}}',
     waitingOn: 'بانتظار',
+    adminRescueNotice: "لم يُعثر على أي معتمد تحدده هذه الخطوة، لذا أُحيل الطلب إلى مسؤولي المؤسسة. يوضح النشاط أدناه السبب.",
+    adminRescueHint: "حدّد معتمدي الخطوة (مثل شاغل لمنصب) لتصل إليهم الطلبات اللاحقة، وسلّم هذا الطلب إلى الشخص المناسب عبر «إعادة إسناد».",
     approverNameSeparator: '، ',
     approverUnstaffed: '{{seat}} (لا يشغلها أحد حاليًا)',
     history: 'النشاط',

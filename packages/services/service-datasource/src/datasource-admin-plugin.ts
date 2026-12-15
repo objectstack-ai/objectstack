@@ -28,7 +28,7 @@ import type { IDataEngine, IObjectQLEngine } from '@objectstack/spec/contracts';
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, type IConnectorCredentialSource } from '@objectstack/types';
 import { borrowConnectorCredential, borrowedConnectorOf } from './datasource-connector-credential.js';
 import { resolveDatasourceEnvCredentialsSwitch } from './datasource-env-credential.js';
-import { saveDatasourceRecord, withoutPositions, type MetadataSaveDoorLike } from './datasource-record-save.js';
+import { saveDatasourceRecord, withServedFormAt, type MetadataSaveDoorLike } from './datasource-record-save.js';
 
 /**
  * Minimal metadata-service surface used for datasource persistence + the
@@ -493,8 +493,8 @@ export class DatasourceAdminServicePlugin implements Plugin {
         // driver change is every credential position of the old driver), the
         // value in hand is replaced by the record's served form: no key where
         // the read withholds the slot, the stripped URL where the read rewrites
-        // it in place. `withoutPositions` replaces as well as removes.
-        await metadata.register('datasource', record.name, withoutPositions(record, saved.droppedWithheldKeys));
+        // it in place. `withServedFormAt` replaces as well as removes.
+        await metadata.register('datasource', record.name, withServedFormAt(record, saved.droppedWithheldKeys));
         return saved;
       },
 

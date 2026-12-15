@@ -5,9 +5,11 @@
 // the full-width forms, so both packs are held to them. Only punctuation that
 // sits against a Han character is judged, and a bracket pair only when it
 // encloses Han text or follows it: examples, codes and option labels such as
-// `(UTC+08) 上海` keep their ASCII. The country pickers' option labels are
-// not authored in the pack: `countryOptionLabels` builds `Name (CODE)` for
-// every language alike, so they are left out.
+// `(UTC+08) 上海` keep their ASCII. A quote pair is judged the same way: an
+// English value quoted after Chinese text takes 「」 (`默认为「default」`). The
+// country pickers' option labels are not authored in the pack:
+// `countryOptionLabels` builds `Name (CODE)` for every language alike, so they
+// are left out.
 import { describe, it, expect } from 'vitest';
 import { zhCN } from './zh-CN.js';
 import { zhHant } from './zh-Hant.js';
@@ -38,7 +40,8 @@ function halfWidthInChinese(text: string): string[] {
     if (HAN.test(m[1]) || HAN.test(before)) found.push(m[0]);
   }
   for (const m of text.matchAll(/"([^"]*)"/gu)) {
-    if (HAN.test(m[1])) found.push(m[0]);
+    const before = text.slice(0, m.index).trimEnd().slice(-1);
+    if (HAN.test(m[1]) || HAN.test(before)) found.push(m[0]);
   }
   return found;
 }
@@ -58,6 +61,7 @@ describe('Chinese settings packs use full-width punctuation in Chinese text (#39
     expect(halfWidthInChinese('示例:https://example.com')).not.toEqual([]);
     expect(halfWidthInChinese('工商登记号(如 EIN)')).not.toEqual([]);
     expect(halfWidthInChinese('公式中的"今天"')).not.toEqual([]);
+    expect(halfWidthInChinese('預設為 "default"。')).not.toEqual([]);
     expect(halfWidthInChinese('(UTC+08) 上海')).toEqual([]);
     expect(halfWidthInChinese('例如 openai/gpt-4o')).toEqual([]);
     expect(halfWidthInChinese('00:00 UTC')).toEqual([]);

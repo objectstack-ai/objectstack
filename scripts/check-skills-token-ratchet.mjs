@@ -2329,7 +2329,20 @@ export const CEILINGS = new Map([
   // remainder is the whole delta. Raise path 「A:先削重复,余额按实测提高」 (ruling record
   // 6513306068), the deletions being this PR's earlier commits to the same file.
   //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18437 / 4)
-  ['skills/objectstack-data/rules/validation.md', 4610],
+  // 4610 -> 4746 (card #40293 item 3, the maintainer's ceiling ruling
+  // objectstack-ai/objectstack#issuecomment-7720076103, option B): § Expression Syntax GAINS
+  // "Option Values": every condition compares a choice field with its option value, the
+  // positions where `os validate` and publish refuse a label, each with its rule id
+  // (`validation-condition-option-label`, `field-rule-option-label`,
+  // `display-rule-option-label`), and the positions that accept one with no finding. The
+  // ruling puts these lists here so that the two entry files (`objectstack-data/SKILL.md`,
+  // `objectstack-formula/SKILL.md`) carry one sentence each at zero net tokens; their rows do
+  // not move. The section replaces the one paragraph on the validation-rule refusal, whose
+  // text it keeps; nothing else in the file restates it. 18437 -> 18984 bytes (+547) -> 4746
+  // tokens, no headroom to absorb any of it, ceiling +136, the measured amount, pinned AT the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18984 / 4)
+  ['skills/objectstack-data/rules/validation.md', 4746],
 
   // objectstack-platform
   ['skills/objectstack-platform/references/plugin-hooks.md', 2413], // -215 to the measurement (was 2628)

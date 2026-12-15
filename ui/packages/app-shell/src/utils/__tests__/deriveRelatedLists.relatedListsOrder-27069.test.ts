@@ -4,8 +4,8 @@
  * than ordering it.
  *
  * The lead fixture reproduces the measured state the card names: two owned
- * children and three lookup children, so the derived order (owned → lookup,
- * declaration order) is one nobody chose, and the declared order is visibly
+ * children and three lookup children, so the derived order (discovery order,
+ * objectstack#41409) is one nobody chose, and the declared order is visibly
  * different from it.
  */
 import { describe, it, expect } from 'vitest';
@@ -30,7 +30,7 @@ const order = (parent: Record<string, unknown>) =>
   deriveRelatedLists(parent, registry).map((r) => `${r.childObject}.${r.referenceField}`);
 
 describe('relatedLists — the declared business order (objectstack#27069)', () => {
-  it('without relatedLists the order is the derived one: owned, then lookup, in declaration order', () => {
+  it('without relatedLists the order is the derived one: discovery order (objectstack#41409)', () => {
     expect(order(lead)).toEqual([
       'note.lead',
       'attachment.lead',

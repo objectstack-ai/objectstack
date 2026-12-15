@@ -3367,6 +3367,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/objectql/src/hook-bare-read-two-shippers.integration.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/objectql/src/hook-run-as.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3463,7 +3468,17 @@
     },
     {
       "file": "packages/objectql/src/package-scoped-exact-qualifier.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/objectql/src/package-scoped-exact-qualifier.test.ts",
       "verb": "findOne",
+      "pinned": 2
+    },
+    {
+      "file": "packages/objectql/src/package-scoped-exact-qualifier.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {

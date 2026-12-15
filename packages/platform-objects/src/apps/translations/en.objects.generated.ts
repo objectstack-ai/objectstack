@@ -202,6 +202,21 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Unban User",
         successMessage: "User unbanned"
       },
+      deactivate_managed_user: {
+        label: "Deactivate User",
+        description: "Deactivate this user? They are signed out and removed from the hosting organization, which frees their seat; reactivating sends a new invitation. The AI service accounts, OAuth apps and SCIM credentials they own are turned off too and are not restored.",
+        successMessage: "User deactivated",
+        params: {
+          banReason: {
+            label: "Reason"
+          }
+        }
+      },
+      reactivate_managed_user: {
+        label: "Reactivate (Resend Invitation)",
+        confirmText: "Reactivate this user and send them a new invitation to the hosting organization? They can sign in again once they accept it.",
+        successMessage: "User reactivated"
+      },
       unlock_user: {
         label: "Unlock Account",
         successMessage: "Account unlocked"
@@ -307,6 +322,17 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Remove Pending User",
         confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
         successMessage: "Pending user removed"
+      },
+      resend_sso_invitation: {
+        label: "Resend Invitation",
+        resultDialog: {
+          title: "Invitation Sent Again",
+          acknowledge: "Done",
+          fields: {
+            email: "Email",
+            "host.reason": "Invitation not sent"
+          }
+        }
       },
       set_user_password: {
         label: "Set Password",

@@ -1305,7 +1305,14 @@ export function ObjectFieldInspector({
     // (`field/reference-on-non-reference-type`), and the Related Object picker
     // is drawn only on `lookup` / `master_detail` / `tree`, so a retype to such
     // a type removes the target: the author could not see or clear it there.
-    const dropsReference = 'reference' in def && !readsReference(nextType);
+    // A `user` field's target is fixed to `sys_user`: the parse refuses any
+    // other name, and no target picker is drawn on `user`. The spec leaves a
+    // stored foreign target to the author (keep the link as a `lookup`, or keep
+    // the person and drop `reference`); retyping to `user` IS that choice, so
+    // the old target goes with it.
+    const dropsReference =
+      'reference' in def
+      && (!readsReference(nextType) || (nextType === 'user' && def.reference !== 'sys_user'));
     if (keepsPicklist && !dropsKinds && !dropsNameVisible && !dropsDeleteBehavior && !dropsReference) {
       patchDef(requireMaster ? { type: nextType, required: true } : { type: nextType });
       return;

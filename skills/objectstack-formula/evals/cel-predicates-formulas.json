@@ -58,7 +58,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["label(record.kind)", "F`"],
-        "must_not_contain": ["== 'clean' ?", "{record."]
+        "must_not_contain": ["== 'clean' ?", "== \"clean\" ?", "{record."]
       }
     },
     {
@@ -136,7 +136,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["record.labels != null", "in record.labels", "P`"],
-        "must_not_contain": ["P`record.labels == 'urgent'", "{record."]
+        "must_not_contain": ["P`record.labels == 'urgent'", "P`record.labels == \"urgent\"", "{record."]
       }
     },
     {
@@ -146,7 +146,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["record.labels != null", "record.labels.contains("],
-        "must_not_contain": ["P`record.labels == 'urgent'", "has(record.labels) &&", "{record."]
+        "must_not_contain": ["P`record.labels == 'urgent'", "P`record.labels == \"urgent\"", "has(record.labels) &&", "{record."]
       }
     },
     {

@@ -89,6 +89,130 @@ export interface EnvironmentUserHost {
    * invitation"). A host should implement it.
    */
   userRemoved?(event: EnvironmentUserEvent): void | Promise<void>;
+  /**
+   * The roster state of each named user that has one; users with no state
+   * are left out of the answer. Read-only: the host decides the state on its
+   * own schedule and writes nothing here. Optional: a host without it
+   * reports nothing, and Setup → Users draws as it does with no host.
+   *
+   * Called by the framework (`readEnvironmentUserRosterStates`) with at most
+   * {@link ROSTER_STATE_READ_MAX_IDS} ids, once per page of rows the Users
+   * list draws. It fails open: a host that throws, answers late, answers a
+   * non-object, or names a value outside {@link EnvironmentUserRosterStateName}
+   * gives the affected rows no state, and the list still draws.
+   */
+  readRosterStates?(userIds: readonly string[]): Promise<Readonly<Record<string, EnvironmentUserRosterState>>>;
+}
+
+/**
+ * The two roster states a host may report for a person (the roster-state
+ * contract of the hosting cloud). No third value: a value outside these two is
+ * read as no state, never as either of them.
+ *
+ *  - `invitation_lapsed` — added here and never signed in; the invitation the
+ *    host forwarded was cancelled, declined or expired, and none is live.
+ *  - `removed_from_organization` — linked to a host account that is no longer
+ *    a member of the hosting organization, with no invitation pending. The
+ *    host deactivates the row itself; the row's own `banned` says whether it
+ *    did.
+ */
+export type EnvironmentUserRosterStateName = 'invitation_lapsed' | 'removed_from_organization';
+
+/** Every {@link EnvironmentUserRosterStateName}, the one list a reader checks against. */
+export const ENVIRONMENT_USER_ROSTER_STATE_NAMES: readonly EnvironmentUserRosterStateName[] = Object.freeze([
+  'invitation_lapsed',
+  'removed_from_organization',
+]);
+
+/** One person's roster state, as the host reports it. */
+export interface EnvironmentUserRosterState {
+  state: EnvironmentUserRosterStateName;
+  /** ISO-8601: when the host first recorded this state for the person. */
+  since: string;
+}
+
+/** The most ids one `readRosterStates` call names. */
+export const ROSTER_STATE_READ_MAX_IDS = 500;
+
+/** How long the framework waits for `readRosterStates` before it reads no state. */
+export const ROSTER_STATE_READ_TIMEOUT_MS = 2500;
+
+/** Whether `value` is one of the two roster state names. */
+export function isEnvironmentUserRosterStateName(value: unknown): value is EnvironmentUserRosterStateName {
+  return typeof value === 'string' && (ENVIRONMENT_USER_ROSTER_STATE_NAMES as readonly string[]).includes(value);
+}
+
+/**
+ * Ask the host for the roster states of `userIds`. Never throws and never
+ * waits longer than `timeoutMs`: a host that is not wired, has no
+ * `readRosterStates`, throws, answers late or answers a non-object gives
+ * every id no state (an empty answer, logged at `warn` when the host failed).
+ * Each entry is checked on its own: one naming an id that was not asked
+ * about, a state outside the two names, or a `since` that is not a string is
+ * dropped, so a state the framework cannot read never draws as either state.
+ * Ids are de-duplicated; more than {@link ROSTER_STATE_READ_MAX_IDS} is the
+ * caller's error and throws before the host is asked.
+ */
+export async function readEnvironmentUserRosterStates(
+  accessor: EnvironmentUserHostAccessor | undefined,
+  userIds: readonly string[],
+  logger?: { warn(msg: string): void },
+  timeoutMs: number = ROSTER_STATE_READ_TIMEOUT_MS,
+): Promise<Record<string, EnvironmentUserRosterState>> {
+  const ids = [...new Set(userIds.filter((id) => typeof id === 'string' && id.length > 0))];
+  if (ids.length > ROSTER_STATE_READ_MAX_IDS) {
+    throw new RangeError(`At most ${ROSTER_STATE_READ_MAX_IDS} user ids are read at once; ${ids.length} were named.`);
+  }
+  const out: Record<string, EnvironmentUserRosterState> = {};
+  if (ids.length === 0 || !accessor) return out;
+  let answer: unknown;
+  try {
+    const host = await accessor();
+    if (typeof host?.readRosterStates !== 'function') return out;
+    answer = await withTimeout(host.readRosterStates(ids), timeoutMs);
+  } catch (error) {
+    logger?.warn(
+      `[AuthPlugin] the environment-user host did not report the roster states of ${ids.length} user(s), so Setup → Users `
+        + `draws them with no state. Cause: ${describe(error)}`,
+    );
+    return out;
+  }
+  if (!answer || typeof answer !== 'object' || Array.isArray(answer)) {
+    logger?.warn(
+      `[AuthPlugin] the environment-user host answered a roster-state read with ${Array.isArray(answer) ? 'an array' : typeof answer}, `
+        + 'not an object keyed by user id, so Setup → Users draws those users with no state.',
+    );
+    return out;
+  }
+  const asked = new Set(ids);
+  try {
+    for (const [id, entry] of Object.entries(answer as Record<string, unknown>)) {
+      if (!asked.has(id) || !entry || typeof entry !== 'object') continue;
+      const { state, since } = entry as { state?: unknown; since?: unknown };
+      if (!isEnvironmentUserRosterStateName(state) || typeof since !== 'string') continue;
+      out[id] = { state, since };
+    }
+  } catch (error) {
+    // An answer whose keys or properties throw when read (a proxy, a getter)
+    // is no answer: never throws, never half a page.
+    logger?.warn(
+      `[AuthPlugin] the environment-user host answered a roster-state read that could not be read, so Setup → Users `
+        + `draws those users with no state. Cause: ${describe(error)}`,
+    );
+    return {};
+  }
+  return out;
+}
+
+/** Settles with `promise`, or rejects once `ms` have passed. */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms);
+  });
+  return Promise.race([Promise.resolve(promise), late]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 }
 
 /**
@@ -150,7 +274,10 @@ export interface EnvironmentUserHostRefused {
 
 export type EnvironmentUserEventKind = 'added' | 'deactivated' | 'reactivated' | 'removed';
 
-const HOST_MEMBER: Record<EnvironmentUserEventKind, keyof EnvironmentUserHost> = {
+/** The four event members; `readRosterStates` is a read, never an event. */
+type EnvironmentUserEventMember = 'userAdded' | 'userDeactivated' | 'userReactivated' | 'userRemoved';
+
+const HOST_MEMBER: Record<EnvironmentUserEventKind, EnvironmentUserEventMember> = {
   added: 'userAdded',
   deactivated: 'userDeactivated',
   reactivated: 'userReactivated',
