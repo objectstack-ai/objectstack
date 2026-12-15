@@ -254,6 +254,18 @@ describe('[#41280] an app\'s set is read-only, with New similar', () => {
   });
 });
 
+describe('[#41281] the usage tab prints a count only where one is a fact', () => {
+  it('a set whose served exception count is null names the tab with no number', () => {
+    mount('/draft_only/objects');
+    expect(screen.getByTestId('permission-set-tab-link-usage')).toHaveTextContent(new RegExp(`^${ZH['tab.usageBare']}$`));
+  });
+
+  it('a set with served counts prints positions plus exceptions', () => {
+    mount('/south_export/objects');
+    expect(screen.getByTestId('permission-set-tab-link-usage').textContent).toMatch(/（\d+）$/);
+  });
+});
+
 describe('[#41280] an own set is edited in place', () => {
   it('an edit opens the save bar with the people it reaches; discard drops it', () => {
     mount('/south_export/objects');
