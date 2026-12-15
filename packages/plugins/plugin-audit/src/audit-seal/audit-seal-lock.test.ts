@@ -318,9 +318,10 @@ describe('a stalled connection cannot hang the hold\'s finish or a sealer pass: 
   /** The bound, generously: a probe, then a close, each given up on after `DATABASE_SESSION_LOCK_ANSWER_MS` (10 s). */
   const BOUNDED_MS = 60_000;
 
+  /** `stall()` stalls every statement and close from then on; `stall(only)` only the statements `only` matches. */
   function stallingDatabase() {
     const db = sessionLockDatabase();
-    let stalled = false;
+    let stalled: false | ((sql: string) => boolean) = false;
     const knex = db.face.getKnex() as {
       client: { acquireRawConnection(): Promise<unknown>; destroyRawConnection(c: unknown): Promise<void> };
       raw(sql: string, bindings?: readonly unknown[]): { connection(c: unknown): Promise<unknown> };
@@ -328,13 +329,17 @@ describe('a stalled connection cannot hang the hold\'s finish or a sealer pass: 
     const stalling = {
       client: {
         acquireRawConnection: () => knex.client.acquireRawConnection(),
-        destroyRawConnection: (c: unknown) => (stalled ? NEVER() : knex.client.destroyRawConnection(c)),
+        destroyRawConnection: (c: unknown) => (stalled && stalled('') ? NEVER() : knex.client.destroyRawConnection(c)),
       },
       raw: (sql: string, bindings: readonly unknown[] = []) => ({
-        connection: (c: unknown) => (stalled ? NEVER() : knex.raw(sql, bindings).connection(c)),
+        connection: (c: unknown) => (stalled && stalled(sql) ? NEVER() : knex.raw(sql, bindings).connection(c)),
       }),
     };
-    return { ...db, face: { dialectName: db.face.dialectName, getKnex: () => stalling }, stall: () => { stalled = true; } };
+    return {
+      ...db,
+      face: { dialectName: db.face.dialectName, getKnex: () => stalling },
+      stall: (only?: RegExp) => { stalled = only ? (sql) => only.test(sql) : () => true; },
+    };
   }
 
   /** What `step` answered by `ms` of fake time from now, or 'still waiting'. */
@@ -388,5 +393,87 @@ describe('a stalled connection cannot hang the hold\'s finish or a sealer pass: 
     expect(logger.lines.map((l) => l.message)).toContainEqual(
       expect.stringMatching(/sealing 'sys_audit_log' FAILED .*the audit seal lock on the database of 'sys_audit_log' lapsed/),
     );
+  });
+  /** How `step` settled by `ms` of fake time from now: its value, its error, or 'still waiting'. */
+  async function settledWithin<T>(step: Promise<T>, ms: number): Promise<{ value: T } | { error: Error } | 'still waiting'> {
+    let settled: { value: T } | { error: Error } | 'still waiting' = 'still waiting';
+    step.then((value) => { settled = { value }; }, (error: Error) => { settled = { error }; });
+    await vi.advanceTimersByTimeAsync(ms);
+    return settled;
+  }
+  /** The line a taker throws when the lock's session leaves a statement unanswered (#35782). */
+  const STALLED_TAKING = /^The Postgres session opened to take the lock 'objectstack:audit-seal' stopped answering: .* had no answer after \d+ ms, so its connection is stalled .*The lock was NOT taken/;
+
+  it('⛔ --apply: a session that never answers the try fails the run within the bound, naming the stalled lock session — the error the command prints before it exits non-zero — and holds nothing', async () => {
+    const db = stallingDatabase();
+    db.stall(/as (locked|marked)$/);
+    const warn = vi.fn();
+    const settled = await settledWithin(
+      holdAuditSealLock(engineOf([SEALED], { sys_audit_log: lockableStore(new MemoryStore(), db) }), { objects: RUN, sealerStopped: false, warn }),
+      BOUNDED_MS,
+    );
+    expect(settled).not.toBe('still waiting');
+    expect(settled).not.toHaveProperty('value');
+    expect((settled as { error: Error }).error.message).toMatch(STALLED_TAKING);
+    expect(warn).not.toHaveBeenCalled();
+    expect(db.holder(AUDIT_SEAL_PG_LOCK_KEY)).toBeUndefined();
+    expect(db.open()).toEqual([]);
+  });
+
+  it('⛔ --apply: a contended wait the session never answers says its one wait line, then fails once the wait plus the bound runs out — not as the refusal, which would blame a holder', async () => {
+    const db = stallingDatabase();
+    const other = await db.hold(AUDIT_SEAL_PG_LOCK_KEY);
+    db.stall(/^select pg_advisory_lock/);
+    const warn = vi.fn();
+    const waitMs = 30_000;
+    const hold = holdAuditSealLock(engineOf([SEALED], { sys_audit_log: lockableStore(new MemoryStore(), db) }), { objects: RUN, sealerStopped: false, warn, waitMs });
+    expect(await settledWithin(hold, waitMs + 9_999)).toBe('still waiting');
+    const settled = await settledWithin(hold, BOUNDED_MS);
+    expect((settled as { error: Error }).error.message).toMatch(STALLED_TAKING);
+    expect((settled as { error: Error }).error.message).toMatch(/the wait for the lock \(up to 30000 ms\)/);
+    expect((settled as { error: Error }).error.message).not.toMatch(/still held the audit seal lock/);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(db.holder(AUDIT_SEAL_PG_LOCK_KEY)).toBe(other.session);
+    expect(db.open()).toEqual([other.session]);
+  });
+
+  it('a sealer pass whose lock session never answers the try writes no checkpoint, and the sealer logs it at error naming the stalled lock session', async () => {
+    const H = 60 * 60 * 1000;
+    const DAY0 = Date.UTC(2026, 10, 10);
+    const store = memoryEngine([SEALED]);
+    const db = stallingDatabase();
+    lockableStore(store.hot, db);
+    db.stall(/as (locked|marked)$/);
+    const crypto = bindingCrypto();
+    const logger = recordingLogger();
+    const sealer = new AuditSealer({
+      engine: store.engine, crypto, signer: () => new LocalCheckpointSigner({ engine: store.engine, crypto }), logger, now: () => DAY0 + 12 * H,
+    });
+    store.hot.table('sys_audit_log').push({ id: 'r1', created_at: new Date(DAY0 + 8 * H).toISOString(), tenant_id: 'org_a', new_value: '{}' });
+    const pass = await settledWithin(sealer.runPass(), BOUNDED_MS);
+    expect((pass as { error: Error }).error.message).toMatch(STALLED_TAKING);
+    expect(store.hot.table('sys_audit_checkpoint')).toEqual([]);
+    // The loop the server runs: the pass fails, and the sealer says so at error.
+    sealer.start();
+    await vi.advanceTimersByTimeAsync(BOUNDED_MS);
+    const stopped = sealer.stop();
+    await vi.advanceTimersByTimeAsync(BOUNDED_MS);
+    await stopped;
+    expect(store.hot.table('sys_audit_checkpoint')).toEqual([]);
+    expect(logger.lines.filter((l) => l.level === 'error').map((l) => l.message)).toContainEqual(
+      expect.stringMatching(/^AuditSealer: a sealing pass FAILED \(The Postgres session opened to take the lock 'objectstack:audit-seal' stopped answering: the (try for the lock|run's marker) had no answer/),
+    );
+  });
+
+  it('a live session is unchanged: --apply takes the lock and finishes, with no time passing and no timer left', async () => {
+    const db = stallingDatabase();
+    const hold = await settledWithin(
+      holdAuditSealLock(engineOf([SEALED], { sys_audit_log: lockableStore(new MemoryStore(), db) }), { objects: RUN, sealerStopped: false, warn: vi.fn() }),
+      0,
+    );
+    expect(hold).toHaveProperty('value');
+    const finished = await settledWithin((hold as { value: Awaited<ReturnType<typeof holdAuditSealLock>> }).value.finish(), 0);
+    expect(finished).toEqual({ value: { lost: false } });
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
