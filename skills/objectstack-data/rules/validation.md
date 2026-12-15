@@ -10,7 +10,7 @@
 The **complete** set of `type` discriminators accepted by `ValidationRuleSchema`:
 
 | Type | Purpose | When Validation Fails | Judged against |
-|:-----|:--------|:---------------------|:---------------|
+|:--|:--|:--|:--|
 | `script` | CEL predicate over the record | When predicate evaluates to `true` | Merged record — prior row plus this write |
 | `state_machine` | Legal state transitions | When transition not allowed | Written value vs the prior row's, only when the write sets the field (insert: `initialStates`) |
 | `format` | Regex or built-in format | When format doesn't match | Write payload only — an omitted field is never judged |
@@ -102,8 +102,7 @@ condition: P`record.status == 'approved' && isBlank(record.approver_id)`
 ```
 
 > On **insert**, an optional field omitted from the payload reads as `null`
-> in the predicate. Use `isBlank(v)` to catch `null` and empty strings
-> together.
+> in the predicate. `isBlank(v)` catches `null` and empty strings alike.
 
 ## Uniqueness — Use Unique Indexes
 
@@ -235,7 +234,7 @@ conditionals.
 ## External / Custom Validation → Lifecycle Hooks
 
 Hitting another object or running arbitrary code is **not** a validation type.
-Implement it as a `beforeInsert` / `beforeUpdate` lifecycle hook whose `body`
+Use a `beforeInsert` / `beforeUpdate` lifecycle hook whose `body`
 throws a [declared code](../references/data-hooks.md#declared-refusals-refusals).
 A `body` has no outbound HTTP: an external-API check goes through a Connector
 recipe ([data-hooks.md](../references/data-hooks.md#capabilities--the-complete-list)).
@@ -300,8 +299,8 @@ severity: 'info'     // Informational only
 **Blocking rests on a human judgement.** A machine-inferred signal — a score, a
 duplicate guess, anything the system decided — may `warning`, never `error`.
 Only a value a person wrote may block a save. Do not add an override flag to
-soften a block either: an escape hatch around a rule is evidence the rule should
-have been a warning.
+soften a block either: a rule that needs an escape hatch should have been a
+warning.
 
 ### Events
 
@@ -325,9 +324,9 @@ The pair: [Object Extension Model](../references/examples-objects.md#object-exte
 
 ## Conditional Field Rules
 
-A rule that belongs to the data model goes on the **field definition** and
-applies everywhere the field is edited:
-New and Edit, named and public forms, inline master-detail grids, API writes.
+A data-model rule goes on the **field definition** and applies everywhere
+the field is edited: New and Edit, named and public forms, inline
+master-detail grids, API writes.
 
 <!-- os:check -->
 ```typescript
@@ -361,11 +360,13 @@ export const Invoice = ObjectSchema.create({
   record page and lists keep it. Refused beside `required: true`.
 - `readonly`, `readonlyWhen` and the console-only lock:
   [Locking a Field](#locking-a-field).
-- Use `requiredWhen` for conditional requiredness; the ObjectQL validator
-  enforces it on submit. The removed `conditionalRequired` alias is a parse
+- `requiredWhen`: conditional requiredness, enforced on submit by the
+  ObjectQL validator. The removed `conditionalRequired` alias is a parse
   error.
-- For inline `master_detail` grids, predicates are evaluated row-by-row against
-  the child row's `record`, so line-item rules should live on child fields.
+- Inline `master_detail` grids evaluate predicates per row against the child
+  row's `record`: put line-item rules on child fields.
+- Predicates are CEL, never brace-wrapped (`{field}`) or Salesforce (`AND`,
+  `IN (...)`); complex ones: **objectstack-formula**.
 
 `os validate` catches a bare field ref (`done` for `record.done`) in any of
 these predicates. Unchecked, it faults at run time: an `error` validation rule
