@@ -448,7 +448,7 @@ export function describeCurrencyUsage(copy: CurrencyLockCopy, usage: CurrencyUsa
  * rows (sample rows count like any other) and the objects' declarations. The
  * refusal and the page both say it, so the two never disagree.
  */
-export function liftsFor(copy: CurrencyLockCopy, usage: CurrencyUsage): string {
+function liftsFor(copy: CurrencyLockCopy, usage: CurrencyUsage): string {
   const parts = [copy.lifts];
   if (usage.exchangeRates > 0) parts.push(copy.clearRates);
   if (usage.objects.length > 0) parts.push(copy.clearObjects);
