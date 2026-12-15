@@ -47,6 +47,7 @@ import { t, tFormat, useMetadataLocale } from '../metadata-admin/i18n.js';
 import {
   ACCESS_DIRECTORY_CAPABILITY,
   ACCESS_DIRECTORY_PATH,
+  SETUP_PERMISSION_SETS_TYPE,
   SETUP_POSITIONS_TYPE,
   accessDirectoryLocation,
   holdsAccessDirectoryCapability,
@@ -61,6 +62,9 @@ const MetadataResourceListPage = React.lazy(() =>
 // objectstack#41277 — the positions list and each position's page.
 const SetupPositionsPage = React.lazy(() =>
   import('./positions/SetupPositionsPage.js').then((m) => ({ default: m.SetupPositionsPage })),
+);
+const SetupPermissionSetsPage = React.lazy(() =>
+  import('./permission-sets/SetupPermissionSetsPage.js').then((m) => ({ default: m.SetupPermissionSetsPage })),
 );
 
 /** The host the pages read: the cross-package leg's shape, rooted here. */
@@ -124,6 +128,7 @@ export function AccessDirectoryPage(): React.ReactElement {
               element={<MetadataDirectoryPage title={title} setupFace />}
             />
             <Route path={`${SETUP_POSITIONS_TYPE}/*`} element={<SetupPositionsPage />} />
+            <Route path={`${SETUP_PERMISSION_SETS_TYPE}/*`} element={<SetupPermissionSetsPage />} />
             <Route path=":type" element={<MetadataResourceListPage />} />
           </Routes>
         </React.Suspense>

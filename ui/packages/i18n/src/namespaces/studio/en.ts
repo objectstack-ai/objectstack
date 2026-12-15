@@ -261,8 +261,11 @@ const STUDIO_EN: Record<string, string> = {
   // items that no package ships, and no door admits a write onto a packaged
   // set on it. The hint names the hatch only to say so, as the server's own
   // refusal sentence does.
+  // objectstack#41215 — rewritten for administrators: why it is locked and
+  // what to do, in two sentences. The reasoning above (the overlay the
+  // registry refuses, the 403 not_overridable, the sealed hatch) stays here.
   'perm.readOnly.artifact.hint':
-    'A code package ships this permission set, so it is locked here: an environment-scope edit would overlay a packaged item, and the metadata-type registry declares allowEnvironmentOverlay false for permission (ADR-0131 D6 forbids an environment overlay of a packaged set: silent privilege drift). The server refuses the write with 403 not_overridable. “Save as new”: the server copies this set under a new name into the package that holds your changes (for a read-only package, its paired .custom package) and says where it went; you edit the copy, and upgrades keep flowing to this base. Other routes: edit the source artifact and redeploy, or create a new runtime set. The OS_METADATA_WRITABLE escape hatch does not open a set a package ships (ADR-0131 D6).',
+    'This permission set comes with an app: it cannot be changed here, and app upgrades update it. To adjust it, use “Save as new”, change the copy, then add the copy to your positions.',
   // objectui#5987 — the locked editor's primary action. objectstack ADR-0146
   // D6 (#28573) names it "New similar", on Setup's catalog and in Studio's
   // Access pillar alike: the copy is a NEW set beside the base, never an
@@ -273,19 +276,23 @@ const STUDIO_EN: Record<string, string> = {
   // hand-rolled copy.
   'perm.clone.action': 'Save as new',
   'perm.clone.hint':
-    'Copies this set under a new name you choose. The server saves the copy beside this base, in the package that holds your changes, and says where; upgrades keep flowing to the package-provided base.',
+    'Copies this permission set under a new name you choose. The copy is saved in your organization’s customizations, where you can change it freely; the original stays as it is and keeps updating with the app.',
   'perm.clone.guidance':
-    'Locked: a code package provides this permission set, so it cannot be edited in place here (upgrades keep flowing to it). “Save as new” — the server saves a copy under a new name, in the package that holds your changes, and you edit the copy.',
+    'This permission set comes with an app and cannot be changed here. Use “Save as new” to get a copy you can change.',
   'perm.clone.dialogTitle': 'Save as new permission set',
   'perm.clone.dialogBody':
     'Copies {name} under a new machine name and label. The server decides what the copy carries, and says what it left out.',
   'perm.clone.name': 'New machine name',
   'perm.clone.label': 'New label',
+  // objectstack#41215 — the copy's description, in the administrator's own
+  // words; left empty, the copy carries none (never the source's, untranslated).
+  'perm.clone.description': 'Description',
+  'perm.clone.descriptionHint': 'Optional: who this permission set is for and what it does',
   'perm.clone.confirm': 'Create copy',
   // Used only when the server's refusal carries no message of its own; its
   // message is otherwise shown as sent.
-  'perm.clone.failedHttp': 'Could not clone this permission set (HTTP {status}).',
-  'perm.clone.failed': 'Could not clone this permission set.',
+  'perm.clone.failedHttp': 'Could not copy this permission set. Please try again later.',
+  'perm.clone.failed': 'Could not copy this permission set.',
   'perm.clone.noName':
     'The clone was created, but the server\'s answer did not name it. Open it from the permission-set list.',
   // Embedded hosts have no route to navigate to, so the clone is announced.
@@ -294,11 +301,11 @@ const STUDIO_EN: Record<string, string> = {
   // (`noticeCode`, one per landing); `{package}` is the answer's `package`. A
   // code this console does not know shows the door's `notice` as sent.
   'perm.clone.notice.environmentWide':
-    'The copy was saved environment-wide, in no package, as the set it was copied from is. The copy is a new permission set authored in this system, with no link to the set it was copied from: changes to that set do not reach it. Not copied: delegated-admin scope (`adminScope`) and the everyone-baseline suggestion (`isDefault`) — grant either deliberately on the copy if it needs one. The copy is held by nobody yet: add it to a position, or assign it to users.',
+    'The copy was saved, in no app, as the original is. It has no link to the original: changes to the original do not reach it. The delegated-admin scope and the “everyone by default” suggestion were not copied; set them on the copy if it needs them. Nobody uses the copy yet: add it to a position, or give it to a person.',
   'perm.clone.notice.inPackage':
-    'The copy was saved in package \'{package}\', beside the original rather than in place of it, and travels with that package. The copy is a new permission set authored in this system, with no link to the set it was copied from: changes to that set do not reach it. Not copied: delegated-admin scope (`adminScope`) and the everyone-baseline suggestion (`isDefault`) — grant either deliberately on the copy if it needs one. The copy is held by nobody yet: add it to a position, or assign it to users.',
+    'The copy was saved in “{package}”, beside the original. It has no link to the original: changes to the original do not reach it. The delegated-admin scope and the “everyone by default” suggestion were not copied; set them on the copy if it needs them. Nobody uses the copy yet: add it to a position, or give it to a person.',
   'perm.clone.notice.inCreatedPackage':
-    'The copy was saved in package \'{package}\', created for it to hold your changes to the package the set came from, beside the original rather than in place of it, and travels with that package. The copy is a new permission set authored in this system, with no link to the set it was copied from: changes to that set do not reach it. Not copied: delegated-admin scope (`adminScope`) and the everyone-baseline suggestion (`isDefault`) — grant either deliberately on the copy if it needs one. The copy is held by nobody yet: add it to a position, or assign it to users.',
+    'The copy was saved in “{package}”, which holds your customizations of this app, beside the original. It has no link to the original: changes to the original do not reach it. The delegated-admin scope and the “everyone by default” suggestion were not copied; set them on the copy if it needs them. Nobody uses the copy yet: add it to a position, or give it to a person.',
   // objectstack#32537 — a door refused a permission-set name more than one
   // package holds (409 RESOURCE_CONFLICT naming every holder, ADR-0150 D3):
   // the holders are offered as a pick, never chosen by order
@@ -3953,6 +3960,8 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#37456 — the package row of the top left (ADR-0084, amended
   // 2026-11-26): the way back, then the package switcher. Studio's row reads
   // `engine.studio.mark` for its name.
+  // objectstack#41215 — an open `<base>.custom` pair, named by its base app.
+  'engine.studio.pkg.pairLabel': '{app} (customization)',
   'engine.studio.pkg.switcher': 'Switch package',
   'engine.studio.pkg.search': 'Search packages',
   'engine.studio.pkg.noMatches': 'No package matches',
@@ -4568,6 +4577,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.position.sets.notFound': 'Permission set "{name}" was not found.',
   'engine.position.sets.readFailed': 'Permission set "{name}" could not be read.',
   'engine.position.sets.open': 'Open this permission set',
+  'engine.list.noProjectPackages': 'No project packages installed',
+  'engine.list.noProjectPackagesHint':
+    'Studio only shows metadata that belongs to a project software package. Install or create a project package to manage its metadata here.',
   'engine.list.emptyType': 'No {type} items registered',
   'engine.list.emptyQuery': 'No matches for "{query}"',
   'engine.list.createHint': 'Click "New" above to create the first {type}.',

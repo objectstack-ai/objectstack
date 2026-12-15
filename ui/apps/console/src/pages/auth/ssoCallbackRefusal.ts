@@ -226,19 +226,23 @@ const LINK_UNABLE_TO_LINK: RefusalCopy = {
  * never draws its form for them: it sends them on to the console. The sentence
  * goes with them and is shown where they land (`../../components/LinkRefusalNotice`).
  *
- *  - `email_does_not_match`: better-auth refused to link a provider account
- *    whose email differs from the signed-in account's
- *    (`accountLinking.allowDifferentEmails` is off). No account row is written.
+ *  - `email_does_not_match`: the link was refused because the provider
+ *    account's email differs from the signed-in account's, or it carries none.
+ *    plugin-auth's own gate makes that comparison on every link through a
+ *    provider that does not declare `linkByIdentity` (ADR-0166 D1 rule 4; the
+ *    library's own check is switched off by plugin-auth). No account row is
+ *    written.
  *  - `account_already_linked_to_different_user`: the provider account is
  *    already linked to another user here (its email now matches the
- *    signed-in account's, or different emails are allowed). Nothing is
+ *    signed-in account's, or its provider links by identity). Nothing is
  *    moved. The sentence names no one.
  *  - `unable_to_link_account`: better-auth would not link it, chiefly because
  *    a provider that is not trusted did not assert the email as verified
  *    (also when linking is turned off, or the account row cannot be written).
  *
  * All three are `linkOAuthAccount`'s refusals (better-auth
- * `oauth2/link-account.mjs`), redirected by the callback to the error URL.
+ * `oauth2/link-account.mjs`, `email_does_not_match` answered through its
+ * `validateUserInfo` gate), redirected by the callback to the error URL.
  *
  * Only these codes travel; any other `error` a signed-in person arrives with
  * is left where it was, and nothing from the URL is ever shown as it came.

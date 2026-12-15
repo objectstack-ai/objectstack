@@ -7,7 +7,7 @@
  *
  * ## The door
  *
- * `POST /api/v1/security/permission-sets/:name/clone`, body `{ name, label, package? }`
+ * `POST /api/v1/security/permission-sets/:name/clone`, body `{ name, label, description?, package? }`
  * (objectstack#22881, ADR-0126 §7.1). The server reads the source set from the
  * security catalog, copies its WHOLE definition under the new name, drops the
  * keys it declares (the provenance envelope, `packageId`, `managedBy`,
@@ -158,7 +158,7 @@ function refusalCode(json: unknown): unknown {
  */
 export async function clonePermissionSet(
   source: string,
-  target: { name: string; label: string },
+  target: { name: string; label: string; description?: string },
   fallback: (status: number) => string,
   sourcePackage?: string,
   landingPackage?: string,
@@ -168,11 +168,14 @@ export async function clonePermissionSet(
     method: 'POST',
     credentials: 'include',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    // ⛔ Only keys the clone body declares (`name`, `label`, `package`); the
-    // door refuses any other by name.
+    // ⛔ Only keys the clone body declares (`name`, `label`, `description`,
+    // `package`); the door refuses any other by name. `description` is the
+    // administrator's own words for the copy (objectstack#41215): sent when
+    // given, so a copy never keeps the source's English sentence by default.
     body: JSON.stringify({
       name: target.name,
       label: target.label,
+      ...(target.description !== undefined ? { description: target.description } : {}),
       ...(landingPackage !== undefined && landingPackage !== '' ? { package: landingPackage } : {}),
     }),
   });

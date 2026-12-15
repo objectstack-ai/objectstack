@@ -200,6 +200,13 @@ const pt = {
       openApp: "Abrir {{name}}",
       deployTimeout: "A instalação foi registrada, mas este ambiente ainda não está servindo o aplicativo. Ele pode ainda estar sendo implantado — verifique novamente em instantes. Se nunca aparecer, o pacote pode não ter sido carregado, pode não incluir nenhum aplicativo ou o aplicativo pode exigir uma permissão que você não tem.",
       checkAgain: "Verificar novamente",
+      // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
+      progressElapsed: "Tempo decorrido: {{time}}",
+      progressSlow: "A instalação pode levar algum tempo. Mantenha esta página aberta; ela será atualizada quando a instalação terminar.",
+      servedPending: "Instalado. Aguardando o ambiente carregá-lo…",
+      servedLive: "Ativo. Abra o ambiente para ver o novo aplicativo.",
+      servedFailed: "Instalado, mas o ambiente não conseguiu carregá-lo.",
+      servedTimeout: "Instalado, mas o ambiente ainda não o carregou. Ele pode ainda estar sendo compilado — verifique novamente mais tarde.",
       // ADR-0131 D6 — the install modes a package's manifest permits, and
       // what an unmanaged install answers (MarketplacePackagePage).
       mode: {

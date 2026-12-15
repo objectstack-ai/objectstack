@@ -132,6 +132,7 @@ import {
 import type { TenancyService } from './tenancy-service.js';
 import { OtpSendGuard, assertOtpCooldownSeconds } from './otp-send-guard.js';
 import { assertPasswordResetEndsSessions } from './password-reset-ends-sessions.js';
+import { assertIdentityLinkConfig, type IdentityLinkConfig } from './identity-link.js';
 import { assertNoHostSessionCache } from './host-session-cache-retired.js';
 import type { CounterStore } from './rate-limit-storage.js';
 import { SSO_PROVIDER_DELETE_PATH, type SsoProviderDeleteRefusal } from './sign-in-method-floor.js';
@@ -2065,6 +2066,12 @@ export class AuthManager {
     // `auth:configure` handler's entry is judged too: the hook fires before
     // this manager is built. `applyConfigPatch` re-runs it on the merged result.
     assertOidcProviderEntries(config.oidcProviders);
+    // ADR-0166 D1 rules 3 and 6: a host's `accountLinking.allowDifferentEmails`
+    // (plugin-auth holds that switch), a `linkByIdentity` entry without
+    // `disableSignUp: true`, and `linkByIdentity` on the platform identity
+    // provider are refused here, never dropped (`identity-link.ts`).
+    // `applyConfigPatch` re-runs it on the merged result.
+    assertIdentityLinkConfig(config as IdentityLinkConfig);
 
     // WebContainer (StackBlitz) compatibility — install a synchronous
     // AsyncLocalStorage polyfill for better-auth's request-state global
@@ -2577,6 +2584,13 @@ export class AuthManager {
     // list: a patch cannot bring in an entry the boot would refuse.
     if ('oidcProviders' in patch) {
       assertOidcProviderEntries(next.oidcProviders);
+    }
+    // ADR-0166 D1: same entry validation the constructor runs, on the MERGED
+    // result, so a patch can neither set `allowDifferentEmails` nor bring a
+    // `linkByIdentity` entry that would create people. Refused loudly and the
+    // standing config keeps ruling.
+    if ('oidcProviders' in patch || 'socialProviders' in patch || 'account' in patch) {
+      assertIdentityLinkConfig(next as IdentityLinkConfig);
     }
 
     this.config = next;

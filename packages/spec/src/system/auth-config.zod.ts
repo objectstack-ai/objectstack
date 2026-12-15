@@ -324,6 +324,15 @@ export const OidcProviderConfigSchema = lazySchema(() => z.object({
     'account-linking rules, which this key does not change; an identity already bound to an account signs that ' +
     'person in. A provider entry never meets the audience gate, so this is the only stop on it creating people.'
   ),
+  // ADR-0166 D1. Read by plugin-auth, never forwarded to better-auth; the key
+  // and every rule that enforces it landed together (ADR-0049).
+  linkByIdentity: z.boolean().optional().describe(
+    'Let a signed-in person link this provider\'s identity to their own account even when the identity carries ' +
+    'another email address, or none (a placeholder). Only an explicit link from the person\'s own session binds; ' +
+    'an implicit link through this provider is always refused, and it signs in only the person a binding names. ' +
+    'Requires disableSignUp: true on the same entry (refused at start otherwise), and the provider is trusted ' +
+    'automatically. Every other provider keeps the rule that a linked identity has the account\'s own address.'
+  ),
 }).describe('OIDC / Generic OAuth2 provider configuration for enterprise SSO'));
 
 export const OidcProvidersConfigSchema = lazySchema(() => z.array(OidcProviderConfigSchema).optional().describe(

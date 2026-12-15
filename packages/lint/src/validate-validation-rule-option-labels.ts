@@ -100,6 +100,25 @@
  * (another door, the next section) and a field's own `conditionalFormatting`
  * (no reader: its route is enforce-or-remove).
  *
+ * [#40293] Widened at the same door (ruling 7690647748 item 2, option A, step
+ * 1) to the object-definition positions the console reads and this rule did
+ * not: a field's `uiReadonlyWhen` read as `parent.F` (the line grid carries the
+ * field's hand lock onto its column and binds the header as `parent`; judged
+ * against the options of the one object every grid-drawing relationship of
+ * the line references, `isGroupPlaceableRelationship`); a line-grid column
+ * that declares its own choice options (`type: 'select'` or `'multiselect'`
+ * opts it out of hydration, so `record.NAME` in that grid's column predicates
+ * reads the column's options, not the child field's); the `inlineColumns` of
+ * a `relatedList: 'primary'` lookup, on both roots (the one lookup whose
+ * columns reach a grid, `attachInlineSubforms`); and the `visibleWhen` /
+ * `disabledWhen` of a `userActions` row CRUD override on `edit`, `delete` and
+ * `transfer` (`useRowPredicate` → `evalRowPredicate`, this object's row as
+ * `record`). Not judged: a `create` or `import` override (evaluated against
+ * the host record of a related list, another object's row), a lookup that
+ * draws no grid, a `parent.F` where the line's grids have no single header,
+ * and a `parent.F` in a `settledWhen` (`parent` is unbound there for every
+ * spelling: a root-binding defect, not a label one).
+ *
  * ## [#40293] Row formatting rules — `conditional-formatting-option-label`
  *
  * The same mistake in a list view's `conditionalFormatting[].condition`, at
@@ -144,8 +163,8 @@
  * (its `conditionalFormatting` is not a key: the parse refuses it).
  */
 
-import { referenceTargetOf } from '@objectstack/spec/data';
-import { indexSelectOptions, optionLabelComparisons, type FieldReads, type SelectOptions } from './flow-select-options.js';
+import { isGroupPlaceableRelationship, referenceTargetOf } from '@objectstack/spec/data';
+import { indexSelectOptions, optionLabelComparisons, selectOptionsOf, type FieldReads, type SelectOptions } from './flow-select-options.js';
 import { objectExtensionsByTarget, objectsAsServed, recordsOf } from './object-graph.js';
 import { walkPageComponents } from './page-walk.js';
 import { MAX_RULE_NESTING_DEPTH, walkObjectValidationRules } from './validate-rule-compilability.js';
@@ -158,7 +177,8 @@ export const FIELD_RULE_OPTION_LABEL = 'field-rule-option-label';
 /**
  * [#39792] The same comparand in a rule the console evaluates to draw a record:
  * `uiReadonlyWhen` (object and field), `settledWhen`, `fieldGroups[].visibleWhen`,
- * `inlineColumns[].readonlyWhen` / `.requiredWhen`.
+ * `inlineColumns[].readonlyWhen` / `.requiredWhen`; [#40293] and a row CRUD
+ * override's `visibleWhen` / `disabledWhen`.
  */
 export const DISPLAY_RULE_OPTION_LABEL = 'display-rule-option-label';
 
@@ -442,6 +462,8 @@ interface ReadSet {
   objectName: string;
   options: ReadonlyMap<string, SelectOptions>;
   reads: FieldReads;
+  /** [#40293] Where the options come from, when not the object's own field: named in the message. */
+  source?: string;
 }
 
 /**
@@ -459,8 +481,8 @@ function pushLabelFindings(
   path: string,
 ): void {
   if (!src) return;
-  for (const { objectName, options, reads: roots } of reads) {
-    const read = roots === PARENT_READS ? ' (the header record, read as `parent`)' : '';
+  for (const { objectName, options, reads: roots, source } of reads) {
+    const read = source ?? (roots === PARENT_READS ? ' (the header record, read as `parent`)' : '');
     for (const hit of optionLabelComparisons(src, options, roots)) {
       findings.push({
         severity: 'error',
@@ -484,14 +506,101 @@ function pushLabelFindings(
 const DISPLAY_RULE_CONSEQUENCE = {
   'object uiReadonlyWhen': ['no field is locked by this rule', 'every field with no lock rule of its own is locked by hand on every record'],
   uiReadonlyWhen: ['the field is never locked by hand', 'it is locked by hand on every record'],
+  'line uiReadonlyWhen': ['the cell is never locked by hand in the line grid', 'it is locked by hand on every line of the grid'],
   settledWhen: ['the deadline never settles, so its overdue colour never clears', 'it is settled on every record, so none ever shows overdue'],
   'group visibleWhen': ['the group is never shown, header included', 'it is shown on every record'],
   'column readonlyWhen': ['the cell is never read-only', 'it is read-only on every row'],
   'column requiredWhen': ['the cell is never flagged required', 'it is flagged required on every row'],
+  'action visibleWhen': ['the button is never shown', 'it is shown on every record'],
+  'action disabledWhen': ['the button is never disabled', 'it is disabled on every record'],
 } as const;
 
 /** The two predicates a line-grid column carries. */
 const COLUMN_SLOTS = ['readonlyWhen', 'requiredWhen'] as const;
+
+/**
+ * [#40293] The `userActions` affordances whose override predicates evaluate per
+ * record against THIS object's row (`edit`, `delete`, the Change Owner
+ * `transfer`). `create` and `import` are left out: they evaluate once per
+ * toolbar against the host record of a related list, a row of another object
+ * (and nothing at all on a standalone list), so this object's options say
+ * nothing about what they compare.
+ */
+const ROW_ACTION_VERBS = ['edit', 'delete', 'transfer'] as const;
+
+/** [#40293] The two predicates a row CRUD override carries. */
+const ROW_ACTION_SLOTS = ['visibleWhen', 'disabledWhen'] as const;
+
+/**
+ * [#40293] The object a relationship field draws a line grid for, when its
+ * `inlineColumns` are read at all: a `master_detail` field's (as ruled under
+ * #39792), and a `lookup` field's only where its related list is `'primary'`,
+ * the one lookup the console places as a body table (`isGroupPlaceableRelationship`,
+ * the test `attachInlineSubforms` reads its columns through). `undefined` for
+ * any other field, or a target in a shape no reader can read.
+ */
+function lineGridHeaderOf(field: AnyRec): string | undefined {
+  if (field.type === 'master_detail') return masterOf(field);
+  if (field.type !== 'lookup' || !isGroupPlaceableRelationship(field as never)) return undefined;
+  return relationTargetOf(field);
+}
+
+/** The object a relationship field references, or `undefined` in a shape no reader can read. */
+function relationTargetOf(field: AnyRec): string | undefined {
+  try {
+    return referenceTargetOf(field);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * [#40293] object name → the header its line grid binds as `parent`, for each
+ * served object whose grid-drawing relationship fields (a `master_detail`
+ * field with no `relatedList` or `'primary'`, a `'primary'` lookup:
+ * `isGroupPlaceableRelationship`) all reference ONE object. The grid binds the header it is drawn under, so
+ * with two different headers a `parent.F` read names no single object and is
+ * left unjudged, as is an object one such field of which two extensions tie on
+ * (which definition is served is registration order).
+ */
+function lineGridHeaders(stack: AnyRec): Map<string, string> {
+  const out = new Map<string, string>();
+  const served = objectsAsServed(stack);
+  const extensions = served.tied.size > 0 ? objectExtensionsByTarget(stack) : undefined;
+  const tiedOnARelation = (name: string): boolean => {
+    const tiedKeys = served.tied.get(name);
+    if (!tiedKeys) return false;
+    return (extensions?.get(name) ?? []).some(({ fields }) =>
+      fields.some((f) => typeof f.name === 'string' && tiedKeys.has(f.name) && (f.type === 'master_detail' || f.type === 'lookup')),
+    );
+  };
+  for (const obj of served.objects) {
+    if (typeof obj.name !== 'string' || !obj.name) continue;
+    if (tiedOnARelation(obj.name)) continue;
+    const placeable = recordsOf(obj.fields).filter((f) => isGroupPlaceableRelationship(f as never));
+    const headers = new Set(placeable.map(relationTargetOf).filter((h): h is string => h !== undefined));
+    if (headers.size === 1) out.set(obj.name, [...headers][0]!);
+  }
+  return out;
+}
+
+/**
+ * [#40293] The choice options a line-grid column DECLARES of its own: a column
+ * that declares `type: 'select'` or `'multiselect'` opts out of hydration, so
+ * its cell offers (and the row holds) the column's own option values, whatever
+ * the child field declares. Keyed by the column's `name`, the row key its
+ * predicates read as `record.NAME`; only the columns whose options carry a
+ * label that is not also a value.
+ */
+function columnDeclaredOptions(columns: readonly unknown[]): Map<string, SelectOptions> {
+  const out = new Map<string, SelectOptions>();
+  for (const column of columns) {
+    if (!isRec(column) || typeof column.name !== 'string' || !column.name) continue;
+    const options = selectOptionsOf(column);
+    if (options && options.labels.size > 0) out.set(column.name, options);
+  }
+  return out;
+}
 
 /** [#39792] The display-rule half: every predicate the console evaluates to draw a record. */
 function judgeDisplayRules(
@@ -531,6 +640,21 @@ function judgeDisplayRules(
     const basePath = `objects.${obj.name}`;
     judge(celSourceOf(obj.uiReadonlyWhen), own(obj.name, VALIDATION_RULE_READS), 'object uiReadonlyWhen', `${where} uiReadonlyWhen`, `${basePath}.uiReadonlyWhen`);
     groups(obj.name, obj.fieldGroups, where, basePath);
+    // [#40293] A row CRUD override's predicates, over this object's row as `record`.
+    if (!isRec(obj.userActions)) continue;
+    for (const verb of ROW_ACTION_VERBS) {
+      const override = obj.userActions[verb];
+      if (!isRec(override)) continue;
+      for (const slot of ROW_ACTION_SLOTS) {
+        judge(
+          celSourceOf(override[slot]),
+          own(obj.name, ROW_READS),
+          `action ${slot}`,
+          `${where} · userActions.${verb} ${slot}`,
+          `${basePath}.userActions.${verb}.${slot}`,
+        );
+      }
+    }
   }
   for (const [target, entries] of objectExtensionsByTarget(stack)) {
     for (const { path, fieldGroups, stored } of entries) {
@@ -538,15 +662,32 @@ function judgeDisplayRules(
     }
   }
 
+  const headers = lineGridHeaders(stack);
   for (const { objectName, field, where, basePath } of walkFieldSites(stack)) {
     judge(celSourceOf(field.uiReadonlyWhen), own(objectName, VALIDATION_RULE_READS), 'uiReadonlyWhen', `${where} uiReadonlyWhen`, `${basePath}.uiReadonlyWhen`);
+    // [#40293] The line grid carries the field's hand lock onto its column and
+    // evaluates it with the header bound as `parent` (`GridFieldWidget`).
+    const header = headers.get(objectName);
+    if (header !== undefined) {
+      judge(celSourceOf(field.uiReadonlyWhen), own(header, PARENT_READS), 'line uiReadonlyWhen', `${where} uiReadonlyWhen`, `${basePath}.uiReadonlyWhen`);
+    }
     judge(celSourceOf(field.settledWhen), own(objectName, ROW_READS), 'settledWhen', `${where} settledWhen`, `${basePath}.settledWhen`);
-    // The line grid of a `master_detail` field, as ruled: another field type's
-    // `inlineColumns` (a lookup's) is not judged on either root.
-    if (field.type !== 'master_detail' || !Array.isArray(field.inlineColumns)) continue;
-    // The line is a row of THIS object; the header is the object the field references.
-    const header = masterOf(field);
-    const reads = [...own(objectName, ROW_READS), ...(header === undefined ? [] : own(header, PARENT_READS))];
+    // The line grid of a `master_detail` field, and [#40293] of a `'primary'`
+    // lookup's: any other field's `inlineColumns` draw no grid, and are not judged.
+    if (!Array.isArray(field.inlineColumns)) continue;
+    const gridHeader = lineGridHeaderOf(field);
+    if (gridHeader === undefined) continue;
+    // The line is a row of THIS object; the header is the object the field
+    // references. [#40293] A column that declares its own choice options is
+    // read against those, in place of the child field's.
+    const declared = columnDeclaredOptions(field.inlineColumns);
+    const childOptions = optionFields.get(objectName);
+    const hydrated = new Map([...(childOptions ?? [])].filter(([name]) => !declared.has(name)));
+    const reads: ReadSet[] = [
+      ...(hydrated.size > 0 ? [{ objectName, options: hydrated, reads: ROW_READS }] : []),
+      ...(declared.size > 0 ? [{ objectName, options: declared, reads: ROW_READS, source: " (this grid column's own options)" }] : []),
+      ...own(gridHeader, PARENT_READS),
+    ];
     if (reads.length === 0) continue;
     field.inlineColumns.forEach((column: unknown, i: number) => {
       if (!isRec(column)) return;

@@ -28,8 +28,10 @@
  *   `bodyShape.wrap`, the `outputs.*` fold, `organizationId` for an
  *   `/api/v1/auth/` target, `bodyExtra`, `method`, the target's
  *   placeholders), by the rules the direct fetch applies. So the click sends
- *   only what the browser alone holds: the subject row's id and the params bag,
- *   its `{{page.<var>}}` tokens already resolved.
+ *   only what the browser alone holds: the subject row's id, the params bag,
+ *   its `{{page.<var>}}` tokens already resolved, and the viewer's time zone
+ *   (`browserTimeZone`, which fills the target's `${ctx.browserTimeZone}`,
+ *   objectstack#41301).
  * - **the target itself**, fetched by the browser — for every other api click.
  *   An off-origin `target` is never governed by this server (its doors refuse
  *   it), and a click that names no declared action — an inline page
@@ -67,7 +69,7 @@
  * direct fetch saves a target's own attachment answer the same way.
  */
 
-import { createServerActionHandler, interpretActionResponse } from '@object-ui/core';
+import { createServerActionHandler, interpretActionResponse, readBrowserTimeZone } from '@object-ui/core';
 import type { ActionDef, ActionResult, ServerActionFetch } from '@object-ui/core';
 
 /**
@@ -360,6 +362,10 @@ export async function sendApiActionThroughDoor(input: ApiActionDoorInput): Promi
     // The host already resolved the subject row; the dispatcher must not
     // re-derive it from a grid selection.
     resolveRecordId: () => ({ recordId: input.recordId }),
+    // objectstack#41301 — the door rebuilds the target from the declaration,
+    // so a `${ctx.browserTimeZone}` hole in it is filled there, from this body
+    // member: the browser is the zone's only holder.
+    browserTimeZone: readBrowserTimeZone,
   });
   const result = await dispatch({ ...input.action, objectName: input.objectName, params: input.params });
   return answered ? { answered: true, ...answered } : { answered: false, result };

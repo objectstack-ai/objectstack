@@ -47,7 +47,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           audit_signing_key_change: "監査署名キーの変更",
           dataset_query: "データセットクエリ",
           scim_manager_unresolved: "SCIM マネージャーの未解決",
-          restore: "復元"
+          restore: "復元",
+          identity_linked: "ID 連携",
+          identity_unlinked: "ID 連携解除"
         }
       },
       user_id: {
