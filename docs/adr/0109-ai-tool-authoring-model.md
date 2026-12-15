@@ -594,6 +594,23 @@ One key on `ToolSchema`, in three forms: `{ type: 'action', objectName?, name, i
   the record's parameter of the same name when the record declares one, and no value otherwise;
   an argument the record's `parameters` do not declare is refused by the door, never forwarded.
   The `method` and `path` of a `rest` binding are the one exception, two bullets below.
+  > **Note (2026-12-15, card [#41067](https://github.com/objectstack-ai/objectstack/issues/41067); built by
+  > PR [#41238](https://github.com/objectstack-ai/objectstack/pull/41238) for
+  > [#40658](https://github.com/objectstack-ai/objectstack/issues/40658), merge `ce61bd056`) — the
+  > pass-through takes only a parameter that no `{ param }` entry maps.** The sentence above gives a
+  > target input with no entry in `input` "the record's parameter of the same name when the record
+  > declares one". The door does that only for a parameter no `{ param }` entry already maps: a
+  > mapped parameter is forwarded under that entry's key and not a second time under its own name
+  > (`packages/runtime/src/tool-record-binding.ts#mapToolRecordInput`). PR #41238 does not change
+  > the door. It makes the authoring check agree with it: a required input of the bound action
+  > whose only source would be the same-named parameter, when a `{ param }` entry maps that
+  > parameter under another key, is refused as `ai-tool-binding-input-unsourced`, at author time
+  > and at publish (`packages/lint/src/validate-ai-tool-records.ts#passThroughParameters`). The
+  > ADR-0087 ledger carries the step-19 semantic entry
+  > `tool-record-binding-param-consumed-not-a-source`
+  > (`packages/spec/src/migrations/entries/semantic/19.tool-record-binding-param-consumed-not-a-source.ts`).
+  > The sentence above is left as written; read its "parameter of the same name" as a parameter no
+  > `{ param }` entry maps.
 - **Nothing conditional.** `input` holds no expression, template or condition. A mapping that needs
   one binds a flow, and the flow does it.
 - **A `rest` connector** exposes one generic action, `request`. A record bound to it fixes `method`
