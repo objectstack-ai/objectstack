@@ -14,6 +14,7 @@ import {
   isAudiencePosture,
   audiencePermitsSelfRegistration,
   TrustedAppSchemeSchema,
+  OidcProviderConfigSchema,
 } from './auth-config.zod';
 
 describe('AuthProviderConfigSchema', () => {
@@ -576,5 +577,31 @@ describe('AuthConfig.session.updateAge declares seconds by mirror', () => {
     expect(session?.updateAge?.description).toBe('Session update frequency in seconds');
     // The sibling this row was matched to — unchanged, and still declared.
     expect(session?.expiresIn?.externalVocabulary).toBe('better-auth `session.expiresIn`');
+  });
+});
+
+describe('OidcProviderConfig.iconUrl (sign-in button icon)', () => {
+  const base = { providerId: 'corp_sso', clientId: 'id', clientSecret: 'secret' };
+
+  it('accepts an absolute image URL and keeps it', () => {
+    for (const iconUrl of ['https://idp.example.com/mark.svg', 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=']) {
+      const parsed = OidcProviderConfigSchema.safeParse({ ...base, iconUrl });
+      expect(parsed.success).toBe(true);
+      expect(parsed.data?.iconUrl).toBe(iconUrl);
+    }
+  });
+
+  it('is optional: a provider without it still parses, with no iconUrl', () => {
+    const parsed = OidcProviderConfigSchema.safeParse(base);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty('iconUrl');
+  });
+
+  it('refuses a value that is not an absolute URL (an icon NAME is not this field)', () => {
+    for (const iconUrl of ['building-2', '/static/mark.svg', '']) {
+      const parsed = OidcProviderConfigSchema.safeParse({ ...base, iconUrl });
+      expect(parsed.success).toBe(false);
+      expect(parsed.error!.issues[0].path).toEqual(['iconUrl']);
+    }
   });
 });

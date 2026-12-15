@@ -20,7 +20,8 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, act } from '@testing-library/react';
+import { AdapterCtx } from '@object-ui/react';
 import { I18nProvider } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { APPROVAL_ACTION_KINDS } from '@objectstack/spec/contracts';
@@ -34,7 +35,8 @@ vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }));
 
-import { ApprovalActionTimeline, isRefusedRestore, isUnchangedRestore } from './ApprovalActionTimeline';
+import { ApprovalActionTimeline, isRefusedRestore, isUnchangedRestore, parseOooSubstituteNote } from './ApprovalActionTimeline';
+import { resetApproverDirectoryCache } from '../../hooks/useApproverDirectory';
 import { isSystemNote } from '../../utils/approvalSystemNote';
 
 afterEach(cleanup);
@@ -313,5 +315,113 @@ describe('every approval action kind on the timeline', () => {
     renderRows('zh', [{ id: 'c0', request_id: 'r1', action: 'restore', actor_id: null, comment: note, restore_unchanged: true }]);
     expect(screen.queryByTestId('restore-refused-cause')).toBeNull();
     expect(screen.getByText(`"${note}"`)).toBeTruthy();
+  });
+});
+
+/**
+ * The `ooo_substitute` row: the approvals service stores its note as the two
+ * user ids and the reason (`FROM → TO — REASON`), an audit trail of
+ * identities. The timeline names both people through the console's directory
+ * read of `sys_user` (`useApproverDirectory`) and keeps the reason as the
+ * row's note; when the note does not parse or either person cannot be read,
+ * the stored note shows as written, with no error.
+ */
+describe('the out-of-office substitution row names both people', () => {
+  const NOTE = 'u_amy → u_bob — Annual leave';
+  const oooRow = (comment: string | null, id = 'o1'): ApprovalActionLite => ({
+    id, request_id: 'r1', action: 'ooo_substitute', actor_id: null, comment,
+    created_at: '2026-12-14T08:00:00Z',
+  });
+  const PEOPLE: Record<string, Record<string, string>> = {
+    u_amy: { id: 'u_amy', full_name: 'Amy Lee' },
+    u_bob: { id: 'u_bob', full_name: 'Bob Chen' },
+  };
+
+  /** A directory that serves `sys_user` rows for the ids asked about, or refuses. */
+  function directory(opts: { refuse?: boolean; only?: string[] } = {}) {
+    return {
+      find: vi.fn(async (object: string, query: { $filter?: { id?: { $in?: string[] } } }) => {
+        if (opts.refuse) throw Object.assign(new Error('OBJECT_API_DISABLED'), { code: 'OBJECT_API_DISABLED' });
+        if (object !== 'sys_user') return { data: [] };
+        const ids = query.$filter?.id?.$in ?? [];
+        return { data: ids.filter((i) => PEOPLE[i] && (!opts.only || opts.only.includes(i))).map((i) => PEOPLE[i]) };
+      }),
+    };
+  }
+
+  function renderOoo(language: string, rows: ApprovalActionLite[], adapter: unknown) {
+    return render(
+      <AdapterCtx.Provider value={adapter as never}>
+        <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
+          <ApprovalActionTimeline actions={rows} />
+        </I18nProvider>
+      </AdapterCtx.Provider>,
+    );
+  }
+
+  afterEach(() => resetApproverDirectoryCache());
+
+  it('reads the stored note back into the two ids and the reason, and nothing else', () => {
+    expect(parseOooSubstituteNote({ action: 'ooo_substitute', comment: NOTE }))
+      .toEqual({ from: 'u_amy', to: 'u_bob', reason: 'Annual leave' });
+    expect(parseOooSubstituteNote({ action: 'ooo_substitute', comment: 'u_amy → u_bob' }))
+      .toEqual({ from: 'u_amy', to: 'u_bob', reason: null });
+    // A reason that itself carries the dash stays whole.
+    expect(parseOooSubstituteNote({ action: 'ooo_substitute', comment: 'u_amy → u_bob — Leave — back Monday' })?.reason)
+      .toBe('Leave — back Monday');
+    expect(parseOooSubstituteNote({ action: 'ooo_substitute', comment: 'Covered by the team lead' })).toBeNull();
+    expect(parseOooSubstituteNote({ action: 'ooo_substitute', comment: null })).toBeNull();
+    expect(parseOooSubstituteNote({ action: 'comment', comment: NOTE })).toBeNull();
+  });
+
+  it('English: "from Amy Lee to Bob Chen" with the reason as the note; the ids stay on hover only', async () => {
+    renderOoo('en', [oooRow(NOTE)], directory());
+    const people = await screen.findByTestId('ooo-substitute-people');
+    expect(people.textContent).toBe('from Amy Lee to Bob Chen');
+    expect(people.getAttribute('title')).toBe(NOTE);
+    expect(screen.getByText('"Annual leave"')).toBeTruthy();
+    expect(screen.queryByText(`"${NOTE}"`)).toBeNull();
+    const row = screen.getByRole('listitem');
+    expect(row.textContent).not.toContain('u_amy');
+    expect(row.textContent).not.toContain('u_bob');
+  });
+
+  it('zh: 「从 Amy Lee 转给 Bob Chen」，原因仍是该行的备注', async () => {
+    renderOoo('zh', [oooRow(NOTE)], directory());
+    const people = await screen.findByTestId('ooo-substitute-people');
+    expect(people.textContent).toBe('从 Amy Lee 转给 Bob Chen');
+    expect(screen.getByText('"Annual leave"')).toBeTruthy();
+  });
+
+  it('a note with no reason names the two people and draws no empty note', async () => {
+    renderOoo('en', [oooRow('u_amy → u_bob')], directory());
+    expect((await screen.findByTestId('ooo-substitute-people')).textContent).toBe('from Amy Lee to Bob Chen');
+    expect(screen.getByRole('listitem').querySelector('.italic')).toBeNull();
+  });
+
+  it('a directory that refuses the read leaves the stored note as written, with no error', async () => {
+    const adapter = directory({ refuse: true });
+    renderOoo('en', [oooRow(NOTE)], adapter);
+    await waitFor(() => expect(adapter.find).toHaveBeenCalled());
+    // Let the refused read settle before reading the row.
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByTestId('ooo-substitute-people')).toBeNull();
+    expect(screen.getByText(`"${NOTE}"`)).toBeTruthy();
+  });
+
+  it('a person the directory has no row for leaves the stored note as written', async () => {
+    const adapter = directory({ only: ['u_amy'] });
+    renderOoo('en', [oooRow(NOTE)], adapter);
+    await waitFor(() => expect(adapter.find).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByTestId('ooo-substitute-people')).toBeNull();
+    expect(screen.getByText(`"${NOTE}"`)).toBeTruthy();
+  });
+
+  it('a note of another shape is shown as written and costs no directory read', async () => {
+    const adapter = directory();
+    renderOoo('en', [oooRow('Covered by the team lead')], adapter);
+    expect(screen.getByText('"Covered by the team lead"')).toBeTruthy();
+    expect(adapter.find).not.toHaveBeenCalled();
   });
 });

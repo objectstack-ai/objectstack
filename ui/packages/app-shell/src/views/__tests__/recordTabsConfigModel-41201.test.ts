@@ -75,7 +75,7 @@ describe('the editor offers a record pointer tab (objectstack#41201)', () => {
     const catalog = recordTabsCatalog(parent, objects);
     const draft = initialRecordTabsDraft(parent, objects, catalog);
     expect(ids(deriveRelatedLists(parent as never, objects as never[]))).toEqual(['sys_task.record_id', 'contact.account']);
-    expect(draft.order).toEqual(['sys_task.record_id', 'contact.account']);
+    expect(draft.order).toEqual(['sys_task.record_id', 'contact.account', 'sys_approval_request', 'sys_activity']);
     expect(draft.hidden).toEqual(['sys_note.record_id']);
     expect(draft.labels).toEqual({ 'sys_task.record_id': 'To do' });
   });
@@ -121,7 +121,7 @@ describe('a save of the object\'s own list arranges the pointer tab (objectstack
     const lone = [bare, ...world(bare).slice(2)];
     const loneCatalog = recordTabsCatalog(bare, lone);
     const draft = initialRecordTabsDraft(bare, lone, loneCatalog);
-    expect(draft).toMatchObject({ order: [], hidden: ['sys_task.record_id', 'sys_note.record_id'] });
+    expect(draft).toMatchObject({ order: ['sys_approval_request', 'sys_activity'], hidden: ['sys_task.record_id', 'sys_note.record_id'] });
     expect(recordTabsEntries(draft, undefined, loneCatalog, draft)).toBeUndefined();
   });
 });

@@ -4000,7 +4000,7 @@ const pt = {
       noneHidden: 'Nenhuma',
       contributed: 'Outro pacote adiciona esta aba e a posiciona lá.',
       renameSourceOnly: 'Os nomes das abas são alterados no idioma de origem do app',
-      builtinFixed: 'A plataforma exibe esta aba por último, com o próprio nome.',
+      builtinFixed: 'Uma aba integrada pode ser movida ou ocultada, mas não renomeada.',
       builtinMoves: 'Uma aba integrada pode ser movida, mas não ocultada nem renomeada.',
       sourceBase: 'Pacote original',
       sourcePackage: 'De {{name}}',

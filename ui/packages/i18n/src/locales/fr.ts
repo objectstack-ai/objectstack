@@ -4001,7 +4001,7 @@ const fr = {
       noneHidden: 'Aucun',
       contributed: 'Un autre package ajoute cet onglet et le place lui-même.',
       renameSourceOnly: 'Les noms d\'onglet se modifient dans la langue source de l\'application',
-      builtinFixed: 'La plateforme affiche cet onglet en dernier, sous son propre nom.',
+      builtinFixed: 'Un onglet intégré peut être déplacé ou masqué, mais pas renommé.',
       builtinMoves: 'Un onglet intégré peut être déplacé, mais pas masqué ni renommé.',
       sourceBase: 'Package d\'origine',
       sourcePackage: 'De {{name}}',

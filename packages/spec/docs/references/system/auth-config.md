@@ -137,6 +137,7 @@ OIDC / Generic OAuth2 provider configuration for enterprise SSO
 | **clientSecret** | `string` | ✅ | OAuth2 client secret |
 | **scopes** | `string[]` | optional | Requested scopes (default: openid email profile) |
 | **pkce** | `boolean` | optional | Enable PKCE (recommended for public clients) |
+| **iconUrl** | `string` | optional | Absolute URL of the image drawn on this provider's sign-in button (e.g. an https: or data: URL of an SVG or square raster; drawn at 16 px). Served unchanged in the public auth config; when absent the button draws its default mark. The Console serves only https: or data: images here: its content security policy blocks a plain http: URL on another origin, and the button then draws its default mark. |
 
 ### Nested Shape: `AuthConfig.emailAndPassword`
 
@@ -312,6 +313,7 @@ OIDC / Generic OAuth2 provider configuration for enterprise SSO
 | **clientSecret** | `string` | ✅ | OAuth2 client secret |
 | **scopes** | `string[]` | optional | Requested scopes (default: openid email profile) |
 | **pkce** | `boolean` | optional | Enable PKCE (recommended for public clients) |
+| **iconUrl** | `string` | optional | Absolute URL of the image drawn on this provider's sign-in button (e.g. an https: or data: URL of an SVG or square raster; drawn at 16 px). Served unchanged in the public auth config; when absent the button draws its default mark. The Console serves only https: or data: images here: its content security policy blocks a plain http: URL on another origin, and the button then draws its default mark. |
 
 
 ---
