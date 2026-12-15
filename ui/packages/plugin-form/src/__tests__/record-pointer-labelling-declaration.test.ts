@@ -27,6 +27,12 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+// Loaded at module scope so the transform of these graphs is paid during
+// collection, never inside the clocked `beforeAll` below; the hook only
+// re-evaluates them in a fresh module graph (`pnpm check:test-source-alias`).
+import '@object-ui/core';
+import '@object-ui/fields';
+import '../index';
 
 /**
  * Field widgets this package registers with a `group` / `display` declaration.
