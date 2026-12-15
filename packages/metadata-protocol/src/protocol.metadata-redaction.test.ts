@@ -1993,6 +1993,18 @@ function savedConnector(pkg: string) {
     return { ...rest, label: `${tagOf(pkg)} connector, saved`, providerConfig: { baseUrl: providerConfig.baseUrl } };
 }
 
+/** A webhook as a package ships it, its signing secret a withheld value. */
+function shippedWebhook(pkg: string) {
+    return { name: 'vendor_hook', label: `${tagOf(pkg)} webhook`, url: `https://${tagOf(pkg)}.example/hook`, secret: `${tagOf(pkg)}-webhook-secret` };
+}
+
+/** What a package's author sends on a first save of the webhook: its own endpoint, no secret typed in. */
+function savedWebhook(pkg: string) {
+    const { secret: _s, ...rest } = shippedWebhook(pkg);
+    void _s;
+    return { ...rest, label: `${tagOf(pkg)} webhook, saved` };
+}
+
 /** A flow as a package ships it, its credential on the start node. */
 function shippedHookFlow(pkg: string) {
     const flow = storedInboundFlow(hookSecretOf(pkg));
@@ -2065,6 +2077,17 @@ describe('a first save at a package address carries only that package\'s own cre
         expect(allStrings(Array.from(rows.values()))).toEqual(expect.not.arrayContaining(holders.map(credentialOf)));
     });
 
+    it.each(OTHER_HOLDERS)('webhook: a package holding no item of the name carries no credential (registered %s)', async (_order, holders) => {
+        expect(hasMetadataRedactor('webhook'), 'the webhook schema marks its credentials').toBe(true);
+        const { engine, rows } = makePackagesEngine('webhook', 'vendor_hook', holders, shippedWebhook);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        await protocol.saveMetaItem({ type: 'webhook', name: 'vendor_hook', item: savedWebhook(OWN_PKG), packageId: OWN_PKG });
+        const row = savedRowAt(rows, 'webhook', OWN_PKG);
+        expect(row, 'the save stored its row at its own package').toBeDefined();
+        expect(JSON.parse(row!.metadata)).not.toHaveProperty('secret');
+        expect(allStrings(Array.from(rows.values()))).toEqual(expect.not.arrayContaining(holders.map((pkg) => shippedWebhook(pkg).secret)));
+    });
+
     it.each(OTHER_HOLDERS)('flow: a package holding no item of the name carries no credential (registered %s)', async (_order, holders) => {
         const { engine, rows } = makePackagesEngine('flow', 'inbound_hook', holders, shippedHookFlow);
         const protocol = new ObjectStackProtocolImplementation(engine);
@@ -2078,10 +2101,11 @@ describe('a first save at a package address carries only that package\'s own cre
         else expect(row).toBeUndefined();
     });
 
-    it.each(WITH_OWN)('CONTROL — a package that ships the name carries its own credential, connector and flow (registered %s)', async (_order, holders) => {
+    it.each(WITH_OWN)('CONTROL — a package that ships the name carries its own credential, connector, flow and webhook (registered %s)', async (_order, holders) => {
         const cases = [
             { type: 'connector', name: 'vendor_api', ship: shippedConnector, save: savedConnector, credential: (item: any) => item?.providerConfig?.headers?.Authorization, own: credentialOf(OWN_PKG) },
             { type: 'flow', name: 'inbound_hook', ship: shippedHookFlow, save: savedHookFlow, credential: (item: any) => startNodeOf(item)?.config?.secret, own: hookSecretOf(OWN_PKG) },
+            { type: 'webhook', name: 'vendor_hook', ship: shippedWebhook, save: savedWebhook, credential: (item: any) => item?.secret, own: shippedWebhook(OWN_PKG).secret },
         ] as const;
         for (const c of cases) {
             const { engine } = makePackagesEngine(c.type, c.name, holders, c.ship);
