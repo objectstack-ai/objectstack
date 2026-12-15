@@ -1240,8 +1240,11 @@ export interface ISecurityService {
    * The counts disclose who holds what in the organization, so each is served
    * only to a caller who may read the rows it counts (`sys_user_position` for
    * holders, `sys_user_permission_set` for the exceptions); anyone else is told
-   * `null`. The positions and the objects describe catalog metadata and are
-   * served to any caller {@link describePositionObjectAccess} serves.
+   * `null`. The overview itself admits exactly the callers
+   * {@link describePositionObjectAccess} admits — a holder of `studio.access`
+   * or a system caller — and refuses anyone else before reading anything
+   * (`403 PERMISSION_DENIED` at the REST door): it lists every registered
+   * object, including objects the caller's own registry read may withhold.
    *
    * **THROWS on a read failure** — a grant or a count that could not be read is
    * never reported as none or as `0`.

@@ -171,7 +171,9 @@ describe('[#41282] describeAccessOverview — per object, who reads it', () => {
 
   it('a caller who may not read the rows is told null, never 0; a truncated read is null', async () => {
     const { svc } = await boot();
-    const out = await svc.describeAccessOverview!({ userId: 'u1', tenantId: ORG, positions: ['sales_rep'], permissions: ['crm_sales_user'] } as any);
+    const out = await svc.describeAccessOverview!({
+      userId: 'u1', tenantId: ORG, positions: ['sales_rep'], permissions: ['crm_sales_user'], systemPermissions: ['studio.access'],
+    } as any);
     expect(out.positions.every((p) => p.holderCount === null)).toBe(true);
     expect(out.objects.every((o) => o.exceptionHolderCount === null)).toBe(true);
     // The chips are metadata and stay.
@@ -194,5 +196,27 @@ describe('[#41282] describeAccessOverview — per object, who reads it', () => {
   it('throws when a grant read fails — never an overview with no exceptions', async () => {
     const { svc } = await boot(tables(), { failOn: 'sys_user_permission_set' });
     await expect(svc.describeAccessOverview!(ADMIN)).rejects.toThrow();
+  });
+
+  it('admits only a system caller or a studio.access holder; setup.access alone is refused 403 before anything is read', async () => {
+    const { svc, plugin } = await boot();
+    const reads = vi.fn();
+    const find = (plugin as any).ql.find;
+    (plugin as any).ql.find = async (...a: any[]) => { reads(...a); return find(...a); };
+    const refused = [
+      undefined,
+      { tenantId: ORG },
+      { userId: 'u_member', tenantId: ORG, systemPermissions: [] },
+      { userId: 'u_org_admin', tenantId: ORG, systemPermissions: ['setup.access', 'manage_users'] },
+    ];
+    for (const caller of refused) {
+      await expect(svc.describeAccessOverview!(caller as any))
+        .rejects.toMatchObject({ code: 'PERMISSION_DENIED', statusCode: 403 });
+    }
+    expect(reads).not.toHaveBeenCalled();
+
+    const admitted = await svc.describeAccessOverview!({ userId: 'u_access_admin', tenantId: ORG, systemPermissions: ['studio.access'] } as any);
+    const system = await svc.describeAccessOverview!(ADMIN);
+    expect(admitted.objects.map((o) => [o.object, o.positions])).toEqual(system.objects.map((o) => [o.object, o.positions]));
   });
 });

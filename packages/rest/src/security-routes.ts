@@ -663,9 +663,11 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
      *
      * Relays the security service's `describeAccessOverview`, the spec member
      * whose docblock is the contract: the door decides no access of its own.
-     * The positions and objects describe catalog metadata every authenticated
-     * caller of `/meta` already reads; each count is gated by the service on
-     * the rows it counts. So the door insists only on an authenticated caller.
+     * The service admits only a holder of `studio.access`, as it does for the
+     * per-position read, and refuses anyone else with a
+     * `PermissionDeniedError`, answered here `403 PERMISSION_DENIED`; each
+     * count is further gated by the service on the rows it counts. The door
+     * adds only the authenticated-caller `401`.
      *
      * No query parameter is read (AGENTS.md route rule 5); one is refused
      * `400 VALIDATION_ERROR`. A security service without the member answers
@@ -697,6 +699,9 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
         } catch (error: any) {
             if (respondUnresolvable(res, error)) return;
             const msg = String(error?.message ?? error ?? '');
+            if (error?.code === 'PERMISSION_DENIED' || error?.name === 'PermissionDeniedError') {
+                return respondError(res, 403, 'PERMISSION_DENIED', msg.slice(0, 1000));
+            }
             const refusal = classifiedRefusalAnswer(error);
             if (refusal) {
                 const code = typeof refusal.body.code === 'string'

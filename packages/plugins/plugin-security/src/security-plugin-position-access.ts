@@ -37,9 +37,9 @@
  *
  * ## Who may ask
  *
- * Both reads admit only a holder of {@link ACCESS_ADMINISTRATION_CAPABILITY} (`studio.access`,
- * the capability the Setup access pages ask), or a system caller
- * ({@link assertAccessAdministrator}). The answer lists every registered
+ * Both reads admit only a holder of {@link ACCESS_ADMINISTRATION_CAPABILITY}
+ * (`studio.access`, the capability the Setup access pages ask), or a system
+ * caller ({@link assertAccessAdministrator}). The answer lists every registered
  * object a position reaches, including objects the caller's own registry read
  * would withhold, so it is an access administrator's read, not a catalog read
  * (ruling on M1, #41282). `setup.access` alone does not admit it.
@@ -357,6 +357,7 @@ export async function describeAccessOverview(
   this: PositionAccessHost,
   context?: any,
 ): Promise<AccessOverview> {
+  assertAccessAdministrator(context, 'reading the access overview');
   const tenantId = typeof context?.tenantId === 'string' && context.tenantId !== '' ? context.tenantId : undefined;
   const catalog = securityCatalogReaderOf(this.ql);
   const positionNames = [...new Set(
