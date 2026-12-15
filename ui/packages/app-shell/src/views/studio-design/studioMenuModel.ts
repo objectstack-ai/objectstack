@@ -95,6 +95,7 @@ import {
   studioPackagePath,
 } from './studioAddress.js';
 import { studioPackageOverviewPath } from './studioOverviewAddress.js';
+import { STUDIO_ACCESS_SETS_SECTION, STUDIO_ACCESS_SETS_TYPE, studioAccessSetsPath } from './access/studioAccessAddress.js';
 import { STUDIO_MENU_NO_ROW_TYPES, STUDIO_MENU_PLACEMENT, type StudioMenuTier } from './studioMenuPlacement.js';
 
 export type { StudioMenuTier } from './studioMenuPlacement.js';
@@ -213,7 +214,12 @@ export function buildStudioMenu(input: {
     if (!entries) continue;
     const tier = PLACEMENT_TIER.get(t.type) ?? 'advanced';
     const count = counts[t.type];
-    const entry: StudioMenuEntry = { key: `type:${t.type}`, kind: 'type', type: t.type, to: typeEntryPath(scope, t.type, setupDirectory), count, tier };
+    // objectstack#41283 — on a package, 权限集 opens Access's own list and set page.
+    const to =
+      scope.kind === 'package' && t.type === STUDIO_ACCESS_SETS_TYPE
+        ? studioAccessSetsPath(scope.packageId)
+        : typeEntryPath(scope, t.type, setupDirectory);
+    const entry: StudioMenuEntry = { key: `type:${t.type}`, kind: 'type', type: t.type, to, count, tier };
     if (scope.kind === 'package' && tier === 'common' && settled && !((count ?? 0) > 0)) entry.empty = true;
     entries.push(entry);
   }
@@ -304,6 +310,7 @@ export function studioMenuTiers(menu: readonly StudioMenuGroupModel[]): Record<S
  *    cross-package leg's root is none, since it draws no page (it redirects to
  *    Setup's directory, objectstack#37565);
  *  - the sharing overview's route: the OWD overview;
+ *  - Access's permission-set section: the `permission` type's row (objectstack#41283);
  *  - the package's own page: 概览 Overview (objectstack#37454);
  *  - a retired pillar's address: none, since it draws no page
  *    (objectstack#36909: it redirects, `studioPillarRedirectModel.ts`).
@@ -321,6 +328,7 @@ export function studioMenuCurrentKey(input: { segment: string; pathname: string;
   const raw = pathname.startsWith(prefix) ? pathname.slice(prefix.length) : '';
   const section = raw.split('/')[0];
   if (section === STUDIO_OWD_SECTION) return 'owd';
+  if (section === STUDIO_ACCESS_SETS_SECTION) return `type:${STUDIO_ACCESS_SETS_TYPE}`;
   return section === STUDIO_OVERVIEW_SECTION ? STUDIO_MENU_OVERVIEW_KEY : null;
 }
 
