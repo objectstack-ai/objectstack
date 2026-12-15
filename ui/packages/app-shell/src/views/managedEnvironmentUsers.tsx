@@ -85,7 +85,7 @@ export function ManagedUsersInviteLine({ t }: { t: Translate }) {
       <p className="min-w-0">
         {t('console.objectView.managedUsers.inviteLine', {
           defaultValue:
-            'This environment is managed from the cloud. Invite people to your organization there; they appear here when they first sign in. A user marked Not authorized holds nothing beyond the access every member has: give them a permission set or a position.',
+            'Managed from the cloud: invite people in your cloud organization. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
         })}
       </p>
     </div>

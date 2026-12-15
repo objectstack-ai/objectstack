@@ -2953,7 +2953,7 @@ const ja = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "この環境はクラウドで管理されています。メンバーの招待はクラウドの組織で行ってください。招待されたユーザーは初回サインイン時にここに表示されます。「未認可」と表示されたユーザーは、全メンバー共通のアクセス以外に何も持っていません。権限セットまたは役職を割り当ててください。",
+        inviteLine: "クラウドで管理されています。メンバーはクラウドの組織で招待してください。「未認可」のユーザーは基本的なアクセスのみです。権限セットまたは役職を割り当ててください。",
         unauthorized: "未認可",
         unauthorizedHint: "サインイン済みの全メンバーが持つ基本権限以外の権限セットを持っていません。権限セットまたは役職を割り当ててください。",
         // objectstack#41302 — the roster state the hosting cloud reports for a row.

@@ -393,7 +393,7 @@ export const SysUser = ObjectSchema.create({
       refreshAfter: true,
       // The confirm question rides `description`, as on Ban User: this action
       // collects params (ruling on #7278).
-      description: 'Deactivate this user? They are also removed from the hosting organization, which frees their seat there; reactivating them sends a new invitation. They are signed out, unable to sign in, and their API keys refused until reactivated, as are their OAuth access tokens and token refreshes. Deactivating also suspends the AI service accounts they are accountable for, disables the OAuth applications they registered and revokes the SCIM credentials they minted; reactivating restores none of these. An owner or admin of the hosting organization is changed in the cloud console instead.',
+      description: 'Deactivate this user? They are signed out and removed from the hosting organization, which frees their seat; reactivating sends a new invitation. The AI service accounts, OAuth apps and SCIM credentials they own are turned off too and are not restored.',
       params: [
         { name: 'banReason', label: 'Reason', type: 'text', required: false },
       ],

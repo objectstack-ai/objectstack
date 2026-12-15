@@ -204,7 +204,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       deactivate_managed_user: {
         label: "Desactivar usuario",
-        description: "¿Desactivar a este usuario? También se le quita de la organización anfitriona, lo que libera su puesto allí; al reactivarlo se le envía una nueva invitación. Cerrará sesión, no podrá volver a iniciarla y sus claves de API se rechazarán hasta que se reactive, al igual que sus tokens de acceso OAuth y sus renovaciones de token. La desactivación también suspende las cuentas de servicio de IA de las que es responsable, desactiva las aplicaciones OAuth que registró y revoca las credenciales SCIM que emitió; la reactivación no restaura nada de esto. El propietario o un administrador de la organización anfitriona se cambia en la consola de la nube.",
+        description: "¿Desactivar a este usuario? Se cerrará su sesión y se le quitará de la organización de alojamiento, lo que libera su plaza; al reactivarlo se envía una nueva invitación. Sus cuentas de servicio de IA, aplicaciones OAuth y credenciales SCIM también se desactivan y no se restauran.",
         successMessage: "Usuario desactivado",
         params: {
           banReason: {

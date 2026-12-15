@@ -2951,7 +2951,7 @@ const ko = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "이 환경은 클라우드에서 관리됩니다. 클라우드의 조직에서 사용자를 초대하세요. 초대된 사용자는 처음 로그인할 때 여기에 표시됩니다. '권한 없음'으로 표시된 사용자는 모든 구성원이 가진 액세스 외에는 아무것도 없습니다. 권한 세트나 직위를 부여하세요.",
+        inviteLine: "클라우드에서 관리됩니다. 클라우드 조직에서 멤버를 초대하세요. '권한 없음' 사용자는 기본 접근 권한만 있으니 권한 세트나 직위를 지정하세요.",
         unauthorized: "권한 없음",
         unauthorizedHint: "로그인한 모든 구성원이 가진 기본 권한 외에 권한 세트가 없습니다. 권한 세트나 직위를 부여하세요.",
         // objectstack#41302 — the roster state the hosting cloud reports for a row.

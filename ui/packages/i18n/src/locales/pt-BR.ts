@@ -3022,7 +3022,7 @@ const pt = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "Este ambiente é gerenciado pela nuvem. Convide pessoas para sua organização lá; elas aparecem aqui quando entram pela primeira vez. Um usuário marcado como “Não autorizado” tem apenas o acesso que todo membro tem: atribua a ele um conjunto de permissões ou um cargo.",
+        inviteLine: "Gerenciado pela nuvem: convide pessoas na sua organização da nuvem. Usuários marcados como “Não autorizado” têm só acesso básico; atribua um conjunto de permissões ou um cargo.",
         unauthorized: "Não autorizado",
         unauthorizedHint: "Não tem nenhum conjunto de permissões além do básico que todo membro conectado tem. Atribua um conjunto de permissões ou um cargo.",
         // objectstack#41302 — the roster state the hosting cloud reports for a row.

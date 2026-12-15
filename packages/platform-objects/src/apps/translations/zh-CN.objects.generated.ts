@@ -204,7 +204,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       deactivate_managed_user: {
         label: "停用用户",
-        description: "要停用该用户吗？对方会同时被移出托管组织，释放其在那里占用的席位；重新启用时会重新发送邀请。停用后对方会立即登出，在重新启用前无法再次登录，其 API 密钥也会被拒绝，OAuth 访问令牌与令牌续期同样被拒绝。停用还会暂停该用户负责的 AI 服务账号、停用其注册的 OAuth 应用并吊销其创建的 SCIM 凭据；重新启用不会恢复这些。托管组织的所有者或管理员请在云端控制台中更改。",
+        description: "停用该用户？对方会立即登出并被移出托管组织，释放席位；重新启用会重新发送邀请。其名下的 AI 服务账号、OAuth 应用和 SCIM 凭据也会停用，重新启用后不会恢复。",
         successMessage: "用户已停用",
         params: {
           banReason: {
