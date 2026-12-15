@@ -86,7 +86,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       fieldTabs: {
         label: "字段页签",
-        helpText: "在标准记录页上作为页签绘制的字段分组，紧跟在概览之后，按此顺序排在相关列表之前。每个页签列出它绘制的分组及顺序；概览保留没有页签认领的分组和不属于任何分组的字段。页签的标题和图标取自它的第一个分组。录入表单、打印页和自定义页面不受影响。同一分组被命名两次、字段分组里没有声明的分组，以及相关列表分组，都会被拒绝。"
+        helpText: "在标准记录页上作为页签绘制的字段分组，紧跟在概览之后，按此顺序排在相关列表之前。每个页签列出它绘制的分组及顺序；概览保留没有页签认领的分组和不属于任何分组的字段。页签的标题和图标取自它的第一个分组。录入表单、打印页和自定义页面不受影响。放置相关列表的分组会把那张表画在这个页签里，而不是概览中；表单仍在该分组的位置显示它。同一分组被命名两次、字段分组里没有声明的分组，会被拒绝。"
       },
       "fieldTabs.key": {
         label: "键",
@@ -94,7 +94,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldTabs.groups": {
         label: "分组",
-        helpText: "此页签绘制的字段分组键，按顺序排列（至少一个）。由相关列表填充的分组留在概览中，在这里会被拒绝。"
+        helpText: "此页签绘制的字段分组键，按顺序排列（至少一个）。由相关列表填充的分组，会把那张表画在这里。"
       },
       searchableFields: {
         label: "可搜索字段",

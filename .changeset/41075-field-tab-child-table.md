@@ -1,15 +1,17 @@
 ---
+'@objectstack/spec': minor
+'@objectstack/platform-objects': minor
 '@object-ui/plugin-detail': minor
 ---
 
-feat(plugin-detail): a field tab that names a child-placing field group draws the child's table, so the record page keeps its details | tabs layout
+feat(spec,plugin-detail): a field tab that names a child-placing field group draws the child's table, so the record page keeps its details | tabs layout
 
 Clause-②: yes (widening)
 Metadata-protocol: added
 
 A parent object can place a child's grid on its New / Edit form with a field group (`fieldGroups[].relatedList`). On the standard record page the same group drew the child as a table among the parent's fields, and a table in the details meant the wide full page stopped pinning the details beside the tabs: the page fell back to one column. An app had to choose between entering child rows with the parent and the two-column record page.
 
-Now a record-page field tab (`ObjectSchema.fieldTabs`) may name that group:
+Now a record-page field tab (`ObjectSchema.fieldTabs`) may name that group. The parse no longer refuses it (it refused "a group with relatedList" before); a group no `fieldGroups` entry declares, a group two tabs name and a repeated `key` are still refused:
 
 ```ts
 fieldGroups: [
@@ -26,4 +28,4 @@ fieldTabs: [{ key: 'demand', groups: ['demand'] }],
 - Whether the wide full page pins its details is judged on the overview after the move, so a page whose tables all sit in field tabs pins again.
 - The table is still one of the record's body tables: the record's Edit state edits it in place, and its ⤢ opens it as a tab of its own.
 
-Nothing changes for an object whose `fieldTabs` names no placing group.
+Nothing changes for an object whose `fieldTabs` names no placing group. Studio's object form help for Field Tabs says so too (`@objectstack/platform-objects` metadata-form translations). The CRM example's opportunity now draws its product lines in a Products tab.
