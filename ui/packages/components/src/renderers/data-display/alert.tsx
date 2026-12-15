@@ -8,20 +8,50 @@
 
 import { ComponentRegistry } from '@object-ui/core';
 import type { AlertSchema } from '@object-ui/types';
-import { renderChildren } from '../../lib/utils';
+import { cn, renderChildren } from '../../lib/utils';
 import {
   Alert,
   AlertTitle,
   AlertDescription
 } from '../../ui';
 
+type AlertSeverity = NonNullable<AlertSchema['severity']>;
+
+/**
+ * ADR-0167 D5: an `alert` severity is drawn in the colours of one tone, by
+ * this fixed map — `error` in `danger`. Each entry is a status pair token
+ * (`--TONE-subtle` background, `--TONE-subtle-foreground` text), the same
+ * pair the badge `tone` draws, never a raw palette class.
+ *
+ * Drawn here rather than in `ui/alert.tsx`, which is a vendored Shadcn file
+ * (ui AGENTS.md #7): the renderer passes `variant: null` so no variant class
+ * or default fallback lands under the pair, and the primitive's base classes
+ * (border width, padding, radius) stay as they are.
+ */
+const SEVERITY_CLASSES: Record<AlertSeverity, string> = {
+  info: 'border-transparent bg-info-subtle text-info-subtle-foreground [&>svg]:text-info-subtle-foreground',
+  success: 'border-transparent bg-success-subtle text-success-subtle-foreground [&>svg]:text-success-subtle-foreground',
+  warning: 'border-transparent bg-warning-subtle text-warning-subtle-foreground [&>svg]:text-warning-subtle-foreground',
+  error: 'border-transparent bg-danger-subtle text-danger-subtle-foreground [&>svg]:text-danger-subtle-foreground',
+};
+
 ComponentRegistry.register('alert', 
-  ({ schema, className, ...props }: { schema: AlertSchema; className?: string; [key: string]: unknown }) => (
-    <Alert variant={schema.variant} className={className} {...props}>
-      <AlertTitle>{schema.title}</AlertTitle>
-      <AlertDescription>{schema.description || renderChildren(schema.children)}</AlertDescription>
-    </Alert>
-  ),
+  ({ schema, className, ...props }: { schema: AlertSchema; className?: string; [key: string]: unknown }) => {
+    // When `severity` is set it alone picks the colours and `variant` is not
+    // read; when it is not set, `variant` draws exactly as before (ADR-0167 D5).
+    const severity = schema.severity;
+    return (
+      <Alert
+        variant={severity ? null : schema.variant}
+        className={severity ? cn(SEVERITY_CLASSES[severity], className) : className}
+        data-severity={severity}
+        {...props}
+      >
+        <AlertTitle>{schema.title}</AlertTitle>
+        <AlertDescription>{schema.description || renderChildren(schema.children)}</AlertDescription>
+      </Alert>
+    );
+  },
   {
     namespace: 'ui',
     label: 'Alert',
@@ -29,9 +59,20 @@ ComponentRegistry.register('alert',
       { name: 'title', type: 'string', required: true },
       { name: 'description', type: 'string' },
       {
+        name: 'severity',
+        type: 'enum',
+        enum: ['info', 'warning', 'error', 'success'],
+        description: 'How serious the notice is; when set it alone picks the colours (error in the danger colours) and `variant` is not read'
+      },
+      // Kept so stored pages that carry `variant` keep validating and drawing;
+      // it gains no value, is no longer a palette default, and its description
+      // sends a new page to `severity` (ADR-0167 D5).
+      {
         name: 'variant',
         type: 'enum',
-        enum: ['default', 'destructive']      },
+        enum: ['default', 'destructive'],
+        description: 'Older colour input kept for existing pages, read only when `severity` is not set; a new page writes `severity`'
+      },
       { name: 'className', type: 'string' },
       // The description slot's rich form, read when `description` is not set
       // (objectui#6771 converged it onto `children`). Declared so the tier's
@@ -43,8 +84,7 @@ ComponentRegistry.register('alert',
     ],
     defaultProps: {
       title: 'Alert Title',
-      description: 'This is an alert message.',
-      variant: 'default'
+      description: 'This is an alert message.'
     }
   }
 );
