@@ -172,16 +172,20 @@ function makeDataSource(rows: any[]) {
  * The three populated pills, captured from a run BEFORE the repair. The
  * repair may not move one byte of them: it only declines a push, so the
  * markup of every badge that still has a label has to be what it was.
+ *
+ * `blue`, `green` and `red` are status families, so those pills carry their
+ * status tone pair (borderless, no `dark:`), the same classes a tone badge
+ * draws; `indigo` keeps its soft pill.
  */
 const POPULATED_BADGE_HTML: string[] = [
   '<div class="inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 text-xs font-normal bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-900/60">Alpha</div>',
-  '<div class="inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 text-xs font-normal bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-900/60">0</div>',
-  '<div class="inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 text-xs font-normal bg-green-50 text-green-700 border-green-200 dark:bg-green-950/40 dark:text-green-300 dark:border-green-900/60">Email</div>',
+  '<div class="inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 text-xs font-normal border-transparent bg-info-subtle text-info-subtle-foreground">0</div>',
+  '<div class="inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 text-xs font-normal border-transparent bg-success-subtle text-success-subtle-foreground">Email</div>',
 ];
 
 /** The same capture for the legacy heuristic's own pill. */
 const LEGACY_POPULATED_BADGE_HTML: string[] = [
-  '<div class="inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 text-xs font-normal bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900/60">High</div>',
+  '<div class="inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 text-xs font-normal border-transparent bg-danger-subtle text-danger-subtle-foreground">High</div>',
 ];
 
 afterEach(cleanup);
