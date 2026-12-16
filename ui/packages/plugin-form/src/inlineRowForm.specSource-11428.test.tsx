@@ -27,7 +27,11 @@ import { render, screen, waitFor } from '@testing-library/react';
 import React, { type ComponentProps } from 'react';
 import type { DataSource } from '@object-ui/types';
 import { registerAllFields } from '@object-ui/fields';
-import { deriveInlineRowFormFields, isInlineRowFormOffered } from '@objectstack/spec/data';
+// Each name from the entry its reader imports it from: `deriveMasterDetail`
+// reads the field rule from the browser-safe entry (objectstack#40029),
+// `MasterDetailForm` reads the offer rule from `/data`.
+import { deriveInlineRowFormFields } from '@objectstack/spec/browser-safe';
+import { isInlineRowFormOffered } from '@objectstack/spec/data';
 import { MasterDetailForm, type MasterDetailDetailConfig, type MasterDetailFormSchema } from './MasterDetailForm';
 import { deriveDetail, deriveFormFields } from './deriveMasterDetail';
 import { en } from '@object-ui/i18n';
@@ -38,6 +42,7 @@ import { en } from '@object-ui/i18n';
 const booleanLabel = (value: boolean) => (value ? en.common.yes : en.common.no);
 
 type SpecData = typeof import('@objectstack/spec/data');
+type SpecBrowserSafe = typeof import('@objectstack/spec/browser-safe');
 type Fields = typeof import('@object-ui/fields');
 /** The members of a grid's props these pins read. */
 type GridProps = { onRowExpand?: unknown; onAdd?: unknown; displayMode?: string; field?: { columns?: unknown[] } };
@@ -46,22 +51,27 @@ const { gridProps, probe } = vi.hoisted(() => ({
   gridProps: [] as GridProps[],
   probe: {
     factoryRan: false,
-    realRowFormFields: undefined as unknown as SpecData['deriveInlineRowFormFields'],
+    browserSafeFactoryRan: false,
+    realRowFormFields: undefined as unknown as SpecBrowserSafe['deriveInlineRowFormFields'],
     realOffer: undefined as unknown as SpecData['isInlineRowFormOffered'],
   },
 }));
 
-/** The spec's two exports behind pass-through spies; every other export is the real one. */
+/**
+ * The spec's two exports behind pass-through spies, each at the entry its
+ * reader imports it from; every other export is the real one.
+ */
+vi.mock('@objectstack/spec/browser-safe', async (importOriginal) => {
+  const actual = await importOriginal<SpecBrowserSafe>();
+  probe.browserSafeFactoryRan = true;
+  probe.realRowFormFields = actual.deriveInlineRowFormFields;
+  return { ...actual, deriveInlineRowFormFields: vi.fn(actual.deriveInlineRowFormFields) };
+});
 vi.mock('@objectstack/spec/data', async (importOriginal) => {
   const actual = await importOriginal<SpecData>();
   probe.factoryRan = true;
-  probe.realRowFormFields = actual.deriveInlineRowFormFields;
   probe.realOffer = actual.isInlineRowFormOffered;
-  return {
-    ...actual,
-    deriveInlineRowFormFields: vi.fn(actual.deriveInlineRowFormFields),
-    isInlineRowFormOffered: vi.fn(actual.isInlineRowFormOffered),
-  };
+  return { ...actual, isInlineRowFormOffered: vi.fn(actual.isInlineRowFormOffered) };
 });
 
 /** Every prop object `MasterDetailForm` hands the line grid; the REAL grid still renders. */
@@ -165,9 +175,11 @@ beforeEach(() => {
 describe('the per-row form reads the spec rule, not a copy of it (objectui#11428)', () => {
   it('the spies stand in front of the real exports', () => {
     expect(probe.factoryRan).toBe(true);
+    expect(probe.browserSafeFactoryRan).toBe(true);
     expect(vi.isMockFunction(deriveInlineRowFormFields)).toBe(true);
     expect(vi.isMockFunction(isInlineRowFormOffered)).toBe(true);
     expect(typeof probe.realOffer).toBe('function');
+    expect(typeof probe.realRowFormFields).toBe('function');
   });
 
   it("deriveFormFields hands the spec the child schema, relationshipField and exclude, and returns the spec's answer as is", () => {
