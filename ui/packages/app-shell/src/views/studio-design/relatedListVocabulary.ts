@@ -30,6 +30,8 @@ import React from 'react';
 import { useMetadata } from '@object-ui/react';
 import {
   isRecordPageBuiltinTab,
+  isRelatedListsRemainder,
+  RELATED_LISTS_REMAINDER,
   relatedListEntryName,
   RECORD_PAGE_BUILTIN_TABS,
   type RecordPageBuiltinTab,
@@ -123,7 +125,8 @@ export function acceptRelatedListEntries(
  * [#35897 · #35899] The pre-write check of the object's TAB LIST
  * (`relatedLists`): keep, in order and once per name, each entry that is one
  * of the record page's built-in tabs (`sys_attachment`, `sys_approval_request`,
- * `sys_activity`) or names at least one inbound relationship. A relationship
+ * `sys_activity`), the remainder entry `'*'` (objectstack#41411), or names at
+ * least one inbound relationship. A relationship
  * entry keeps its object form (`{ list, label?, columns? }`); a built-in is
  * written as its bare name, the only spelling the spec admits. A field
  * group's `relatedList` takes no built-in, so it keeps
@@ -136,6 +139,12 @@ export function acceptTabListEntries(
   const out: RelatedListEntryInput[] = [];
   const seen = new Set<string>();
   for (const entry of entries) {
+    // objectstack#41411 — `'*'` (the remaining lists) is kept, once.
+    if (isRelatedListsRemainder(entry)) {
+      if (!seen.has(RELATED_LISTS_REMAINDER)) out.push(RELATED_LISTS_REMAINDER);
+      seen.add(RELATED_LISTS_REMAINDER);
+      continue;
+    }
     const name = relatedListEntryName(entry);
     if (name === undefined || seen.has(name)) continue;
     if (isRecordPageBuiltinTab(name)) {

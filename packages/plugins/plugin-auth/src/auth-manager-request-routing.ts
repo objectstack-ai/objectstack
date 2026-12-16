@@ -96,10 +96,11 @@ export interface RequestRoutingHost {
   runSsoLogout: AuthManager['runSsoLogout'];
   runSsoDiscoveryEgress: AuthManager['runSsoDiscoveryEgress'];
   resolveAuthSecret: AuthManager['resolveAuthSecret'];
+  rerunScimCleanupAfterUnchangedWrite: AuthManager['rerunScimCleanupAfterUnchangedWrite'];
 }
 
 /** The body of `AuthManager#handleRequest`; the method's docblock there is its contract. */
-export async function handleRequest(this: Pick<RequestRoutingHost, 'config' | 'betterAuthEndpointPath' | 'getOrCreateAuth' | 'resolveClientAddress' | 'runSubjectErasureAtomically' | 'answerOAuthTokenRevocation' | 'runSsoCallback' | 'runSsoLogout' | 'runSsoDiscoveryEgress' | 'resolveAuthSecret'>, request: Request, transport?: { remoteAddress?: string }): Promise<Response> {
+export async function handleRequest(this: Pick<RequestRoutingHost, 'config' | 'betterAuthEndpointPath' | 'getOrCreateAuth' | 'resolveClientAddress' | 'runSubjectErasureAtomically' | 'answerOAuthTokenRevocation' | 'runSsoCallback' | 'runSsoLogout' | 'runSsoDiscoveryEgress' | 'resolveAuthSecret' | 'rerunScimCleanupAfterUnchangedWrite'>, request: Request, transport?: { remoteAddress?: string }): Promise<Response> {
   // ADR-0069 D7 — the client address this request's sign-in audit stamps,
   // established ONCE, here, by the same trust rule the D5 allow-list judges
   // with (`resolveClientAddress`). Read before any rewrite below, and carried
@@ -328,6 +329,17 @@ export async function handleRequest(this: Pick<RequestRoutingHost, 'config' | 'b
         const userManagerIntent = await scimUserManagerIntentOf(request, endpointPath);
         if (userManagerIntent) scope.userManagerIntent = userManagerIntent;
         let scimResponse = await scimRequestScope.run(scope, runHandler);
+        // A Users PATCH or PUT the vendor served without the directory's
+        // lifecycle callback (one that changed nothing, such as an identity
+        // provider re-sending `active: false`): the deactivation clean-up runs
+        // again when the person is inactive, inside this request's scope so
+        // its writes are the connection's and transactional. The answer is
+        // unchanged (`scim-unchanged-write-cleanup.ts`).
+        const { unreconciledScimUserWrite } = await import('./scim-unchanged-write-cleanup.js');
+        const unreconciled = unreconciledScimUserWrite(request.method, endpointPath, scimResponse.status, scope);
+        if (unreconciled) {
+          await scimRequestScope.run(scope, () => this.rerunScimCleanupAfterUnchangedWrite(unreconciled));
+        }
         if (scimResponse.status === 409) {
           const { translateScimConflictDetail } = await import('./scim-conflict-detail.js');
           scimResponse = await translateScimConflictDetail(scimResponse);

@@ -192,6 +192,15 @@ export const ko: TranslationData = {
     },
   },
 
+  // The package-name overlay Setup's installed-apps list and Studio's package
+  // switcher draw (`TranslationData.packages`). The workbench: same word as
+  // `apps.workbench.label`. Tasks and Notes: this bundle's sys_task and sys_note
+  // plural labels, joined as the language says "X and Y".
+  packages: {
+    'com.objectstack.workbench': { name: '워크벤치' },
+    'com.objectstack.platform-objects.work': { name: '작업 및 메모' },
+  },
+
   dashboards: {
     system_overview: {
       label: '시스템 개요',

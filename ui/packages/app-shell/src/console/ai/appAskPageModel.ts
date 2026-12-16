@@ -9,7 +9,8 @@
  * Kept free of the chat UI so the page's rules are unit-tested without it.
  */
 
-import { AI_CHAT_COMPONENT_REF, AiChatNavParamsSchema, type AiChatNavParamsParsed } from '@objectstack/spec/ui';
+import { AiChatNavParamsSchema, type AiChatNavParamsParsed } from '@objectstack/spec/ui';
+import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/browser-safe';
 import { chatConversationScope } from '../../hooks/chatScope.js';
 
 /**

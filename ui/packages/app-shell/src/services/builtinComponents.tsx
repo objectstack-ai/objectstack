@@ -34,7 +34,7 @@ import {
 // plugin-designer writers share it; `@object-ui/data-objectstack` is already on
 // the console's eager path (its data source), so this adds no eager chunk.
 import { dropServedPicklistOptions } from '@object-ui/data-objectstack';
-import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/ui';
+import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/browser-safe';
 import { WORKBENCH_HOME_COMPONENT_REF } from '../console/workbench/workbenchApp.js';
 import { RouteMetadataSkeleton } from '../console/ConsoleBootShell.js';
 

@@ -134,7 +134,7 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * writes today. Judged as the resume door judges it: a member of the
  * account's organization first, then an active account.
  */
-async function ownerSuspensionReason(
+export async function ownerSuspensionReason(
   engine: TimedBanHealEngine,
   ownerId: string | undefined,
   organizationId: string,
