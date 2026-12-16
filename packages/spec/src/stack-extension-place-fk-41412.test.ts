@@ -29,11 +29,11 @@ const expense = (fields: Record<string, unknown> = {}) => ({
 const LOOKUP = { fka_milestone: { type: 'lookup' as const, label: 'Milestone', reference: 'fka_milestone' } };
 
 /** D: its extension of B's child (adding `added`), and its extension of A's parent placing `place`. */
-const placingPackage = (place: unknown[], added: Record<string, unknown> | undefined = LOOKUP) => ({
+const placingPackage = (place: unknown[], added: Record<string, unknown> | null) => ({
   manifest: {
     ...pkg('com.example.fkd', 'fkd'),
     objectExtensions: [
-      ...(added === undefined ? [] : [{ extend: 'fkb_expense', fields: added }]),
+      ...(added === null ? [] : [{ extend: 'fkb_expense', fields: added }]),
       { extend: 'fka_milestone', place },
     ],
   },
@@ -44,7 +44,7 @@ const stackWith = (place: unknown[], options: { added?: Record<string, unknown>;
   objects: [parent],
   packages: [
     { manifest: { ...pkg('com.example.fkb', 'fkb'), objects: [expense(options.childFields)] } },
-    placingPackage(place, options.omitAdded ? undefined : options.added ?? LOOKUP),
+    placingPackage(place, options.omitAdded ? null : options.added ?? LOOKUP),
   ],
 }) as any;
 
