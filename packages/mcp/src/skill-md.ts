@@ -33,6 +33,7 @@
 import type { AIToolDefinition } from '@objectstack/spec/contracts';
 import { MCP_OAUTH_SCOPE_DATA_READ, MCP_OAUTH_SCOPE_DATA_WRITE, MCP_OAUTH_SCOPE_METADATA_WRITE } from '@objectstack/spec/ai';
 import { ASK_SKILL_DATA_LOOP } from './ask-skill.generated.js';
+import { DELETE_AI_SERVICE_ACCOUNT_REFUSED } from './delete-caller-gate.js';
 import {
   DELETE_AMBIGUOUS_ASKS_FIRST,
   DELETE_NAMED_RECORD_IS_APPROVAL,
@@ -499,6 +500,7 @@ create/update payload.
   (\`ACTION_CONFIRMATION_REQUIRED\`) and nothing is deleted.
   ${DELETE_NAMED_RECORD_IS_APPROVAL}
   ${DELETE_AMBIGUOUS_ASKS_FIRST}
+  ${DELETE_AI_SERVICE_ACCOUNT_REFUSED}
   A deleted business record goes to the recycle bin and can be restored there until the
   deployment's retention ends (30 days by default); the answer names the entry
   as \`recycleBinEntryId\`. An answer without one was a permanent delete: a
@@ -511,6 +513,8 @@ create/update payload.
   Without \`confirm: true\` it deletes nothing and is REFUSED
   (\`ACTION_CONFIRMATION_REQUIRED\`) with a \`preview\`: how many records match
   and sample ids. Show that to your human, then retry with \`confirm: true\`.
+  An AI service account acting for itself gets no preview: its call is refused
+  as on \`delete_record\`.
   A confirmed call deletes up to ${DELETE_RECORDS_MAX_PER_CALL} records (fewer on a deployment with
   a smaller read page; the answer's \`cap\` says), each under your permissions
   and the object's delete rules (no one bypasses them); refused records stay
