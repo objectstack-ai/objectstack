@@ -18,7 +18,8 @@
  * objectui#11913.
  */
 
-import { ClockTimeValueSchema, REFERENCE_VALUE_TYPES } from '@objectstack/spec/data';
+import { ClockTimeValueSchema } from '@objectstack/spec/data';
+import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 
 /**
  * Truthy tokens the server's boolean coercion accepts (`BOOL_TRUE`), compared

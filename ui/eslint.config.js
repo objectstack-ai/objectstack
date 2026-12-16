@@ -12,6 +12,30 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import objectUi from './eslint-rules/index.js'
+import { browserSafeRestrictedImportPaths } from './scripts/browser-safe-value-names.mjs'
+
+// objectui#3090 — the `no-restricted-imports` entry every linted ts file carries; the browser-safe guard below
+// repeats it, because a later config object's options for a rule REPLACE an earlier one's.
+const SPEC_FORM_FIELD_RESTRICTION = {
+  name: '@objectstack/spec/ui',
+  importNames: ['FormField', 'FormFieldSchema'],
+  message:
+    'This is the spec form-VIEW vocabulary (field = object-field reference), and its type erases to ' +
+    '`any` (objectstack#4171) — importing it silently deletes type safety. The runtime form-field ' +
+    'contract is `FormField`/`FormFieldSchema` from @object-ui/types; the two layers meet only in ' +
+    '`normalizeSectionField` (@object-ui/plugin-form). See objectui#3090.',
+}
+
+// objectstack#40029 — ui source files the browser-safe guard below does not judge yet, because a live claim or an
+// open pull request holds them; each entry names its holder and leaves when that holder lands.
+const BROWSER_SAFE_GUARD_HELD = [
+  { file: 'packages/app-shell/src/utils/deriveRelatedLists.ts', holder: 'objectstack#41411 (PR objectstack#41510)' },
+  { file: 'packages/app-shell/src/views/recordTabsConfigModel.ts', holder: 'objectstack#41411 (PR objectstack#41510)' },
+  { file: 'packages/app-shell/src/views/recordTabsInstalled.ts', holder: 'objectstack#41411 (PR objectstack#41510)' },
+  { file: 'packages/app-shell/src/views/studio-design/RelatedListsEditor.tsx', holder: 'objectstack#41411 (PR objectstack#41510)' },
+  { file: 'packages/app-shell/src/views/studio-design/relatedListVocabulary.ts', holder: 'objectstack#41411 (PR objectstack#41510)' },
+  { file: 'packages/plugin-detail/src/synth/buildDefaultPageSchema.ts', holder: 'objectstack#41411 (PR objectstack#41510)' },
+]
 
 export default tseslint.config({
   ignores: [
@@ -238,16 +262,25 @@ export default tseslint.config({
     // dist (objectstack#4171), so importing it here silently deletes type
     // safety — tsc says nothing. Error so the misimport fails at write time,
     // with this message as the correction.
+    'no-restricted-imports': ['error', { paths: [SPEC_FORM_FIELD_RESTRICTION] }],
+  },
+}, {
+  // objectstack#40029 — keep ui source on the zod-free names it has switched to. A value import of a name
+  // `@objectstack/spec/browser-safe` serves, from any other spec entry, reaches that entry's schema barrel and puts
+  // its graph back on the console's first load. The name lists are derived from spec's source when this config
+  // loads (`scripts/browser-safe-value-names.mjs`); type-only imports pass (`allowTypeImports`, per entry, so the
+  // FormField entry keeps refusing types). Tests and stories never reach a first load and are not judged.
+  files: ['**/*.{ts,tsx}'],
+  ignores: [
+    '**/*.test.{ts,tsx}',
+    '**/*.spec.{ts,tsx}',
+    '**/__tests__/**',
+    '**/*.stories.{ts,tsx}',
+    ...BROWSER_SAFE_GUARD_HELD.map(({ file }) => file),
+  ],
+  rules: {
     'no-restricted-imports': ['error', {
-      paths: [{
-        name: '@objectstack/spec/ui',
-        importNames: ['FormField', 'FormFieldSchema'],
-        message:
-          'This is the spec form-VIEW vocabulary (field = object-field reference), and its type erases to ' +
-          '`any` (objectstack#4171) — importing it silently deletes type safety. The runtime form-field ' +
-          'contract is `FormField`/`FormFieldSchema` from @object-ui/types; the two layers meet only in ' +
-          '`normalizeSectionField` (@object-ui/plugin-form). See objectui#3090.',
-      }],
+      paths: [SPEC_FORM_FIELD_RESTRICTION, ...browserSafeRestrictedImportPaths()],
     }],
   },
 }, {

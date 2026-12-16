@@ -26,7 +26,7 @@ import {
   isAcceptedFilterComparand,
   isEmptyFilterValue,
   RETIRED_FILTER_OPERATORS,
-} from '@objectstack/spec/data';
+} from '@objectstack/spec/browser-safe';
 import { emulateBatchTransaction } from './batchTransaction.js';
 import {
   describeComparand,

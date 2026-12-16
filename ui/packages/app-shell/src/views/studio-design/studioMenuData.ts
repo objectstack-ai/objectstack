@@ -24,7 +24,7 @@ import {
   type RichMetadataTypeEntry,
 } from "../metadata-admin/useMetadata.js";
 import { scopeDirectoryEntries } from "../metadata-admin/directoryScope.js";
-import { customizationPackageId } from "@objectstack/spec/kernel";
+import { customizationPackageId } from "@objectstack/spec/browser-safe";
 import { fetchPackageCustomizations } from "./packageCustomizations-io.js";
 import { countsWithPairAdditions } from "./studioMenuPairCounts.js";
 import { useMetadataRefreshNonce } from "./useMetadataRefreshNonce.js";

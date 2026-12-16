@@ -33,9 +33,9 @@ import {
   DashboardSchema,
   DashboardWidgetSchema,
   ReportSchema,
-  resolveI18nLabel,
   type I18nLabel,
 } from '@objectstack/spec/ui';
+import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
 import type { DestructiveChangeIssue, RegisteredErrorCode } from '@objectstack/spec/api';
 import { errorCodeIs } from '@object-ui/types';
 import type { NavTargetLabelResolver } from '@object-ui/layout';
