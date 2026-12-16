@@ -57,7 +57,7 @@ import { resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { useLocalization } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { extractWriteErrorMessage, useAdapter, useMetadata } from '@object-ui/react';
-import { AlertCircle, Info, Loader2 } from 'lucide-react';
+import { AlertCircle, Check, Info, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { membershipOrganization } from '../../../metadata-admin/organization-members.js';
 import {
@@ -660,14 +660,18 @@ function AddExceptionDialog({
                     aria-selected={userId === p.id}
                     onClick={() => setUserId(p.id)}
                     className={cn(
-                      'flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted/50',
-                      userId === p.id && 'bg-muted font-medium',
+                      'flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm',
+                      userId === p.id ? 'bg-primary/10 font-medium hover:bg-primary/15' : 'hover:bg-muted/50',
                     )}
                     data-testid="permission-set-exceptions-add-option"
                     data-user={p.id}
                   >
                     <span className="min-w-0 truncate">{p.label}</span>
                     {p.email && p.email !== p.label && <span className="min-w-0 truncate text-xs text-muted-foreground">{p.email}</span>}
+                    {/* The selection reads at a glance: a tint plus a check, never the hover shade alone. */}
+                    {userId === p.id && (
+                      <Check className="ml-auto h-4 w-4 shrink-0 text-primary" aria-hidden="true" data-testid="permission-set-exceptions-add-option-check" />
+                    )}
                   </button>
                 ))
               )}

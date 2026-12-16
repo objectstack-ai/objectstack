@@ -51,6 +51,19 @@ import { NewSetDialog } from './SetFormDialogs.js';
 /** The create address below the list (`permission/new`): the list with the new-set form open. */
 export const NEW_SET_SEGMENT = 'new';
 
+/**
+ * Whether every person a set reaches holds it by a platform grant: the server
+ * counts those in `_holderCount` and never in `_directHolderCount`
+ * (`isSystemPermissionSetGrant`), so a set no position uses, with no personal
+ * exception and still a holder, is held by the platform's grant alone (the
+ * administrator of a fresh environment holding 管理员 — 完全访问).
+ */
+export function isSystemGrantOnly(set: ServedPermissionSetUsage): boolean {
+  const count = setHolderCountOf(set);
+  const used = usedByPositionsOf(set);
+  return count !== null && count > 0 && used !== null && used.length === 0 && directHolderCountOf(set) === 0;
+}
+
 /** The people a set reaches as a row says it: the count, or "—" (never 0 for a count nobody measured). */
 export function SetPeople({ set, c }: { set: ServedPermissionSetUsage; c: PermissionSetsC }): React.ReactElement {
   const count = setHolderCountOf(set);
@@ -61,6 +74,10 @@ export function SetPeople({ set, c }: { set: ServedPermissionSetUsage; c: Permis
       {count === null || guestOnly ? (
         <span className="text-muted-foreground" title={count === null ? c('people.unknown') : undefined}>
           —
+        </span>
+      ) : isSystemGrantOnly(set) ? (
+        <span className="tabular-nums" title={c('people.systemGrantTitle')} data-testid="permission-set-system-grant">
+          {c('people.systemGrant', { n: count })}
         </span>
       ) : (
         <span className="tabular-nums">{count}</span>

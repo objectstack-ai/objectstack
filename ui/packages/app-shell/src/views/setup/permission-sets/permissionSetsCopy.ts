@@ -38,6 +38,9 @@ const EN = {
   'list.high': 'High privilege',
   'list.highTitle': 'Holds system functions, view/modify all, delete, transfer or export',
   'people.unknown': 'No count: you may not read who holds positions, or no organization is active.',
+  'people.systemGrant': '{n} (system grant)',
+  'people.systemGrantTitle':
+    'The platform grants this set itself (for example to the administrator who set up the environment); no position and no personal exception gives it.',
 
   'page.crumb': 'Permission sets',
   'page.usage': 'Used by {positions} positions, {people} people',
@@ -286,6 +289,8 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'list.high': '高权限',
   'list.highTitle': '含系统功能、查看全部/修改全部、删除、转移或导出',
   'people.unknown': '没有人数：你可能无权查看谁担任岗位，或当前没有选中组织。',
+  'people.systemGrant': '{n}（系统授予）',
+  'people.systemGrantTitle': '由平台直接授予（例如创建环境的管理员），不经过岗位，也不是个人例外。',
 
   'page.crumb': '权限集',
   'page.usage': '用于 {positions} 个岗位、{people} 人',
