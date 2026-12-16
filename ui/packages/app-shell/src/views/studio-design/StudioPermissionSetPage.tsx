@@ -249,6 +249,7 @@ export function StudioPermissionSetPage({
     : canAuthor
       ? null
       : t('engine.edit.capabilityReadOnly', locale);
+  const newSimilarReasonId = React.useId();
 
   const [explainOpen, setExplainOpen] = React.useState(false);
 
@@ -346,6 +347,7 @@ export function StudioPermissionSetPage({
                   data-testid="access-new-similar"
                   disabled={newSimilarBlocked !== null || newSimilarOpen}
                   title={newSimilarBlocked ?? t('perm.clone.hint', locale)}
+                  aria-describedby={newSimilarBlocked !== null ? newSimilarReasonId : undefined}
                   onSelect={() => {
                     setStrip(null);
                     setNewSimilarOpen(true);
@@ -354,6 +356,17 @@ export function StudioPermissionSetPage({
                   <Copy className="mr-2 h-3.5 w-3.5" />
                   {t('perm.clone.action', locale)}
                 </DropdownMenuItem>
+              )}
+              {/* A disabled item takes no hover, so its `title` never shows:
+                  the reason is drawn as text under it, aligned with its label. */}
+              {readOnly && newSimilarBlocked !== null && (
+                <p
+                  id={newSimilarReasonId}
+                  data-testid="access-new-similar-reason"
+                  className="max-w-64 pb-1.5 pl-10 pr-2 text-xs leading-snug text-muted-foreground"
+                >
+                  {newSimilarBlocked}
+                </p>
               )}
               {parts.menuItems}
             </>
