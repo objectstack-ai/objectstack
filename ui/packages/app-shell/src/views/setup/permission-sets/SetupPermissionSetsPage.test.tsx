@@ -29,6 +29,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { SidebarProvider } from '@object-ui/components';
 import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
@@ -140,6 +141,7 @@ function served(over: Partial<SetupPermissionSetsData> = {}): SetupPermissionSet
 }
 
 import { SetupPermissionSetsPage } from './SetupPermissionSetsPage';
+import { ShellPageActionsScope, ShellSidebarExpandFallback } from '../../../layout/ShellPageActions';
 
 const BASE = '/apps/com.objectstack.setup/component/security/access-directory/permission';
 
@@ -359,5 +361,51 @@ describe('[#41280] the read-only admin', () => {
     mount('/south_export/objects');
     expect(screen.queryByTestId('permission-set-edit')).toBeNull();
     for (const box of screen.getAllByTestId(/permission-set-flag-/)) expect(box).toBeDisabled();
+  });
+});
+
+/**
+ * objectstack#41585 — inside the shell with the sidebar collapsed, the
+ * permission-set page's crumb row leads with the sidebar's expand button, so
+ * the shell's corner fallback (which takes no room) stays away from the crumbs.
+ */
+describe('[#41585] the sidebar expand button in the permission-set page header', () => {
+  function mountShelled(path: string, open: boolean) {
+    return render(
+      <SidebarProvider defaultOpen={open}>
+        <ShellPageActionsScope on={false} sidebarExpand>
+          <ShellSidebarExpandFallback />
+          <MemoryRouter initialEntries={[`${BASE}${path}`]}>
+            <Routes>
+              <Route path={`${BASE}/*`} element={<SetupPermissionSetsPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ShellPageActionsScope>
+      </SidebarProvider>,
+    );
+  }
+
+  it('collapsed: the crumb row draws the expand button first, and the corner fallback is absent', () => {
+    mountShelled('/south_export/objects', false);
+    const row = screen.getByTestId('permission-set-page-crumb-row');
+    const button = within(row).getByTestId('shell-sidebar-expand');
+    expect(row.firstElementChild).toBe(button);
+    expect(screen.getAllByTestId('shell-sidebar-expand')).toHaveLength(1);
+    expect(screen.queryByTestId('shell-sidebar-expand-fallback')).toBeNull();
+  });
+
+  it('CONTROL — a route state with no header (the loading page) still gets the corner fallback', () => {
+    data = served({ loading: true });
+    mountShelled('/south_export/objects', false);
+    expect(screen.queryByTestId('permission-set-page')).toBeNull();
+    expect(screen.getByTestId('shell-sidebar-expand-fallback')).toBeInTheDocument();
+  });
+
+  it('open: no expand button and no fallback; the crumbs are unchanged', () => {
+    mountShelled('/south_export/objects', true);
+    const row = screen.getByTestId('permission-set-page-crumb-row');
+    expect(screen.queryByTestId('shell-sidebar-expand')).toBeNull();
+    expect(screen.queryByTestId('shell-sidebar-expand-fallback')).toBeNull();
+    expect(within(row).getByTestId('permission-set-page-crumb')).toHaveTextContent(ZH['page.crumb']);
   });
 });
