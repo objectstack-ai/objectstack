@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { getMetadataCreateSeed, listMetadataCreateSeedTypes } from '@objectstack/spec/kernel';
+import { getMetadataCreateSeed, listMetadataCreateSeedTypes } from '@objectstack/spec/browser-safe';
 import type { MetadataResourceConfig } from './registry.js';
 
 /**

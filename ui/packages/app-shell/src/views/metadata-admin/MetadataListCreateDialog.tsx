@@ -27,7 +27,7 @@
 
 import * as React from 'react';
 import { toast } from 'sonner';
-import { customizationNamespace } from '@objectstack/spec/kernel';
+import { customizationNamespace } from '@objectstack/spec/browser-safe';
 
 import { CreateItemDialog } from '../studio-design/CreateItemDialog.js';
 import { CreateTakenNotice, findTakenIdentifier } from '../studio-design/StudioPillarKit.js';

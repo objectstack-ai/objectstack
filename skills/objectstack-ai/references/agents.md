@@ -21,8 +21,7 @@ export default defineAgent({
 
 - **`description`** is display text for the administrators who choose or
   review the agent. It is never the prompt: `instructions` is.
-- **Required**: `name`, `label` and `instructions`. Every other key may be
-  omitted.
+- **Required**: `name`, `label` and `instructions`.
 - **`writeBack`** names where a run's final answer is written: that field of
   the record the run was given, or nothing. `object` must exist and `field`
   must be a field it declares of type `text`, `textarea` or `markdown`. Publish
@@ -38,12 +37,19 @@ export default defineAgent({
   create), a string or a `P` literal (objectstack-formula):
   `"previous.status != 'escalated' && record.status == 'escalated'"`. Blank is
   refused; one that faults at a save starts nothing and is logged.
-- **An update that changed only the write-back field starts no run.** No other
-  chain bound exists yet: two agents whose triggers include updates of one
-  object keep starting each other unless each has a `condition` the other's
-  answer leaves false. The open edition saves a trigger and runs nothing: a
-  host provides the runner, and `requires` lists `triggers` (and `automation`
-  for a `condition`).
+- **An update that changed only the write-back field starts no run.** The open
+  edition saves a trigger and runs nothing: a host provides the runner, and
+  `requires` lists `triggers` (and `automation` for a `condition`).
+- **A chain of runs is bounded.** What a run writes, directly or through a
+  hook, flow or approval step, does not start that agent again. It may start
+  another, up to five runs in a chain; a save that a bound stops is handed to
+  the host as a refusal. A decision that names a person (signed-in session or
+  action link) ends the chain, so the count restarts; one by API key keeps it.
+  The cap is per chain, and a person's edit starts a chain for each agent it
+  triggers: two agents whose triggers include updates of one object answer
+  each other for up to ten runs on each edit. No bound here stops a chain that
+  spreads across records (the rate on one record and any budget are the
+  host's ☁️). Give each agent a `condition` the other's answer leaves false.
 - **`skills`** take `ask`-surface skills (`surface` `'ask'` or `'both'`); a name
   no skill carries is refused at publish and at install.
 - **Refused on a package's agent**, at build, publish and install

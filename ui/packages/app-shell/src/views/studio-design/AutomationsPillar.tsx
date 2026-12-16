@@ -702,7 +702,7 @@ export function AutomationsPillar({
           setError(refusal);
           return { kind: 'refused', reason: refusal.message };
         }
-        const declared = overrideDraftBody(body, custom.base, custom.basedOn);
+        const declared = await overrideDraftBody(body, custom.base, custom.basedOn);
         if (declared === null) {
           const refusal = { message: tFormat('engine.studio.customize.noVersion', locale, { package: custom.baseLabel }) };
           setError(refusal);
