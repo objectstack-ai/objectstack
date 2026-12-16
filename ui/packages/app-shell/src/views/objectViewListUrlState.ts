@@ -25,6 +25,7 @@ import {
     type ListStatePatch,
     type ListUrlFieldGate,
     type ListUrlState,
+    type ListUrlStateSchemas,
     type ListSortRule,
 } from './userFilterUrlState.js';
 import {
@@ -142,6 +143,7 @@ export function useObjectViewListUrlState({
     user,
     searchParams,
     setSearchParams,
+    listUrlSchemas,
 }: {
     objectName: string | undefined;
     objectDef: ConsoleObjectViewProps['objects'][number];
@@ -158,6 +160,11 @@ export function useObjectViewListUrlState({
     user: ReturnType<typeof useAuth>['user'];
     searchParams: URLSearchParams;
     setSearchParams: SetURLSearchParams;
+    /**
+     * The spec schemas the URL's list state is judged by, read by the caller
+     * through `useSpecUiRenderSchemas` (#40029).
+     */
+    listUrlSchemas: ListUrlStateSchemas;
 }) {
     /**
      * objectui#11860 — the list's toolbar state in the URL: the Filter panel's
@@ -271,7 +278,7 @@ export function useObjectViewListUrlState({
         const reset = resetPendingRef.current || takeDocumentReload();
         resetPendingRef.current = false;
         if (carried && carried !== ownListParamsRef.current && !reset) {
-            const state = parseListStateParams(searchParams, acceptField);
+            const state = parseListStateParams(searchParams, acceptField, listUrlSchemas);
             const carriedConditions = linkFilterConditionCount(searchParams);
             const refusedLinkFilter = carriedConditions > 0
                 && (state.filters?.conditions.length ?? 0) < carriedConditions;
@@ -290,7 +297,7 @@ export function useObjectViewListUrlState({
                     filters: acceptStoredFilters(seedDraft.filters, acceptField) as ListUrlState['filters'],
                     search: seedDraft.search || undefined,
                     sort: acceptStoredSort(seedDraft.sort, acceptField),
-                    grouping: acceptGroupingConfig(seedDraft.grouping, acceptField),
+                    grouping: acceptGroupingConfig(seedDraft.grouping, acceptField, listUrlSchemas),
                 },
                 reset,
             };

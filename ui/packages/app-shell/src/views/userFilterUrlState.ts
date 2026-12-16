@@ -57,8 +57,8 @@
  *   is dropped, and the list opens on page 1.
  */
 
-import { GroupingConfigSchema, ListViewSchema, ViewFilterRuleSchema } from '@objectstack/spec/ui';
 import type { GroupingConfig, ViewFilterRule } from '@objectstack/spec/ui';
+import type { SpecUiRenderSchemas } from '@object-ui/react';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
 import { toFilterGroup } from '@object-ui/plugin-view/core';
 import { foldFilterGroupToSpecRules } from './viewFilterFold.js';
@@ -185,8 +185,16 @@ export interface ListUrlState {
  */
 export type ListUrlFieldGate = (field: string) => boolean;
 
-const SORT_ENTRY_SCHEMA = ListViewSchema.shape.sort.unwrap().element;
-const GROUPING_LEVEL_SCHEMA = GroupingConfigSchema.shape.fields.element;
+/**
+ * The spec schemas the URL's list state is judged by. They are handed in,
+ * loaded on demand (`useSpecUiRenderSchemas`, #40029), so the spec's schema
+ * graph stays off the console's first load; each piece is judged by the same
+ * schema as before.
+ */
+export type ListUrlStateSchemas = Pick<
+  SpecUiRenderSchemas,
+  'GroupingConfigSchema' | 'ListViewSchema' | 'ViewFilterRuleSchema'
+>;
 
 function parseJson(raw: string | null): unknown {
   if (!raw) return undefined;
@@ -197,14 +205,18 @@ function parseJson(raw: string | null): unknown {
   }
 }
 
-function parseFilterParam(raw: string | null, acceptField: ListUrlFieldGate): FilterBuilderRowGroup | undefined {
+function parseFilterParam(
+  raw: string | null,
+  acceptField: ListUrlFieldGate,
+  schemas: ListUrlStateSchemas,
+): FilterBuilderRowGroup | undefined {
   const parsed = parseJson(raw);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
   const { logic, conditions } = parsed as { logic?: unknown; conditions?: unknown };
   if ((logic !== 'and' && logic !== 'or') || !Array.isArray(conditions)) return undefined;
   const rules: ViewFilterRule[] = [];
   for (const condition of conditions) {
-    const rule = ViewFilterRuleSchema.safeParse(condition);
+    const rule = schemas.ViewFilterRuleSchema.safeParse(condition);
     if (rule.success && acceptField(rule.data.field)) rules.push(rule.data);
   }
   if (rules.length === 0) return undefined;
@@ -214,12 +226,17 @@ function parseFilterParam(raw: string | null, acceptField: ListUrlFieldGate): Fi
   return { ...toFilterGroup(rules), logic };
 }
 
-function parseSortParam(raw: string | null, acceptField: ListUrlFieldGate): ListSortRule[] | undefined {
+function parseSortParam(
+  raw: string | null,
+  acceptField: ListUrlFieldGate,
+  schemas: ListUrlStateSchemas,
+): ListSortRule[] | undefined {
   const parsed = parseJson(raw);
   if (!Array.isArray(parsed)) return undefined;
+  const sortEntrySchema = schemas.ListViewSchema.shape.sort.unwrap().element;
   const sort: ListSortRule[] = [];
   for (const entry of parsed) {
-    const item = SORT_ENTRY_SCHEMA.safeParse(entry);
+    const item = sortEntrySchema.safeParse(entry);
     if (item.success && acceptField(item.data.field)) {
       sort.push({ field: item.data.field, order: item.data.order });
     }
@@ -230,7 +247,11 @@ function parseSortParam(raw: string | null, acceptField: ListUrlFieldGate): List
   return parsed.length === 0 || sort.length > 0 ? sort : undefined;
 }
 
-function parseGroupingParam(raw: string | null, acceptField: ListUrlFieldGate): GroupingConfig | undefined {
+function parseGroupingParam(
+  raw: string | null,
+  acceptField: ListUrlFieldGate,
+  schemas: ListUrlStateSchemas,
+): GroupingConfig | undefined {
   const parsed = parseJson(raw);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
   const { fields } = parsed as { fields?: unknown };
@@ -238,15 +259,16 @@ function parseGroupingParam(raw: string | null, acceptField: ListUrlFieldGate): 
   // Level by level, as the sort is read entry by entry: a level the spec
   // refuses, or one naming a field the caller does not accept, is dropped and
   // the levels around it keep their order.
+  const levelSchema = schemas.GroupingConfigSchema.shape.fields.element;
   const levels: GroupingConfig['fields'] = [];
   for (const entry of fields) {
-    const level = GROUPING_LEVEL_SCHEMA.safeParse(entry);
+    const level = levelSchema.safeParse(entry);
     if (level.success && acceptField(level.data.field)) levels.push(level.data);
   }
   if (levels.length === 0) return undefined;
   // The envelope is the spec's too: a key `GroupingConfigSchema` does not
   // declare beside `fields` drops the whole value.
-  const config = GroupingConfigSchema.safeParse({ ...parsed, fields: levels });
+  const config = schemas.GroupingConfigSchema.safeParse({ ...parsed, fields: levels });
   return config.success ? config.data : undefined;
 }
 
@@ -254,8 +276,12 @@ function parseGroupingParam(raw: string | null, acceptField: ListUrlFieldGate): 
  * objectstack#35955 — a grouping held outside the address (the list's draft)
  * through the same level-by-level checks the `uf__group` param gets.
  */
-export function acceptGroupingConfig(value: unknown, acceptField: ListUrlFieldGate): GroupingConfig | undefined {
-  return value ? parseGroupingParam(JSON.stringify(value), acceptField) : undefined;
+export function acceptGroupingConfig(
+  value: unknown,
+  acceptField: ListUrlFieldGate,
+  schemas: ListUrlStateSchemas,
+): GroupingConfig | undefined {
+  return value ? parseGroupingParam(JSON.stringify(value), acceptField, schemas) : undefined;
 }
 
 /**
@@ -265,15 +291,16 @@ export function acceptGroupingConfig(value: unknown, acceptField: ListUrlFieldGa
 export function parseListStateParams(
   searchParams: URLSearchParams,
   acceptField: ListUrlFieldGate,
+  schemas: ListUrlStateSchemas,
 ): ListUrlState {
   const state: ListUrlState = {};
-  const filters = parseFilterParam(searchParams.get(LIST_FILTER_PARAM), acceptField);
+  const filters = parseFilterParam(searchParams.get(LIST_FILTER_PARAM), acceptField, schemas);
   if (filters) state.filters = filters;
   const search = searchParams.get(LIST_SEARCH_PARAM);
   if (search) state.search = search;
-  const sort = parseSortParam(searchParams.get(LIST_SORT_PARAM), acceptField);
+  const sort = parseSortParam(searchParams.get(LIST_SORT_PARAM), acceptField, schemas);
   if (sort) state.sort = sort;
-  const grouping = parseGroupingParam(searchParams.get(LIST_GROUP_PARAM), acceptField);
+  const grouping = parseGroupingParam(searchParams.get(LIST_GROUP_PARAM), acceptField, schemas);
   if (grouping) state.grouping = grouping;
   return state;
 }

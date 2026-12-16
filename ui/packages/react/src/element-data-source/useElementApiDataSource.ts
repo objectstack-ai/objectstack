@@ -28,7 +28,9 @@
  * credential key, a `method` other than `GET`, a malformed `path` — is
  * `refused` here with the spec's own message, and no request is sent. There is
  * no second, hand-kept same-origin rule in this repo to drift from the
- * contract's.
+ * contract's. The schema is loaded on demand (`useSpecUiRenderSchemas`,
+ * #40029): a node that carries an API binding suspends until it has loaded;
+ * a node without one never waits for it.
  *
  * A `dataSource` that is not an API binding (absent, or the object binding
  * `useElementDataSource` reads) is `absent` here: the two shapes are told apart
@@ -105,6 +107,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ElementApiDataSourceSchema, type ElementApiDataSource } from '@objectstack/spec/ui';
+import { useSpecUiRenderSchemasWhen, type SpecUiRenderSchemas } from '../useSpecUiRenderSchemas.js';
 import { SchemaRendererContext, type ApiFetch } from '../context/SchemaRendererContext.js';
 import { isConfigBag } from '../utils/configBag.js';
 import { subscribeDataChanges } from '../data-invalidation.js';
@@ -145,14 +148,28 @@ export function isElementApiDataSourceShape(value: unknown): boolean {
  * `refused` with the spec's message when the spec refuses it, otherwise the
  * parsed binding.
  */
-export function judgeElementApiDataSource(
-  value: unknown,
-):
+export function judgeElementApiDataSource(value: unknown): ElementApiDataSourceVerdict {
+  return judgeElementApiDataSourceWith({ ElementApiDataSourceSchema }, value);
+}
+
+/** What {@link judgeElementApiDataSource} answers. */
+export type ElementApiDataSourceVerdict =
   | { status: 'absent' }
   | { status: 'refused'; error: string }
-  | { status: 'parsed'; config: ElementApiDataSource } {
+  | { status: 'parsed'; config: ElementApiDataSource };
+
+/**
+ * {@link judgeElementApiDataSource}, with the schema handed in: the form a
+ * render uses, reading the schema through `useSpecUiRenderSchemas` so the
+ * spec's schema graph stays off the first load (#40029). Same verdict, same
+ * schema.
+ */
+export function judgeElementApiDataSourceWith(
+  schemas: Pick<SpecUiRenderSchemas, 'ElementApiDataSourceSchema'>,
+  value: unknown,
+): ElementApiDataSourceVerdict {
   if (!isElementApiDataSourceShape(value)) return { status: 'absent' };
-  const parsed = ElementApiDataSourceSchema.safeParse(value);
+  const parsed = schemas.ElementApiDataSourceSchema.safeParse(value);
   if (!parsed.success) {
     return {
       status: 'refused',
@@ -422,9 +439,13 @@ export function useElementApiDataSource(schema: unknown): UseElementApiDataSourc
   // Keyed on the binding's CONTENT, never on its identity (AGENTS.md #10): a
   // re-render that hands over an equal binding is the same read.
   const bindingKey = isElementApiDataSourceShape(raw) ? JSON.stringify(raw) : '';
-  const judged = useMemo(
-    () => judgeElementApiDataSource(bindingKey ? JSON.parse(bindingKey) : undefined),
-    [bindingKey],
+  // The binding is judged by the spec's schema, loaded on demand (#40029): a
+  // node that carries an API binding suspends until it has loaded, and a node
+  // without one never waits for it.
+  const schemas = useSpecUiRenderSchemasWhen(bindingKey !== '');
+  const judged = useMemo<ElementApiDataSourceVerdict>(
+    () => (bindingKey && schemas ? judgeElementApiDataSourceWith(schemas, JSON.parse(bindingKey)) : { status: 'absent' }),
+    [bindingKey, schemas],
   );
   const url = judged.status === 'parsed' ? judged.config.read.url : '';
   const path = judged.status === 'parsed' ? judged.config.path : undefined;

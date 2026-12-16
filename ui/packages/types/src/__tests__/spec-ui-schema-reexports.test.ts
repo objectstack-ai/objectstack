@@ -127,6 +127,11 @@ const DROPPED_SCHEMA_EXPORTS = [
   // nothing. The mode vocabulary's runtime value is `THEME_MODES` (a local
   // tuple, deliberately exported as a VALUE — the #2561 erasure cannot recur
   // for it).
+  // Action — kept by #2561 decision (a), dropped by objectstack#40029 batch 10
+  // (ruling 7768968688): unused here, yet this one re-export kept the whole
+  // `@objectstack/spec/ui` graph (~110 KB gzip) on the console's first load.
+  // `ACTION_LOCATIONS` stays, read from the zod-free `@objectstack/spec/browser-safe`.
+  'ActionLocationSchema',
 ];
 
 /**
@@ -185,7 +190,6 @@ describe('spec/ui …Schema re-exports (#2561, decision (a))', () => {
     expect(Types.ObjectStackSchema).toBeDefined();
     expect(Types.SpecReportSchema).toBeDefined();
     expect(Types.ACTION_LOCATIONS).toBeDefined();
-    expect(Types.ActionLocationSchema).toBeDefined();
   });
 
   it('source: no spec/ui zod value hides inside an `export type` block', () => {

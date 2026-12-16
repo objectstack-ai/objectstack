@@ -20,7 +20,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { GroupingConfigSchema, ViewFilterRuleSchema } from '@objectstack/spec/ui';
+import { GroupingConfigSchema, ListViewSchema, ViewFilterRuleSchema } from '@objectstack/spec/ui';
 import type { FilterBuilderRowGroup, GroupingConfigValue, SortItem } from '@object-ui/components';
 import {
   LIST_FILTER_PARAM,
@@ -36,6 +36,8 @@ import {
 
 const FIELDS = new Set(['priority', 'status', 'due_date', 'amount', 'archived_at', 'name']);
 const acceptKnown = (field: string) => FIELDS.has(field);
+// The schemas the console reads through `useSpecUiRenderSchemas` (#40029).
+const listUrlSchemas = { GroupingConfigSchema, ListViewSchema, ViewFilterRuleSchema };
 
 /** Through a real query string, the way a link carries it. */
 function viaLink(params: URLSearchParams): URLSearchParams {
@@ -62,6 +64,7 @@ describe('the Filter panel round-trips through `uf__filter` (objectui#11860)', (
     const state = parseListStateParams(
       viaLink(applyListStateParams(new URLSearchParams(), { filters: group })),
       acceptKnown,
+      listUrlSchemas,
     );
     expect(state.filters?.logic).toBe('and');
     expect(rowsOf(state.filters)).toEqual([
@@ -90,6 +93,7 @@ describe('the Filter panel round-trips through `uf__filter` (objectui#11860)', (
     const state = parseListStateParams(
       viaLink(applyListStateParams(new URLSearchParams(), { filters: group })),
       acceptKnown,
+      listUrlSchemas,
     );
     expect(state.filters?.logic).toBe('or');
     expect(rowsOf(state.filters)).toHaveLength(2);
@@ -127,7 +131,7 @@ describe('the Filter panel round-trips through `uf__filter` (objectui#11860)', (
 
 describe('a malformed or stale `uf__filter` is dropped, and nothing throws (objectui#11860)', () => {
   const read = (raw: string, accept = acceptKnown) =>
-    parseListStateParams(new URLSearchParams({ [LIST_FILTER_PARAM]: raw }), accept).filters;
+    parseListStateParams(new URLSearchParams({ [LIST_FILTER_PARAM]: raw }), accept, listUrlSchemas).filters;
 
   it('a value that is not JSON', () => {
     expect(read('{not json')).toBeUndefined();
@@ -186,7 +190,7 @@ describe('the sort and the search term (objectui#11860)', () => {
       { field: 'due_date', order: 'asc' },
       { field: 'name', order: 'desc' },
     ]);
-    expect(parseListStateParams(viaLink(params), acceptKnown).sort).toEqual([
+    expect(parseListStateParams(viaLink(params), acceptKnown, listUrlSchemas).sort).toEqual([
       { field: 'due_date', order: 'asc' },
       { field: 'name', order: 'desc' },
     ]);
@@ -195,7 +199,7 @@ describe('the sort and the search term (objectui#11860)', () => {
   it('a cleared sort is carried as an empty list — it differs from the view default', () => {
     const params = applyListStateParams(new URLSearchParams(), { sort: [] });
     expect(params.get(LIST_SORT_PARAM)).toBe('[]');
-    expect(parseListStateParams(viaLink(params), acceptKnown).sort).toEqual([]);
+    expect(parseListStateParams(viaLink(params), acceptKnown, listUrlSchemas).sort).toEqual([]);
   });
 
   it('a sort entry the spec refuses or naming a field not accepted is dropped', () => {
@@ -204,19 +208,19 @@ describe('the sort and the search term (objectui#11860)', () => {
       { field: 'name', order: 'sideways' },
       { field: 'due_date', order: 'desc' },
     ]);
-    expect(parseListStateParams(new URLSearchParams({ [LIST_SORT_PARAM]: raw }), acceptKnown).sort).toEqual([
+    expect(parseListStateParams(new URLSearchParams({ [LIST_SORT_PARAM]: raw }), acceptKnown, listUrlSchemas).sort).toEqual([
       { field: 'due_date', order: 'desc' },
     ]);
     expect(
-      parseListStateParams(new URLSearchParams({ [LIST_SORT_PARAM]: '[{"field":"ghost","order":"asc"}]' }), acceptKnown).sort,
+      parseListStateParams(new URLSearchParams({ [LIST_SORT_PARAM]: '[{"field":"ghost","order":"asc"}]' }), acceptKnown, listUrlSchemas).sort,
     ).toBeUndefined();
-    expect(parseListStateParams(new URLSearchParams({ [LIST_SORT_PARAM]: 'name desc' }), acceptKnown).sort).toBeUndefined();
+    expect(parseListStateParams(new URLSearchParams({ [LIST_SORT_PARAM]: 'name desc' }), acceptKnown, listUrlSchemas).sort).toBeUndefined();
   });
 
   it('the search term round-trips verbatim, the characters a query string treats as structure included', () => {
     const term = 'Smith & Sons + 50%, "quoted"';
     const params = applyListStateParams(new URLSearchParams(), { search: term });
-    expect(parseListStateParams(viaLink(params), acceptKnown).search).toBe(term);
+    expect(parseListStateParams(viaLink(params), acceptKnown, listUrlSchemas).search).toBe(term);
   });
 
   it('an empty piece deletes its param, and an absent piece is left alone', () => {
@@ -241,12 +245,12 @@ describe('the toolbar grouping round-trips through `uf__group` (objectui#11860)'
     expect(GroupingConfigSchema.parse(emitted)).toEqual(emitted);
     const params = applyListStateParams(new URLSearchParams(), { grouping: emitted });
     expect(JSON.parse(params.get(LIST_GROUP_PARAM)!)).toEqual(emitted);
-    expect(parseListStateParams(viaLink(params), acceptKnown).grouping).toEqual(emitted);
+    expect(parseListStateParams(viaLink(params), acceptKnown, listUrlSchemas).grouping).toEqual(emitted);
   });
 
   it('a level that leaves out `order` and `collapsed` reads back with the spec defaults', () => {
     const params = new URLSearchParams({ [LIST_GROUP_PARAM]: JSON.stringify({ fields: [{ field: 'status' }] }) });
-    expect(parseListStateParams(params, acceptKnown).grouping).toEqual({
+    expect(parseListStateParams(params, acceptKnown, listUrlSchemas).grouping).toEqual({
       fields: [{ field: 'status', order: 'asc', collapsed: false }],
     });
   });
@@ -261,7 +265,7 @@ describe('the toolbar grouping round-trips through `uf__group` (objectui#11860)'
         { field: 'due_date' },
       ],
     });
-    expect(parseListStateParams(new URLSearchParams({ [LIST_GROUP_PARAM]: raw }), acceptKnown).grouping).toEqual({
+    expect(parseListStateParams(new URLSearchParams({ [LIST_GROUP_PARAM]: raw }), acceptKnown, listUrlSchemas).grouping).toEqual({
       fields: [
         { field: 'status', order: 'desc', collapsed: true },
         { field: 'due_date', order: 'asc', collapsed: false },
@@ -271,7 +275,7 @@ describe('the toolbar grouping round-trips through `uf__group` (objectui#11860)'
 
   it('a value that is not JSON, not the spec envelope, or left with no level carries no grouping', () => {
     const read = (raw: string) =>
-      parseListStateParams(new URLSearchParams({ [LIST_GROUP_PARAM]: raw }), acceptKnown).grouping;
+      parseListStateParams(new URLSearchParams({ [LIST_GROUP_PARAM]: raw }), acceptKnown, listUrlSchemas).grouping;
     expect(read('{not json')).toBeUndefined();
     expect(read('status')).toBeUndefined();
     expect(read(JSON.stringify([{ field: 'status' }]))).toBeUndefined();

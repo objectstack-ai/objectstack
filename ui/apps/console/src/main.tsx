@@ -17,6 +17,7 @@ import {
   registerServiceWorker,
 } from '@object-ui/mobile';
 import { registerPlaceholders } from '@object-ui/components';
+import { loadSpecUiRenderSchemas } from '@object-ui/react';
 import { initSentry, initRuntimeConfig, getProductName, getProductShortName, getFaviconUrl, getPwaDescription, getPwaThemeColor } from '@object-ui/app-shell';
 import { loadLanguage } from './loadLanguage';
 import { loadLocales } from './loadLocales';
@@ -95,6 +96,14 @@ const CONSOLE_SCOPE = new URL(withConsoleBaseRootRelative('/'), window.location.
 // session has answered (`./lib/early-discovery.ts`). Its failure is the
 // adapter's to report; here it is absorbed.
 void readConsoleDiscovery(SERVER_BASE).catch(() => undefined);
+
+// The `@objectstack/spec/ui` schemas a first render parses with (a page
+// element's or a navigation entry's API binding, the AI inquiry page's copy, a
+// list's URL state), started on every boot and not awaited (#40029, ruling
+// 7768968688). They are off the first load; a render that needs one before
+// this load lands suspends on it (`useSpecUiRenderSchemas`). A failed load is
+// absorbed here: the render that needs the schemas asks again.
+void loadSpecUiRenderSchemas().catch(() => undefined);
 
 // The third entry seeds the UI language from the server's resolved locale for
 // the signed-in caller (objectui#4035). It joins this existing gate rather than adding one of its
