@@ -66,6 +66,7 @@ import { ptBR } from './pt-BR.js';
 import { ru } from './ru.js';
 import { de } from './de.js';
 import { ko } from './ko.js';
+import { SetupAppTranslations } from './setup.translation.js';
 
 const LOCALES = { en, 'zh-CN': zhCN, 'ja-JP': jaJP, 'es-ES': esES, 'zh-Hant': zhHant, ar, fr, 'pt-BR': ptBR, ru, de, ko } as const;
 
@@ -388,5 +389,34 @@ describe('the default locale bundle serves the declared source string verbatim',
       'en.ts no longer matches the declared source in dashboards.system_overview — '
         + 'edit the bundle to the source string (this half is hand-authored; do NOT regenerate it)',
     ).toEqual([]);
+  });
+});
+
+// ── The workbench's package name, per locale ─────────────────────────────────
+//
+// Setup's installed-apps list and Studio's package switcher draw a package by
+// `packages['<manifest id>'].name` (`TranslationData.packages`), falling back
+// to the manifest's English `name`. The workbench package
+// (`com.objectstack.workbench`) is labelled here, so a bundle without the row
+// listed the workbench as "Workbench" beside a launcher that calls the same app
+// 工作台. Each served bundle names the package by the word it already uses for
+// `apps.workbench.label`, and a new locale bundle without the row turns red.
+describe('every locale bundle names the workbench package', () => {
+  const WORKBENCH_PACKAGE_ID = 'com.objectstack.workbench';
+
+  it('the served bundle set is the locale set this file checks', () => {
+    expect(Object.keys(SetupAppTranslations).sort()).toEqual(Object.keys(LOCALES).sort());
+  });
+
+  for (const [locale, data] of Object.entries(SetupAppTranslations)) {
+    it(`${locale} — packages['${WORKBENCH_PACKAGE_ID}'].name is the bundle's own apps.workbench.label`, () => {
+      const appLabel = data.apps?.workbench?.label;
+      expect(appLabel, `${locale} carries no apps.workbench.label`).toBeTypeOf('string');
+      expect(data.packages?.[WORKBENCH_PACKAGE_ID]?.name).toBe(appLabel);
+    });
+  }
+
+  it('en names the package by the app document\'s declared label', () => {
+    expect(SetupAppTranslations.en.packages?.[WORKBENCH_PACKAGE_ID]?.name).toBe(WORKBENCH_APP.label);
   });
 });

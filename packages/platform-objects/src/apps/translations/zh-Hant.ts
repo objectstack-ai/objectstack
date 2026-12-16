@@ -191,6 +191,12 @@ export const zhHant: TranslationData = {
     },
   },
 
+  // The package-name overlay Setup's installed-apps list and Studio's package
+  // switcher draw (`TranslationData.packages`): same word as `apps.workbench.label`.
+  packages: {
+    'com.objectstack.workbench': { name: '工作台' },
+  },
+
   dashboards: {
     system_overview: {
       label: '系統概覽',

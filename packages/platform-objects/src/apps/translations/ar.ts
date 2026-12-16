@@ -191,6 +191,12 @@ export const ar: TranslationData = {
     },
   },
 
+  // The package-name overlay Setup's installed-apps list and Studio's package
+  // switcher draw (`TranslationData.packages`): same word as `apps.workbench.label`.
+  packages: {
+    'com.objectstack.workbench': { name: 'منضدة العمل' },
+  },
+
   dashboards: {
     system_overview: {
       label: 'نظرة عامة على النظام',
