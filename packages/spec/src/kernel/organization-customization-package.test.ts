@@ -1,9 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * ADR-0146 D3 as amended 2026-12-09 (merge questions 17, 18, 20) — the
- * organization customization package's fixed constants, and the request and
- * answer of its ensure door, as table tests.
+ * ADR-0146 D3 as amended 2026-12-09 (merge questions 17 and 18) — the
+ * organization customization package's fixed constants, as table tests. The
+ * request and answer of its ensure door are pinned in
+ * `../api/package-lifecycle.test.ts` beside the pairs' door.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -27,10 +28,6 @@ import { ManifestSchema } from './manifest.zod';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from './metadata-plugin.zod';
 import { deriveNamespaceFromPackageId } from './namespace-prefix';
 import { hasPlatformObjectPrefix } from '../system/constants/platform-object-names';
-import {
-  EnsureOrganizationCustomizationPackageRequestSchema,
-  EnsureOrganizationCustomizationPackageResponseSchema,
-} from '../api/package-lifecycle.zod';
 
 describe('organization customization package — identity (merge question 17)', () => {
   it('the id is the ruling verbatim and a valid manifest id', () => {
@@ -101,37 +98,5 @@ describe('organization customization package — the types it takes (merge quest
     [42, false],
   ])('isOrganizationCustomizationMetadataType(%s) is %s', (type, expected) => {
     expect(isOrganizationCustomizationMetadataType(type)).toBe(expected);
-  });
-});
-
-describe('organization customization package — the ensure door (merge question 20)', () => {
-  const answer = {
-    packageId: ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
-    namespace: ORGANIZATION_CUSTOMIZATION_NAMESPACE,
-    created: true,
-    writable: true,
-  };
-
-  it('the request takes no input and refuses any key', () => {
-    expect(EnsureOrganizationCustomizationPackageRequestSchema.safeParse({}).success).toBe(true);
-    for (const key of ['packageId', 'namespace', 'name', 'basePackageId']) {
-      const parsed = EnsureOrganizationCustomizationPackageRequestSchema.safeParse({ [key]: 'x' });
-      expect(parsed.success, key).toBe(false);
-      expect(parsed.error?.issues[0]?.code, key).toBe('unrecognized_keys');
-    }
-  });
-
-  it('the answer names the fixed package and requires every member', () => {
-    expect(EnsureOrganizationCustomizationPackageResponseSchema.safeParse(answer).success).toBe(true);
-    expect(EnsureOrganizationCustomizationPackageResponseSchema.safeParse({ ...answer, created: false, writable: true }).success).toBe(true);
-    for (const key of Object.keys(answer)) {
-      const { [key as keyof typeof answer]: _dropped, ...rest } = answer;
-      expect(EnsureOrganizationCustomizationPackageResponseSchema.safeParse(rest).success, key).toBe(false);
-    }
-  });
-
-  it('the answer refuses another package id or namespace', () => {
-    expect(EnsureOrganizationCustomizationPackageResponseSchema.safeParse({ ...answer, packageId: 'com.acme.crm.custom' }).success).toBe(false);
-    expect(EnsureOrganizationCustomizationPackageResponseSchema.safeParse({ ...answer, namespace: 'organization_customi' }).success).toBe(false);
   });
 });
