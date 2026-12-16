@@ -5,7 +5,7 @@
 
 feat(plugin-auth): a managed host can accept a deactivation as deferred, and the ban door tells the administrator so
 
-Clause-②: yes (widening)
+Clause-②: yes
 Metadata-protocol: none
 
 An environment-user host's `userDeactivated` may now resolve `{ deferred: true }`: the host accepted the deactivation but delivers it to the hosting organization later, because it cannot reach it now. Before, a host could only return, refuse with `EnvironmentUserHostRefusal`, or throw, so a deactivation the host queued answered the plain "User banned".
