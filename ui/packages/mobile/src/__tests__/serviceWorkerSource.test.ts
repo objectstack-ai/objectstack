@@ -26,10 +26,41 @@ interface FakeRequest {
   url: string;
   method: string;
   mode: string;
+  headers: Headers;
 }
 
-function keyOf(input: string | { url: string }): string {
+type RequestLike = string | { url: string; headers?: Headers };
+
+function keyOf(input: RequestLike): string {
   return typeof input === 'string' ? new URL(input).href : input.url;
+}
+
+/** The request headers a cache entry is stored with: none for a URL string, as with a real `Request`. */
+function headersOf(input: RequestLike): Headers {
+  return typeof input === 'string' ? new Headers() : new Headers(input.headers);
+}
+
+interface CacheEntry {
+  headers: Headers;
+  res: Response;
+}
+
+/**
+ * The Cache API's request match (Service Workers, "Query Cache"): the URL, then,
+ * unless `ignoreVary`, every header the stored response names in `Vary` must
+ * carry the same value on both requests. A `put` replaces only the entries its
+ * own request matches this way, so a bare-URL put beside an `Origin` entry adds a twin.
+ */
+function varyMatches(entry: CacheEntry, query: RequestLike, ignoreVary = false): boolean {
+  if (ignoreVary) return true;
+  const vary = entry.res.headers.get('vary');
+  if (!vary) return true;
+  const asked = headersOf(query);
+  return vary
+    .split(',')
+    .map((h) => h.trim())
+    .filter(Boolean)
+    .every((h) => h !== '*' && asked.get(h) === entry.headers.get(h));
 }
 
 function basic(body: string, init: ResponseInit = {}): Response {
@@ -41,34 +72,44 @@ function basic(body: string, init: ResponseInit = {}): Response {
 /** A fake worker global running the generated source. */
 function bootWorker(source: string, options: { network?: NetworkAnswer; caches?: Record<string, Record<string, string>> } = {}) {
   const listeners = new Map<string, Listener[]>();
-  const store = new Map<string, Map<string, Response>>();
+  // cache name -> URL -> the entries stored under that URL (more than one only through Vary).
+  const store = new Map<string, Map<string, CacheEntry[]>>();
   for (const [name, entries] of Object.entries(options.caches ?? {})) {
-    store.set(name, new Map(Object.entries(entries).map(([url, body]) => [url, basic(body)])));
+    store.set(
+      name,
+      new Map(Object.entries(entries).map(([url, body]) => [url, [{ headers: new Headers(), res: basic(body) }]])),
+    );
   }
 
   let online = true;
   const network = options.network ?? ((url: string) => basic(`network:${url}`));
   const requested: string[] = [];
-  const fetchImpl = vi.fn(async (input: string | { url: string }) => {
+  const fetchImpl = vi.fn(async (input: RequestLike) => {
     const url = keyOf(input);
     requested.push(url);
     if (!online) throw new TypeError('Failed to fetch');
     return network(url);
   });
 
+  type MatchOptions = { ignoreVary?: boolean; cacheName?: string };
+  const lookup = (entries: Map<string, CacheEntry[]> | undefined, req: RequestLike, opts: MatchOptions) =>
+    entries?.get(keyOf(req))?.find((entry) => varyMatches(entry, req, opts.ignoreVary))?.res.clone();
+  const store1 = (entries: Map<string, CacheEntry[]>, req: RequestLike, res: Response) => {
+    const kept = (entries.get(keyOf(req)) ?? []).filter((entry) => !varyMatches(entry, req));
+    entries.set(keyOf(req), [...kept, { headers: headersOf(req), res }]);
+  };
+
   const cacheFor = (name: string) => {
     if (!store.has(name)) store.set(name, new Map());
     const entries = store.get(name)!;
     return {
-      match: async (req: string | { url: string }) => entries.get(keyOf(req))?.clone(),
-      put: async (req: string | { url: string }, res: Response) => {
-        entries.set(keyOf(req), res.clone());
-      },
-      addAll: async (reqs: Array<string | { url: string }>) => {
+      match: async (req: RequestLike, opts: MatchOptions = {}) => lookup(entries, req, opts),
+      put: async (req: RequestLike, res: Response) => store1(entries, req, res.clone()),
+      addAll: async (reqs: RequestLike[]) => {
         for (const req of reqs) {
           const res = await fetchImpl(req);
           if (!res.ok) throw new TypeError(`addAll: ${keyOf(req)} answered ${res.status}`);
-          entries.set(keyOf(req), res);
+          store1(entries, req, res);
         }
       },
     };
@@ -77,11 +118,11 @@ function bootWorker(source: string, options: { network?: NetworkAnswer; caches?:
     open: async (name: string) => cacheFor(name),
     keys: async () => [...store.keys()],
     delete: async (name: string) => store.delete(name),
-    match: async (req: string | { url: string }, opts: { cacheName?: string } = {}) => {
+    match: async (req: RequestLike, opts: MatchOptions = {}) => {
       const names = opts.cacheName ? [opts.cacheName] : [...store.keys()];
       for (const name of names) {
-        const hit = store.get(name)?.get(keyOf(req));
-        if (hit) return hit.clone();
+        const hit = lookup(store.get(name), req, opts);
+        if (hit) return hit;
       }
       return undefined;
     },
@@ -133,8 +174,10 @@ function bootWorker(source: string, options: { network?: NetworkAnswer; caches?:
     },
     install: () => dispatch('install'),
     activate: () => dispatch('activate'),
-    fetch: (url: string, init: Partial<FakeRequest> = {}) =>
-      dispatch('fetch', { request: { url: new URL(url, SCOPE).href, method: 'GET', mode: 'cors', ...init } }),
+    fetch: (url: string, init: Partial<Omit<FakeRequest, 'headers'>> & { headers?: HeadersInit } = {}) =>
+      dispatch('fetch', {
+        request: { url: new URL(url, SCOPE).href, method: 'GET', mode: 'cors', ...init, headers: new Headers(init.headers) },
+      }),
     message: (data: unknown) => dispatch('message', { data }),
     push: (data: unknown) =>
       dispatch('push', {
@@ -319,6 +362,52 @@ describe("'app-shell' worker — HTML entry and assets", () => {
       ],
     });
     expect([...sw.store.get(cacheOf('b1'))!.keys()]).toEqual([`${SCOPE}assets/lazy-Dd444444.js`]);
+  });
+});
+
+describe("'app-shell' worker — cache hits under `Vary: Origin`", () => {
+  // A module script request carries `Origin`, and a server (vite preview, for
+  // one) may answer `Vary: Origin`. The page's requests and the message
+  // handler's bare-URL refetch must still read one entry per file.
+  const PAGE = { headers: { Origin: ORIGIN } };
+  const varyOrigin = (url: string) => basic(`network:${url}`, { headers: { Vary: 'Origin' } });
+
+  it('serves a cached asset to a repeated page request: a reload fetches nothing it holds', async () => {
+    const sw = bootWorker(appShell('b1'), { network: varyOrigin });
+    const chunks = [`${SCOPE}assets/studioBuilder-Ee555555.js`, `${SCOPE}assets/vendor-Ff666666.js`];
+    for (const load of [1, 2, 3]) {
+      for (const chunk of chunks) {
+        const { answer } = await sw.fetch(chunk, PAGE);
+        expect(await (answer as Response).text(), `load ${load}`).toBe(`network:${chunk}`);
+      }
+    }
+    expect(sw.requested).toEqual(chunks);
+    // One entry per file, however many loads asked for it.
+    expect(chunks.map((c) => sw.store.get(cacheOf('b1'))!.get(c)!.length)).toEqual([1, 1]);
+  });
+
+  it("the message handler's refetch skips what the page already cached, and the page reads what it cached", async () => {
+    const sw = bootWorker(appShell('b1'), { network: varyOrigin });
+    const loaded = `${SCOPE}assets/index-Gg777777.js`;
+    const posted = `${SCOPE}assets/lazy-Hh888888.js`;
+
+    await sw.fetch(loaded, PAGE);
+    await sw.message({ type: SERVICE_WORKER_CACHE_URLS_MESSAGE, urls: [loaded, posted] });
+    expect(sw.requested).toEqual([loaded, posted]);
+
+    sw.setOnline(false);
+    const { answer } = await sw.fetch(posted, PAGE);
+    expect(await (answer as Response).text()).toBe(`network:${posted}`);
+    expect(sw.store.get(cacheOf('b1'))!.get(loaded)).toHaveLength(1);
+  });
+
+  it('answers another in-scope file offline from the copy the message handler cached by URL', async () => {
+    const sw = bootWorker(appShell('b1'), { network: varyOrigin });
+    const icon = `${SCOPE}favicon.svg`;
+    await sw.message({ type: SERVICE_WORKER_CACHE_URLS_MESSAGE, urls: [icon] });
+    sw.setOnline(false);
+    const { answer } = await sw.fetch(icon, PAGE);
+    expect(await (answer as Response).text()).toBe(`network:${icon}`);
   });
 });
 

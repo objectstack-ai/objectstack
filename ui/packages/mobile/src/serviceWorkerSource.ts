@@ -30,6 +30,11 @@
  *     (the scope root, precached on install), so a cold start shows the shell.
  *  4. Hashed assets under `<scope>assets/` are cache-first; every other file
  *     in scope is network-first with a cached fallback. Both cache on fetch.
+ *     Every cache entry is keyed by its URL string and read with
+ *     `ignoreVary`: a module request carries an `Origin` header and a server
+ *     may answer `Vary: Origin`, and a lookup by the page's request would
+ *     then never match an entry the message handler stored by URL (or the
+ *     other way round), so the cache would only ever be written.
  *  5. A page can post `{ type: 'objectui:cache-urls', urls }` to cache the
  *     in-scope files it loaded before the worker controlled it.
  *  6. It installs with `skipWaiting()` and claims its clients on activation.
@@ -213,6 +218,11 @@ function storable(res) {
   return !!res && res.ok && res.type === 'basic' && !res.redirected;
 }
 
+// One key per file: its URL string. A lookup ignores \`Vary\`, so the page's
+// own request (which carries \`Origin\`) and the message handler's bare URL
+// read the same entry, and a put replaces it rather than adding a twin.
+const MATCH = { ignoreVary: true };
+
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
@@ -245,22 +255,24 @@ async function navigation(event) {
 // Hashed assets: cache-first, cached on fetch.
 async function cacheFirst(event) {
   const cache = await caches.open(CACHE);
-  const cached = await cache.match(event.request);
+  const key = event.request.url;
+  const cached = await cache.match(key, MATCH);
   if (cached) return cached;
   const res = await fetch(event.request);
-  if (storable(res)) event.waitUntil(cache.put(event.request, res.clone()));
+  if (storable(res)) event.waitUntil(cache.put(key, res.clone()));
   return res;
 }
 
 // Every other file in scope: network-first, cached on fetch, cached copy offline.
 async function networkFirst(event) {
   const cache = await caches.open(CACHE);
+  const key = event.request.url;
   try {
     const res = await fetch(event.request);
-    if (storable(res)) event.waitUntil(cache.put(event.request, res.clone()));
+    if (storable(res)) event.waitUntil(cache.put(key, res.clone()));
     return res;
   } catch (error) {
-    const cached = await cache.match(event.request);
+    const cached = await cache.match(key, MATCH);
     if (cached) return cached;
     throw error;
   }
@@ -287,7 +299,7 @@ self.addEventListener('message', (event) => {
       try { url = new URL(raw, SCOPE); } catch { continue; }
       url.hash = '';
       if (bypasses(url) || url.href === ENTRY) continue;
-      if (await cache.match(url.href)) continue;
+      if (await cache.match(url.href, MATCH)) continue;
       try {
         const res = await fetch(url.href);
         if (storable(res)) await cache.put(url.href, res);
