@@ -26,13 +26,16 @@ const action = (name: string): ActionLike => {
 
 describe('#41342 — a deferred deactivation is told on both ban actions', () => {
   it.each(['ban_user', 'deactivate_managed_user'])(
-    '%s: `host_deferred` has its sentence and a warning tone, beside the plain success message',
+    '%s: `host_deferred` has its sentence and a warning tone, beside the plain success message as the fallback',
     (name) => {
       const a = action(name);
       expect(a.target).toBe('/api/v1/auth/admin/ban-user');
-      expect(a.outcomeMessages).toEqual({ host_deferred: BAN_USER_OUTCOME_MESSAGES.host_deferred });
+      // The parse lifts a copy string into the `template` envelope.
+      expect(Object.keys(a.outcomeMessages ?? {})).toEqual(['host_deferred']);
+      const copy = a.outcomeMessages!.host_deferred as string | { source?: unknown };
+      expect(typeof copy === 'string' ? copy : copy.source).toBe(BAN_USER_OUTCOME_MESSAGES.host_deferred);
       expect(a.outcomeSeverity).toEqual({ host_deferred: 'warning' });
-      expect(typeof a.successMessage).toBe('string');
+      expect(a.successMessage).toBeTruthy();
     },
   );
 
