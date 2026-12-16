@@ -21,7 +21,9 @@
  *     object's `relatedLists` after / before a tab, or at the end of the tabs
  *     (before a trailing approvals / activity-stream tab; right before `'*'`
  *     where the list holds that entry, #41411, so it stands first among the
- *     remaining lists).
+ *     remaining lists). Where the object already names the list, its entry
+ *     keeps its position and its own `label` / `columns`, and takes the
+ *     placement's for a key it leaves out (#41412).
  *
  * Several items at one anchor keep reading order: after an anchor they follow
  * it lowest priority first; before an anchor they precede it lowest priority
@@ -30,6 +32,13 @@
  * brings puts the item at the end and is named. An item the object (or the base the fold starts from) already
  * arranges keeps that position, silently: the owner's position wins, and a
  * body that already carries the placements re-folds to itself.
+ *
+ * Where the object declares no `relatedLists`, a list placement applies
+ * nothing, its `label` / `columns` included (#41412, zone answer D on the
+ * claim amendment): the reader has no carriage for a title or columns without
+ * a position, and layout is declared on the parent. The note names the
+ * remedy, the parent's own `relatedLists` (`['*']` keeps every other list in
+ * the automatic order).
  *
  * Nothing here drops an item from the object: a placement that does not apply
  * leaves the item where the merge put it (the field among the fields, the
@@ -40,7 +49,9 @@
  * it does not add is not moved, a group's `fields` keep only the fields it
  * adds, and a list placement, or a group whose `relatedList` names a list, is
  * skipped when the list's child object is registered to another package (or
- * to none). Each is named once; an unregistered child is no verdict.
+ * to none), except a list placement's `child.field` where this package's own
+ * extension of the child adds that field (#41412). Each is named once; an
+ * unregistered child is no verdict.
  */
 
 import { isRelatedListsRemainder, readFieldGroupMembership, relatedListEntryName } from '@objectstack/spec/data';
@@ -87,6 +98,15 @@ export interface PlacementContext {
    * register it later in the same boot.
    */
   readonly childPackageOf: (childObject: string) => string | null | undefined;
+  /**
+   * [#41412] The package whose `extend` contribution ADDS `field` to a
+   * registered `childObject` (the child's owner does not declare it; of two
+   * extensions declaring it, the one folded first): a package id, `null` for
+   * an extension registered with no package, `undefined` when no extension
+   * adds it. A list placement's `child.field` on a child another package owns
+   * is this package's list when this answers its own package.
+   */
+  readonly lookupPackageOf: (childObject: string, field: string) => string | null | undefined;
 }
 
 /** One placement that did not apply as written, named once by the fold. */
@@ -234,6 +254,26 @@ function tabsArrange(names: readonly string[], list: string): boolean {
 }
 
 /**
+ * [#41412] A `relatedLists` entry the object writes, with a placement's
+ * `label` / `columns` for the keys it leaves out: the entry's own win. The
+ * entry by reference when it takes nothing (it writes both, or the placement
+ * carries neither); a bare name becomes `{ list, … }`.
+ */
+function withPlacedDisplay(entry: unknown, label: string | undefined, columns: readonly unknown[] | undefined): unknown {
+  if (label === undefined && columns === undefined) return entry;
+  const own: AnyRecord = typeof entry === 'string' ? { list: entry } : isRecord(entry) ? entry : {};
+  if (typeof own.list !== 'string') return entry;
+  const takeLabel = label !== undefined && own.label === undefined;
+  const takeColumns = columns !== undefined && own.columns === undefined;
+  if (!takeLabel && !takeColumns) return entry;
+  return {
+    ...own,
+    ...(takeLabel ? { label } : {}),
+    ...(takeColumns ? { columns: [...columns!] } : {}),
+  };
+}
+
+/**
  * [#35901] The `extend` contributors that carry placements, in the fold's
  * hands: each one's `place` and the fields it OWNS. A field is owned by where
  * it comes from, never by its presence in a body: the owner's fields
@@ -258,6 +298,24 @@ export function placementContributorsOf(
     out.push({ packageId: contributor.packageId, priority: contributor.priority, place: body.place, ownFields });
   }
   return out;
+}
+
+/**
+ * [#41412] Who adds `field` to an object, read off its contributors in fold
+ * order (the registry's priority-sorted list): `undefined` when its owner
+ * declares the field or no extension does, else the package of the first
+ * `extend` contribution declaring it (`null` for one with no package), the
+ * same ownership {@link placementContributorsOf} gives a field.
+ */
+export function fieldAdderOf(contributors: readonly ObjectContributor[] | undefined, field: string): string | null | undefined {
+  if (contributors === undefined) return undefined;
+  const declares = (contributor: ObjectContributor): boolean => {
+    const fields = (contributor.definition as unknown as AnyRecord).fields;
+    return isRecord(fields) && Object.prototype.hasOwnProperty.call(fields, field);
+  };
+  if (contributors.some((contributor) => contributor.ownership === 'own' && declares(contributor))) return undefined;
+  const adder = contributors.find((contributor) => contributor.ownership === 'extend' && declares(contributor));
+  return adder === undefined ? undefined : adder.packageId ?? null;
 }
 
 /** The group keys an object body declares in `fieldGroups` (none for `undefined`). */
@@ -480,6 +538,13 @@ export function applyExtensionPlacements(
     return end;
   };
   let tabsChanged = false;
+  // [#41412] `child.field` where this extension's package adds `field` to the child.
+  const addsLookup = (extension: PlacementContributor, list: string): boolean => {
+    const dot = list.indexOf('.');
+    if (dot === -1) return false;
+    const adder = context.lookupPackageOf(list.slice(0, dot), list.slice(dot + 1));
+    return adder !== undefined && (adder ?? undefined) === extension.packageId;
+  };
   const listJobs: PlacementJob<unknown>[] = [];
   for (const extension of placing) {
     extension.place.forEach((entry, index) => {
@@ -489,7 +554,7 @@ export function applyExtensionPlacements(
       const label = stringOrUndefined(entry.label);
       const columns = Array.isArray(entry.columns) && entry.columns.length > 0 ? entry.columns : undefined;
       const owner = context.childPackageOf(childOf(list));
-      if (owner !== undefined && (owner ?? undefined) !== extension.packageId) {
+      if (owner !== undefined && (owner ?? undefined) !== extension.packageId && !addsLookup(extension, list)) {
         note(extension, index, `list:${list}`,
           `places list '${list}' (place[${index}]), whose object '${childOf(list)}' is ` +
           `${owner === null ? 'registered with no package' : `package "${owner}"'s`}, not a child object this ` +
@@ -501,14 +566,23 @@ export function applyExtensionPlacements(
         note(extension, index, `list:${list}`,
           `places list '${list}' (place[${index}]), which is not applied: "${objectName}" declares no ` +
           '`relatedLists`, so its tabs keep the automatic order and the list shows there' +
-          (label !== undefined || columns !== undefined
-            ? ', and this entry\'s `label` / `columns` are not applied either (write `relatedListTitle` / ' +
-              '`relatedListColumns` on the child\'s lookup field, which apply on every parent)'
-            : '') +
-          '. It applies once the object declares `relatedLists`.');
+          (label !== undefined || columns !== undefined ? ', and this entry\'s `label` / `columns` are not applied either' : '') +
+          `. It applies${label !== undefined || columns !== undefined ? ', with them,' : ''} once "${objectName}" declares ` +
+          '`relatedLists`: `[\'*\']` keeps every other list in the automatic order and places this one first among them.');
         return;
       }
-      if (tabsArrange(tabSlots.map((slot) => slot.name), list)) return;
+      // [#41412] The object names the list itself: its entry keeps its
+      // position and its own label / columns, and takes this placement's for
+      // a key it leaves out.
+      const named = tabSlots.findIndex((slot) => tabsArrange([slot.name], list));
+      if (named !== -1) {
+        const filled = withPlacedDisplay(tabSlots[named].value, label, columns);
+        if (filled !== tabSlots[named].value) {
+          tabSlots[named] = { ...tabSlots[named], value: filled };
+          tabsChanged = true;
+        }
+        return;
+      }
       const value = label !== undefined || columns !== undefined
         ? { list, ...(label !== undefined ? { label } : {}), ...(columns !== undefined ? { columns: [...columns] } : {}) }
         : list;
