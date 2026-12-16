@@ -88,8 +88,9 @@ import {
 // refuses, and a faithful copy is exactly the fork that guard exists to prevent.
 import { fetchPendingDrafts } from './usePendingDrafts.js';
 import { customizationEnvironmentText, savedToCustomizationText } from './savedToCustomization.js';
-import { canonicalMetaUrlType } from '@objectstack/spec/shared';
-import { resolveI18nLabel, type I18nLabel } from '@objectstack/spec/ui';
+import { canonicalMetaUrlType } from '@objectstack/spec/browser-safe';
+import type { I18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
 import {
   METADATA_PROTECTION_FIELD_KEYS,
   OVERRIDE_DECLARATION_FIELD_KEYS,

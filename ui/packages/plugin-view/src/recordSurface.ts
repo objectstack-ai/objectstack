@@ -29,7 +29,7 @@ export {
   deriveRecordFlowSurface,
   countAuthorableFields,
   RECORD_SURFACE_PAGE_THRESHOLD,
-} from '@objectstack/spec/data';
+} from '@objectstack/spec/browser-safe';
 export type {
   RecordSurface,
   RecordSurfaceOptions,
@@ -39,7 +39,7 @@ export type {
   RecordFlowSurface,
 } from '@objectstack/spec/data';
 
-import { countAuthorableFields } from '@objectstack/spec/data';
+import { countAuthorableFields } from '@objectstack/spec/browser-safe';
 
 /**
  * Overlay size bucket for a drawer (the buckets of spec `NavigationConfig.size`

@@ -20,7 +20,7 @@ import {
   deriveInlineGridColumns,
   deriveInlineGridSortField,
   deriveInlineRowFormFields,
-} from '@objectstack/spec/data';
+} from '@objectstack/spec/browser-safe';
 import { summaryDeclaresCurrency, type BooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import { effectiveUiReadonlyWhen, fieldReadOnlyByHand, fieldStaticallyReadOnlyByHand, isExpressionComputedField } from '@object-ui/core';
 

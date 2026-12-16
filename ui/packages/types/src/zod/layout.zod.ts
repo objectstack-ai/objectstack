@@ -25,11 +25,11 @@ import {
   checkPageDefaultPlacement,
   checkPageMainRegionWidth,
   checkPageRecordBindingPlacement,
-  checkPageRecordPlacesComponent,
   checkPageRegionPlacement,
   checkPageRequiresKind,
   checkPageSourceCompleteness,
 } from '@objectstack/spec/ui';
+import { checkPageRecordPlacesComponent } from '@objectstack/spec/browser-safe';
 import { BaseSchema, SchemaNodeSchema, specFieldsExcept } from './base.zod.js';
 import { stripImportedDefaults } from './imported-defaults.js';
 // objectui#10872 batch 9 — the node-level `responsiveStyles` fragment the public

@@ -15,7 +15,7 @@
  * A count the data list did not answer is drawn as unknown, never as `0`.
  */
 
-import { canonicalMetaUrlType } from '@objectstack/spec/shared';
+import { canonicalMetaUrlType } from '@objectstack/spec/browser-safe';
 import { ASSEMBLED_VIEW_ITEMS_KEY } from '@objectstack/spec/ui';
 
 export interface PackageRemovalContents {

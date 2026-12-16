@@ -53,8 +53,8 @@ import { z } from 'zod';
 import {
   ElementApiDataSourceSchema as SpecElementApiDataSourceSchema,
   I18nLabelSchema as SpecI18nLabelSchema,
-  navigationTargetRefusal,
 } from '@objectstack/spec/ui';
+import { navigationTargetRefusal } from '@objectstack/spec/browser-safe';
 import { BaseSchema, SchemaNodeSchema } from './base.zod.js';
 import { ExpressionWireSchema } from './expression.zod.js';
 import { stripImportedDefaults } from './imported-defaults.js';

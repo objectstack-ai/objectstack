@@ -30,8 +30,8 @@ import { GanttConfigSchema } from '@objectstack/spec/ui';
 // `resolveI18nLabel` over a DIFFERENT vocabulary (the KEYED `{ key, defaultValue }`
 // ref, `resolveKeyedI18nLabel` in `@object-ui/react`), and neither accepts the
 // other's shape. This one resolves the spec's INLINE locale MAP.
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/ui';
-import { resolveFieldScale } from '@objectstack/spec/data';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
+import { resolveFieldScale } from '@objectstack/spec/browser-safe';
 import {
   useNavigationOverlay,
   useSettledSchema,

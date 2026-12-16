@@ -31,7 +31,8 @@
       ".nvmrc",
       ".github/actions/setup-pnpm/**",
       "package.json",
-      "scripts/check-cross-package-test-inputs.mjs"
+      "scripts/check-cross-package-test-inputs.mjs",
+      "packages/spec/src/browser-safe/index.ts"
     ],
     "ui_consumers": [
       "packages/spec/**",

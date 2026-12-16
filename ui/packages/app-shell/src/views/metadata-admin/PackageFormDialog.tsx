@@ -46,7 +46,8 @@
 import * as React from 'react';
 import { AlertTriangle, ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
-import { ManifestSchema, deriveNamespaceFromPackageId } from '@objectstack/spec/kernel';
+import { ManifestSchema } from '@objectstack/spec/kernel';
+import { deriveNamespaceFromPackageId } from '@objectstack/spec/browser-safe';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { NAMESPACE_RE, isSpecPackageId } from '../studio-design/packages-io.js';
 import { PackageIdInput } from '../studio-design/PackageIdInput.js';

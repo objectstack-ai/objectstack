@@ -9,7 +9,7 @@
 import React from 'react';
 import { CalendarClock } from 'lucide-react';
 import { Button } from '@object-ui/components';
-import { WORK_CALENDAR_WEEKDAY_FIELDS } from '@objectstack/spec/data';
+import { WORK_CALENDAR_WEEKDAY_FIELDS } from '@objectstack/spec/browser-safe';
 import type { FieldWidgetComponentProps } from './types.js';
 import { TextField } from './TextField.js';
 import { useFieldTranslation } from './useFieldTranslation.js';

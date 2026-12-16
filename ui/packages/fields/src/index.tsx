@@ -14,7 +14,8 @@ import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type Perc
 // runtime import in the barrel and not a hand-written coordinate range.
 // `resolveFieldScale` is the same kind of ask: the width an ABSENT `scale`
 // means is the protocol's answer, not this package's (objectui#9843).
-import { valueSchemaFor, resolveFieldScale } from '@objectstack/spec/data';
+import { valueSchemaFor } from '@objectstack/spec/data';
+import { resolveFieldScale } from '@objectstack/spec/browser-safe';
 import type { ReferenceNameOnlyValue } from '@objectstack/spec/data';
 import { urlFieldLinkHref, URL_FIELD_CLIENT_PATTERN } from './urlFieldRules.js';
 import { useLocalization, useDisplayLocale, formatDisplayNumber, readHomeAmountSource } from '@object-ui/i18n';
