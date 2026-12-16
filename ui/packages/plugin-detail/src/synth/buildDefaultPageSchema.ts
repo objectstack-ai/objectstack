@@ -23,7 +23,7 @@
  * the existing DetailView output.
  */
 
-import { deriveFieldGroupLayout, isRecordPageBuiltinTab, readRelatedListsArrangement, relatedListEntryName, type RecordPageBuiltinTab } from '@objectstack/spec/data';
+import { deriveFieldGroupLayout, isRecordPageBuiltinTab, readRelatedListsArrangement, relatedListEntryName, relatedListsRemainderIndex, type RecordPageBuiltinTab } from '@objectstack/spec/data';
 import { RECORD_HIGHLIGHTS_MAX } from '@objectstack/spec/ui';
 import type { SelectOptionKind, ServiceObject } from '@objectstack/spec/data';
 import { detectStatusField } from '@object-ui/types';
@@ -1366,6 +1366,13 @@ const BUILTIN_TAB_VALUES: Readonly<Record<RecordPageBuiltinTab, string>> = {
  * declared rules above with no entry naming any, so an unlisted attachments
  * tab is not drawn.
  *
+ * `'*'` (objectstack#41411, the spec's `RELATED_LISTS_REMAINDER`): every
+ * related tab no entry names sits at that entry, in the order passed (a list
+ * another package brings and does not place included), and an unlisted
+ * attachments tab is drawn as the undeclared page draws it, after the listed
+ * tabs (beside unlisted approvals, in build order). So `['*']` keeps `items`
+ * in the order built.
+ *
  * Which related lists exist is the host's: `deriveRelatedLists` drops the
  * unlisted side lists. `related` is the side lists as passed: a pointer list
  * flagged `byFieldOnly` sits at its `child.field` entry, never at the bare
@@ -1383,12 +1390,14 @@ function arrangeDeclaredTabs(
   const [overview, ...tabs] = items;
   const names = entries.map((entry) => relatedListEntryName(entry));
   const unlisted = names.length;
+  // objectstack#41411 — the remainder entry `'*'`, or -1.
+  const remainder = relatedListsRemainderIndex(entries);
   // objectstack#35901 — the end of the tabs, for a related tab no entry names
   // (a list another package brings and does not place): before a trailing run
   // of listed approvals / stream tabs, which close the strip.
   let tail = names.length;
   while (tail > 0 && (names[tail - 1] === 'sys_approval_request' || names[tail - 1] === 'sys_activity')) tail -= 1;
-  const unlistedRelated = tail < names.length ? tail - 0.5 : unlisted;
+  const unlistedRelated = remainder !== -1 ? remainder : tail < names.length ? tail - 0.5 : unlisted;
   const rank = (tab: any): number | null => {
     const value = typeof tab?.value === 'string' ? tab.value : '';
     // objectstack#37802 — a field tab is not a related list: no entry places
@@ -1399,7 +1408,7 @@ function arrangeDeclaredTabs(
     if (builtin) {
       const at = names.indexOf(builtin);
       if (at !== -1) return at;
-      if (builtin === 'sys_attachment') return unlistedShown ? unlistedRelated : null;
+      if (builtin === 'sys_attachment') return remainder !== -1 ? unlisted : unlistedShown ? unlistedRelated : null;
       return builtin === 'sys_activity' ? unlisted + 1 : unlisted;
     }
     if (value.startsWith('related:')) {

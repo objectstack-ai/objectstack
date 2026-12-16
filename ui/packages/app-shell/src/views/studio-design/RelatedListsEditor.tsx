@@ -25,6 +25,10 @@
  *    is listed below, greyed, as not shown (a table a field group places in
  *    the overview stays there). With nothing listed every list shows in the
  *    default order.
+ *  - The row 「Remaining lists」 is the entry `'*'` (objectstack#41411): every
+ *    relationship no other entry names shows there, in the default order, as
+ *    with nothing listed (the greyed rows below say so). The add picker
+ *    offers it while it is not listed; it takes no title or columns.
  *  - A relationship row's Edit opens its own title and columns (the entry's
  *    object form, `{ list, label?, columns? }`), which win over the child FK's
  *    `relatedListTitle` / `relatedListColumns`; clearing both writes the bare
@@ -43,7 +47,7 @@
 import React from 'react';
 import { Pencil } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@object-ui/components';
-import { isRecordPageBuiltinTab, relatedListEntryName, type RecordPageBuiltinTab, type RelatedListEntryInput } from '@objectstack/spec/data';
+import { isRecordPageBuiltinTab, isRelatedListsRemainder, relatedListEntryName, RELATED_LISTS_REMAINDER, type RecordPageBuiltinTab, type RelatedListEntryInput } from '@objectstack/spec/data';
 import {
   deriveRelatedLists,
   type DerivedRelatedList,
@@ -206,13 +210,16 @@ export function RelatedListsEditor({
   // The rows: the stored entries, in order, once per name. An entry that names
   // no inbound relationship keeps its row (marked) until a write leaves it out.
   const entryByName = new Map<string, unknown>();
+  // objectstack#41411 — the row of `'*'` is keyed by `'*'` itself.
+  const rowKey = (entry: unknown) => (isRelatedListsRemainder(entry) ? RELATED_LISTS_REMAINDER : relatedListEntryName(entry));
   for (const entry of storedEntries) {
-    const entryName = relatedListEntryName(entry);
+    const entryName = rowKey(entry);
     if (entryName !== undefined && !entryByName.has(entryName)) entryByName.set(entryName, entry);
   }
   const rows = [...entryByName.keys()];
   const listed = acceptTabListEntries(storedEntries, relationships);
-  const listedNames = listed.map((e) => relatedListEntryName(e)!);
+  const listedNames = listed.map((e) => rowKey(e)!);
+  const hasRemainder = listedNames.includes(RELATED_LISTS_REMAINDER);
   const unmatched = ready ? rows.filter((e) => !listedNames.includes(e)) : [];
   const locked = !!disabled || !ready;
   const filesOn = (draft.enable as { files?: unknown } | undefined)?.files === true;
@@ -229,6 +236,9 @@ export function RelatedListsEditor({
   const builtinLabel = (tab: RecordPageBuiltinTab) => t(builtinTabLabelKey(tab), locale);
   const tail = relationships.filter((r) => !listedNames.some((entry) => named(entry).includes(r)));
   const addOptions = [
+    ...(rows.includes(RELATED_LISTS_REMAINDER)
+      ? []
+      : [{ value: RELATED_LISTS_REMAINDER, label: `${t('engine.studio.settings.relatedListsRemainder', locale)} (${RELATED_LISTS_REMAINDER})` }]),
     ...BUILTIN_TABS
       .filter((tab) => !rows.includes(tab) && (tab !== 'sys_attachment' || filesOn))
       .map((tab) => ({ value: tab, label: `${builtinLabel(tab)} (${tab})` })),
@@ -256,7 +266,15 @@ export function RelatedListsEditor({
   // Where the unlisted side lists go (objectstack#35901: before a trailing run
   // of listed approvals / stream tabs, as the record page arranges them).
   let unlistedAt = 0;
+  // objectstack#41411 — at `'*'`, every side list no entry names, in the
+  // derived order; an unlisted attachments tab then shows after the listed
+  // tabs, as with nothing listed.
+  let remainderAt = -1;
   for (const entry of listedNames) {
+    if (isRelatedListsRemainder(entry)) {
+      remainderAt = tabs.length;
+      continue;
+    }
     if (isRecordPageBuiltinTab(entry)) {
       if (entry !== 'sys_attachment' || filesOn) tabs.push(builtinLabel(entry));
       if (entry !== 'sys_approval_request' && entry !== 'sys_activity') unlistedAt = tabs.length;
@@ -269,13 +287,14 @@ export function RelatedListsEditor({
     }
     unlistedAt = tabs.length;
   }
-  tabs.splice(unlistedAt, 0, ...side.filter((r) => !placedSide.has(r)).map(relationshipLabel));
-  if (listedNames.length === 0 && filesOn) tabs.push(builtinLabel('sys_attachment'));
+  tabs.splice(remainderAt !== -1 ? remainderAt : unlistedAt, 0, ...side.filter((r) => !placedSide.has(r)).map(relationshipLabel));
+  if ((listedNames.length === 0 || hasRemainder) && filesOn && !listedNames.includes('sys_attachment')) tabs.push(builtinLabel('sys_attachment'));
   for (const tab of ['sys_approval_request', 'sys_activity'] as const) {
     if (!listedNames.includes(tab)) tabs.push(builtinLabel(tab));
   }
 
   const editingEntry = editing !== null && rows.includes(editing) && !unmatched.includes(editing) && !isRecordPageBuiltinTab(editing)
+    && !isRelatedListsRemainder(editing)
     ? editing
     : null;
 
@@ -291,6 +310,17 @@ export function RelatedListsEditor({
         ariaLabel={t('engine.studio.settings.relatedLists', locale)}
         rowTestId={(entry) => `related-lists-row-${entry}`}
         renderRow={(entry) => {
+          if (isRelatedListsRemainder(entry)) {
+            return (
+              <span className="flex min-w-0 items-center gap-1">
+                <span className="min-w-0 flex-1 truncate">
+                  {t('engine.studio.settings.relatedListsRemainder', locale)}
+                  <span className="ml-1 font-mono text-3xs text-muted-foreground">{entry}</span>
+                  <span className="ml-1 text-3xs text-muted-foreground">{t('engine.studio.settings.relatedListsRemainderHint', locale)}</span>
+                </span>
+              </span>
+            );
+          }
           if (isRecordPageBuiltinTab(entry)) {
             return (
               <span>
@@ -364,7 +394,12 @@ export function RelatedListsEditor({
       {tail.length > 0 && (
         <div className="space-y-1" data-testid="related-lists-tail">
           <span className="block text-[10px] text-muted-foreground">
-            {t(listed.length > 0 ? 'engine.studio.settings.relatedListsTail' : 'engine.studio.settings.relatedListsUndeclared', locale)}
+            {t(
+              hasRemainder
+                ? 'engine.studio.settings.relatedListsTailRemainder'
+                : listed.length > 0 ? 'engine.studio.settings.relatedListsTail' : 'engine.studio.settings.relatedListsUndeclared',
+              locale,
+            )}
           </span>
           <ul className="space-y-1">
             {tail.map((r) => {

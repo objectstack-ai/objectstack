@@ -19,7 +19,9 @@
  *     order does not move; the placed field's `group` is set to the group;
  *  3. lists — a child list of the extension's package, spliced into the
  *     object's `relatedLists` after / before a tab, or at the end of the tabs
- *     (before a trailing approvals / activity-stream tab).
+ *     (before a trailing approvals / activity-stream tab; right before `'*'`
+ *     where the list holds that entry, #41411, so it stands first among the
+ *     remaining lists).
  *
  * Several items at one anchor keep reading order: after an anchor they follow
  * it lowest priority first; before an anchor they precede it lowest priority
@@ -41,7 +43,7 @@
  * to none). Each is named once; an unregistered child is no verdict.
  */
 
-import { readFieldGroupMembership, relatedListEntryName } from '@objectstack/spec/data';
+import { isRelatedListsRemainder, readFieldGroupMembership, relatedListEntryName } from '@objectstack/spec/data';
 import type { ServiceObject } from '@objectstack/spec/data';
 import type { ObjectContributor } from './registry-top-level.js';
 
@@ -466,7 +468,13 @@ export function applyExtensionPlacements(
   // ── 3. lists ────────────────────────────────────────────────────────────
   const tabSlots: Slot<unknown>[] = (Array.isArray(record.relatedLists) ? record.relatedLists : [])
     .map((entry) => ({ name: relatedListEntryName(entry) ?? '', value: entry }));
+  // [#41411] Where the object's list holds `'*'` (the remaining lists, in
+  // default order), the end of the tabs is that entry: a list placed there
+  // stands first among the remaining lists, as the reader draws an unplaced
+  // one at `'*'`.
   const tabsEnd = (): number => {
+    const remainder = tabSlots.findIndex((slot) => isRelatedListsRemainder(slot.value));
+    if (remainder !== -1) return remainder;
     let end = tabSlots.length;
     while (end > 0 && TRAILING_BUILTIN_TABS.has(tabSlots[end - 1].name)) end -= 1;
     return end;
@@ -514,7 +522,8 @@ export function applyExtensionPlacements(
           if (anchored || (before !== undefined && TRAILING_BUILTIN_TABS.has(before))) return;
           note(extension, index, `list:${list}`,
             `places list '${list}' ${anchorText(after, before)} (place[${index}]), but "${objectName}" has no such ` +
-            'tab in its `relatedLists`, so the list is placed at the end of the tabs.');
+            'tab in its `relatedLists`, so the list is placed at the end of the tabs' +
+            (tabSlots.some((slot) => isRelatedListsRemainder(slot.value)) ? ', first among the remaining lists (`\'*\'`).' : '.'));
         },
       });
     });

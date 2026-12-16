@@ -53,6 +53,7 @@ import {
   readRelatedListsArrangement,
   relatedListEntryHidden,
   relatedListEntryName,
+  relatedListsRemainderIndex,
   type ObjectExtensionRelatedListEntryObject,
   type RelatedListsArrangement,
 } from '@objectstack/spec/data';
@@ -133,14 +134,16 @@ function arrangeTabIds(
   if (entries.length === 0 && unlistedTabs !== 'hidden') return { shown: [...ids], dropped: [] };
   const names = entries.map((entry) => relatedListEntryName(entry));
   const unlisted = names.length;
+  // objectstack#41411 — the owner's `'*'`, carried into the served list.
+  const remainder = relatedListsRemainderIndex(entries);
   let tail = names.length;
   while (tail > 0 && (names[tail - 1] === 'sys_approval_request' || names[tail - 1] === 'sys_activity')) tail -= 1;
-  const unlistedRelated = tail < names.length ? tail - 0.5 : unlisted;
+  const unlistedRelated = remainder !== -1 ? remainder : tail < names.length ? tail - 0.5 : unlisted;
   const rank = (id: RecordTabId): number | null => {
     if (isRecordPageBuiltinTab(id)) {
       const at = names.indexOf(id);
       if (at !== -1) return at;
-      if (id === RECORD_TABS_ATTACHMENTS) return unlistedTabs === 'shown' ? unlistedRelated : null;
+      if (id === RECORD_TABS_ATTACHMENTS) return remainder !== -1 ? unlisted : unlistedTabs === 'shown' ? unlistedRelated : null;
       return id === 'sys_activity' ? unlisted + 1 : unlisted;
     }
     const list = listOf(id);
