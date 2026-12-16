@@ -16,7 +16,7 @@ component source names them as Tailwind classes.
 | Size | Line | Metadata token | Class | Use |
 | :--- | :--- | :--- | :--- | :--- |
 | 30px | 36px | `var(--font-size-3xl)` | `text-3xl` | A headline figure (a price, a KPI) |
-| 24px | 32px | `var(--font-size-2xl)` | `text-2xl` | The page title, drawn by the frame |
+| 24px | 32px | `var(--font-size-2xl)` | `text-2xl` | A column page's title, drawn by the frame |
 | 16px | 24px | `var(--font-size-base)` | `text-base` | A section heading (semibold), body text |
 | 14px | 20px | `var(--font-size-sm)` | `text-sm` | Body text, descriptions |
 | 12px | 16px | `var(--font-size-xs)` | `text-xs` | Meta text, chips, table captions |
@@ -80,9 +80,11 @@ The frame around a page is derived from its `type`; no key selects it.
   region in one centred column, 720px wide, or 960px when the page holds a table anywhere
   in its tree. A `main` region with `width: 'full'` is the one way out.
 - **Toolbar pages** (`list`, `record`) keep their toolbar and full width.
-- **One `h1`.** The frame draws the page's `label` as the page's only `h1`: 24px semibold,
-  20px below 768px, with the `description` under it at 14px in the muted colour. A titled
-  `page:header` block in a region takes its place; no page writes a second one.
+- **One `h1`.** On a column page the frame draws the page's `label` as the page's only
+  `h1`: 24px semibold, 20px below 768px, with the `description` under it at 14px in the
+  muted colour; a titled `page:header` block in a region takes its place. A record page's
+  `h1` is its `page:header`. Any other page keeps its title where it was: in the console's
+  page header, or on a phone drawn by the page at 30px. No page writes a second `h1`.
 - **Sections are not cards.** A section is a 16px semibold `h2`, an optional 14px muted
   description and its content, set apart from the next by space and a hairline. A card
   draws around one item of a set (a plan, a member), never around a whole section.

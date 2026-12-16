@@ -52,7 +52,7 @@ Dialog, Sheet, and Drawer **always need a Title** for accessibility.
 
 **❌ FORBIDDEN:**
 ```typescript
-// ❌ Missing title - accessibility violation
+// ❌ No title: inaccessible
 <Dialog>
   <DialogContent>
     <p>Are you sure?</p>
@@ -129,7 +129,7 @@ Dialog, Sheet, and Drawer **always need a Title** for accessibility.
 
 **❌ FORBIDDEN:**
 ```typescript
-// ❌ No fallback - blank if the image fails
+// ❌ No fallback
 <Avatar>
   <AvatarImage src={user.avatar} />
 </Avatar>
@@ -138,7 +138,8 @@ Dialog, Sheet, and Drawer **always need a Title** for accessibility.
 ## Rule: Use Existing Components, Not Custom Markup
 
 **Callouts use Alert.** In a schema write `{ "type": "alert", "severity": "error" }`
-(`info`/`warning`/`error`/`success`); the JSX `<Alert>` has none, so use its map:
+(`info`/`warning`/`error`/`success`); the JSX `<Alert>` has none: use
+`ALERT_SEVERITY_CLASSES` from `@object-ui/components`:
 ```typescript
 // ✅ Correct
 <Alert variant={null} className={ALERT_SEVERITY_CLASSES.error}>

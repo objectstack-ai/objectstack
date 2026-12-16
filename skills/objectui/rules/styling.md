@@ -116,15 +116,14 @@ const HEX_BADGE_CLASSES =
 - colour the **component** chose, in any form — that is what semantic tokens are for;
 - colour **literals** in class strings (`bg-blue-500`, `bg-[#3b82f6]`);
 - **any** inline style that hard-codes a colour such that dark mode renders identically.
-  That last one is the property that actually decides a case — not whether the word
-  `style` appears in the diff.
+  That last one decides a case — not whether the word `style` appears in the diff.
 
 **Why:** through custom properties the component supplies *values* and the stylesheet
 still supplies the *rules*, so a theme can restyle them; written into `backgroundColor`,
 dark mode is the first thing lost.
 
-Read that rationale as the test: if the rendered colour is the same byte in both themes,
-the pattern is out.
+Read that rationale as the test: if the design system keeps theme control, the pattern is
+in; if the rendered colour is the same byte in both themes, it is out.
 
 Scope: **colour only**, and only where the value is an author's declaration. This is not a
 general licence for `style={{}}` — layout, spacing and sizing stay on utilities, and a
@@ -320,4 +319,4 @@ channel triples, not finished colours:
 
 See [Theming](https://objectstack.ai/docs/frontend/theming) for tokens and `ThemeProvider`.
 
-**Without these imports, ObjectUI components will render but look completely unstyled.**
+**Without these imports, ObjectUI components will render unstyled.**
