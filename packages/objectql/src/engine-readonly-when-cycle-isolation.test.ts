@@ -367,23 +367,29 @@ describe('a readonlyWhen cycle no longer over-locks the rest of the update (#199
 
   // ── #19853's settlement, beside the cycle ─────────────────────────────
 
-  it('SETTLEMENT: the repoint lands, y drops, amt is judged under the header it lands on, and the cycle holds', async () => {
+  // Corrected 2026-12-16 (ADR-0058 #4889 addendum, as amended): these pinned
+  // amt judged under the header the line lands on alone. It is judged under
+  // the paid header the line leaves as well, so amt drops; the settlement
+  // they pin (the repoint lands, y drops, the cycle holds) is unchanged.
+  it('SETTLEMENT: the repoint lands, y drops, amt is judged under the header it leaves and the one it lands on, and the cycle holds', async () => {
     const { events, options } = dropEvents();
     const reads = recordHeaderReads();
     await engine.update('line_beside', { id: 'l1', c: 'open', invoice: 'h_open', y: 'yv', amt: 'a1', ...NONE_WRITE }, options);
-    expect(row('line_beside', 'l1')).toMatchObject({ c: 'L', invoice: 'h_open', y: 'old', amt: 'a1', a: 'old_a', b: 'y' });
-    expect(events).toEqual([{ object: 'line_beside', fields: ['c', 'y', 'a', 'b'], reason: 'readonly_when' }]);
-    // The header the update names, then the repoint's reference check on it.
-    expect(reads).toEqual(['h_open', 'h_open']);
+    expect(row('line_beside', 'l1')).toMatchObject({ c: 'L', invoice: 'h_open', y: 'old', amt: 'a0', a: 'old_a', b: 'y' });
+    expect(events).toEqual([{ object: 'line_beside', fields: ['c', 'y', 'amt', 'a', 'b'], reason: 'readonly_when' }]);
+    // The header the line leaves (read once, for the FK's judgement and the
+    // rest's), the header the update names, then the repoint's reference
+    // check on the named one.
+    expect(reads).toEqual(["h_paid", "h_open", "h_open"]);
   });
 
-  it('SETTLEMENT in BULK: every matched line lands on the named header', async () => {
+  it('SETTLEMENT in BULK: every matched line lands on the named header, and amt is held by the header it leaves', async () => {
     const { events, options } = dropEvents();
     await engine.update('line_beside', { c: 'open', invoice: 'h_open', y: 'yv', amt: 'a1', ...NONE_WRITE }, bulk(options));
     for (const id of ['l1', 'l2']) {
-      expect(row('line_beside', id)).toMatchObject({ c: 'L', invoice: 'h_open', y: 'old', amt: 'a1', a: 'old_a', b: 'y' });
+      expect(row('line_beside', id)).toMatchObject({ c: 'L', invoice: 'h_open', y: 'old', amt: 'a0', a: 'old_a', b: 'y' });
     }
-    expect(events).toEqual([{ object: 'line_beside', fields: ['c', 'y', 'a', 'b'], reason: 'readonly_when' }]);
+    expect(events).toEqual([{ object: 'line_beside', fields: ['c', 'y', 'amt', 'a', 'b'], reason: 'readonly_when' }]);
   });
 });
 

@@ -53,6 +53,21 @@
 > Read the Pass-2 evidence table below as a snapshot of 2026-06, not as current
 > behaviour, for those three rows. D5's tiering stands everywhere else — formula
 > → `null` + log, flow → throw, security predicates fail closed.
+>
+> **Note (2026-12-16, maintainer ruling) — a `parent`-scoped `readonlyWhen` is
+> judged under the header a record LEAVES as well as the header it LANDS on.**
+> This amends, for the lock alone, the rule the #4889 row has been enforced
+> under since it landed: that a write moving a detail record to another header
+> is judged against the header it lands on. On an update by id or a bulk
+> update, a `readonlyWhen` that reads `parent` is judged under both headers and
+> holds when it is TRUE under either; the `master_detail` field's own
+> `parent`-scoped lock is judged the same way, so a field-locked FK keeps the
+> record where it is. A header the record leaves that the caller cannot read —
+> its stored FK not served to the caller, or the header row not readable — binds
+> no `parent`, which holds the lock as the #4889 row above does. `requiredWhen`
+> keeps its binding unchanged. A move that changes no locked field still lands
+> when the FK carries no lock: freezing a whole document is the job of
+> `closedStates` ([ADR-0162](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md)).
 
 ---
 
