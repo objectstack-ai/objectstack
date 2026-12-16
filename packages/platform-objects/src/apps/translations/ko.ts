@@ -80,8 +80,6 @@ export const ko: TranslationData = {
         nav_teams: { label: '팀' },
         nav_organizations: { label: '전체 조직' },
         nav_invitations: { label: '초대' },
-        nav_position_holders: { label: '직위 구성원', keywords: ['직위 보유자'] },
-        nav_permission_set_assignment: { label: '권한 세트 부여', keywords: ['권한 세트 할당'] },
 
         nav_sharing_rules: { label: '공유 규칙' },
         nav_record_shares: { label: '공유 내역', keywords: ['레코드 공유'] },
@@ -99,7 +97,8 @@ export const ko: TranslationData = {
         nav_scim_credentials: { label: 'SCIM 자격 증명' },
         nav_api_keys: { label: 'API 키' },
         nav_access_overview: { label: '액세스 개요' },
-        nav_access_directory: { label: '직위 및 권한' },
+        nav_access_positions: { label: '직위', keywords: ['직위 구성원'] },
+        nav_access_permission_sets: { label: '권한 세트', keywords: ['권한 세트 부여'] },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in

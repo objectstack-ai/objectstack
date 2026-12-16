@@ -1,0 +1,435 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * #40917 — the Background tab of a customer agent (ADR-0165 D3, D4, D6): the
+ * status strip for each reason the host gives, the account and switch cards,
+ * the read-only face, the bind flow and the `PUT` bodies it sends. Every fake
+ * body is parsed by the contract's own schema first, so a fixture the route
+ * could never answer fails here before it reaches the panel.
+ */
+
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
+import {
+  AiAgentBackgroundErrorSchema,
+  AiAgentBackgroundSchema,
+  AiAgentBackgroundUpdateRequestSchema,
+  type AiAgentBackground,
+} from '@objectstack/spec/api';
+import {
+  AgentBackgroundPanel,
+  readAgentTrigger,
+  triggerDraftChange,
+  type AgentBackgroundPanelProps,
+} from './AgentBackgroundPanel';
+import { listAgentAccountsFrom, type AgentAccountOption } from './AgentBackgroundBindDialog';
+import { fetchAgentBackground, isBackgroundIdle, type AgentBackgroundState } from './agent-run-api';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const ACCOUNT = {
+  id: 'usr_ai',
+  name: 'Ticket AI',
+  email: 'ticket-ai@acme.test',
+  owner: { id: 'usr_1', name: 'Elon' },
+  permissionSets: [{ name: 'support_agent', label: 'Support agent' }],
+  state: 'ok' as const,
+};
+
+const background = (over: Partial<AiAgentBackground> = {}): AiAgentBackground =>
+  AiAgentBackgroundSchema.parse({
+    agentName: 'ticket_summarizer',
+    account: ACCOUNT,
+    switch: { enabled: true },
+    canChange: true,
+    ...over,
+  }) as AiAgentBackground;
+
+const ready = (data: AiAgentBackground): AgentBackgroundState => ({ status: 'ready', data });
+
+const WRITE_BACK = { object: 'support_ticket', field: 'ai_summary' };
+const TRIGGER = { on: 'update' as const, condition: 'record.status == "closed"' };
+
+function renderPanel(state: AgentBackgroundState, over: Partial<AgentBackgroundPanelProps> = {}) {
+  const onChanged = vi.fn();
+  const onShowRuns = vi.fn();
+  render(
+    <AgentBackgroundPanel
+      agentName="ticket_summarizer"
+      agentLabel="Ticket Summarizer"
+      writeBack={WRITE_BACK}
+      publishedTrigger={TRIGGER}
+      draftTrigger={TRIGGER}
+      state={state}
+      onChanged={onChanged}
+      onShowRuns={onShowRuns}
+      {...over}
+    />,
+  );
+  return { onChanged, onShowRuns };
+}
+
+/** The `PUT` route, faked: answers `reply` and records each body it was sent. */
+function stubPut(status: number, reply: unknown) {
+  const bodies: unknown[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: unknown, init?: RequestInit) => {
+      expect(new URL(String(input), 'http://x').pathname).toMatch(/\/ai\/agents\/ticket_summarizer\/background$/);
+      expect(init?.method).toBe('PUT');
+      const body = JSON.parse(String(init?.body));
+      // Whatever the panel sends must be a body the route accepts.
+      expect(AiAgentBackgroundUpdateRequestSchema.safeParse(body).success).toBe(true);
+      bodies.push(body);
+      return new Response(JSON.stringify(reply), { status });
+    }),
+  );
+  return bodies;
+}
+
+const ok = (data: AiAgentBackground) => ({ success: true, data });
+const refusal = (error: unknown) => ({ success: false, error: AiAgentBackgroundErrorSchema.parse(error) });
+
+const switchEl = () => screen.getByRole('switch', { name: 'Background runs' }) as HTMLButtonElement;
+
+describe('#40917 AgentBackgroundPanel — why it is not running', () => {
+  it('no account: says so, offers Bind as the one next step, and keeps the switch off with why', () => {
+    renderPanel(ready(background({ account: null, switch: { enabled: false }, notRunningReason: 'no_account' })));
+    const strip = screen.getByTestId('agent-background-reason-no_account');
+    expect(strip.textContent).toContain('Not running in the background: no AI service account is bound');
+    expect(within(strip).getByRole('button', { name: 'Bind account' })).toBeTruthy();
+    expect(screen.getByTestId('agent-background-unbound').textContent).toContain('No account bound');
+    expect(switchEl().disabled).toBe(true);
+    expect(screen.getByText('Bind an account before turning it on.')).toBeTruthy();
+  });
+
+  it('no seat: names the account, and links to seats only when the host gives the link', () => {
+    renderPanel(ready(background({ account: { ...ACCOUNT, state: 'no_seat' }, notRunningReason: 'no_seat' })));
+    expect(screen.getByTestId('agent-background-reason-no_seat').textContent).toContain('“Ticket AI” holds no seat');
+    expect(screen.getByTestId('agent-background-account-state').textContent).toBe('No seat');
+    expect(screen.queryByTestId('agent-background-seats')).toBeNull();
+    cleanup();
+    renderPanel(
+      ready(
+        background({
+          account: { ...ACCOUNT, state: 'no_seat' },
+          notRunningReason: 'no_seat',
+          links: { seats: 'https://cloud.test/billing/seats' },
+        }),
+      ),
+    );
+    expect(screen.getByTestId('agent-background-seats').getAttribute('href')).toBe('https://cloud.test/billing/seats');
+  });
+
+  it('free plan: says the plan runs nothing in the background, and the switch cannot be turned on', () => {
+    renderPanel(
+      ready(
+        background({
+          switch: { enabled: false },
+          notRunningReason: 'free_plan',
+          links: { plan: 'https://cloud.test/billing/plans' },
+        }),
+      ),
+    );
+    expect(screen.getByTestId('agent-background-reason-free_plan').textContent).toContain('the free plan has no background runs');
+    expect(screen.getByTestId('agent-background-plan').getAttribute('href')).toBe('https://cloud.test/billing/plans');
+    expect(switchEl().disabled).toBe(true);
+    expect(screen.getByText(/The free plan cannot turn it on/)).toBeTruthy();
+  });
+
+  it('paused: says who turned it off, and Resume sends enabled: true and installs the answer', async () => {
+    const after = background({ switch: { enabled: true } });
+    const bodies = stubPut(200, ok(after));
+    const { onChanged } = renderPanel(
+      ready(
+        background({
+          switch: { enabled: false, changedBy: { id: 'usr_9', name: 'Mia' }, changedAt: '2026-12-10T09:00:00.000Z' },
+          notRunningReason: 'paused',
+        }),
+      ),
+    );
+    const strip = screen.getByTestId('agent-background-reason-paused');
+    expect(strip.textContent).toContain('Paused: background runs are off');
+    expect(strip.textContent).toContain('Mia turned background runs off');
+    expect(screen.getByTestId('agent-background-switch-state').textContent).toBe('Off');
+    fireEvent.click(screen.getByRole('button', { name: 'Resume background runs' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(after));
+    expect(bodies).toEqual([{ enabled: true }]);
+  });
+
+  it('suspended and retired accounts: offer another account, never Resume', () => {
+    renderPanel(ready(background({ account: { ...ACCOUNT, state: 'suspended' }, notRunningReason: 'account_suspended' })));
+    expect(screen.getByTestId('agent-background-reason-account_suspended').textContent).toContain('“Ticket AI” is suspended');
+    expect(screen.getByRole('button', { name: 'Bind another account' })).toBeTruthy();
+    cleanup();
+    renderPanel(ready(background({ account: { ...ACCOUNT, state: 'retired' }, notRunningReason: 'account_retired' })));
+    expect(screen.getByTestId('agent-background-account-state').textContent).toBe('Retired');
+    expect(screen.queryByRole('button', { name: 'Resume background runs' })).toBeNull();
+  });
+
+  it('no trigger: points at the form, and the trigger card says there is none', () => {
+    renderPanel(ready(background({ notRunningReason: 'no_trigger', switch: { enabled: false } })), {
+      publishedTrigger: undefined,
+      draftTrigger: undefined,
+    });
+    expect(screen.getByTestId('agent-background-edit-form')).toBeTruthy();
+    expect(screen.getByTestId('agent-background-no-trigger')).toBeTruthy();
+    expect(screen.getByText('Set a background trigger before turning it on.')).toBeTruthy();
+  });
+
+  it('turning the switch off sends enabled: false', async () => {
+    const bodies = stubPut(200, ok(background({ switch: { enabled: false }, notRunningReason: 'paused' })));
+    renderPanel(ready(background()));
+    expect(switchEl().disabled).toBe(false);
+    fireEvent.click(switchEl());
+    await waitFor(() => expect(bodies).toEqual([{ enabled: false }]));
+  });
+});
+
+describe('#40917 AgentBackgroundPanel — running', () => {
+  it('says it runs, on which save, as whom and into which field, with the latest run and the last day', () => {
+    renderPanel(
+      ready(
+        background({
+          lastRun: { id: 'r9', startedAt: '2026-12-12T10:41:00.000Z', status: 'succeeded' },
+          runsLast24Hours: 37,
+        }),
+      ),
+      { publishedTrigger: { on: 'update' }, draftTrigger: { on: 'update' } },
+    );
+    const strip = screen.getByTestId('agent-background-running');
+    expect(strip.textContent).toContain('Running in the background');
+    expect(strip.textContent).toContain(
+      'When a support_ticket record is updated, it runs in the background as “Ticket AI” and writes its answer into “ai_summary”.',
+    );
+    expect(screen.getByTestId('agent-background-running-meta').textContent).toMatch(/^Latest: .+ Done · 37 in the last 24 hours$/);
+    expect(screen.getByTestId('agent-background-permission-sets').textContent).toBe('1 permission sets: Support agent');
+    expect(screen.queryByTestId('agent-background-refusal')).toBeNull();
+    expect(isBackgroundIdle(ready(background()))).toBe(false);
+  });
+
+  it('shows the latest cap refusal under the strip, and opens that chain’s runs', () => {
+    const { onShowRuns } = renderPanel(
+      ready(
+        background({
+          lastRefusal: { bound: 'chain_cap', at: '2026-12-12T11:02:00.000Z', runId: 'r12', recordId: 'T-7', chainRootRunId: 'r8' },
+        }),
+      ),
+    );
+    const line = screen.getByTestId('agent-background-refusal');
+    expect(line.textContent).toContain('the chain reached its limit of 5 runs (record T-7)');
+    fireEvent.click(within(line).getByRole('button', { name: 'See the runs' }));
+    expect(onShowRuns).toHaveBeenCalledWith({ filter: 'all', chainRootRunId: 'r8' });
+  });
+
+  it('a rate refusal with no chain opens the skipped runs', () => {
+    const { onShowRuns } = renderPanel(
+      ready(background({ lastRefusal: { bound: 'rate', at: '2026-12-12T11:02:00.000Z', runId: 'r12', recordId: 'T-7' } })),
+    );
+    expect(screen.getByTestId('agent-background-refusal').textContent).toContain('rate limit on record T-7');
+    fireEvent.click(screen.getByRole('button', { name: 'See the runs' }));
+    expect(onShowRuns).toHaveBeenCalledWith({ filter: 'skipped' });
+  });
+
+  it('shows the published trigger, and marks a draft that changed it', () => {
+    renderPanel(ready(background()), { draftTrigger: { on: 'update', condition: 'record.priority == "high"' } });
+    const trigger = screen.getByTestId('agent-background-trigger');
+    expect(trigger.textContent).toContain('support_ticket updated');
+    expect(trigger.textContent).toContain('record.status == "closed"');
+    expect(trigger.textContent).toContain('a write past a chain of 5 runs');
+    expect(screen.getByTestId('agent-background-draft-changed').textContent).toBe(
+      'The draft changed the condition; it applies once published',
+    );
+  });
+});
+
+describe('#40917 AgentBackgroundPanel — who may change it', () => {
+  it('read-only: a notice, and no write control anywhere', () => {
+    renderPanel(ready(background({ canChange: false, switch: { enabled: false }, notRunningReason: 'paused' })));
+    expect(screen.getByTestId('agent-background-read-only').textContent).toContain(
+      'Only organization administrators can bind the account',
+    );
+    expect(screen.queryByTestId('agent-background-resume')).toBeNull();
+    expect(screen.queryByTestId('agent-background-change')).toBeNull();
+    expect(screen.queryByTestId('agent-background-assign')).toBeNull();
+    expect(switchEl().disabled).toBe(true);
+  });
+
+  it('read-only and unbound: no Bind button, and the empty state does not point at one', () => {
+    renderPanel(ready(background({ canChange: false, account: null, notRunningReason: 'no_account' })));
+    expect(screen.queryByTestId('agent-background-bind')).toBeNull();
+    expect(screen.getByTestId('agent-background-unbound').textContent).not.toContain('Bind account');
+  });
+
+  it('names a refused write in words: 403, and a named reason', async () => {
+    stubPut(403, refusal({ code: 'PERMISSION_DENIED', message: 'Forbidden' }));
+    renderPanel(ready(background()));
+    fireEvent.click(switchEl());
+    expect((await screen.findByRole('alert')).textContent).toBe('Only an organization administrator can change this.');
+    cleanup();
+    stubPut(409, refusal({ code: 'RESOURCE_CONFLICT', message: 'free plan', details: { reason: 'free_plan' } }));
+    renderPanel(ready(background({ switch: { enabled: false }, notRunningReason: 'paused' })));
+    fireEvent.click(screen.getByRole('button', { name: 'Resume background runs' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('The free plan cannot turn background runs on.');
+  });
+});
+
+describe('#40917 AgentBackgroundPanel — not configured', () => {
+  it('shows the edition sentence and the trigger, with no account or switch', () => {
+    renderPanel({ status: 'not_configured' });
+    expect(screen.getByTestId('agent-background-reason-not_configured').textContent).toContain(
+      'This environment does not run AI agents in the background',
+    );
+    expect(screen.queryByTestId('agent-background-account')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getByTestId('agent-background-trigger')).toBeTruthy();
+    expect(isBackgroundIdle({ status: 'not_configured' })).toBe(true);
+  });
+
+  it('reads 501 and a route the service lacks as not configured, and a refusal as refused', async () => {
+    const answer = (status: number, body: unknown) =>
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status })));
+    answer(501, refusal({ code: 'NOT_IMPLEMENTED', message: 'no background runs' }));
+    expect((await fetchAgentBackground('a')).kind).toBe('not_configured');
+    answer(404, refusal({ code: 'ROUTE_NOT_FOUND', message: 'Route Not Found' }));
+    expect((await fetchAgentBackground('a')).kind).toBe('not_configured');
+    answer(403, refusal({ code: 'PERMISSION_DENIED', message: 'Forbidden' }));
+    expect((await fetchAgentBackground('a')).kind).toBe('refused');
+    answer(200, ok(background()));
+    expect((await fetchAgentBackground('a')).kind).toBe('ok');
+    // A 2xx the contract does not describe is not read as a state.
+    answer(200, { success: true, data: { agentName: 'a' } });
+    expect((await fetchAgentBackground('a')).kind).toBe('unknown');
+  });
+});
+
+describe('#40917 AgentBackgroundPanel — binding an account', () => {
+  const ACCOUNTS: AgentAccountOption[] = [
+    { id: 'usr_ai', name: 'Ticket AI', email: 'ticket-ai@acme.test', permissionSetCount: 1, suspended: false },
+    { id: 'usr_old', name: 'Old AI', permissionSetCount: 0, suspended: true },
+  ];
+
+  it('lists the organization’s AI service accounts, greys a suspended one, and binds the pick', async () => {
+    const after = background();
+    const bodies = stubPut(200, ok(after));
+    const listAccounts = vi.fn(async () => ACCOUNTS);
+    const { onChanged } = renderPanel(
+      ready(background({ account: null, switch: { enabled: false }, notRunningReason: 'no_account' })),
+      { listAccounts },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Bind account' }));
+    const dialog = await screen.findByTestId('agent-background-bind-dialog');
+    expect(dialog.textContent).toContain('Binding grants the account no permission');
+    const options = await within(dialog).findAllByRole('radio');
+    expect(options.map((o) => o.textContent)).toEqual([
+      'Ticket AIticket-ai@acme.test · 1 permission sets',
+      'Old AI0 permission setsSuspended, cannot be bound',
+    ]);
+    expect((options[1] as HTMLButtonElement).disabled).toBe(true);
+    const confirm = within(dialog).getByRole('button', { name: 'Bind' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(options[0]);
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(after));
+    expect(bodies).toEqual([{ accountId: 'usr_ai' }]);
+    await waitFor(() => expect(screen.queryByTestId('agent-background-bind-dialog')).toBeNull());
+  });
+
+  it('keeps the dialog open and says why when the route refuses the pick', async () => {
+    stubPut(422, refusal({ code: 'VALIDATION_ERROR', message: 'not an agent', details: { reason: 'account_not_agent' } }));
+    renderPanel(ready(background({ account: null, notRunningReason: 'no_account' })), {
+      listAccounts: async () => ACCOUNTS,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Bind account' }));
+    const dialog = await screen.findByTestId('agent-background-bind-dialog');
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[0]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Bind' }));
+    // In the dialog: the page behind it is hidden from the reader while it is open.
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      'That is a person’s account. Only an AI service account can be bound.',
+    );
+    expect(screen.getByTestId('agent-background-bind-dialog')).toBeTruthy();
+    expect(screen.queryByTestId('agent-background-write-error')).toBeNull();
+  });
+
+  it('says so when the organization has no AI service account', async () => {
+    renderPanel(ready(background({ account: null, notRunningReason: 'no_account' })), { listAccounts: async () => [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Bind account' }));
+    expect(await screen.findByTestId('agent-background-bind-none')).toBeTruthy();
+  });
+});
+
+describe('#40917 the trigger as the definition holds it', () => {
+  it('reads both spellings of the condition, and ignores an unknown `on`', () => {
+    expect(readAgentTrigger({ on: 'create', condition: 'record.a > 1' })).toEqual({ on: 'create', condition: 'record.a > 1' });
+    expect(readAgentTrigger({ on: 'write', condition: { dialect: 'cel', source: 'record.b' } })).toEqual({
+      on: 'write',
+      condition: 'record.b',
+    });
+    expect(readAgentTrigger({ on: 'delete' })).toBeUndefined();
+    expect(readAgentTrigger(undefined)).toBeUndefined();
+  });
+
+  it('names what the draft changed against the published trigger', () => {
+    expect(triggerDraftChange(undefined, undefined)).toBeNull();
+    expect(triggerDraftChange(undefined, { on: 'create' })).toBe('added');
+    expect(triggerDraftChange({ on: 'create' }, undefined)).toBe('removed');
+    expect(triggerDraftChange({ on: 'create' }, { on: 'update' })).toBe('on');
+    expect(triggerDraftChange({ on: 'create' }, { on: 'create', condition: 'x' })).toBe('condition');
+    expect(triggerDraftChange({ on: 'create' }, { on: 'update', condition: 'x' })).toBe('both');
+    expect(triggerDraftChange({ on: 'create', condition: 'x' }, { on: 'create', condition: 'x' })).toBeNull();
+  });
+});
+
+describe('the bind dialog account list counts grants in the database', () => {
+  const ACCOUNTS = [
+    { id: 'usr_a', name: 'Alpha AI', email: 'a@acme.test', banned: false },
+    { id: 'usr_b', name: 'Beta AI', banned: true },
+    { id: 'usr_c', name: 'Gamma AI' },
+  ];
+
+  function source(answer: unknown) {
+    const find = vi.fn(async () => ({ data: ACCOUNTS }));
+    const queryGroupHeaders = vi.fn(async () => answer);
+    return { find, queryGroupHeaders };
+  }
+
+  it('asks one grouped count by user_id, never the assignment rows', async () => {
+    const ds = source([{ user_id: 'usr_a', count: 2 }, { user_id: 'usr_b', count: '1' }]);
+    const list = await listAgentAccountsFrom(ds)();
+    expect(ds.find).toHaveBeenCalledTimes(1);
+    expect(ds.find).toHaveBeenCalledWith('sys_user', expect.objectContaining({ $filter: { principal_kind: 'agent' } }));
+    expect(ds.queryGroupHeaders).toHaveBeenCalledWith('sys_user_permission_set', {
+      where: { user_id: { $in: ['usr_a', 'usr_b', 'usr_c'] } },
+      groupBy: ['user_id'],
+      aggregations: [{ function: 'count', alias: 'count' }],
+    });
+    expect(list.map((a) => [a.id, a.permissionSetCount, a.suspended])).toEqual([
+      ['usr_a', 2, false],
+      ['usr_b', 1, true],
+      ['usr_c', 0, false],
+    ]);
+  });
+
+  it('a cut answer gives no count, never zero, to an account it does not name', async () => {
+    const cut = Object.assign([{ user_id: 'usr_a', count: 3 }], { hasMore: true });
+    const list = await listAgentAccountsFrom(source(cut))();
+    expect(list.map((a) => a.permissionSetCount)).toEqual([3, undefined, undefined]);
+  });
+
+  it('a refused count read still offers the accounts, with no count', async () => {
+    const ds = { find: vi.fn(async () => ({ data: ACCOUNTS })), queryGroupHeaders: vi.fn(async () => { throw new Error('403'); }) };
+    const list = await listAgentAccountsFrom(ds)();
+    expect(list).toHaveLength(3);
+    expect(list.every((a) => a.permissionSetCount === undefined)).toBe(true);
+  });
+
+  it('a source with no grouped door shows no count', async () => {
+    const list = await listAgentAccountsFrom({ find: vi.fn(async () => ({ data: ACCOUNTS })) })();
+    expect(list.every((a) => a.permissionSetCount === undefined)).toBe(true);
+  });
+});

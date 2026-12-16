@@ -213,14 +213,19 @@ export function providerCredentialIndex(socialProviders: unknown, oidcProviders:
 /**
  * {@link SignInMethodFloorDeps.providerHasCredentials} over a boot index. A
  * provider the index holds answers for itself. Of the providers it does not
- * hold, only the social Google counts: the settings add it at runtime, and
+ * hold, an `oidcProviders` entry a plugin added after boot answers for itself
+ * from `contributed` (`AuthManager.getContributedOidcProviders()`, read when
+ * judged), and the social Google counts: the settings add it at runtime, and
  * only with a client ID and secret. Any other provider the boot did not declare
  * is unaccounted for, so it is not counted as a way in.
  */
 export function providerCredentialsFrom(
   index: ReadonlyMap<string, boolean>,
+  contributed?: readonly unknown[],
 ): SignInMethodFloorDeps['providerHasCredentials'] {
-  return ({ id, type }) => index.get(`${type}:${id}`) ?? (type === 'social' && id === 'google');
+  const added = contributed?.length ? providerCredentialIndex(undefined, contributed) : undefined;
+  return ({ id, type }) =>
+    index.get(`${type}:${id}`) ?? added?.get(`${type}:${id}`) ?? (type === 'social' && id === 'google');
 }
 
 const isSettingsGoogle = (p: { id?: string; type?: string } | undefined): boolean =>

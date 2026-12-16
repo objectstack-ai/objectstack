@@ -52,6 +52,7 @@ import {
   type RelatedCardId,
 } from './synth/relatedArrangement';
 import { relatedCountTargetOf, useRelatedCounts, type RelatedCountTarget } from './useRelatedCounts';
+import { useOpenTabOfRefusedSave } from './refusedSaveTab';
 
 export interface RecordPageColumnsProps {
   /** The tier to draw (`recordPageTierFor` of the container's width). */
@@ -779,7 +780,6 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
       : undefined;
   const impliedTab = pinned && !requested ? otherTabs[0].id : undefined;
   const openTab = requested ?? impliedTab;
-  const activeTab = openTab ?? RECORD_TAB_OVERVIEW;
 
   // Esc leaves a tab for 「详情」; pinned, the details are on screen already.
   const closeFace = pinned ? undefined : onCloseEnlargedRelated;
@@ -815,6 +815,9 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     );
   });
   const keptOpen = keptFieldTabs.some((tab) => tab.id === shownKept);
+  // The tab on screen, which the row marks: a table the edit state edits,
+  // opened by its ⤢, shows its kept field tab, or the details (objectstack#41498).
+  const activeTab = editedTableOpen ? shownKept ?? RECORD_TAB_OVERVIEW : openTab ?? RECORD_TAB_OVERVIEW;
   // The same for the details: unpinned, they are one tab among the others, so
   // while the edit state edits a body table among them they stay mounted too,
   // hidden while another tab is open.
@@ -852,6 +855,17 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
       );
     }
   }
+
+  // objectstack#41498 — a refused save opens the tab holding the first error
+  // the reader cannot see.
+  useOpenTabOfRefusedSave({
+    frame: frameEl,
+    pinned,
+    declaredFieldTabs: columns.fieldTabs ?? [],
+    drawnFieldTabs: fieldTabs,
+    shownTab: activeTab,
+    open: (id) => (id === RECORD_TAB_OVERVIEW ? onCloseEnlargedRelated?.() : onEnlargeRelated?.(id, { replace: true })),
+  });
 
   // Narrowed out of the pinned layout on the same record, the page keeps the
   // tab it showed rather than falling back to 「详情」 (card acceptance:

@@ -96,9 +96,7 @@ describe('AiAgentRunSchema', () => {
     expect(AiAgentRunSchema.safeParse({ ...noField, dryRun: true, writeBack: 'preview' }).success).toBe(false);
   });
 
-  it('refuses a run without who started it or what it wrote', () => {
-    const { startedBy: _s, ...noStarter } = run;
-    expect(AiAgentRunSchema.safeParse(noStarter).success).toBe(false);
+  it('refuses a run without what it wrote', () => {
     const { writeBack: _w, ...noOutcome } = run;
     expect(AiAgentRunSchema.safeParse(noOutcome).success).toBe(false);
   });
@@ -117,7 +115,61 @@ describe('AiAgentRunResponseSchema / AiAgentRunsResponseSchema', () => {
     expect(AiAgentRunsQuerySchema.safeParse({ limit: '0' }).success).toBe(false);
     expect(AiAgentRunsQuerySchema.safeParse({ limit: '101' }).success).toBe(false);
     // The parameter set is closed: an unknown name fails the parse, it is not dropped.
-    expect(AiAgentRunsQuerySchema.safeParse({ limit: '20', status: 'failed' }).success).toBe(false);
+    expect(AiAgentRunsQuerySchema.safeParse({ limit: '20', agent: 'other' }).success).toBe(false);
+  });
+
+  it('the list query takes the server-side filters the panel sends (#40917), each a closed set', () => {
+    expect(AiAgentRunsQuerySchema.parse({ trigger: 'background', status: 'skipped' })).toEqual({ trigger: 'background', status: 'skipped' });
+    expect(AiAgentRunsQuerySchema.parse({ trigger: 'test_panel', writeBack: 'written' })).toEqual({ trigger: 'test_panel', writeBack: 'written' });
+    expect(AiAgentRunsQuerySchema.parse({ chainRootRunId: 'run_8f2c' })).toEqual({ chainRootRunId: 'run_8f2c' });
+    expect(AiAgentRunsQuerySchema.safeParse({ trigger: 'record_create' }).success).toBe(false);
+    expect(AiAgentRunsQuerySchema.safeParse({ status: 'cancelled' }).success).toBe(false);
+    expect(AiAgentRunsQuerySchema.safeParse({ writeBack: 'partial' }).success).toBe(false);
+    expect(AiAgentRunsQuerySchema.safeParse({ chainRootRunId: '' }).success).toBe(false);
+  });
+});
+
+describe('AiAgentRunSchema — a background run (ADR-0165, #40917)', () => {
+  const background = {
+    ...run,
+    id: 'run_9a01',
+    trigger: 'record_create',
+    startedBy: { id: 'usr_ai_1', name: 'Ticket summarizer AI' },
+    chainRootRunId: 'run_9a01',
+  } as const;
+
+  it('parses a background run with its trigger kind, its account and its chain root', () => {
+    const parsed = AiAgentRunSchema.parse(background);
+    expect(parsed.trigger).toBe('record_create');
+    expect(parsed.startedBy?.id).toBe('usr_ai_1');
+    expect(parsed.chainRootRunId).toBe('run_9a01');
+  });
+
+  it('parses a run with no trigger kind: a producer that predates background runs records test-panel runs only', () => {
+    expect(AiAgentRunSchema.safeParse(run).success).toBe(true);
+    expect(AiAgentRunSchema.parse(run).trigger).toBeUndefined();
+  });
+
+  it('parses a skipped run with each reason ADR-0165 D3 and D6 name, and the host\'s', () => {
+    for (const skipReason of [
+      'no_account', 'account_suspended', 'account_retired', 'agent_disabled', 'agent_inactive', 'agent_changed',
+      'paused', 'record_not_readable', 'same_agent', 'chain_cap', 'rate', 'free_plan', 'no_seat',
+      'budget_exhausted', 'check_unavailable',
+    ]) {
+      const skipped = { ...background, status: 'skipped', writeBack: 'none', skipReason };
+      expect(AiAgentRunSchema.safeParse(skipped).success, skipReason).toBe(true);
+    }
+  });
+
+  it('parses a run skipped with no account bound, which has no subject', () => {
+    const { startedBy: _s, ...noSubject } = background;
+    expect(AiAgentRunSchema.safeParse({ ...noSubject, status: 'skipped', writeBack: 'none', skipReason: 'no_account' }).success).toBe(true);
+  });
+
+  it('refuses a trigger kind or a skip reason outside the closed sets', () => {
+    expect(AiAgentRunSchema.safeParse({ ...background, trigger: 'record_write' }).success).toBe(false);
+    expect(AiAgentRunSchema.safeParse({ ...background, trigger: 'schedule' }).success).toBe(false);
+    expect(AiAgentRunSchema.safeParse({ ...background, status: 'skipped', writeBack: 'none', skipReason: 'busy' }).success).toBe(false);
   });
 });
 

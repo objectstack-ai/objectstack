@@ -77,6 +77,9 @@ export * from './ai-answer.zod';
 // The run routes of a customer-built agent (ADR-0164 D4, D6): the Studio test
 // panel runs an agent on one record and reads its past runs (#40905).
 export * from './ai-agent-run.zod';
+// The background routes of a customer-built agent (ADR-0165 D3, D4, D6): the
+// bound AI service account, the background switch, and why it is not running (#40917).
+export * from './ai-agent-background.zod';
 // The stop of a chat turn the console's Stop sends (#40047): the server ends
 // the turn before its next round instead of running it on.
 export * from './ai-turn-stop.zod';

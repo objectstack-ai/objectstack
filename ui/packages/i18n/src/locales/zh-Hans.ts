@@ -2461,7 +2461,7 @@ const zh = {
     },
     studio: {
       title: '应用搭建',
-      accessRequired: '你需要应用搭建访问权限才能打开应用搭建。管理员可以在“系统设置 → 权限与共享 → 权限集授权”中通过权限集授予。',
+      accessRequired: '你需要应用搭建访问权限才能打开应用搭建。管理员可以在“系统设置 → 权限与共享 → 权限集”中通过权限集授予。',
     },
     saveAdvisoryTitle: '已保存 — 编辑检查提出了 {{count}} 条建议',
     saveAdvisoryTitle_one: '已保存 — 编辑检查提出了 {{count}} 条建议',

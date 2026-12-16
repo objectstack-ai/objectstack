@@ -28,7 +28,7 @@
  */
 
 import * as React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, fireEvent, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
@@ -338,6 +338,11 @@ function mountAgent(lang: Lang, draft: Record<string, unknown>) {
 }
 
 describe('AgentPreview — the designer words read engine.agentPreview.* (objectui#10862)', () => {
+  // A customer agent's page reads its background status on open (#40917): answered as an
+  // edition without background runs, so no render here reaches a real socket.
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: false, error: { code: 'NOT_IMPLEMENTED', message: 'no AI' } }), { status: 501 })));
+  });
   for (const lang of LANGS) {
     it(`${lang}: the persona strip, sections, side rail and the Try in chat link`, () => {
       mountAgent(lang, AGENT_FULL);

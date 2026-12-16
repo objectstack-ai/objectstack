@@ -257,6 +257,21 @@ describe('adding an exception', () => {
     expect(screen.getByTestId('permission-set-exceptions-add-end')).toHaveValue('2027-01-13');
   });
 
+  it('marks the chosen person with a tint and a check, not the hover shade; aria-selected follows the choice', async () => {
+    await openAdd();
+    const option = (id: string) => screen.getAllByTestId('permission-set-exceptions-add-option').find((o) => o.getAttribute('data-user') === id)!;
+    expect(screen.queryByTestId('permission-set-exceptions-add-option-check')).toBeNull();
+    fireEvent.click(option('u_5'));
+    expect(option('u_5')).toHaveAttribute('aria-selected', 'true');
+    expect(option('u_5')).toHaveClass('bg-primary/10');
+    expect(within(option('u_5')).getByTestId('permission-set-exceptions-add-option-check')).toBeInTheDocument();
+    expect(option('u_4')).toHaveAttribute('aria-selected', 'false');
+    expect(option('u_4')).not.toHaveClass('bg-primary/10');
+    fireEvent.click(option('u_4'));
+    expect(within(option('u_4')).getByTestId('permission-set-exceptions-add-option-check')).toBeInTheDocument();
+    expect(screen.getAllByTestId('permission-set-exceptions-add-option-check')).toHaveLength(1);
+  });
+
   it('requires a person, then a reason, inline; nothing is written until both are there', async () => {
     await openAdd();
     fireEvent.click(screen.getByTestId('permission-set-exceptions-add-submit'));

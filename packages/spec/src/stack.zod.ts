@@ -4979,7 +4979,10 @@ function collectRelatedListNameErrors(
  *    object (a `lookup` / `master_detail` field whose `reference` is it, or
  *    the one `object.field`). A child the body does not define belongs to the
  *    extended object's package or to another one, and is that owner's to
- *    arrange;
+ *    arrange, except (#41412) a list placement's `child.field` where THIS
+ *    body's extension of `child` adds `field`, a lookup / master_detail to
+ *    the extended object the child's owner does not declare: that
+ *    relationship, and so its list, is this package's;
  *  - a placed group's `key` must not be one of the extended object's own
  *    group keys, where this stack defines that object: the group would be
  *    the owner's, which an extension does not arrange.
@@ -5030,10 +5033,17 @@ function collectExtensionPlacementErrors(config: ObjectStackDefinition): string[
         }
       }
     }
+    // [#41412] …and the fields this body's extensions add to an object it does
+    // not define: a lookup it adds there makes `child.field` a list it brings.
+    const addedElsewhere = new Map<string, Record<string, unknown>>();
     for (const ext of body.objectExtensions) {
       const record = asRecord(ext);
-      if (!record || typeof record.extend !== 'string' || !own.has(record.extend)) continue;
-      own.set(record.extend, { ...own.get(record.extend), ...asRecord(record.fields) });
+      if (!record || typeof record.extend !== 'string') continue;
+      if (own.has(record.extend)) {
+        own.set(record.extend, { ...own.get(record.extend), ...asRecord(record.fields) });
+      } else {
+        addedElsewhere.set(record.extend, { ...addedElsewhere.get(record.extend), ...asRecord(record.fields) });
+      }
     }
 
     body.objectExtensions.forEach((ext: unknown, j: number) => {
@@ -5045,16 +5055,26 @@ function collectExtensionPlacementErrors(config: ObjectStackDefinition): string[
           .map((g) => asRecord(g)?.key)
           .filter((key): key is string => typeof key === 'string'),
       );
-      const judgeList = (name: string, where: string): void => {
+      const judgeList = (name: string, where: string, takesAddedLookup: boolean): void => {
         const dot = name.indexOf('.');
         const child = dot === -1 ? name : name.slice(0, dot);
         const field = dot === -1 ? undefined : name.slice(dot + 1);
-        const fields = own.get(child);
+        // [#41412] A list placement may also name `child.field` where this
+        // body's own extension of `child` adds `field` (the child's owner does
+        // not declare it): the relationship is this package's, so its list is.
+        const added = takesAddedLookup && field !== undefined && !own.has(child)
+          && !Object.prototype.hasOwnProperty.call(asRecord(definedAnywhere.get(child)?.fields) ?? {}, field)
+          ? asRecord(addedElsewhere.get(child))
+          : undefined;
+        const fields = own.get(child) ?? (added !== undefined && field !== undefined && field in added ? added : undefined);
         if (!fields) {
           errors.push(
             `${at}objectExtensions[${j}] (extending '${target}') ${where} names '${name}', which is not a child ` +
-              'object this package defines: an extension places only a child list its own package brings. The ' +
-              `lists of '${target}' and of other packages are arranged by their owners. Define '${child}' in this ` +
+              'object this package defines: an extension places only a child list its own package brings' +
+              (takesAddedLookup
+                ? ` (a child object it defines, or child.field where its own extension of that child adds the lookup to '${target}')`
+                : '') +
+              `. The lists of '${target}' and of other packages are arranged by their owners. Define '${child}' in this ` +
               'package, or remove the placement.',
           );
           return;
@@ -5086,14 +5106,14 @@ function collectExtensionPlacementErrors(config: ObjectStackDefinition): string[
       (record.place as unknown[]).forEach((entry: unknown, k: number) => {
         const placement = asRecord(entry);
         if (!placement) return;
-        if (typeof placement.list === 'string') judgeList(placement.list, `place[${k}].list`);
+        if (typeof placement.list === 'string') judgeList(placement.list, `place[${k}].list`, true);
         judgeOwnerField(placement.field, `place[${k}]`);
         const group = asRecord(placement.group);
         if (!group) return;
         if (Array.isArray(group.fields)) {
           group.fields.forEach((name: unknown, f: number) => judgeOwnerField(name, `place[${k}].group.fields[${f}]`));
         }
-        if (typeof group.relatedList === 'string') judgeList(group.relatedList, `place[${k}].group.relatedList`);
+        if (typeof group.relatedList === 'string') judgeList(group.relatedList, `place[${k}].group.relatedList`, false);
         if (typeof group.key === 'string' && targetGroups.has(group.key)) {
           errors.push(
             `${at}objectExtensions[${j}] (extending '${target}') place[${k}] adds group '${group.key}', which is ` +

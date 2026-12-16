@@ -1,0 +1,391 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * Setup → Access Overview → "Check if someone can access" (objectstack#41583;
+ * mockup screen `ao`, modal `explain`): pick a person, an object by its label,
+ * an operation and optionally one record, and read the answer in plain words —
+ * whether they can, which position and permission set it comes from, and
+ * which records it reaches; or why not.
+ *
+ * The answer is the SERVER's: the same `explain` the Studio drawer asks
+ * (`client.security.explain`), read through its structured fields — `allowed`,
+ * each layer's `layer` and `verdict`, a contributor's `source`, the depth
+ * layer's `scope` and the record baseline's `owd`. This dialog words them; it
+ * never parses the report's English `detail`, and it decides nothing.
+ */
+
+import * as React from 'react';
+import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, cn } from '@object-ui/components';
+import { useAuth } from '@object-ui/auth';
+import { useAdapter, useMetadata } from '@object-ui/react';
+import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
+import type { ExplainDecision } from '@objectstack/spec/security';
+import { membershipOrganization } from '../../metadata-admin/organization-members.js';
+import { readCandidates, type MemberPerson } from '../positions/members/membersReads.js';
+import { failureText, httpStatusOf } from '../positions/positionWhat.js';
+import { useAccessOverviewCopy, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
+
+/** The operations the dialog offers, in the mockup's order. */
+export const EXPLAIN_OPERATIONS = ['read', 'create', 'update', 'delete'] as const;
+export type ExplainDialogOperation = (typeof EXPLAIN_OPERATIONS)[number];
+
+/** One object the picker offers: its label, under its app's name. */
+export interface ExplainObjectOption {
+  name: string;
+  label: string;
+  app: string;
+}
+
+type Copy = (key: AccessOverviewCopyKey, values?: Record<string, string | number>) => string;
+
+/** What the answer needs besides the decision: the words for the people and items it names. */
+export interface ExplainWording {
+  c: Copy;
+  person: string;
+  objectLabel: string;
+  operation: ExplainDialogOperation;
+  positionLabel: (name: string) => string;
+  setLabel: (name: string) => string;
+}
+
+/** The answer, as the dialog draws it: a verdict line and the sentences under it. */
+export interface ExplainAnswer {
+  allowed: boolean;
+  headline: string;
+  lines: string[];
+}
+
+type Layer = ExplainDecision['layers'][number];
+type Contributor = NonNullable<Layer['contributors']>[number];
+
+const layerOf = (d: ExplainDecision, id: Layer['layer']): Layer | undefined => d.layers.find((l) => l.layer === id);
+
+/** "岗位「X」 → 权限集「Y」": where one granting set came from, by its structured source. */
+function sourceSentence(contributor: Contributor, w: ExplainWording): string {
+  const set = w.setLabel(contributor.name);
+  const source = contributor.source;
+  if (!source) return w.c('explain.src.unknown', { set });
+  switch (source.kind) {
+    case 'position':
+      return w.c('explain.src.position', { position: w.positionLabel(source.position ?? ''), set });
+    case 'direct':
+      return source.position
+        ? `${w.c('explain.src.direct', { set })}${w.c('explain.join')}${w.c('explain.src.position', { position: w.positionLabel(source.position), set })}`
+        : w.c('explain.src.direct', { set });
+    case 'baseline':
+      return w.c('explain.src.baseline', { set });
+    case 'external_baseline':
+      return w.c('explain.src.external', { set });
+  }
+}
+
+/** "能修改哪些记录：…": the records an allowed operation reaches, from the bypass, the baseline and the depth. */
+function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
+  const verb = w.c(`explain.verb.${w.operation}` as AccessOverviewCopyKey);
+  if (layerOf(d, 'vama_bypass')?.verdict === 'widens') {
+    return w.c('explain.records', { op: verb, reach: w.c(w.operation === 'read' ? 'explain.reach.viewAll' : 'explain.reach.modifyAll') });
+  }
+  const owd = layerOf(d, 'owd_baseline')?.owd;
+  const depth = layerOf(d, 'depth');
+  if (depth?.scope) {
+    return w.c('explain.records', {
+      op: verb,
+      reach: w.c('explain.reach.scope', { scope: w.c(`explain.scope.${depth.scope}` as AccessOverviewCopyKey) }),
+    });
+  }
+  if (!owd) return null;
+  const owdKey: AccessOverviewCopyKey =
+    owd.effect === 'private'
+      ? 'owd.private'
+      : owd.effect === 'read'
+        ? 'owd.public_read'
+        : owd.model === 'controlled_by_parent'
+          ? 'owd.controlled_by_parent'
+          : 'owd.public_read_write';
+  return w.c('explain.records', { op: verb, reach: w.c('explain.reach.default', { owd: w.c(owdKey) }) });
+}
+
+/** Why not, from the first layer that refused, in the order the pipeline runs. */
+function refusalSentence(d: ExplainDecision, w: ExplainWording): string {
+  const op = w.c(`explain.verb.${w.operation}` as AccessOverviewCopyKey);
+  const values = { person: w.person, object: w.objectLabel, op };
+  const refusing = d.layers.find((l) => l.verdict === 'denies');
+  switch (refusing?.layer) {
+    case 'tenant_isolation':
+      return w.c('explain.why.tenant', values);
+    case 'principal':
+      return w.c('explain.why.principal', values);
+    case 'required_permissions':
+      return w.c('explain.why.capability', values);
+    case 'object_crud': {
+      const positions = d.principal.positions ?? [];
+      return positions.length > 0
+        ? w.c('explain.why.crud', { ...values, positions: positions.map(w.positionLabel).join(w.c('explain.list')) })
+        : w.c('explain.why.crudNoPosition', values);
+    }
+    case 'rls':
+      return w.c('explain.why.rows', values);
+    default:
+      return w.c('explain.why.other', values);
+  }
+}
+
+/**
+ * The answer to one decision, in the designer locale's words. Reads only the
+ * report's structured fields (module doc), so a decision the server answered
+ * reads the same here as in the explain contract.
+ */
+export function explainAnswerOf(d: ExplainDecision, w: ExplainWording): ExplainAnswer {
+  const op = w.c(`explain.verb.${w.operation}` as AccessOverviewCopyKey);
+  const values = { person: w.person, object: w.objectLabel, op };
+  const record = d.record;
+  if (!d.allowed) {
+    return { allowed: false, headline: w.c(record ? 'explain.noRecord' : 'explain.no', values), lines: [refusalSentence(d, w)] };
+  }
+  if (record && !record.visible) {
+    const why =
+      record.decidedBy === undefined
+        ? 'explain.why.recordMissing'
+        : record.decidedBy === 'tenant_isolation'
+          ? 'explain.why.tenant'
+          : 'explain.why.recordOutside';
+    return { allowed: false, headline: w.c('explain.noRecord', values), lines: [w.c(why, values)] };
+  }
+  const lines: string[] = [];
+  const granting = (layerOf(d, 'object_crud')?.contributors ?? []).filter((c) => c.kind === 'permission_set');
+  if (granting.length > 0) {
+    lines.push(w.c('explain.from', { sources: granting.map((c) => sourceSentence(c, w)).join(w.c('explain.join')) }));
+  } else if (d.principal.posture === 'TENANT_ADMIN' || d.principal.posture === 'PLATFORM_ADMIN') {
+    lines.push(w.c('explain.from', { sources: w.c('explain.src.admin') }));
+  }
+  if (!record) {
+    const reach = reachSentence(d, w);
+    if (reach) {
+      lines.push(layerOf(d, 'sharing')?.verdict === 'widens' ? `${reach}${w.c('explain.sharing')}` : reach);
+    }
+  }
+  return { allowed: true, headline: w.c(record ? 'explain.yesRecord' : 'explain.yes', values), lines };
+}
+
+type PeopleRead =
+  | { state: 'loading' }
+  | { state: 'ready'; people: MemberPerson[] }
+  | { state: 'failed'; message: string };
+
+type AnswerRead =
+  | { state: 'idle' }
+  | { state: 'checking' }
+  | { state: 'answered'; decision: ExplainDecision; operation: ExplainDialogOperation }
+  | { state: 'forbidden' }
+  | { state: 'failed'; reason: string };
+
+export interface ExplainAccessDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The objects to offer, by label, each under its app's name. */
+  objects: readonly ExplainObjectOption[];
+  positionLabel: (name: string) => string;
+  setLabel: (name: string) => string;
+}
+
+const SELECT = 'h-8 min-w-0 rounded-md border bg-background px-2 text-sm';
+
+/** People's option texts: the name, with the email beside a name two people share. */
+function personOptions(people: readonly MemberPerson[]): Array<{ id: string; text: string }> {
+  const seen = new Map<string, number>();
+  for (const p of people) seen.set(p.label, (seen.get(p.label) ?? 0) + 1);
+  return people.map((p) => ({ id: p.id, text: (seen.get(p.label) ?? 0) > 1 && p.email ? `${p.label} (${p.email})` : p.label }));
+}
+
+export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel, setLabel }: ExplainAccessDialogProps): React.ReactElement {
+  const { c } = useAccessOverviewCopy();
+  const adapter = useAdapter() as ObjectStackAdapter | null;
+  const auth = useAuth();
+  const { objects: registered } = useMetadata();
+  const organization = membershipOrganization(auth.activeOrganization?.id ?? null, registered);
+  const selfId = auth.user?.id ? String(auth.user.id) : '';
+
+  const [people, setPeople] = React.useState<PeopleRead>({ state: 'loading' });
+  const [personId, setPersonId] = React.useState('');
+  const [objectName, setObjectName] = React.useState('');
+  const [operation, setOperation] = React.useState<ExplainDialogOperation>('update');
+  const [recordDraft, setRecordDraft] = React.useState('');
+  const [recordId, setRecordId] = React.useState('');
+  const [answer, setAnswer] = React.useState<AnswerRead>({ state: 'idle' });
+
+  React.useEffect(() => {
+    if (!open || !adapter) return;
+    let live = true;
+    setPeople({ state: 'loading' });
+    readCandidates(adapter as unknown as Parameters<typeof readCandidates>[0], {
+      organizationId: organization,
+      holding: new Set(),
+      unitsRegistered: false,
+    }).then(
+      (read) => {
+        if (!live) return;
+        setPeople({ state: 'ready', people: read.people });
+        setPersonId((current) => current || (read.people.some((p) => p.id === selfId) ? selfId : ''));
+      },
+      (err: unknown) => live && setPeople({ state: 'failed', message: failureText(err) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [open, adapter, organization, selfId]);
+
+  const options = React.useMemo(() => (people.state === 'ready' ? personOptions(people.people) : []), [people]);
+  const personText = options.find((o) => o.id === personId)?.text ?? '';
+  const objectLabel = objects.find((o) => o.name === objectName)?.label ?? '';
+  const groups = React.useMemo(() => {
+    const byApp = new Map<string, ExplainObjectOption[]>();
+    for (const o of objects) byApp.set(o.app, [...(byApp.get(o.app) ?? []), o]);
+    return [...byApp.entries()];
+  }, [objects]);
+
+  // A question missing its person or its object is not asked; the pick hint stands in for any answer.
+  const asking = open && Boolean(adapter) && Boolean(personId) && Boolean(objectName);
+  React.useEffect(() => {
+    if (!open || !adapter || !personId || !objectName) return;
+    let live = true;
+    setAnswer({ state: 'checking' });
+    adapter
+      .getClient()
+      .security.explain({ object: objectName, operation, userId: personId, ...(recordId ? { recordId } : {}) })
+      .then(
+        (decision) => live && setAnswer({ state: 'answered', decision, operation }),
+        (err: unknown) => {
+          if (!live) return;
+          setAnswer(httpStatusOf(err) === 403 ? { state: 'forbidden' } : { state: 'failed', reason: failureText(err) });
+        },
+      );
+    return () => {
+      live = false;
+    };
+  }, [open, adapter, personId, objectName, operation, recordId]);
+
+  let result: React.ReactNode;
+  if (!asking || answer.state === 'idle') {
+    result = <p className="text-sm text-muted-foreground" data-testid="explain-access-pick">{c('explain.pick')}</p>;
+  } else if (answer.state === 'checking') {
+    result = <p className="text-sm text-muted-foreground" data-testid="explain-access-checking">{c('explain.checking')}</p>;
+  } else if (answer.state === 'failed' || answer.state === 'forbidden') {
+    result = (
+      <p className="text-sm text-destructive" role="alert" data-testid="explain-access-failed">
+        {answer.state === 'forbidden' ? c('explain.forbidden') : c('explain.failed', { reason: answer.reason })}
+      </p>
+    );
+  } else {
+    const said = explainAnswerOf(answer.decision, {
+      c,
+      // The inputs the answer was asked for: any change starts a new question first.
+      person: personText,
+      objectLabel,
+      operation: answer.operation,
+      positionLabel,
+      setLabel,
+    });
+    result = (
+      <div className="space-y-2" data-testid="explain-access-answer" data-allowed={String(said.allowed)}>
+        <div
+          className={cn(
+            'rounded-lg border px-3 py-2 text-sm font-semibold',
+            said.allowed
+              ? 'border-success/30 bg-success-subtle text-success-subtle-foreground'
+              : 'border-warning/30 bg-warning-subtle text-warning-subtle-foreground',
+          )}
+          data-testid="explain-access-headline"
+        >
+          {said.headline}
+        </div>
+        {said.lines.map((line) => (
+          <p key={line} className="text-sm leading-relaxed" data-testid="explain-access-line">
+            {line}
+          </p>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-[560px]" data-testid="explain-access-dialog">
+        <DialogHeader>
+          <DialogTitle>{c('explain')}</DialogTitle>
+        </DialogHeader>
+        <div className="flex flex-wrap gap-1.5">
+          <select
+            className={cn(SELECT, 'max-w-[10rem]')}
+            value={personId}
+            onChange={(e) => setPersonId(e.target.value)}
+            aria-label={c('explain.person')}
+            data-testid="explain-access-person"
+            disabled={people.state !== 'ready'}
+          >
+            <option value="">{people.state === 'loading' ? c('loading') : c('explain.person')}</option>
+            {options.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.text}
+              </option>
+            ))}
+          </select>
+          <select
+            className={cn(SELECT, 'max-w-[8rem]')}
+            value={objectName}
+            onChange={(e) => setObjectName(e.target.value)}
+            aria-label={c('explain.object')}
+            data-testid="explain-access-object"
+          >
+            <option value="">{c('explain.object')}</option>
+            {groups.map(([app, list]) => (
+              <optgroup key={app} label={app}>
+                {list.map((o) => (
+                  <option key={o.name} value={o.name}>
+                    {o.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          <select
+            className={SELECT}
+            value={operation}
+            onChange={(e) => setOperation(e.target.value as ExplainDialogOperation)}
+            aria-label={c('explain.operation')}
+            data-testid="explain-access-operation"
+          >
+            {EXPLAIN_OPERATIONS.map((op) => (
+              <option key={op} value={op}>
+                {c(`explain.op.${op}` as AccessOverviewCopyKey)}
+              </option>
+            ))}
+          </select>
+          <input
+            type="text"
+            className="h-8 min-w-[8.5rem] flex-1 basis-32 rounded-md border bg-background px-2 text-sm"
+            value={recordDraft}
+            onChange={(e) => setRecordDraft(e.target.value)}
+            onBlur={() => setRecordId(recordDraft.trim())}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') setRecordId(recordDraft.trim());
+            }}
+            placeholder={c('explain.record')}
+            aria-label={c('explain.record')}
+            data-testid="explain-access-record"
+          />
+        </div>
+        {people.state === 'failed' ? (
+          <p className="text-sm text-destructive" data-testid="explain-access-people-failed">
+            {c('explain.peopleFailed', { reason: people.message })}
+          </p>
+        ) : null}
+        <div className="pt-1">{result}</div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)} data-testid="explain-access-close">
+            {c('explain.close')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
