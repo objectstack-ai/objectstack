@@ -1,60 +1,35 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Setup → People & organization → Permission Set Grants (ADR-0146 D7):
- * pick a permission set, then list, assign and unassign its users. The list
- * is the registry's `permission` catalog; the users are `AssignedUsersSection`,
- * the section the permission set's own editor renders under its matrix, so
- * the reads (direct grants and holders via a position), the writes, the grant
- * gate on Add / Remove and every server refusal are that section's.
+ * Setup → Permission Set Grants, retired into the permission set's page
+ * (objectstack#41584, epic objectstack#41276 phase 1): who carries a set is
+ * that set's Usage tab now — its positions, and its personal exceptions, where
+ * a grant asks for an expiry and a reason. This page granted a set with
+ * neither, so it no longer renders a grant control for anyone; its Setup entry
+ * is gone (ruled: for every caller). The ref stays registered so every saved
+ * link still opens:
  *
- * objectstack#32537 — a name more than one package holds is listed once per
- * holder, and the picked holder's package rides in the link (`?package=`) and
- * is handed to the section, which reads and grants that holder's set.
+ *  - `?set=NAME` lands on NAME's Usage tab, and `?package=PKG` (the holder,
+ *    where more than one package holds the name, objectstack#32537) rides
+ *    along;
+ *  - no set lands on the permission-set list, where this page's picker was.
+ *
+ * The redirect replaces the history entry, so Back does not bounce through it.
+ * Whether the caller may open the tab is the access directory's question
+ * (`ACCESS_DIRECTORY_CAPABILITY`); a caller without it reads the directory's
+ * "not allowed" notice there.
  */
 
-import { Users } from 'lucide-react';
-import { useObjectTranslation } from '@object-ui/i18n';
-import { AssignedUsersSection } from '../metadata-admin/AssignedUsersSection.js';
-import { CatalogAssignmentPage } from './CatalogAssignmentPage.js';
-import { PERMISSION_SET_PACKAGE_PARAM, PERMISSION_SET_PARAM } from './peopleAssignments.js';
+import { Navigate, useLocation } from 'react-router-dom';
+import { PERMISSION_SET_PACKAGE_PARAM, PERMISSION_SET_PARAM, permissionSetUsageAddress } from './peopleAssignments.js';
 
 export function PermissionSetAssignmentPage() {
-  const { t } = useObjectTranslation();
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
   return (
-    <CatalogAssignmentPage
-      type="permission"
-      param={PERMISSION_SET_PARAM}
-      holderParam={PERMISSION_SET_PACKAGE_PARAM}
-      testId="setup-permission-set-assignment"
-      icon={<Users className="h-4 w-4" />}
-      copy={{
-        title: t('setupAssignments.setsTitle', { defaultValue: 'Permission Set Grants' }),
-        subtitle: t('setupAssignments.setsSubtitle', {
-          defaultValue:
-            'Pick a permission set to see who holds it, directly or through a position, and assign or unassign users. What a set grants is defined on the set itself.',
-        }),
-        listLabel: t('setupAssignments.setsList', { defaultValue: 'Permission sets' }),
-        filterPlaceholder: t('setupAssignments.setsFilter', { defaultValue: 'Filter permission sets' }),
-        emptyTitle: t('setupAssignments.setsEmptyTitle', { defaultValue: 'No permission sets' }),
-        emptyBody: t('setupAssignments.setsEmptyBody', { defaultValue: 'No permission set is defined in this environment yet.' }),
-        pick: t('setupAssignments.setsPick', { defaultValue: 'Pick a permission set to see its users.' }),
-        loadFailed: t('setupAssignments.setsLoadFailed', { defaultValue: 'Could not read the permission sets.' }),
-        noMatch: t('setupAssignments.noMatch', { defaultValue: 'Nothing matches the filter.' }),
-        notFound: (name) => t('setupAssignments.notFound', { defaultValue: '"{{name}}" is not in this list.', name }),
-        retry: t('setupAssignments.retry', { defaultValue: 'Try again' }),
-        refresh: t('setupAssignments.refresh', { defaultValue: 'Refresh' }),
-        holder: (packageId) =>
-          packageId === null
-            ? t('setupAssignments.setsHolderEnvironment', { defaultValue: 'This environment’s own set' })
-            : t('setupAssignments.setsHolderPackage', { defaultValue: 'Package {{package}}', package: packageId }),
-      }}
-      renderSection={(name, entry) => (
-        // The bordered box the permission set's editor draws around the same section.
-        <div className="mt-6 rounded-md border">
-          <AssignedUsersSection permissionSetName={name} holding={entry.holding} />
-        </div>
-      )}
+    <Navigate
+      to={permissionSetUsageAddress(params.get(PERMISSION_SET_PARAM), params.get(PERMISSION_SET_PACKAGE_PARAM))}
+      replace
     />
   );
 }

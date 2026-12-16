@@ -1,20 +1,20 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Setup → People & organization: the two assignment pages (ADR-0146 D7).
+ * Setup → the two former assignment pages (ADR-0146 D7) and where their
+ * addresses land now (objectstack#41584, epic objectstack#41276 phase 1).
  *
- * Assigning people is operational work, not authoring: a position's holders and
- * a permission set's direct grants are rows of the caller's organization, and
- * an administrator reaches them here without opening a catalog item. Each page
- * picks one catalog item and renders the section the item page already renders
- * for it (`PositionHoldersSection`, `AssignedUsersSection`), so the reads, the
- * writes and every server refusal are the sections' own.
- *
- * The entries that open them are Setup navigation contributions, which the
- * server's security plugin declares; these refs are what those entries name.
+ * Who holds a position is that position's Members tab, and who carries a
+ * permission set is the set's Usage tab, where a personal grant asks for an
+ * expiry and a reason. Both pages sit below Setup's access directory. The two
+ * refs left Setup's navigation for every caller; they stay registered, so a
+ * stored link (`…?position=NAME`, `…?set=NAME&package=PKG`) still opens and is
+ * sent on to the tab, its selection carried.
  */
 
 import { componentRefToUrlSegments } from '../../services/componentRegistry.js';
+import { ENVIRONMENT_SCOPE_QUERY } from '../metadata-admin/catalog-scope.js';
+import { ACCESS_DIRECTORY_PATH } from './accessDirectoryRef.js';
 import {
   holderKey,
   holdingOf,
@@ -23,10 +23,10 @@ import {
   type PermissionSetHolding,
 } from '../metadata-admin/permission-set-holder.js';
 
-/** The component ref of the Position Members page. */
+/** The component ref of the former Position Members page; it redirects to the Members tab. */
 export const POSITION_HOLDERS_REF = 'security:position-holders';
 
-/** The component ref of the Permission Set Grants page. */
+/** The component ref of the former Permission Set Grants page; it redirects to the Usage tab. */
 export const PERMISSION_SET_ASSIGNMENT_REF = 'security:permission-set-assignment';
 
 /**
@@ -59,6 +59,28 @@ export function positionHoldersPagePath(position?: string): string {
 export function permissionSetAssignmentPagePath(set?: string, packageId?: string): string {
   const path = pagePath(PERMISSION_SET_ASSIGNMENT_REF, PERMISSION_SET_PARAM, set);
   return set && packageId ? `${path}&${PERMISSION_SET_PACKAGE_PARAM}=${encodeURIComponent(packageId)}` : path;
+}
+
+/** The access directory's type segment Setup's permission-set pages are served at. */
+const PERMISSION_SETS_SEGMENT = 'permission';
+
+/** A permission set's Usage tab segment: its positions and its personal exceptions. */
+export const USAGE_TAB_SEGMENT = 'usage';
+
+/**
+ * objectstack#41584 — where a permission set's people are: the set's Usage tab
+ * below Setup's access directory (`…/permission/NAME/usage`), the set's
+ * package carried as `?package=` where more than one package holds the name
+ * (objectstack#32537); with no set named, the permission-set list, in the
+ * environment scope its address asks for.
+ */
+export function permissionSetUsageAddress(set?: string | null, packageId?: string | null): string {
+  const list = `${ACCESS_DIRECTORY_PATH}/${PERMISSION_SETS_SEGMENT}`;
+  const name = typeof set === 'string' ? set.trim() : '';
+  if (!name) return `${list}?${ENVIRONMENT_SCOPE_QUERY}`;
+  const path = `${list}/${encodeURIComponent(name)}/${USAGE_TAB_SEGMENT}`;
+  const pkg = typeof packageId === 'string' ? packageId.trim() : '';
+  return pkg ? `${path}?${PERMISSION_SET_PACKAGE_PARAM}=${encodeURIComponent(pkg)}` : path;
 }
 
 /** One pickable catalog item: its machine name and what the list shows. */
