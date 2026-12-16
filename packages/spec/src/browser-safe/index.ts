@@ -72,8 +72,15 @@ export { recordChangeTriggerHookEvents } from '../automation/record-change-trigg
 export { SCREEN_FIELD_RECORD_LINK_TYPE } from '../automation/screen-field-record-link-type';
 
 // ── data ────────────────────────────────────────────────────────────────────
+export { isAggregateCompatibleWithFieldType } from '../data/aggregate-field-type-compatibility';
+export { emptyGroupValueFor } from '../data/aggregation-policy';
 export { FIELD_KEY_GUIDANCE, isPlainRecord } from '../data/authoring-key-lint';
 export { nextUtcCalendarDay, utcInstantMs, type UnboundedAbove } from '../data/calendar-day';
+export {
+  CONTROLLED_BY_PARENT_MASTER_INVALID,
+  controlledByParentMasterOf,
+  type ControlledByParentMaster,
+} from '../data/controlled-by-parent-master';
 export {
   CONTEXT_TOKENS,
   CONTEXT_TOKEN_SUGGESTIONS,
@@ -88,11 +95,24 @@ export {
   isDateRangePresetName,
 } from '../data/date-range-presets';
 export { isCurrentUserDefaultToken, isRuntimeDefaultToken } from '../data/default-value-tokens';
+export { provisionPrimary, type ProvisionPrimaryOptions } from '../data/display-name';
 export { DROPPED_FIELDS_REASONS } from '../data/dropped-fields-reasons';
 export { FEED_FILTER_MODES, FEED_ITEM_TYPES } from '../data/feed-vocabulary';
-export { BASE_FIELD_DISPLAY_WHITELIST, isExtensionFieldName } from '../data/field-customization';
-export { FIELD_GROUP_SYSTEM_FIELDS, deriveFieldGroupLayout, type FieldGroupSection } from '../data/field-group-layout';
+export { BASE_FIELD_DISPLAY_WHITELIST, EXTENSION_FIELD_SUFFIX, isExtensionFieldName } from '../data/field-customization';
+export {
+  FIELD_GROUP_SYSTEM_FIELDS,
+  deriveFieldGroupLayout,
+  readFieldGroupMembership,
+  type FieldGroupMembership,
+  type FieldGroupSection,
+} from '../data/field-group-layout';
 export { resolveFieldHistory } from '../data/field-history-default';
+export {
+  PLAIN_TEXT_READING_OF_TYPE,
+  fieldValuePlainText,
+  htmlToPlainText,
+  markdownToPlainText,
+} from '../data/field-plain-text';
 export { resolveFieldScale } from '../data/field-scale';
 export { FIELD_TYPES } from '../data/field-types';
 export {
@@ -159,7 +179,7 @@ export {
   relatedListEntryName,
   type RelatedListsArrangement,
 } from '../data/related-list-entry';
-export { SEARCH_VIRTUAL_TYPES, resolveSearchFieldResolution } from '../data/search-fields';
+export { SEARCH_VIRTUAL_TYPES, isVirtualSearchField, resolveSearchFieldResolution, type SearchFieldMeta } from '../data/search-fields';
 export { STANDARD_UNITS, standardUnitName, standardUnitOf, type StandardUnit } from '../data/standard-units';
 export { URL_FIELD_ACCEPTED_VALUE_RE, normalizeUrlFieldValue } from '../data/url-value';
 export { wallClockToUtcMs, zonedWallClockToUtcMs } from '../data/wall-clock';

@@ -53,7 +53,7 @@ import { History, Loader2 } from 'lucide-react';
 import { useDisplayLocale, useSafeTranslate } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource } from '@object-ui/types';
-import { resolveFieldHistory } from '@objectstack/spec/data';
+import { resolveFieldHistory } from '@objectstack/spec/browser-safe';
 import { FieldChangeItem } from './FieldChangeItem';
 import { useFieldChangeWording } from './fieldChangeText';
 import {

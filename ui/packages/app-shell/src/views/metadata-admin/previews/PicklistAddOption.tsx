@@ -13,7 +13,7 @@
 import * as React from 'react';
 import { Plus } from 'lucide-react';
 import { formatMetadataError } from '@object-ui/data-objectstack';
-import { EXTENSION_FIELD_SUFFIX } from '@objectstack/spec/data';
+import { EXTENSION_FIELD_SUFFIX } from '@objectstack/spec/browser-safe';
 import { t as tr, tFormat } from '../i18n.js';
 import { useMetadataClient } from '../useMetadata.js';
 import { ensureCustomizationPackage } from '../../studio-design/packages-io.js';

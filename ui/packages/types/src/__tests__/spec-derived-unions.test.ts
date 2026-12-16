@@ -63,6 +63,7 @@ import type { z } from 'zod';
 import {
   FieldType as SpecFieldType,
 } from '@objectstack/spec/data';
+import { FIELD_TYPES } from '@objectstack/spec/browser-safe';
 import { enumOptions } from '@object-ui/test-support';
 // The objectstack#4171 / #3177 pins must import the banned name to probe it —
 // this guard is a sanctioned importer (#3090 tripwire).
@@ -516,8 +517,10 @@ describe('unions derived from a spec vocabulary stay derived (#2944)', () => {
     // `ActionParamFieldType` is a type alias, so it erases — nothing at runtime
     // stops a future edit from restating it as a literal union, which is how the
     // 16-member fork got there. This array is the witness: identity fails against
-    // a hand-listed copy.
-    expect(ACTION_PARAM_FIELD_TYPES).toBe(SpecFieldType.options);
+    // a hand-listed copy. It is `FIELD_TYPES`, the array `FieldType` is built from
+    // (read from `./browser-safe` since #40029), and it lists exactly the enum's members.
+    expect(ACTION_PARAM_FIELD_TYPES).toBe(FIELD_TYPES);
+    expect([...ACTION_PARAM_FIELD_TYPES]).toEqual(SpecFieldType.options);
   });
 
   it('ActionParamFieldType covers the spec vocabulary the 16-member fork dropped (#4074)', () => {

@@ -39,7 +39,7 @@ export type {
   RecordFlowSurface,
 } from '@objectstack/spec/data';
 
-import { countAuthorableFields } from '@objectstack/spec/data';
+import { countAuthorableFields } from '@objectstack/spec/browser-safe';
 
 /**
  * Overlay size bucket for a drawer (the buckets of spec `NavigationConfig.size`

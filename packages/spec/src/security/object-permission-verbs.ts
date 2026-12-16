@@ -32,8 +32,9 @@ export const OBJECT_PERMISSION_KEY_ALIASES: Readonly<Record<string, string>> = {
   transfer: 'allowTransfer',
   // `restore` / `purge` left this table with the #12497 retirement: an alias
   // may only prescribe a key the shape ACCEPTS (#5013), and `allowRestore` /
-  // `allowPurge` are tombstones now. Both verbs moved to `guidance` below so
-  // an author reaching for them still gets the retirement prescription.
+  // `allowPurge` are tombstones now. Both verbs moved to the `guidance` map
+  // in `permission.zod.ts`, so an author reaching for them still gets the
+  // retirement prescription.
   canread: 'allowRead',
   cancreate: 'allowCreate',
   canedit: 'allowEdit',
