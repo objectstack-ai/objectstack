@@ -8,18 +8,53 @@
  */
 
 import type { RealtimeEventPayload } from '@objectstack/spec/contracts';
-import {
-  MetadataEventSchema,
-  DataEventSchema,
-  BulkDataEventSchema,
-  DataEventType,
-  BulkDataEventType,
-  type MetadataEvent,
-  type MetadataEventSubject,
-  type MetadataEventType,
-  type DataEvent,
-  type BulkDataEvent,
+import { BULK_DATA_EVENT_TYPES, DATA_EVENT_TYPES } from '@objectstack/spec/browser-safe';
+import type {
+  MetadataEvent,
+  MetadataEventSubject,
+  MetadataEventType,
+  DataEvent,
+  BulkDataEvent,
 } from '@objectstack/spec/api';
+
+/**
+ * The three event schemas every delivered payload is parsed by (#4602, #4626,
+ * #4639), loaded ON DEMAND (#40029).
+ *
+ * `@objectstack/spec/api` is the protocol's schema graph and zod with it; a
+ * static import put all of it on the first load of every browser app that
+ * imports this SDK, subscriber or not. So the schemas load when the first
+ * subscription starts polling, and the poll holds the buffered events until
+ * they have arrived: every payload is still parsed, by the same schema, before
+ * any callback sees it — nothing is delivered unvalidated and nothing is
+ * dropped while the module loads. Loaded once per process and shared by every
+ * {@link RealtimeAPI}; a failed load is logged and retried on the next tick.
+ */
+type EventSchemas = Pick<
+  typeof import('@objectstack/spec/api'),
+  'MetadataEventSchema' | 'DataEventSchema' | 'BulkDataEventSchema'
+>;
+
+let eventSchemas: EventSchemas | undefined;
+let eventSchemasLoad: Promise<EventSchemas> | undefined;
+
+function loadEventSchemas(): Promise<EventSchemas> {
+  eventSchemasLoad ??= import('@objectstack/spec/api').then(
+    (api) => (eventSchemas = api),
+    (error: unknown) => {
+      eventSchemasLoad = undefined;
+      console.error('Realtime: could not load the event schemas; events stay buffered until they load:', error);
+      throw error;
+    },
+  );
+  return eventSchemasLoad;
+}
+
+/** The loaded schemas; a handler only runs after the poll has seen them. */
+function requireEventSchemas(): EventSchemas {
+  if (!eventSchemas) throw new Error('Realtime: an event reached a handler before the event schemas loaded');
+  return eventSchemas;
+}
 
 export interface RealtimeSubscriptionFilter {
   /** Metadata/object type filter */
@@ -106,7 +141,7 @@ export class RealtimeAPI {
         // by emitEvent's handler-error log), never coerced or passed through:
         // a malformed event means the producer is broken and must be fixed
         // there, not tolerated here.
-        const parsed = MetadataEventSchema.safeParse(event.payload);
+        const parsed = requireEventSchemas().MetadataEventSchema.safeParse(event.payload);
         if (!parsed.success) {
           throw new Error(
             `subscribeMetadata('${type}'): event '${event.type}' payload does not satisfy ` +
@@ -144,11 +179,12 @@ export class RealtimeAPI {
       filter: {
         type: object,
         recordId: options?.recordId,
-        // [#31473] Read from the spec's enum, never hand-listed: a hand list
-        // of created / updated / deleted silently dropped
+        // [#31473] Read from the spec's enum values, never hand-listed: a hand
+        // list of created / updated / deleted silently dropped
         // `data.record.restored` when #31220 added it, so a row restored from
-        // the recycle bin never reached the subscriber.
-        eventTypes: [...DataEventType.options]
+        // the recycle bin never reached the subscriber. `DATA_EVENT_TYPES` is
+        // the array `DataEventType` is built from (#40029).
+        eventTypes: [...DATA_EVENT_TYPES]
       },
       handler: (event) => {
         if (!event.type.startsWith('data.') || event.object !== object) return;
@@ -170,7 +206,7 @@ export class RealtimeAPI {
         // rejected LOUDLY (throw → surfaced by emitEvent's handler-error log),
         // never coerced or passed through: a malformed event means the
         // producer is broken and must be fixed there, not tolerated here.
-        const parsed = DataEventSchema.safeParse(event.payload);
+        const parsed = requireEventSchemas().DataEventSchema.safeParse(event.payload);
         if (!parsed.success) {
           throw new Error(
             `subscribeData('${object}'): event '${event.type}' payload does not satisfy ` +
@@ -226,8 +262,8 @@ export class RealtimeAPI {
     this.subscriptions.set(subscriptionId, {
       filter: {
         type: object,
-        // [#31473] Read from the spec's enum, like subscribeData's list.
-        eventTypes: [...BulkDataEventType.options]
+        // [#31473] Read from the spec's enum values, like subscribeData's list.
+        eventTypes: [...BULK_DATA_EVENT_TYPES]
       },
       handler: (event) => {
         if (!event.type.startsWith('data.records.') || event.object !== object) return;
@@ -235,7 +271,7 @@ export class RealtimeAPI {
         // is the producer's BulkDataEvent, validated here too. Off-contract is
         // rejected LOUDLY (throw → surfaced by emitEvent's handler-error log),
         // never coerced — a malformed event means the producer is broken.
-        const parsed = BulkDataEventSchema.safeParse(event.payload);
+        const parsed = requireEventSchemas().BulkDataEventSchema.safeParse(event.payload);
         if (!parsed.success) {
           throw new Error(
             `subscribeBulkData('${object}'): event '${event.type}' payload does not satisfy ` +
@@ -294,8 +330,17 @@ export class RealtimeAPI {
     // Events are delivered synchronously via the IRealtimeService
     // This polling is a placeholder for future WebSocket/SSE implementation
 
+    // The event schemas load with the first subscription (#40029).
+    void loadEventSchemas().catch(() => undefined);
+
     // Poll every 2 seconds for buffered events
     this.pollInterval = setInterval(() => {
+      // Hold the buffer until the schemas every handler parses by have loaded;
+      // a failed load is asked for again here.
+      if (!eventSchemas) {
+        void loadEventSchemas().catch(() => undefined);
+        return;
+      }
       // Process any buffered events
       while (this.eventBuffer.length > 0) {
         const event = this.eventBuffer.shift();
@@ -322,6 +367,15 @@ export class RealtimeAPI {
    */
   _bufferEvent(event: RealtimeEventPayload): void {
     this.eventBuffer.push(event);
+  }
+
+  /**
+   * Resolves once the event schemas are loaded (#40029) — the subscriptions'
+   * poll delivers nothing before then. Internal, like {@link _bufferEvent}: for
+   * a caller (a test) that must know the next poll tick delivers.
+   */
+  _eventSchemasLoaded(): Promise<void> {
+    return loadEventSchemas().then(() => undefined);
   }
 
   /**
