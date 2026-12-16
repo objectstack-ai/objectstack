@@ -16,7 +16,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { ExplainDecisionSchema, type ExplainDecision } from '@objectstack/spec/security';
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import { SecurityPlugin } from './security-plugin.js';
-import { directGrantEnds } from './explain-direct-grant-ends.js';
+import { conferringGrantRows, directGrantEnds } from './explain-direct-grant-ends.js';
+import { permissionSetAddressKey } from '@objectstack/core';
 import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
 const ORG = 'org_until';
@@ -142,7 +143,36 @@ describe('[#41642] directGrantEnds reads only what it can establish', () => {
     expect(directGrantEnds([row('a', ORG, 'not a date'), row('a', ORG, '')], ORG)).toEqual({ a: null });
   });
 
+  it('a Date or an epoch number goes out as the same ISO instant a string does', () => {
+    expect(directGrantEnds([row('a', ORG, new Date(LATER))], ORG)).toEqual({ a: LATER });
+    expect(directGrantEnds([row('a', ORG, Date.parse(LATER))], ORG)).toEqual({ a: LATER });
+    expect(directGrantEnds([row('a', ORG, Date.parse(LATER) / 1000)], ORG)).toEqual({ a: LATER });
+  });
+
   it('a row of another organization, or of none, is not read', () => {
     expect(directGrantEnds([row('a', OTHER, LATER), row('b', null, LATER)], ORG)).toEqual({});
+  });
+});
+
+describe('[#41642] only rows that confer their set say when it ends', () => {
+  const NONE = { permissionSets: new Set<string>() };
+  const bound = { user_id: 'u1', permission_set: 'x', permission_set_package: 'pkg.a', organization_id: ORG, valid_until: EARLIER };
+
+  it('a stale column beside a grant bound to the holder confers nothing, so its open end is not read', () => {
+    const stale = { user_id: 'u1', permission_set: 'x', permission_set_package: 'pkg.b', organization_id: ORG };
+    const holderOf = new Map<unknown, string | null>([[bound, 'pkg.a'], [stale, 'pkg.a']]);
+    const rows = conferringGrantRows([bound, stale], holderOf, [bound, stale], NONE);
+    expect(rows).toEqual([bound]);
+    expect(directGrantEnds(rows, ORG)).toEqual({ x: EARLIER });
+    // Without the filter the same rows would say 长期: the case it closes.
+    expect(directGrantEnds([bound, stale], ORG)).toEqual({ x: null });
+  });
+
+  it('a row the catalog did not resolve, or whose holder is switched off, confers nothing', () => {
+    const unresolved = { user_id: 'u1', permission_set: 'x', organization_id: ORG };
+    const off = { user_id: 'u1', permission_set: 'x', permission_set_package: 'pkg.c', organization_id: ORG, valid_until: ELSEWHERE };
+    const holderOf = new Map<unknown, string | null>([[bound, 'pkg.a'], [off, 'pkg.c']]);
+    const disabled = { permissionSets: new Set([permissionSetAddressKey('pkg.c', 'x')]) };
+    expect(conferringGrantRows([bound, unresolved, off], holderOf, [bound, unresolved, off], disabled)).toEqual([bound]);
   });
 });

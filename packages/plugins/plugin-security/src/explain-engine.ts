@@ -84,7 +84,7 @@ import {
   type UnresolvedPostureCause,
 } from './unresolved-posture.js';
 import { grantSetNameOf } from './grant-permission-set-name.js';
-import { directGrantEnds } from './explain-direct-grant-ends.js';
+import { conferringGrantRows, directGrantEnds } from './explain-direct-grant-ends.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
 import { isExternalAudienceContext, type ReadableIdsRefusalLog } from '@objectstack/core';
 import {
@@ -855,7 +855,6 @@ async function collectGrantProvenance(
     // Window-ACTIVE direct grants: resolvable unless the SET's catalogue row is
     // deactivated — the one remaining reason the resolver drops them (step 6b).
     const activeRows = grantRows.filter((g: any) => isGrantActive(g, nowMs));
-    directGrantUntil = directGrantEnds(activeRows, tenantId);
     if (expiredRows.length > 0 || activeRows.length > 0) {
       // [ADR-0131 D3/D4] A grant's set is the security catalog's definition of
       // the name it carries — the one the resolver grants (step 6). A name the
@@ -892,6 +891,12 @@ async function collectGrantProvenance(
           reported.add(n);
           droppedGrants.push({ kind: 'permission_set', name: n, state: 'deactivated' });
         }
+        // [#41642] When each direct grant ends is read only off the rows that
+        // CONFER their set, as the resolver counts them (§6b): resolved by the
+        // catalog (`holderOf`), not a stale column beside a grant bound to that
+        // holder, and not switched off at that holder. A row that confers
+        // nothing never lengthens, or opens, the end the dialog shows.
+        directGrantUntil = directGrantEnds(conferringGrantRows(activeRows, holderOf, grantRows, disabled), tenantId);
       }
     }
   } catch { /* table unavailable → no provenance to report */ }
