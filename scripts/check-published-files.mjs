@@ -313,6 +313,7 @@ const EXTRA_ENTRIES = {
     'src/api/dataset-query-batch-limit.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/api/record-timeline-undrawn-activity-types.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/api/sortability-reasons.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/api/well-known-capability-keys.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/automation/approver-value-sources.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/automation/screen-field-record-link-type.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/identity/builtin-identity-names.ts': SPEC_ZOD_FREE_HELPER_REASON,

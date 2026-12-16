@@ -8,6 +8,7 @@ import {
   NAMESPACE_REFUSED_LITERALS,
   ROUTER_ADDRESSABLE_NAME_PATTERN,
   ROUTER_RESERVED_NAME_PREFIX,
+  isManifestPackageId,
   readNamespacePositionSegment,
   validateNamespaceNotAddressLiteral,
 } from './address-grammar';
@@ -108,5 +109,24 @@ describe('address grammar (ADR-0150 D5)', () => {
       // A catalogue that answers yes to an ungrammatical segment is not believed.
       expect(readNamespacePositionSegment('automation', 'Crm', () => true)).toEqual({ reading: 'bare' });
     });
+  });
+});
+
+describe('isManifestPackageId — the zod-free verdict of ManifestSchema.shape.id (#40029)', () => {
+  const CORPUS: readonly unknown[] = [
+    'com.acme.crm', 'org.example.help-desk', '163.com.crm', 'a.b', 'com.acme.my-app.v2',
+    'com.acme.my_app', 'crm', 'Com.Acme.crm', '-com.acme', 'com.-acme', 'com..acme', 'com.acme.',
+    '.com.acme', 'com.acme crm', '', ' com.acme.crm', 'com.acme.crm\n', 42, null, undefined, {},
+  ];
+
+  it('agrees with the schema row on every corpus value', () => {
+    for (const value of CORPUS) {
+      expect(isManifestPackageId(value), JSON.stringify(value)).toBe(ManifestSchema.shape.id.safeParse(value).success);
+    }
+  });
+
+  it('the corpus holds both verdicts', () => {
+    expect(CORPUS.some((v) => isManifestPackageId(v))).toBe(true);
+    expect(CORPUS.some((v) => !isManifestPackageId(v))).toBe(true);
   });
 });
