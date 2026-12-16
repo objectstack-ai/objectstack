@@ -430,9 +430,9 @@ a self-referential FK surfaces a "children" list.
 > on #41407, question 2): with no `inlineEdit` the child is still edited
 > in the grid, and the `'form'` factor (a list with a per-row form) is
 > still drawn only where `inlineEdit: 'form'` is written. (1) "derives no
-> row-form fields, and offers no row form in the grid" no longer holds for
-> the grid. The row-form fields are now derived for that child before its
-> entry reaches the form:
+> row-form fields, and offers no row form in the grid" no longer holds
+> where the child is edited in the grid. The row-form fields are now
+> derived for that child before its entry reaches the form:
 > `ui/packages/app-shell/src/providers/MetadataProvider.tsx#attachInlineSubforms`
 > hands the entry the child's row-form fields
 > (`packages/spec/src/data/inline-grid-columns.ts#deriveInlineRowFormFields`)
@@ -459,14 +459,15 @@ a self-referential FK surfaces a "children" list.
 > parent's form through the grid's row form, when it is one of the child's
 > row-form fields. Read that note's "only where `inlineEdit: 'form'` is
 > written (its per-row form is the child's full form) or once the field is
-> added to the columns" as two ways that still work and are no longer the
-> only ones. Unchanged: a grid whose columns are derived (its columns are
-> a subset of its row-form fields, so both rules give it the same answer).
-> The same helper serves an `object-master-detail-form` page block, so (2)
-> holds for a `details[]` entry too, and (1) does not: an entry that names
-> both `relationshipField` and its columns is still kept as authored, with
-> no row-form fields derived for it, and as a grid it is offered the row
-> form only where its own `formFields` names a field its columns lack
+> added to the columns", which rested on both statements, as two ways that
+> still work and are no longer the only ones. Unchanged: a grid whose
+> columns are derived (its columns are a subset of its row-form fields, so
+> both rules give it the same answer). The same helper serves an
+> `object-master-detail-form` page block, so (2) holds for a `details[]`
+> entry too, and (1) does not: an entry that names both `relationshipField`
+> and its columns is still kept as authored, with no row-form fields
+> derived for it, and as a grid it is offered the row form only where its
+> own `formFields` names a field its columns lack
 > (`packages/spec/src/ui/component.zod.ts#masterDetailDetailEntry`). (3)
 > At this date `os lint` has not followed (1): for a placed relationship,
 > its `field-no-consumers` rule credits a row form only where the grid's
