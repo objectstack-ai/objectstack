@@ -31,6 +31,8 @@
  * pins a near-miss trap in the spec rather than this package's annotations.
  */
 
+// Pays the source's first dynamic load at collection, never inside a clocked case.
+import '@objectstack/spec/api';
 import { describe, it, expect, expectTypeOf, vi } from 'vitest';
 import { ObjectStackClient, ScopedEnvironmentClient } from './index';
 import type { CloneDataResult } from './index';

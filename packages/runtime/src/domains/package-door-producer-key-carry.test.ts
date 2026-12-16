@@ -70,6 +70,8 @@
  * what lets a reviewer ablate one allowlist and watch exactly one gate go red.
  */
 
+// Pays the source's first dynamic load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 import { describe, it, expect } from 'vitest';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { InstalledPackageSchema } from '@objectstack/spec/kernel';

@@ -34,6 +34,8 @@
  * `packages-readonly-gate.test.ts` does next door.
  */
 
+// Pays the source's first dynamic load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 import { describe, it, expect } from 'vitest';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { HttpDispatcher } from '../http-dispatcher.js';

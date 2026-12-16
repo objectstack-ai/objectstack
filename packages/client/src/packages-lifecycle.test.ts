@@ -7,6 +7,8 @@
  * them via raw fetch.
  */
 
+// Pays the source's first dynamic load at collection, never inside a clocked case.
+import '@objectstack/spec/api';
 import { describe, it, expect, vi } from 'vitest';
 import { ObjectStackClient } from './index';
 
