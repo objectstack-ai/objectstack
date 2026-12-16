@@ -28,6 +28,16 @@
  *    add or a reactivation it never undoes or blocks the operation: the
  *    answer carries `host: { notified: false, reason: 'host_failed' }`.
  *
+ * A host may also **accept a deactivation as deferred**: `userDeactivated`
+ * resolves `{ deferred: true }` when the host took the deactivation but
+ * delivers it to the organization later (it cannot reach it now, and queues
+ * it). The deactivation goes ahead; the answer carries `host: { notified:
+ * true, deferred: true }`, and the ban door adds `outcome: 'host_deferred'`
+ * so the administrator is told the sync is still owed. Only that exact value
+ * defers: any other value a member resolves is read as a plain answer, and
+ * only `userDeactivated` is read for it (on a removal it stands in for, its
+ * value is not read).
+ *
  * The host is never called inside a database transaction: each door calls it
  * outside its unit of work.
  */
@@ -67,18 +77,36 @@ export interface EnvironmentUserEvent {
 }
 
 /**
+ * What `userDeactivated` may resolve to instead of nothing: the host accepted
+ * the deactivation but delivers it to the organization later (it queued it).
+ * The deactivation goes ahead, and the door tells the administrator the sync
+ * is still owed (`outcome: 'host_deferred'` on `admin/ban-user`).
+ */
+export interface EnvironmentUserDeactivationDeferred {
+  deferred: true;
+}
+
+/**
  * The host's side of the seam. `userAdded` is called after the person is
  * written; `userDeactivated`, `userReactivated` and `userRemoved` before the
  * ban, unban or removal is written. A member that throws
  * {@link EnvironmentUserHostRefusal} refuses the operation. Any other throw
  * refuses a deactivation or a removal (`503`) and is reported on the answer
  * for an add or a reactivation, which it never undoes or blocks.
+ * `userDeactivated` may resolve {@link EnvironmentUserDeactivationDeferred}
+ * when it accepted the deactivation but delivers it later.
  */
 export interface EnvironmentUserHost {
   /** A person was added (or re-added while still pending) to this environment. */
   userAdded(event: EnvironmentUserEvent): void | Promise<void>;
-  /** A person was deactivated (`admin/ban-user`). */
-  userDeactivated(event: EnvironmentUserEvent): void | Promise<void>;
+  /**
+   * A person was deactivated (`admin/ban-user`). Resolve
+   * `{ deferred: true }` when the deactivation is accepted but reaches the
+   * organization later; the door then says so.
+   */
+  userDeactivated(
+    event: EnvironmentUserEvent,
+  ): void | EnvironmentUserDeactivationDeferred | Promise<void | EnvironmentUserDeactivationDeferred>;
   /** A person was reactivated (`admin/unban-user`). */
   userReactivated(event: EnvironmentUserEvent): void | Promise<void>;
   /**
@@ -259,12 +287,14 @@ export function isEnvironmentUserHostRefusal(error: unknown): error is Environme
 
 /**
  * What a door answers about the host call, on the row it concerns.
+ * `deferred`: the host accepted a deactivation and delivers it to the
+ * organization later (`userDeactivated` resolved `{ deferred: true }`).
  * `deactivated`: the person is deactivated, so the host was not asked to
  * invite them (a re-add of a deactivated pending person); reactivating them
  * is what sends the invitation again.
  */
 export type EnvironmentUserHostOutcome =
-  | { notified: true }
+  | { notified: true; deferred?: true }
   | { notified: false; reason: 'no_host' | 'host_failed' | 'deactivated' };
 
 /** A host's typed refusal, as the door answers it. */
@@ -292,7 +322,7 @@ const HOST_MEMBER: Record<EnvironmentUserEventKind, EnvironmentUserEventMember> 
 function hostMember(
   host: EnvironmentUserHost | undefined,
   kind: EnvironmentUserEventKind,
-): ((event: EnvironmentUserEvent) => void | Promise<void>) | undefined {
+): ((event: EnvironmentUserEvent) => unknown) | undefined {
   const own = host?.[HOST_MEMBER[kind]];
   if (typeof own === 'function') return own;
   if (kind === 'removed' && typeof host?.userDeactivated === 'function') return host.userDeactivated;
@@ -357,10 +387,17 @@ export async function environmentUserAttribution(
   };
 }
 
+/** Whether `answer` is the host's deferred acceptance: that exact value, nothing looser. */
+function isDeactivationDeferred(answer: unknown): answer is EnvironmentUserDeactivationDeferred {
+  return !!answer && typeof answer === 'object' && (answer as { deferred?: unknown }).deferred === true;
+}
+
 /**
  * Tell the host, once. Never throws. A typed refusal is answered as
  * `{ refused }` for the door to return; any other failure as `host_failed`
- * on the caller's row, logged at `warn` with its message.
+ * on the caller's row, logged at `warn` with its message. A deactivation the
+ * host resolved `{ deferred: true }` is answered `{ notified: true,
+ * deferred: true }`; for every other kind the member's value is not read.
  */
 export async function notifyEnvironmentUserHost(
   accessor: EnvironmentUserHostAccessor | undefined,
@@ -381,7 +418,10 @@ export async function notifyEnvironmentUserHost(
   const member = hostMember(host, kind);
   if (!member) return { notified: false, reason: 'no_host' };
   try {
-    await member.call(host, event);
+    const answer = await member.call(host, event);
+    // Only the deactivation's own member defers: on a removal it stands in
+    // for (a host without `userRemoved`), its value is not read.
+    if (kind === 'deactivated' && isDeactivationDeferred(answer)) return { notified: true, deferred: true };
     return { notified: true };
   } catch (error) {
     if (isEnvironmentUserHostRefusal(error)) {

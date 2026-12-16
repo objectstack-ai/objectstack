@@ -6,6 +6,7 @@ import {
   INVITATION_ROLE_OPTIONS, MEMBERSHIP_ROLE_ADMIN, MEMBERSHIP_ROLE_OWNER, mapMembershipRole,
 } from '@objectstack/spec/identity';
 import { INVITE_USER_OUTCOME_MESSAGES, MAIL_NOT_DELIVERED_NOTICES, INVITE_OUTCOME_SEVERITY } from './invite-outcome-messages.js';
+import { BAN_USER_OUTCOME_MESSAGES, BAN_USER_OUTCOME_SEVERITY } from './ban-outcome-messages.js';
 import { MEMBERSHIP_ROLE_PARAM_HELP } from './membership-role-help.js';
 import { INVITE_PLACEMENT_AI_CLAUSE, INVITE_PLACEMENT_PARAMS } from './invite-placement-params.js';
 
@@ -319,6 +320,10 @@ export const SysUser = ObjectSchema.create({
       visible: `current_user.isPlatformAdmin == true && has(record.banned) && record.banned != true && ${PLAIN_BAN_PAIR_ROW}`,
       recordIdParam: 'userId',
       successMessage: 'User banned',
+      // [#41342] A host that takes the deactivation but delivers it later
+      // answers `outcome: 'host_deferred'`: the administrator is told so.
+      outcomeMessages: { ...BAN_USER_OUTCOME_MESSAGES },
+      outcomeSeverity: { ...BAN_USER_OUTCOME_SEVERITY },
       refreshAfter: true,
       // The confirm question rides `description`, not `confirmText`: this action
       // collects params, and the console action runner chains confirmation THEN
@@ -390,6 +395,9 @@ export const SysUser = ObjectSchema.create({
       visible: `current_user.isPlatformAdmin == true && has(record.banned) && record.banned != true && ${MANAGED_PERSON_ROW}`,
       recordIdParam: 'userId',
       successMessage: 'User deactivated',
+      // [#41342] The same door as Ban User, and the same deferred outcome.
+      outcomeMessages: { ...BAN_USER_OUTCOME_MESSAGES },
+      outcomeSeverity: { ...BAN_USER_OUTCOME_SEVERITY },
       refreshAfter: true,
       // The confirm question rides `description`, as on Ban User: this action
       // collects params (ruling on #7278).

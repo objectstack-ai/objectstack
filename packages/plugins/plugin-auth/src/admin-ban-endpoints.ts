@@ -87,7 +87,13 @@
  * only the host can say whether the person is an organization owner or
  * admin, whom ruling 5 keeps out of reach from the environment side. It
  * never blocks a reactivation, which goes ahead with `host: { notified:
- * false, … }` on the answer. The event names the administrator, the one at
+ * false, … }` on the answer. A host that accepts the deactivation but
+ * delivers it to the organization later (`userDeactivated` resolved
+ * `{ deferred: true }`) lets the ban go ahead, and the answer carries
+ * `host: { notified: true, deferred: true }` and a top-level `outcome:
+ * 'host_deferred'` beside `success` and `data`: the payload an `api` action
+ * reads its `outcomeMessages` entry from, so the administrator is told the
+ * sync is still owed rather than a plain success. The event names the administrator, the one at
  * the keyboard on an impersonation session, and their cloud user id read
  * from their linked `objectstack-cloud` account, never from the request.
  *
@@ -131,7 +137,8 @@
  *
  * A ban or an unban that committed writes the sibling doors' admin audit row
  * (`writeAdminAudit`, action `update`, event `user.admin_banned` /
- * `user.admin_unbanned`); a refused one writes none. plugin-audit's mirror row
+ * `user.admin_unbanned`, with `hostNotified`, and `hostDeferred` on a ban the
+ * host deferred); a refused one writes none. plugin-audit's mirror row
  * for the column write names the administrator on both writers (the engine
  * one through `authSystemWriteContext`), but carries neither the event nor
  * `hostNotified`, so it does not stand in for this row.
@@ -341,6 +348,8 @@ const auditBan = (
       metadata: {
         event,
         hostNotified: host?.notified === true,
+        // The host accepted the deactivation and delivers it later.
+        ...(host?.notified === true && host.deferred === true ? { hostDeferred: true } : {}),
         // What the ban ended beside itself, counts only, as the forced reset records them.
         ...(ended
           ? {
@@ -498,9 +507,19 @@ export async function runAdminBanUser(
         ...(host ? { host } : {}),
         revoked,
       },
+      // [#41342] The host took the deactivation and delivers it later: the
+      // outcome the ban actions' `outcomeMessages` entry is picked by.
+      ...(host?.notified === true && host.deferred === true ? { outcome: BAN_OUTCOME_HOST_DEFERRED } : {}),
     },
   };
 }
+
+/**
+ * The ban door's `outcome` when the host accepted the deactivation but
+ * delivers it to the organization later (module header). The `sys_user` ban
+ * actions declare their copy for it (`outcomeMessages.host_deferred`).
+ */
+export const BAN_OUTCOME_HOST_DEFERRED = 'host_deferred';
 
 /**
  * The unban door's answer for an AI service account's own row. Such an account
