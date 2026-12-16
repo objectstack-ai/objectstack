@@ -37,7 +37,7 @@ import {
 import { t, tFormat, translateConsoleValue, useMetadataLocale } from '../metadata-admin/i18n.js';
 import { useHistoryActorNames, type HistoryActorName } from './historyActors.js';
 import { PageShell } from '../metadata-admin/PageShell.js';
-import { isPackageSlottedMetaType } from '@objectstack/spec/api';
+import { isPackageSlottedMetaType } from '@objectstack/spec/browser-safe';
 import { useMetadataAreaHost } from '../metadata-admin/metadataAreaHost.js';
 import {
   useMetadataClient,

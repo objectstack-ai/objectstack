@@ -32,12 +32,11 @@
  * type, mirroring the framework's "single Zod source per type" rule.
  */
 
-import {
-  FindReferencesToMetaResponseSchema,
-  FlowRegistrationSchema,
-  GetMetaItemLayeredResponseSchema,
-  GetMetaItemsResponseSchema,
-} from '@objectstack/spec/api';
+// The answer schemas load on demand, beside the read that parses with them
+// (#40029): a static import would put the whole `@objectstack/spec/api` graph
+// on the console's first load. Every answer is parsed exactly as before.
+type SpecApiSchemas = typeof import('./specApiSchemas.js');
+const loadSpecApiSchemas = (): Promise<SpecApiSchemas> => import('./specApiSchemas.js');
 // objectui#8676 - the object-metadata write invariant, applied HERE because this
 // is a DOOR and not a writer. Every `client.save('object', ...)` call site in the
 // repo passes through this one method, so guarding it covers a writer set that
@@ -305,11 +304,16 @@ export type MetadataListAnswer<T = unknown> = { items: T[] } & Pick<GetMetaItems
  * parse is not a verdict this client can read, so its flow is left unjudged —
  * what absence already means — instead of guessed at; the others stand.
  */
-function readRegistrations(raw: unknown): Record<string, FlowRegistration> | undefined {
+function readRegistrations(
+  raw: unknown,
+  schemas: SpecApiSchemas | undefined,
+): Record<string, FlowRegistration> | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const out: Record<string, FlowRegistration> = {};
+  // No schemas means the map has no entries to parse (see `hasEntries`).
+  if (!schemas) return out;
   for (const [name, verdict] of Object.entries(raw as Record<string, unknown>)) {
-    const parsed = FlowRegistrationSchema.safeParse(verdict);
+    const parsed = schemas.FlowRegistrationSchema.safeParse(verdict);
     if (parsed.success) out[name] = parsed.data;
   }
   return out;
@@ -322,14 +326,28 @@ function readRegistrations(raw: unknown): Record<string, FlowRegistration> | und
  * a time this client can read, so its item has no change time — what absence
  * already means — and the others stand.
  */
-function readChangedAt(raw: unknown): Record<string, string> | undefined {
+function readChangedAt(
+  raw: unknown,
+  schemas: SpecApiSchemas | undefined,
+): Record<string, string> | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const out: Record<string, string> = {};
+  // No schemas means the map has no entries to parse (see `hasEntries`).
+  if (!schemas) return out;
   for (const [name, at] of Object.entries(raw as Record<string, unknown>)) {
     if (typeof at !== 'string') continue;
-    if (GetMetaItemsResponseSchema.safeParse({ type: 'list', items: [], changedAt: { [name]: at } }).success) out[name] = at;
+    if (schemas.GetMetaItemsResponseSchema.safeParse({ type: 'list', items: [], changedAt: { [name]: at } }).success) out[name] = at;
   }
   return out;
+}
+
+/**
+ * Whether a list answer's `registrations` or `changedAt` map has entries, the
+ * only thing in a list answer the spec schemas judge (#40029). A list without
+ * them never waits for the schema chunk.
+ */
+function hasEntries(raw: unknown): boolean {
+  return !!raw && typeof raw === 'object' && !Array.isArray(raw) && Object.keys(raw).length > 0;
 }
 
 /**
@@ -748,7 +766,10 @@ const PROTECTION_ENVELOPE_KEYS = [
  * envelope (every field but the four resolved verdicts is optional upstream,
  * and a pre-ADR-0010 backend sends none of them at all).
  */
-function unrecognizedEnvelopeKeys(body: Record<string, unknown>): string[] {
+function unrecognizedEnvelopeKeys(
+  body: Record<string, unknown>,
+  { GetMetaItemLayeredResponseSchema }: SpecApiSchemas,
+): string[] {
   const shape = GetMetaItemLayeredResponseSchema.shape;
   return PROTECTION_ENVELOPE_KEYS.filter(
     (key) => body[key] !== undefined && !shape[key].safeParse(body[key]).success,
@@ -1272,10 +1293,26 @@ export class MetadataClient {
       const data = await res.json();
       if (Array.isArray(data)) return { items: data as T[] };
       if (data && Array.isArray((data as { items?: unknown[] }).items)) {
-        const registrations = readRegistrations((data as { registrations?: unknown }).registrations);
-        const changedAt = readChangedAt((data as { changedAt?: unknown }).changedAt);
+        const items = (data as { items: T[] }).items;
+        const rawRegistrations = (data as { registrations?: unknown }).registrations;
+        const rawChangedAt = (data as { changedAt?: unknown }).changedAt;
+        // The schemas load only when there is an entry to judge (#40029). If
+        // they cannot load, the list still answers with its items: an entry
+        // this client cannot judge is already treated as absent (an unjudged
+        // flow, an item with no change time), so both maps are left out.
+        let schemas: SpecApiSchemas | undefined;
+        if (hasEntries(rawRegistrations) || hasEntries(rawChangedAt)) {
+          try {
+            schemas = await loadSpecApiSchemas();
+          } catch (error) {
+            console.warn('[MetadataClient] could not load the list answer schemas; registrations and changedAt are left out:', error);
+            return { items };
+          }
+        }
+        const registrations = readRegistrations(rawRegistrations, schemas);
+        const changedAt = readChangedAt(rawChangedAt, schemas);
         return {
-          items: (data as { items: T[] }).items,
+          items,
           ...(registrations ? { registrations } : {}),
           ...(changedAt ? { changedAt } : {}),
         };
@@ -1865,7 +1902,8 @@ export class MetadataClient {
     // rejected every dialect it had not been compiled against would turn a
     // newer server into a blank page, which is strictly worse than the wrong
     // render this fixes.
-    const parsed = GetMetaItemLayeredResponseSchema.safeParse(body);
+    const schemas = await loadSpecApiSchemas();
+    const parsed = schemas.GetMetaItemLayeredResponseSchema.safeParse(body);
     if (parsed.success) {
       // The conforming path: every value below is the producer's schema output,
       // so the ten `as` assertions this block used to carry are simply gone.
@@ -1908,7 +1946,7 @@ export class MetadataClient {
     // four resolved verdicts (`lock` / `editable` / `deletable` / `resettable`)
     // are required upstream on this path, so any backend older than ADR-0010
     // Phase 4 lands here with nothing unrecognised at all.
-    const unrecognized = unrecognizedEnvelopeKeys(body);
+    const unrecognized = unrecognizedEnvelopeKeys(body, schemas);
     return {
       code: body.code ?? null,
       overlay: body.overlay ?? null,
@@ -1979,6 +2017,7 @@ export class MetadataClient {
     // The route's declared answer is `{ references: [...] }`, served bare.
     // An answer the declaration refuses is a failed read, never "nothing
     // references it": the panels render an empty list as safe to delete.
+    const { FindReferencesToMetaResponseSchema } = await loadSpecApiSchemas();
     const parsed = FindReferencesToMetaResponseSchema.safeParse(await res.json().catch(() => null));
     if (!parsed.success) {
       throw new Error(`The references read for ${type} '${name}' answered a body its declaration refuses.`);

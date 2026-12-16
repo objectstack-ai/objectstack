@@ -72,7 +72,6 @@ import { UserCog } from 'lucide-react';
 import { Button } from '@object-ui/components';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useHostNavigation } from '@object-ui/react';
-import { GetDataResponseSchema } from '@objectstack/spec/api';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { PERSON_DISPLAY_FIELDS, rowLabel } from '../utils/approverIdentity.js';
 import { useImpersonationExit } from './useImpersonationExit.js';
@@ -106,7 +105,8 @@ function useAdministratorName(adminId: string | undefined): AdministratorName {
         );
         if (res.ok) {
           // The data route answers the spec's `GetDataResponse` body; anything
-          // else names nobody.
+          // else names nobody. The schema loads on demand (#40029).
+          const { GetDataResponseSchema } = await import('../specApiSchemas.js');
           const body = GetDataResponseSchema.safeParse(await res.json());
           if (body.success) name = rowLabel(body.data.record, PERSON_DISPLAY_FIELDS) || null;
         }

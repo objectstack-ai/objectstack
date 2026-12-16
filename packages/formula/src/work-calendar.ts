@@ -74,14 +74,16 @@ import {
   nextUtcCalendarDay,
   wallClockToUtcMs,
   zonedWallClockToUtcMs,
-  type WorkCalendar,
-  type WorkCalendarDay,
-  type WorkCalendarUnresolvedReason,
-  type WorkPeriod,
-  type WorkPeriodsParse,
-  type WorkPeriodsRefusal,
+  isValueDomainMember,
+} from '@objectstack/spec/browser-safe';
+import type {
+  WorkCalendar,
+  WorkCalendarDay,
+  WorkCalendarUnresolvedReason,
+  WorkPeriod,
+  WorkPeriodsParse,
+  WorkPeriodsRefusal,
 } from '@objectstack/spec/data';
-import { isValueDomainMember } from '@objectstack/spec/shared';
 
 // ── Refusals (codes: ADR-0112 ledger, defined in `@objectstack/spec/data`) ──
 

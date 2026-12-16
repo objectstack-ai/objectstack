@@ -181,8 +181,7 @@ import {
 import { pickLocalized, recordSaveMessage, useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
 import type { FormFieldSpec, FormSectionSpec, FormViewSpec } from '@object-ui/app-shell';
 import type { ObjectFormSection } from '@object-ui/types';
-import { PublicFormSubmitResponseSchema } from '@objectstack/spec/api';
-import { thankYouRecordFieldNames } from '@objectstack/spec/ui';
+import { thankYouRecordFieldNames } from '@objectstack/spec/browser-safe';
 import { resolveSubmitRedirect } from './submitRedirect';
 
 const API_BASE = (import.meta.env.VITE_SERVER_URL || '') + '/api/v1';
@@ -1267,9 +1266,10 @@ export type ThankYouAnswerFields = Readonly<Record<string, string | number>>;
  * The `fields` of a public submit answer (`PublicFormSubmitResponseSchema`,
  * `@objectstack/spec/api`): the stored values of the engine-generated fields
  * the form's `thank-you` panel names. An answer that is not that shape, or one
- * without `fields`, carries none.
+ * without `fields`, carries none. The schema loads on demand (#40029).
  */
-export function readThankYouAnswerFields(answer: unknown): ThankYouAnswerFields | undefined {
+export async function readThankYouAnswerFields(answer: unknown): Promise<ThankYouAnswerFields | undefined> {
+  const { PublicFormSubmitResponseSchema } = await import('../specApiSchemas');
   const parsed = PublicFormSubmitResponseSchema.safeParse(answer);
   return parsed.success ? parsed.data.fields : undefined;
 }
@@ -3186,7 +3186,17 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
         case 'thank-you':
           // Only the public answer carries the panel's values: the internal
           // create answers `CreateDataResponse`, which is not that shape.
-          if (mode === 'public') setThankYouFields(readThankYouAnswerFields(result));
+          if (mode === 'public') {
+            // The record is saved whatever happens here: a schema that fails
+            // to load fills the panel's tokens as empty, as an answer with no
+            // `fields` does, and says so — it never reads as a refused submit.
+            setThankYouFields(
+              await readThankYouAnswerFields(result).catch((err: unknown) => {
+                console.warn('[FormPage] the thank-you panel cannot read the submit answer:', err);
+                return undefined;
+              }),
+            );
+          }
           setSubmitted(true);
           break;
         case 'next-record':

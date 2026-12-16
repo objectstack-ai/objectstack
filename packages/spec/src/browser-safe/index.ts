@@ -49,6 +49,9 @@
 // ── api ─────────────────────────────────────────────────────────────────────
 export { BULK_DATA_EVENT_TYPES, DATA_EVENT_TYPES } from '../api/data-event-types';
 export { DATASET_QUERY_BATCH_MAX_QUERIES } from '../api/dataset-query-batch-limit';
+export { PACKAGE_SLOTTED_METADATA_TYPES, isPackageSlottedMetaType } from '../api/package-slotted-meta-types';
+export { RECORD_LOCKS_MAX_RECORD_IDS } from '../api/record-lock-limit';
+export { RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES, RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE } from '../api/record-timeline-folded-activity-types';
 export { RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES } from '../api/record-timeline-undrawn-activity-types';
 export {
   FIELD_SORTABLE_UNPROVISIONED_ANCHOR,
@@ -70,7 +73,7 @@ export { SCREEN_FIELD_RECORD_LINK_TYPE } from '../automation/screen-field-record
 
 // ── data ────────────────────────────────────────────────────────────────────
 export { FIELD_KEY_GUIDANCE, isPlainRecord } from '../data/authoring-key-lint';
-export { utcInstantMs } from '../data/calendar-day';
+export { nextUtcCalendarDay, utcInstantMs, type UnboundedAbove } from '../data/calendar-day';
 export {
   CONTEXT_TOKENS,
   CONTEXT_TOKEN_SUGGESTIONS,
@@ -117,8 +120,15 @@ export type { FilterCondition } from '../data/filter.zod';
 export type { QueryInput } from '../data/query.zod';
 export { canonicalAstOperator, isFilterAST, parseFilterAST } from '../data/filter-ast';
 export { ACCEPTED_FILTER_COMPARAND_TYPES_SENTENCE, isAcceptedFilterComparand } from '../data/filter-comparand-type';
+export { crossFieldComparisonVerdict, type CrossFieldComparisonVerdict } from '../data/filter-cross-field-comparison-class';
 export { expandEmptyOperator, isEmptyFilterValue, type EmptyOperatorExpansion } from '../data/filter-empty-operator';
+export {
+  FILTER_OPERATORS,
+  RETIRED_FILTER_OPERATORS,
+  type RetiredFilterOperatorGuidance,
+} from '../data/filter-operator-vocabulary';
 export { isRefusedTextComparand, textComparandRefusalReason } from '../data/filter-text-comparand';
+export { asciiCaseInsensitiveContains, matchesLikePattern } from '../data/filter-text-match';
 export {
   DEFAULT_MAX_INLINE_GRID_COLUMNS,
   deriveInlineGridColumns,
@@ -152,7 +162,14 @@ export {
 export { SEARCH_VIRTUAL_TYPES, resolveSearchFieldResolution } from '../data/search-fields';
 export { STANDARD_UNITS, standardUnitName, standardUnitOf, type StandardUnit } from '../data/standard-units';
 export { URL_FIELD_ACCEPTED_VALUE_RE, normalizeUrlFieldValue } from '../data/url-value';
-export { WORK_CALENDAR_MAINTENANCE_LEAD_DAYS } from '../data/work-calendar';
+export { wallClockToUtcMs, zonedWallClockToUtcMs } from '../data/wall-clock';
+export {
+  WORK_CALENDAR_INVALID_CODE,
+  WORK_CALENDAR_MAINTENANCE_LEAD_DAYS,
+  WORK_CALENDAR_NOT_MAINTAINED_CODE,
+  WORK_CALENDAR_UNRESOLVED_CODE,
+  WORK_CALENDAR_WEEKDAY_FIELDS,
+} from '../data/work-calendar';
 
 // ── identity ────────────────────────────────────────────────────────────────
 export { createEvalUser } from '../identity/create-eval-user';
@@ -201,6 +218,11 @@ export { canonicalMetaUrlType } from '../meta-spelling/metadata-url-spelling';
 
 // ── security ────────────────────────────────────────────────────────────────
 export { objectPermissionGrants } from '../security/object-permission-grants';
+export {
+  OBJECT_PERMISSION_VERB_NAMES,
+  resolveObjectPermissionVerb,
+  type ObjectPermissionVerbTarget,
+} from '../security/object-permission-verbs';
 export { isPublicFormServedField } from '../security/public-form';
 
 // ── shared ──────────────────────────────────────────────────────────────────
