@@ -316,7 +316,7 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
         </DialogHeader>
         <div className="flex flex-wrap gap-1.5">
           <select
-            className={cn(SELECT, 'max-w-[11rem]')}
+            className={cn(SELECT, 'max-w-[10rem]')}
             value={personId}
             onChange={(e) => setPersonId(e.target.value)}
             aria-label={c('explain.person')}
@@ -331,7 +331,7 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
             ))}
           </select>
           <select
-            className={cn(SELECT, 'max-w-[11rem]')}
+            className={cn(SELECT, 'max-w-[8rem]')}
             value={objectName}
             onChange={(e) => setObjectName(e.target.value)}
             aria-label={c('explain.object')}
@@ -363,7 +363,7 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
           </select>
           <input
             type="text"
-            className="h-8 w-40 min-w-0 rounded-md border bg-background px-2 text-sm"
+            className="h-8 min-w-[8.5rem] flex-1 basis-32 rounded-md border bg-background px-2 text-sm"
             value={recordDraft}
             onChange={(e) => setRecordDraft(e.target.value)}
             onBlur={() => setRecordId(recordDraft.trim())}
