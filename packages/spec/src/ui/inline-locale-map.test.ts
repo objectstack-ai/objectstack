@@ -1,5 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
 import { InlineLocaleMapSchema, I18nLabelSchema } from './i18n.zod';
@@ -16,6 +17,12 @@ const nullProto = Object.assign(Object.create(null) as Record<string, string>, {
 const hidden = Object.defineProperty({ en: 'Members' }, 'secret', { value: 1, enumerable: false });
 const withSymbol = { en: 'Members', [Symbol('tag')]: 'x' };
 const parsedProto = JSON.parse('{"en":"Members","__proto__":"x"}') as unknown;
+// The record's object test goes by `constructor`, not prototype identity
+// (contract review S1 on #41611): these four are where the two tests part.
+const oneHopFromObject = Object.assign(Object.create({}) as Record<string, string>, { en: 'Members' });
+const otherRealm = runInNewContext('({ en: "Members" })') as unknown;
+const twoHopsFromNull = Object.assign(Object.create(Object.create(null)) as Record<string, string>, { en: 'Members' });
+const classConstructor = Object.defineProperty({ en: 'Members' }, 'constructor', { value: Box, enumerable: false });
 
 const CORPUS: ReadonlyArray<readonly [string, unknown]> = [
   ['a two-locale map', { en: 'Members', 'zh-CN': '成员' }],
@@ -45,6 +52,10 @@ const CORPUS: ReadonlyArray<readonly [string, unknown]> = [
   ['a non-enumerable extra key', hidden],
   ['a symbol key', withSymbol],
   ['a parsed `__proto__` own key', parsedProto],
+  ['an object one prototype hop from Object.prototype', oneHopFromObject],
+  ['a plain object from another realm', otherRealm],
+  ['an object two hops from a null prototype', twoHopsFromNull],
+  ['a plain object whose own non-enumerable constructor is a class', classConstructor],
 ];
 
 describe('matchesInlineLocaleMap — the schema-free verdict of InlineLocaleMapSchema', () => {
