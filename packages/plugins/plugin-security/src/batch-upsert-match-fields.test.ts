@@ -1,0 +1,331 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#41614] The batch upsert that names its records by `matchFields`, measured
+ * through the real protocol (`batchData`) over a real `ObjectQL` and SQL
+ * driver, with the real `SecurityPlugin` middleware in front of it — the pins
+ * ruling 7777750322 lists (a)–(g), from permission analysis 7775922063.
+ *
+ * The match is the import's (`@objectstack/core` `match-key.ts`) and runs as
+ * the CALLER, under the batch loop's own context (the transaction's in the
+ * atomic arm). What each pin holds:
+ *
+ *  (a) a match the caller cannot read (row-level policy) is no match: the row
+ *      takes the create arm, and on a unique key it gets exactly the refusal a
+ *      plain batch create of the same row gets — nothing more;
+ *  (b) a key field the caller cannot read is refused, and nothing is written;
+ *  (c) a match with create but no edit is refused (no insert instead), and a
+ *      miss with edit but no create is refused;
+ *  (d) the same key in another organization is not matched;
+ *  (e) atomic: a later row sees an earlier row's create, and a failure rolls
+ *      every row back;
+ *  (f) two visible matches fail the row `AMBIGUOUS_MATCH`;
+ *  (g) one key twice in a request fails every such row `DUPLICATE_MATCH_KEY`,
+ *      and none of them is written.
+ *
+ * Plus the card's own repro: the same row sent twice creates, then updates.
+ */
+
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { PermissionSetSchema } from '@objectstack/spec/security';
+
+import { SecurityPlugin } from './security-plugin.js';
+import { defaultPermissionSets } from './objects/default-permission-sets.js';
+import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
+
+const SYS = { context: { isSystem: true } } as never;
+const MEMBER_DEFAULT = defaultPermissionSets.find((p) => p.name === 'member_default')!;
+
+const INVOICE = 'qa_bu_invoice';
+const ME = 'usr_bu_member';
+const OTHER = 'usr_bu_other';
+const OTHER_ORG = 'org_bu_other';
+
+interface Grant { allowRead?: boolean; allowCreate?: boolean; allowEdit?: boolean }
+
+interface Rig {
+  engine: ObjectQL;
+  batch: (body: Record<string, unknown>) => Promise<any>;
+  stored: (where: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+}
+const teardowns: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  for (const t of teardowns.splice(0)) await t();
+});
+
+async function boot(grant: Grant = { allowRead: true, allowCreate: true, allowEdit: true }): Promise<Rig> {
+  const engine = new ObjectQL();
+  engine.registerDriver(
+    new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }) as never,
+    true,
+  );
+  await engine.init();
+  engine.registerApp({
+    id: 'com.objectstack.qa.batch-upsert-match-fields',
+    name: 'Batch upsert by matchFields',
+    version: '1.0.0',
+    type: 'plugin',
+    scope: 'system',
+    objects: [
+      {
+        name: INVOICE,
+        label: 'Invoice',
+        sharingModel: 'public_read_write',
+        fields: {
+          id: { name: 'id', type: 'text', primaryKey: true },
+          erp_ref: { name: 'erp_ref', type: 'text', label: 'ERP reference', unique: true },
+          batch_code: { name: 'batch_code', type: 'text', label: 'Batch code' },
+          email: { name: 'email', type: 'text', label: 'Email' },
+          secret_ref: { name: 'secret_ref', type: 'text', label: 'Secret reference' },
+          tags: { name: 'tags', type: 'multiselect', options: [{ label: 'A', value: 'a' }] },
+          amount: { name: 'amount', type: 'number' },
+          owner: { name: 'owner', type: 'text' },
+          hidden: { name: 'hidden', type: 'boolean' },
+        },
+      },
+    ],
+  } as never);
+  await engine.syncSchemas();
+  await installDefaultOrganization(engine as never);
+  await engine.getDriverForObject('sys_organization')!.create('sys_organization', { id: OTHER_ORG, name: 'Other' });
+  await engine.insert(INVOICE, [
+    { id: 'inv_mine', erp_ref: 'ERP-MINE', batch_code: 'B-1', amount: 1, owner: ME, hidden: false, secret_ref: 'S-1' },
+    { id: 'inv_twin', erp_ref: 'ERP-TWIN', batch_code: 'B-1', amount: 2, owner: ME, hidden: false },
+    { id: 'inv_hidden', erp_ref: 'ERP-HIDDEN', batch_code: 'B-HIDDEN', amount: 3, owner: OTHER, hidden: true },
+  ], SYS);
+  await engine.insert(INVOICE, [
+    { id: 'inv_other_org', erp_ref: 'ERP-ELSEWHERE', amount: 4, owner: OTHER, hidden: false, organization_id: OTHER_ORG },
+  ], { context: { isSystem: true, tenantId: OTHER_ORG } } as never);
+
+  const set = PermissionSetSchema.parse({
+    name: 'qa_bu_set',
+    objects: { [INVOICE]: { allowRead: !!grant.allowRead, allowCreate: !!grant.allowCreate, allowEdit: !!grant.allowEdit } },
+    fields: { [`${INVOICE}.secret_ref`]: { readable: false, editable: false } },
+    rowLevelSecurity: [
+      { name: 'invoice_read', object: INVOICE, operation: 'select', using: 'record.hidden != true' },
+    ],
+  });
+  const services: Record<string, unknown> = {
+    manifest: { register: vi.fn() },
+    objectql: engine,
+    metadata: {
+      get: async (type: string, name: string) =>
+        (type === 'permission' ? ([MEMBER_DEFAULT, set]).find((s: any) => s?.name === name) : engine.getSchema(name)) ?? null,
+      list: async () => [MEMBER_DEFAULT, set],
+    },
+  };
+  const ctx = {
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+    registerService: vi.fn(),
+    hook: () => undefined,
+    getService: (name: string) => {
+      if (!(name in services)) throw new Error(`service not registered: ${name}`);
+      return services[name];
+    },
+  };
+  const plugin = new SecurityPlugin({ fallbackPermissionSet: 'member_default' });
+  await plugin.init(ctx as never);
+  await plugin.start(ctx as never);
+
+  const protocol = new ObjectStackProtocolImplementation(engine as never, () => new Map(), undefined);
+  const caller = { userId: ME, permissions: ['qa_bu_set'], posture: 'MEMBER', tenantId: DEFAULT_ORGANIZATION_ID };
+  teardowns.push(async () => { try { await engine.destroy(); } catch { /* noop */ } });
+  return {
+    engine,
+    batch: (body) => protocol.batchData({ object: INVOICE, request: body as never, context: { ...caller } }),
+    stored: async (where) => (await engine.find(INVOICE, { where, context: { isSystem: true } } as never)) as Array<Record<string, any>>,
+  };
+}
+
+const row = (res: any, i = 0) => res.results[i];
+
+describe('[#41614] batch upsert by matchFields — the card\'s repro', () => {
+  it('the same row sent twice creates the record, then updates it', async () => {
+    const r = await boot();
+    const body = { operation: 'upsert', matchFields: ['erp_ref'], records: [{ data: { erp_ref: 'ERP-UP-1', amount: 10 } }] };
+    const first = await r.batch(body);
+    expect(first).toMatchObject({ succeeded: 1, failed: 0 });
+    const created = await r.stored({ erp_ref: 'ERP-UP-1' });
+    expect(created).toHaveLength(1);
+    expect(row(first).id).toBe(created[0]!.id);
+
+    const second = await r.batch({ ...body, records: [{ data: { erp_ref: 'ERP-UP-1', amount: 20 } }] });
+    expect(second).toMatchObject({ succeeded: 1, failed: 0 });
+    const after = await r.stored({ erp_ref: 'ERP-UP-1' });
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ id: created[0]!.id, amount: 20 });
+    // The row answers the write's result: the update's record, by the matched id.
+    expect(row(second)).toMatchObject({ id: created[0]!.id, success: true, index: 0 });
+    expect(row(second).data).toMatchObject({ id: created[0]!.id, amount: 20 });
+  });
+
+  it('without matchFields the upsert still matches by id, as before', async () => {
+    const r = await boot();
+    const res = await r.batch({ operation: 'upsert', records: [{ id: 'inv_mine', data: { amount: 99 } }, { data: { erp_ref: 'ERP-NEW', amount: 5 } }] });
+    expect(res).toMatchObject({ succeeded: 2, failed: 0 });
+    expect((await r.stored({ id: 'inv_mine' }))[0]).toMatchObject({ amount: 99 });
+    expect(await r.stored({ erp_ref: 'ERP-NEW' })).toHaveLength(1);
+  });
+});
+
+describe('[#41614] batch upsert by matchFields — permission pins (ruling 7777750322)', () => {
+  it('(a) a match hidden by a row-level policy takes the create arm, and gets exactly a plain create\'s refusal on a unique key', async () => {
+    const r = await boot();
+    expect(await r.engine.find(INVOICE, { where: { erp_ref: 'ERP-HIDDEN' }, context: { userId: ME, permissions: ['qa_bu_set'], posture: 'MEMBER', tenantId: DEFAULT_ORGANIZATION_ID } } as never)).toEqual([]);
+
+    const upsert = await r.batch({ operation: 'upsert', matchFields: ['erp_ref'], records: [{ data: { erp_ref: 'ERP-HIDDEN', amount: 7 } }] });
+    const create = await r.batch({ operation: 'create', records: [{ data: { erp_ref: 'ERP-HIDDEN', amount: 7 } }] });
+
+    expect(upsert).toMatchObject({ succeeded: 0, failed: 1 });
+    expect(row(upsert).errors).toEqual(row(create).errors);
+    expect(row(upsert).errors[0]).toMatchObject({ code: 'UNIQUE_VIOLATION', httpStatus: 409 });
+    // Refused means untouched, and nothing else was created.
+    expect(await r.stored({ erp_ref: 'ERP-HIDDEN' })).toEqual([expect.objectContaining({ id: 'inv_hidden', amount: 3 })]);
+  });
+
+  it('(a) on a key with no unique constraint, a hidden match takes the create arm and a second record is created (the documented cost)', async () => {
+    const r = await boot();
+    const res = await r.batch({ operation: 'upsert', matchFields: ['batch_code'], records: [{ data: { batch_code: 'B-HIDDEN', amount: 8 } }] });
+    expect(res).toMatchObject({ succeeded: 1, failed: 0 });
+    const both = await r.stored({ batch_code: 'B-HIDDEN' });
+    expect(both.map((x) => x.id).sort()).toEqual([row(res).id, 'inv_hidden'].sort());
+    expect(both.find((x) => x.id === 'inv_hidden')).toMatchObject({ amount: 3 });
+  });
+
+  it('(b) a key field the caller cannot read is refused, and nothing is written', async () => {
+    const r = await boot();
+    const before = await r.stored({});
+    const res = await r.batch({ operation: 'upsert', matchFields: ['secret_ref'], records: [{ data: { secret_ref: 'S-1', amount: 50 } }] });
+    expect(res).toMatchObject({ succeeded: 0, failed: 1 });
+    expect(row(res).errors[0]).toMatchObject({ code: 'PERMISSION_DENIED', httpStatus: 403 });
+    expect(await r.stored({})).toEqual(before);
+  });
+
+  it('(c) a match the caller may read but not edit is refused, and no record is inserted instead', async () => {
+    const r = await boot({ allowRead: true, allowCreate: true, allowEdit: false });
+    const before = await r.stored({});
+    const res = await r.batch({ operation: 'upsert', matchFields: ['erp_ref'], records: [{ data: { erp_ref: 'ERP-MINE', amount: 60 } }] });
+    expect(res).toMatchObject({ succeeded: 0, failed: 1 });
+    expect(row(res).errors[0]).toMatchObject({ code: 'PERMISSION_DENIED', httpStatus: 403 });
+    expect(await r.stored({})).toEqual(before);
+  });
+
+  it('(c) a miss for a caller who may edit but not create is refused', async () => {
+    const r = await boot({ allowRead: true, allowCreate: false, allowEdit: true });
+    const before = await r.stored({});
+    const res = await r.batch({ operation: 'upsert', matchFields: ['erp_ref'], records: [{ data: { erp_ref: 'ERP-NOWHERE', amount: 61 } }] });
+    expect(res).toMatchObject({ succeeded: 0, failed: 1 });
+    expect(row(res).errors[0]).toMatchObject({ code: 'PERMISSION_DENIED', httpStatus: 403 });
+    expect(await r.stored({})).toEqual(before);
+  });
+
+  it('(d) the same key in another organization is not matched', async () => {
+    const r = await boot();
+    // `inv_other_org` (organization OTHER_ORG) carries ERP-ELSEWHERE; the caller is in the default organization.
+    const scoped = await r.batch({ operation: 'upsert', matchFields: ['erp_ref'], records: [{ data: { erp_ref: 'ERP-ELSEWHERE', amount: 40 } }] });
+    const stored = await r.stored({ erp_ref: 'ERP-ELSEWHERE' });
+    expect(stored.find((x) => x.id === 'inv_other_org')).toMatchObject({ amount: 4, organization_id: OTHER_ORG });
+    if (row(scoped).success) {
+      expect(row(scoped).id).not.toBe('inv_other_org');
+    } else {
+      // A unique index over the key alone (not leading with the organization)
+      // refuses the create as a plain create would: still no cross-org match.
+      expect(row(scoped).errors[0]).toMatchObject({ code: 'UNIQUE_VIOLATION' });
+    }
+  });
+
+  it('(e) atomic: a later row sees an earlier row\'s create, inside the transaction', async () => {
+    const r = await boot();
+    const res = await r.batch({
+      operation: 'upsert',
+      matchFields: [['erp_ref'], ['email']],
+      records: [
+        { data: { erp_ref: 'ERP-E-1', email: 'e1@example.com', amount: 1 } },
+        // Blank on the first key set, so matched by email: the row above.
+        { data: { email: 'e1@example.com', amount: 2 } },
+      ],
+      options: { atomic: true },
+    });
+    expect(res).toMatchObject({ succeeded: 2, failed: 0 });
+    const stored = await r.stored({ email: 'e1@example.com' });
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ erp_ref: 'ERP-E-1', amount: 2 });
+    expect(row(res, 1).id).toBe(row(res, 0).id);
+  });
+
+  it('(e) atomic: a failed row rolls every row back', async () => {
+    const r = await boot();
+    const before = await r.stored({});
+    const res = await r.batch({
+      operation: 'upsert',
+      matchFields: ['batch_code'],
+      records: [
+        { data: { batch_code: 'B-NEW', erp_ref: 'ERP-E-2', amount: 1 } },
+        { data: { batch_code: 'B-1', amount: 2 } }, // two visible records: AMBIGUOUS_MATCH
+      ],
+      options: { atomic: true },
+    });
+    expect(res).toMatchObject({ succeeded: 0, failed: 2 });
+    expect(row(res, 0).errors[0]).toMatchObject({ code: 'ROLLED_BACK' });
+    expect(row(res, 1).errors[0]).toMatchObject({ code: 'AMBIGUOUS_MATCH' });
+    expect(await r.stored({})).toEqual(before);
+  });
+
+  it('(f) a key that matches two visible records fails the row AMBIGUOUS_MATCH, and nothing is written', async () => {
+    const r = await boot();
+    const before = await r.stored({});
+    const res = await r.batch({ operation: 'upsert', matchFields: ['batch_code'], records: [{ data: { batch_code: 'B-1', amount: 70 } }] });
+    expect(res).toMatchObject({ succeeded: 0, failed: 1 });
+    expect(row(res).errors[0]).toMatchObject({ code: 'AMBIGUOUS_MATCH', httpStatus: 409 });
+    expect(row(res).errors[0].message).toContain('Batch code');
+    expect(await r.stored({})).toEqual(before);
+  });
+
+  it('(g) one key twice in a request fails every such row DUPLICATE_MATCH_KEY, and none of them is written', async () => {
+    const r = await boot();
+    const before = await r.stored({});
+    const res = await r.batch({
+      operation: 'upsert',
+      matchFields: ['erp_ref'],
+      records: [{ data: { erp_ref: 'ERP-G', amount: 1 } }, { data: { erp_ref: 'ERP-G', amount: 2 } }],
+      options: { continueOnError: true },
+    });
+    expect(res).toMatchObject({ succeeded: 0, failed: 2 });
+    for (const i of [0, 1]) {
+      expect(row(res, i).errors[0]).toMatchObject({ code: 'DUPLICATE_MATCH_KEY', httpStatus: 400 });
+      expect(row(res, i).errors[0].message).toContain('Rows 1, 2');
+    }
+    expect(await r.stored({})).toEqual(before);
+  });
+});
+
+describe('[#41614] batch upsert by matchFields — request and row refusals', () => {
+  it('(h, interim) a row blank on every key set fails BLANK_MATCH_KEY and is not created', async () => {
+    const r = await boot();
+    const before = await r.stored({});
+    const res = await r.batch({ operation: 'upsert', matchFields: ['erp_ref'], records: [{ data: { amount: 1 } }] });
+    expect(row(res).errors[0]).toMatchObject({ code: 'BLANK_MATCH_KEY', httpStatus: 400 });
+    expect(await r.stored({})).toEqual(before);
+  });
+
+  it('a row that also carries `id` is refused', async () => {
+    const r = await boot();
+    const res = await r.batch({ operation: 'upsert', matchFields: ['erp_ref'], records: [{ id: 'inv_mine', data: { erp_ref: 'ERP-MINE' } }] });
+    expect(row(res).errors[0]).toMatchObject({ code: 'VALIDATION_FAILED', httpStatus: 400 });
+  });
+
+  it.each([
+    ['another operation', { operation: 'create', matchFields: ['erp_ref'], records: [{ data: { erp_ref: 'X' } }] }],
+    ['an empty key', { operation: 'upsert', matchFields: [], records: [{ data: { erp_ref: 'X' } }] }],
+    ['an undeclared field', { operation: 'upsert', matchFields: ['erp_reference'], records: [{ data: { erp_ref: 'X' } }] }],
+    ['a multi-value field', { operation: 'upsert', matchFields: ['tags'], records: [{ data: { erp_ref: 'X' } }] }],
+  ])('refuses %s with 400 INVALID_REQUEST before any row is written', async (_label, body) => {
+    const r = await boot();
+    const before = await r.stored({});
+    await expect(r.batch(body)).rejects.toMatchObject({ code: 'INVALID_REQUEST', status: 400 });
+    expect(await r.stored({})).toEqual(before);
+  });
+});
