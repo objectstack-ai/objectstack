@@ -233,5 +233,14 @@ export type MatchRowRefusalCode = 'AMBIGUOUS_MATCH' | 'BLANK_MATCH_KEY' | 'DUPLI
  * request alone.
  */
 export function matchRowRefusal(code: MatchRowRefusalCode, message: string): Error & { code: MatchRowRefusalCode; status: number } {
-  return Object.assign(new Error(message), { code, status: code === 'AMBIGUOUS_MATCH' ? 409 : 400 });
+  // Each arm spells its code as a literal, so the wire-code scan
+  // (`check:dispatcher-error-vocabulary`) reads the codes this stamps.
+  switch (code) {
+    case 'AMBIGUOUS_MATCH':
+      return Object.assign(new Error(message), { code: 'AMBIGUOUS_MATCH' as const, status: 409 });
+    case 'BLANK_MATCH_KEY':
+      return Object.assign(new Error(message), { code: 'BLANK_MATCH_KEY' as const, status: 400 });
+    case 'DUPLICATE_MATCH_KEY':
+      return Object.assign(new Error(message), { code: 'DUPLICATE_MATCH_KEY' as const, status: 400 });
+  }
 }
