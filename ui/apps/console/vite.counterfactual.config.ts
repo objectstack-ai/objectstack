@@ -197,8 +197,7 @@ function softenGuards(plugin: Plugin): Plugin {
       ...args: unknown[]
     ) => unknown;
     const wrapped = async function (this: Rollup.PluginContext, ...args: unknown[]): Promise<unknown> {
-      const ctx = this;
-      const proxy = new Proxy(ctx, {
+      const proxy = new Proxy(this, {
         get(target, prop, receiver) {
           if (prop === 'error') {
             return (e: unknown): never => {
