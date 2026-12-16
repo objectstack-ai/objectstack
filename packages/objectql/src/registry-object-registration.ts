@@ -53,7 +53,7 @@ import type { FieldPatchTargetMiss } from '@objectstack/metadata-core';
 import { scalarOverridesPackagedBase } from '@objectstack/spec/system';
 import { SEARCH_COMPANION_FIELD, provisionSearchCompanion } from './search-companion.js';
 import { provisionSyncProvenanceIndex, stripProvisionedSyncProvenanceIndexFrom } from './sync-provenance-index.js';
-import { applyExtensionPlacements, fieldGroupKeysOf, placementContributorsOf } from './registry-extension-placement.js';
+import { applyExtensionPlacements, fieldAdderOf, fieldGroupKeysOf, placementContributorsOf } from './registry-extension-placement.js';
 import type { ExtensionPlacementNote } from './registry-extension-placement.js';
 import { applyCustomArrangement, relatedListsArrangementOf, rememberRelatedListsArrangement } from './registry-custom-arrangement.js';
 import { applyProtection } from '@objectstack/spec/shared';
@@ -896,7 +896,7 @@ export class ObjectRegistrationFacet {
    * {@link foldObjectExtendersOnto} can apply it to a body that never came
    * from this registry without growing a second copy of the merge.
    */
-  static foldExtendersOntoDefinition(this: Pick<ObjectRegistrationHost, 'finishServedObject' | 'getObjectOwner' | 'getPackage' | 'reportChangedRuleCopies' | 'reportExtensionPlacements' | 'reportFieldPatchMisses' | 'reportRedeclaredFields' | 'reportedRuleCopyChanges' | 'resolveObjectKey' | 'tenantAuthoredScalars' | 'tenantPatchedDisplayKeys' | 'tenantRuleSettings' | 'withPackagedOwnerRules' | 'withoutExtensionQueueField'>, contributors: ObjectContributor[], baseDefinition: ServiceObject, layer: ServedObjectLayer = 'served'): ServiceObject {
+  static foldExtendersOntoDefinition(this: Pick<ObjectRegistrationHost, 'finishServedObject' | 'getObjectOwner' | 'getPackage' | 'objectContributors' | 'reportChangedRuleCopies' | 'reportExtensionPlacements' | 'reportFieldPatchMisses' | 'reportRedeclaredFields' | 'reportedRuleCopyChanges' | 'resolveObjectKey' | 'tenantAuthoredScalars' | 'tenantPatchedDisplayKeys' | 'tenantRuleSettings' | 'withPackagedOwnerRules' | 'withoutExtensionQueueField'>, contributors: ObjectContributor[], baseDefinition: ServiceObject, layer: ServedObjectLayer = 'served'): ServiceObject {
     // [ADR-0029 D9.2a] Computed ONCE, over the base the fold starts from — never
     // re-derived from the running `merged`, which would make an extender's own
     // scalar look "authored" to the next extender and silently invert
@@ -1000,6 +1000,11 @@ export class ObjectRegistrationFacet {
           const childOwner = fqn === undefined ? undefined : this.getObjectOwner(fqn);
           if (childOwner === undefined) return undefined;
           return childOwner.packageId ?? null;
+        },
+        // [#41412] Who adds a child's lookup: a list placement's `child.field` is that package's.
+        lookupPackageOf: (child, field, parent) => {
+          const fqn = this.resolveObjectKey(child);
+          return fieldAdderOf(fqn === undefined ? undefined : this.objectContributors.get(fqn), field, parent);
         },
       });
       merged = placed.object;

@@ -269,7 +269,7 @@ const ROW_PATH_RE = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
 /**
  * One `row-table` column. `path` / `label` / `format` are `resultDialog.fields`'
  * vocabulary (`@objectstack/spec` `ActionSchema`), with `text` shared and
- * `datetime` and `enum` this block's own members.
+ * `datetime`, `enum` and `badge` this block's own members.
  */
 export const RowTableColumnSchema = z
   .strictObject({
@@ -283,16 +283,27 @@ export const RowTableColumnSchema = z
       .describe('Dotted path into one row, e.g. `owner.name`.'),
     label: label('The column heading.'),
     format: z
-      .enum(['text', 'datetime', 'enum'])
+      .enum(['text', 'datetime', 'enum', 'badge'])
       .optional()
       .describe(
         'How the column draws its value: `text` as written (the default), `datetime` as an instant in the '
-        + 'viewer\'s display locale and time zone, `enum` through the column\'s `enum` label map.',
+        + 'viewer\'s display locale and time zone, `enum` through the column\'s `enum` label map, `badge` as a '
+        + 'status chip coloured by the column\'s `tones`.',
       ),
     enum: z
       .record(z.string(), label('The label drawn for this value.'))
       .optional()
-      .describe('For `format: \'enum\'`: the label drawn for each value. A value the map does not name is drawn as written.'),
+      .describe(
+        'For `format: \'enum\'` (required) or `\'badge\'` (optional): the label drawn for each value. A value '
+        + 'the map does not name is drawn as written.',
+      ),
+    tones: z
+      .record(z.string(), z.enum(['neutral', 'info', 'success', 'warning', 'danger']))
+      .optional()
+      .describe(
+        'For `format: \'badge\'`: each value\'s chip colour, one of `neutral`, `info`, `success`, `warning` or '
+        + '`danger` (ADR-0167 D5). A value the map does not name is drawn `neutral`.',
+      ),
   })
   .superRefine((column, ctx) => {
     if (column.format === 'enum' && column.enum === undefined) {
@@ -302,11 +313,18 @@ export const RowTableColumnSchema = z
         message: 'A column with `format: \'enum\'` declares its `enum` label map: `{ value: label }`.',
       });
     }
-    if (column.format !== 'enum' && column.enum !== undefined) {
+    if (column.format !== 'enum' && column.format !== 'badge' && column.enum !== undefined) {
       ctx.addIssue({
         code: 'custom',
         path: ['enum'],
-        message: '`enum` is read only by a column with `format: \'enum\'`: set that format, or drop `enum`.',
+        message: '`enum` is read only by a column with `format: \'enum\'` or `\'badge\'`: set one, or drop `enum`.',
+      });
+    }
+    if (column.format !== 'badge' && column.tones !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['tones'],
+        message: '`tones` is read only by a column with `format: \'badge\'`: set that format, or drop `tones`.',
       });
     }
   });

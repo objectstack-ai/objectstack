@@ -29,6 +29,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { SidebarProvider } from '@object-ui/components';
 import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
@@ -140,6 +141,7 @@ function served(over: Partial<SetupPermissionSetsData> = {}): SetupPermissionSet
 }
 
 import { SetupPermissionSetsPage } from './SetupPermissionSetsPage';
+import { ShellPageActionsScope, ShellSidebarExpandFallback } from '../../../layout/ShellPageActions';
 
 const BASE = '/apps/com.objectstack.setup/component/security/access-directory/permission';
 
@@ -208,6 +210,43 @@ describe('[#41280] the permission-set list', () => {
     fireEvent.click(rowOf('south_export'));
     await waitFor(() => expect(where()).toBe(`${BASE}/south_export/objects`));
     expect(screen.getByTestId('permission-set-page-title')).toHaveTextContent('华南导出');
+  });
+});
+
+describe('[#41588] a count only a platform grant makes is said to be one', () => {
+  // The server counts a platform grant in `_holderCount` and never in `_directHolderCount`.
+  const SYSTEM: ServedPermissionSetUsage[] = [
+    { name: 'admin_full', label: '管理员 — 完全访问', _packageId: 'com.objectstack.identity', _usedByPositions: [], _holderCount: 1, _directHolderCount: 0 },
+    { name: 'exception_only', label: '例外集', _packageId: ORG, _usedByPositions: [], _holderCount: 2, _directHolderCount: 2 },
+  ];
+  const people = (name: string) => within(rowOf(name)).getAllByTestId('permission-set-people')[0];
+
+  it('a set no position uses, with no personal exception and a holder, reads 「N（系统授予）」', () => {
+    data = served({ sets: [...SETS, ...SYSTEM] });
+    mount();
+    expect(people('admin_full')).toHaveTextContent(/^1（系统授予）$/);
+    expect(within(rowOf('admin_full')).getAllByTestId('permission-set-system-grant')[0]).toHaveAttribute('title', ZH['people.systemGrantTitle']);
+  });
+
+  it('in English it reads "N (system grant)"', () => {
+    held.locale = 'en';
+    data = served({ sets: [...SETS, ...SYSTEM] });
+    mount();
+    expect(people('admin_full')).toHaveTextContent(/^1 \(system grant\)$/);
+  });
+
+  it('CONTROL — rows a position or an exception explains, or with no served exception count, are unchanged', () => {
+    data = served({ sets: [...SETS, ...SYSTEM] });
+    mount();
+    expect(people('south_export')).toHaveTextContent(/^3$/);
+    expect(people('crm_sales_user')).toHaveTextContent(/^6/);
+    expect(people('exception_only')).toHaveTextContent(/^2/);
+    expect(people('draft_only')).toHaveTextContent('—');
+    // No exception count served: nothing says the platform granted it.
+    expect(people('platform_admin')).toHaveTextContent(/^1$/);
+    for (const name of ['south_export', 'crm_sales_user', 'exception_only', 'draft_only', 'platform_admin']) {
+      expect(within(rowOf(name)).queryByTestId('permission-set-system-grant')).toBeNull();
+    }
   });
 });
 
@@ -359,5 +398,51 @@ describe('[#41280] the read-only admin', () => {
     mount('/south_export/objects');
     expect(screen.queryByTestId('permission-set-edit')).toBeNull();
     for (const box of screen.getAllByTestId(/permission-set-flag-/)) expect(box).toBeDisabled();
+  });
+});
+
+/**
+ * objectstack#41585 — inside the shell with the sidebar collapsed, the
+ * permission-set page's crumb row leads with the sidebar's expand button, so
+ * the shell's corner fallback (which takes no room) stays away from the crumbs.
+ */
+describe('[#41585] the sidebar expand button in the permission-set page header', () => {
+  function mountShelled(path: string, open: boolean) {
+    return render(
+      <SidebarProvider defaultOpen={open}>
+        <ShellPageActionsScope on={false} sidebarExpand>
+          <ShellSidebarExpandFallback />
+          <MemoryRouter initialEntries={[`${BASE}${path}`]}>
+            <Routes>
+              <Route path={`${BASE}/*`} element={<SetupPermissionSetsPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ShellPageActionsScope>
+      </SidebarProvider>,
+    );
+  }
+
+  it('collapsed: the crumb row draws the expand button first, and the corner fallback is absent', () => {
+    mountShelled('/south_export/objects', false);
+    const row = screen.getByTestId('permission-set-page-crumb-row');
+    const button = within(row).getByTestId('shell-sidebar-expand');
+    expect(row.firstElementChild).toBe(button);
+    expect(screen.getAllByTestId('shell-sidebar-expand')).toHaveLength(1);
+    expect(screen.queryByTestId('shell-sidebar-expand-fallback')).toBeNull();
+  });
+
+  it('CONTROL — a route state with no header (the loading page) still gets the corner fallback', () => {
+    data = served({ loading: true });
+    mountShelled('/south_export/objects', false);
+    expect(screen.queryByTestId('permission-set-page')).toBeNull();
+    expect(screen.getByTestId('shell-sidebar-expand-fallback')).toBeInTheDocument();
+  });
+
+  it('open: no expand button and no fallback; the crumbs are unchanged', () => {
+    mountShelled('/south_export/objects', true);
+    const row = screen.getByTestId('permission-set-page-crumb-row');
+    expect(screen.queryByTestId('shell-sidebar-expand')).toBeNull();
+    expect(screen.queryByTestId('shell-sidebar-expand-fallback')).toBeNull();
+    expect(within(row).getByTestId('permission-set-page-crumb')).toHaveTextContent(ZH['page.crumb']);
   });
 });

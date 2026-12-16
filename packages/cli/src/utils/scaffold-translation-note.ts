@@ -4,7 +4,9 @@
  * The note `os g object` prints after it writes an object into a stack that
  * declares locales other than its source locale: which translation keys of
  * the new object each of those locales now lacks, and the file to add them
- * to.
+ * to. `os g view` prints the same note, narrowed to the label key of each
+ * list view it wrote (`objects.OBJECT._views.VIEW.label`): the object's own
+ * keys, and its other views', were missing before the command ran.
  *
  * ## Why the keys, and not only `generate-locale-hint.ts`'s line
  *
@@ -60,19 +62,24 @@ function named(locales: readonly string[]): string {
  * @param objectName the object's machine name, as the scaffold wrote it
  * @param config     the project's config, loaded again with the scaffold in place
  * @param hasFile    whether the project holds `translationFileFor(locale)`
+ * @param views      the keys of the list views `os g view` just wrote; the
+ *                   note then names only their labels
  */
 export function objectTranslationNotes(
   objectName: string,
   config: unknown,
   hasFile: (relativePath: string) => boolean,
+  views?: readonly string[],
 ): ObjectTranslationNote[] {
   if (!config || typeof config !== 'object') return [];
   const stack = authoringRuleUnionStack(normalizeStackInput(config as Record<string, unknown>));
   const report = computeI18nCoverage(stack, { strict: true });
   const prefix = `objects.${objectName}.`;
+  const viewLabels = views && new Set(views.map((view) => `${prefix}_views.${view}.label`));
+  const wanted = (key: string) => (viewLabels ? viewLabels.has(key) : key.startsWith(prefix));
   const byLocale = new Map<string, string[]>();
   for (const issue of report.issues) {
-    if (issue.locale === report.defaultLocale || !issue.key.startsWith(prefix)) continue;
+    if (issue.locale === report.defaultLocale || !wanted(issue.key)) continue;
     byLocale.set(issue.locale, [...(byLocale.get(issue.locale) ?? []), issue.key]);
   }
   const groups = new Map<string, { locales: string[]; keys: string[] }>();
@@ -89,21 +96,27 @@ export function objectTranslationNotes(
     return {
       locales,
       keys,
-      headline:
-        `${named(locales)} ${locales.length === 1 ? 'has' : 'have'} no translation of ${objectName} yet: ` +
-        `its menu entry, list and form show the ${report.defaultLocale} labels there`,
+      headline: views
+        ? `${named(locales)} ${locales.length === 1 ? 'has' : 'have'} no translation of the ${objectName} list view label yet: ` +
+          `its tab and title show the ${report.defaultLocale} label there`
+        : `${named(locales)} ${locales.length === 1 ? 'has' : 'have'} no translation of ${objectName} yet: ` +
+          `its menu entry, list and form show the ${report.defaultLocale} labels there`,
       lines: [`Add these keys to ${where}:`],
     };
   });
 }
 
 /** Load the config at `configPath` again and print {@link objectTranslationNotes}. Never throws. */
-export async function reportObjectTranslationNote(objectName: string, configPath: string): Promise<void> {
+export async function reportObjectTranslationNote(
+  objectName: string,
+  configPath: string,
+  views?: readonly string[],
+): Promise<void> {
   const root = path.dirname(configPath);
   let notes: ObjectTranslationNote[];
   try {
     const { config } = await loadConfig(configPath);
-    notes = objectTranslationNotes(objectName, config, (rel) => fs.existsSync(path.join(root, rel)));
+    notes = objectTranslationNotes(objectName, config, (rel) => fs.existsSync(path.join(root, rel)), views);
   } catch {
     return; // the reach line above already reported a config that does not load
   }
