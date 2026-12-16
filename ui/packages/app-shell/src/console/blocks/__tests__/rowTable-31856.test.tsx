@@ -137,3 +137,59 @@ describe('row-table (#31856)', () => {
     expect(screen.queryByTestId('row-table-block')).toBeNull();
   });
 });
+
+describe('row-table badge column (#41439)', () => {
+  const STATUS = {
+    path: 'status',
+    label: 'Status',
+    format: 'badge',
+    enum: { active: { en: 'Active', 'zh-CN': '活跃' }, paused: 'Paused' },
+    tones: { active: 'success', paused: 'warning' },
+  };
+  const ROWS = [
+    { name: 'Ada', status: 'active' },
+    { name: 'Grace', status: 'paused' },
+    { name: 'Linus', status: 'retired' },
+    { name: 'Ken', status: null },
+  ];
+
+  /** The chip in one body row's badge column, or null. */
+  function chip(row: number): HTMLElement | null {
+    return within(screen.getByTestId(`row-table-row-${row}`)).getAllByRole('cell')[1].querySelector('[data-tone]');
+  }
+
+  it('draws each value as a chip in its tone, labelled through the enum map', () => {
+    renderTable({ rows: ROWS, columns: [{ path: 'name', label: 'Name' }, STATUS] }, false);
+    expect(cells(0)).toEqual(['Ada', 'Active']);
+    expect(chip(0)?.getAttribute('data-tone')).toBe('success');
+    expect(chip(0)?.className).toContain('bg-success-subtle');
+    expect(cells(1)).toEqual(['Grace', 'Paused']);
+    expect(chip(1)?.getAttribute('data-tone')).toBe('warning');
+  });
+
+  it('draws a value the maps do not name as written, in the neutral tone', () => {
+    renderTable({ rows: ROWS, columns: [{ path: 'name', label: 'Name' }, STATUS] }, false);
+    expect(cells(2)[1]).toBe('retired');
+    expect(chip(2)?.getAttribute('data-tone')).toBe('neutral');
+    expect(chip(2)?.className).toContain('bg-neutral-subtle');
+  });
+
+  it('draws a badge column with no tones or enum map as neutral chips of the raw value', () => {
+    renderTable({ rows: ROWS, columns: [{ path: 'name', label: 'Name' }, { path: 'status', label: 'Status', format: 'badge' }] }, false);
+    expect(cells(0)[1]).toBe('active');
+    expect(chip(0)?.getAttribute('data-tone')).toBe('neutral');
+  });
+
+  it('draws "—" and no chip for a missing value', () => {
+    renderTable({ rows: ROWS, columns: [{ path: 'name', label: 'Name' }, STATUS] }, false);
+    expect(cells(3)[1]).toBe('—');
+    expect(chip(3)).toBeNull();
+  });
+
+  it('refuses a tone outside the five words with the error panel', () => {
+    renderTable({ rows: ROWS, columns: [{ ...STATUS, tones: { active: 'error' } }] }, false);
+    const panel = screen.getByTestId('row-table-datasource-error');
+    expect(panel.textContent).toContain('columns[0].tones["active"] "error"');
+    expect(screen.queryByTestId('row-table-block')).toBeNull();
+  });
+});

@@ -535,14 +535,16 @@ export function TileGridBlock({ schema, className }: BlockRendererProps) {
 // ---------------------------------------------------------------------------
 
 /** The formats a `row-table` column draws; anything else is refused. */
-const ROW_TABLE_FORMATS = new Set(['text', 'datetime', 'enum']);
+const ROW_TABLE_FORMATS = new Set(['text', 'datetime', 'enum', 'badge']);
 
 /** One column, read from the props bag. */
 interface RowTableColumn {
   path: string;
   label: unknown;
-  format: 'text' | 'datetime' | 'enum';
+  format: 'text' | 'datetime' | 'enum' | 'badge';
   enum?: Record<string, unknown>;
+  /** For `format: 'badge'`: each value's tone (ADR-0167 D5); a value it does not name is `neutral`. */
+  tones?: Record<string, StatusTone>;
 }
 
 /**
@@ -571,16 +573,32 @@ export function readRowTable(
     }
     const format = column.format ?? 'text';
     if (typeof format !== 'string' || !ROW_TABLE_FORMATS.has(format)) {
-      return { ok: false, message: `${at}.format "${String(format)}" is not one of text, datetime, enum.` };
+      return { ok: false, message: `${at}.format "${String(format)}" is not one of text, datetime, enum, badge.` };
     }
     if (format === 'enum' && !isRecord(column.enum)) {
       return { ok: false, message: `${at} has format enum and no enum label map.` };
+    }
+    let tones: Record<string, StatusTone> | undefined;
+    if (format === 'badge' && column.tones !== undefined) {
+      if (!isRecord(column.tones)) {
+        return { ok: false, message: `${at}.tones is not a map of value to tone.` };
+      }
+      for (const [value, tone] of Object.entries(column.tones)) {
+        if (!(STATUS_TONES as readonly unknown[]).includes(tone)) {
+          return {
+            ok: false,
+            message: `${at}.tones["${value}"] "${String(tone)}" is not one of ${STATUS_TONES.join(', ')}.`,
+          };
+        }
+      }
+      tones = column.tones as Record<string, StatusTone>;
     }
     columns.push({
       path: column.path,
       label: column.label,
       format: format as RowTableColumn['format'],
       enum: isRecord(column.enum) ? column.enum : undefined,
+      tones,
     });
   }
   const actions = readRowTableActions(props);
@@ -603,7 +621,7 @@ function rowTableCell(
       ? formatDateTime(value, { locale, style: 'compact' })
       : '—';
   }
-  if (column.format === 'enum' && (typeof value === 'string' || typeof value === 'number')) {
+  if ((column.format === 'enum' || column.format === 'badge') && (typeof value === 'string' || typeof value === 'number')) {
     const key = String(value);
     if (column.enum && Object.prototype.hasOwnProperty.call(column.enum, key)) {
       const label = pickLocalized(column.enum[key], language);
@@ -612,6 +630,29 @@ function rowTableCell(
     return key;
   }
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
+}
+
+/**
+ * A `badge` cell's tone: the column's `tones` entry for the value, `neutral`
+ * when the map does not name it (or the cell has no value to name).
+ */
+function rowTableTone(row: unknown, column: RowTableColumn): StatusTone {
+  const selected = selectElementApiPath(row, column.path);
+  const value = selected.found ? selected.value : undefined;
+  if (typeof value !== 'string' && typeof value !== 'number') return 'neutral';
+  const key = String(value);
+  return column.tones && Object.prototype.hasOwnProperty.call(column.tones, key) ? column.tones[key] : 'neutral';
+}
+
+/** A `badge` cell: the value's label in a chip of its tone; "—" for no value, never an empty chip. */
+function RowTableBadgeCell({ row, column, text }: { row: unknown; column: RowTableColumn; text: string }) {
+  if (text === '—') return <>{text}</>;
+  const tone = rowTableTone(row, column);
+  return (
+    <Badge tone={tone} data-tone={tone}>
+      {text}
+    </Badge>
+  );
 }
 
 export function RowTableBlock({ schema, className }: BlockRendererProps) {
@@ -658,7 +699,11 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
                   key={`${column.path}-${index}`}
                   className={cn(column.format === 'datetime' && 'tabular-nums whitespace-nowrap')}
                 >
-                  {rowTableCell(row, column, language, locale)}
+                  {column.format === 'badge' ? (
+                    <RowTableBadgeCell row={row} column={column} text={rowTableCell(row, column, language, locale)} />
+                  ) : (
+                    rowTableCell(row, column, language, locale)
+                  )}
                 </TableCell>
               ))}
               {actions && (
@@ -841,7 +886,7 @@ ComponentRegistry.register('row-table', RowTableBlock, {
   category: 'content',
   inputs: [
     { name: 'rows', type: ['array', 'string'], of: 'object', required: true, description: 'The rows, or a ${…} hole naming a list of them in the bound data. Every row is drawn, in order. A hole that resolves to anything but a list draws an error panel, never the empty state.' },
-    { name: 'columns', type: 'array', of: 'object', required: true, description: 'The columns, in order: { path, label, format?, enum? }. path is a dotted path into one row (owner.name); label is a string or an inline translation map. format is text (the default, drawn as written), datetime (an instant in the viewer\'s display locale and time zone) or enum (the value\'s label from enum: { value: label }; a value the map does not name is drawn as written). A field the row lacks, null or empty draws "—".' },
+    { name: 'columns', type: 'array', of: 'object', required: true, description: 'The columns, in order: { path, label, format?, enum?, tones? }. path is a dotted path into one row (owner.name); label is a string or an inline translation map. format is text (the default, drawn as written), datetime (an instant in the viewer\'s display locale and time zone), enum (the value\'s label from enum: { value: label }; a value the map does not name is drawn as written) or badge (the value in a status chip: its label from the optional enum map as for enum, its colour from tones: { value: tone }, a tone being neutral, info, success, warning or danger; a value tones does not name is neutral). A field the row lacks, null or empty draws "—".' },
     { name: 'emptyLabel', type: ['string', 'object'], description: 'What the table says when there are no rows; "No rows to display" when omitted.' },
     { name: 'rowActions', type: 'array', of: 'object', description: 'Actions on each row, drawn in a trailing "⋮" menu: { name, label, visible?, type, target, values?, confirmText? }. name is a snake_case id; label a string or an inline translation map. visible is a CEL predicate over the row as record (record.source == \'marketplace\'); a row it rejects does not offer the action, and a row that offers none draws no menu. type is url (open target) or api (send a request to target, POST, through the page\'s action runner). target may carry ${ctx.record.FIELD} tokens from the row: a url target is what a page button\'s url action opens (http(s)://, mailto:, or an in-app path starting with / or ./), an api target starts with / or http(s)://. values (api only) is the request body: { key: dotted row path }; a key opening with _ and recordId are refused. confirmText asks before running. On success the page\'s bound lists read again; a refusal shows the server\'s sentence. A key the block does not read is refused with an error panel naming it.' },
     { name: 'rowActionsFallback', type: ['string', 'object'], description: 'Drawn in the actions cell of a row that offers no action, in place of the menu; nothing when omitted. Read only beside rowActions.' },

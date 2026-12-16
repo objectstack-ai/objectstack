@@ -169,6 +169,30 @@ describe('product-page block arms (objectui#12197)', () => {
     });
   });
 
+  describe('row-table badge column (#41439)', () => {
+    const column = (extra: Record<string, unknown>) => ({
+      type: 'row-table',
+      properties: { rows: [{ status: 'a' }], columns: [{ path: 'status', label: 'Status', ...extra }] },
+    });
+
+    it('accepts a badge column with tones, an enum label map, or neither', () => {
+      expect(safeValidateSchema(column({ format: 'badge', tones: { active: 'success', paused: 'warning' } })).success).toBe(true);
+      expect(safeValidateSchema(column({ format: 'badge', enum: { active: { en: 'Active' } }, tones: { active: 'info' } })).success).toBe(true);
+      expect(safeValidateSchema(column({ format: 'badge' })).success).toBe(true);
+    });
+
+    it('refuses a tone outside the five words, the alert severity `error` included', () => {
+      for (const tone of ['error', 'destructive', 'green', '']) {
+        expect(safeValidateSchema(column({ format: 'badge', tones: { active: tone } })).success, tone).toBe(false);
+      }
+    });
+
+    it('refuses `tones` on a column that is not badge', () => {
+      expect(safeValidateSchema(column({ tones: { active: 'success' } })).success).toBe(false);
+      expect(safeValidateSchema(column({ format: 'enum', enum: { a: 'A' }, tones: { a: 'success' } })).success).toBe(false);
+    });
+  });
+
   describe('tile-grid columns, fallback and empty slot', () => {
     const grid = (extra: Record<string, unknown>) => ({
       type: 'tile-grid',
