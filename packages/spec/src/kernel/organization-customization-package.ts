@@ -11,13 +11,15 @@ import type { MetadataType } from './metadata-plugin.zod';
  * taking those two types and no other (ruling record 7541385016, choices A and
  * B), and its id (ruling record 7549422592); its namespace and its English
  * name are the ADR's own choices (merge question 17). This module is the ONE
- * spelling of those constants. The doors of the package read it — its ensure
- * door creates the package from them (merge question 20), the type gate asks
- * {@link isOrganizationCustomizationMetadataType} (merge question 18), and the
- * lifecycle doors ask {@link isOrganizationCustomizationPackage} before they
- * refuse to disable, uninstall, duplicate or rename it (merge question 21).
- * ⛔ None of them re-spells any of it, and ⛔ no client infers a lifecycle
- * verdict from the id: the package row serves the verdicts.
+ * spelling of those constants, for the doors the ADR asks of the package. By
+ * that contract — which those doors implement as they land, none of them yet —
+ * its ensure door creates the package from them (merge question 20), its type
+ * gate asks {@link isOrganizationCustomizationMetadataType} (merge question
+ * 18), and its lifecycle doors ask {@link isOrganizationCustomizationPackage}
+ * to refuse disabling, uninstalling, duplicating or renaming it (merge
+ * question 21). ⛔ None of them is to re-spell any of it, and ⛔ no client is to
+ * infer a lifecycle verdict from the id: the package row is to serve the
+ * verdicts.
  *
  * - **Not a pair.** The id does not end in `.custom` and the namespace does not
  *   end in `_custom`, so the pair rules of `./customization-package` never read
@@ -25,12 +27,12 @@ import type { MetadataType } from './metadata-plugin.zod';
  * - **One per deployment**, never one per organization (merge question 23).
  * - **The namespace is declared, never derived.** Derived from the id, it would
  *   be cut to twenty characters (`deriveNamespaceFromPackageId`); the package's
- *   manifest declares {@link ORGANIZATION_CUSTOMIZATION_NAMESPACE}, and an
- *   install of this id is admitted only with it (merge question 20).
+ *   manifest declares {@link ORGANIZATION_CUSTOMIZATION_NAMESPACE}, and the ADR
+ *   admits an install of this id only with it (merge question 20).
  * - **Labels.** {@link ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME} is the
- *   manifest's English `name`; 「组织定制」 and every other language come from
- *   the platform's translations of the package (`packages.<id>.name`), never
- *   from this module.
+ *   manifest's English `name`; 「组织定制」 and every other language are to come
+ *   from the platform's translations of the package (`packages.<id>.name`),
+ *   never from this module.
  *
  * Pure tests over strings, no I/O, no registry read: whether the package is
  * INSTALLED is the door's question, never this module's.
@@ -51,8 +53,9 @@ export const ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME = 'Organization customizati
 
 /**
  * The metadata types the package takes: positions and permission sets, and no
- * other type (ruling record 7541385016, choice A; merge question 18). A save,
- * a move-in or an install that brings any other type into it is refused.
+ * other type (ruling record 7541385016, choice A; merge question 18). By the
+ * ADR's contract, which the type gate implements when it lands, a save, a
+ * move-in or an install that brings any other type into it is refused.
  */
 export const ORGANIZATION_CUSTOMIZATION_METADATA_TYPES = Object.freeze(
   ['position', 'permission'] as const satisfies readonly MetadataType[],

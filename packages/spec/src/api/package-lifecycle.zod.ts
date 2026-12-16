@@ -17,16 +17,18 @@
  * schema declares the `data` payload, envelope-free — the same convention as
  * `PublishPackageDraftsResponseSchema` and its ledger row.
  *
- * Three pairs are the exception, each with a request half its producer PARSES
+ * Two pairs are the exception, each with a request half its producer PARSES
  * rather than a transcription: `ImportUnmanagedPackageRequestSchema` /
  * `ImportUnmanagedPackageResponseSchema` (ADR-0131 D6) declare a protocol verb
- * no route serves yet, `EnsureCustomizationPackageRequestSchema` /
+ * no route serves yet, and `EnsureCustomizationPackageRequestSchema` /
  * `EnsureCustomizationPackageResponseSchema` (ADR-0146 D3) declare the ensure
- * door of a base's paired `.custom` package, and
- * `EnsureOrganizationCustomizationPackageRequestSchema` /
+ * door of a base's paired `.custom` package — see their own docblocks. A third
+ * pair, `EnsureOrganizationCustomizationPackageRequestSchema` /
  * `EnsureOrganizationCustomizationPackageResponseSchema` (ADR-0146 D3, as
- * amended 2026-12-09) declare the ensure door of the deployment's one
- * organization customization package — see their own docblocks.
+ * amended 2026-12-09), declares the contract of the organization customization
+ * package's ensure door AHEAD of its producer: no protocol verb or route
+ * serves it yet, and the producer that will parse its request arrives in a
+ * later slice of the card that declared it.
  *
  * `packages.publish`'s contract is NOT here: its producer
  * (`MetadataManager.publishPackage`) already has an exact published schema,
@@ -858,13 +860,14 @@ export const EnsureCustomizationPackageResponseSchema = lazySchema(() => z.objec
  * contract: it creates the package on the first ask and answers it after, and
  * writes nothing else.
  *
- * ENFORCED, like `EnsureCustomizationPackageRequestSchema`: the producer
- * (`@objectstack/metadata-protocol`) parses its request through it, so any key
- * is refused rather than ignored. `POST
+ * Declared AHEAD of its producer: no protocol verb or route serves it yet.
+ * The contract it states is that the producer (`@objectstack/metadata-protocol`)
+ * parses its request through it, like `EnsureCustomizationPackageRequestSchema`,
+ * so any key is refused rather than ignored, and that `POST
  * /api/v1/packages/ensure-organization-customization` reads no body, no query
  * and no path parameter — the path segment is a literal, never a package id
- * (an id has at least one dot) — and the actor is never stated here: creating
- * the package records none, as every package install does.
+ * (an id has at least one dot). The actor is never stated here: creating the
+ * package records none, as every package install does.
  *
  * Everything the package is made of is a FIXED CONSTANT of the spec, never
  * requested: its id, its namespace, its name and the two types it takes
@@ -882,11 +885,12 @@ export const EnsureOrganizationCustomizationPackageRequestSchema = lazySchema(()
  * `POST /api/v1/packages/ensure-organization-customization` (`201` when it
  * created the package, `200` when the package was already there).
  *
- * Every refusal is a thrown ADR-0112 error raised before anything is written,
- * so a returned answer always names a package that exists. An existing package
- * is returned UNCHANGED — never rewritten, never adopted: one that does not
- * declare {@link ORGANIZATION_CUSTOMIZATION_NAMESPACE} is refused, and so is
- * the ask when another package owns that namespace.
+ * The contract its producer is held to, once one serves it: every refusal is
+ * a thrown ADR-0112 error raised before anything is written, so a returned
+ * answer always names a package that exists. An existing package is returned
+ * UNCHANGED — never rewritten, never adopted: one that does not declare
+ * {@link ORGANIZATION_CUSTOMIZATION_NAMESPACE} is refused, and so is the ask
+ * when another package owns that namespace.
  */
 export const EnsureOrganizationCustomizationPackageResponseSchema = lazySchema(() => z.object({
   packageId: z.literal(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID).describe(
