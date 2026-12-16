@@ -1,6 +1,9 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
+// #40029: `customizeOverride.ts` loads the override schema on demand; pay that
+// transform at collection, not inside a case (check:test-source-alias).
+import '@objectstack/spec/kernel';
 import {
   persistRuntimeMetadata,
   publishRuntimeMetadata,

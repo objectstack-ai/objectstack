@@ -23,6 +23,9 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+// #40029: `customizeOverride.ts` loads the override schema on demand; pay that
+// transform at collection, not inside a case (check:test-source-alias).
+import '@objectstack/spec/kernel';
 
 import {
   StudioCustomizeButton,
