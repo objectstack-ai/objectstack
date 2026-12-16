@@ -19,7 +19,6 @@
  * label off, because the turn may still be running there.
  */
 import type { ApiFetch } from '@object-ui/react';
-import { StopAiTurnResponseSchema } from '@objectstack/spec/api';
 import type { TurnEndParsed } from '@objectstack/spec/ai';
 
 /** The conversation and turn a chat request ran: the turn a Stop stops. */
@@ -73,6 +72,8 @@ export async function requestTurnStop(
     const response = await doFetch(url, { method: 'POST', credentials: 'include', headers, keepalive: true });
     if (!response.ok) return false;
     const body = (await response.json()) as { data?: unknown };
+    // The schema loads on demand (#40029); a failed load resolves `false`, as a failed stop does.
+    const { StopAiTurnResponseSchema } = await import('./specApiSchemas.js');
     const parsed = StopAiTurnResponseSchema.safeParse(body?.data);
     return parsed.success && parsed.data.outcome !== 'already_ended';
   } catch {

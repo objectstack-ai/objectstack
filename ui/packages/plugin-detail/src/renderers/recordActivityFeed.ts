@@ -37,15 +37,14 @@
  * thirteen feed types (objectstack#4115).
  */
 
-import { FeedFilterMode as FeedFilterModeEnum, FeedItemType as FeedItemTypeEnum } from '@objectstack/spec/data';
-import { RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES } from '@objectstack/spec/api';
+import { FEED_FILTER_MODES, FEED_ITEM_TYPES, RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES } from '@objectstack/spec/browser-safe';
 import { classifyLoadError } from '@object-ui/react';
 import { recordDisplayValueAt, resolveNameField } from '@object-ui/core';
 import type { FeedItem, FeedItemType, FieldChangeEntry } from '@object-ui/types';
 import type { FeedFilterMode } from '../RecordActivityTimeline';
 
-const FILTER_MODE_VALUES: readonly string[] = FeedFilterModeEnum.options;
-const FEED_ITEM_TYPE_VALUES: readonly string[] = FeedItemTypeEnum.options;
+const FILTER_MODE_VALUES: readonly string[] = FEED_FILTER_MODES;
+const FEED_ITEM_TYPE_VALUES: readonly string[] = FEED_ITEM_TYPES;
 
 /** Spec default for `RecordActivityProps.limit`. */
 export const DEFAULT_ACTIVITY_LIMIT = 20;

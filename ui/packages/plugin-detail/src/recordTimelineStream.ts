@@ -20,7 +20,7 @@
  */
 
 import * as React from 'react';
-import { RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES, RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE } from '@objectstack/spec/api';
+import { RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES, RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE } from '@objectstack/spec/browser-safe';
 import type { FeedItem } from '@object-ui/types';
 
 /**

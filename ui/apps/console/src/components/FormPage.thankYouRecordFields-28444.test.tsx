@@ -137,12 +137,12 @@ describe('fillThankYouPanel', () => {
 });
 
 describe('readThankYouAnswerFields', () => {
-  it('reads `fields` off the public submit answer', () => {
-    expect(readThankYouAnswerFields({ id: 'a', fields: { case_number: 7 } })).toEqual({ case_number: 7 });
+  it('reads `fields` off the public submit answer', async () => {
+    await expect(readThankYouAnswerFields({ id: 'a', fields: { case_number: 7 } })).resolves.toEqual({ case_number: 7 });
   });
 
-  it('reads none off an answer that is not the public submit shape', () => {
-    expect(readThankYouAnswerFields({ object: 'x', id: 'a', record: { case_number: 7 } })).toBeUndefined();
-    expect(readThankYouAnswerFields(undefined)).toBeUndefined();
+  it('reads none off an answer that is not the public submit shape', async () => {
+    await expect(readThankYouAnswerFields({ object: 'x', id: 'a', record: { case_number: 7 } })).resolves.toBeUndefined();
+    await expect(readThankYouAnswerFields(undefined)).resolves.toBeUndefined();
   });
 });
