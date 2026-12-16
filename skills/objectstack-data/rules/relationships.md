@@ -223,8 +223,7 @@ fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line' }
 invoice: {
   type: 'master_detail',
   reference: 'invoice',
-  // inlineAmountField — optional override; the grid's columns are
-  // derived from this object's fields.
+  inlineAmountField: 'amount',  // a total: only where declared, never derived
 },
 ```
 
@@ -255,7 +254,7 @@ tax_rate: Field.number({ label: 'Tax Rate (%)' }),  // → live Subtotal/Tax/Tot
 total: Field.summary({ summaryOperations: {
   object: 'invoice_line', field: 'amount', function: 'sum' } }),
 // CHILD `invoice_line`
-invoice:  Field.masterDetail('invoice', { inlineEdit: 'grid' }),
+invoice:  Field.masterDetail('invoice', { inlineEdit: 'grid', inlineAmountField: 'amount' }),
 position: Field.number({ defaultValue: 0 }),
 product:  Field.lookup('product', { required: true }),
 description: Field.text(),
