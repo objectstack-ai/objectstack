@@ -250,10 +250,19 @@ export function diffRows(
   };
 }
 
-/** Sum a numeric column across rows (blanks/NaN ignored). */
+/**
+ * Sum a numeric column across rows (blanks/NaN ignored).
+ *
+ * A line started on its defaults that nobody has edited (`isUntouchedNewRow`,
+ * e.g. a seeded `initialRows` line) is skipped, as every save skips it
+ * (`isBlankRow`): a non-zero default amount on such a line would otherwise
+ * count in the on-screen subtotal and in a written `totalField` while no
+ * child record carries it.
+ */
 export function sumRows(rows: Record<string, any>[], field: string): number {
   if (!Array.isArray(rows)) return 0;
   return rows.reduce((acc, r) => {
+    if (r && isUntouchedNewRow(r)) return acc;
     const v = Number(r?.[field]);
     return acc + (Number.isFinite(v) ? v : 0);
   }, 0);

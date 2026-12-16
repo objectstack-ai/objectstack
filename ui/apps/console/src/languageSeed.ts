@@ -130,7 +130,7 @@
 import { cacheLanguageSeed, readCachedLanguageSeed, readStoredLanguage } from '@object-ui/i18n';
 import { TokenStorage, getSessionOwnerChangeCount } from '@object-ui/auth';
 import { inflightGetKey, sharedGetJson } from '@object-ui/types';
-import { resolveLocaleAmong } from '@objectstack/spec/system';
+import { resolveLocaleAmong } from '@objectstack/spec/browser-safe';
 import { readConsoleDiscovery } from './lib/early-discovery';
 
 /**

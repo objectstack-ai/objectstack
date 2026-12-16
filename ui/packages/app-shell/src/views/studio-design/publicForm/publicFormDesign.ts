@@ -28,8 +28,7 @@
  *   it out of the preview (objectstack#39422).
  */
 
-import { isPublicFormServedField } from '@objectstack/spec/security';
-import { anonymousFormIntakeSlug, publicFormSlug } from '@objectstack/spec/ui';
+import { isPublicFormServedField, anonymousFormIntakeSlug, publicFormSlug } from '@objectstack/spec/browser-safe';
 import { STUDIO_SYSTEM_FIELD_NAMES } from '../DataPillarHelpers.js';
 import { romanizeHan } from '../../metadata-admin/romanizeHan.js';
 

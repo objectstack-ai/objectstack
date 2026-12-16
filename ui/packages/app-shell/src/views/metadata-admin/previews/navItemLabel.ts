@@ -25,7 +25,8 @@
  * Internal to app-shell: not exported from the package root.
  */
 
-import { resolveI18nLabel, type I18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
+import type { I18nLabel } from '@objectstack/spec/ui';
 import { clearLocalized, setLocalized } from '@object-ui/i18n';
 import { resolveNavItemLabel, type NavTargetLabelResolver } from '@object-ui/layout';
 import type { NavigationItem } from '@object-ui/types';

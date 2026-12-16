@@ -41,7 +41,7 @@
  */
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { SchemaRendererContext } from '@object-ui/react';
-import { referenceTargetOf } from '@objectstack/spec/data';
+import { referenceTargetOf } from '@objectstack/spec/browser-safe';
 import type { Field as SpecField, LookupFilterRecordReference } from '@objectstack/spec/data';
 
 /** One authored `lookupFilters` entry, typed by reference to the spec row. */

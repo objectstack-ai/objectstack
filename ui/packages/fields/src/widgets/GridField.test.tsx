@@ -651,6 +651,15 @@ describe('GridField / LineItemsField — editable line items', () => {
     expect(sumColumn([{ amount: 1 }, { amount: 2 }, { amount: null }], 'amount')).toBe(3);
   });
 
+  it('sumColumn skips a line still marked untouched, as the save does (objectstack#41424)', () => {
+    const rows = [
+      { amount: 10, [UNTOUCHED_NEW_ROW]: true },
+      { amount: 10, [UNTOUCHED_NEW_ROW]: true },
+      { amount: 25 },
+    ];
+    expect(sumColumn(rows, 'amount')).toBe(25);
+  });
+
   describe('parent-scoped conditional rules (B2 follow-up — "paid invoice → lock lines")', () => {
     const lockField = {
       columns: [
@@ -1821,5 +1830,77 @@ describe('line-item grid follow-ups: null on an emptied multi-value cell, one na
       expect(dashes).toHaveLength(3);
       for (const dash of dashes) expect(dash.className).toContain('text-muted-foreground');
     });
+  });
+});
+
+/**
+ * objectstack#41552 — a line started on its defaults and not yet edited is left
+ * out of the total and the save (objectstack#41424, objectstack#35940), so it
+ * must not be drawn like a counted line: its cells read muted and one hint under
+ * the grid says why, until its first edit takes the mark off. Nothing about what
+ * is counted or written changes.
+ */
+describe('GridField — an untouched line reads as not counted until its first edit (objectstack#41552)', () => {
+  const amountColumns = {
+    columns: [
+      { name: 'description', label: 'Description', type: 'text' as const },
+      { name: 'amount', label: 'Amount', type: 'number' as const },
+    ],
+    totalField: 'amount',
+  } as any;
+  const seeded = () => [
+    { description: null, amount: 10, [UNTOUCHED_NEW_ROW]: true },
+    { description: null, amount: 10, [UNTOUCHED_NEW_ROW]: true },
+  ];
+  const lineRows = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll('tbody > tr')) as HTMLTableRowElement[];
+  const mutedCells = (tr: HTMLTableRowElement) =>
+    Array.from(tr.querySelectorAll('td[data-grid-cell]')).filter((td) => td.className.split(/\s+/).includes('opacity-60'));
+
+  it('draws every untouched line muted, with the hint under the grid, over a total that leaves them out', () => {
+    const { container } = render(<GridField value={seeded()} onChange={() => {}} field={amountColumns} newRowValues={{ amount: 10 }} />);
+    const trs = lineRows(container);
+    expect(trs).toHaveLength(2);
+    for (const tr of trs) {
+      expect(tr.hasAttribute('data-untouched')).toBe(true);
+      expect(mutedCells(tr)).toHaveLength(2);
+    }
+    expect(screen.getByTestId('line-items-untouched-hint')).toBeTruthy();
+    expect(screen.getByTestId('line-items-total').textContent).toBe('0');
+  });
+
+  it('an edit makes only that line normal; the hint leaves with the last untouched line', () => {
+    const onChange = vi.fn();
+    const { container, rerender } = render(
+      <GridField value={seeded()} onChange={onChange} field={amountColumns} newRowValues={{ amount: 10 }} />,
+    );
+    fireEvent.change(screen.getAllByLabelText('Description')[0], { target: { value: 'Taxi' } });
+    rerender(<GridField value={onChange.mock.lastCall![0]} onChange={onChange} field={amountColumns} newRowValues={{ amount: 10 }} />);
+    let [first, second] = lineRows(container);
+    expect(first.hasAttribute('data-untouched')).toBe(false);
+    expect(mutedCells(first)).toHaveLength(0);
+    expect(second.hasAttribute('data-untouched')).toBe(true);
+    expect(mutedCells(second)).toHaveLength(2);
+    expect(screen.getByTestId('line-items-untouched-hint')).toBeTruthy();
+    expect(screen.getByTestId('line-items-total').textContent).toBe('10');
+
+    fireEvent.change(screen.getAllByLabelText('Description')[1], { target: { value: 'Hotel' } });
+    rerender(<GridField value={onChange.mock.lastCall![0]} onChange={onChange} field={amountColumns} newRowValues={{ amount: 10 }} />);
+    [first, second] = lineRows(container);
+    expect(mutedCells(first)).toHaveLength(0);
+    expect(mutedCells(second)).toHaveLength(0);
+    expect(screen.queryByTestId('line-items-untouched-hint')).toBeNull();
+    expect(screen.getByTestId('line-items-total').textContent).toBe('20');
+  });
+
+  it('CONTROL: a grid with no untouched line draws no muted cell and no hint, as before', () => {
+    const { container } = render(
+      <GridField value={[{ description: 'A', amount: 10 }, { description: null, amount: 10 }]} onChange={() => {}} field={amountColumns} />,
+    );
+    for (const tr of lineRows(container)) {
+      expect(tr.hasAttribute('data-untouched')).toBe(false);
+      expect(mutedCells(tr)).toHaveLength(0);
+    }
+    expect(screen.queryByTestId('line-items-untouched-hint')).toBeNull();
   });
 });

@@ -170,8 +170,7 @@ export type { PluginPermissions } from '@objectstack/spec/kernel';
 export type { PluginRuntime } from '@objectstack/spec/kernel';
 
 import type { InstallMode, MetadataLock, PluginPermissions, PluginRuntime } from '@objectstack/spec/kernel';
-import { INSTALL_MODES } from '@objectstack/spec/kernel';
-import { isPlainRecord } from '@objectstack/spec/data';
+import { INSTALL_MODES, isPlainRecord } from '@objectstack/spec/browser-safe';
 import type {
   MarketplaceBusinessFunction,
   MarketplaceIndustry,

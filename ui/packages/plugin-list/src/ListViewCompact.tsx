@@ -38,7 +38,7 @@ import { getRecordDisplayName, isEmptyValue, columnIdentity, isDeadlineSettled }
 import { usePredicateScope } from '@object-ui/react';
 import { getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
 import { useDisplayLocale, useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 
 /**
  * Where the compact list's "View all" link goes: a document href and the SPA

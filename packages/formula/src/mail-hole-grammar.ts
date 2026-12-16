@@ -56,7 +56,7 @@
  * rung ④: there nothing else can register the name, and it is refused.
  */
 
-import { hasPlatformObjectPrefix } from '@objectstack/spec/system';
+import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import {
   CURRENCY_ARGUMENT_RULE,
   currencyCodePath,

@@ -80,8 +80,6 @@ export const ptBR: TranslationData = {
         nav_teams: { label: 'Equipes' },
         nav_organizations: { label: 'Organizações' },
         nav_invitations: { label: 'Convites' },
-        nav_position_holders: { label: 'Membros de cargos', keywords: ['Ocupantes de cargos'] },
-        nav_permission_set_assignment: { label: 'Concessões de conjuntos de permissões', keywords: ['Atribuição de conjuntos de permissões'] },
 
         nav_sharing_rules: { label: 'Regras de compartilhamento' },
         nav_record_shares: { label: 'Detalhes de compartilhamento', keywords: ['Compartilhamentos de registros'] },
@@ -98,7 +96,9 @@ export const ptBR: TranslationData = {
         // of `sys_scim_connection_credential.pluralLabel`.
         nav_scim_credentials: { label: 'Credenciais SCIM' },
         nav_api_keys: { label: 'Chaves de API' },
-        nav_access_directory: { label: 'Cargos e permissões' },
+        nav_access_overview: { label: 'Visão geral de acesso' },
+        nav_access_positions: { label: 'Cargos', keywords: ['Membros de cargos'] },
+        nav_access_permission_sets: { label: 'Conjuntos de permissões', keywords: ['Concessões de conjuntos de permissões'] },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in
@@ -189,6 +189,15 @@ export const ptBR: TranslationData = {
         nav_email_templates: { label: 'Modelos de e-mail' },
       },
     },
+  },
+
+  // The package-name overlay Setup's installed-apps list and Studio's package
+  // switcher draw (`TranslationData.packages`). The workbench: same word as
+  // `apps.workbench.label`. Tasks and Notes: this bundle's sys_task and sys_note
+  // plural labels, joined as the language says "X and Y".
+  packages: {
+    'com.objectstack.workbench': { name: 'Área de trabalho' },
+    'com.objectstack.platform-objects.work': { name: 'Tarefas e notas' },
   },
 
   dashboards: {

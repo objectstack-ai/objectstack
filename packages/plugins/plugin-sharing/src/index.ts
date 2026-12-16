@@ -19,6 +19,7 @@ export {
   SysAssignmentRule,
 } from './objects/index.js';
 export { SysBusinessUnit, SysBusinessUnitMember } from '@objectstack/platform-objects/identity';
+export { DEFAULT_BYPASS_OBJECTS, OwnedObjectBypassError } from './bypass-objects.js';
 export {
   SharingService,
   effectiveSharingModel,

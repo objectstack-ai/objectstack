@@ -37,7 +37,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { defaultRecordPageObject } from '@objectstack/spec/ui';
+import { defaultRecordPageObject } from '@objectstack/spec/browser-safe';
 import { useMetadata } from '../context/AppShellContext.js';
 
 export interface PageAssignmentOptions {

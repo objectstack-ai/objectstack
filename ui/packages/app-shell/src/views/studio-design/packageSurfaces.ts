@@ -26,7 +26,8 @@
  * shows its machine name.
  */
 
-import { resolveI18nLabel, type I18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
+import type { I18nLabel } from '@objectstack/spec/ui';
 import { isPackageLessDraft, isPackageLessItem } from './studioScope.js';
 
 /** Minimal structural view of the metadata client this helper needs. */

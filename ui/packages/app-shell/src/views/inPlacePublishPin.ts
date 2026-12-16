@@ -23,7 +23,7 @@
  * @module
  */
 
-import { isDraftVersionConflict, publishedPinOf, type DraftPin } from './metadata-admin/draftVersionGuard.js';
+import { isDraftVersionConflict, publishedPinOf, type DraftPin, loadDraftPinSchemas, type DraftPinSchemas } from './metadata-admin/draftVersionGuard.js';
 import type { InPlaceEditTarget, InPlaceSaveTarget, RuntimeArtifactType } from './runtime-metadata-persistence.js';
 
 /**
@@ -36,10 +36,10 @@ import type { InPlaceEditTarget, InPlaceSaveTarget, RuntimeArtifactType } from '
  * The design mode's menu reads its pin the same way (`publishPinAt`,
  * objectstack#36538).
  */
-export function publishedPinAt(layers: unknown): DraftPin | null {
+export function publishedPinAt(schemas: DraftPinSchemas, layers: unknown): DraftPin | null {
   const read = (layers ?? {}) as { effective?: unknown; code?: unknown; overlay?: unknown };
   if (read.effective == null && read.code == null && read.overlay == null) return { ifNoneMatch: '*' };
-  return publishedPinOf(layers);
+  return publishedPinOf(schemas, layers);
 }
 
 /** An in-place edit's target that is not refused. */
@@ -72,7 +72,9 @@ export async function inPlacePublishPin(
   layered: (type: string, name: string, options: { packageId?: string }) => Promise<unknown>,
 ): Promise<DraftPin | null> {
   const at = inPlacePublishAddress(target);
-  return at ? publishedPinAt(await layered(type, name, at)) : { ifNoneMatch: '*' };
+  if (!at) return { ifNoneMatch: '*' };
+  const layers = await layered(type, name, at);
+  return publishedPinAt(await loadDraftPinSchemas(), layers);
 }
 
 /**

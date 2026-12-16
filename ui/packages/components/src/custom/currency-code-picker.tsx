@@ -20,7 +20,7 @@
 
 import * as React from "react"
 import { Check, ChevronsUpDown } from "lucide-react"
-import { isValueDomainMember } from "@objectstack/spec/shared"
+import { isValueDomainMember } from "@objectstack/spec/browser-safe"
 
 import { cn } from "../lib/utils"
 import { Button } from "../ui/button"

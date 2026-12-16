@@ -4,9 +4,10 @@
  * AuthTranslations — the i18n bundle owned by this package (ADR-0029 D8).
  *
  * Today it holds one group, `messages`: the texts of the auth SMS topics the
- * messaging service's topic registry renders (`./phone-sms-topics.ts`),
+ * messaging service's topic registry renders (`./phone-sms-topics.ts`), and
+ * of the notice an administrator's unlink sends (`./identity-unlink-notice.ts`),
  * hand-authored in every locale, `en` included, whose entries are the topic
- * descriptors' own fallbacks. Loaded by `AuthPlugin` on `kernel:ready` through
+ * descriptors' and the notice's own fallbacks. Loaded by `AuthPlugin` on `kernel:ready` through
  * {@link loadAuthTranslations}.
  */
 
@@ -24,19 +25,32 @@ import {
   ruPhoneSmsTopicMessages,
   arPhoneSmsTopicMessages,
 } from './phone-sms-topics.js';
+import {
+  enIdentityUnlinkNoticeMessages,
+  zhCNIdentityUnlinkNoticeMessages,
+  zhHantIdentityUnlinkNoticeMessages,
+  jaJPIdentityUnlinkNoticeMessages,
+  koIdentityUnlinkNoticeMessages,
+  esESIdentityUnlinkNoticeMessages,
+  frIdentityUnlinkNoticeMessages,
+  ptBRIdentityUnlinkNoticeMessages,
+  deIdentityUnlinkNoticeMessages,
+  ruIdentityUnlinkNoticeMessages,
+  arIdentityUnlinkNoticeMessages,
+} from './identity-unlink-notice.js';
 
 export const AuthTranslations: TranslationBundle = {
-  en: { messages: enPhoneSmsTopicMessages },
-  'zh-CN': { messages: zhCNPhoneSmsTopicMessages },
-  'zh-Hant': { messages: zhHantPhoneSmsTopicMessages },
-  'ja-JP': { messages: jaJPPhoneSmsTopicMessages },
-  ko: { messages: koPhoneSmsTopicMessages },
-  'es-ES': { messages: esESPhoneSmsTopicMessages },
-  fr: { messages: frPhoneSmsTopicMessages },
-  'pt-BR': { messages: ptBRPhoneSmsTopicMessages },
-  de: { messages: dePhoneSmsTopicMessages },
-  ru: { messages: ruPhoneSmsTopicMessages },
-  ar: { messages: arPhoneSmsTopicMessages },
+  en: { messages: { ...enPhoneSmsTopicMessages, ...enIdentityUnlinkNoticeMessages } },
+  'zh-CN': { messages: { ...zhCNPhoneSmsTopicMessages, ...zhCNIdentityUnlinkNoticeMessages } },
+  'zh-Hant': { messages: { ...zhHantPhoneSmsTopicMessages, ...zhHantIdentityUnlinkNoticeMessages } },
+  'ja-JP': { messages: { ...jaJPPhoneSmsTopicMessages, ...jaJPIdentityUnlinkNoticeMessages } },
+  ko: { messages: { ...koPhoneSmsTopicMessages, ...koIdentityUnlinkNoticeMessages } },
+  'es-ES': { messages: { ...esESPhoneSmsTopicMessages, ...esESIdentityUnlinkNoticeMessages } },
+  fr: { messages: { ...frPhoneSmsTopicMessages, ...frIdentityUnlinkNoticeMessages } },
+  'pt-BR': { messages: { ...ptBRPhoneSmsTopicMessages, ...ptBRIdentityUnlinkNoticeMessages } },
+  de: { messages: { ...dePhoneSmsTopicMessages, ...deIdentityUnlinkNoticeMessages } },
+  ru: { messages: { ...ruPhoneSmsTopicMessages, ...ruIdentityUnlinkNoticeMessages } },
+  ar: { messages: { ...arPhoneSmsTopicMessages, ...arIdentityUnlinkNoticeMessages } },
 };
 
 /**

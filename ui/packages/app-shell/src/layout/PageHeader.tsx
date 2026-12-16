@@ -21,9 +21,11 @@
  * Below `sm` the subtitle is hidden, so a phone draws icon, title and actions.
  *
  * Setup posture — inside the Setup app (objectui#12606) the description sits
- * UNDER the title, so every Setup page (a `sys_*` list, a metadata type, a
- * settings namespace, a component page) draws one header whose title lands
- * at the same place:
+ * UNDER the title, so every Setup LIST page (a `sys_*` list, a metadata type,
+ * a component page that lists records) draws one header whose title lands
+ * at the same place. A Setup SETTINGS page is a column page instead
+ * (ADR-0167 D1, objectstack#41436): it is framed by `ColumnPage`, which draws
+ * this header in its column posture and the page's title in the column.
  *   [accent hairline]
  *   [32px tile] Title (18px / 600) [kind]          [refresh] [actions...]
  *               crumb › description (13px, muted)
@@ -36,6 +38,15 @@
  * subtitle. Inside the Setup app the Setup posture still wins, so every Setup
  * page keeps one header shape.
  *   [icon] Name [kind]                             [actions...]
+ *
+ * Column posture — a metadata column page (`utility`, `home`, `app`) passes
+ * `posture="column"` (ADR-0167 D3, objectstack#41435): the same 44px bar,
+ * whose name is LOCATION, plain text and never a heading, because the page's
+ * one `h1` is the title the page renderer draws in the column. A hand-built
+ * column page gets the same bar from `ColumnPage` (objectstack#41436). No subtitle:
+ * the description is drawn under that title. It outranks Setup's posture, so
+ * a metadata page opened inside Setup still has exactly one `h1`.
+ *   [icon] Name                                    [actions...] | [group]
  *
  * The fold — in every posture (objectui#12705), a page may also pass
  * `foldedActions`: its primary action and its `⋯` menu holding the rest. When
@@ -209,8 +220,12 @@ export interface ConsolePageHeaderProps {
   /**
    * `'list'` — the object list page's 44px bar (objectstack#35548). Absent ⇒
    * the one-row header above. Ignored inside the Setup app.
+   *
+   * `'column'` — a metadata column page's 44px bar (ADR-0167 D3): the name
+   * as plain text, not a heading, and no subtitle. Drawn inside the Setup app
+   * too, so the page keeps one `h1`.
    */
-  posture?: 'list';
+  posture?: 'list' | 'column';
   /** Additional className applied to the outer container. */
   className?: string;
   /** Optional data-testid for E2E selectors. */
@@ -251,9 +266,13 @@ export function PageHeader({
   const accent = accentColor || 'hsl(var(--primary))';
   const style = { '--page-header-accent': accent } as React.CSSProperties;
   // objectui#12606 — Setup's posture: the description under the title.
-  const setup = useInSetupApp();
+  const inSetup = useInSetupApp();
+  // ADR-0167 D3 — a column page's bar; it outranks Setup's posture, which
+  // would draw a second `h1` above the column's.
+  const column = posture === 'column';
+  const setup = inSetup && !column;
   // objectstack#35548 — the list page's 44px bar; Setup's posture outranks it.
-  const list = posture === 'list' && !setup;
+  const list = (posture === 'list' && !setup) || column;
 
   // objectui#12705 — the actions fold before the text is cut.
   const canFold = foldedActions != null && foldedActions !== false;
@@ -269,21 +288,7 @@ export function PageHeader({
   );
   const drawnActions = canFold && (folded || compact) ? foldedActions : actions;
 
-  const refreshButton = refresh ? (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      className="h-8 w-8 max-md:size-11 shrink-0"
-      onClick={refresh.onRefresh}
-      disabled={refresh.busy}
-      aria-label={refresh.label}
-      title={refresh.label}
-      data-testid="page-header-refresh"
-    >
-      <RefreshCw className={cn('h-4 w-4', refresh.busy && 'animate-spin')} />
-    </Button>
-  ) : null;
+  const refreshButton = refresh ? <PageHeaderRefresh refresh={refresh} /> : null;
 
   // objectstack#36112 — the sidebar's expand button, at the left edge while
   // the sidebar is collapsed (it draws nothing otherwise).
@@ -320,7 +325,7 @@ export function PageHeader({
         className,
       )}
       data-testid={testId ?? 'page-header'}
-      data-posture={setup ? 'setup' : list ? 'list' : 'row'}
+      data-posture={column ? 'column' : setup ? 'setup' : list ? 'list' : 'row'}
       data-compact={compact ? 'true' : undefined}
     >
       {/* Accent hairline — a 2px gradient strip that fades to transparent at
@@ -348,9 +353,21 @@ export function PageHeader({
                 {icon}
               </span>
             ))}
-            <h1 className="min-w-0 max-w-full shrink-0 truncate text-sm font-medium leading-5 text-foreground">
-              {title}
-            </h1>
+            {column ? (
+              // Location, not a heading: the column holds the page's `h1`.
+              // Muted, regular weight: a location line under which the
+              // column's 24px title is the page's name (aesthetic review).
+              <span
+                className="min-w-0 max-w-full shrink-0 truncate text-sm leading-5 text-muted-foreground"
+                data-testid="page-header-name"
+              >
+                {title}
+              </span>
+            ) : (
+              <PageTitle className="min-w-0 max-w-full shrink-0 truncate text-sm font-medium leading-5 text-foreground">
+                {title}
+              </PageTitle>
+            )}
             {badge}
           </div>
           {trailing}
@@ -362,9 +379,9 @@ export function PageHeader({
             {iconTile ?? (icon && <IconTile size="setup">{icon}</IconTile>)}
             <div ref={textRef} className="min-w-0 flex-1">
               <div className="flex items-center gap-2 min-w-0">
-                <h1 className="min-w-0 truncate text-lg font-semibold leading-6 tracking-tight text-foreground">
+                <PageTitle className="min-w-0 truncate text-lg font-semibold leading-6 tracking-tight text-foreground">
                   {title}
-                </h1>
+                </PageTitle>
                 {badge}
               </div>
               {/* Always drawn, empty or not: a page without a description
@@ -396,9 +413,9 @@ export function PageHeader({
             {/* The 60 % cap keeps room for the description beside the title;
                 the compact form draws none, so its title takes the whole row
                 (objectstack#35446). */}
-            <h1 className={cn('min-w-0 max-w-full shrink-0 text-base sm:text-lg font-semibold tracking-tight text-foreground truncate leading-tight', !compact && 'sm:max-w-[60%]')}>
+            <PageTitle className={cn('min-w-0 max-w-full shrink-0 text-base sm:text-lg font-semibold tracking-tight text-foreground truncate leading-tight', !compact && 'sm:max-w-[60%]')}>
               {title}
-            </h1>
+            </PageTitle>
             {badge}
             {(subtitle || breadcrumb) && !compact && (
               <>
@@ -414,6 +431,39 @@ export function PageHeader({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The page's one `h1` (ADR-0167 D3): every posture of this header that holds
+ * the page's title, and the hand-built column page's frame (`ColumnPage`),
+ * draw it through this one element, so the console's page title is written
+ * in one place.
+ */
+export function PageTitle({ className, children }: { className?: string; children: React.ReactNode }) {
+  return <h1 className={className}>{children}</h1>;
+}
+
+/**
+ * The page's Refresh as one icon button (objectui#12606): drawn by the header
+ * before its actions, and by a hand-built column page beside its title on a
+ * phone, where no bar is drawn (`ColumnPage`, ADR-0167 D7).
+ */
+export function PageHeaderRefresh({ refresh }: { refresh: NonNullable<ConsolePageHeaderProps['refresh']> }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="h-8 w-8 max-md:size-11 shrink-0"
+      onClick={refresh.onRefresh}
+      disabled={refresh.busy}
+      aria-label={refresh.label}
+      title={refresh.label}
+      data-testid="page-header-refresh"
+    >
+      <RefreshCw className={cn('h-4 w-4', refresh.busy && 'animate-spin')} />
+    </Button>
   );
 }
 

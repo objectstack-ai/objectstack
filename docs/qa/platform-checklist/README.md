@@ -418,7 +418,7 @@ missing, so paying it down is a matter of adding the fixture and flipping the en
 Matrix items may pin the spec enum their `variants` were authored against:
 
 ```jsonc
-"enumSource": { "file": "packages/spec/src/data/field.zod.ts", "export": "FieldType", "expect": 49 }
+"enumSource": { "file": "packages/spec/src/data/field-types.ts", "export": "FIELD_TYPES", "expect": 49 }
 ```
 
 The validator extracts the enum's CURRENT member count from the spec source at check

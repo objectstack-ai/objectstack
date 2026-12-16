@@ -22,7 +22,7 @@
  * the read does not list carries no mark.
  */
 
-import { customizationBasePackageId, customizationPackageId } from '@objectstack/spec/kernel';
+import { customizationBasePackageId, customizationPackageId } from '@objectstack/spec/browser-safe';
 import type { PackageCustomizations } from './packageCustomizations-io.js';
 
 /** The marks an item of a base's lists can carry. */

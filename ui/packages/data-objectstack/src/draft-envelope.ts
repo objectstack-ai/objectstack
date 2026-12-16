@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import type { GetMetaItemResponse } from '@objectstack/spec/api';
 
 /**

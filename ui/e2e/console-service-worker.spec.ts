@@ -86,24 +86,36 @@ async function serveConsole(): Promise<ConsoleServer> {
   };
 }
 
-/** Waits until the worker controls the page and holds every console file the page loaded. */
+/**
+ * Waits until the worker controls the page and holds every console file the page loaded.
+ *
+ * The cache read is asynchronous, so it is polled with `expect.poll` around
+ * `page.evaluate`, which awaits the page's promise. `page.waitForFunction` does
+ * not await one: a predicate that returns a promise counts as truthy at once,
+ * so the wait passed before a single lazy chunk was cached (objectstack#40029).
+ */
 async function waitForShellCached(page: Page) {
   await page.waitForFunction(() => navigator.serviceWorker?.controller != null, undefined, { timeout: 30_000 });
-  await page.waitForFunction(
-    async ({ prefix, base }) => {
-      const loaded = performance
-        .getEntriesByType('resource')
-        .map((entry) => entry.name)
-        .filter((url) => new URL(url).pathname.startsWith(`${base}/assets/`));
-      const name = (await caches.keys()).find((key) => key.startsWith(prefix));
-      if (!name || loaded.length === 0) return false;
-      const cache = await caches.open(name);
-      for (const url of loaded) if (!(await cache.match(url))) return false;
-      return true;
-    },
-    { prefix: CACHE_PREFIX, base: CONSOLE_BASE },
-    { timeout: 30_000, polling: 250 },
-  );
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          async ({ prefix, base }) => {
+            const loaded = performance
+              .getEntriesByType('resource')
+              .map((entry) => entry.name)
+              .filter((url) => new URL(url).pathname.startsWith(`${base}/assets/`));
+            const name = (await caches.keys()).find((key) => key.startsWith(prefix));
+            if (!name || loaded.length === 0) return false;
+            const cache = await caches.open(name);
+            for (const url of loaded) if (!(await cache.match(url, { ignoreVary: true }))) return false;
+            return true;
+          },
+          { prefix: CACHE_PREFIX, base: CONSOLE_BASE },
+        ),
+      { message: 'every console file this load fetched is in the worker cache', timeout: 30_000, intervals: [250] },
+    )
+    .toBe(true);
 }
 
 test.describe('Console service worker', () => {
@@ -125,6 +137,12 @@ test.describe('Console service worker', () => {
     await page.goto(`${server.origin}${CONSOLE_BASE}/`);
     await waitForReactMount(page);
     await expect(page).toHaveURL(new RegExp(`${CONSOLE_BASE}/`));
+    // "One load" is the signed-out screen up, not only the shell: that screen's
+    // chunks load lazily (zod left the first load, objectstack#40029), so the
+    // cache check below must see them among the files this load fetched.
+    await expect(page.getByTestId('login-card').or(page.getByTestId('auth-server-unreachable'))).toBeVisible({
+      timeout: 30_000,
+    });
     await waitForShellCached(page);
 
     await context.setOffline(true);

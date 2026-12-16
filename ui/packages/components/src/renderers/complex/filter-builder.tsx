@@ -13,7 +13,7 @@ import { useDisplayLocale } from '@object-ui/i18n';
 // use of it): this repo has its OWN `resolveKeyedI18nLabel` over a DIFFERENT
 // vocabulary, and neither resolver accepts the other's shape. `schema.label` is
 // the spec's INLINE locale map — see `BaseSchema.label` (objectui#4580).
-import { resolveI18nLabel as resolveInlineI18nLabel, VIEW_FILTER_OPERATORS } from '@objectstack/spec/ui';
+import { resolveI18nLabel as resolveInlineI18nLabel, VIEW_FILTER_OPERATORS } from '@objectstack/spec/browser-safe';
 import { FilterBuilder, type FilterBuilderRowGroup } from '../../custom/filter-builder';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
 

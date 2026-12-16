@@ -19,19 +19,17 @@ import {
   RECORD_PAGE_TABS_MIN_WIDTH,
   RECORD_PAGE_TIMELINE_PANEL,
   clampDetailsWidth,
+  fieldTabTitleGroup,
   recordPagePinsDetails,
   relatedListIdsIn,
   type DefaultPageColumns,
   type RecordPageFieldTab,
-  type RecordPageLongTextTab,
   type RecordPageTier,
 } from './synth/recordPageColumns';
 import { deriveFieldGroupDetailEntries } from './synth/buildDefaultPageSchema';
-import { usePermissions } from '@object-ui/permissions';
-import { dropFieldPredicateHidden, fieldGroupPredicateVisible, lazyPredicateRecord } from './fieldPredicateVisibility';
-import { LongTextFieldTabContext } from './LongTextFieldTabFace';
+import { fieldGroupPredicateVisible, lazyPredicateRecord } from './fieldPredicateVisibility';
 import { useDetailTranslation } from './useDetailTranslation';
-import { RecordBodyTablesContext, RelatedEnlargeContext, RelatedListEnlargedContext } from './relatedListCompact';
+import { RecordBodyTableEditorSlotContext, RecordBodyTablesContext, RelatedEnlargeContext, RelatedListEnlargedContext } from './relatedListCompact';
 import { ApprovalBandOnceScope, DefaultRecordPageContext, DetailsColumnCapContext, FieldTabTitledGroupContext } from './defaultRecordPage';
 import { RECORD_TAB_OVERVIEW, RecordTabRow, type RecordTab, type RecordTabArrangeEdit } from './RecordTabRow';
 import {
@@ -54,6 +52,7 @@ import {
   type RelatedCardId,
 } from './synth/relatedArrangement';
 import { relatedCountTargetOf, useRelatedCounts, type RelatedCountTarget } from './useRelatedCounts';
+import { useOpenTabOfRefusedSave } from './refusedSaveTab';
 
 export interface RecordPageColumnsProps {
   /** The tier to draw (`recordPageTierFor` of the container's width). */
@@ -93,7 +92,7 @@ export interface RecordPageColumnsProps {
   /**
    * Told the tab on screen whenever it changes: `RECORD_TAB_OVERVIEW` for the
    * details as a tab, else the open tab's id — addressed, or implied (the
-   * first of a row pinned or led by a long-text tab, the address naming none).
+   * first of the row on a pinned page whose address names none).
    */
   onShownTabChange?: (id: string) => void;
   /**
@@ -128,7 +127,7 @@ export interface RecordPageColumnsProps {
    * related list's full table, or the 动态 stream in full (`timeline`), drawn
    * under the record header and its tab row, until Esc or 「详情」
    * (`onCloseEnlargedRelated`). An id naming nothing on the page draws the
-   * page; `RECORD_TAB_OVERVIEW`, 「详情」 where a long-text tab leads (#40473).
+   * page.
    */
   enlargedRelated?: RelatedCardId;
   onCloseEnlargedRelated?: () => void;
@@ -317,7 +316,8 @@ function useDrawnFieldTabs(tabs: readonly RecordPageFieldTab[]): RecordPageField
       `group '${group}' of the field tab on object '${objectName}'`,
     );
   };
-  return tabs.filter((tab) => tab.groups.some(drawn));
+  // objectstack#41075 — a tab drawing a related table is drawn for it.
+  return tabs.filter((tab) => (tab.tables?.length ?? 0) > 0 || tab.groups.some(drawn));
 }
 
 /**
@@ -335,7 +335,7 @@ const FieldTabBody: React.FC<{ tab: RecordPageFieldTab; fieldList: Omit<RecordFi
   const list = React.useMemo<RecordFieldList>(() => ({ ...fieldList, emptyFields }), [fieldList, emptyFields]);
   return (
     <RecordFieldListContext.Provider value={list}>
-      <FieldTabTitledGroupContext.Provider value={tab.groups.length === 1 ? tab.groups[0] : null}>
+      <FieldTabTitledGroupContext.Provider value={tab.groups.length === 1 && !relatedNodeId(tab.children[0]) ? tab.groups[0] : null}>
         <div className={COLUMN_STACK} data-record-field-tab={tab.id}>
           {drawDetailsNodes(tab.children)}
           <EmptyFieldsRow />
@@ -344,45 +344,6 @@ const FieldTabBody: React.FC<{ tab: RecordPageFieldTab; fieldList: Omit<RecordFi
     </RecordFieldListContext.Provider>
   );
 };
-
-/**
- * The long-text field tabs (objectstack#40473) the record page draws: a tab
- * is drawn when its field is one the reader may read and its own
- * `visibleWhen` admits on this record, judged by the call `record:details`
- * makes for the same field — the tab would otherwise open on nothing. With no
- * object definition on the record context every tab is kept, as its body is.
- */
-function useDrawnLongTextTabs(tabs: readonly RecordPageLongTextTab[]): RecordPageLongTextTab[] {
-  const ctx = useRecordContext();
-  const scope = usePredicateScope();
-  const perms = usePermissions();
-  if (tabs.length === 0) return [];
-  const objSchema = (ctx as { objectSchema?: any } | null)?.objectSchema;
-  const objectName = typeof ctx?.objectName === 'string' ? ctx.objectName : '';
-  const readable = tabs.filter(
-    (tab) => !perms?.isLoaded || !objectName || perms.checkField(objectName, tab.field, 'read'),
-  );
-  if (!objSchema) return readable;
-  return dropFieldPredicateHidden(readable, {
-    objectFields: objSchema?.fields,
-    record: lazyPredicateRecord((ctx as { data?: Record<string, unknown> } | null)?.data, objSchema?.fields),
-    scope,
-    where: (name) => `field '${name}' of its long-text tab on object '${objectName}'`,
-  });
-}
-
-/**
- * A long-text field's tab body (objectstack#40473): its `record:details`
- * node, whose one field `DetailSection` draws with the tab's face
- * (`LongTextFieldTabFace`) — no label, an empty state, the field's own editor.
- */
-const LongTextTabBody: React.FC<{ tab: RecordPageLongTextTab }> = ({ tab }) => (
-  <LongTextFieldTabContext.Provider value={tab.field}>
-    <div className={COLUMN_STACK} data-record-long-text-tab={tab.id}>
-      {drawNodes(tab.children)}
-    </div>
-  </LongTextFieldTabContext.Provider>
-);
 
 const LINE_BUTTON =
   'rounded-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -621,7 +582,14 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
 }) => {
   const { t } = useDetailTranslation();
   const ctx = useRecordContext();
-  const bodyTableIds = React.useMemo(() => new Set(relatedListIdsIn(columns.details)), [columns.details]);
+  // objectstack#41075 — a table a field tab draws is the record's body too.
+  const bodyTableIds = React.useMemo(
+    () => new Set([...relatedListIdsIn(columns.details), ...(columns.fieldTabs ?? []).flatMap((tab) => tab.tables ?? [])]),
+    [columns.details, columns.fieldTabs],
+  );
+  // objectstack#41075 — the edit state's body-table editors (set only while
+  // the record's edit state is open).
+  const editorSlot = React.useContext(RecordBodyTableEditorSlotContext);
   const [bodyFields] = React.useState(createRecordBodyFields);
   // objectstack#36147 — the field area is one list: its groups fold every
   // empty row into the list's last row, shown or not by the reader's one
@@ -670,6 +638,14 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     const target = relatedCountTargetOf(panelNodes.get(id));
     if (target) countTargets.push(target);
   }
+  // objectstack#41075 — a field tab drawing ONE table carries its count, as
+  // the child's own tab it merges did.
+  const fieldTabTableNode = (tab: RecordPageFieldTab): any =>
+    tab.tables?.length === 1 ? tab.children.find((n) => relatedNodeId(n) === tab.tables![0]) : undefined;
+  for (const tab of columns.fieldTabs ?? []) {
+    const target = relatedCountTargetOf(fieldTabTableNode(tab));
+    if (target) countTargets.push(target);
+  }
   const counts = useRelatedCounts(countTargets, {
     parentId: ctx?.recordId,
     dataSource: ctx?.dataSource,
@@ -710,39 +686,35 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   });
   // A body table the details draw (a field group places it) opens as a tab of
   // its own while it is open: it has no tab of its own otherwise.
+  // objectstack#41075 — so does one a field tab draws.
   const bodyTableNode =
     enlargedRelated && !panelNodes.has(enlargedRelated)
-      ? columns.details.find((n) => relatedNodeId(n) === enlargedRelated)
+      ? [...columns.details, ...(columns.fieldTabs ?? []).flatMap((tab) => tab.children)].find(
+          (n) => relatedNodeId(n) === enlargedRelated,
+        )
       : undefined;
-  // objectstack#37802 — the object's field tabs, right after the overview
-  // (and its long-text tabs, below), in declared order, before every related
-  // and built-in tab. Fixed: the reader's
+  // objectstack#37802 — the object's field tabs, right after the overview, in
+  // declared order, before every related and built-in tab. Fixed: the reader's
   // arrangement neither moves nor hides them (they carry no `arrange`).
   const fieldTabs = useDrawnFieldTabs(columns.fieldTabs ?? []);
-  const { sectionLabel, fieldLabel } = useSafeFieldLabel();
+  const { sectionLabel } = useSafeFieldLabel();
   const { language } = useObjectTranslation();
+  // objectstack#41075 — a tab led by a table is titled by the group placing it.
   const fieldTabTitle = (tab: RecordPageFieldTab): string => {
+    const titleGroup = fieldTabTitleGroup(tab, (ctx as { objectSchema?: any } | null)?.objectSchema);
     const raw = tab.label != null ? pickLocalized(tab.label as any, language) : undefined;
-    const fallback = typeof raw === 'string' && raw ? raw : tab.groups[0] ?? tab.id;
-    return preferenceObject && tab.groups[0] ? sectionLabel(preferenceObject, tab.groups[0], fallback) : fallback;
+    const fallback = typeof raw === 'string' && raw ? raw : titleGroup ?? tab.id;
+    return preferenceObject && titleGroup ? sectionLabel(preferenceObject, titleGroup, fallback) : fallback;
   };
-  // objectstack#40473 — each long-text field's tab, first of all, in
-  // field-definition order, ahead of the field tabs (ruling 7535965032:
-  // fixed at the front, as the field tabs are), so the first of them is the
-  // tab a pinned page opens on. Fixed for the reader: their arrangement
-  // neither moves nor hides it (it carries no `arrange`).
-  const longTextTabs = useDrawnLongTextTabs(columns.longTextTabs ?? []);
-  const longTextTabTitle = (tab: RecordPageLongTextTab): string => {
-    const raw = tab.label != null ? pickLocalized(tab.label as any, language) : undefined;
-    const fallback = typeof raw === 'string' && raw ? raw : tab.field;
-    return preferenceObject ? fieldLabel(preferenceObject, tab.field, fallback) : fallback;
-  };
-  const otherTabs: RecordTab[] = longTextTabs.map((tab) => ({ id: tab.id, label: longTextTabTitle(tab) }));
-  otherTabs.push(...fieldTabs.map((tab) => ({
-    id: tab.id,
-    label: fieldTabTitle(tab),
-    ...(tab.icon ? { icon: tab.icon } : {}),
-  })));
+  const otherTabs: RecordTab[] = fieldTabs.map((tab) => {
+    const table = fieldTabTableNode(tab);
+    return {
+      id: tab.id,
+      label: fieldTabTitle(tab),
+      ...(tab.icon ? { icon: tab.icon } : {}),
+      ...(table ? { count: countOf(relatedNodeId(table)!) } : {}),
+    };
+  });
   // objectstack#41320 (ADR-0035's amendment of 2026-11-20) — a built-in tab
   // holds the place the strip gives it (the served `relatedLists`): after as
   // many related tabs as precede it there, less those the reader hid. The
@@ -774,7 +746,15 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   const [frameEl, setFrameEl] = React.useState<HTMLDivElement | null>(null);
   const [gridEl, setGridEl] = React.useState<HTMLDivElement | null>(null);
   const contentWidth = useContentWidth(contentEl);
-  const pinned = recordPagePinsDetails(contentWidth, columns, fullPage, pinOverview) && otherTabs.length > 0;
+  const pinsNow = recordPagePinsDetails(contentWidth, columns, fullPage, pinOverview) && otherTabs.length > 0;
+  // objectstack#41075 — while the edit state is open the layout holds the
+  // shape it had when editing began: the pinned and the unpinned page draw the
+  // tabs under different parents, so crossing the pin width (a resize, a side
+  // panel opening) would remount every body-table editor and drop its lines.
+  const editLayout = React.useRef<boolean | null>(null);
+  if (!editorSlot) editLayout.current = null;
+  else if (editLayout.current === null && contentWidth > 0) editLayout.current = pinsNow;
+  const pinned = editorSlot && editLayout.current !== null ? editLayout.current : pinsNow;
   const pinnedHeight = usePinnedHeight(pinned ? gridEl : null, frameEl);
   // objectstack#36147 — the field area is one column wherever it is drawn
   // beside other tabs or as one of them: a drawer, a phone, a narrow page and
@@ -798,21 +778,51 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     enlargedRelated && (otherTabs.some((tab) => tab.id === enlargedRelated) || resolved.hidden.includes(enlargedRelated))
       ? enlargedRelated
       : undefined;
-  // objectstack#40473 items 2, 8 — unpinned, long-text tabs lead 「详情」; the first opens by default.
-  const leadTab = !pinned && pinOverview !== false ? longTextTabs[0]?.id : undefined;
-  const overviewAsked = !!leadTab && enlargedRelated === RECORD_TAB_OVERVIEW;
-  const impliedTab = requested || overviewAsked ? undefined : pinned ? otherTabs[0].id : leadTab;
+  const impliedTab = pinned && !requested ? otherTabs[0].id : undefined;
   const openTab = requested ?? impliedTab;
-  const activeTab = openTab ?? RECORD_TAB_OVERVIEW;
-  const openOverview = leadTab && onEnlargeRelated ? () => onEnlargeRelated(RECORD_TAB_OVERVIEW) : onCloseEnlargedRelated;
 
   // Esc leaves a tab for 「详情」; pinned, the details are on screen already.
-  const closeFace = pinned ? undefined : openOverview;
+  const closeFace = pinned ? undefined : onCloseEnlargedRelated;
   const blockFace = (id: string, title: string, node: any) => (
     <EnlargedFace id={id} title={title} onClose={closeFace}>
       <SchemaRenderer schema={toRenderableSchema(node)} />
     </EnlargedFace>
   );
+  // objectstack#41075 — while the edit state is open, a field tab holding a
+  // body table it edits stays mounted, hidden while another tab is open: its
+  // editor keeps the edited lines in its own state and leaves the save when it
+  // unmounts, and the field tabs are now the path between the record's fields
+  // and its lines, so changing tab must not drop them. Outside the edit state
+  // only the open tab is drawn, as before.
+  const keptFieldTabs = editorSlot
+    ? fieldTabs.filter((tab) => (tab.tables ?? []).some((id) => editorSlot.ids.has(id)))
+    : [];
+  // A table the edit state edits, opened by its ⤢, is shown where its one
+  // editor is — its kept field tab, or the details — never as a second editor
+  // on the same handle.
+  const editedTableOpen = !!editorSlot && !!openTab && editorSlot.ids.has(openTab);
+  const shownKept = editedTableOpen
+    ? keptFieldTabs.find((tab) => (tab.tables ?? []).includes(openTab!))?.id
+    : openTab;
+  const keptFaces = keptFieldTabs.map((tab) => {
+    const open = tab.id === shownKept;
+    return (
+      <div key={tab.id} className={open ? 'contents' : undefined} hidden={!open} data-record-field-tab-kept={tab.id}>
+        <EnlargedFace id={tab.id} title={fieldTabTitle(tab)} onClose={open ? closeFace : undefined}>
+          <FieldTabBody tab={tab} fieldList={fieldList} />
+        </EnlargedFace>
+      </div>
+    );
+  });
+  const keptOpen = keptFieldTabs.some((tab) => tab.id === shownKept);
+  // The tab on screen, which the row marks: a table the edit state edits,
+  // opened by its ⤢, shows its kept field tab, or the details (objectstack#41498).
+  const activeTab = editedTableOpen ? shownKept ?? RECORD_TAB_OVERVIEW : openTab ?? RECORD_TAB_OVERVIEW;
+  // The same for the details: unpinned, they are one tab among the others, so
+  // while the edit state edits a body table among them they stay mounted too,
+  // hidden while another tab is open.
+  const keepDetails = !!editorSlot && relatedListIdsIn(columns.details).some((id) => editorSlot.ids.has(id));
+
   let face: React.ReactNode = null;
   if (openTab === RECORD_PAGE_TIMELINE_PANEL) {
     face = (
@@ -822,13 +832,8 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
         </RecordTimelineCountContext.Provider>
       </EnlargedFace>
     );
-  } else if (openTab && longTextTabs.some((tab) => tab.id === openTab)) {
-    const tab = longTextTabs.find((t) => t.id === openTab)!;
-    face = (
-      <EnlargedFace id={tab.id} title={longTextTabTitle(tab)} onClose={closeFace}>
-        <LongTextTabBody key={tab.id} tab={tab} />
-      </EnlargedFace>
-    );
+  } else if (openTab && (editedTableOpen || keptFieldTabs.some((tab) => tab.id === openTab))) {
+    // Drawn below among the kept field tabs, or in the details, by its one editor.
   } else if (openTab && fieldTabs.some((tab) => tab.id === openTab)) {
     const tab = fieldTabs.find((t) => t.id === openTab)!;
     face = (
@@ -851,6 +856,17 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     }
   }
 
+  // objectstack#41498 — a refused save opens the tab holding the first error
+  // the reader cannot see.
+  useOpenTabOfRefusedSave({
+    frame: frameEl,
+    pinned,
+    declaredFieldTabs: columns.fieldTabs ?? [],
+    drawnFieldTabs: fieldTabs,
+    shownTab: activeTab,
+    open: (id) => (id === RECORD_TAB_OVERVIEW ? onCloseEnlargedRelated?.() : onEnlargeRelated?.(id, { replace: true })),
+  });
+
   // Narrowed out of the pinned layout on the same record, the page keeps the
   // tab it showed rather than falling back to 「详情」 (card acceptance:
   // 「当前选中的页签不丢」): the implied tab goes into the address, replacing
@@ -859,7 +875,7 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   const otherTabIds = otherTabs.map((tab) => tab.id).join('\n');
   React.useEffect(() => {
     const before = shownBefore.current;
-    shownBefore.current = { record: recordKey, implied: pinned ? impliedTab : undefined };
+    shownBefore.current = { record: recordKey, implied: impliedTab };
     if (pinned || !before.implied || before.record !== recordKey || enlargedRelated) return;
     if (!otherTabIds.split('\n').includes(before.implied)) return;
     onEnlargeRelated?.(before.implied, { replace: true });
@@ -871,11 +887,11 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     onShownTabChange?.(activeTab);
   }, [activeTab, onShownTabChange]);
 
-  const overviewTab: RecordTab = { id: RECORD_TAB_OVERVIEW, label: t('detail.recordTabOverview', { defaultValue: 'Details' }) };
-  const lead = leadTab ? longTextTabs.length : 0;
-  const tabs = pinned ? otherTabs : [...otherTabs.slice(0, lead), overviewTab, ...otherTabs.slice(lead)];
+  const tabs: RecordTab[] = pinned
+    ? otherTabs
+    : [{ id: RECORD_TAB_OVERVIEW, label: t('detail.recordTabOverview', { defaultValue: 'Details' }) }, ...otherTabs];
   const selectTab = (id: string) => {
-    if (id === RECORD_TAB_OVERVIEW) openOverview?.();
+    if (id === RECORD_TAB_OVERVIEW) onCloseEnlargedRelated?.();
     else if (id !== impliedTab) onEnlargeRelated?.(id);
   };
   const editArrangement = (edit: RelatedArrangementEdit) =>
@@ -936,6 +952,7 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   const commitDetailsWidth = (width: number) => (onDetailsWidthChange ?? setLocalDetailsWidth)(width);
   const bounded = pinnedHeight !== null;
 
+  const detailsShown = !face && !keptOpen;
   let body: React.ReactNode;
   if (pinned) {
     body = (
@@ -964,6 +981,7 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
           {defaultChangedHint}
           {probesTimelineCount && <RecordTimelineCountProbe nodes={columns.timeline} onCount={reportTimelineCount} />}
           {face}
+          {keptFaces}
         </div>
       </div>
     );
@@ -973,13 +991,21 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
         {tabRow}
         {defaultChangedHint}
         {probesTimelineCount && <RecordTimelineCountProbe nodes={columns.timeline} onCount={reportTimelineCount} />}
-        {face ?? (
-          <div className="grid grid-cols-1 items-start gap-6" data-record-columns="" data-record-columns-shown="details">
+        {face}
+        {(detailsShown || keepDetails) && (
+          <div
+            className={detailsShown ? 'grid grid-cols-1 items-start gap-6' : 'hidden'}
+            hidden={!detailsShown}
+            data-record-columns={detailsShown ? '' : undefined}
+            data-record-columns-shown={detailsShown ? 'details' : undefined}
+            data-record-details-kept={keepDetails ? '' : undefined}
+          >
             <div className={COLUMN_STACK} data-record-column="details">
               {details}
             </div>
           </div>
         )}
+        {keptFaces}
       </>
     );
   }

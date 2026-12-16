@@ -98,4 +98,4 @@ export function describeComparand(target: unknown): string {
  * one place is now the spec. `describeComparand` above stays local: the spec
  * does not export it.
  */
-export { isRefusedTextComparand, textComparandRefusalReason } from '@objectstack/spec/data';
+export { isRefusedTextComparand, textComparandRefusalReason } from '@objectstack/spec/browser-safe';

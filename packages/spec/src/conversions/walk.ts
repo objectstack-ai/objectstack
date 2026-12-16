@@ -15,7 +15,7 @@
 
 import { FLOW_REGION_SLOTS_BY_TYPE } from '../automation/region-slots.js';
 import { deepEqualAuthored } from '../shared/deep-equal.js';
-import { pageComponentSlotPositions } from '../ui/component.zod.js';
+import { PAGE_COMPONENT_SLOT_POSITIONS } from '../ui/page-component-slot-positions.js';
 
 type Dict = Record<string, unknown>;
 
@@ -231,7 +231,8 @@ const MAX_COMPONENT_DEPTH = 32;
 /*
  * WHERE a page component nests its sub-tree is not this file's to list: it
  * reads `pageComponentSlotPositions()` (`ui/component.zod.ts`), the one list
- * derived from the component rows that declare slots and shared with the
+ * derived from the component rows that declare slots — through its zod-free
+ * twin `PAGE_COMPONENT_SLOT_POSITIONS`, pinned equal by test (#40029) — and shared with the
  * exported `walkAddressedPageComponents` and lint's `walkPageComponents`
  * (#20940 — this file kept a private `['children', 'body', 'footer']` before,
  * and the three walks disagreed about `page:card.footer`).
@@ -303,7 +304,7 @@ function mapComponentTree(
   // Every slot position, retired spellings included — see the note above
   // `mapComponentList`. Each reads `nextProps`, so two positions sharing one
   // panel list compose instead of overwriting each other.
-  for (const { key, panelKey } of pageComponentSlotPositions()) {
+  for (const { key, panelKey } of PAGE_COMPONENT_SLOT_POSITIONS) {
     const list = nextProps[key];
     if (!Array.isArray(list)) continue;
 
@@ -502,7 +503,7 @@ function removeInComponentTree(
   const properties = component.properties;
   if (!isDict(properties)) return component;
   let nextProps = properties;
-  for (const { key, panelKey } of pageComponentSlotPositions()) {
+  for (const { key, panelKey } of PAGE_COMPONENT_SLOT_POSITIONS) {
     const list = nextProps[key];
     if (!Array.isArray(list)) continue;
     if (panelKey === undefined) {

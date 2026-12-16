@@ -59,6 +59,8 @@ import { AutomationEngine } from './engine.js';
 import { AutomationServicePlugin } from './plugin.js';
 import { InMemorySuspendedRunStore } from './suspended-run-store.js';
 import { resolveRunDataContext } from './runtime-identity.js';
+import { registerMapNode } from './builtin/map-node.js';
+import { registerSubflowNode } from './builtin/subflow-node.js';
 
 const silentLogger = (): any => {
   const l: any = { info() {}, warn() {}, error() {}, debug() {} };
@@ -672,5 +674,207 @@ describe('on the real stack: attribution after the decision, and the refusal whe
     const row = await stored(dealId);
     expect(row.restricted_note).toBe('set after the decision');
     expect(row.updated_by).toBe('usr_rep');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [ADR-0165 D6] The agent chain: carried by the run, ended by a person's decision
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The chain the triggering write carried, as the record-change trigger copies it into the run. */
+const CHAIN = { rootRunId: 'run_0', runId: 'run_2', agentId: 'ticket_triage', length: 2 } as const;
+
+/** A human decision, as `ApprovalService.decide` hands it over with the admitting credential. */
+const decidedWith = (credential: 'session' | 'action_link' | 'api_key' | undefined, resumedBy = 'usr_mgr', extra: Partial<ResumeSignal> = {}): ResumeSignal => ({
+  ...decided('approve', resumedBy),
+  ...(credential ? { deciderCredential: credential } : {}),
+  ...extra,
+});
+
+describe('[ADR-0165 D6] a run carries the agent chain on every write, and a person\'s decision ends it', () => {
+  for (const runAs of ['user', 'system'] as const) {
+    it(`runAs:'${runAs}': every write before the decision carries the chain the trigger carried`, async () => {
+      const h = envelopeHarness();
+      h.engine.registerFlow('review', reviewFlow('review', { recorder: true, runAs }) as never);
+      const paused = await h.engine.execute('review', { ...TRIGGER, agentChain: { ...CHAIN } } as never);
+      expect(paused.status).toBe('paused');
+      expect(h.ctxOf('submit').agentChain).toEqual(CHAIN);
+    });
+
+    for (const credential of ['session', 'action_link'] as const) {
+      it(`runAs:'${runAs}': a decision admitted by ${credential} ends it — the decided segment and every later one carry none`, async () => {
+        const h = envelopeHarness();
+        h.engine.registerFlow('review', reviewFlow('review', { recorder: true, runAs }) as never);
+        const paused = await h.engine.execute('review', { ...TRIGGER, agentChain: { ...CHAIN } } as never);
+        await h.engine.resume(paused.runId!, decidedWith(credential));
+        expect('agentChain' in h.ctxOf('after1'), 'the decided segment').toBe(false);
+        // The segment paused again and was persisted without it; an untold
+        // resume does not bring the trigger's chain back.
+        await h.engine.resume(paused.runId!, decided('approve'));
+        expect('agentChain' in h.ctxOf('after2'), 'a later segment').toBe(false);
+      });
+    }
+
+    it(`runAs:'${runAs}': a decision admitted by an API key keeps it, through the pause and into the later segment`, async () => {
+      const h = envelopeHarness();
+      h.engine.registerFlow('review', reviewFlow('review', { recorder: true, runAs }) as never);
+      const paused = await h.engine.execute('review', { ...TRIGGER, agentChain: { ...CHAIN } } as never);
+      await h.engine.resume(paused.runId!, decidedWith('api_key'));
+      expect(h.ctxOf('after1').userId, 'premise: the key-admitted decider took the segment').toBe('usr_mgr');
+      expect(h.ctxOf('after1').agentChain).toEqual(CHAIN);
+      await h.engine.resume(paused.runId!, decided('approve'));
+      expect(h.ctxOf('after2').agentChain).toEqual(CHAIN);
+    });
+  }
+
+  it('the decider who is already the run\'s user still ends it, in a session', async () => {
+    const h = envelopeHarness();
+    h.engine.registerFlow('review', reviewFlow('review', { recorder: true }) as never);
+    const paused = await h.engine.execute('review', { ...TRIGGER, agentChain: { ...CHAIN } } as never);
+    await h.engine.resume(paused.runId!, decidedWith('session', 'usr_rep'));
+    expect(h.ctxOf('after1').userId).toBe('usr_rep');
+    expect('agentChain' in h.ctxOf('after1')).toBe(false);
+  });
+
+  it('keeps it where the seam is not told: a decision naming no credential, and a service resume naming no decider (an SLA auto-decision)', async () => {
+    const untold = envelopeHarness();
+    untold.engine.registerFlow('review', reviewFlow('review', { recorder: true }) as never);
+    const p1 = await untold.engine.execute('review', { ...TRIGGER, agentChain: { ...CHAIN } } as never);
+    await untold.engine.resume(p1.runId!, decidedWith(undefined));
+    expect(untold.ctxOf('after1').agentChain).toEqual(CHAIN);
+
+    const sla = envelopeHarness();
+    sla.engine.registerFlow('review', reviewFlow('review', { recorder: true }) as never);
+    const p2 = await sla.engine.execute('review', { ...TRIGGER, agentChain: { ...CHAIN } } as never);
+    await sla.engine.resume(p2.runId!, { ...decided('approve'), deciderCredential: 'session' });
+    expect(sla.ctxOf('after1').agentChain, 'a credential with no decider beside it changes nothing').toEqual(CHAIN);
+  });
+
+  it('keeps it for a decision an OAuth-delegated agent made, whatever credential is named', async () => {
+    const h = envelopeHarness();
+    h.engine.registerFlow('review', reviewFlow('review', { recorder: true }) as never);
+    const paused = await h.engine.execute('review', { ...TRIGGER, agentChain: { ...CHAIN } } as never);
+    await h.engine.resume(paused.runId!, decidedWith('session', 'usr_mgr', {
+      onBehalfOf: { userId: 'usr_mgr' }, performedBy: { clientId: 'cli_1' }, permissions: ['deal_manager'],
+    }));
+    expect(h.ctxOf('after1').agentChain).toEqual(CHAIN);
+  });
+
+  it('CONTROL: a session credential on a signal WITHOUT the owning service\'s marker changes nothing', async () => {
+    const h = envelopeHarness();
+    h.engine.registerFlow('review', reviewFlow('review', { recorder: true, gate: 'open_gate' }) as never);
+    const paused = await h.engine.execute('review', { ...TRIGGER, agentChain: { ...CHAIN } } as never);
+    await h.engine.resume(paused.runId!, { branchLabel: 'approve', resumedBy: 'usr_mgr', deciderCredential: 'session' });
+    expect(h.ctxOf('after1').userId, 'premise: an unmarked signal moves no identity').toBe('usr_rep');
+    expect(h.ctxOf('after1').agentChain).toEqual(CHAIN);
+  });
+
+  /** A send-back's resume, as the owning service hands it: no decider, the sender's credential as `chainEndedBy`. */
+  const sentBack = (credential: 'session' | 'action_link' | 'api_key' | undefined, extra: Partial<ResumeSignal> = {}): ResumeSignal => ({
+    ...decided('approve'),
+    ...(credential ? { chainEndedBy: credential } : {}),
+    ...extra,
+  });
+
+  for (const credential of ['session', 'action_link'] as const) {
+    it(`a send-back whose sender ${credential} admitted ends it without moving the segment's identity, and a later segment carries none`, async () => {
+      const h = envelopeHarness();
+      h.engine.registerFlow('review', reviewFlow('review', { recorder: true }) as never);
+      const paused = await h.engine.execute('review', { ...TRIGGER, impersonatedBy: 'usr_admin', agentChain: { ...CHAIN } } as never);
+      const before = h.ctxOf('submit');
+      await h.engine.resume(paused.runId!, sentBack(credential));
+      const after = h.ctxOf('after1');
+      expect('agentChain' in after, 'the send-back segment').toBe(false);
+      expect(after.userId, 'the segment still runs as the submitter').toBe('usr_rep');
+      expect(after.permissions).toEqual(before.permissions);
+      expect(after.positions).toEqual(before.positions);
+      expect(after.impersonatedBy, 'the run\'s impersonating administrator is kept').toBe(before.impersonatedBy);
+      await h.engine.resume(paused.runId!, decided('approve'));
+      expect('agentChain' in h.ctxOf('after2'), 'a later segment').toBe(false);
+    });
+  }
+
+  it('a send-back admitted by an API key, or naming no credential, keeps it', async () => {
+    for (const credential of ['api_key', undefined] as const) {
+      const h = envelopeHarness();
+      h.engine.registerFlow('review', reviewFlow('review', { recorder: true }) as never);
+      const paused = await h.engine.execute('review', { ...TRIGGER, agentChain: { ...CHAIN } } as never);
+      await h.engine.resume(paused.runId!, sentBack(credential));
+      expect(h.ctxOf('after1').agentChain, String(credential)).toEqual(CHAIN);
+      expect(h.ctxOf('after1').userId).toBe('usr_rep');
+    }
+  });
+
+  it('beside a decider, `chainEndedBy` is not read: a key-admitted decision keeps it', async () => {
+    const h = envelopeHarness();
+    h.engine.registerFlow('review', reviewFlow('review', { recorder: true }) as never);
+    const paused = await h.engine.execute('review', { ...TRIGGER, agentChain: { ...CHAIN } } as never);
+    await h.engine.resume(paused.runId!, decidedWith('api_key', 'usr_mgr', { chainEndedBy: 'session' }));
+    expect(h.ctxOf('after1').agentChain).toEqual(CHAIN);
+  });
+
+  it('CONTROL: a caller-forged `chainEndedBy` on a signal WITHOUT the owning service\'s marker changes nothing', async () => {
+    const h = envelopeHarness();
+    h.engine.registerFlow('review', reviewFlow('review', { recorder: true, gate: 'open_gate' }) as never);
+    const paused = await h.engine.execute('review', { ...TRIGGER, agentChain: { ...CHAIN } } as never);
+    await h.engine.resume(paused.runId!, { branchLabel: 'approve', chainEndedBy: 'session' });
+    expect(h.ctxOf('after1').agentChain).toEqual(CHAIN);
+  });
+
+  it('a run with no chain carries none, before and after a decision (CONTROL)', async () => {
+    const h = envelopeHarness();
+    h.engine.registerFlow('review', reviewFlow('review', { recorder: true }) as never);
+    const paused = await h.engine.execute('review', { ...TRIGGER } as never);
+    await h.engine.resume(paused.runId!, decidedWith('api_key'));
+    expect('agentChain' in h.ctxOf('submit')).toBe(false);
+    expect('agentChain' in h.ctxOf('after1')).toBe(false);
+  });
+
+  it('a subflow child and a map item inherit it, and a cold resume on a second engine still carries it', async () => {
+    const store = new InMemorySuspendedRunStore();
+    const seen = new Map<string, any>();
+    const makeEngine = () => {
+      const engine = new AutomationEngine(silentLogger(), store);
+      registerGates(engine);
+      const pluginCtx = { logger: silentLogger(), getService() { throw new Error('none'); } } as unknown as PluginContext;
+      registerMapNode(engine, pluginCtx);
+      registerSubflowNode(engine, pluginCtx);
+      engine.registerNodeExecutor({
+        type: 'record_identity',
+        async execute(node, _variables, context) { seen.set(node.id, resolveRunDataContext(context)); return { success: true }; },
+      });
+      engine.setUserGrantsResolver(async (userId, tenantId) => (GRANTS[userId] ? { ...GRANTS[userId], tenantId } : undefined));
+      for (const child of ['child_sub', 'child_map']) {
+        engine.registerFlow(child, {
+          name: child, label: child, type: 'autolaunched',
+          nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: `${child}_write`, type: 'record_identity', label: 'w' }, { id: 'end', type: 'end', label: 'End' }],
+          edges: [{ id: 'e1', source: 'start', target: `${child}_write` }, { id: 'e2', source: `${child}_write`, target: 'end' }],
+        } as never);
+      }
+      engine.registerFlow('parent', {
+        name: 'parent', label: 'parent', type: 'autolaunched',
+        nodes: [
+          { id: 'start', type: 'start', label: 'Start' },
+          { id: 'gate', type: 'decision_gate', label: 'Gate' },
+          { id: 'sub', type: 'subflow', label: 'Sub', config: { flowName: 'child_sub' } },
+          { id: 'each', type: 'map', label: 'Each', config: { collection: [1, 2], flowName: 'child_map' } },
+          { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [
+          { id: 'e1', source: 'start', target: 'gate' },
+          { id: 'e2', source: 'gate', target: 'sub' },
+          { id: 'e3', source: 'sub', target: 'each' },
+          { id: 'e4', source: 'each', target: 'end' },
+        ],
+      } as never);
+      return engine;
+    };
+    const paused = await makeEngine().execute('parent', { ...TRIGGER, agentChain: { ...CHAIN } } as never);
+    expect(paused.status).toBe('paused');
+    // A second engine over the same store: the chain came back from the persisted context.
+    const res = await makeEngine().resume(paused.runId!, decidedWith('api_key'));
+    expect(res.success, JSON.stringify(res)).toBe(true);
+    expect(seen.get('child_sub_write')?.agentChain).toEqual(CHAIN);
+    expect(seen.get('child_map_write')?.agentChain).toEqual(CHAIN);
   });
 });

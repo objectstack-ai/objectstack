@@ -129,6 +129,8 @@ export type { DirectSignInOptions, DirectSignInLocalPath, DirectSignInAfterSignO
 // entry plus the three vendor functions and the `storeTokens` opt-in. Only the
 // type is published; the validation, mapping and token stop stay internal.
 export type { OidcProviderEntry } from './oidc-provider-entries.js';
+// [#41662] What `AuthManager.addOidcProvider` answers: whether a plugin's entry is served.
+export type { OidcProviderContribution } from './auth-manager-oidc-contributions.js';
 export * from './last-local-credential.js';
 export * from './placeholder-email.js';
 export * from './admin-import-users.js';

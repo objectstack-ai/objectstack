@@ -6073,7 +6073,7 @@ export function selfTest({ tier = 'full' } = {}) {
   // shape, and the InlineGridColumnSchema declaration beside it, so every row the file holds reads on both sides.
   const FK_PAIR_MEMBER = "    lookupAutofill: z.array(strictObject({ surface: 'this pair' }, {\n      target: z.string(),\n      source: z.string(),\n    })).min(1).optional(),";
   const FK_GRID_DECL = "export const InlineGridColumnSchema = lazySchema(() => strictObject({ surface: 'this inline grid column' }, {\n  name: z.string(),\n  width: z.number().optional(),\n}));\n";
-  // …and the FieldType enum the field-type pin reads, declared the same on both sides unless an edit says otherwise.
+  // …and a FieldType enum beside it (the live list is `field-types.ts`'s array, its own row), the same on both sides.
   const FK_ENUM_DECL = "export const FieldType = z.enum([\n  'text',\n  'number',\n]);\nexport const SelectOptionSchema = lazySchema(() => strictObject({ surface: 'this option' }, {\n  label: z.string(),\n  value: z.string(),\n}));\n";
   const fkSrc = (shape, opts = "surface: 'this field', guidance: { columnName: 'removed' }", grid = FK_GRID_DECL) =>
     `import { z } from 'zod';\n${FK_ENUM_DECL}${grid}export const FieldSchema = lazySchema(() => {\n  const base = strictObject({ ${opts} }, {\n${shape}\n  });\n  return base.superRefine((f, ctx) => { ctx.addIssue({ code: 'custom', path: ['x'] }); });\n});\n`;
@@ -6155,7 +6155,7 @@ export function selfTest({ tier = 'full' } = {}) {
   const ksLiteralShape = (shape) => shape.split('\n').map((line) => /^\s*([A-Za-z_$][\w$]*)\s*:/.exec(line)?.[1]).filter(Boolean).join('_');
   const ksStep = (st, shape) => (st.call === 'z.literal' ? `  ${st.member}: z.literal('${ksLiteralShape(shape)}'),` : `  ${st.member}: ${st.call}({ surface: 'inner' }, {\n${shape}\n  }),`);
   // The rows whose literal is an array after the `=` (an enum's const value list), not an object.
-  const KS_ARRAY_ROWS = Object.freeze(['ActionType', 'ActionLocationSchema']);
+  const KS_ARRAY_ROWS = Object.freeze(['ActionType', 'ActionLocationSchema', 'FieldType', 'DataEventType', 'BulkDataEventType']);
   // The value-list calls besides z.enum: each takes the array as its first argument.
   const KS_LIST_CALLS = Object.freeze({ enumWithRetiredValues: 'enumWithRetiredValues', enum: 'z\n  .enum', exclude: 'ActionLocationSchema.exclude' });
   const ksSchemaSrc = (row, shape = '  a: z.string(),') => (row.call === 'z.enum'
@@ -6350,8 +6350,9 @@ export function selfTest({ tier = 'full' } = {}) {
     const path = ksRow(schemas[0]).path;
     return [path, [ksRender(path, schemas, typeShape), ksRender(path)]];
   };
-  // field's file grows its type list and its select option's keys by one; every other declaring file grows the named
-  // rows of it by one, whole-file (several rows of one file move in one edit).
+  // field's file grows its select option's keys by one; every other declaring file grows the named rows of it by one,
+  // whole-file (several rows of one file move in one edit). The field type list is its own declaring file
+  // (`field-types.ts`, the plain array `FieldType` is built from), so it is one of those.
   const KS_BUMPS = [['ReportType'], ['PageComponentSchema', 'PageComponentType', 'PageTypeSchema'], ['DashboardWidgetOptionsSchema', 'WidgetColorVariantSchema'],
     ['ChartAxisSchema', 'ChartTypeSchema', 'ChartAggregateFunctionSchema'], ['TemplateManifestSchema'], ['EmailServiceConfigSchema', 'EmailProviderSchema'], ['CloneFlowRequestSchema'],
     ['BaseEngineOptionsSchema'], ['ExplainOperationSchema'], ['ColumnSummarySchema', 'ObjectListViewSchema', 'GanttConfigSchema', 'TimelineConfigSchema', 'TreeConfigSchema', 'UserFilterFieldSchema', 'FormFieldBaseSchema',
@@ -6361,7 +6362,7 @@ export function selfTest({ tier = 'full' } = {}) {
     ['InstalledPackageSourceSchema'], ['ObjectAccessScopeSchema'], ['FieldOperatorsSchema'], ['AggregationFunction', 'DateGranularity'], ['MarketplaceBusinessFunctionSchema'],
     ['InvitationStatus'], ['DataEventType', 'BulkDataEventType'], ['AggregationMetricType'], ['ShareRecipientType'], ['MetadataLockSchema'],
     ['MetadataTypeSchema'], ['SpecifierScopeSchema'], ['ExecutionStatus'], ['ValueDomainSchema'], ['UploadScopeSchema'], ['PluginRuntimeSchema'],
-    ['ActionType', 'ActionLocationSchema', 'RecordQuickActionsLocationSchema']];
+    ['ActionType', 'RecordQuickActionsLocationSchema'], ['ActionLocationSchema'], ['FieldType']];
   const ksByPath = Object.fromEntries([
     [FK_PATH, [FK_EDITS['a key added'][0].replace("  'number',", "  'number',\n  'email',").replace('  value: z.string(),\n}));', '  value: z.string(),\n  color: z.string(),\n}));'), FK_BASE]],
     [REPORT.path, [ksRender(REPORT.path, ['ReportType'], KS_SHAPE_ADDED), ksRender(REPORT.path)]],

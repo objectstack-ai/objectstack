@@ -9,7 +9,8 @@ JSON fixtures in the objectui shape (`skill_name`, `evals[]`: `prompt`,
   conditional field rules, the hand lock (a `uiReadonly` status field), the
   record owner (负责人 is `owner_id`), an
   object extension placing what it brings (`place`), the `.custom` pair's
-  whole arrangement (`relatedLists`, `{ list, hidden: true }`).
+  whole arrangement (`relatedLists`, `{ list, hidden: true }`), a placed
+  grid's declared total (`inlineAmountField`) and starting lines (`initialRows`).
 - `hooks-security-seeds-datasources.json` — search mirrors via hooks,
   permission-set scopes, external datasources, seeds (`externalId`,
   CEL dynamic values).

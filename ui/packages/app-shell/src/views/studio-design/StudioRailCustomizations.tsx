@@ -36,7 +36,7 @@ import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@object-ui/components';
 import { Boxes } from 'lucide-react';
-import { customizationBasePackageId } from '@objectstack/spec/kernel';
+import { customizationBasePackageId } from '@objectstack/spec/browser-safe';
 import { tFormat } from '../metadata-admin/i18n.js';
 import { confirmUnsavedLeave } from '../../chrome/unsavedEdits.js';
 import { CustomizationMark, type PackageCustomizationsState } from './CustomizationMark.js';

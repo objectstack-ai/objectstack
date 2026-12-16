@@ -45,7 +45,8 @@ import {
   objectColorOrDefault,
   cn,
 } from '@object-ui/components';
-import { OBJECT_COLORS, resolveFieldHistory, type ObjectColor } from '@objectstack/spec/data';
+import { OBJECT_COLORS, resolveFieldHistory } from '@objectstack/spec/browser-safe';
+import type { ObjectColor } from '@objectstack/spec/data';
 import type { RegistryComponentMeta } from '@object-ui/core';
 import { builderRulesOfSpecFilter } from '@object-ui/core';
 import { AlertTriangle, ChevronDown, ChevronsUpDown, ChevronUp, Eye, EyeOff, Plus, Search, Trash2 } from 'lucide-react';

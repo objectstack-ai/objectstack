@@ -367,6 +367,7 @@
     "ObjectTreePropsParsed (type)",
     "ObjectTreePropsSchema (const)",
     "ObjectUserFiltersSchema (const)",
+    "PAGE_COMPONENT_ACTION_LOCATIONS (const)",
     "PAGE_TEMPLATE_OPEN_GRID (const)",
     "PAGE_TEMPLATE_SLOTS (const)",
     "PAGE_TYPE_ROADMAP (const)",

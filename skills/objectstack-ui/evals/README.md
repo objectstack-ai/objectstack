@@ -10,8 +10,12 @@ view / page / dashboard / report metadata.
   must escalate to a stored field or app code, when an ad-hoc
   in-page `<ObjectChart>` needs no dataset at all, a dataset authored
   for a Chinese brief, whose members carry Chinese `synonyms` and a
-  one-sentence `description`, and a word with two readings made to ask back
-  by a synonym in each of two datasets.
+  one-sentence `description`, a word with two readings made to ask back
+  by a synonym in each of two datasets, and a total over a per-record
+  currency or unit: the code or unit dimension (or the home amount) a
+  `sum` needs, on the dataset's object and along an `include` path, a
+  derived sum across units left unwritten, and the dataset's code dimension
+  added before a field is switched to per-record currency.
 - `record-page.json` — the record page as the object declares it: a tab
   put first, and the attachments tab removed, by the parent's `relatedLists`
   naming every tab it keeps (no page file); a field placed in its group's

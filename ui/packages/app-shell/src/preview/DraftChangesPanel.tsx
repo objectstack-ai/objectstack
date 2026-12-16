@@ -88,9 +88,14 @@ import {
 // refuses, and a faithful copy is exactly the fork that guard exists to prevent.
 import { fetchPendingDrafts } from './usePendingDrafts.js';
 import { customizationEnvironmentText, savedToCustomizationText } from './savedToCustomization.js';
-import { canonicalMetaUrlType } from '@objectstack/spec/shared';
-import { resolveI18nLabel, type I18nLabel } from '@objectstack/spec/ui';
-import { MetadataProtectionFields, OverrideDeclarationFields, stripReadDecorations } from '@objectstack/spec/kernel';
+import { canonicalMetaUrlType } from '@objectstack/spec/browser-safe';
+import type { I18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
+import {
+  METADATA_PROTECTION_FIELD_KEYS,
+  OVERRIDE_DECLARATION_FIELD_KEYS,
+  stripReadDecorations,
+} from '@objectstack/spec/browser-safe';
 // objectui#12929 — the ONE discriminator of an authored default's shape, the
 // same function the batch door's backfill judgement calls. Moves nothing onto
 // the eager graph for the reason recorded above (`vendor-objectstack`).
@@ -564,7 +569,9 @@ const DERIVED_KEY_TESTS: Readonly<Record<string, (body: Record<string, unknown>)
 
 /**
  * The ADR-0010 protection envelope (`_lock`, `_packageId`, `_provenance`, …),
- * read off the spec's own declaration so no key list lives here. The review
+ * read off the spec's own declaration so no key list lives here: the spec's
+ * zod-free key list of `MetadataProtectionFields`, pinned to it by the spec's
+ * test, so this sheet's first load carries no schema (objectstack#40029). The review
  * diff compares what the author wrote, and none of these keys is that:
  * `_packageId`, `_packageVersion` and `_provenance` are stamped by the
  * registry, and the `_lock*` family is set only by a code package's loader —
@@ -573,16 +580,17 @@ const DERIVED_KEY_TESTS: Readonly<Record<string, (body: Record<string, unknown>)
  * package stamp was listed under "Also changed:" as if the author had typed
  * it (objectui#12594).
  */
-const PROTECTION_ENVELOPE_KEYS: readonly string[] = Object.freeze(Object.keys(MetadataProtectionFields));
+const PROTECTION_ENVELOPE_KEYS: readonly string[] = METADATA_PROTECTION_FIELD_KEYS;
 
 /**
  * objectstack#29704 — the ADR-0146 D2 override declaration (`overrides`), read
- * off the spec's own declaration like the envelope above. Customizing a base
+ * off the spec's own declaration like the envelope above (the zod-free key list
+ * of `OverrideDeclarationFields`). Customizing a base
  * package's item writes it into the `.custom` pair's copy, so on a customized
  * item it is a change of every publish and of none of the person's edits: the
  * sheet listed it as "+ overrides" beside what they actually changed.
  */
-const OVERRIDE_DECLARATION_KEYS: readonly string[] = Object.freeze(Object.keys(OverrideDeclarationFields));
+const OVERRIDE_DECLARATION_KEYS: readonly string[] = OVERRIDE_DECLARATION_FIELD_KEYS;
 
 /**
  * `body` without its top-level protection envelope and override declaration;

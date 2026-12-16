@@ -11,11 +11,11 @@ export const entry: SemanticMigration = {
   id: 'field-inline-edit-boolean-retired',
   surface: 'object.fields.<fk>.inlineEdit: true | false on a lookup or master_detail field — the boolean '
     + 'arm of the inline form factor',
-  replacement: 'Leave the key out for the form factor picked from the child\'s shape, or write `\'grid\'` or '
-    + '`\'form\'`. To inline the child in the parent\'s create and edit forms, name it in a field group of the '
+  replacement: 'Leave the key out for an editable line-item grid (absent is `\'grid\'`, whatever the child\'s '
+    + 'fields), or write `\'form\'` for a list whose rows open the child\'s full form. To inline the child in the parent\'s create and edit forms, name it in a field group of the '
     + 'parent: `fieldGroups: [{ key, label, relatedList: \'<child object>\' }]` on the parent object.',
   reason: 'The D2 conversion `field-inline-edit-boolean-removed` deletes a boolean `inlineEdit`, and that is '
-    + 'lossless: `true` and `false` both read as an absent key, the form factor picked from the child\'s shape. '
+    + 'lossless: `true` and `false` both read as an absent key, which is `\'grid\'`. '
     + 'The judgment it cannot make is the author\'s intent. An `inlineEdit: true` was usually written to put '
     + 'the child\'s rows into the parent\'s form, and since the field-group placement it no longer does that by '
     + 'itself: only a field group of the parent that names the child inlines it. Where the parent declares no '

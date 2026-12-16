@@ -158,9 +158,12 @@ describe('the page-header docs demo is the canonical `page:header` node (objectu
     expect(cls).toContain('border-b');
     expect(cls).not.toMatch(/\b(sm|md|lg|xl):(pb|gap)-/);
 
+    // ADR-0167 D3 (objectstack#41435): the authored title is drawn at the
+    // frame title's size, through the one `.page-title` stylesheet rule (24px
+    // semibold, 20px below 768px), never a size utility at the call site.
     const h1Cls = container.querySelector('h1')?.className ?? '';
-    expect(h1Cls).toContain('text-2xl');
-    expect(h1Cls).toContain('font-semibold');
+    expect(h1Cls).toContain('page-title');
+    expect(h1Cls).not.toMatch(/\btext-(xs|sm|base|lg|[2-9]?xl)\b/);
     expect(h1Cls).not.toMatch(/\b(sm|md|lg|xl):text-/);
   });
 });

@@ -336,7 +336,7 @@ const oidcProviders = [
 | `scopes` | — | Requested scopes (default: `openid email profile`) |
 | `pkce` | — | Enable PKCE — recommended for public clients |
 | `authorizationUrlParams` | — | Extra query parameters on the authorization URL, as a map of strings. A default, not a guarantee: a sign-in or link request that sends a parameter of the same name wins. Naming a parameter the flow sets itself (`state`, `client_id`, `redirect_uri`, `response_type`, `code_challenge`, `code_challenge_method`, `nonce`, `scope`) stops the server at start. |
-| `disableSignUp` | — | `true`: this provider never creates a person. An identity bound to no account whose address matches no person is sent back with `error=signup_disabled`, under every audience posture and whatever invitation is pending. An identity whose address matches an existing person follows the implicit account-linking rules, which this key does not change; a bound identity signs its person in. An `oidcProviders` entry never meets the audience gate, so this is the only stop on it creating people. |
+| `disableSignUp` | — | `true`: this provider never creates a person. An identity bound to no account whose address matches no person is sent back with `error=signup_disabled`, under every audience posture and whatever invitation is pending. An identity whose address matches an existing person follows the implicit account-linking rules, which this key does not change; a bound identity signs its person in. An `oidcProviders` entry never meets the audience gate, so this is the only stop on it creating people. The console's sign-in page names the provider (the error address carries it as `link`), and once the person signs in another way it takes them to **Account → Linked Accounts**, which offers to link it on their own press. |
 
 *Either `discoveryUrl` or `authorizationUrl` + `tokenUrl` (or a `getToken` function, below) must be provided.
 
@@ -382,6 +382,51 @@ const corpIm: OidcProviderEntry = {
   accountSubject: ({ profile }) => String(profile.id),
 };
 ```
+
+### Add a provider from a plugin
+
+An `auth:configure` handler is heard only when its plugin is registered before
+`@objectstack/plugin-auth`, because the hook fires while the auth plugin starts.
+A plugin that comes later declares a dependency on the auth plugin and adds its
+entry from its own `init` with `addOidcProvider`, on the `auth` service:
+
+```ts
+import type { Plugin, PluginContext } from '@objectstack/core';
+import type { AuthManager } from '@objectstack/plugin-auth';
+
+export class CorpImSignInPlugin implements Plugin {
+  name = 'com.example.corp-im.sign-in';
+  version = '1.0.0';
+  dependencies = ['com.objectstack.auth']; // runs after the auth plugin
+
+  async init(ctx: PluginContext) {
+    const { served } = ctx.getService<AuthManager>('auth').addOidcProvider(corpIm);
+    if (!served) ctx.logger.warn('Corp IM sign-in: the deployment configures its own "corp-im" provider');
+  }
+}
+```
+
+- The entry is checked like an entry in the plugin's `oidcProviders` option, and
+  refused with the same error. An entry with no `providerId`, or one whose id
+  another plugin already added, is refused too.
+- It is served after the deployment's own providers. A later change to the
+  deployment's `oidcProviders` keeps it.
+- **The deployment's own entry wins.** When the deployment's `oidcProviders`
+  has an entry with the same `providerId`, that entry is served and the
+  plugin's is not: `addOidcProvider` answers `served: false`, and the server
+  logs it once.
+- The sign-in method floor counts it as a way in when it has a client ID and a
+  client secret. That is the rule that keeps email and password from being
+  turned off while no other sign-in method is left.
+- Like every `oidcProviders` entry, it never meets the audience gate, so
+  `disableSignUp: true` is its only stop on creating people (see
+  [OIDC provider fields](#oidc-provider-fields)).
+- It is a candidate for [direct sign-in](#skip-the-sign-in-page-direct-sign-in).
+  With direct sign-in on and no provider named, a second provider means the
+  choice is no longer unique: visitors see the sign-in page instead of going
+  straight to the identity provider. Name the provider with
+  `directSignIn.provider` or `OS_AUTH_DIRECT_SIGN_IN_PROVIDER` when a plugin
+  adds one beside yours.
 
 ### Domain verification (opt-in)
 
@@ -487,7 +532,7 @@ What verification decides, with it on:
   the account's own address, and one through a provider that does not update
   the account (every SAML provider, and an OIDC provider without that update
   setting, which the platform's own provider registration never turns on),
-  signs in as before. An explicit link from account settings is unchanged.
+  signs in as before. An explicit link from **Account → Linked Accounts** is unchanged.
 
 So if your people first sign in with addresses at a subdomain or at another
 domain, list each such domain on the provider as a bare host name and verify it.
@@ -913,7 +958,11 @@ the Console home page. The query takes three names, each at most once:
 provider echoes it when the door is its post-logout redirect); and `prompt`,
 with the single value `login`. `prompt=login` is handed to the provider's
 start, so the identity provider asks for the sign-in again even while it holds
-a session of its own. It works for an OpenID Connect provider only: on a SAML
+a session of its own. When that provider is another ObjectStack server (an
+environment signing in through the cloud that hosts it), its sign-in page shows
+the form even to a browser already signed in there, including one signed in as
+an account its access gate would refuse; that gate judges the sign-in that
+follows. It works for an OpenID Connect provider only: on a SAML
 provider the request is refused **400 `VALIDATION_ERROR`** and nothing starts.
 Any other name, any of the three sent twice, or another `prompt` value
 (`none`, `select_account`, `consent`, empty) is refused
@@ -1181,17 +1230,19 @@ identity to that account automatically (an *implicit* link) only under these rul
 
 - **The local account's email must be verified.** If it is not, no link is written and the
   callback redirects with `error=account_not_linked`. The user signs in with their existing
-  method and links the provider from account settings, or verifies their email first.
+  method and links the provider from Account → Linked Accounts, or verifies their email first.
 - **The platform identity provider is the exception.** `objectstack-cloud` links to an
   unverified local account, because it creates the environment owner's account itself,
   without a mailbox round-trip.
 - **An unlink is honoured.** After a user unlinks a provider, signing in with that provider
   no longer re-links it, for any provider, `objectstack-cloud` included. The user links it
-  again explicitly from account settings (`POST /api/v1/auth/link-social` while signed in),
+  again explicitly from **Account → Linked Accounts** (`POST /api/v1/auth/link-social` while signed in),
   which also ends the refusal. If the unlink cannot be recorded, the unlink itself fails and
   the provider stays linked.
+  An administrator who removes a provider from a person's Linked Accounts
+  (`POST /api/v1/auth/admin/unlink-account`) records the same unlink, so the same holds.
 
-An explicit link from account settings does not depend on whether the signed-in user's
+An explicit link from Linked Accounts does not depend on whether the signed-in user's
 email is verified. It still requires the provider to vouch for the email (a trusted
 provider or an `email_verified` claim) and the email to match the account's: a different
 email is refused with `error=email_does_not_match`, and so is an identity that carries no

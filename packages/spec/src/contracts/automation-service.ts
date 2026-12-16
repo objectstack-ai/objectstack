@@ -343,6 +343,24 @@ export interface AutomationContext {
      * started the run.
      */
     impersonatedBy?: string;
+    /**
+     * [ADR-0165 D6] The agent chain the write that started this run
+     * descended from: the triggering write's `ExecutionContext.agentChain`,
+     * copied unchanged. The record-change trigger sets it, from the hook's
+     * `provenance.agentChain`; no other door does, so a run a person, a
+     * schedule or a request started carries none. The engine persists it with
+     * the run through a pause, hands it to every `subflow` and `map` child
+     * with the rest of the parent's context, and carries it onto every data
+     * operation of the run under either `runAs` as
+     * `ExecutionContext.agentChain`, so a write the run makes is known as one
+     * an agent run led to, and the agent record trigger bounds what it starts.
+     *
+     * A person's decision ends it: the segment a decision made in a signed-in
+     * session or through an action link resumes carries none
+     * ({@link ResumeSignal.deciderCredential}). Provenance, never an
+     * authorization input.
+     */
+    agentChain?: ExecutionContext['agentChain'];
     /** Additional contextual data */
     params?: Record<string, unknown>;
     /**
@@ -926,6 +944,22 @@ export const RESUME_AUTHORITY_SERVICE: unique symbol = Symbol.for(
     'objectstack.automation.resume.service',
 );
 
+/**
+ * [ADR-0165 D6] The credential that admitted a decision on a paused run, or
+ * a send-back for revision ({@link ResumeSignal.chainEndedBy}):
+ *
+ *  - `'session'` — a signed-in session (an administrator impersonating the
+ *    decider included);
+ *  - `'action_link'` — an ADR-0043 action link, redeemed from the page its
+ *    button posts;
+ *  - `'api_key'` — a person's API key.
+ *
+ * The first two are a person's decision and end the run's agent chain; a key
+ * is how a script acts, whoever holds it, and keeps the chain (ruling record
+ * 7640870663 on ADR-0165, 「登录和邮件链接算，密钥不算」).
+ */
+export type DeciderCredential = 'session' | 'action_link' | 'api_key';
+
 /** Signal payload used to resume a paused run (ADR-0019). */
 export interface ResumeSignal {
     /**
@@ -1015,6 +1049,47 @@ export interface ResumeSignal {
      * agent acting for that person. Read only beside {@link onBehalfOf}.
      */
     performedBy?: { clientId: string };
+    /**
+     * [ADR-0165 D6] Which credential admitted the decision named by
+     * {@link resumedBy}, as the door that admitted it told the owning service
+     * ({@link DeciderCredential}). A decision made in a signed-in session or
+     * through an action link is a person's, and ends the run's agent chain:
+     * the segment it resumes carries no {@link AutomationContext.agentChain},
+     * so an agent its writes start begins a new chain. A decision made with
+     * an API key keeps the chain, and so does one this member does not name.
+     * A decision an OAuth-delegated agent made ({@link onBehalfOf}) keeps it
+     * whatever this member says.
+     *
+     * Server-set: the owning service names it from the door's own mark on the
+     * decision request's context, never from a request body. Honoured ONLY
+     * together with {@link resumedBy} on a signal that also carries
+     * {@link RESUME_AUTHORITY_SERVICE}; a signal built from an HTTP body naming
+     * a credential here changes nothing.
+     */
+    deciderCredential?: DeciderCredential;
+    /**
+     * [ADR-0165 D6] The credential that admitted a person whose act at the
+     * paused step ends the run's agent chain WITHOUT naming a decider: an
+     * approver who sends a draft back for revision. A person who sends a
+     * draft back may start the agent that wrote it, so a send-back made in a
+     * signed-in session or through an action link ends the chain, as a
+     * decision does: the segment it resumes carries no
+     * {@link AutomationContext.agentChain}, so an agent its writes start
+     * begins a new chain. Named with an API key, or not named, the chain is
+     * kept.
+     *
+     * Unlike {@link resumedBy}, it moves nothing else: the segment keeps the
+     * identity, grants, delegation and impersonating administrator the run
+     * had (a send-back's segment runs as the run's submitter). Read only on a
+     * signal that names no {@link resumedBy}; beside a decider,
+     * {@link deciderCredential} says whether the chain ends.
+     *
+     * Server-set: the owning service names it from the door's own mark on
+     * the request's context, never from a request body. Honoured ONLY on a
+     * signal that also carries {@link RESUME_AUTHORITY_SERVICE}; a signal
+     * built from an HTTP body naming a credential here changes nothing.
+     */
+    chainEndedBy?: DeciderCredential;
     /**
      * [ADR-0090 D10] The delegated decider's scope ceiling: the decision
      * request's `ExecutionContext.permissions`, the permission sets its

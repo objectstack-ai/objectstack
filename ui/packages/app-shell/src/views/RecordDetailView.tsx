@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useContext, useMemo, useRef, type ReactElement } from 'react';
 import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
-import { activityRowToFeedItem, buildCommentThreads, CommentsButton, CommentsPage, RecordCommentsInPanelContext, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK, auditEntriesToFeedItems, bodyTableIdsOf, claimQueuedRecord, RECORD_PAGE_TIMELINE_PANEL, RECORD_TIMELINE_PANEL_MAX_ENTRIES, RecordFieldChangesContext, RecordFieldHistoryContext, RecordTimelineTotalContext, RecordViewApprovalsContext, DefaultRecordPageContext, EMPTY_RELATED_ARRANGEMENT, InlineEditSaveBar, RECORD_PAGE_DETAILS_WIDTH, RecordBodyTablesContext, RecordFormOpenerContext, RecordMetaFooter, RecordPageColumns, buildDefaultPageColumns, buildDefaultPageSchema, fieldTabIdOfField, RECORD_TAB_OVERVIEW, recordSitsInQueue, resolveTitleField, useQueueClaimOffered, useRecordEditable, useRecordPageTier } from '@object-ui/plugin-detail';
+import { activityRowToFeedItem, buildCommentThreads, CommentsButton, CommentsPage, RecordCommentsInPanelContext, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK, auditEntriesToFeedItems, bodyTableIdsOf, claimQueuedRecord, RECORD_PAGE_TIMELINE_PANEL, RECORD_TIMELINE_PANEL_MAX_ENTRIES, RecordFieldChangesContext, RecordFieldHistoryContext, RecordTimelineTotalContext, RecordViewApprovalsContext, DefaultRecordPageContext, EMPTY_RELATED_ARRANGEMENT, InlineEditSaveBar, RECORD_PAGE_DETAILS_WIDTH, RecordBodyTablesContext, RecordFormOpenerContext, RecordMetaFooter, RecordPageColumns, buildDefaultPageColumns, buildDefaultPageSchema, fieldTabIdOfField, recordSitsInQueue, resolveTitleField, useQueueClaimOffered, useRecordEditable, useRecordPageTier } from '@object-ui/plugin-detail';
 // objectstack#36075 — the comment panel's unresolved count and the moderator's verdict.
 import { unresolvedThreadCount } from '@object-ui/plugin-detail';
 import type { RecordFormOpener } from '@object-ui/plugin-detail';
@@ -26,7 +26,7 @@ import { buildExpandFields, captureUpdateUndoData, recordDelete, resolveAffordan
 import { toast } from 'sonner';
 import { useRecordPresence, PresenceAvatars } from '@object-ui/collaboration';
 import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, RotateCw, Printer, FileText, CheckCircle2, Inbox, X } from 'lucide-react';
-import { checkPageRecordPlacesComponent } from '@objectstack/spec/ui';
+import { checkPageRecordPlacesComponent } from '@objectstack/spec/browser-safe';
 import { MetadataPanel, useMetadataInspector } from './MetadataInspector.js';
 import { SkeletonDetail } from '../skeletons/index.js';
 import { ManagedByBadge, useManagedByNote } from '../components/ManagedByBadge.js';
@@ -4755,15 +4755,12 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // of the object's field tabs (`fieldTabs`): that tab opens first
   // (`OpenCitedFieldTab`, drawn beside the laid-out page), and the section
   // effect above finds the heading once the tab draws it. A cited field the
-  // overview draws opens nothing, unless long-text tabs lead the narrow row
-  // (objectstack#40473 items 2 and 8): then it opens 「详情」, which they lead.
-  const citedTabs = pageColumns ? citedSectionCandidates.map((c) => fieldTabIdOfField(pageColumns, objectDef, c.field)) : [];
+  // overview draws opens nothing.
   const citedFieldTab =
-    citedTabs.length > 0 && citedTabs.every((tab) => tab !== null)
-      ? citedTabs[0]
-      : citedTabs.length > 0 && citedTabs.every((tab) => tab === null) && pageColumns?.longTextTabs?.length
-        ? RECORD_TAB_OVERVIEW
-        : null;
+    pageColumns && citedSectionCandidates.length > 0
+      && citedSectionCandidates.every((c) => fieldTabIdOfField(pageColumns, objectDef, c.field) !== null)
+      ? fieldTabIdOfField(pageColumns, objectDef, citedSectionCandidates[0].field)
+      : null;
   // The child objects' field definitions this view already holds, for the
   // related counts asked up front (objectstack#27056): the relationship's
   // arity is read off them instead of a schema read first.

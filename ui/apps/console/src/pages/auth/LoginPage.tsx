@@ -92,6 +92,7 @@ import {
 import { AuthLayout } from './AuthLayout';
 import { AuthFooter, readLegalLinks } from './AuthFooter';
 import { followOauthAuthorize } from './followAuthorize';
+import { useOauthPromptLogin, withoutPromptLogin } from './oauthPromptLogin';
 import { handoffMarkQuery, useHandoffRedirect } from './handoffRedirect';
 import {
   accessDeniedExits,
@@ -107,6 +108,7 @@ import { useHandoffClientName } from './handoffClientName';
 // share ONE implementation — objectui#4181. Behaviour here is unchanged.
 import { withConsoleBase } from '../../utils/consoleBase';
 import { holdLinkRefusalForLanding } from '../../components/LinkRefusalNotice';
+import { SIGNUP_DISABLED, signupDisabledLanding, signupDisabledMessage } from './signupDisabledArrival';
 
 /** The auth API base the direct sign-in door lives under (`main.tsx`'s `AUTH_URL`). */
 const AUTH_URL = `${import.meta.env.VITE_SERVER_URL || ''}/api/v1/auth`;
@@ -149,16 +151,25 @@ export function LoginPage() {
   // after sign-in, and whether the signed-in session is too old for it, in
   // which case the form shows instead (see `./handoffRedirect`).
   const handoff = useHandoffRedirect(redirect, { user, session, isLoading });
+  // An OAuth hand-off with `prompt=login`: the client asked for a fresh
+  // sign-in, so a session older than its signed request shows the form
+  // instead of being replayed (see `./oauthPromptLogin`).
+  const promptLogin = useOauthPromptLogin(typeof window === 'undefined' ? '' : window.location.search, {
+    user,
+    session,
+    isLoading,
+  });
   // objectstack#40898 — a password sign-in the form has not let go of yet: it
   // is reading whether an administrator's forced password change is pending,
   // or asking for the new password with the one just typed. The form stays up
   // and every exit below waits, since leaving would drop that password.
   const [formSignInStep, setFormSignInStep] = useState<LoginFormSignInStep>(null);
   const changingPassword = formSignInStep === 'changing-password';
-  // Nobody signed in, or a session the hand-off would refuse, or a sign-in
-  // the form still holds: either way this page is talking to someone who has
-  // to sign in.
-  const signInNeeded = !user || handoff.holdForSignIn || formSignInStep !== null;
+  // Nobody signed in, or a session the hand-off would refuse, or a session
+  // older than a `prompt=login` request, or a sign-in the form still holds:
+  // either way this page is talking to someone who has to sign in.
+  const signInNeeded =
+    !user || handoff.holdForSignIn || promptLogin.holdForSignIn || formSignInStep !== null;
 
   // The public auth config and where its read stands (objectui#11806):
   // `loading` until `getAuthConfig()` settles, `failed` once it rejected — the
@@ -258,7 +269,9 @@ export function LoginPage() {
     if (!code) return null;
     const description = params.get('error_description');
     const reason = params.get(REFUSAL_REASON_PARAM);
-    return { code, description, reason };
+    // ADR-0166 D3 — the refused provider, beside `signup_disabled`.
+    const link = params.get('link');
+    return { code, description, reason, link };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -332,11 +345,13 @@ export function LoginPage() {
     //    that knows the pick was made here, and a write sent beside it races
     //    the unload. Without a pick nothing is sent and nothing waits. A failed
     //    save does not hold the sign-in: the pick still applies on this device.
-    //    A session the hand-off would refuse is not a sign-in yet: skipped.
+    //    A session the hand-off would refuse, or one older than a
+    //    `prompt=login` request, is not a sign-in yet: skipped.
     if (signInPickSaveRef.current === 'saving') return;
     if (
       signInPickSaveRef.current === 'idle' &&
       !handoff.holdForSignIn &&
+      !promptLogin.holdForSignIn &&
       hasSignInLanguagePick()
     ) {
       signInPickSaveRef.current = 'saving';
@@ -356,9 +371,14 @@ export function LoginPage() {
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
       if (sp.has('client_id') && sp.has('redirect_uri')) {
+        // A `prompt=login` request waits for a session newer than it, then
+        // is replayed with `login` satisfied and taken out.
+        if (promptLogin.holdForSignIn) return;
         if (!ssoHandoffStartedRef.current) {
           ssoHandoffStartedRef.current = true;
-          followOauthAuthorize(window.location.search);
+          followOauthAuthorize(
+            promptLogin.asks ? withoutPromptLogin(window.location.search) : window.location.search,
+          );
         }
         return;
       }
@@ -384,6 +404,9 @@ export function LoginPage() {
     // (`../../components/LinkRefusalNotice`); a code without a sentence of its
     // own is not carried.
     holdLinkRefusalForLanding(callbackError?.code);
+    // A `signup_disabled` arrival goes on to Linked Accounts to link the refused method.
+    const landing = signupDisabledLanding(callbackError?.code, callbackError?.link)
+      ?? (isSafeRedirect(redirect) ? redirect : '/');
 
     // 3. Auto-select a single org so post-login redirect doesn't bounce
     //    off `RequireOrganization`.
@@ -399,7 +422,7 @@ export function LoginPage() {
       if (organizations.length === 0) {
         // No org yet — let the Console pick (CreateWorkspaceDialog or the
         // org list, depending on `multiOrgEnabled`). Send to root.
-        window.location.assign(withConsoleBase(isSafeRedirect(redirect) ? redirect : '/'));
+        window.location.assign(withConsoleBase(landing));
         return;
       }
       // Multiple orgs, no active selection — surface the picker.
@@ -409,7 +432,7 @@ export function LoginPage() {
 
     if (autoSelectingOrg) return;
 
-    window.location.assign(withConsoleBase(isSafeRedirect(redirect) ? redirect : '/'));
+    window.location.assign(withConsoleBase(landing));
   }, [
     user,
     activeOrganization,
@@ -420,6 +443,8 @@ export function LoginPage() {
     switchOrganization,
     handoff.target,
     handoff.holdForSignIn,
+    promptLogin.asks,
+    promptLogin.holdForSignIn,
     signInPickSaved,
     callbackError,
     formSignInStep,
@@ -480,7 +505,11 @@ export function LoginPage() {
           // server's description are written for administrators, so they sit
           // behind a toggle the person can open and pass on.
           <div className="flex flex-col gap-1.5" data-testid="sso-callback-refusal">
-            <AuthErrorBanner message={ssoCallbackRefusalMessage(t, callbackError.code, callbackError.reason)} />
+            <AuthErrorBanner
+              message={callbackError.code === SIGNUP_DISABLED
+                ? signupDisabledMessage(t, callbackError.link, authConfig)
+                : ssoCallbackRefusalMessage(t, callbackError.code, callbackError.reason)}
+            />
             {refusalExits ? <AccessDeniedActions exits={refusalExits} /> : null}
             <details className="px-1 text-xs text-muted-foreground">
               <summary className="cursor-pointer select-none">

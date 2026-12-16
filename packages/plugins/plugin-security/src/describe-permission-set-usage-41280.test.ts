@@ -59,8 +59,10 @@ const TABLES: Record<string, Array<Record<string, unknown>>> = {
   ],
   sys_user_permission_set: [
     // u2 holds crm_sales_user through sales_rep AND directly: one person.
-    { user_id: 'u2', organization_id: ORG, permission_set: 'crm_sales_user' },
-    { user_id: 'u3', organization_id: ORG, permission_set: 'service_agent' },
+    // `granted_by` names an admin: a row with none is a platform grant and
+    // is no personal exception (#41281).
+    { user_id: 'u2', organization_id: ORG, permission_set: 'crm_sales_user', granted_by: 'admin' },
+    { user_id: 'u3', organization_id: ORG, permission_set: 'service_agent', granted_by: 'admin' },
   ],
   sys_metadata_activation: [
     { metadata_type: 'permission', name: 'marketing_user', package_id: null, active: false },

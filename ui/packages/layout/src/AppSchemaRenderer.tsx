@@ -41,7 +41,7 @@ import { menuItemToNavigationItem } from '@object-ui/types';
 // Aliased on import, following PR #4169's convention: this repo has its OWN
 // `resolveI18nLabel` over a DIFFERENT vocabulary, and neither accepts the
 // other's shape. See `resolveAreaLabel` below for which is which.
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import { AppShell, type AppShellBranding } from './AppShell';
 import {
   NavigationRenderer,

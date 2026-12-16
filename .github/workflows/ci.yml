@@ -801,6 +801,13 @@ jobs:
               # imported ui module, which the gate's ui-test scan does not see,
               # so it is named here rather than in the group below.
               - 'scripts/check-cross-package-test-inputs.mjs'
+              # The browser-safe import guard's name list (#40029): the ui
+              # eslint config derives it from this file at load, through
+              # ui/scripts/browser-safe-value-names.mjs (a read inside an
+              # imported module, so named here). A spec-only diff that adds a
+              # browser-safe name must run Lint UI on its own PR, rather than
+              # turning the next unrelated ui PR red.
+              - 'packages/spec/src/browser-safe/index.ts'
               # ── UI TEST READS OUTSIDE ui/ ───────────────────────────────
               # Each file outside ui/ that a ui test reads, named verbatim
               # (#37935, #38133). A diff confined to one could break the test
@@ -943,6 +950,11 @@ jobs:
               - 'packages/spec/src/shared/**'
               - 'packages/spec/src/system/**'
               - 'packages/spec/src/ui/**'
+              # [#40029] The zod-free browser entry. `@objectstack/formula`
+              # reads its spec helpers through it, so every live test that
+              # loads the formula engine (the driver-sql cross-field
+              # conformance file among them) loads this barrel too.
+              - 'packages/spec/src/browser-safe/**'
               # The manifest `metadata-core`'s artifact conversion reads.
               - 'packages/spec/package.json'
               # [#38528] What the live tests' vitest configs load before any

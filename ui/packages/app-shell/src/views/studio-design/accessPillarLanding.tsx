@@ -13,7 +13,7 @@
 
 import * as React from 'react';
 import { Navigate } from 'react-router-dom';
-import { customizationPackageId } from '@objectstack/spec/kernel';
+import { customizationPackageId } from '@objectstack/spec/browser-safe';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import { accessPillarRedirect, accessPillarSetHolder, accessPillarSetName } from './accessPillarRedirect.js';
 

@@ -55,7 +55,7 @@ import type { DetailViewSchema, DataSource, ActionSchema, SchemaNode } from '@ob
 import { useDetailTranslation } from './useDetailTranslation';
 import { useRecordEditable } from './useRecordEditable';
 import { getCellRenderer, resolveCellRendererType, coerceToSafeValue, formatPercent, percentCellScale } from '@object-ui/fields';
-import { resolveFieldScale } from '@objectstack/spec/data';
+import { resolveFieldScale } from '@objectstack/spec/browser-safe';
 import { hasCellValue } from './emptiness';
 import { dropFieldPredicateHidden, lazyPredicateRecord, type FieldPredicateGate } from './fieldPredicateVisibility';
 import { enrichDetailField } from './fieldEnrichment';

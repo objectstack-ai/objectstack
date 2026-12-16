@@ -60,6 +60,7 @@ import { useObjectTranslation } from '@object-ui/i18n';
 
 import { ProtectedRoute } from './ProtectedRoute';
 import { holdsStudioAccess, useStudioEntry } from './studioEntry';
+import { StudioChunkRecovery, clearsReloadsOnMount, loadStudioBuilder } from './studioChunkRecovery';
 
 /*
  * The builder screens load WITH THEIR ROUTE, not with the console
@@ -77,14 +78,17 @@ import { holdsStudioAccess, useStudioEntry } from './studioEntry';
  * did. `./studioBuilder` says why the specifier is a console-local module and
  * not the `@object-ui/app-shell` barrel.
  */
+// A rejected load (an aborted chunk request) is recovered by the boundary
+// around the `/studio` element; `./studioChunkRecovery` says how, and why the
+// counter it keeps is cleared when one of these mounts.
 const StudioDesignSurface = lazy(() =>
-  import('./studioBuilder').then((m) => ({ default: m.StudioDesignSurface })),
+  loadStudioBuilder(() => import('./studioBuilder').then((m) => ({ default: clearsReloadsOnMount(m.StudioDesignSurface) }))),
 );
 const StudioEntryRedirect = lazy(() =>
-  import('./studioBuilder').then((m) => ({ default: m.StudioEntryRedirect })),
+  loadStudioBuilder(() => import('./studioBuilder').then((m) => ({ default: clearsReloadsOnMount(m.StudioEntryRedirect) }))),
 );
 const StudioPillarRedirect = lazy(() =>
-  import('./studioBuilder').then((m) => ({ default: m.StudioPillarRedirect })),
+  loadStudioBuilder(() => import('./studioBuilder').then((m) => ({ default: clearsReloadsOnMount(m.StudioPillarRedirect) }))),
 );
 
 /**
@@ -113,7 +117,7 @@ function StudioAccessRequired({ home }: { home: string }) {
         </div>
         <EmptyTitle>
           {t('console.studio.accessRequired', {
-            defaultValue: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Grants.',
+            defaultValue: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Sets.',
           })}
         </EmptyTitle>
         <div className="mt-4">
@@ -206,15 +210,22 @@ export function useStudioTabTitle(): void {
   }, [title]);
 }
 
-/** Route element for the `/studio` subtree: auth, then entry capability, then children. */
+/**
+ * Route element for the `/studio` subtree: auth, then entry capability, then children.
+ * The subtree mounts outside every other error boundary, so it carries its own
+ * (`StudioChunkRecovery`): a builder chunk that fails to load reloads once, and
+ * any other error draws the app-shell fallback instead of an empty root.
+ */
 export function StudioRoute() {
   useStudioTabTitle();
   return (
-    <ProtectedRoute>
-      <RequireStudioAccess>
-        <Outlet />
-      </RequireStudioAccess>
-    </ProtectedRoute>
+    <StudioChunkRecovery>
+      <ProtectedRoute>
+        <RequireStudioAccess>
+          <Outlet />
+        </RequireStudioAccess>
+      </ProtectedRoute>
+    </StudioChunkRecovery>
   );
 }
 

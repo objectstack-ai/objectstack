@@ -86,7 +86,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       fieldTabs: {
         label: "フィールドタブ",
-        helpText: "標準レコードページで、概要のすぐ後に、この順序で関連リストより前にタブとして表示するフィールドグループ。各タブは表示するグループを順番に指定します。概要には、どのタブにも指定されていないグループと、どのグループにも属さないフィールドが残ります。タブのタイトルとアイコンは最初のグループのものを使います。入力フォーム、印刷ページ、独自に作成したページは変わりません。2 回指定されたグループ、フィールドグループで宣言されていないグループ、関連リストのグループは拒否されます。"
+        helpText: "標準レコードページで、概要のすぐ後に、この順序で関連リストより前にタブとして表示するフィールドグループ。各タブは表示するグループを順番に指定します。概要には、どのタブにも指定されていないグループと、どのグループにも属さないフィールドが残ります。タブのタイトルとアイコンは最初のグループのものを使います。入力フォーム、印刷ページ、独自に作成したページは変わりません。関連リストを配置するグループは、その表を概要ではなくこのタブに表示します。フォームでは引き続きそのグループの位置に表示されます。2 回指定されたグループと、フィールドグループで宣言されていないグループは拒否されます。"
       },
       "fieldTabs.key": {
         label: "キー",
@@ -94,7 +94,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldTabs.groups": {
         label: "グループ",
-        helpText: "このタブが表示するフィールドグループのキーを順番に指定します（1 つ以上）。関連リストで埋まるグループは概要に残り、ここでは拒否されます。"
+        helpText: "このタブが表示するフィールドグループのキーを順番に指定します（1 つ以上）。関連リストで埋まるグループは、その表をここに表示します。"
       },
       searchableFields: {
         label: "検索対象項目",
@@ -1010,7 +1010,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       inlineEdit: {
         label: "インライン編集形式",
-        helpText: "親オブジェクトのフィールドグループがこの子を指定したとき（fieldGroups[].relatedList）、親フォームがこの子の行を編集する形式。未設定: このオブジェクトのフィールドから自動で選択。",
+        helpText: "親オブジェクトのフィールドグループがこの子を指定したとき（fieldGroups[].relatedList）、親フォームがこの子の行を編集する形式。未設定: グリッド（このオブジェクトのフィールドに関係なく）。",
         options: {
           grid: "グリッド（表で行を編集）",
           form: "フォーム（各行を完全なフォームで開く）"
@@ -3375,6 +3375,14 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       writeBack: {
         label: "書き戻し先",
         helpText: "実行結果を書き込むオブジェクトと、そのテキスト・テキストエリア・Markdown 項目。存在しないオブジェクトや項目、他の型の項目を指定すると公開は拒否されます。"
+      },
+      "writeBack.object": {
+        label: "オブジェクト",
+        helpText: "実行結果をレコードに書き込むオブジェクト。"
+      },
+      "writeBack.field": {
+        label: "項目",
+        helpText: "実行結果を書き込む、そのオブジェクトの項目（テキスト・テキストエリア・Markdown 項目）。先にオブジェクトを選ぶと、その項目が一覧に表示されます。"
       },
       trigger: {
         label: "トリガー",

@@ -65,7 +65,7 @@
  * @module
  */
 
-import { currencyForLocale, isValueDomainMember } from '@objectstack/spec/shared';
+import { currencyForLocale, isValueDomainMember } from '@objectstack/spec/browser-safe';
 import { getSettingsNamespace, listSettingsManifests } from './api';
 import {
   resolveLabel,

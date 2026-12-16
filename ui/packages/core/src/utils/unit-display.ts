@@ -27,7 +27,7 @@
  *   no label and no decimal places of its own.
  */
 
-import { STANDARD_UNITS, standardUnitOf } from '@objectstack/spec/data';
+import { STANDARD_UNITS, standardUnitOf } from '@objectstack/spec/browser-safe';
 import { columnIdentity } from './column-identity.js';
 
 /** The part of a field definition the resolution reads. */

@@ -464,6 +464,8 @@ export const REST_ROUTE_LEDGER: readonly RestRouteLedgerEntry[] = [
   // ── position object access (#41279, #41282 ruling ①) ───────────────────────
   { route: 'GET /api/v1/security/positions/:name/object-access', family: 'security-explain', source: 'route-manager', disposition: 'sdk', client: 'security.describePositionObjectAccess',
     note: "what a holder of one position alone is granted, per object; admits only studio.access holders (the Setup access pages' capability), others 403 from the service" },
+  { route: 'GET /api/v1/security/access-overview', family: 'security-explain', source: 'route-manager', disposition: 'sdk', client: 'security.describeAccessOverview',
+    note: "per object, the positions that read it and how many others read it through their own grants; admits only studio.access holders, others 403 from the service; each count is also served only to a caller who may read the rows it counts" },
 
   // ── per-record shares ─────────────────────────────────────────────────────
   { route: 'GET /api/v1/data/:object/:id/shares', family: 'record-shares', source: 'route-manager', disposition: 'sdk', client: 'shares.list' },

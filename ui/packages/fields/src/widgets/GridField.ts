@@ -362,10 +362,18 @@ export function computeRow(columns: GridColumn[], row: Row, tenantCurrency?: str
   return next;
 }
 
-/** Sum a numeric column across rows (ignoring blanks/NaN). */
+/**
+ * Sum a numeric column across rows (ignoring blanks/NaN).
+ *
+ * A line still marked {@link UNTOUCHED_NEW_ROW} (started on its defaults,
+ * never edited) is skipped: every host that sets the mark skips that line at
+ * save, so counting its default amount would make the footer total disagree
+ * with what is written (objectstack#41424).
+ */
 export function sumColumn(rows: Row[], field: string): number {
   if (!Array.isArray(rows)) return 0;
   return rows.reduce((acc, r) => {
+    if (isUntouchedNewRow(r)) return acc;
     const v = Number(r?.[field]);
     return acc + (Number.isFinite(v) ? v : 0);
   }, 0);

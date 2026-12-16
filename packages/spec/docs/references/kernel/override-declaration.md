@@ -22,7 +22,8 @@ ruling recorded on #28390, ruling A); the pairing helpers in
 
 ### Why a leaf module
 
-It imports nothing but zod and `strictObject`, on purpose. Every overridable
+It imports nothing but zod, `strictObject` and the import-free suffix leaf
+(`customization-package-suffix.ts`), on purpose. Every overridable
 type's schema spreads `OverrideDeclarationFields`, and some of those
 schemas are imported by `manifest.zod.ts` (`ui/app.zod.ts`); importing the
 manifest or the registry from here would close a module cycle that the eager

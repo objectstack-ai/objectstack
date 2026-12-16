@@ -18,8 +18,8 @@
  * that entry names.
  */
 
-import { objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
-import { hasPlatformObjectPrefix } from '@objectstack/spec/system';
+import { objectPermissionGrants, hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
+import type { EffectiveObjectPermission } from '@objectstack/spec/security';
 import { componentRefToUrlSegments } from '../../services/componentRegistry.js';
 import type { CatalogEntry } from './peopleAssignments.js';
 

@@ -98,7 +98,7 @@ function carrying(cls: string, want: string[], where: string): string {
 const PAGE_BAR = carrying(pick('pageHeader', /className=\{cn\(\s*'(relative shrink-0 border-b[^']*)'/, 'the page header'), ['border-b'], 'page header');
 const PAGE_BAR_LIST = carrying(pick('pageHeader', /list && '([^']+)'/, "the page header's list height"), ['h-11'], 'list page header');
 const PAGE_BAR_ROW = carrying(pick('pageHeader', /\{list \? \(\s*<div className="([^"]+)"/, "the list page header's row"), ['h-full', 'items-center'], 'list page header row');
-const OBJECT_NAME = carrying(pick('pageHeader', /<h1 className="(min-w-0 max-w-full shrink-0 truncate text-sm[^"]*)"/, "the list page header's object name"), ['text-sm', 'truncate'], 'object name');
+const OBJECT_NAME = carrying(pick('pageHeader', /<(?:h1|PageTitle) className="(min-w-0 max-w-full shrink-0 truncate text-sm[^"]*)"/, "the list page header's object name"), ['text-sm', 'truncate'], 'object name');
 // ── the page's acts, at the view bar's end (objectstack#35878, objectstack#36113) ──
 const NEW_BUTTON = carrying(pick('chrome', /className="(shadow-none gap-1 h-7[^"]*)"/, 'the create button'), ['h-7', 'text-sm'], 'create button');
 const IO_BUTTON = carrying(pick('pageBar', /className="(shadow-none h-7 [^"]*)"\s*data-testid="object-view-import-export"/, 'the Import / Export button'), ['h-7', 'text-sm'], 'Import / Export button');

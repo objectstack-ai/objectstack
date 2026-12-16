@@ -197,14 +197,13 @@ export const ROLES = {
     groups: ALL_GROUPS,
     sees: {
       'Users & Organization': ['Company Information', 'Users', 'Invitations', 'Teams', 'Business Units'],
-      // Ruling 7363954462 (permission sets: option A): five entries.
-      'Access & Sharing': [
-        'Positions and Permissions',
-        'Position Members',
-        'Permission Set Grants',
-        'Sharing Rules',
-        'Sharing Details',
-      ],
+      // The access overview, then the positions and permission-set lists the
+      // access directory opens, each behind `studio.access`
+      // (`setup-nav.contributions.ts`), then plugin-sharing's two entries.
+      // Position Members, Permission Set Grants and the directory hub are
+      // retired from the menu (objectstack#41584): their old addresses
+      // redirect.
+      'Access & Sharing': ['Access Overview', 'Positions', 'Permission Sets', 'Sharing Rules', 'Sharing Details'],
       'Apps & AI': ['Installed Apps', 'AI Model Service', 'Connect an AI Assistant'],
       'Routing & Approvals': ['Requests', 'Action History', 'Delegations (OOO)', 'Assignment Rules', 'Work Queues', 'Queue Members'],
       'Audit & Data': ['Audit Log', 'Recycle Bin', 'Data Retention', 'File Storage'],
@@ -223,9 +222,11 @@ export const ROLES = {
    * The auditor (`setup.access` + `view_all_audit_log`): the Audit Log, which
    * is gated on its own read capability, and the entries no capability gates;
    * nothing gated on `manage_platform_settings` (alone or by its group) and
-   * not the environment directory (`studio.access`). Apps & AI, Routing &
-   * Approvals and Integrations & Developer are not shown at all: every entry
-   * of the first, and the whole of the other two, carry that gate. Currency &
+   * nothing gated on `studio.access`. Apps & AI, Routing & Approvals and
+   * Integrations & Developer are not shown at all: every entry of the first,
+   * and the whole of the other two, carry that gate. Access & Sharing is not
+   * shown either: its access entries carry `studio.access` and its sharing
+   * entries `manage_platform_settings` (objectstack#41584). Currency &
    * Units and Notifications are shown for the object entries the member
    * baseline reads (`member_default`).
    */
@@ -233,7 +234,6 @@ export const ROLES = {
     overview: false,
     groups: [
       'Users & Organization',
-      'Access & Sharing',
       'Audit & Data',
       'Company Settings',
       'Currency & Units',
@@ -242,13 +242,12 @@ export const ROLES = {
     ],
     sees: {
       'Users & Organization': ['Company Information', 'Users'],
-      'Access & Sharing': ['Position Members', 'Permission Set Grants'],
       'Audit & Data': ['Audit Log', 'Recycle Bin'],
       'Company Settings': ['Language & Region'],
       'Login & Security': ['Access policy'],
     },
-    exact: ['Access & Sharing', 'Audit & Data'],
-    notShown: ['System Overview', 'Positions and Permissions', ...PLATFORM_SETTINGS_ENTRIES],
+    exact: ['Audit & Data'],
+    notShown: ['System Overview', 'Access Overview', 'Positions', 'Permission Sets', 'Position Members', 'Permission Set Grants', ...PLATFORM_SETTINGS_ENTRIES],
   },
   /**
    * The department administrator (`organization_admin`: `setup.access`,
@@ -256,8 +255,9 @@ export const ROLES = {
    * `manage_connector_connections`, and read on every object): every entry no
    * capability gates, the object entries included, since the set reads every
    * object. Nothing gated on `manage_platform_settings` (alone or by its
-   * group), so the same three groups as the auditor's are not shown; not the
-   * environment directory (`studio.access`); and not the Audit Log, whose
+   * group), so the same four groups as the auditor's are not shown (Access &
+   * Sharing among them: nothing there it may open, `studio.access` or
+   * `manage_platform_settings`); and not the Audit Log, whose
    * entry is gated on `view_all_audit_log`, which the set does not carry (a
    * platform administrator holds it by default, every other position only by
    * explicit grant). No entry is gated on the capabilities it adds.
@@ -266,7 +266,6 @@ export const ROLES = {
     overview: false,
     groups: [
       'Users & Organization',
-      'Access & Sharing',
       'Audit & Data',
       'Company Settings',
       'Currency & Units',
@@ -275,15 +274,14 @@ export const ROLES = {
     ],
     sees: {
       'Users & Organization': ['Company Information', 'Users', 'Invitations', 'Teams', 'Business Units'],
-      'Access & Sharing': ['Position Members', 'Permission Set Grants'],
       'Audit & Data': ['Recycle Bin'],
       'Company Settings': ['Language & Region', 'Working Calendars', 'Holidays & Workday Swaps'],
       'Currency & Units': ['Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
       Notifications: ['Notification Templates', 'Notification Preferences'],
       'Login & Security': ['Access policy'],
     },
-    exact: ['Access & Sharing', 'Audit & Data'],
-    notShown: ['System Overview', 'Positions and Permissions', 'Audit Log', ...PLATFORM_SETTINGS_ENTRIES],
+    exact: ['Audit & Data'],
+    notShown: ['System Overview', 'Access Overview', 'Positions', 'Permission Sets', 'Position Members', 'Permission Set Grants', 'Audit Log', ...PLATFORM_SETTINGS_ENTRIES],
   },
 } satisfies Record<string, RoleExpectation>;
 

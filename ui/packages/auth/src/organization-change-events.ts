@@ -11,11 +11,16 @@
  * (objectstack#40210).
  *
  * `AuthProvider` moves the active organization itself when the console's own
- * switcher asks (`switchOrganization`, over the auth lane). Three calls move it
+ * switcher asks (`switchOrganization`, over the auth lane). Six calls move it
  * on the server without the provider: better-auth's `organization/create`
  * (makes the new organization active unless the body says
  * `keepCurrentActiveOrganization`), `organization/set-active` and
- * `organization/accept-invitation` (both make the named organization active).
+ * `organization/accept-invitation` (both make the named organization active),
+ * and `organization/leave`, `organization/delete` and
+ * `organization/remove-member` (each clears the session's active organization
+ * when it was the one left, deleted, or the caller removed themselves from;
+ * objectstack#41383: after 「离开组织」 the account footer kept naming the
+ * organization the person had just left).
  * A metadata `type: 'api'` action that posts to one of them runs over the DATA
  * lane (`createAuthenticatedFetch`), so the provider never heard of it and the
  * console kept the old organization, its `X-Tenant-ID` stamp and its sidebar
@@ -26,8 +31,10 @@
  * the session and the organization list once, and adopts the organization the
  * server now names. The report is a hint, never the verdict: the server's
  * answer decides, so a create that kept the current organization changes
- * nothing. Every other organization call (rename, members, invitations sent)
- * leaves the active organization where it is and is not reported.
+ * nothing, and a leave, delete or removal of another organization (or of
+ * another member) moves nothing either. Every other organization call (rename,
+ * invitations sent, role changes) leaves the active organization where it is
+ * and is not reported.
  *
  * Same module-level emitter shape as `session-end-events.ts`, which keeps the
  * plain fetch wrapper free of React.
@@ -37,7 +44,14 @@
  * The better-auth organization endpoints whose success moves the session's
  * active organization, as the last path segments after `/organization/`.
  */
-export const ACTIVE_ORGANIZATION_MOVING_ENDPOINTS = ['create', 'set-active', 'accept-invitation'] as const;
+export const ACTIVE_ORGANIZATION_MOVING_ENDPOINTS = [
+  'create',
+  'set-active',
+  'accept-invitation',
+  'leave',
+  'delete',
+  'remove-member',
+] as const;
 
 const MOVING_PATH = new RegExp(
   `/auth/organization/(?:${ACTIVE_ORGANIZATION_MOVING_ENDPOINTS.join('|')})/?$`,
@@ -74,3 +88,15 @@ export const organizationChangeEvents = {
     return () => { listeners.delete(listener); };
   },
 };
+
+/**
+ * Report that a call which may have moved the session's active organization
+ * succeeded, for a caller outside this package (the action door in
+ * `@object-ui/app-shell`, objectstack#41383). Emit-only: the emitter itself
+ * stays package-internal, so nothing outside `@object-ui/auth` can subscribe
+ * to or fake its listeners. The report is a hint; `AuthProvider` reads the
+ * session and adopts what the server now names.
+ */
+export function notifyActiveOrganizationMayHaveMoved(): void {
+  organizationChangeEvents.emit();
+}

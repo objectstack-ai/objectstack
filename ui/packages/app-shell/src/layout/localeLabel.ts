@@ -7,7 +7,7 @@
  * @module
  */
 
-import { PLATFORM_LOCALES } from '@objectstack/spec/system';
+import { PLATFORM_LOCALES } from '@objectstack/spec/browser-safe';
 
 /**
  * Native display names for the built-in language packs, read from the

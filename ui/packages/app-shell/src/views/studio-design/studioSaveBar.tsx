@@ -51,6 +51,8 @@ import {
   type BeforeReloadOutcome,
   type DraftPin,
   type DraftSaveGuard,
+  loadDraftPinSchemas,
+  type DraftPinSchemas,
 } from '../metadata-admin/DraftConflictDialog.js';
 
 /** Past the editors' expression check of the last keystroke, and its report. */
@@ -316,12 +318,12 @@ export async function readPublishedPin(
   } catch {
     return null;
   }
-  return publishedPinOfLayers(layered);
+  return publishedPinOfLayers(await loadDraftPinSchemas(), layered);
 }
 
 /** {@link readPublishedPin}'s reading of an answer the caller already holds. */
-export function publishedPinOfLayers(layered: unknown): DraftPin | null {
-  const pin = publishedPinOf(layered);
+export function publishedPinOfLayers(schemas: DraftPinSchemas, layered: unknown): DraftPin | null {
+  const pin = publishedPinOf(schemas, layered);
   if (pin) return pin;
   const l = (layered ?? {}) as { code?: unknown; overlay?: unknown; effective?: unknown; draft?: unknown };
   const absent = l.code == null && l.overlay == null && l.effective == null && l.draft == null;

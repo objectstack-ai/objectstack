@@ -20,11 +20,16 @@
  * capability: without it no agent trigger is bound, whatever is registered
  * here.
  *
- * **Only the message half is declared here.** The refusal a bound of
- * ADR-0165 D6 hands over in place of a dispatch, and the spelling of the
- * reasons a run is skipped for, are not part of this contract yet: they are
- * declared by the changes that build the bounds and the run's status, beside
- * their first caller.
+ * **Two hand-overs.** A save that starts a run is handed over as a message
+ * ({@link IAgentRunDispatcher.dispatch}). A save that would have started one
+ * but is stopped by a bound of ADR-0165 D6 the reader asks itself — the same
+ * agent ({@link AgentRunRefusalBound} `'same_agent'`) or the chain's cap
+ * (`'chain_cap'`) — is handed over as a refusal in place of the message
+ * ({@link IAgentRunDispatcher.refuse}), so that the host records it as a
+ * skipped run with its reason (ADR-0165 D3, "A refusal is handed over the
+ * same way"). The third bound, the rate, is the host's own to judge at the
+ * start of a run, and the full list of reasons a run is skipped for, with
+ * their spelling, belongs to the run's status, not to this contract.
  *
  * The runner, the model calls, the budget, the plan gate and
  * the identity a run takes are all the host's (ADR-0165 D4, D5; the commercial
@@ -35,8 +40,8 @@
  *  - It hands over after the unit of work the save ran in commits, and never
  *    for a unit that rolled back, so the record the message names is the
  *    committed one.
- *  - It hands over at most once per agent per committed save, and replays
- *    nothing: a save made while no dispatcher was registered is not handed
+ *  - It hands over at most once per agent per committed save — a message or
+ *    a refusal, never both — and replays nothing: a save made while no dispatcher was registered is not handed
  *    over later, and a process that dies between the commit and the hand-over
  *    loses that message.
  *  - It does not wait for the run: {@link IAgentRunDispatcher.dispatch} is a
@@ -53,6 +58,8 @@
  * never the row.
  */
 
+import type { AgentChain } from '../kernel/execution-context.zod';
+
 /**
  * The save a message reports: `create` after an insert, `update` after an
  * update. An agent trigger's `on: 'write'` hands over whichever of the two the
@@ -62,12 +69,50 @@ export type AgentRunDispatchEvent = 'create' | 'update';
 
 /**
  * The agent chain the triggering write carried, when it carried one
- * (ADR-0165 D6). Opaque in this release: the chain's envelope key, its members
- * and the code that stamps and carries it are declared by the chain's own
- * change, and nothing in this release produces one, so no message carries
- * `chain` yet. A host passes it back unread to the run it starts.
+ * (ADR-0165 D6): the write's `ExecutionContext.agentChain`, as its hook saw it
+ * (`HookContext.provenance.agentChain`). A host hands it to the run it starts,
+ * which continues it — the same `rootRunId`, `length` one more, and the run's
+ * own `runId` and `agentId` — and stamps the continued chain on every write
+ * the run makes (`resolveAgentAccountRunContext` in `@objectstack/core` does
+ * that for a background run's envelope).
  */
-export type AgentRunChain = Readonly<Record<string, unknown>>;
+export type AgentRunChain = Readonly<AgentChain>;
+
+/**
+ * [ADR-0165 D6, bound 2] The cap on a chain's length: a write whose chain
+ * already holds this many agent runs starts no agent. Five runs — the first,
+ * and four hand-overs. A constant, not a setting (ADR-0165 D6, "the cap and
+ * the rate are constants in the first cut").
+ */
+export const AGENT_CHAIN_MAX_RUNS = 5;
+
+/**
+ * Which bound of ADR-0165 D6 stopped a save that would otherwise have started
+ * an agent's run:
+ *
+ *  - `'same_agent'` — bound 1: the write's chain names this agent as the
+ *    agent of the run nearest to it (`chain.agentId`). Only the nearest run is
+ *    read: agent A, then B, then A again is a hand-over back, and is counted
+ *    by the cap instead;
+ *  - `'chain_cap'` — bound 2: the write's chain already holds
+ *    {@link AGENT_CHAIN_MAX_RUNS} runs.
+ *
+ * Asked in that order, so a write that meets both is refused by bound 1.
+ */
+export type AgentRunRefusalBound = 'same_agent' | 'chain_cap';
+
+/**
+ * A refusal: the save a bound stopped, handed over in place of a dispatch so
+ * that the host records a skipped run with its reason. The same ids a message
+ * carries, the chain the triggering write carried (always present: only a
+ * chain is bounded), and the bound that refused.
+ */
+export interface AgentRunRefusal extends AgentRunDispatch {
+  /** The agent chain the triggering write carried. */
+  readonly chain: AgentRunChain;
+  /** The bound that stopped the save. */
+  readonly bound: AgentRunRefusalBound;
+}
 
 /** One hand-over: the ids of a committed save that starts an agent's run. */
 export interface AgentRunDispatch {
@@ -96,6 +141,14 @@ export interface IAgentRunDispatcher {
    * here. Called once the save's unit of work has committed.
    */
   dispatch(message: AgentRunDispatch): void | Promise<void>;
+  /**
+   * Accept one refusal and return: record it as a skipped run with its
+   * reason, and start nothing. Called once the save's unit of work has
+   * committed, in place of {@link dispatch}, under the same promises: never
+   * for a unit that rolled back, at most once per agent per committed save,
+   * and nothing it answers or throws fails the save.
+   */
+  refuse(refusal: AgentRunRefusal): void | Promise<void>;
 }
 
 /**

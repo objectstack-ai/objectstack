@@ -53,9 +53,11 @@ import { declaredUserMessage, strandedDecisionDetails, sendError as sendEnvelope
 // object's own declaration, read where the object reads it, and not a second
 // list kept beside it.
 import {
+    APPROVAL_DECIDER_CREDENTIAL,
     APPROVAL_RECORD_LOCKS_MAX_RECORD_IDS,
     APPROVAL_STATUSES,
     type ApprovalStatus,
+    type DeciderCredential,
 } from '@objectstack/spec/contracts';
 import {
     classifiedRefusalAnswer,
@@ -601,6 +603,22 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
     // the caller's email, which the Console legitimately sends. It is
     // forwarded rather than dropped for exactly those cases; naming anyone
     // else is `FORBIDDEN` at the service, never here.
+    //
+    // [ADR-0165 D6] The decision context carries which credential admitted
+    // the caller (`APPROVAL_DECIDER_CREDENTIAL`): a signed-in session or an
+    // API key, as the shared request resolver told this server
+    // (`__admittedBy`, set from `onAdmission`), never read from the request.
+    // The service names it beside the decider, and a session's decision ends
+    // the run's agent chain where a key's keeps it. The send-back (revise)
+    // route below marks its context the same way. A context that says
+    // neither is handed on unmarked, and the chain is kept.
+    const decisionContextOf = (context: unknown): any => {
+        const base = (context ?? {}) as Record<string, unknown>;
+        const admittedBy = base.__admittedBy;
+        const credential: DeciderCredential | undefined =
+            admittedBy === 'session' ? 'session' : admittedBy === 'api_key' ? 'api_key' : undefined;
+        return credential ? { ...base, [APPROVAL_DECIDER_CREDENTIAL]: credential } : base;
+    };
     const decisionRoute = (decision: 'approve' | 'reject') => {
         this.routeManager.register({
             method: 'POST',
@@ -623,7 +641,7 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
                             // service validates keys against the node's
                             // `decisionOutputs` whitelist before any write.
                             outputs: body.outputs,
-                        }, context ?? {});
+                        }, decisionContextOf(context));
                         res.json(out);
                     } catch (err: any) {
                         if (handleApprovalError(res, err)) return;
@@ -709,10 +727,12 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
     };
     flowMoveRoute('revise', (svc, id, body, context) => {
         if (typeof svc.sendBack !== 'function') throw new Error('VALIDATION_FAILED: revise is not supported');
+        // [ADR-0165 D6] A send-back is marked as a decision is: a signed-in
+        // sender's ends the run's agent chain, a key's keeps it.
         return svc.sendBack(id, {
             actorId: body.actorId ?? body.actor_id ?? context?.userId,
             comment: body.comment,
-        }, context);
+        }, decisionContextOf(context));
     });
     flowMoveRoute('resubmit', (svc, id, body, context) => {
         if (typeof svc.resubmit !== 'function') throw new Error('VALIDATION_FAILED: resubmit is not supported');

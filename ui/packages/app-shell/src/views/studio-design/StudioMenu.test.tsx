@@ -360,13 +360,15 @@ describe('a package that holds nothing yet (objectstack#37201)', () => {
       'type:report',
       'type:form',
       'type:flow',
+      // objectstack#41283 — rewritten on purpose: 访问总览 Access overview leads Access, 常用; it lists no type, so it is never empty.
+      'accessOverview',
       'type:permission',
       'type:position',
       'type:agent',
       'type:tool',
       'type:skill',
     ]);
-    for (const k of common) expect(entry(k)).toHaveAttribute('data-empty', 'true');
+    for (const k of common.filter((key) => key !== 'accessOverview')) expect(entry(k)).toHaveAttribute('data-empty', 'true');
     expect(screen.queryByTestId('studio-menu-entry-type:hook')).toBeNull();
     expect(screen.queryByTestId('studio-menu-entry-type:assignment_rule')).toBeNull();
   });
@@ -383,14 +385,16 @@ describe('dataset and position are 常用, placed by name (objectstack#37564, AD
     reads.entries = [{ type: 'dataset', domain: 'data' }, ...SERVED];
     renderAt(`/studio/${PKG}/data`);
     expect(keysIn('studio-menu-group-data')).toEqual(['type:object', 'type:dataset']);
-    expect(keysIn('studio-menu-group-security')).toEqual(['type:permission', 'type:position']);
+    // objectstack#41283 — rewritten on purpose: 访问总览 Access overview leads the group.
+    expect(keysIn('studio-menu-group-security')).toEqual(['accessOverview', 'type:permission', 'type:position']);
     expect(foldRegion().contains(entry('type:dataset'))).toBe(false);
     expect(foldRegion().contains(entry('type:position'))).toBe(false);
     // The package holds none of either: drawn all the same, as any empty 常用 type is.
     expect(entry('type:dataset')).toHaveAttribute('data-empty', 'true');
     expect(entry('type:position')).toHaveAttribute('data-empty', 'true');
     expect(entry('type:dataset')).toHaveAttribute('href', `/studio/${PKG}/metadata/dataset?package=${PKG}`);
-    expect(entry('type:position')).toHaveAttribute('href', `/studio/${PKG}/metadata/position?package=${PKG}`);
+    // objectstack#41283 — rewritten on purpose: on a package, position opens Access's own section. It was `/metadata/position?package=`.
+    expect(entry('type:position')).toHaveAttribute('href', `/studio/${PKG}/access-positions`);
   });
 
   it('CONTROL: a type the rule sorts 高级 stays inside the fold, and the UI group draws no dataset', () => {

@@ -80,8 +80,6 @@ export const zhCN: TranslationData = {
         nav_teams: { label: '团队' },
         nav_organizations: { label: '所有组织' },
         nav_invitations: { label: '邀请' },
-        nav_position_holders: { label: '岗位成员', keywords: ['岗位持有人'] },
-        nav_permission_set_assignment: { label: '权限集授权', keywords: ['权限集分配'] },
 
         nav_sharing_rules: { label: '共享规则' },
         nav_record_shares: { label: '共享明细', keywords: ['记录共享'] },
@@ -97,7 +95,9 @@ export const zhCN: TranslationData = {
         // the same case as the entry above; see `en.ts` (#31123).
         nav_scim_credentials: { label: 'SCIM 凭据' },
         nav_api_keys: { label: 'API 密钥' },
-        nav_access_directory: { label: '岗位与权限' },
+        nav_access_overview: { label: '访问总览' },
+        nav_access_positions: { label: '岗位', keywords: ['岗位成员'] },
+        nav_access_permission_sets: { label: '权限集', keywords: ['权限集授权'] },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in
@@ -183,6 +183,15 @@ export const zhCN: TranslationData = {
         nav_email_templates: { label: '邮件模板' },
       },
     },
+  },
+
+  // The package-name overlay Setup's installed-apps list and Studio's package
+  // switcher draw (`TranslationData.packages`). The workbench: same word as
+  // `apps.workbench.label`. Tasks and Notes: this bundle's sys_task and sys_note
+  // plural labels, joined as the language says "X and Y".
+  packages: {
+    'com.objectstack.workbench': { name: '工作台' },
+    'com.objectstack.platform-objects.work': { name: '任务和备忘' },
   },
 
   dashboards: {

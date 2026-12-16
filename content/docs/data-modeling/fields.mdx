@@ -250,7 +250,7 @@ order: Field.masterDetail('order', {
 | `lookupFilters` | `{ field, operator, value, orEmpty? }[]` | Base filters restricting which records are selectable (structured, picker-honored). `value` is a literal or a `{ $record }` reference — see below |
 | `dependsOn` | `(string \| { field, param? })[]` | Sibling fields that scope the candidates by equality; the picker is gated until they are set |
 | `deleteBehavior` | `enum` | `'set_null'`, `'cascade'`, `'restrict'` |
-| `inlineEdit` | `'grid' \| 'form'` | Form factor of the child rows on the parent create/edit form: `'grid'` or `'form'`; left out, it is picked from the child's shape (a boolean is refused at parse). The form inlines the child only where a field group of the parent names it (`fieldGroups[].relatedList`); `inlineEdit` alone inlines nothing |
+| `inlineEdit` | `'grid' \| 'form'` | Form factor of the child rows on the parent create/edit form: `'grid'` or `'form'`; left out, it is `'grid'`, whatever the child's fields (a boolean is refused at parse). The form inlines the child only where a field group of the parent names it (`fieldGroups[].relatedList`); `inlineEdit` alone inlines nothing |
 | `inlineColumns` | `array` | Optional explicit columns for the inline grid |
 | `inlineAmountField` | `string` | Optional numeric child field for the inline running total |
 | `lookupAutofill` | `{ target, source, overwrite? }[]` | Fields of this object a pick fills from the picked record (single-value `lookup` / `master_detail` only) — see below |
@@ -725,10 +725,13 @@ quantity: Field.number({
 ```
 
 The server binds `parent` on the update path by reading the master the row
-points at (a repointing write is judged against the master it lands on), so the
-lock holds against a direct API call, not only in the grid.
+points at, so the lock holds against a direct API call, not only in the grid. A
+write that moves the row to another master is judged under both: the master it
+leaves and the master it lands on. The field is locked when its predicate is
+true under either, and a `master_detail` field that declares such a lock keeps
+the row where it is.
 
-Two rules make this predictable:
+Three rules make this predictable:
 
 - **Exactly one master.** `parent` resolves only when the object declares
   exactly one `master_detail` relationship. With none — or with two, where the
@@ -737,7 +740,12 @@ Two rules make this predictable:
 - **An unresolvable `parent` means locked, not open.** If the header cannot be
   read at write time, the field is treated as read-only rather than written. A
   lock the platform could not evaluate is never waived: that is what makes the
-  declaration a guarantee instead of a hint.
+  declaration a guarantee instead of a hint. The same holds for the master a
+  row leaves when the caller cannot read it.
+- **A field lock is not a document lock.** A `parent` lock covers the fields
+  that declare it, so a move that changes none of them still lands. To freeze a
+  whole document, header and lines together, declare
+  [`closedStates`](/docs/data-modeling/closed-states) on the header object.
 
 #### Cell formatting: `conditionalFormatting`
 

@@ -33,7 +33,7 @@ import {
   percentCellScale,
   resolveFieldCurrency,
 } from '@object-ui/fields';
-import { resolveFieldScale } from '@objectstack/spec/data';
+import { resolveFieldScale } from '@objectstack/spec/browser-safe';
 
 /** Minimal structural view of an object field definition. */
 export interface AuditFieldDef {

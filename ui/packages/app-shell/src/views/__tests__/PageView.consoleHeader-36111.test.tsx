@@ -15,6 +15,14 @@
  * - The floating 「Edit in studio」 pencil is the phone's alone; a phone keeps
  *   the face it had: no console header, the renderer's own title, the pencil.
  *
+ * objectstack#41435 (ADR-0167 D3) narrows the first two bullets to TOOLBAR
+ * pages. On a COLUMN page (`utility`, `home`, `app`) the page renderer draws
+ * the title, the page's one `h1`, first in its content column, and the header
+ * is the 44px bar naming the page as plain text: the route sets no
+ * `PageTitleHostContext` for it. Those cases are pinned below, beside the
+ * toolbar case; the column itself is pinned in `@object-ui/components`
+ * `page-content-column-41435`.
+ *
  * Real subjects: `PageView` and the real page renderer from
  * `@object-ui/components` (`page`, `page:header`, `element:text`), under a
  * router at the page's route. The shell's group is pinned in
@@ -124,27 +132,44 @@ describe('objectstack#36111 — a custom page opens with the console page header
     }
   });
 
-  it('a page with no header of its own: its name and description move into the console header, once', async () => {
+  it('a column page with no header of its own: the bar names it as plain text, the column holds its `h1` and description, once', async () => {
     mount(PLAIN);
     await screen.findByText('Body copy');
     const header = screen.getByTestId('page-header');
-    expect(within(header).getByRole('heading', { level: 1 }).textContent).toBe('Welcome');
-    expect(within(header).getByText('Where the team starts the day.')).toBeInTheDocument();
-    // The renderer draws neither a second time.
-    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(header).toHaveAttribute('data-posture', 'column');
+    expect(within(header).queryByRole('heading')).toBeNull();
+    expect(within(header).getByTestId('page-header-name').textContent).toBe('Welcome');
+    expect(within(header).queryByText('Where the team starts the day.')).toBeNull();
+    // The renderer draws the title and the description in the column, once.
+    const h1s = screen.getAllByRole('heading', { level: 1 });
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0].textContent).toBe('Welcome');
+    expect(header.contains(h1s[0])).toBe(false);
     expect(screen.getAllByText('Where the team starts the day.')).toHaveLength(1);
     // The header sits above the page's scroller, not inside it.
     expect(header.parentElement?.querySelector(':scope > .overflow-auto')).not.toBeNull();
   });
 
-  it('a page that authors a titled `page:header`: the console header names the page, the author\'s title stays as an `h2`', async () => {
+  it('a column page that authors a titled `page:header`: the author\'s title is the page\'s one `h1`, not stepped down', async () => {
     mount(AUTHORED);
     await screen.findByText('Body copy');
     const header = screen.getByTestId('page-header');
-    expect(within(header).getByRole('heading', { level: 1 }).textContent).toBe('Contact Form');
-    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole('heading', { level: 2, name: 'Get in touch' })).toBeInTheDocument();
+    expect(within(header).queryByRole('heading')).toBeNull();
+    expect(within(header).getByTestId('page-header-name').textContent).toBe('Contact Form');
+    const h1s = screen.getAllByRole('heading', { level: 1 });
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0].textContent).toBe('Get in touch');
+    expect(screen.queryByRole('heading', { level: 2, name: 'Get in touch' })).toBeNull();
     expect(screen.getByText('We answer within a day.')).toBeInTheDocument();
+  });
+
+  it('a toolbar page (`record`) keeps the header above: its name in the header\'s `h1`, once', async () => {
+    mount({ ...PLAIN, name: 'welcome_record', type: 'record' });
+    await screen.findByText('Body copy');
+    const header = screen.getByTestId('page-header');
+    expect(header).toHaveAttribute('data-posture', 'row');
+    expect(within(header).getByRole('heading', { level: 1 }).textContent).toBe('Welcome');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
   it('the shell\'s button group sits at the header\'s right once the shell turns it on, and nowhere while it is off', async () => {

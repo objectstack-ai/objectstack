@@ -54,7 +54,7 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { useMetadata } from '@object-ui/react';
 import { useAdapter } from '../../providers/AdapterProvider.js';
-import { PageHeader } from '../../layout/PageHeader.js';
+import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import { formatMetadataError } from '@object-ui/data-objectstack';
 import { AUTHORING_CAPABILITY } from '../../hooks/useCanAuthorMetadata.js';
@@ -205,13 +205,16 @@ export function PublicFormsSetupPage() {
   const { hasCapabilities } = usePermissions();
   const allowed = hasCapabilities([PUBLIC_FORMS_CAPABILITY]);
   return (
-    <div data-testid="public-forms-setup-page">
-      <PageHeader
-        title={t('publicFormsSetup.title')}
-        subtitle={t('publicFormsSetup.subtitle')}
-        icon={<FormInput className="h-4 w-4" aria-hidden="true" />}
-      />
-      <div className="space-y-4 p-4 sm:p-6">
+    // ADR-0167 D1 (objectstack#41436): a settings page is a column page, its
+    // title the one `h1` in a centred 960px column (it holds a table); the bar names it.
+    <ConsoleColumnPage
+      title={t('publicFormsSetup.title')}
+      subtitle={t('publicFormsSetup.subtitle')}
+      icon={<FormInput className="h-4 w-4" aria-hidden="true" />}
+      width={960}
+      bodyClassName="space-y-4"
+      data-testid="public-forms-setup-page"
+    >
         {allowed ? (
           <PublicFormsSetupBody />
         ) : (
@@ -219,8 +222,7 @@ export function PublicFormsSetupPage() {
             <AlertDescription>{t('publicFormsSetup.notAllowed')}</AlertDescription>
           </Alert>
         )}
-      </div>
-    </div>
+    </ConsoleColumnPage>
   );
 }
 

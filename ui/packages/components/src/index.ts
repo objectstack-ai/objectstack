@@ -104,6 +104,13 @@ export type { DisabledReason } from './renderers/action/disabled-reason';
 // card shows the span the page renderer draws, from this one table, not a copy.
 export { pageBlockSpan, isPageRailRegion, PAGE_BLOCK_SPANS } from './renderers/layout/page-block-span';
 export type { PageBlockSpan } from './renderers/layout/page-block-span';
+// The `alert` severity -> status pair map (ADR-0167 D5), one source for the alert block and the record page banner.
+export { SEVERITY_CLASSES as ALERT_SEVERITY_CLASSES } from './renderers/data-display/alert';
+// The content column a page is drawn in (ADR-0167 D2, objectstack#41435): 720px,
+// or 960px when the page holds a block of `PAGE_TABLE_BLOCK_TYPES`. Exported so
+// the Studio page designer draws the width the page renderer draws.
+export { pageColumnWidth, PAGE_TABLE_BLOCK_TYPES, PAGE_COLUMN_TYPES } from './renderers/layout/page-block-span';
+export type { PageColumnWidth } from './renderers/layout/page-block-span';
 
 // The posture of the page region a block renders in, measured by the page
 // renderer (objectui#12703): `compact` when the region is narrower than half

@@ -181,6 +181,9 @@ const RECIPES: Record<string, Recipe> = {
   aggregateGroups: { invoke: (b) => b.aggregateGroups('vault', { aggregations: [{ function: 'count', alias: 'n' }], orderBy: [] }), writesRecords: false },
   // [#35138] The caller's locale codes: no engine read, no record.
   userTextLocales: { invoke: (b) => b.userTextLocales(), writesRecords: false },
+  // [ADR-0151 D3 rule 3] The principal's kind and delegator, for the delete
+  // tools' caller gate: no engine read, no record.
+  callerPrincipal: { invoke: (b) => b.callerPrincipal(), writesRecords: false },
 
   // ── write faces: an engine write result rides (or could ride) the response ──
   create: { invoke: (b) => b.create('vault', { name: CONTROL }), writesRecords: true },

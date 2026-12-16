@@ -7,12 +7,28 @@
 ## TypeScript Usage
 
 ```typescript
-import { AuthGateCodeSchema, AuthGateScopeSchema, ExecutionContextSchema, PermissionSetAddressSchema } from '@objectstack/spec/kernel';
-import type { AuthGateCode, AuthGateScope, ExecutionContext, PermissionSetAddress } from '@objectstack/spec/kernel';
+import { AgentChainSchema, AuthGateCodeSchema, AuthGateScopeSchema, ExecutionContextSchema, PermissionSetAddressSchema } from '@objectstack/spec/kernel';
+import type { AgentChain, AuthGateCode, AuthGateScope, ExecutionContext, PermissionSetAddress } from '@objectstack/spec/kernel';
 
 // Validate data
-const result = AuthGateCodeSchema.parse(data);
+const result = AgentChainSchema.parse(data);
 ```
+
+---
+
+## AgentChain
+
+The agent chain a write descends from (ADR-0165 D6): the first run of the chain, the run this write descends from most directly and its agent, and how many runs the chain holds. Provenance, server-constructed, never an authorization input.
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **rootRunId** | `string` | ✅ | The id of the first agent run of the chain: the run that started it, whose own write carried no chain. |
+| **runId** | `string` | ✅ | The id of the agent run this write descends from most directly. Equal to `performedBy.runId` on that run's own writes. |
+| **agentId** | `string` | ✅ | The agent definition that run ran (its `name`). Equal to `performedBy.agentId` on that run's own writes. The agent record trigger does not start this agent off a write that carries the chain. |
+| **length** | `integer` | ✅ | How many agent runs the chain holds so far, the run in `runId` included: 1 for a chain a run started, one more for each run that continued it. The agent record trigger starts no agent off a write whose chain has reached the cap. |
+
 
 ---
 
@@ -71,6 +87,7 @@ const result = AuthGateCodeSchema.parse(data);
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
 | **flowRootRunId** | `string` | optional |  |
+| **agentChain** | `{ rootRunId: string; runId: string; agentId: string; length: integer }` | optional | The agent chain a write descends from (ADR-0165 D6): the first run of the chain, the run this write descends from most directly and its agent, and how many runs the chain holds. Provenance, server-constructed, never an authorization input. |
 | **approvalRestoreRequestId** | `string` | optional |  |
 | **approvalRestoreFlowName** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
@@ -102,6 +119,15 @@ The address of one granted permission set (ADR-0150 D3): the package that holds 
 | :--- | :--- | :--- | :--- |
 | **packageId** | `string \| null` | ✅ | The package that holds the permission set, a non-empty package id; `null` for a set no package holds (environment-authored, or registered by the platform). Always present: an address names its holder. |
 | **name** | `string` | ✅ | The permission set's name, as its holder declares it (never rewritten or prefixed). |
+
+### Nested Shape: `ExecutionContext.agentChain`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **rootRunId** | `string` | ✅ | The id of the first agent run of the chain: the run that started it, whose own write carried no chain. |
+| **runId** | `string` | ✅ | The id of the agent run this write descends from most directly. Equal to `performedBy.runId` on that run's own writes. |
+| **agentId** | `string` | ✅ | The agent definition that run ran (its `name`). Equal to `performedBy.agentId` on that run's own writes. The agent record trigger does not start this agent off a write that carries the chain. |
+| **length** | `integer` | ✅ | How many agent runs the chain holds so far, the run in `runId` included: 1 for a chain a run started, one more for each run that continued it. The agent record trigger starts no agent off a write whose chain has reached the cap. |
 
 
 ---

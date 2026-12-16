@@ -170,3 +170,75 @@ describe('#25905 — a shipped body observes ctx.provenance across the sandbox b
     expect(noise?.tablesSeen() ?? ['no capture was installed']).toEqual([]);
   }, 30000);
 });
+
+/**
+ * [ADR-0165 D6] The agent chain on the sandbox face: a lowered body reads
+ * `ctx.provenance.agentChain` as an in-process handler reads it, frozen, in
+ * its declared shape only. A malformed chain stays off the body's face (the
+ * agent record trigger, in process, is the one that fails closed on it), and
+ * a write no agent run led to carries none.
+ */
+describe('[ADR-0165 D6] a shipped body observes ctx.provenance.agentChain', () => {
+  let engine: ObjectQL | null = null;
+  let dir: string | null = null;
+
+  afterEach(async () => {
+    try { await engine?.destroy(); } catch { /* noop */ }
+    engine = null;
+    if (dir) { rmSync(dir, { recursive: true, force: true }); dir = null; }
+  });
+
+  const CHAIN_PROBE = `
+    var chain = ctx.provenance ? ctx.provenance.agentChain : undefined;
+    if (chain && typeof chain === 'object') {
+      try { chain.length = 99; } catch (e) {}
+      try { chain.agentId = 'drifted'; } catch (e) {}
+    }
+    ctx.log.info('probe', {
+      event: ctx.event,
+      name: ctx.input ? ctx.input.name : null,
+      chainType: typeof chain,
+      chain: chain && typeof chain === 'object' ? { rootRunId: chain.rootRunId, runId: chain.runId, agentId: chain.agentId, length: chain.length } : null,
+    });
+  `;
+
+  it('carries a well-formed chain frozen, and nothing for a malformed one or a write with none', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'os-40915-'));
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(dir, 'data.sqlite') }, useNullAsDefault: true });
+    const noise = captureExpectedReadRefusals([ABSENT_TENANCY_TABLE]);
+    noise.captureDriver(driver);
+    await driver.initObjects([ACCOUNT]);
+    engine = new ObjectQL();
+    noise.captureEngine(engine);
+    engine.registerDriver(driver, true);
+    await engine.init();
+    engine.registry.registerObject(ACCOUNT as any, 'probe');
+
+    const seen: any[] = [];
+    const logger = { debug: () => {}, info: (_msg: string, meta?: any) => { seen.push(meta); }, warn: () => {}, error: () => {} };
+    engine.setDefaultBodyRunner(hookBodyRunnerFactory(new QuickJSScriptRunner(), { ql: engine, appId: 'probe', logger }));
+    const inProcess: unknown[] = [];
+    engine.registerHook('afterInsert', async (ctx: any) => { inProcess.push(ctx.provenance?.agentChain); }, { object: 'probe_prov_account' });
+    bindHooksToEngine(engine, [{
+      name: 'probe_agent_chain',
+      object: 'probe_prov_account',
+      events: ['afterInsert'],
+      body: { language: 'js', source: CHAIN_PROBE, capabilities: ['log'] },
+    } as any], { packageId: 'probe' });
+
+    const chain = { rootRunId: 'run_1', runId: 'run_2', agentId: 'triage', length: 2 };
+    await engine.insert('probe_prov_account', { name: 'chained' }, { context: { userId: 'u_probe', isSystem: true, agentChain: chain } } as any);
+    await engine.insert('probe_prov_account', { name: 'malformed' }, { context: { userId: 'u_probe', isSystem: true, agentChain: null } } as any);
+    await engine.insert('probe_prov_account', { name: 'plain' }, { context: { userId: 'u_probe', isSystem: true } } as any);
+
+    expect(seen.map((o) => [o.name, o.chainType, o.chain])).toEqual([
+      // Read after the body tried to drift two members: frozen, neither moved.
+      ['chained', 'object', chain],
+      ['malformed', 'undefined', null],
+      ['plain', 'undefined', null],
+    ]);
+    // The in-process face of the same writes: the chain, the malformed value as it is, nothing.
+    expect(inProcess).toEqual([chain, null, undefined]);
+    expect(noise.tablesSeen()).toEqual([]);
+  }, 30000);
+});

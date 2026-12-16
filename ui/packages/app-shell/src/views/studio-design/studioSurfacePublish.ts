@@ -20,7 +20,7 @@ import {
   formatMetadataError,
 } from '@object-ui/data-objectstack';
 import type { MetadataClient } from '@object-ui/data-objectstack';
-import { canonicalMetaUrlType } from '@objectstack/spec/shared';
+import { canonicalMetaUrlType } from '@objectstack/spec/browser-safe';
 import { toast } from 'sonner';
 import type { UsePendingDraftsResult } from '../../preview/usePendingDrafts.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';

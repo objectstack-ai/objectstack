@@ -80,8 +80,6 @@ export const jaJP: TranslationData = {
         nav_teams: { label: 'チーム' },
         nav_organizations: { label: 'すべての組織' },
         nav_invitations: { label: '招待' },
-        nav_position_holders: { label: 'ポジションのメンバー', keywords: ['ポジション保持者'] },
-        nav_permission_set_assignment: { label: '権限セットの付与', keywords: ['権限セットの割り当て'] },
 
         nav_sharing_rules: { label: '共有ルール' },
         nav_record_shares: { label: '共有の明細', keywords: ['レコード共有'] },
@@ -97,7 +95,9 @@ export const jaJP: TranslationData = {
         // the same case as the entry above; see `en.ts` (#31123).
         nav_scim_credentials: { label: 'SCIM 資格情報' },
         nav_api_keys: { label: 'API キー' },
-        nav_access_directory: { label: '役職と権限' },
+        nav_access_overview: { label: 'アクセス概要' },
+        nav_access_positions: { label: '役職', keywords: ['ポジションのメンバー'] },
+        nav_access_permission_sets: { label: '権限セット', keywords: ['権限セットの付与'] },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in
@@ -178,6 +178,15 @@ export const jaJP: TranslationData = {
         nav_email_templates: { label: 'メールテンプレート' },
       },
     },
+  },
+
+  // The package-name overlay Setup's installed-apps list and Studio's package
+  // switcher draw (`TranslationData.packages`). The workbench: same word as
+  // `apps.workbench.label`. Tasks and Notes: this bundle's sys_task and sys_note
+  // plural labels, joined as the language says "X and Y".
+  packages: {
+    'com.objectstack.workbench': { name: 'ワークベンチ' },
+    'com.objectstack.platform-objects.work': { name: 'タスクとメモ' },
   },
 
   dashboards: {

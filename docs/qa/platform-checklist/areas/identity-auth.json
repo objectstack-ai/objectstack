@@ -1364,10 +1364,10 @@
     },
     {
       "id": "identity-auth.linked-accounts-social",
-      "title": "Linked accounts: link a social/OIDC identity through the redirect round-trip → a sys_account row appears in mine-view; unlink removes it; provider-less boot degrades honestly",
+      "title": "Linked accounts: the Account app's Linked Accounts page lists the person's sign-in methods (the password row shown, never unlinkable); a served social/OIDC method links on the person's own press → a sys_account row; unlink removes it; a ?link= arrival and a refused signup_disabled sign-in lead there; a provider-less boot offers nothing to link",
       "since": "v16",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P2",
       "surface": "mixed",
       "personas": ["a signed-in user linking a second identity", "the same user after unlinking"],
@@ -1376,7 +1376,8 @@
         "requires": [
           "at least one social/OIDC provider configured (socialProviders or oidcProviders) so the link door has a provider to dance with — stock showcase ships none, so the runtime fixture below supplies one. A social provider has an env and settings door (google_enabled / google_client_id / google_client_secret, OS_AUTH_GOOGLE_ENABLED, GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET, packages/plugins/plugin-auth/src/auth-plugin.ts) but needs real client credentials; oidcProviders has none",
           "RUNTIME FIXTURE — a local OIDC provider (proved by run #21845; a test fixture in the run's scratch dir, ⛔ never committed and never a product change): a localhost authorization-code + PKCE OpenID provider serving discovery (/.well-known/openid-configuration), authorize, token, userinfo and jwks, registered with the auth service through its public config patch from a scratch app plugin — call the auth manager's applyConfigPatch({ oidcProviders: [ { the local provider's id, discovery URL, client id/secret } ] }). The 'auth:configure' hook is NOT usable for this: it fires before a scratch app plugin can contribute. The provider must be up, and the patch applied, before the first auth request (better-auth is built lazily on that request). Its test identity must carry the CALLER's email: the link door refuses a provider identity whose email differs from the signed-in user's (the callback ends in error=email_does_not_match)",
-          "the Account app's 'Linked Accounts' surface (nav_account_linked → sys_account) reachable"
+          "the Account app's Linked Accounts page reachable: nav_account_linked → the account:linked_accounts console page (/_console/apps/account/component/account/linked_accounts), gated on sys_account being registered (requiresObject)",
+          "for acceptance[7] only: the local OIDC provider's entry carries disableSignUp: true (ADR-0166 D2, OidcProviderConfig), and its test identity is linked to no account here, so its sign-in is refused with error=signup_disabled; the caller also has another way in (a password)"
         ],
         "knownGaps": [
           "CLOSED for runs by the local OIDC provider in requires (#21845): stock showcase ships no social/OIDC IdP, so linking is not drivable without it — the same fixture class as identity-auth.sso-enforced-first-paint / oauth-app-consent-loop. A run states that its link clauses rest on the local provider; the provider-less clause (acceptance[3]) runs on a boot WITHOUT the fixture",
@@ -1384,36 +1385,38 @@
         ]
       },
       "steps": [
-        "as a signed-in user, open the Account app → Linked Accounts (sys_account `mine` view, filter user_id={current_user_id}); screenshot the initial link set",
-        "link through the AUTHENTICATED link door: with the user's session, POST /api/v1/auth/link-social {provider: '<the local provider id>', callbackURL: '<origin>/_console/apps/account/sys_account'} — it answers the provider's authorization URL; navigate the browser to that returned URL (full-page navigation, NOT XHR, so the OAuth round-trip and its state cookie work), complete the provider round-trip and land back on Linked Accounts — the callbackURL above lands on the sys_account list's 'All' tab, not the caller's own view, so read the new row from the mine view (steps[2]), not from where the callback lands. ⛔ Do not link through the sign-in door (/api/v1/auth/sign-in/social): that signs in, it does not link to the current user",
-        "confirm a sys_account row now exists for that provider in the caller's mine-view (provider_id = the provider, user_id = the caller) — (provider_id, account_id) is the whole account identity; there is no issuer to check, sys_account.issuer retired with better-auth 1.7.3 (packages/spec/src/migrations/entries/semantic/18.sys-account-issuer-retired.ts)",
-        "unlink it: the unlink_account row action, which the console posts to the action door POST /api/v1/actions/sys_account/unlink_account (ui/packages/app-shell/src/utils/apiActionDoor.ts) and the server forwards to POST /api/v1/auth/unlink-account; the direct auth door answers too. Either way accountId = the sys_account ROW id (better-auth 1.7 keys on the row id); confirm the row is gone from mine-view",
-        "both-sides / degradation: on a boot with NO provider configured, confirm the Linked Accounts surface degrades honestly — any link affordance is absent or names the missing provider, rather than offering a link that dead-ends (open-edition honest-degradation posture)",
-        "confirm sys_account is read-only over the data API — a forged direct insert/delete is refused (apiMethods ['get','list'] — declared in sys-account.object.ts and served so by the meta read; the read-family export route passes that method gate and meets its own check instead, export 403 EXPORT_NOT_PERMITTED, never 405; writes 405. There is no aggregate route on the data door at this base: GET /api/v1/data/sys_account/aggregate reads 'aggregate' as a record id (404 RECORD_NOT_FOUND) and POST …/aggregate answers 405 METHOD_NOT_ALLOWED, neither of them a write door)"
+        "as a signed-in user with a password, open the Account app → Linked Accounts (/_console/apps/account/component/account/linked_accounts); the page reads GET /api/v1/auth/list-accounts and /api/v1/auth/config. Screenshot it: 'Your sign-in methods' holds a Password row with no Unlink (its note says it is not a linked account) and each linked identity with an Unlink button; 'Sign-in methods you can link' holds each served method not yet linked, with a Link button",
+        "link from the page: press Link on the local provider's row. The page posts POST /api/v1/auth/link-social {provider: '<the local provider id>', callbackURL: the page, errorCallbackURL: the page with ?link=<the provider id>} with the user's session and navigates to the URL it answers (full-page navigation, so the OAuth round-trip and its state cookie work); complete the provider round-trip and land back on the page, where the provider now sits under 'Your sign-in methods'. ⛔ Do not link through the sign-in door (/api/v1/auth/sign-in/social): that signs in, it does not link to the current user",
+        "confirm a sys_account row now exists for that provider: GET /api/v1/auth/list-accounts (or the data door's sys_account mine view) shows provider_id = the provider, user_id = the caller — (provider_id, account_id) is the whole account identity; there is no issuer to check, sys_account.issuer retired with better-auth 1.7.3 (packages/spec/src/migrations/entries/semantic/18.sys-account-issuer-retired.ts)",
+        "unlink it from the page: press Unlink on the row; the dialog names the method and the account; confirm. The page posts POST /api/v1/auth/unlink-account {accountId: the sys_account ROW id} (better-auth 1.7 keys on the row id) and reads the list again; confirm the row is gone from the page and from list-accounts. On a session older than better-auth's fresh age (one day by default) the unlink answers 403 SESSION_NOT_FRESH: the page says nothing changed and offers Sign in again, which signs out and returns to the page after the next sign-in. With one way in left (no password, one linked identity) the Unlink button is disabled and the row says why",
+        "both-sides / degradation: on a boot with NO provider configured, confirm the page's 'Sign-in methods you can link' says the system offers none and draws no Link button (open-edition honest-degradation posture)",
+        "confirm sys_account is read-only over the data API — a forged direct insert/delete is refused (apiMethods ['get','list'] — declared in sys-account.object.ts and served so by the meta read; the read-family export route passes that method gate and meets its own check instead, export 403 EXPORT_NOT_PERMITTED, never 405; writes 405. There is no aggregate route on the data door at this base: GET /api/v1/data/sys_account/aggregate reads 'aggregate' as a record id (404 RECORD_NOT_FOUND) and POST …/aggregate answers 405 METHOD_NOT_ALLOWED, neither of them a write door)",
+        "arrivals (ADR-0166 D3, D6 T2): open /_console/apps/account/component/account/linked_accounts?link=<the local provider id> while it is not linked — a card asks 'Link <provider>?' naming the account, and nothing is posted to link-social until Link <provider> is pressed; 'Not now' only takes ?link= off the address. Open ?link= (empty): an info alert points at the list. Open ?link=<an id the deployment does not serve>: an alert says no link was started and the value is not shown. Open ?error=account_already_linked_to_different_user&link=<the provider id>: a destructive alert titled '<provider> was not linked' with the sign-in page's sentence for that code, and no confirm card",
+        "refused sign-in (ADR-0166 D3): signed out, on the login page sign in with the local provider whose entry carries disableSignUp: true and whose identity is linked to no account (fixtures.requires[3]); the callback lands on /login?error=signup_disabled&link=<the provider id>, and the banner names the provider and says to sign in another way first. Sign in with the password: the console lands on Linked Accounts with ?link=<the provider id>, where step [6]'s card asks before anything links. With the provider as the only way in, the banner says to ask an administrator instead"
       ],
       "acceptance": [
         {
           "clause": "linking a social identity creates a sys_account row in the caller's mine-view after the redirect round-trip completes",
           "oracle": "api",
-          "verify": "GET /api/v1/data/sys_account (mine view) after the link shows a new row with provider_id = the provider and user_id = the caller; a row with no issuer is the healthy shape, never a FAIL — the column is retired",
+          "verify": "GET /api/v1/auth/list-accounts (or the sys_account mine view) after the link shows a new row with provider_id = the provider and user_id = the caller; a row with no issuer is the healthy shape, never a FAIL — the column is retired",
           "evidence": "the post-link mine-view read"
         },
         {
-          "clause": "the link surface renders the caller's own links only (mine-view scoped) — screenshot-confirmed",
+          "clause": "the Linked Accounts page renders the caller's own sign-in methods only, the password row drawn as 'Password' with no Unlink — screenshot-confirmed",
           "oracle": "screenshot",
-          "verify": "Linked Accounts shows the caller's provider rows; a different user's links are not present",
+          "verify": "Linked Accounts shows the caller's Password row (no Unlink) and provider rows; a different user's links are not present",
           "evidence": "the Linked Accounts screenshot"
         },
         {
-          "clause": "unlink removes the row: unlink_account keyed on the sys_account row id deletes exactly that link from mine-view",
+          "clause": "unlink removes the row: the page's Unlink, confirmed, posts /api/v1/auth/unlink-account keyed on the sys_account row id and deletes exactly that link",
           "oracle": "api",
-          "verify": "the unlink through the action door POST /api/v1/actions/sys_account/unlink_account (the console's) or POST /api/v1/auth/unlink-account, with the row's accountId; a follow-up mine-view read no longer contains it",
+          "verify": "the page's POST /api/v1/auth/unlink-account with the row's accountId answers 200 and a follow-up list-accounts read no longer contains it; the last way in is not offered (button disabled with its reason), and a 403 SESSION_NOT_FRESH is said as 'sign in again', not as a failure that changed something",
           "evidence": "the unlink response + the follow-up read"
         },
         {
-          "clause": "a provider-less boot degrades honestly: the link affordance is absent or names the missing provider — never a link affordance that dead-ends",
+          "clause": "a provider-less boot degrades honestly: the page offers no Link and says the system offers no other method — never a link affordance that dead-ends",
           "oracle": "screenshot",
-          "verify": "with no provider configured, the Linked Accounts surface shows no dead link action (or an explicit unavailable state). This does NOT discriminate on its own: sys_account carries no link action on ANY boot — link_social is retired (sys-account.object.ts: 'There is deliberately no LINK action') — so the affordance's absence is recorded, not scored as proof of degradation; a link affordance that appears and dead-ends is still the FAIL",
+          "verify": "with no provider configured, 'Sign-in methods you can link' shows its none-offered sentence and no Link button; a Link button that appears and dead-ends is the FAIL",
           "evidence": "the provider-less screenshot"
         },
         {
@@ -1421,19 +1424,43 @@
           "oracle": "api",
           "verify": "a forged POST/DELETE to /api/v1/data/sys_account returns 405 (apiMethods ['get','list'] — reads only; the aggregate and export read routes are not method-refused; identity write guard ADR-0092 D2)",
           "evidence": "the forged-write response"
+        },
+        {
+          "clause": "a ?link= arrival asks before linking: a served, unlinked method gets a confirm card and no link-social request is sent until the person presses it; an empty or unserved ?link= links nothing and never shows the value",
+          "oracle": "screenshot",
+          "verify": "the three arrivals of steps[6] each draw their card or alert; the network log shows no POST /api/v1/auth/link-social before the press, and the unserved value is absent from the page",
+          "evidence": "the three arrival screenshots + the network log"
+        },
+        {
+          "clause": "a refused link returns to the page and says so: '<provider> was not linked' with the sign-in page's sentence for the code",
+          "oracle": "screenshot",
+          "verify": "after a link the provider refuses (e.g. its identity carries another email: error=email_does_not_match), or by opening the page with that ?error= and ?link=, the destructive alert names the provider and the code's sentence, and no confirm card is drawn",
+          "evidence": "the refusal screenshot"
+        },
+        {
+          "clause": "a sign-in refused with signup_disabled names the provider on the login page and, after another sign-in, lands on Linked Accounts carrying it",
+          "oracle": "screenshot",
+          "verify": "steps[7]: the banner names the provider (or tells a person with no other way in to ask an administrator), and the post-sign-in address is the Linked Accounts page with ?link=<the provider id>",
+          "evidence": "the login banner screenshot + the landing address"
         }
       ],
       "negative": [
         "a link that appears in the UI but does not create a sys_account row (client-only) is a FAIL — the row is the durable identity link",
         "unlink that hides the row from the list but leaves the sys_account (so the provider still signs the user in) is a FAIL",
         "one user's identity links appearing in another's mine-view is an RLS FAIL",
-        "a provider-less boot offering a link affordance that navigates to a dead endpoint is a dishonest-degradation FAIL"
+        "a provider-less boot offering a link affordance that navigates to a dead endpoint is a dishonest-degradation FAIL",
+        "a Password row that offers Unlink, or a page that hides the password row, is a FAIL — the password is not a linked account and is managed on the profile page",
+        "a link-social request sent on arrival, before the person pressed Link, is a FAIL (ADR-0166 D6 T2)",
+        "an unserved ?link= or ?error= value shown on the page as it came is a FAIL"
       ],
       "traps": ["wrong-persona", "dispatcher-vs-hono-route", "hydration-race"],
       "source": [
-        "packages/platform-objects/src/identity/sys-account.object.ts#user_id (unlink_account → /api/v1/auth/unlink-account accountId=row id; mine view user_id={current_user_id} vs all_links; apiMethods ['get','list'])",
+        "packages/platform-objects/src/identity/sys-account.object.ts#user_id (mine view user_id={current_user_id} vs all_links; apiMethods ['get','list']; the admin's related list on the user page)",
+        "ui/packages/app-shell/src/console/linked-accounts/LinkedAccountsPage.tsx (the page) + linkedAccountsModel.ts (rows, offered methods, last way in, ?link= / ?error= arrivals)",
+        "ui/packages/auth/src/linkedAccounts.ts (listLinkedAccounts / unlinkAccount / linkSocialAccount over list-accounts, unlink-account, link-social; refusalReturnURL)",
+        "ui/apps/console/src/pages/auth/signupDisabledArrival.ts (the login page's signup_disabled sentence and its landing on Linked Accounts) + packages/plugins/plugin-auth/src/direct-sign-in.ts#DIRECT_SIGN_IN_LINK_PARAM (direct sign-in names its OAuth provider as ?link= on the error address)",
         "packages/plugins/plugin-auth/src/auth-route-ledger.ts#AUTH_ROUTE_LEDGER (POST link-social=auth.accounts.linkSocial, GET list-accounts=auth.accounts.list, POST unlink-account=auth.accounts.unlink — re-pointed #18104: linkSocial is a CLIENT METHOD name, carried in this file only inside a dotted string value)",
-        "packages/platform-objects/src/apps/account.app.ts#nav_account_linked (nav_account_linked → 'Linked Accounts' in the Account app, objectName sys_account — the user's surface this item drives)",
+        "packages/platform-objects/src/apps/account.app.ts#nav_account_linked (nav_account_linked → 'Linked Accounts' in the Account app, componentRef account:linked_accounts — the user's surface this item drives)",
         "packages/platform-objects/src/pages/sys-user.page.ts#SysUserDetailPage (its Linked Accounts tab — a record:related_list over sys_account on user_id — is the admin's surface over the same object since #23803 removed Setup's nav_accounts 'Identity Links' entry; not the user's surface)",
         "packages/plugins/plugin-auth/src/auth-manager.ts#applyConfigPatch (the public config patch the local-provider fixture registers through; oidcProviders)",
         "#21845 (follow-up run: link / mine-view / unlink / read-only clauses passed against a local OIDC provider through the authenticated link door)"
@@ -1446,7 +1473,99 @@
         { "revision": 5, "date": "2026-10-17", "change": "steps[1] and [5] and acceptance[3].verify and [4].verify corrected (checklist-accuracy findings of the identity-auth slice report on #23878 (6216631966)). The slice read sys_account's live methods as [get, list, aggregate, export]; the re-run on #24036 found the meta read still serving ['get','list'] while the aggregate and export routes pass the method gate (400 VALIDATION_ERROR / 403 EXPORT_NOT_PERMITTED, never 405), so the step now says both — reads only either way, and writes still 405; link_social is retired, so a provider-less boot's missing link action is the same absence every boot shows and clause 3 cannot discriminate on it; and the link callback lands on the 'All' tab. Not loosened: a forged write must still answer 405", "ref": "#24036" },
         { "revision": 6, "date": "2026-11-14", "change": "steps[3], acceptance[2].verify and fixtures.requires[0] re-pointed (stale spec, QA runs #33058 and #33093, comments 6846283471 and 6850899929; ledger row 168 of #32908). The console's unlink is a declared api action, so it posts the action door, which forwards to /auth/unlink-account (apiActionDoor.ts); both doors are named. A social provider can be switched on from env or settings (auth-plugin.ts), but no real client credentials exist for a run, so the local OIDC fixture stays. The clause is unchanged. Read at base 82838e83", "ref": "#33328" },
         { "revision": 7, "date": "2026-11-14", "change": "fixtures.knownGaps[1] added (environment, ledger row 154 of #32908): a real social provider needs client credentials no QA runner holds; the link clauses stay on the local OIDC provider", "ref": "#33351" },
-        { "revision": 8, "date": "2026-11-15", "change": "fixtures.requires[1] says the local IdP's test identity carries the caller's email, since link-social refuses another email (error=email_does_not_match) (row 97); steps[5] drops the aggregate route, which the data door does not serve: GET …/aggregate answers 404 RECORD_NOT_FOUND and POST 405 (row 98) (QA run #33853, comment 6894307378; ledger 6896511848 of #33761). No clause changed. Read at base bc6b7ffd", "ref": "#34016" }
+        { "revision": 8, "date": "2026-11-15", "change": "fixtures.requires[1] says the local IdP's test identity carries the caller's email, since link-social refuses another email (error=email_does_not_match) (row 97); steps[5] drops the aggregate route, which the data door does not serve: GET …/aggregate answers 404 RECORD_NOT_FOUND and POST 405 (row 98) (QA run #33853, comment 6894307378; ledger 6896511848 of #33761). No clause changed. Read at base bc6b7ffd", "ref": "#34016" },
+        { "revision": 9, "date": "2026-12-15", "change": "the Account app's Linked Accounts entry became a console page (ADR-0166 D5): steps[0]–[4] and acceptance[0]–[3] now drive the page — the Password row shown and never unlinkable, Link on the person's own press, Unlink after a dialog keyed on the row id, the last way in withheld, SESSION_NOT_FRESH said as 'sign in again', and a provider-less boot's none-offered sentence (clause 3 now discriminates: the page draws Link wherever a method is served). Added steps[6]–[7] and acceptance[5]–[7] for the ?link= arrivals, a refused link's return, and the signup_disabled sign-in (fixtures.requires[3], the local provider with disableSignUp). Clause indices 0–4 unchanged", "ref": "#41397" }
+      ]
+    },
+    {
+      "id": "identity-auth.admin-unlink-account",
+      "title": "A platform administrator removes another person's linked sign-in method: the binding goes, the provider is recorded as unlinked, no session ends, one audit row names the administrator and the person is told; the password, the platform sign-in and the last sign-in way are refused",
+      "since": "v19",
+      "status": "active",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "api",
+      "personas": [
+        "a platform administrator removing a wrong binding from another person",
+        "the person whose binding was removed",
+        "a signed-in member who is not a platform administrator"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a person (not the administrator) with a password AND one linked social/OIDC identity: link it through identity-auth.linked-accounts-social's local OIDC provider fixture (fixtures.requires[1] there), signed in as that person",
+          "a second person whose ONLY sys_account row is a linked identity (no password row), for the last-sign-in-way clause: sign them up through the same local provider with sign-up allowed on the provider, or remove their password row below the data API in a scratch database",
+          "the person holds a sys_member row (an organization membership), so the notice has an organization to be stamped with; the notice clause reads sys_notification / the person's inbox"
+        ],
+        "knownGaps": [
+          "no console surface calls this route in the open edition: its first caller is the hosted Setup admin page, so the item drives the route directly (surface: api)",
+          "the email half of the notice needs a mail transport; without one, read the sys_notification row and the person's inbox row and record the email delivery as the transport's own outcome"
+        ]
+      },
+      "steps": [
+        "as the person, read GET /api/v1/auth/list-accounts and note the linked identity's row id (accountId) and the password row's id",
+        "as a member who is not a platform administrator, POST /api/v1/auth/admin/unlink-account { userId: the person, accountId: the linked row } — expect 403 PERMISSION_DENIED and the row still listed",
+        "as the platform administrator, POST the same body — expect 200 { userId, accountId, providerId, notified }",
+        "as the person, with the SAME session cookie as before, read GET /api/v1/auth/get-session (still signed in) and GET /api/v1/auth/list-accounts (the linked row is gone, the password row stays)",
+        "read the newest sys_audit_log row with action identity_unlinked for the person: actor = the administrator, context names the provider and endpoint /admin/unlink-account",
+        "read the person's inbox: one notice naming the provider by the name its sign-in button shows",
+        "sign in again through the same provider as the person: it does not link the person again on its own (refused, account_not_linked or the provider's own refusal), until the person links it again from their account settings",
+        "refusals, each changing nothing: the administrator's own row (400 INVALID_REQUEST, details.reason self); another person's row id under this person's userId (404 RESOURCE_NOT_FOUND, the same answer as an unknown id); the password row (409 RESOURCE_CONFLICT, details.reason password); the second person's only row (409, details.reason last_sign_in_method)"
+      ],
+      "acceptance": [
+        {
+          "clause": "only a platform administrator reaches the route; a member is refused before the body is read",
+          "oracle": "api",
+          "verify": "the member's call answers 403 PERMISSION_DENIED and list-accounts still shows the row; packages/qa/dogfood/test/admin-route-nonadmin-refusal.dogfood.test.ts and admin-platform-admin-standing.dogfood.test.ts pin the gate on both sides",
+          "evidence": "the two responses and the follow-up read"
+        },
+        {
+          "clause": "the administrator's unlink removes exactly the named binding and keeps the password row and every session",
+          "oracle": "api",
+          "verify": "list-accounts no longer shows the linked row and still shows the password row; get-session with the person's pre-unlink cookie still answers the person",
+          "evidence": "the unlink response, the list-accounts and get-session reads"
+        },
+        {
+          "clause": "the provider is recorded as unlinked, so it does not link the person again on its own",
+          "oracle": "api",
+          "verify": "the next sign-in through the provider does not bind the person; a sys_verification row with identifier account-unlinked:USER_ID:PROVIDER_ID exists",
+          "evidence": "the sign-in redirect and the sys_verification read"
+        },
+        {
+          "clause": "one identity_unlinked audit row names the administrator as actor, and the person is told which sign-in method was removed",
+          "oracle": "api",
+          "verify": "exactly one new sys_audit_log identity_unlinked row for the person, actor = the administrator, context.provider_id and context.endpoint /admin/unlink-account, no address or token; one sys_notification row of topic auth.identity_unlinked to the person, and the answer's notified true",
+          "evidence": "the audit and notification reads"
+        },
+        {
+          "clause": "the password row, the platform sign-in (objectstack-cloud), the person's last sign-in way and the administrator's own row are refused, nothing changed",
+          "oracle": "api",
+          "verify": "each answers the code, status and details.reason the steps name; list-accounts unchanged and no audit row written for any of them",
+          "evidence": "each refusal body and the follow-up reads"
+        }
+      ],
+      "negative": [
+        "a success that ends the person's sessions is a FAIL: a binding is a way to sign in, not a session",
+        "a success after which the same provider links the person again on its next sign-in is a FAIL: the unlink record is missing",
+        "two identity_unlinked rows for one unlink (the vendor hook writing its own beside the route's) is a FAIL",
+        "a 404 for another person's row that reads differently from a 404 for an unknown id is a FAIL: it tells the administrator whose row it is"
+      ],
+      "traps": [
+        "wrong-persona"
+      ],
+      "source": [
+        "packages/plugins/plugin-auth/src/admin-unlink-account.ts#runAdminUnlinkAccount (the route: refusals, unlink record before the delete, audit, notice)",
+        "packages/plugins/plugin-auth/src/identity-unlink-notice.ts#sendIdentityUnlinkNotice (topic auth.identity_unlinked, inbox + email, organization stamp)",
+        "packages/plugins/plugin-auth/src/implicit-account-linking.ts#writeUnlinkTombstone (the unlink record, shared with a person's own unlink)",
+        "packages/plugins/plugin-auth/src/__tests__/admin-unlink-account.real-store.test.ts (the route over a real store)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-15",
+          "change": "new item: the administrator's unlink route (ADR-0166 D5, implementation split row O5)",
+          "ref": "#41398"
+        }
       ]
     },
     {
@@ -3208,7 +3327,7 @@
       "title": "An AI service account is suspended, resumed, re-owned, retired, and has a key revoked and restored, each by the right holder: the owner may suspend but not resume, retire ends the membership and revokes every key, an owner leaving the organization suspends the account, and an owner banned by an administrator suspends it too and cannot be named or resumed under",
       "since": "v18.4",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -3228,7 +3347,8 @@
         "as the administrator: POST …/revoke-key {\"keyId\": K1}; call a read with each key; as the owner POST …/restore-key {\"keyId\": K1}; then as the administrator",
         "as the administrator: remove the owner from the organization; read the account's ban fields; POST …/resume; then POST …/set-owner {\"userId\": ID, \"ownerId\": THIRD} and POST …/resume",
         "as the administrator: POST …/retire; call a read with each key; POST …/restore-key {\"keyId\": K2}; POST …/retire again; POST …/create-key",
-        "as a platform administrator: POST /api/v1/auth/admin/ban-user {\"userId\": THIRD}; read the account's ban fields; call a read with each key; POST …/resume; POST …/set-owner naming THIRD on a second account, and POST …/register with ownerId THIRD; then POST /api/v1/auth/admin/ban-user {\"userId\": ID, \"banExpiresIn\": 2} and {\"userId\": ID, \"banReason\": \"Rewritten\"}, the last one twice; read the account's ban fields; wait 5 seconds and call a read with each key; then POST /api/v1/auth/admin/unban-user {\"userId\": THIRD}; read the account's ban fields; POST /api/v1/auth/admin/unban-user {\"userId\": ID}; read the account's ban fields; POST …/resume"
+        "as a platform administrator: POST /api/v1/auth/admin/ban-user {\"userId\": THIRD}; read the account's ban fields; call a read with each key; POST …/resume; POST …/set-owner naming THIRD on a second account, and POST …/register with ownerId THIRD; then POST /api/v1/auth/admin/ban-user {\"userId\": ID, \"banExpiresIn\": 2} and {\"userId\": ID, \"banReason\": \"Rewritten\"}, the last one twice; read the account's ban fields; wait 5 seconds and call a read with each key; then POST /api/v1/auth/admin/unban-user {\"userId\": THIRD}; read the account's ban fields; POST /api/v1/auth/admin/unban-user {\"userId\": ID}; read the account's ban fields; POST …/resume",
+        "on a deployment upgraded from a release before the first-boot suspension of accounts whose owner is disabled: before the upgrade, give a fourth member FOURTH a second account and disable FOURTH by a direct write to sys_user (banned true, ban_reason \"Policy violation\", no expiry), as a row from before the doors suspended such accounts; call a read with that account's key; boot the release; read the account's ban fields, the server log and the sys_migration row adr-0151-service-account-disabled-owner-sweep; restart; POST …/resume; POST …/set-owner {\"userId\": ID2, \"ownerId\": THIRD} and POST …/resume; call a read with its key"
       ],
       "acceptance": [
         {
@@ -3260,6 +3380,12 @@
           "oracle": "api",
           "verify": "the ban answers data.revoked.serviceAccounts at least 1; the account's ban reason is the banned-owner reason (packages/plugins/plugin-auth/src/service-account-owner-leaves.ts#SERVICE_ACCOUNT_OWNER_BANNED_REASON) and both reads are refused; resume answers 409 RESOURCE_CONFLICT; set-owner and register naming THIRD answer 400 VALIDATION_FAILED at ownerId (packages/plugins/plugin-auth/src/service-account-doors.ts#isAccountableOwnerActive); the ban of the account's own row with banExpiresIn answers 400 INVALID_REQUEST, and without it answers 200 and writes the administrator's reason over the banned-owner reason, with no expiry (packages/plugins/plugin-auth/src/admin-ban-endpoints.ts#runAdminBanUser), and a second ban answers 200 with data.alreadySuspended and keeps that reason; any other write that lifts its ban fields answers 403 PERMISSION_DENIED (packages/plugins/plugin-auth/src/service-account-stop-guard.ts#judgeServiceAccountStopWrite); after the wait both reads are still refused; after the unban the ban reason is unchanged; the unban of the account's own row answers 409 RESOURCE_CONFLICT and leaves its ban fields unchanged (packages/plugins/plugin-auth/src/admin-ban-endpoints.ts#runAdminUnbanUser); and only then does resume answer 200",
           "evidence": "the ban answer, the ban fields before and after the unban, the two ban answers on the account's own row, and the five door answers"
+        },
+        {
+          "clause": "at the first boot on the release, an AI service account that still runs although its owner was disabled (or had left its organization) before is suspended once, with the reason the owner's state names, and listed in the log; a later boot does nothing; it is resumed after a new owner is named",
+          "oracle": "api",
+          "verify": "before the boot the read answers 200; after it the account's ban reason is the banned-owner reason (packages/plugins/plugin-auth/src/service-account-owner-leaves.ts#SERVICE_ACCOUNT_OWNER_BANNED_REASON), its read is refused, its key is not revoked, one server log line at warn names its id, and the sys_migration row exists (packages/plugins/plugin-auth/src/service-account-disabled-owner-sweep.ts#runOneTimeDisabledOwnerSweep); the restart changes nothing; resume answers 409 RESOURCE_CONFLICT, then set-owner and resume answer 200 and the read answers 200; the owner's OAuth applications and SCIM credentials are unchanged by the boot",
+          "evidence": "the read before and after, the ban fields, the log line, the ledger row, and the three door answers"
         }
       ],
       "negative": [
@@ -3268,7 +3394,8 @@
         "an account still running after its owner's ban, or resumed by the unban alone, is a FAIL: an account runs only while its owner's account is active",
         "an account whose own row an unban lifts is a FAIL: an AI service account is resumed only through the door that checks its owner",
         "an account whose stop a ban with an expiry, or any write but resume, lifts or lets lapse is a FAIL: an AI service account is resumed only through the door that checks its owner",
-        "an account an organization administrator resumes after a platform administrator banned its own row is a FAIL: that ban takes the suspension over, so only a platform administrator resumes it"
+        "an account an organization administrator resumes after a platform administrator banned its own row is a FAIL: that ban takes the suspension over, so only a platform administrator resumes it",
+        "an account still running after the first boot on the release although its owner was disabled before it, or suspended again by a later boot, is a FAIL: the sweep runs once and an account runs only while its owner's account is active"
       ],
       "traps": ["wrong-persona", "auth-state-leak", "cache-staleness"],
       "automated": {
@@ -3281,7 +3408,8 @@
         "packages/plugins/plugin-auth/src/service-account-owner-leaves.ts#suspendAccountsOfBannedOwner; packages/plugins/plugin-auth/src/service-account-doors.ts#isAccountableOwnerActive; packages/plugins/plugin-auth/src/admin-ban-endpoints.ts#runAdminBanUser",
         "packages/plugins/plugin-auth/src/auth-route-ledger.ts (the six lifecycle rows: who may call each and every refusal)",
         "docs/adr/0151-ai-service-account-a-headless-agent-is-a-registered-principal-of-its-own.md D6",
-        "#31981"
+        "#31981",
+        "packages/plugins/plugin-auth/src/service-account-disabled-owner-sweep.ts#runOneTimeDisabledOwnerSweep; packages/plugins/plugin-auth/src/service-account-timed-ban-heal.ts#ownerSuspensionReason"
       ],
       "history": [
         {
@@ -3307,6 +3435,12 @@
           "date": "2026-12-11",
           "change": "steps[4], acceptance[4] and two negatives gain the account's own row: the platform administrator's unban refuses it (409 RESOURCE_CONFLICT), the ban takes no expiry on it (400 INVALID_REQUEST), writes the administrator's reason over a stop the owner's ban wrote and keeps one that is already a platform administrator's, and no other write lifts it (403 PERMISSION_DENIED); an account is resumed only through the door that checks its owner (maintainer ruling 2026-11-21, option A, applied to every door). Read from source on branch claude/sec-sunhaolin-g5; no live run made",
           "ref": "claude/sec-sunhaolin-g5"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-16",
+          "change": "steps[5], acceptance[5] and a negative added: at the first boot on the release, an AI service account that still runs although its owner was disabled or had left its organization before is suspended once with the reason the owner's state names, listed in the log and recorded in the deployment ledger; OAuth applications and SCIM credentials are not swept (maintainer ruling 2026-12-16). Read from source on branch claude/project-thread-55sljf; no live run made",
+          "ref": "claude/project-thread-55sljf"
         }
       ]
     },

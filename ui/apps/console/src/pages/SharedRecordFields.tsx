@@ -60,7 +60,7 @@ import {
 } from '@object-ui/fields';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { AUDIT_FIELD_NAMES, type FieldMetadata } from '@object-ui/types';
-import { FIELD_GROUP_SYSTEM_FIELDS } from '@objectstack/spec/data';
+import { FIELD_GROUP_SYSTEM_FIELDS } from '@objectstack/spec/browser-safe';
 import type { SharedFieldDisplay } from './shared-record-shape';
 
 /** An empty value's face — the date-display path's own placeholder. */

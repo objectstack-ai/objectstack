@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { MANIFEST_ID_PATTERN, ManifestSchema } from './manifest.zod';
+import { MANIFEST_ID_PATTERN, NAMESPACE_PATTERN } from './address-grammar';
+import { CUSTOMIZATION_PACKAGE_SUFFIX } from './customization-package-suffix';
 import type { MetadataType } from './metadata-plugin.zod';
-import { CUSTOMIZATION_PACKAGE_SUFFIX } from './override-declaration.zod';
 import { SEMVER_2_0_0_VERSION_PATTERN } from './version-grammar';
 
 /**
@@ -159,9 +159,12 @@ export const MAX_CUSTOMIZATION_BASE_NAMESPACE_LENGTH = 13;
  * checked against. (ADR-0146 is silent on this edge; it was decided by the
  * spec card and listed for the maintainer.)
  *
- * The answer is judged against the manifest's own namespace grammar
- * (`ManifestSchema.shape.namespace`), so a value this returns is always one a
- * manifest accepts.
+ * The answer is judged against the manifest's own namespace grammar,
+ * `NAMESPACE_PATTERN` (`address-grammar.ts`), the one pattern
+ * `ManifestSchema.shape.namespace` refines with, so a value this returns is
+ * always one a manifest accepts; it is read from there rather than through the
+ * schema so this module stays zod-free (`@objectstack/spec/browser-safe`,
+ * #40029), and `customization-package.test.ts` pins the two answers equal.
  */
 export function customizationNamespace(
   baseNamespace: unknown,
@@ -173,7 +176,7 @@ export function customizationNamespace(
     return { ok: false, reason: 'base_namespace_too_long' };
   }
   const pair = `${baseNamespace}${CUSTOMIZATION_NAMESPACE_SUFFIX}`;
-  if (!ManifestSchema.shape.namespace.safeParse(pair).success) {
+  if (!NAMESPACE_PATTERN.test(pair)) {
     return { ok: false, reason: 'base_namespace_invalid' };
   }
   return { ok: true, value: pair };

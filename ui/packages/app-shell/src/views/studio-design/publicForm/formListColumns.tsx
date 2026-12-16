@@ -22,7 +22,7 @@
  */
 
 import * as React from 'react';
-import { anonymousFormIntakeSlug, publicFormSlug } from '@objectstack/spec/ui';
+import { anonymousFormIntakeSlug, publicFormSlug } from '@objectstack/spec/browser-safe';
 import type { MetadataResourceConfig } from '../../metadata-admin/registry.js';
 
 type Row = Record<string, unknown>;

@@ -280,7 +280,7 @@ describe('dispatchAction answers what the REST /actions door answers', () => {
             const rig = makeRig([plain]);
             const ai = await rig.viaHost(MEMBER_EC, 'plain', { posture: 'ai' });
             const mcp = await makeRig([plain]).viaMcp(MEMBER_EC, 'plain');
-            expect(ai.status).toBe(400);
+            expect({ status: ai.status, code: ai.body.error!.code }).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
             expect({ status: ai.status, code: ai.body.error!.code, message: ai.body.error!.message })
                 .toEqual({ status: mcp.status, code: (mcp as any).code, message: (mcp as any).message });
             expect(rig.ran()).toBe(0);
@@ -715,11 +715,11 @@ describe('MCP run_action: served refusal codes that change (the REST door\'s seq
         expect({ status: mcp.status, code: mcp.code }).toEqual({ status: 409, code: 'ACTION_DISABLED' });
     });
 
-    it('C6 family — a client-side action its author never exposed to AI: still 400, now the exposure sentence (the ai.exposed gate runs before the type check)', async () => {
+    it('C6 family — a client-side action its author never exposed to AI: 403 PERMISSION_DENIED with the exposure sentence (the ai.exposed gate runs before the type check, whose refusal stays 400)', async () => {
         const modal = { name: 'open_modal', type: 'modal', target: 'm' };
         const rig = makeRig([modal]);
         const mcp: any = await rig.viaMcp(MEMBER_EC, 'open_modal');
-        expect({ status: mcp.status, code: mcp.code }).toEqual({ status: 400, code: 'VALIDATION_ERROR' });
+        expect({ status: mcp.status, code: mcp.code }).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
         expect(mcp.message).toMatch(/^Action 'open_modal' on 'ad_task' is not exposed to AI/);
         expect(rig.ran()).toBe(0);
     });
@@ -807,13 +807,13 @@ describe('MCP run_action: the body checks and the degraded arm (base vs head)', 
 });
 
 describe('MCP run_action: the AI-door rules that stay', () => {
-    it('confirmation 428, ai.exposed 400 and the unbound-script 400 are unchanged, and REST runs all three', async () => {
+    it('confirmation 428, ai.exposed 403 and the unbound-script 400, and REST runs all three', async () => {
         const confirmed = { name: 'gate', type: 'script', target: 'gate', ai: { ...EXPOSED, requiresConfirmation: true } };
         const plain = { name: 'plain', type: 'script', target: 'plain' };
         const unbound = { name: 'unbound', type: 'script', ai: EXPOSED };
         const cases: Array<[any, number, string]> = [
             [confirmed, 428, 'ACTION_CONFIRMATION_REQUIRED'],
-            [plain, 400, 'VALIDATION_ERROR'],
+            [plain, 403, 'PERMISSION_DENIED'],
             [unbound, 400, 'VALIDATION_ERROR'],
         ];
         for (const [action, status, code] of cases) {

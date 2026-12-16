@@ -20,7 +20,7 @@ import {
   deriveInlineGridColumns,
   deriveInlineGridSortField,
   deriveInlineRowFormFields,
-} from '@objectstack/spec/data';
+} from '@objectstack/spec/browser-safe';
 import { summaryDeclaresCurrency, type BooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import { effectiveUiReadonlyWhen, fieldReadOnlyByHand, fieldStaticallyReadOnlyByHand, isExpressionComputedField } from '@object-ui/core';
 
@@ -639,54 +639,35 @@ export function deriveFormFields(
 /** Inline-edit form factor. */
 export type InlineMode = 'grid' | 'form';
 
-/** Field types that read poorly in ANY grid cell — a SINGLE one on the child
- *  tips the smart default toward the per-row `form`. (`attachment` is absent by
- *  design: it is not a `@objectstack/spec` field type — the spec media types are
- *  file/image/avatar/video/audio — so the renderer does not model it, #2655.) */
-const FORM_ONLY_TYPES = new Set([
-  'textarea', 'richtext', 'html', 'markdown', 'rich-text',
-  'json', 'location', 'address',
-]);
-
-/** File-family types that now render a compact upload cell in the grid (#2360).
- *  A LONE one no longer forces a per-row form — "attach a receipt per line"
- *  stays a grid. They still count toward the rich-field tally, so several piling
- *  up (a cramped row) tips to `form` via {@link RICH_FIELD_FORM_THRESHOLD}. */
-const GRID_CAPABLE_RICH_TYPES = new Set(['file', 'image', 'avatar']);
-
-/** Above this many editable business fields, the grid gets cramped → `form`. */
-export const SMART_FORM_FIELD_THRESHOLD = 8;
-
-/** When a child has at least this many rich fields (form-only + grid-capable
- *  file-family combined), the row is too busy for a grid → `form`. Set to 2 so a
- *  single file/image column stays a grid but a pile of them prefers the form. */
-export const RICH_FIELD_FORM_THRESHOLD = 2;
-
 /**
- * Resolve the inline-edit form factor for a child collection.
- *   - explicit `'grid'` / `'form'` win;
- *   - otherwise (`true` / undefined) pick by the child's shape: a `form` when it
- *     has a truly form-only field, several rich fields
- *     ({@link RICH_FIELD_FORM_THRESHOLD}), or more than
- *     {@link SMART_FORM_FIELD_THRESHOLD} editable business fields; else a `grid`.
+ * Resolve the inline-edit form factor of a child collection: the DECLARED
+ * value, else `'grid'`.
+ *
+ * Only an author's `'grid'` or `'form'` (the relationship's `inlineEdit`, or a
+ * `details[]` entry's `inlineMode`) picks the per-row form; anything else —
+ * absent, or a boolean the spec refuses — is the editable line-item grid. The
+ * form factor is never inferred from the child's shape: a smart default that
+ * turned the grid into a per-row dialog once a child gained a long-text field
+ * or a ninth field changed the parent's entry form behind the author's back
+ * (objectstack#41410, ruling Q2 of 7732150933 on objectstack#41407; the
+ * maintainer's 2026-12-15 06:07Z words on derived defaults, as
+ * objectstack#41400 records them: 「这种还是应该以主动声明为准」). Under the
+ * default a long-text field stays
+ * editable: a `textarea` is a grid cell, and a grid row opens the child's full
+ * form when that form draws fields the cells omit (rich text, JSON) — the
+ * spec's `isInlineRowFormOffered` decides that, not this function. `os lint`
+ * asks the author of a placed child with long-text or JSON fields to declare a
+ * form factor (`relationship/placed-child-form-factor`).
+ *
+ * `childSchema` and `opts` are not read; they stay so the published signature
+ * (`@object-ui/plugin-form` and its `/core` subpath) is unchanged for callers.
  */
 export function resolveInlineMode(
-  childSchema: ChildObjectSchemaLike | undefined,
+  _childSchema: ChildObjectSchemaLike | undefined,
   inlineEdit: boolean | InlineMode | undefined,
-  opts: { relationshipField?: string } = {},
+  _opts: { relationshipField?: string } = {},
 ): InlineMode {
-  if (inlineEdit === 'grid' || inlineEdit === 'form') return inlineEdit;
-  const fields = (childSchema?.fields ?? {}) as Record<string, any>;
-  const names = deriveFormFields(childSchema, { relationshipField: opts.relationshipField });
-  // A single truly-form-only field (textarea/richtext/json/…) tips to form.
-  const hasFormOnly = names.some((n) => FORM_ONLY_TYPES.has(fields[n]?.type));
-  if (hasFormOnly) return 'form';
-  // File-family fields render in-grid now, so a lone one stays a grid; only a
-  // cluster of rich fields (≥ RICH_FIELD_FORM_THRESHOLD) tips to form (#2654).
-  const richCount = names.filter((n) => GRID_CAPABLE_RICH_TYPES.has(fields[n]?.type)).length;
-  if (richCount >= RICH_FIELD_FORM_THRESHOLD) return 'form';
-  if (names.length > SMART_FORM_FIELD_THRESHOLD) return 'form';
-  return 'grid';
+  return inlineEdit === 'form' ? 'form' : 'grid';
 }
 
 /**
@@ -760,7 +741,7 @@ export function deriveDetail(
   const amountField = override.amountField || declaredAmountField(childSchema, relationshipField);
   const formFields = deriveFormFields(childSchema, { relationshipField });
   // Resolve mode from the explicit override, else the relationship field's
-  // `inlineEdit` value, else the smart default from the child's shape.
+  // `inlineEdit` value, else the grid (objectstack#41410).
   const inlineEdit = override.inlineEdit ?? (childSchema?.fields as any)?.[relationshipField]?.inlineEdit;
   const mode = resolveInlineMode(childSchema, inlineEdit, { relationshipField });
   // The line-position field is the spec's to name (the names stay private to

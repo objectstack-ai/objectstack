@@ -42,11 +42,11 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { ObjectKernel, resolveUserAuthzGrants } from '@objectstack/core';
+import { ObjectKernel, continueAgentChain, resolveUserAuthzGrants } from '@objectstack/core';
 import { ObjectQLPlugin, bindHooksToEngine, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
-import { RecordChangeTriggerPlugin } from '@objectstack/trigger-record-change';
+import { AutomationServicePlugin, resolveRunDataContext, type AutomationEngine } from '@objectstack/service-automation';
+import { AgentRecordTrigger, RecordChangeTriggerPlugin, type AgentTriggerDataEngine } from '@objectstack/trigger-record-change';
 import { APPROVAL_BRANCH_LABELS, APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
@@ -56,6 +56,8 @@ import { SysApprovalApprover } from './sys-approval-approver.object.js';
 import { SysApprovalDelegation } from './sys-approval-delegation.object.js';
 import { SysApprovalToken } from './sys-approval-token.object.js';
 import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
+import type { AgentRunDispatch, AgentRunRefusal, DeciderCredential } from '@objectstack/spec/contracts';
+import { withDeciderCredential } from './approval-service/decider-credential.js';
 
 const ORG_A = 'org_default';
 const ORG_B = 'org_b';
@@ -417,4 +419,410 @@ describe("the status mirror hands a runAs:'user' cascade the person's own reques
     expect(flowSeen.length).toBe(flows + 1);
     expect(flowSeen[flowSeen.length - 1].userId).toBeUndefined();
   });
+});
+
+/**
+ * [ADR-0165 D6] The agent chain on the approval's own writes to the record.
+ *
+ * An approval step opened by a run that an agent's write started is part of
+ * that run, so the approvals service's own writes on the record — the status
+ * mirror at the opening and at the verdict, and the reject's restore — carry
+ * the run's agent chain, and an agent watching the record meets the chain's
+ * bounds there exactly as it meets them on the run's other writes. A person's
+ * decision ends the chain (a signed-in session or an action link, by the
+ * same test the engine asks of the resumed segment, `decisionEndsAgentChain`
+ * in `@objectstack/core`); every other decision keeps it: an API key, an AI
+ * service account, an unmarked context.
+ *
+ * Without the carry the chain's count restarts at every approval step: agent,
+ * flow, approval, the same agent again starts a fresh chain (against D6
+ * "What follows", bound 1), and a script approving with a person's API key
+ * relays agents without end (ruling record 7640870663).
+ *
+ * The same real stack as above (kernel, ObjectQL with its hooks, driver-sql
+ * on better-sqlite3 `:memory:`, the real record-change trigger and automation
+ * engine, the real `ApprovalService` and approval node), with the REAL
+ * automation engine attached so a decision resumes the parked run, and the
+ * agent record trigger bound on the same engine. Only the dispatcher is the
+ * host's stand-in: it runs `triage` by writing its answer under an envelope
+ * stamped as that agent's run (`performedBy` and the chain it continues).
+ * Each case reads both halves: the producer fact (the chain on the context
+ * of each write to the record) and the consumer fact (what the agent record
+ * trigger handed over off it).
+ */
+describe('[ADR-0165 D6] the approval writes the record with its run\'s agent chain, which only a person\'s decision ends', () => {
+  const chainDeal = {
+    name: 'chain_deal',
+    label: 'Chain deal',
+    fields: { name: text('name'), priority: text('priority'), approval_status: text('approval_status'), note: text('note') },
+  };
+  /** The approval an escalation to `high` opens: one approver, the status mirrored, no lock. */
+  const gate = {
+    name: 'chain_gate',
+    label: 'Chain gate',
+    type: 'record_change',
+    runAs: 'system',
+    nodes: [
+      {
+        id: 'start', type: 'start', label: 'Start',
+        config: {
+          objectName: 'chain_deal',
+          triggerType: 'record-after-update',
+          condition: "record.priority == 'high' && (previous == null || previous.priority != 'high')",
+        },
+      },
+      {
+        id: 'review', type: 'approval', label: 'Review',
+        config: { approvers: [{ type: 'user', value: 'approver' }], lockRecord: false, approvalStatusField: 'approval_status' },
+      },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'review' },
+      { id: 'e2', source: 'review', target: 'end', label: APPROVAL_BRANCH_LABELS.approve },
+      { id: 'e3', source: 'review', target: 'end', label: APPROVAL_BRANCH_LABELS.reject },
+    ],
+  };
+
+  let kernel: ObjectKernel;
+  let ql: ObjectQL;
+  let automation: AutomationEngine;
+  let agents: AgentRecordTrigger;
+  /** Every update of a `chain_deal`: what it wrote, and the agent chain its context carried. */
+  let writes: Array<{ id: string; data: Record<string, unknown>; chain: unknown }>;
+  let sent: AgentRunDispatch[];
+  let refused: AgentRunRefusal[];
+  /** Records `triage` answers once (its run writes `priority: high`). */
+  let answering: Set<string>;
+
+  afterEach(async () => {
+    agents?.stopAll();
+    try { await kernel?.shutdown(); } catch { /* noop */ }
+  });
+
+  beforeEach(async () => {
+    kernel = new ObjectKernel({ logger: { level: 'silent' } } as any);
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AutomationServicePlugin());
+    await kernel.use(new RecordChangeTriggerPlugin());
+    await kernel.bootstrap();
+    ql = kernel.getService<ObjectQL>('objectql');
+    automation = kernel.getService<AutomationEngine>('automation');
+
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    await driver.connect();
+    ql.registerDriver(driver, true);
+    for (const def of [chainDeal, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
+      ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
+    }
+    for (const o of authzObjects) ql.registry.registerObject(o.def as any, o.owner);
+    ql.registry.registerObject(
+      { name: 'sys_organization', label: 'Organization', managedBy: 'better-auth', fields: { name: text('name'), slug: text('slug') } } as any,
+      '@objectstack/plugin-auth',
+    );
+    await ql.syncSchemas();
+    await ql.insert('sys_organization', { id: ORG_A, name: 'Default Organization', slug: 'default' }, { context: SYS });
+    for (const id of ['owner', 'approver']) {
+      await ql.insert('sys_user', { id, email: `${id}@example.test` }, { context: SYS });
+      await ql.insert('sys_member', { id: `mem_${id}`, user_id: id, organization_id: ORG_A, role: 'member' }, { context: SYS });
+    }
+
+    writes = [];
+    ql.registerMiddleware(async (opCtx: any, next: any) => {
+      if (opCtx.object === 'chain_deal' && opCtx.operation === 'update') {
+        const data = { ...(opCtx.data ?? {}) };
+        writes.push({ id: String(data.id ?? opCtx.options?.where?.id ?? ''), data, chain: opCtx.context?.agentChain });
+      }
+      return next();
+    });
+
+    const service = new ApprovalService({ engine: ql, logger: silent as any });
+    service.attachAutomation(automation as any);
+    registerApprovalNode(automation as any, service, silent);
+    automation.registerFlow(gate.name, gate as any);
+
+    sent = [];
+    refused = [];
+    answering = new Set();
+    const dispatcher = {
+      async dispatch(m: AgentRunDispatch) {
+        sent.push(m);
+        if (m.agent !== 'triage' || !answering.delete(m.recordId)) return;
+        // The host runs `triage` on the record: its answer is `priority: high`.
+        const runId = `run_triage_${m.recordId}`;
+        await ql.update('chain_deal', { id: m.recordId, priority: 'high' }, {
+          context: { userId: 'owner', performedBy: { agentId: 'triage', runId }, agentChain: continueAgentChain(m.chain, { runId, agentId: 'triage' }) },
+        } as any);
+      },
+      async refuse(r: AgentRunRefusal) { refused.push(r); },
+    };
+    agents = new AgentRecordTrigger(ql as unknown as AgentTriggerDataEngine, dispatcher, silent as any);
+    agents.sync([
+      { name: 'triage', writeBack: { object: 'chain_deal', field: 'priority' }, trigger: { on: 'update' } },
+      { name: 'watcher', writeBack: { object: 'chain_deal', field: 'note' }, trigger: { on: 'update' } },
+    ]);
+  });
+
+  const chainOf = (id: string) => ({ rootRunId: `run_triage_${id}`, runId: `run_triage_${id}`, agentId: 'triage', length: 1 });
+  const seed = (id: string) => ql.insert('chain_deal', { id, name: id, organization_id: ORG_A }, { context: { isSystem: true, tenantId: ORG_A } });
+  const pendingRequestOn = async (id: string) =>
+    (await ql.find('sys_approval_request', { where: { record_id: id, status: 'pending' }, context: SYS }))[0];
+  /** The writes to `id` that set `field`, in order. */
+  const writesOf = (id: string, field: string) => writes.filter((w) => w.id === id && field in w.data);
+  const handedTo = (agent: string, id: string) => sent.filter((m) => m.agent === agent && m.recordId === id);
+  const refusedFor = (agent: string, id: string) => refused.filter((r) => r.agent === agent && r.recordId === id);
+
+  /**
+   * Agent `triage` answers on `id` (a person's edit starts it), its answer
+   * starts the gate, and the gate's approval opens: the run whose chain the
+   * approval's writes carry. Resolves with the pending request's id once the
+   * hand-overs off the opening's mirror have landed.
+   */
+  async function openThroughTheAgent(id: string): Promise<string> {
+    await seed(id);
+    answering.add(id);
+    await ql.update('chain_deal', { id, name: `${id} edited` }, { context: asPerson('owner') });
+    await until(async () => !!(await pendingRequestOn(id)), 'the approval the agent\'s answer started to open');
+    await until(async () => writesOf(id, 'approval_status').length === 1, 'the opening\'s status mirror');
+    await settle();
+    return String((await pendingRequestOn(id)).id);
+  }
+
+  async function until(check: () => Promise<boolean> | boolean, what: string): Promise<void> {
+    for (let i = 0; i < 150; i++) {
+      if (await check()) return;
+      await sleep(20);
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  }
+  /** Before reading what a write handed over: the hand-over runs after the commit. */
+  const settle = () => sleep(300);
+
+  it('bound 1 through the opening\'s status mirror: agent, flow, approval, then the same agent is refused, and another agent is handed the chain', async () => {
+    const requestId = await openThroughTheAgent('d_open');
+    expect(requestId).toBeTruthy();
+    const chain = chainOf('d_open');
+    // Producer: the `pending` mirror carries the run's chain.
+    expect(writesOf('d_open', 'approval_status').map((w) => [w.data.approval_status, w.chain])).toEqual([['pending', chain]]);
+    // Consumer: the person's edit started triage once, with no chain; the
+    // mirror came back to triage with the chain and was refused by bound 1.
+    expect(handedTo('triage', 'd_open').map((m) => m.chain)).toEqual([undefined]);
+    expect(refusedFor('triage', 'd_open').map((r) => [r.bound, r.chain])).toEqual([['same_agent', chain]]);
+    // Another agent is handed the chain off both of the chain's writes: the
+    // agent's answer and the approval's mirror.
+    const watched = handedTo('watcher', 'd_open').map((m) => m.chain);
+    expect(watched.filter((c) => c === undefined), 'the person\'s own edit').toHaveLength(1);
+    expect(watched.filter((c) => c !== undefined)).toEqual([chain, chain]);
+  }, 20000);
+
+  it('CONTROL — the same approval started by a person\'s write: the mirror carries no chain and the agent starts', async () => {
+    await seed('d_person');
+    await ql.update('chain_deal', { id: 'd_person', priority: 'high' }, { context: asPerson('owner') });
+    await until(async () => writesOf('d_person', 'approval_status').length === 1, 'the opening\'s status mirror');
+    await settle();
+    expect(writesOf('d_person', 'approval_status').map((w) => [w.data.approval_status, w.chain])).toEqual([['pending', undefined]]);
+    // The person's write changed triage's write-back field only, so the mirror is what starts it.
+    expect(handedTo('triage', 'd_person').map((m) => m.chain)).toEqual([undefined]);
+    expect(refused).toEqual([]);
+  }, 20000);
+
+  /**
+   * The decision's context as its door hands it: the decider, marked with
+   * the credential that admitted them (`withDeciderCredential`, the REST
+   * routes' and the action link's own mark). `ai` is an AI service account
+   * deciding (`principalKind: 'agent'`).
+   */
+  const decisionContext = (credential: DeciderCredential | undefined, ai = false) =>
+    withDeciderCredential({ ...asPerson('approver'), ...(ai ? { principalKind: 'agent' } : {}) }, credential);
+
+  /** A service built after the opening, as after a restart: what it carries is what the request kept. */
+  const restartedService = () => {
+    const service = new ApprovalService({ engine: ql, logger: silent as any });
+    service.attachAutomation(automation as any);
+    return service;
+  };
+
+  const KEEPS = 'keeps the run\'s chain';
+  const ENDS = 'carries none';
+  it.each([
+    ['an API key', KEEPS, 'api_key' as const, false],
+    ['an AI service account, whatever admitted it', KEEPS, 'session' as const, true],
+    ['a context its door did not mark', KEEPS, undefined, false],
+    ['a signed-in session', ENDS, 'session' as const, false],
+    ['an action link', ENDS, 'action_link' as const, false],
+  ])('an approve decided with %s: the verdict mirror %s', async (_what, outcome, credential, ai) => {
+    const keeps = outcome === KEEPS;
+    const id = `d_approve_${credential ?? 'none'}_${ai ? 'ai' : 'person'}`;
+    const requestId = await openThroughTheAgent(id);
+    const chain = chainOf(id);
+    const refusedBefore = refusedFor('triage', id).length;
+    const handedBefore = handedTo('triage', id).length;
+
+    const out = await restartedService().decide(requestId, { decision: 'approve', actorId: 'approver' } as any, decisionContext(credential, ai));
+    expect(out).toMatchObject({ finalized: true, resumed: true });
+    await settle();
+
+    const verdict = writesOf(id, 'approval_status').filter((w) => w.data.approval_status === 'approved');
+    expect(verdict).toHaveLength(1);
+    if (keeps) {
+      // Kept: the mirror carries the run's chain, and triage meets bound 1 there.
+      expect(verdict[0].chain).toEqual(chain);
+      expect(refusedFor('triage', id).slice(refusedBefore).map((r) => [r.bound, r.chain])).toEqual([['same_agent', chain]]);
+      expect(handedTo('triage', id).length).toBe(handedBefore);
+    } else {
+      // Ended: the mirror carries none, and triage starts as the first run of a new chain.
+      expect(verdict[0].chain).toBeUndefined();
+      expect(refusedFor('triage', id).length).toBe(refusedBefore);
+      expect(handedTo('triage', id).slice(handedBefore).map((m) => m.chain)).toEqual([undefined]);
+    }
+  }, 20000);
+
+  it.each([
+    ['an API key keeps the chain on', 'api_key' as const, true],
+    ['a signed-in session ends the chain on', 'session' as const, false],
+  ])('a reject decided with %s the verdict mirror and the restore', async (_what, credential, keeps) => {
+    const id = `d_reject_${credential}`;
+    const requestId = await openThroughTheAgent(id);
+    const chain = chainOf(id);
+
+    await restartedService().decide(requestId, { decision: 'reject', comment: 'Not now.', actorId: 'approver' } as any, decisionContext(credential));
+    await settle();
+
+    const verdict = writesOf(id, 'approval_status').filter((w) => w.data.approval_status === 'rejected');
+    // The restore puts back the field the agent's answer changed (ADR-0019 amendment R1).
+    const restore = writesOf(id, 'priority').filter((w) => w.data.priority !== 'high');
+    expect(verdict).toHaveLength(1);
+    expect(restore).toHaveLength(1);
+    expect([verdict[0].chain, restore[0].chain]).toEqual(keeps ? [chain, chain] : [undefined, undefined]);
+  }, 20000);
+  /**
+   * The gate again, with a send-back: the `revise` edge parks the run in the
+   * revise window, whose `resubmit` runs `in_revise` (the segment the
+   * send-back's resume persisted) back into the step; the `reject` edge runs
+   * `in_reject`, and `opened` runs before the step. Each probe records the run's data
+   * context, the one a write of that segment carries.
+   */
+  const reviseGate = (maxRevisions?: number) => ({
+    ...gate,
+    nodes: [
+      gate.nodes[0],
+      { id: 'opened', type: 'chain_probe', label: 'Opened' },
+      { ...gate.nodes[1], config: { ...gate.nodes[1].config, ...(maxRevisions !== undefined ? { maxRevisions } : {}) } },
+      { id: 'in_revise', type: 'chain_probe', label: 'In revise' },
+      { id: 'in_reject', type: 'chain_probe', label: 'In reject' },
+      { id: 'wait_revision', type: APPROVAL_REVISE_NODE_TYPE, label: 'Awaiting revision' },
+      gate.nodes[2],
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'opened' },
+      { id: 'e1b', source: 'opened', target: 'review' },
+      { id: 'e2', source: 'review', target: 'end', label: APPROVAL_BRANCH_LABELS.approve },
+      { id: 'e3', source: 'review', target: 'in_reject', label: APPROVAL_BRANCH_LABELS.reject },
+      { id: 'e3b', source: 'in_reject', target: 'end' },
+      { id: 'e4', source: 'review', target: 'wait_revision', label: APPROVAL_BRANCH_LABELS.revise },
+      { id: 'e5', source: 'wait_revision', target: 'in_revise', label: 'resubmit' },
+      { id: 'e6', source: 'in_revise', target: 'review', type: 'back' },
+    ],
+  });
+  let probed: Map<string, { userId: unknown; chain: unknown; hasChain: boolean }>;
+  const useReviseGate = (maxRevisions?: number) => {
+    probed = new Map();
+    automation.registerNodeExecutor({
+      type: 'chain_probe',
+      descriptor: { type: 'chain_probe', supportsPause: false },
+      async execute(node: any, _variables: any, context: any) {
+        const envelope = resolveRunDataContext(context) as any;
+        probed.set(node.id, { userId: context?.userId, chain: envelope?.agentChain, hasChain: envelope?.agentChain !== undefined });
+        return { success: true };
+      },
+    } as any);
+    automation.registerFlow(gate.name, reviseGate(maxRevisions) as any);
+  };
+
+  it.each([
+    ['a signed-in session', 'session' as const],
+    ['an action link', 'action_link' as const],
+  ])('a send-back by %s ends the chain on the `returned` mirror and in the revise segment, and the run keeps its identity: the drafting agent starts', async (_what, credential) => {
+    useReviseGate();
+    const id = `d_back_${credential}`;
+    const requestId = await openThroughTheAgent(id);
+    const chain = chainOf(id);
+    expect(probed.get('opened')?.chain, 'premise: the run carries the agent\'s chain').toEqual(chain);
+    const handedBefore = handedTo('triage', id).length;
+    const refusedBefore = refusedFor('triage', id).length;
+
+    const out = await restartedService().sendBack(requestId, { actorId: 'approver' } as any, decisionContext(credential));
+    expect(out).toMatchObject({ resumed: true });
+    await settle();
+
+    const returned = writesOf(id, 'approval_status').filter((w) => w.data.approval_status === 'returned');
+    expect(returned).toHaveLength(1);
+    expect(returned[0].chain, 'the `returned` mirror').toBeUndefined();
+    expect(refusedFor('triage', id).length, 'triage is not refused same_agent').toBe(refusedBefore);
+    expect(handedTo('triage', id).slice(handedBefore).map((m) => m.chain), 'triage starts a new chain').toEqual([undefined]);
+
+    // The submitter resubmits from the revise window: the segment the
+    // send-back persisted carries no chain, and keeps the run's identity.
+    await restartedService().resubmit(requestId, {} as any, asPerson('owner'));
+    await settle();
+    expect(probed.get('in_revise')?.hasChain, 'the revise segment').toBe(false);
+    expect(probed.get('in_revise')?.userId, 'the revise segment still runs as the run\'s user').toBe(probed.get('opened')?.userId);
+    const reopened = writesOf(id, 'approval_status').filter((w) => w.data.approval_status === 'pending');
+    expect(reopened.map((w) => w.chain), 'the resubmitted step\'s `pending` mirror carries none either').toEqual([chain, undefined]);
+  }, 20000);
+
+  it.each([
+    ['an API key', 'api_key' as const],
+    ['a context its door did not mark', undefined],
+  ])('a send-back by %s keeps the chain: the `returned` mirror carries it and the drafting agent is refused same_agent', async (_what, credential) => {
+    useReviseGate();
+    const id = `d_back_keep_${credential ?? 'none'}`;
+    const requestId = await openThroughTheAgent(id);
+    const chain = chainOf(id);
+    const refusedBefore = refusedFor('triage', id).length;
+
+    await restartedService().sendBack(requestId, { actorId: 'approver' } as any, decisionContext(credential));
+    await settle();
+
+    const returned = writesOf(id, 'approval_status').filter((w) => w.data.approval_status === 'returned');
+    expect(returned.map((w) => w.chain)).toEqual([chain]);
+    expect(refusedFor('triage', id).slice(refusedBefore).map((r) => [r.bound, r.chain])).toEqual([['same_agent', chain]]);
+    await restartedService().resubmit(requestId, {} as any, asPerson('owner'));
+    await settle();
+    expect(probed.get('in_revise')?.chain).toEqual(chain);
+  }, 20000);
+
+  it.each([
+    ['a signed-in session ends', 'session' as const, false],
+    ['an API key keeps', 'api_key' as const, true],
+  ])('at the revision limit, a send-back by %s the chain, as the reject it records', async (_what, credential, keeps) => {
+    useReviseGate(0);
+    const id = `d_limit_${credential}`;
+    const requestId = await openThroughTheAgent(id);
+    const chain = chainOf(id);
+
+    const out = await restartedService().sendBack(requestId, { actorId: 'approver' } as any, decisionContext(credential));
+    expect(out).toMatchObject({ autoRejected: true, resumed: true });
+    await settle();
+
+    const verdict = writesOf(id, 'approval_status').filter((w) => w.data.approval_status === 'rejected');
+    const restore = writesOf(id, 'priority').filter((w) => w.data.priority !== 'high');
+    expect(verdict).toHaveLength(1);
+    expect(restore).toHaveLength(1);
+    expect([verdict[0].chain, restore[0].chain, probed.get('in_reject')?.chain])
+      .toEqual(keeps ? [chain, chain, chain] : [undefined, undefined, undefined]);
+  }, 20000);
+
+  it('a recall is unchanged: the submitter\'s recall keeps the chain, whatever admitted them', async () => {
+    useReviseGate();
+    const id = 'd_recall';
+    const requestId = await openThroughTheAgent(id);
+    const chain = chainOf(id);
+
+    await restartedService().recall(requestId, { actorId: 'owner' } as any, withDeciderCredential(asPerson('owner'), 'session'));
+    await settle();
+
+    const recalled = writesOf(id, 'approval_status').filter((w) => w.data.approval_status === 'recalled');
+    expect(recalled.map((w) => w.chain)).toEqual([chain]);
+  }, 20000);
 });

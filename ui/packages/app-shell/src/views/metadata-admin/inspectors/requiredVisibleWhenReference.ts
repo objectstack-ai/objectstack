@@ -63,7 +63,7 @@
  */
 
 import * as React from 'react';
-import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/data';
+import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 
 /** The `record` / `previous` member reads a source takes through a field, by field. */
 export type TraversalReader = (source: string, root: string) => ReadonlyMap<string, unknown> | null;

@@ -5,7 +5,6 @@ import { lazySchema } from '../shared/lazy-schema';
 import { ExplainDecisionSchema } from '../security/explain.zod';
 import { GetRecordFieldAccessResponseSchema } from './protocol.zod';
 import { RecordLockSchema } from './record-lock.zod';
-import type { SysActivityBuiltinType } from '../data/feed.zod';
 
 /**
  * Record page payload — `POST /api/v1/data/{object}/{id}/page`.
@@ -81,48 +80,16 @@ export const RECORD_PAGE_MAX_ACTIVITY_ROWS = 200;
 /** The most attachment rows the `attachments` part may ask for: the Attachments panel's window. */
 export const RECORD_PAGE_MAX_ATTACHMENT_ROWS = 100;
 
-/**
- * [#28737] The `sys_activity.type` values the record page's 动态 stream draws
- * no entry for: a comment and a mention are the discussion's own rows
- * (`sys_comment`), and a sign-in and a sign-out are account events, not the
- * record's. The one definition: the `timeline` part's count leaves these out,
- * and the console's activity reading (`ACTIVITY_TYPE_TO_FEED_TYPE`) maps
- * exactly these to no entry. Every other value, an author-extended one
- * included, is an entry.
- */
-export const RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES = [
-  'commented',
-  'mentioned',
-  'login',
-  'logout',
-] as const satisfies readonly SysActivityBuiltinType[];
+// [#40029] Declared in the zod-free `./record-timeline-undrawn-activity-types`, so a browser's first load reads it
+// without this schema module; served from here as before.
+export { RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES } from './record-timeline-undrawn-activity-types';
 
-/**
- * [#28737] The `sys_activity.type` of an update, which steps aside in the
- * 动态 stream once the stream merges the record's field changes: the audit
- * entry says the same update with its before and after values, so an update
- * is one entry. Every update steps aside, the ones no audit entry pairs with
- * included; a create or a delete steps aside only where its audit entry pairs
- * with it (`RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES`).
- */
-export const RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE = 'updated' satisfies SysActivityBuiltinType;
-
-/**
- * [#30343] Each ledger write action (`sys_audit_log.action`) and the
- * `sys_activity.type` the same action writes. The 动态 stream draws one action
- * that wrote both as ONE entry: the activity row, carrying the audit entry's
- * before and after values. The `timeline` count follows it: with any field
- * change counted, every `updated` row steps aside
- * (`RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE`), and so do as many `created`
- * (`deleted`) rows as both the activity and the ledger hold for the record:
- * the fewer of its `created` (`deleted`) rows and its `create` (`delete`)
- * entries.
- */
-export const RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES = {
-  create: 'created',
-  update: RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE,
-  delete: 'deleted',
-} as const satisfies Readonly<Record<'create' | 'update' | 'delete', SysActivityBuiltinType>>;
+// [#40029] Declared in the zod-free `./record-timeline-folded-activity-types`, so a browser's first load
+// reads them without this schema module; served from here as before.
+export {
+  RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES,
+  RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE,
+} from './record-timeline-folded-activity-types';
 
 /** The record-grained operations a record page's header asks about. */
 export const RecordPageExplainOperationSchema = z.enum(['update', 'delete', 'transfer']);

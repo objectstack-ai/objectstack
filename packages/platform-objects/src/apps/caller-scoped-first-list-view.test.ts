@@ -145,7 +145,7 @@ describe('the population is derived from Setup and Account navigation (#21972)',
   // Non-vacuity control, not the population: the objects this card reordered
   // must still be judged by both pins, or a green run says nothing about them.
   it('judges every object whose caller-scoped first view this card moved', () => {
-    for (const name of ['sys_user', 'sys_api_key', 'sys_session', 'sys_oauth_application', 'sys_account']) {
+    for (const name of ['sys_user', 'sys_api_key', 'sys_session', 'sys_oauth_application']) {
       expect(JUDGED_BY_A, `(a) no longer judges ${name}`).toContain(name);
       expect(JUDGED_BY_B.map((e) => e.objectName), `(b) no longer judges an entry naming ${name}`).toContain(name);
     }
@@ -169,6 +169,19 @@ describe('the population is derived from Setup and Account navigation (#21972)',
       isCallerScoped(firstView),
       `sys_user_preference declares the caller-scoped list view "${firstName}" first`,
     ).toBe(false);
+  });
+
+  // `sys_account` left the population the same way (objectstack#41397): the
+  // Account app's Linked Accounts entry became a page that reads better-auth's
+  // `/list-accounts` (ADR-0166 D5), so no entry names the object. The User
+  // record page's Linked Accounts tab and the object's breadcrumb still open
+  // it naming no view, so (a) is held for it here, by name.
+  it('holds (a) for sys_account, which no nav entry names any more', () => {
+    expect(NAMED_OBJECTS, 'an entry names sys_account again — judge it in the loop above').not.toContain('sys_account');
+    expect(CATALOGUE.has('sys_account'), 'control: the object is read from this package').toBe(true);
+    const [firstName, firstView] = Object.entries(listViewsOf('sys_account'))[0] ?? [];
+    expect(firstName).toBeTypeOf('string');
+    expect(isCallerScoped(firstView), `sys_account declares the caller-scoped list view "${firstName}" first`).toBe(false);
   });
 
   it('cannot read exactly these named objects from this package', () => {

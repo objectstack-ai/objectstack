@@ -83,7 +83,7 @@
 export {
   FIELD_UNSORTABLE_VIRTUAL_TYPE,
   FIELD_SORTABLE_UNPROVISIONED_ANCHOR,
-} from '@objectstack/spec/api';
+} from '@objectstack/spec/browser-safe';
 export type { FieldSortability, ObjectSortability } from '@objectstack/spec/api';
 
 import type { FieldSortability, ObjectSortability } from '@objectstack/spec/api';

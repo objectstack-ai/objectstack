@@ -49,7 +49,8 @@
  * other consumer reads, including the engine's own `COUNT(*)` alias.
  */
 
-import { chartAggregateValueKey, type ChartAggregateLike } from '@objectstack/spec/ui';
+import { chartAggregateValueKey } from '@objectstack/spec/browser-safe';
+import type { ChartAggregateLike } from '@objectstack/spec/ui';
 
 export type { ChartAggregateLike };
 

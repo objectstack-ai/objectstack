@@ -101,6 +101,7 @@ export const zhHans: TranslationData = {
       },
       _sections: {
         basic: { label: '文章' },
+        content: { label: '正文' },
       },
     },
   },

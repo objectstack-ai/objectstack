@@ -122,6 +122,7 @@ import { flowAssignmentTargets, flowBoundVariableNameRefusal, flowBoundVariableN
 // The one key a screen field's option is addressed by as text — the option
 // collision refusal below reads it, as `translateFlow` and the extractor do.
 import { flowScreenFieldOptionKey } from './flow-screen-option-key';
+import { SCREEN_FIELD_RECORD_LINK_TYPE } from './screen-field-record-link-type';
 
 /** What a rejected key on these contracts silently did before #4001 批 9. */
 const BUILTIN_NODE_CONFIG_HISTORY =
@@ -898,19 +899,9 @@ export const SCREEN_FIELD_LOOKUP_REFERENCE_REQUIRED =
   + "offers (e.g. `reference: 'crm_knowledge_article'`). Without it the field renders a picker with nothing to "
   + 'resolve.';
 
-/**
- * The read-only record-link member of a screen field's `type` (ruling B on the
- * screen-flow result screen): the field SHOWS a record the run already holds the
- * id of — by its display name (ADR-0079 `nameField`), as a link to the record's
- * page — and submits nothing.
- *
- * Named `record_link`, not `record`: a screen field's `type` borrows the object
- * field vocabulary (`text`, `number`, `lookup`, `file`, …), and `FieldType`
- * already spells `'record'` for a name-keyed map of embedded sub-objects. One
- * word with two meanings across one field vocabulary is the collision the
- * snake_case name avoids, in the shape `master_detail` already has.
- */
-export const SCREEN_FIELD_RECORD_LINK_TYPE = 'record_link';
+// [#40029] Declared in the zod-free `./screen-field-record-link-type`, so a browser's first load reads it
+// without this schema module; served from here as before.
+export { SCREEN_FIELD_RECORD_LINK_TYPE } from './screen-field-record-link-type';
 
 /**
  * What a `type: 'record_link'` screen field with no target object is told. It

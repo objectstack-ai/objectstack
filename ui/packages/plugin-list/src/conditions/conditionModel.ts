@@ -25,7 +25,7 @@ import {
   FILTER_SELECT_LIKE_TYPES,
 } from '@object-ui/types';
 import { jsonColumnFilterOperators } from '@object-ui/components';
-import { isPlainRecord } from '@objectstack/spec/data';
+import { isPlainRecord } from '@objectstack/spec/browser-safe';
 import type { FilterBuilderRow, FilterBuilderRowGroup, SortItem } from '@object-ui/components';
 
 /** One field the condition controls can name: the shape the list's field lists already carry. */

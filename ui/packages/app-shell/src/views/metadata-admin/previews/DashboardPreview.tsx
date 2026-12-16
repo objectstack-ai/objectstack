@@ -26,7 +26,7 @@ import { uniqueId, appendArray } from '../inspectors/_shared.js';
 import { t as tr } from '../i18n.js';
 // The spec's own `I18nLabel` resolver, aliased so it is never confused with
 // objectui's same-named translation-KEY resolver in `app-shell/src/utils`.
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import { setLocalized } from '@object-ui/i18n';
 import { AddWidgetPicker } from './AddWidgetPicker.js';
 import { WIDGET_TYPE_META } from './widget-types.js';

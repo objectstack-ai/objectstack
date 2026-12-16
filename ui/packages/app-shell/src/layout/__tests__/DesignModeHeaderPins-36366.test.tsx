@@ -67,6 +67,10 @@ import { DesignModeProvider, useDesignMode, useDesignModeController } from '../d
 import { DesignModeBar } from '../DesignModeBar';
 import { DesignModeHeaderPins, DesignModeStagedPinsBridge, useObjectPins } from '../DesignModeHeaderPins';
 import { useStagedActionLayout } from '@object-ui/plugin-grid/core';
+// The save reads its publish pin through spec schemas it loads with `import()`
+// (objectstack#40029). Importing that module here loads it before any test, so
+// the fixed flushes below measure the save and not a cold transform of it.
+import '../../specApiSchemas';
 
 const ACTIONS = [
   { name: 'convert', label: 'Convert', locations: ['record_page'], order: 1 },

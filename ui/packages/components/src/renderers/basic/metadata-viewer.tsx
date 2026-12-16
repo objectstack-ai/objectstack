@@ -44,7 +44,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type { SelectOption as SpecSelectOption } from '@objectstack/spec/data';
-import { isFlowTechnicalNodeType } from '@objectstack/spec/automation';
+import { isFlowTechnicalNodeType } from '@objectstack/spec/browser-safe';
 import { cn } from '../../lib/utils';
 import { readProps } from './readProps';
 import {

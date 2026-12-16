@@ -83,7 +83,6 @@ import type {
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
 import { TurnEndSchema } from '../ai/turn-end.zod';
-import { canonicalMetaUrlType } from '../meta-spelling/metadata-url-spelling';
 export const AutomationTriggerRequestSchema = lazySchema(() => z.object({
   trigger: z.string(),
   payload: z.record(z.string(), z.unknown())
@@ -2839,32 +2838,9 @@ const HISTORY_PACKAGE_SELECTOR_DESCRIPTION =
   + 'packages neither of which declares the other are still refused. Refused with 400 `VALIDATION_ERROR` '
   + 'on a type not stored per (package, name).';
 
-/**
- * [ADR-0150 D3/D4, #32905] The metadata types stored per `(package, name)`:
- * one row per package for a name, so a name can have several holders. These
- * are the types whose history and rollback doors take `?package=` (see
- * {@link HistoryMetaItemRequestSchema}`.packageId`); on every other type the
- * doors refuse it `400`. The one list: `@objectstack/metadata`'s
- * `PACKAGE_SLOTTED_STORE_TYPES` is built from it, and a client names a
- * package on those doors only for a type it holds
- * ({@link isPackageSlottedMetaType}).
- */
-export const PACKAGE_SLOTTED_METADATA_TYPES: readonly string[] = Object.freeze([
-  'api', 'agent', 'skill', 'action', 'email_template', 'permission', 'flow', 'picklist', 'mapping', 'dataset',
-  'webhook', 'tool', 'connector',
-  // [ADR-0150 addendum 2026-11-25] the context pack, one slot per (package, name).
-  'ai_context',
-  // [ADR-0150 addendum 2026-11-25] the knowledge source, one slot per (package, name).
-  'knowledge_source',
-]);
-
-/**
- * Whether `type`, in any `/meta/:type` spelling (`flows` folds to `flow`), is
- * stored per `(package, name)` ({@link PACKAGE_SLOTTED_METADATA_TYPES}).
- */
-export function isPackageSlottedMetaType(type: string): boolean {
-  return PACKAGE_SLOTTED_METADATA_TYPES.includes(canonicalMetaUrlType(type));
-}
+// [#40029] Declared in the zod-free `./package-slotted-meta-types`, so a browser's first load reads
+// them without this schema module; served from here as before.
+export { PACKAGE_SLOTTED_METADATA_TYPES, isPackageSlottedMetaType } from './package-slotted-meta-types';
 
 /**
  * History Metadata Item Request
@@ -4880,6 +4856,8 @@ export const UpdateAiConversationRequestSchema = lazySchema(() => z.object({
 //
 // A customer-built agent's run routes (`/ai/agents/:agentName/run` and
 // `/ai/agents/:agentName/runs`, ADR-0164 D4) live in `./ai-agent-run.zod.ts`.
+// Its background routes (`/ai/agents/:agentName/background`, ADR-0165 D3/D4)
+// live in `./ai-agent-background.zod.ts`.
 
 /** What an agent can do, derived server-side from its surface. */
 export const AiAgentCapabilitiesSchema = lazySchema(() => z.object({

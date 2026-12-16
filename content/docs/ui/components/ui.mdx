@@ -33,7 +33,8 @@ Namespace `ui`.
 | :--- | :--- | :--- | :--- |
 | `title` | `string` | yes | — |
 | `description` | `string` |  | — |
-| `variant` | `enum`: `default`, `destructive` |  | — |
+| `severity` | `enum`: `info`, `warning`, `error`, `success` |  | How serious the notice is; when set it alone picks the colours (error in the danger colours) and `variant` is not read |
+| `variant` | `enum`: `default`, `destructive` |  | Older colour input kept for existing pages, read only when `severity` is not set; a new page writes `severity` |
 | `className` | `string` |  | — |
 | `children` | `slot` |  | Rich description content, rendered when `description` is not set |
 
@@ -45,6 +46,7 @@ Namespace `ui`.
 | :--- | :--- | :--- | :--- |
 | `label` | `string` |  | — |
 | `variant` | `enum`: `default`, `secondary`, `destructive`, `outline` |  | — |
+| `tone` | `enum`: `neutral`, `info`, `success`, `warning`, `danger` |  | The status colour pair the chip is drawn in; when set it decides the colours over `variant` |
 | `className` | `string` |  | — |
 | `children` | `slot` |  | Rich label content, rendered when `label` is not set |
 

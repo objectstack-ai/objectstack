@@ -25,6 +25,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
+import { withDeciderCredential } from './approval-service/decider-credential.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { SysApprovalAction } from './sys-approval-action.object.js';
 import { SysApprovalApprover } from './sys-approval-approver.object.js';
@@ -243,6 +244,30 @@ describe('[ADR-0162 item 8] the outcome is written when the approval is over', (
       expect(await field('crm_invoice', 'i_two')).toBe('approved');
       expect(written, 'the first decision was never written onto the record').toEqual(['pending', 'pending', 'approved']);
       expect(await marks('i_two'), 'judged: no mark stands').toEqual([false, false]);
+    });
+
+    it.each([
+      ['a decision its door did not mark keeps the run\'s agent chain on', undefined, true],
+      ['a signed-in decision ends the run\'s agent chain on', 'session' as const, false],
+    ])('[ADR-0165 D6] %s the outcome written when the approval is over', async (_what, credential, keeps) => {
+      const CHAIN = { rootRunId: 'run_a0', runId: 'run_a1', agentId: 'drafter', length: 2 };
+      const id = `i_chain_${credential ?? 'none'}`;
+      const written: Array<[unknown, unknown]> = [];
+      const update = ql.update.bind(ql);
+      (ql as any).update = async (object: string, data: any, opts?: any) => {
+        if (object === 'crm_invoice' && data?.id === id && 'approval_status' in data) written.push([data.approval_status, opts?.context?.agentChain]);
+        return update(object, data, opts);
+      };
+      await seed('crm_invoice', id);
+      await automation.execute('two_step', { object: 'crm_invoice', record: await read('crm_invoice', id), userId: 'owner', agentChain: CHAIN } as any);
+      await decide(id, 'approve', 'approver');
+      const second = (await requestsOn(id)).find((r) => r.status === 'pending');
+      await svc.decide(String(second.id), { decision: 'approve', actorId: 'approver2' } as any,
+        credential ? withDeciderCredential(asPerson('approver2'), credential) : asPerson('approver2'));
+      expect(await field('crm_invoice', id)).toBe('approved');
+      expect(written, 'the held-back outcome is the one `approved` write').toEqual([
+        ['pending', CHAIN], ['pending', CHAIN], ['approved', keeps ? CHAIN : undefined],
+      ]);
     });
 
     it('a node after the last decision reads pending; the outcome lands as the run ends', async () => {

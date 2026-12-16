@@ -361,7 +361,9 @@ const SCAN_ROOT = 'packages';
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.turbo', 'coverage', 'build']);
 
 const LEDGER_ZOD = 'packages/spec/src/api/error-code-ledger.zod.ts';
-const ERRORS_ZOD = 'packages/spec/src/api/errors.zod.ts';
+// `StandardErrorCode` (`api/errors.zod.ts`) is built from this array (`z.enum(STANDARD_ERROR_CODES, …)`,
+// #40029's enum twins), so its members are read where they are declared.
+const STANDARD_CODES = 'packages/spec/src/api/standard-error-codes.ts';
 const DECLARATION = 'packages/runtime/src/dispatcher-error-vocabulary.ts';
 
 /**
@@ -595,10 +597,10 @@ export function parseLedgerCodes(source) {
   return new Set([...body.slice(0, end).matchAll(/'([A-Z][A-Z0-9_]*)'/g)].map((m) => m[1]));
 }
 
-/** `StandardErrorCode`'s members. */
+/** `StandardErrorCode`'s members: the `STANDARD_ERROR_CODES` array it is built from, up to its own closing bracket. */
 export function parseStandardCodes(source) {
-  const block = /export const StandardErrorCode = z\.enum\(\[([\s\S]*?)\]\)/.exec(source);
-  if (!block) throw new Error(`${ERRORS_ZOD}: StandardErrorCode enum not found — the deriver's anchor moved.`);
+  const block = /export const STANDARD_ERROR_CODES = \[([\s\S]*?)\n\]/.exec(source);
+  if (!block) throw new Error(`${STANDARD_CODES}: STANDARD_ERROR_CODES not found — the deriver's anchor moved.`);
   return new Set([...block[1].matchAll(/'([A-Z][A-Z0-9_]*)'/g)].map((m) => m[1]));
 }
 
@@ -4815,7 +4817,7 @@ function selfTest() {
     const ledger = parseLedgerCodes(readFileSync(join(ROOT, LEDGER_ZOD), 'utf8'));
     ok(ledger.size > 100, `ledger parse returned ${ledger.size} codes — the anchor probably moved`);
     ok(ledger.has('DESTRUCTIVE_CHANGE'), 'ledger parse missed a known member');
-    const standard = parseStandardCodes(readFileSync(join(ROOT, ERRORS_ZOD), 'utf8'));
+    const standard = parseStandardCodes(readFileSync(join(ROOT, STANDARD_CODES), 'utf8'));
     ok(standard.size > 20, `StandardErrorCode parse returned ${standard.size} codes — the anchor probably moved`);
     ok(standard.has('INTERNAL_ERROR'), 'StandardErrorCode parse missed a known member');
     let threw = false;
@@ -6553,7 +6555,7 @@ function main() {
 
   const readFile = (abs) => readFileSync(abs, 'utf8');
   const ledger = parseLedgerCodes(readFileSync(join(ROOT, LEDGER_ZOD), 'utf8'));
-  const standard = parseStandardCodes(readFileSync(join(ROOT, ERRORS_ZOD), 'utf8'));
+  const standard = parseStandardCodes(readFileSync(join(ROOT, STANDARD_CODES), 'utf8'));
   const registered = new Set([...ledger, ...standard]);
 
   const files = [];

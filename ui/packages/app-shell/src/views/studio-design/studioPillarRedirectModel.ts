@@ -43,7 +43,7 @@
  * Pure, so the whole table is pinned without a render.
  */
 
-import { customizationBasePackageId } from '@objectstack/spec/kernel';
+import { customizationBasePackageId } from '@objectstack/spec/browser-safe';
 import { automationsPillarRedirect } from './automationsPillarRedirect.js';
 import { dataPillarRedirect, isStudioAllPackagesScope, settledAreaAddress } from './metadataArea.js';
 import { RETIRED_INTERFACES_SEGMENT, STUDIO_HOME_PILLAR, type StudioPillarKey } from './studioAddress.js';

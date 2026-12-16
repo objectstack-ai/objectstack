@@ -126,9 +126,9 @@ test('Create with a task line stores the child referencing the parent', async ({
   await expect(page.getByText('Northwind', { exact: false })).toBeVisible();
   await expect(page.locator('input[name="name"]')).toHaveValue(name);
 
-  // `showcase_task` is a rich child, so its relationship smart-default resolves
-  // to the per-row `form` factor: "Add task" opens the child's full form
-  // inline (not editable grid cells). Fill the required fields and Apply to
+  // `showcase_task.project` declares `inlineEdit: 'form'` (an undeclared form
+  // factor is the editable grid, objectstack#41410), so "Add task" opens the
+  // child's full form inline (not editable grid cells). Fill the required fields and Apply to
   // stage the row, then save the whole thing as one atomic batch.
   await page.getByTestId('line-items-add').click();
   const editor = page.getByTestId('md-row-form');

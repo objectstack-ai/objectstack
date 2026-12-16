@@ -3,21 +3,11 @@
 import { z } from 'zod';
 import { strictObject } from '../shared/strict-object';
 import { lazySchema } from '../shared/lazy-schema';
+import { AI_CHAT_COMPONENT_REF } from './ai-chat-component-ref';
 
-/**
- * The `componentRef` of the app's AI inquiry home page — the built-in console
- * page an app puts on its menu as a `type: 'component'` navigation entry:
- *
- * ```ts
- * { id: 'nav_ask', type: 'component', label: 'Ask AI',
- *   componentRef: 'ai:chat', params: { title: 'Ask about our policies' } }
- * ```
- *
- * It is the ONE component entry whose `params` the spec judges
- * ({@link AiChatNavParamsSchema}); every other `componentRef` keeps the open
- * record, because those props are their component's own contract.
- */
-export const AI_CHAT_COMPONENT_REF = 'ai:chat' as const;
+// [#40029] Declared in the zod-free `./ai-chat-component-ref`, so a browser's first load reads it
+// without this schema module; served from here as before.
+export { AI_CHAT_COMPONENT_REF } from './ai-chat-component-ref';
 
 /**
  * The `params` of an `ai:chat` navigation entry: the copy the AI inquiry home

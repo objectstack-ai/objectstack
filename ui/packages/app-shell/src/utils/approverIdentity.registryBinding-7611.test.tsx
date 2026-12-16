@@ -34,7 +34,7 @@ import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor, cleanup } from '@testing-library/react';
 
-vi.mock('@objectstack/spec/automation', async (importOriginal) => {
+vi.mock('@objectstack/spec/browser-safe', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   const sources = actual.APPROVER_VALUE_SOURCES as Record<string, unknown>;
   return {

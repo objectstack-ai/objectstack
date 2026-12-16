@@ -23,7 +23,8 @@
 import type { CSSProperties } from 'react';
 import { contrastRatio, hexToHSL } from '@object-ui/core';
 import { OBJECT_COLOR_TILE_CLASS } from '@object-ui/components';
-import { OBJECT_COLORS, type ObjectColor } from '@objectstack/spec/data';
+import { OBJECT_COLORS } from '@objectstack/spec/browser-safe';
+import type { ObjectColor } from '@objectstack/spec/data';
 
 /** The two foregrounds `AppShell` pairs with a brand colour (`--primary-foreground`). */
 const ON_BRAND_LIGHT = '#ffffff';

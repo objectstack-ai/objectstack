@@ -506,7 +506,12 @@ How each door answers:
 - **Deactivation.** It never fails the SCIM request. A credential it revoked is
   reported once in the server log at `error`, naming the credential and the
   remedy; one it could not end is reported at `error` too, and the next SCIM
-  write that leaves the user inactive ends what remains.
+  write to the user that leaves them inactive ends what remains, an identical
+  `active: false` the identity provider sends again included. A write that
+  leaves an already-inactive user inactive runs every step of the
+  deactivation again (the API keys, the AI service accounts, the OAuth
+  applications, the SCIM credentials and the local password); each step that
+  already finished changes nothing.
 
 Known trade: a SCIM credential belongs to the administrator who minted it.
 When that administrator is banned, deactivated or removed, the credential is
@@ -1853,6 +1858,8 @@ like any banned account's, with one field added:
   resume it, and `resume` refuses while the owner is still deactivated; once the
   owner is re-activated, or a new owner is named, an administrator resumes it
   (see [AI service account](/docs/ai/agents#connect-your-ai-byo-ai-over-mcp)).
+  An account whose owner was deactivated before this rule shipped is
+  suspended once at the first boot of the release that adds that pass.
 - It also disables every OAuth application the user registered and revokes
   every SCIM credential the user minted, recorded against the connection; a
   re-activation restores none of them, and a credential it revoked is reported
@@ -2016,10 +2023,11 @@ All endpoints are available under `/api/v1/auth/*`:
 - `POST /api/v1/auth/admin/unlock-user` - Clear a brute-force lockout early
 - `POST /api/v1/auth/admin/ban-user` - Ban a user (blocks sign-in and revokes live sessions; the user's API keys are refused at every door while the ban holds; their OAuth access tokens are refused at the MCP endpoint and read as not valid at `/oauth2/userinfo` and `/oauth2/introspect`, and the token endpoint issues them no new token; a ban with an expiry stops binding once it expires. Neither the keys nor the OAuth tokens are revoked. It also suspends every AI service account the user is accountable for, disables every OAuth application the user registered and revokes every SCIM credential the user minted, answering the counts under `data.revoked`; see [What a ban, a deactivation or a removal ends](#what-a-ban-a-deactivation-or-a-removal-ends)). On an AI service account's own record it takes no expiry (`400 INVALID_REQUEST`, `banExpiresIn` given) and clears any the record holds; a suspension in force that the account's owner, an organization administrator, or the owner's leaving, deactivation or ban wrote takes the administrator's reason, so only a platform administrator can resume it, and one that is already a platform administrator's keeps its reason (`data.alreadySuspended`). Such an account is resumed only through `service-account/resume`
 - `POST /api/v1/auth/admin/unban-user` - Lift a ban, restoring the account's ability to sign in and its API keys (each key is still judged by its own lifecycle: a key left unused past the inactivity window during the ban answers as inactive, and needs replacing). It resumes no AI service account, enables no OAuth application and restores no SCIM credential the ban ended. It refuses an AI service account's own record (`409 RESOURCE_CONFLICT`): an AI service account is resumed only through `service-account/resume`, the door that checks its accountable owner. Either door answers `503 SERVICE_UNAVAILABLE` and changes nothing when the record cannot be read to tell whether it is an AI service account
+- `POST /api/v1/auth/admin/unlink-account` - Remove one of another person's linked sign-in methods, body `{ userId, accountId }` (`accountId` is the linked account's id as `list-accounts` answers it). It refuses, changing nothing: the administrator's own sign-in method (`400 INVALID_REQUEST`, use your own account settings), a linked account that is not that person's (`404 RESOURCE_NOT_FOUND`, the same answer as one that does not exist), and with `409 RESOURCE_CONFLICT` the person's password, the hosting platform's own sign-in (`objectstack-cloud`) and the person's only way to sign in (`error.details.reason` says which). The provider is recorded as unlinked first, as a person's own unlink records it, so it does not link the person again on its own at their next sign-in; if that record cannot be written the request answers `503 SERVICE_UNAVAILABLE` and the method stays linked. The person's open sessions are not ended. One `identity_unlinked` audit row names the administrator, and the person is told by in-app message and email which sign-in method was removed, in the organization a new session of theirs opens in (the one they own, else their first membership); a person in no organization is not told, and the answer then says `notified: false`. A notice that cannot be sent never fails the unlink
 - `POST /api/v1/auth/admin/add-sso-user` - Add one pending person who signs in only through the hosting organisation's identity provider (cloud-managed environments only)
 - `POST /api/v1/auth/admin/import-sso-users` - Add pending people from a CSV or JSON rows (cloud-managed environments only; ≤500 rows, per-row results)
 
-`create-user` and `import-users` need `plugins.admin` (without it they answer `501 NOT_IMPLEMENTED`). `set-user-password`, `unlock-user`, `ban-user`, `unban-user`, `add-sso-user` and `import-sso-users` answer with or without it.
+`create-user` and `import-users` need `plugins.admin` (without it they answer `501 NOT_IMPLEMENTED`). `set-user-password`, `unlock-user`, `ban-user`, `unban-user`, `unlink-account`, `add-sso-user` and `import-sso-users` answer with or without it.
 
 #### Organization Membership (requires `plugins.organization`; platform-admin gated)
 

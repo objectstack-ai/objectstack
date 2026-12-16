@@ -30,7 +30,7 @@
 
 import * as React from 'react';
 import { SchemaRenderer, PreviewModeProvider } from '@object-ui/react';
-import { resolveI18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { PreviewShell, PreviewErrorBoundary, PreviewMessage } from './PreviewShell.js';
 import { primaryVariantBinding } from '../view-variant-model.js';

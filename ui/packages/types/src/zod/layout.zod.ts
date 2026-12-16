@@ -25,11 +25,11 @@ import {
   checkPageDefaultPlacement,
   checkPageMainRegionWidth,
   checkPageRecordBindingPlacement,
-  checkPageRecordPlacesComponent,
   checkPageRegionPlacement,
   checkPageRequiresKind,
   checkPageSourceCompleteness,
 } from '@objectstack/spec/ui';
+import { checkPageRecordPlacesComponent } from '@objectstack/spec/browser-safe';
 import { BaseSchema, SchemaNodeSchema, specFieldsExcept } from './base.zod.js';
 import { stripImportedDefaults } from './imported-defaults.js';
 // objectui#10872 batch 9 — the node-level `responsiveStyles` fragment the public
@@ -1242,7 +1242,9 @@ const PAGE_BREADCRUMBS_REFUSAL =
  * same page without it, and a page carrying `padding: false` kept the wrapper's
  * `p-3 md:p-4 lg:p-6` unchanged; neither key reached the DOM as an attribute
  * (`toDomProps` drops both). `PageRenderer` takes its max-width class from
- * `pageType` through `getPageMaxWidth`, and its wrapper padding is fixed.
+ * `pageType` (since ADR-0167 a 720 / 960px column derived from the blocks on a
+ * `utility`, `home` or `app` page, `getPageMaxWidth` on the others), and its
+ * wrapper padding is fixed.
  *
  * The four author sites were all teaching passages in that guide. A census of
  * every git-tracked JSON file and `json` fence, plus every TS/TSX object literal
@@ -1253,8 +1255,9 @@ const PAGE_BREADCRUMBS_REFUSAL =
  *
  * ## Why a REFUSAL and not a reader
  *
- * Both capabilities already ship, one door each: the page's own cap is
- * `pageType`, and a narrower column or custom spacing is a `container` node in
+ * Both capabilities already ship, one door each: the page's own width comes
+ * from `pageType` (a derived column or a cap; `main` `width: 'full'` is the way
+ * out), and a narrower column or custom spacing is a `container` node in
  * `children`, whose `maxWidth` and `padding` are declared and rendered. A page
  * reader would mint a rival spelling of the container's two members on a
  * second node. The triage direction (objectui#11318) rules the same way: no new
@@ -1267,8 +1270,11 @@ const PAGE_BREADCRUMBS_REFUSAL =
 const PAGE_MAX_WIDTH_REFUSAL =
   '`maxWidth` is not a key of the `page` node and never was (objectui#11318, ADR-0049 ' +
   'enforce-or-remove): no renderer reads it, so an authored value drew nothing and rode ' +
-  '`.passthrough()` through the validator as a silent accept. The page takes its max width ' +
-  'from `pageType` (`utility` is the narrowest, `home` the widest). For a narrower column, ' +
+  '`.passthrough()` through the validator as a silent accept. The width is not authored: a ' +
+  '`utility`, `home` or `app` page (`pageType`) draws a centred column 720px wide, or 960px ' +
+  'when it holds a table, derived from its blocks (ADR-0167); a `main` region declaring ' +
+  '`width: \'full\'` makes the page full width; a `record` or `list` page, and an `html` or ' +
+  '`react` source page, keep the cap their `pageType` gives. For a narrower column, ' +
   'wrap the content in a `container` node in ' +
   '`children` and set THAT node\'s `maxWidth` — { "type": "container", "maxWidth": "2xl", ' +
   '"children": [ … ] } — where it is a declared, rendered member.';

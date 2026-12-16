@@ -27,7 +27,11 @@ import { render, screen, waitFor } from '@testing-library/react';
 import React, { type ComponentProps } from 'react';
 import type { DataSource } from '@object-ui/types';
 import { registerAllFields } from '@object-ui/fields';
-import { deriveInlineRowFormFields, isInlineRowFormOffered } from '@objectstack/spec/data';
+// Each name from the entry its reader imports it from: `deriveMasterDetail`
+// reads the field rule from the browser-safe entry (objectstack#40029),
+// `MasterDetailForm` reads the offer rule from `/data`.
+import { deriveInlineRowFormFields } from '@objectstack/spec/browser-safe';
+import { isInlineRowFormOffered } from '@objectstack/spec/data';
 import { MasterDetailForm, type MasterDetailDetailConfig, type MasterDetailFormSchema } from './MasterDetailForm';
 import { deriveDetail, deriveFormFields } from './deriveMasterDetail';
 import { en } from '@object-ui/i18n';
@@ -38,6 +42,7 @@ import { en } from '@object-ui/i18n';
 const booleanLabel = (value: boolean) => (value ? en.common.yes : en.common.no);
 
 type SpecData = typeof import('@objectstack/spec/data');
+type SpecBrowserSafe = typeof import('@objectstack/spec/browser-safe');
 type Fields = typeof import('@object-ui/fields');
 /** The members of a grid's props these pins read. */
 type GridProps = { onRowExpand?: unknown; onAdd?: unknown; displayMode?: string; field?: { columns?: unknown[] } };
@@ -46,22 +51,27 @@ const { gridProps, probe } = vi.hoisted(() => ({
   gridProps: [] as GridProps[],
   probe: {
     factoryRan: false,
-    realRowFormFields: undefined as unknown as SpecData['deriveInlineRowFormFields'],
+    browserSafeFactoryRan: false,
+    realRowFormFields: undefined as unknown as SpecBrowserSafe['deriveInlineRowFormFields'],
     realOffer: undefined as unknown as SpecData['isInlineRowFormOffered'],
   },
 }));
 
-/** The spec's two exports behind pass-through spies; every other export is the real one. */
+/**
+ * The spec's two exports behind pass-through spies, each at the entry its
+ * reader imports it from; every other export is the real one.
+ */
+vi.mock('@objectstack/spec/browser-safe', async (importOriginal) => {
+  const actual = await importOriginal<SpecBrowserSafe>();
+  probe.browserSafeFactoryRan = true;
+  probe.realRowFormFields = actual.deriveInlineRowFormFields;
+  return { ...actual, deriveInlineRowFormFields: vi.fn(actual.deriveInlineRowFormFields) };
+});
 vi.mock('@objectstack/spec/data', async (importOriginal) => {
   const actual = await importOriginal<SpecData>();
   probe.factoryRan = true;
-  probe.realRowFormFields = actual.deriveInlineRowFormFields;
   probe.realOffer = actual.isInlineRowFormOffered;
-  return {
-    ...actual,
-    deriveInlineRowFormFields: vi.fn(actual.deriveInlineRowFormFields),
-    isInlineRowFormOffered: vi.fn(actual.isInlineRowFormOffered),
-  };
+  return { ...actual, isInlineRowFormOffered: vi.fn(actual.isInlineRowFormOffered) };
 });
 
 /** Every prop object `MasterDetailForm` hands the line grid; the REAL grid still renders. */
@@ -99,7 +109,7 @@ const OBJECTS: Record<string, { name: string; fields: Record<string, Record<stri
   },
   // Fully derived: a `vector` field is no grid cell but a form field, so the
   // derived form (qty, embedding) is wider than the derived grid (qty), and
-  // the smart default stays `grid`.
+  // the form factor is the default `grid` (no `inlineEdit` declared).
   po_vec: {
     name: 'po_vec',
     fields: {
@@ -165,9 +175,11 @@ beforeEach(() => {
 describe('the per-row form reads the spec rule, not a copy of it (objectui#11428)', () => {
   it('the spies stand in front of the real exports', () => {
     expect(probe.factoryRan).toBe(true);
+    expect(probe.browserSafeFactoryRan).toBe(true);
     expect(vi.isMockFunction(deriveInlineRowFormFields)).toBe(true);
     expect(vi.isMockFunction(isInlineRowFormOffered)).toBe(true);
     expect(typeof probe.realOffer).toBe('function');
+    expect(typeof probe.realRowFormFields).toBe('function');
   });
 
   it("deriveFormFields hands the spec the child schema, relationshipField and exclude, and returns the spec's answer as is", () => {
@@ -181,23 +193,32 @@ describe('the per-row form reads the spec rule, not a copy of it (objectui#11428
     expect(deriveInlineRowFormFields).toHaveBeenCalledWith(schema, { relationshipField: 'po', exclude: ['price'] });
   });
 
-  it("deriveDetail's formFields and its smart default read the same answer, each arm the other's control", () => {
+  // objectstack#41410: the form factor is the declared one, else the grid, so
+  // it no longer reads the spec's form-field answer — a rich-text field in the
+  // row form leaves the grid, and the grid row still offers that form because
+  // the form draws the field the cells omit (`isInlineRowFormOffered`).
+  it("deriveDetail's formFields read the spec's answer, and its form factor reads none of it", () => {
     const schema = {
       name: 'po_memo',
       fields: {
         po: { type: 'master_detail', reference: 'po' },
         qty: { type: 'number' },
-        memo: { type: 'textarea' },
+        memo: { type: 'richtext' },
       },
     };
     const real = deriveDetail('po_memo', schema, 'po', { booleanLabel });
     expect(real.formFields).toStrictEqual(['qty', 'memo']);
-    expect(real.mode, 'a textarea in the form tips the smart default to `form`').toBe('form');
+    expect(real.columns.map((c) => c.name), 'the cells omit the rich-text field').toStrictEqual(['qty']);
+    expect(real.mode, 'a rich-text field in the form no longer tips the form factor').toBe('grid');
+    expect(
+      probe.realOffer({ inlineMode: real.mode, formFields: real.formFields, columns: real.columns }),
+      'the grid row still offers the full form, which draws the rich-text field',
+    ).toBe(true);
 
     vi.mocked(deriveInlineRowFormFields).mockReturnValue(['qty']);
     const stubbed = deriveDetail('po_memo', schema, 'po', { booleanLabel });
     expect(stubbed.formFields).toStrictEqual(['qty']);
-    expect(stubbed.mode, 'the spec dropped the textarea, so nothing tips it').toBe('grid');
+    expect(stubbed.mode).toBe('grid');
   });
 
   it('pass-through: each collection asks isInlineRowFormOffered with its resolved inlineMode, formFields and columns, and is offered the form as before', async () => {

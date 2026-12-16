@@ -181,7 +181,9 @@ describe('objectstack#36882 — an option with no declared colour renders neutra
 
     expect(badge('Emerald').className).toContain('bg-muted text-muted-foreground border-border');
     expect(badge('Emerald').className).not.toMatch(FAMILY_CLASS);
-    expect(badge('Forest').className).toContain('bg-green-50');
-    expect(badge('Forest').className).toContain('dark:bg-green-950/40');
+    // `green` is a status family: it draws the success tone pair, whose theme
+    // tokens cover light and dark with no `dark:` class and no palette class.
+    expect(badge('Forest').className).toContain('bg-success-subtle text-success-subtle-foreground');
+    expect(badge('Forest').className).not.toMatch(FAMILY_CLASS);
   });
 });

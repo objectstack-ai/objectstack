@@ -202,6 +202,7 @@ export const STUDIO_MENU_TYPE_ICONS: Readonly<Record<string, LucideIcon>> = {
 
 /** The icon of each entry that is not a type: the page it opens. */
 const STUDIO_MENU_KIND_ICONS: Readonly<Record<Exclude<StudioMenuEntry['kind'], 'type'>, LucideIcon>> = {
+  accessOverview: ShieldCheck,
   owd: ShieldCheck,
   diagnostics: Activity,
   allTypes: AppWindow,

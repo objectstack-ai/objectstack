@@ -523,7 +523,8 @@
         "dispatcher-vs-hono-route"
       ],
       "source": [
-        "packages/spec/src/data/filter.zod.ts#AST_OPERATOR_MAP (AST_OPERATOR_MAP / FieldOperatorsSchema — the operator variant source)",
+        "packages/spec/src/data/filter-ast.ts#AST_OPERATOR_MAP (AST_OPERATOR_MAP — the operator variant source of the AST spelling)",
+        "packages/spec/src/data/filter.zod.ts#FieldOperatorsSchema (FieldOperatorsSchema — the operator variant source of the $-object spelling)",
         "packages/spec/src/data/query.zod.ts#QueryAST (QueryAST keys)",
         "packages/metadata-protocol/src/protocol-data-crud.ts#UNSUPPORTED_QUERY_PARAM (supported $-params + UNSUPPORTED_QUERY_PARAM #2926 ⑩, INVALID_FIELD #4134)",
         "packages/spec/src/data/filter.zod.ts#checkFilterConditionComparands (the request-schema refusal of a scalar list comparand on the POST door, #20116 — the $-object spelling, located at query.where.<field>.$nin)",
@@ -4195,7 +4196,7 @@
         "packages/objectql/src/recycle-bin/list.ts#assertCallerManagesRecycleBin and #RECYCLE_BIN_LIST_MAX_LIMIT",
         "packages/rest/src/recycle-bin-routes.ts#RECYCLE_BIN_LIST_QUERY_PARAMS and #RECYCLE_BIN_ACT_QUERY_PARAMS",
         "packages/spec/src/data/recycle-bin.zod.ts#RECYCLE_BIN_RESTORE_REFUSAL_CODES and #RECYCLE_BIN_GRANT_KEYS",
-        "packages/spec/src/security/permission.zod.ts#objectPermissionGrants (manageRecycleBin implies allowRestoreOwnDeleted; modifyAllRecords implies both; allowDelete implies neither)",
+        "packages/spec/src/security/object-permission-grants.ts#objectPermissionGrants (manageRecycleBin implies allowRestoreOwnDeleted; modifyAllRecords implies both; allowDelete implies neither)",
         "#30990 (purge and empty), #31220 (restore refusals), #31438 (the grants), #31595 (the doors)"
       ],
       "history": [

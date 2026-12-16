@@ -40,6 +40,7 @@ import {
   isDraftVersionConflict,
   readDraftForSave,
   type DraftPin,
+  loadDraftPinSchemas,
 } from '../../metadata-admin/draftVersionGuard.js';
 import { publishCreated, publishedPinOfLayers } from '../../studio-design/studioSaveBar.js';
 import { definitionOf } from './positionsModel.js';
@@ -98,7 +99,7 @@ export async function readPositionForWrite(
   // A failed draft read says nothing about the row: only layers that serve
   // `draft` can say none is pending (`null`) or one is (a document).
   if (isDraftReadUnresolved(draft, layered)) return { kind: 'draft-unreadable', error: draft.failed };
-  const pin = publishedPinOfLayers(layered);
+  const pin = publishedPinOfLayers(await loadDraftPinSchemas(), layered);
   const authored = authoredBuffer(TYPE, layered as AuthoredLayers, extractDraftBody(draft.answer));
   if (authored.kind === 'unserved') return { kind: 'draft-unreadable', error: null };
   if (authored.fromDraft) return { kind: 'pending-draft' };

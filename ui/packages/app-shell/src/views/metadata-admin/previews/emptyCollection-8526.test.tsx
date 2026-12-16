@@ -33,10 +33,11 @@
  * textually distinct from the assertion failures the other legs produce.
  */
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 // Paid at collection, not inside a clocked case (check:test-source-alias):
-// the source under test loads `@objectstack/lint` lazily.
+// the source under test loads `@objectstack/lint` and `@objectstack/metadata-core` lazily.
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { render, screen, within, cleanup, fireEvent } from '@testing-library/react';
 
 // `ScreenPreview` reads both providers at its top level (`useAdapter()` /
@@ -120,6 +121,11 @@ function renderAgent(draft: Record<string, unknown>) {
 }
 
 describe('AgentPreview — the three hand-rolled empties and the local `Empty` they went through', () => {
+  // A customer agent's page reads its background status on open (#40917): answered as an
+  // edition without background runs, so no render here reaches a real socket.
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: false, error: { code: 'NOT_IMPLEMENTED', message: 'no AI' } }), { status: 501 })));
+  });
   const NO_PROMPT = 'No system prompt set yet.';
   const NO_SKILLS = 'No skills attached — this agent can reach no tools.';
   const DEFAULTS = 'Defaults in use.';

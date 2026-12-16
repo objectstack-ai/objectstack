@@ -28,7 +28,7 @@
  */
 
 import * as React from 'react';
-import { List, Share2, Activity, LayoutGrid, type LucideIcon } from 'lucide-react';
+import { List, Share2, Activity, LayoutGrid, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { CommandGroup, CommandItem } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { matchesPaletteQuery } from '../../chrome/paletteMatch.js';
@@ -52,6 +52,8 @@ import {
 /** The icon each menu entry draws in the palette: a type's list, or the page it opens. */
 const ENTRY_ICONS: Record<StudioMenuEntry['kind'], LucideIcon> = {
   type: List,
+  // objectstack#41283 — 访问总览 Access overview.
+  accessOverview: ShieldCheck,
   owd: Share2,
   diagnostics: Activity,
   // objectstack#37360 — the menu's 全部类型 row; the palette lists only the menu's groups, so it draws none today.

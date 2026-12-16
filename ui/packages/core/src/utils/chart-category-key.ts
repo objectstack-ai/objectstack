@@ -67,7 +67,8 @@
  * do not carry, or probe field metadata for a field that does not exist.
  */
 
-import { chartAggregateCategoryKey, type ChartAggregateLike } from '@objectstack/spec/ui';
+import { chartAggregateCategoryKey } from '@objectstack/spec/browser-safe';
+import type { ChartAggregateLike } from '@objectstack/spec/ui';
 
 /**
  * The result column a chart's category axis / x-axis binding must name.

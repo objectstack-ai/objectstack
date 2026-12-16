@@ -25,7 +25,8 @@
  */
 
 import * as React from 'react';
-import { resolveI18nLabel, type I18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
+import type { I18nLabel } from '@objectstack/spec/ui';
 import { useMetadataClient } from './useMetadata.js';
 import { useMetadataLocale } from './i18n.js';
 import { renderListCell } from './servedListColumns.js';

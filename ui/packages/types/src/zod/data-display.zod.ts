@@ -21,6 +21,7 @@ import {
   ChartAxisSchema as SpecChartAxisSchema,
   ChartTypeSchema as SpecChartTypeSchema,
   I18nLabelSchema,
+  RecordAlertProps as SpecRecordAlertProps,
   ReportSchema as SpecReportSchema,
 } from '@objectstack/spec/ui';
 import { BaseSchema, SchemaNodeSchema } from './base.zod.js';
@@ -66,7 +67,13 @@ export const AlertSchema = BaseSchema.extend({
   type: z.literal('alert'),
   title: z.string().optional().describe('Alert title'),
   description: z.string().optional().describe('Alert description'),
-  variant: z.enum(['default', 'destructive']).optional().describe('Alert variant'),
+  // The spec's one severity set (`AlertSeveritySchema`), reached through the
+  // record banner's `severity` because the enum itself is not a published
+  // export; closed, so `danger` / `neutral` (tone words) are refused (ADR-0167 D5).
+  severity: stripImportedDefaults(SpecRecordAlertProps).shape.severity.unwrap()
+    .optional()
+    .describe('How serious the notice is (info / warning / error / success); when set it alone picks the colours, error in the danger colours, and `variant` is not read.'),
+  variant: z.enum(['default', 'destructive']).optional().describe('Alert variant — the older colour input, read only when `severity` is not set'),
   icon: z.string().optional().describe('Alert icon'),
   dismissible: z.boolean().optional().describe('Whether alert can be dismissed'),
   onDismiss: handlerKeyRefusal('onDismiss', 'retired', 'Dismiss handler'),
@@ -116,6 +123,10 @@ export const BadgeSchema = BaseSchema.extend({
   type: z.literal('badge'),
   label: z.string().optional().describe('Badge label'),
   variant: z.enum(['default', 'secondary', 'destructive', 'outline']).optional().describe('Badge variant'),
+  tone: z
+    .enum(['neutral', 'info', 'success', 'warning', 'danger'])
+    .optional()
+    .describe('The status colour pair the chip is drawn in; when set it decides the colours over `variant`.'),
   icon: z.string().optional().describe('Badge icon'),
   // INVERTED by objectui#6771, which retired `body`: the refusal follows the
   // read, and this renderer now reads `children`. objectui#8284's rule — the

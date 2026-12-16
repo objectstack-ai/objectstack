@@ -10,6 +10,7 @@
  *                                  [--json] [--fixture FILE] [--now ISO]
  *   node scripts/pm/round-open.mjs --writes [--ledger FILE]   # the round's `Writes: N · refused: M (…)` line
  *   node scripts/pm/round-open.mjs --gap --seat LANE@ACCOUNT --post N   # minutes since the newest round record; LATE / MISSED
+ *   node scripts/pm/round-open.mjs --blocked-liveness   # unlock candidates + no-line (H4) cards, three boards (`blocked-liveness.mjs`)
  *   node scripts/pm/round-open.mjs --self-test          # offline, no network at all
  *
  * ## The round's write ledger and the round gap — two sibling modules
@@ -121,6 +122,7 @@ import {
   writesReader,
 } from './round-open.write-ledger.mjs';
 import { GAP_PHRASES, LATE_AFTER_MINUTES, LATE_TOKEN_PLACE, MISSED_AFTER_MINUTES, gapReading } from './round-open.gap.mjs';
+import { blockedLivenessMain } from './blocked-liveness.mjs';
 export {
   ROUND_RECORD_HEADING,
   WRITES_KEY,
@@ -563,6 +565,7 @@ const USAGE = [
   '                                 [--json] [--fixture FILE] [--now ISO]',
   '  node scripts/pm/round-open.mjs --writes [--ledger FILE]   # the round record\'s `Writes:` line, read off PM_WRITE_LEDGER',
   `  node scripts/pm/round-open.mjs --gap --seat LANE@ACCOUNT --post N [--now ISO] [--json]   # minutes since the newest round record: LATE >${LATE_AFTER_MINUTES}, MISSED >${MISSED_AFTER_MINUTES}`,
+  '  node scripts/pm/round-open.mjs --blocked-liveness [--repos OWNER/NAME,…] [--json]   # unlock candidates + no-line (H4) cards, every board (blocked-liveness.mjs)',
   '  node scripts/pm/round-open.mjs --self-test',
   '',
   '  --seat    this executing seat (repo:NAME@ACCOUNT, epic:#N@ACCOUNT; an old repo:NAME#N or epic:#N#k still reads); the director and the review chains hold no round mutex.',
@@ -627,6 +630,7 @@ export function parseArgs(argv) {
 export function main(argv, deps = {}) {
   if (argv.includes('--writes')) return writesMain(argv, deps);
   if (argv.includes('--gap')) return gapMain(argv, deps);
+  if (argv.includes('--blocked-liveness')) return blockedLivenessMain(argv, deps);
   const parsed = parseArgs(argv);
   if (parsed.error) {
     console.error(`round-open: ${parsed.error}`);
@@ -675,7 +679,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'reading 3: the newest claim of this seat by another session, and a push on a lane branch': 15,
   'reading 4: the first closed lane card with a claim of this seat, timed by its session': 4,
   'the verdict: foreign, un-clocked-out and under a round yields; own, clocked-out or older does not; a gap is never clear': 8,
-  'the CLI: usage, exits and the footer': 9,
+  'the CLI: usage, exits and the footer': 10,
   'the write ledger: one line per invocation, the round record\'s `Writes:` line read off it, and the two refusals': 16,
   'the round gap: minutes since this seat\'s newest round record — on time, LATE past 75, MISSED n fire(s) past 120 with the covering --since': 12,
 });
@@ -880,6 +884,8 @@ export async function selfTest() {
     t('no post titling the seat is PREREQUISITE NOT MET (3), naming --post', [noPost.code, noPost.out.includes('pass --post N')], [EXIT_PREREQUISITE, true]);
     const noIntake = run({ issues: [{ ...POST, title: '[PM seat] repo:objectstack · seat 8 — 🟢 os-mickey' }], comments: { 37865: [] } });
     t('a post title naming no intake is a gap naming --intake; --intake supplies it', [noIntake.v.exit, noIntake.gaps[0]?.includes('--intake'), run({ issues: [{ ...POST, title: '[PM seat] repo:objectstack · seat 8 — 🟢' }], comments: { 37865: [] } }, { intake: ['area:fleet'] }).v.exit], [EXIT_INCOMPLETE, true, EXIT_CLEAR]);
+    const liveness = spawnSync(process.execPath, [new URL('./blocked-liveness.mjs', import.meta.url).pathname, '--self-test'], { encoding: 'utf8' });
+    t('⭐ `--blocked-liveness` is the sibling module\'s door, and its own self-test runs green from here (this file\'s self-test is the one CI runs)', [liveness.status, String(liveness.stdout).startsWith('✓ blocked-liveness self-test'), USAGE.includes('--blocked-liveness')], [0, true, true]);
   }
 
   battery('the write ledger: one line per invocation, the round record\'s `Writes:` line read off it, and the two refusals');

@@ -77,7 +77,7 @@ import {
 import { isEmptyForRequired, isMissing } from '@objectstack/core';
 import type { CreateDataRequest, GetMetaItemsRequest, PublicFormSubmitResponse } from '@objectstack/spec/api';
 import { isPublicFormServedField, PUBLIC_FORM_SERVER_MANAGED_FIELDS } from '@objectstack/spec/security';
-import { renderValidationMessage, resolveBundleLocale } from '@objectstack/spec/system';
+import { renderValidationMessage, resolveBundleLocale, translateMetadataDocument } from '@objectstack/spec/system';
 import {
     formIntakeLayer,
     openFormAt,
@@ -954,17 +954,58 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                 const readObjectDef = (): Promise<any> => (objectDefRead ??= this
                     .readFormObjectDefinitions(p, environmentId)
                     .then((defs) => defs.find((o: any) => o?.name === match.object)));
+                // [#41444] The display label of each named field for this
+                // visitor: translated for `visitorLocale` by the ONE call the
+                // form's GET translates its schema with
+                // (`translateMetadataDocument('object', …)` over the service's
+                // bundle, with the same options, packaged base and patch
+                // bundles), so a refusal names the field as the form shows it.
+                // A label the bundle does not translate keeps the authored
+                // label, and a field with none its API name. A translation
+                // fault words the refusal with the authored labels: the
+                // visitor is still told what was refused.
+                const fieldLabelsForVisitor = async (target: any, names: string[]): Promise<Map<string, string>> => {
+                    const labels = new Map<string, string>();
+                    const fields: Record<string, any> = {};
+                    for (const name of names) {
+                        const def = target?.fields?.[name];
+                        const declared = typeof def?.label === 'string' ? def.label.trim() : '';
+                        labels.set(name, declared.length > 0 ? declared : name);
+                        if (def && typeof def === 'object') fields[name] = def;
+                    }
+                    if (!visitorLocale || !target?.name || Object.keys(fields).length === 0) return labels;
+                    try {
+                        const bundle = this.buildTranslationBundle(messageI18n);
+                        if (!bundle) return labels;
+                        const patchBundles = await patchTranslationBundlesOf(p, 'object', target.name);
+                        const translated: any = translateMetadataDocument('object', { name: target.name, label: target.label, fields }, bundle, {
+                            ...this.translateOptionsFor(messageI18n, visitorLocale),
+                            packagedBase: this.packagedObjectBase(p, 'object', target.name),
+                            ...(patchBundles !== undefined ? { patchBundles: patchBundles as any } : {}),
+                        });
+                        for (const name of Object.keys(fields)) {
+                            const label = translated?.fields?.[name]?.label;
+                            if (typeof label === 'string' && label.trim().length > 0) labels.set(name, label.trim());
+                        }
+                    } catch (e: any) {
+                        logError('[REST] Public form refusal label translation failed:', e);
+                    }
+                    return labels;
+                };
                 if (judged.length > 0 || valued.length > 0) {
                     const objectDef = await readObjectDef();
-                    const labelOf = (def: any, name: string): string => {
-                        const declared = typeof def?.label === 'string' ? def.label.trim() : '';
-                        return declared.length > 0 ? declared : name;
-                    };
-                    const refused: Array<{
+                    // [#41444] A refusal names its field by the label the
+                    // visitor's form shows: the field's label translated for
+                    // the visitor locale by the lookup the form's GET serves
+                    // its schema with (`fieldLabelsForVisitor`), else the
+                    // authored label, else the API name. The judgements below
+                    // collect what they refuse first and word it after, so a
+                    // submission that refuses nothing translates nothing.
+                    const pending: Array<{
                         field: string;
                         code: 'required' | 'invalid_value' | 'invalid_option';
-                        message: string;
-                        label: string;
+                        messageKey: string;
+                        params: Record<string, unknown>;
                         constraint?: Record<string, unknown>;
                         value?: string;
                     }> = [];
@@ -977,25 +1018,13 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                             ? isEmptyForRequired(def, value)
                             : isMissing(value);
                         if (!empty) continue;
-                        const label = labelOf(def, name);
-                        refused.push({
-                            field: name,
-                            code: 'required',
-                            message: renderValidationMessage({ messageKey: 'required', label, field: name, params: {} }, doorMessageOptions),
-                            label,
-                        });
+                        pending.push({ field: name, code: 'required', messageKey: 'required', params: {} });
                     }
                     for (const name of valued) {
                         const def = objectDef?.fields?.[name];
                         if (!def || typeof def.type !== 'string' || !FILE_REFERENCE_TYPES.has(def.type)) continue;
                         if (isEmptyForRequired(def, filteredData[name])) continue;
-                        const label = labelOf(def, name);
-                        refused.push({
-                            field: name,
-                            code: 'invalid_value',
-                            message: renderValidationMessage({ messageKey: 'public_form_file_refused', label, field: name, params: {} }, doorMessageOptions),
-                            label,
-                        });
+                        pending.push({ field: name, code: 'invalid_value', messageKey: 'public_form_file_refused', params: {} });
                     }
                     for (const name of valued) {
                         const subset = optionSubsets.get(name);
@@ -1012,25 +1041,32 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                         const outside = elements.findIndex((v) => !subset.has(String(v)));
                         if (outside < 0) continue;
                         const allowed = [...subset].join(', ');
-                        const label = labelOf(def, name);
-                        refused.push({
+                        pending.push({
                             field: name,
                             code: 'invalid_option',
-                            message: Array.isArray(value)
-                                ? renderValidationMessage({
-                                    messageKey: 'invalid_option_value',
-                                    label,
-                                    field: name,
-                                    params: { allowed, value: String(elements[outside]) },
-                                }, doorMessageOptions)
-                                : renderValidationMessage({ messageKey: 'invalid_option', label, field: name, params: { allowed } }, doorMessageOptions),
-                            label,
+                            ...(Array.isArray(value)
+                                ? { messageKey: 'invalid_option_value', params: { allowed, value: String(elements[outside]) } }
+                                : { messageKey: 'invalid_option', params: { allowed } }),
                             constraint: { allowed },
                             // The offending element, as the engine's multi-valued
                             // `invalid_option` ships it; its single-value arm ships none.
                             ...(Array.isArray(value) ? { value: String(elements[outside]) } : {}),
                         });
                     }
+                    const labels = pending.length > 0
+                        ? await fieldLabelsForVisitor(objectDef, [...new Set(pending.map((f) => f.field))])
+                        : new Map<string, string>();
+                    const refused = pending.map(({ messageKey, params, ...entry }) => {
+                        const label = labels.get(entry.field) ?? entry.field;
+                        return {
+                            field: entry.field,
+                            code: entry.code,
+                            message: renderValidationMessage({ messageKey, label, field: entry.field, params }, doorMessageOptions),
+                            label,
+                            ...(entry.constraint ? { constraint: entry.constraint } : {}),
+                            ...(entry.value !== undefined ? { value: entry.value } : {}),
+                        };
+                    });
                     if (refused.length > 0) {
                         throw validationFailure(refused.map((f) => f.message).join('; '), refused);
                     }

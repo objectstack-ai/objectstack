@@ -108,11 +108,82 @@ export const AiAgentRunRequestSchema = lazySchema(() => z.union([
 
 // ── The run record ────────────────────────────────────────────────────────
 
-/** How a run ended. */
-export const AiAgentRunStatusSchema = lazySchema(() => z.enum(['running', 'succeeded', 'failed']).describe(
+/**
+ * How a run ended. `skipped` is a background run the host recorded and never
+ * started (ADR-0165 D3 and D6): it met the trigger, a check said no, and the
+ * model was not called; {@link AiAgentRunSkipReasonSchema} says which check.
+ */
+export const AiAgentRunStatusSchema = lazySchema(() => z.enum(['running', 'succeeded', 'failed', 'skipped']).describe(
   'running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, '
-  + 'the reply was written; failed: the model call or the write failed, see error',
+  + 'the reply was written; failed: the model call or the write failed, see error; skipped: a background run '
+  + 'a check stopped before the model was called, see skipReason',
 ));
+
+/**
+ * What started a run (ADR-0165, objectstack#40917).
+ *
+ * - `test_panel`: a person, from the test panel on the agent's page (ADR-0164
+ *   D4). The only kind a producer that predates background runs records, so an
+ *   absent `trigger` on a run is a test-panel run.
+ * - `record_create` / `record_update`: the agent's `trigger` (ADR-0165 D1),
+ *   after a record of its write-back object was created or updated. The save
+ *   the dispatch message reports (`AgentRunDispatchEvent`), never `write`.
+ *   These two are the background runs.
+ */
+export const AiAgentRunTriggerSchema = lazySchema(() => z.enum(['test_panel', 'record_create', 'record_update']));
+
+/**
+ * Why a background run was skipped (ADR-0165 D3, "The cases a skipped run can
+ * name"; the list and its spelling are this contract's). A skipped run called
+ * no model and costs nothing. The host records one at the start of a run when
+ * a check it owes says no, and in place of a run when the record-change
+ * trigger hands it a refusal (`IAgentRunDispatcher.refuse`).
+ *
+ * The cases the decision names:
+ *
+ * - `no_account`: no AI service account is bound to the agent (D4).
+ * - `account_suspended`: the bound account's ban is in force (ADR-0151 D6).
+ * - `account_retired`: the bound account has no membership (ADR-0151 D6).
+ * - `agent_disabled`: the disable switch for every customer agent is off
+ *   (ADR-0164 point 4); it stops every entry.
+ * - `agent_inactive`: the published definition says `active: false`.
+ * - `agent_changed`: the agent is gone, or its published definition no longer
+ *   has the trigger that started this run.
+ * - `paused`: the agent's background switch is off (D3, "Two switches"); the
+ *   test panel still runs. A save made while it was off is not replayed.
+ * - `record_not_readable`: the record is gone, or the account may not read it.
+ *
+ * The three bounds of D6, as `AgentRunRefusalBound` spells the first two:
+ *
+ * - `same_agent`: the write's chain names this agent as its nearest run (bound 1).
+ * - `chain_cap`: the write's chain already holds `AGENT_CHAIN_MAX_RUNS` runs (bound 2).
+ * - `rate`: this agent's runs on this record reached the rate (bound 3, the host's).
+ *
+ * The host's own (only a host with a plan, seats or a budget records them):
+ *
+ * - `free_plan`: the organization's plan runs no agent in the background.
+ * - `no_seat`: the bound account holds no seat.
+ * - `budget_exhausted`: the organization's AI budget is spent.
+ * - `check_unavailable`: a store or a quota the host must read could not be
+ *   read, so the host failed closed (D3).
+ */
+export const AiAgentRunSkipReasonSchema = lazySchema(() => z.enum([
+  'no_account',
+  'account_suspended',
+  'account_retired',
+  'agent_disabled',
+  'agent_inactive',
+  'agent_changed',
+  'paused',
+  'record_not_readable',
+  'same_agent',
+  'chain_cap',
+  'rate',
+  'free_plan',
+  'no_seat',
+  'budget_exhausted',
+  'check_unavailable',
+]));
 
 /**
  * What a run did to the record (ADR-0164 D6: a run writes one field of one
@@ -122,7 +193,8 @@ export const AiAgentRunStatusSchema = lazySchema(() => z.enum(['running', 'succe
  * - `preview`: preview only (`dryRun: true`); nothing was meant to be written.
  * - `refused`: the write was refused (field permission, validation, a hook);
  *   the record is unchanged and the run is `failed`.
- * - `none`: the run ended before a write was tried (the model call failed).
+ * - `none`: the run ended before a write was tried (the model call failed, or
+ *   the run was skipped).
  */
 export const AiAgentRunWriteOutcomeSchema = lazySchema(() => z.enum(['written', 'preview', 'refused', 'none']));
 
@@ -135,6 +207,12 @@ export const AiAgentRunWriteOutcomeSchema = lazySchema(() => z.enum(['written', 
  * run record is not a second read path); the reply is read in the field it was
  * written to, under that field's permissions, and only the run route's own
  * answer hands it to the person who ran it.
+ *
+ * A background run (ADR-0165) is recorded the same way: `trigger` says which
+ * save started it, `startedBy` is the agent's AI service account (D4), and a
+ * run a check stopped is `skipped` with its `skipReason`. `chainRootRunId`
+ * names the first run of the agent chain the run belongs to (D6), so a reader
+ * can open the chain a refusal by a bound belongs to.
  */
 export const AiAgentRunSchema = lazySchema(() => z.object({
   id: z.string().describe('Run id: the performedBy.runId its write carries'),
@@ -149,10 +227,20 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
     'The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares '
     + 'no writeBack is refused before it runs (agent_has_no_write_back)',
   ),
+  trigger: AiAgentRunTriggerSchema.optional().describe(
+    'What started the run: test_panel (a person, from the test panel), record_create or record_update (the '
+    + 'agent\'s trigger, in the background). Absent reads as test_panel: a producer that predates background runs '
+    + 'records no other kind',
+  ),
   startedBy: z.object({
-    id: z.string().describe('User id of the person who ran it: the subject of every read and of the write'),
+    id: z.string().describe(
+      'User id of the run\'s subject, the subject of every read and of the write: the person who ran it from the '
+      + 'test panel, or the agent\'s AI service account for a background run',
+    ),
     name: z.string().optional().describe('Display name, when the store resolved one'),
-  }).describe('Who ran it'),
+  }).optional().describe(
+    'Who ran it. Absent only on a background run skipped with no_account: no account was bound to run as',
+  ),
   startedAt: z.string().describe('Start time (ISO 8601)'),
   endedAt: z.string().optional().describe('End time (ISO 8601); absent while running'),
   durationMs: z.number().int().nonnegative().optional().describe('Wall time of the run in milliseconds'),
@@ -167,6 +255,11 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
       + 'verbatim. At most 500 characters',
     ),
   }).optional().describe('Present when status is failed'),
+  skipReason: AiAgentRunSkipReasonSchema.optional().describe('Why the run was skipped; present when status is skipped'),
+  chainRootRunId: z.string().optional().describe(
+    'Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started '
+    + 'a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one',
+  ),
 }));
 
 /**
@@ -182,13 +275,34 @@ export const AiAgentRunResponseSchema = lazySchema(() => z.object({
 // ── GET /api/v1/ai/agents/:agentName/runs ─────────────────────────────────
 
 /**
+ * Which runs the `trigger` filter of the runs list keeps: `background` the
+ * runs the agent's trigger started (`record_create` and `record_update`),
+ * `test_panel` the runs a person started from the test panel (an absent
+ * `trigger` included).
+ */
+export const AiAgentRunsTriggerFilterSchema = lazySchema(() => z.enum(['background', 'test_panel']));
+
+/**
  * `GET /api/v1/ai/agents/:agentName/runs` query. Newest first. The parameter
  * set is closed: the schema is strict, so a name outside it fails the parse
  * and the producer answers 400 VALIDATION_ERROR rather than dropping it.
+ *
+ * The filters are the producer's, applied before paging, so a page is the
+ * newest runs that match and `nextCursor` pages through matches only: a filter
+ * never narrows only the rows a client has already loaded. Filters combine
+ * with AND.
  */
 export const AiAgentRunsQuerySchema = lazySchema(() => z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).optional().describe('Page size, 1 to 100 (the producer\'s default when absent)'),
   cursor: z.string().optional().describe('The nextCursor of the previous page'),
+  trigger: AiAgentRunsTriggerFilterSchema.optional().describe(
+    'Keep background runs (record_create, record_update) or test-panel runs only',
+  ),
+  status: AiAgentRunStatusSchema.optional().describe('Keep runs with this status only (e.g. skipped, failed)'),
+  writeBack: AiAgentRunWriteOutcomeSchema.optional().describe('Keep runs with this write outcome only (e.g. written)'),
+  chainRootRunId: z.string().min(1).optional().describe(
+    'Keep this agent\'s runs in the agent chain this run started (ADR-0165 D6): the runs whose chainRootRunId is it',
+  ),
 }));
 
 /** `GET /api/v1/ai/agents/:agentName/runs` — the `data` payload. */
@@ -283,6 +397,9 @@ export const AiAgentRunErrorSchema = lazySchema(() => ApiErrorSchema.extend({
 export type AiAgentRunVersion = z.input<typeof AiAgentRunVersionSchema>;
 export type AiAgentRunRequest = z.input<typeof AiAgentRunRequestSchema>;
 export type AiAgentRunStatus = z.input<typeof AiAgentRunStatusSchema>;
+export type AiAgentRunTrigger = z.input<typeof AiAgentRunTriggerSchema>;
+export type AiAgentRunSkipReason = z.input<typeof AiAgentRunSkipReasonSchema>;
+export type AiAgentRunsTriggerFilter = z.input<typeof AiAgentRunsTriggerFilterSchema>;
 export type AiAgentRunWriteOutcome = z.input<typeof AiAgentRunWriteOutcomeSchema>;
 export type AiAgentRun = z.input<typeof AiAgentRunSchema>;
 export type AiAgentRunResponse = z.input<typeof AiAgentRunResponseSchema>;

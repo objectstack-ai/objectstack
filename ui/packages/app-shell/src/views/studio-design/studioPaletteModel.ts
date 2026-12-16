@@ -26,7 +26,7 @@
  * designers full-screen.
  */
 
-import { customizationPackageId } from '@objectstack/spec/kernel';
+import { customizationPackageId } from '@objectstack/spec/browser-safe';
 import { COMMAND_PALETTE_PARAM } from '../../urlParams.js';
 import { confirmUnsavedLeave } from '../../chrome/unsavedEdits.js';
 import { scopeListRows } from '../metadata-admin/metadataListState.js';

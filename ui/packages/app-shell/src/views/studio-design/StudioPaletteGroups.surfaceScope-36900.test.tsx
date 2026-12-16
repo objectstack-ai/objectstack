@@ -262,6 +262,8 @@ describe("on a package, the palette lists the left menu and the package's items 
       // objectstack#38150 — the organization's flows left the menu with their scope, so no entry here.
       // objectstack#37920 — the menu draws no datasource row, so neither does the palette.
       'studio-entry diagnostics',
+      // objectstack#41283 — rewritten on purpose: 访问总览 Access overview leads Access.
+      'studio-entry accessOverview',
       'studio-entry type:permission',
       'studio-entry type:position',
       'studio-entry owd',

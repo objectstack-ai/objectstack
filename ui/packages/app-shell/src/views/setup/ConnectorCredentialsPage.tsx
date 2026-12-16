@@ -47,7 +47,7 @@ import {
 } from '@object-ui/components';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import type { ConnectorCredentialRef } from '@objectstack/spec/contracts';
-import { PageHeader } from '../../layout/PageHeader.js';
+import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import { CredentialValueForm } from './CredentialValueForm.js';
 import {
   clearConnectorCredential,
@@ -325,21 +325,23 @@ export function ConnectorCredentialsPage() {
   }
 
   return (
-    <div>
-      <PageHeader
-        title={t('connectorCredentials.title', { defaultValue: 'Connector credentials' })}
-        subtitle={t('connectorCredentials.subtitle', {
-          defaultValue:
-            'The credentials the connectors of your installed apps need. A value is stored encrypted and never shown again; leave the field empty to keep the current one.',
-        })}
-        icon={<KeyRound className="h-4 w-4" />}
-        refresh={{
-          onRefresh: reload,
-          label: t('connectorCredentials.refresh', { defaultValue: 'Refresh' }),
-          busy: listing === null,
-        }}
-      />
-      <div className="space-y-4 p-6">
+    // ADR-0167 D1 (objectstack#41436): a settings page is a column page, its
+    // title the one `h1` in a centred 960px column (it holds a table); the bar names it.
+    <ConsoleColumnPage
+      title={t('connectorCredentials.title', { defaultValue: 'Connector credentials' })}
+      subtitle={t('connectorCredentials.subtitle', {
+        defaultValue:
+          'The credentials the connectors of your installed apps need. A value is stored encrypted and never shown again; leave the field empty to keep the current one.',
+      })}
+      icon={<KeyRound className="h-4 w-4" />}
+      refresh={{
+        onRefresh: reload,
+        label: t('connectorCredentials.refresh', { defaultValue: 'Refresh' }),
+        busy: listing === null,
+      }}
+      width={960}
+      bodyClassName="space-y-4"
+    >
         {notice ? (
           <div role="status" className="flex items-start gap-2 rounded-md border border-green-500/30 bg-green-500/5 p-3 text-sm text-green-700 dark:text-green-400">
             <div className="flex-1">{notice}</div>
@@ -357,7 +359,6 @@ export function ConnectorCredentialsPage() {
             {t('connectorCredentials.connectionsLink', { defaultValue: 'Connector connections' })}
           </Link>
         </p>
-      </div>
 
       <Dialog open={clearDraft !== null} onOpenChange={(open) => { if (!open && !clearDraft?.busy) setClearDraft(null); }}>
         <DialogContent>
@@ -385,6 +386,6 @@ export function ConnectorCredentialsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </ConsoleColumnPage>
   );
 }

@@ -94,7 +94,7 @@ import {
   WORK_CALENDAR_MAINTENANCE_LEAD_DAYS,
   isCurrentUserDefaultToken,
   isMultiValueField,
-} from '@objectstack/spec/data';
+} from '@objectstack/spec/browser-safe';
 import { PERMISSION_SET_GRANT_COLUMNS } from '@object-ui/fields';
 import { withoutSeededHolderPackage } from './sanitize';
 

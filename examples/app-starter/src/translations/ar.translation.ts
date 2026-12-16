@@ -104,6 +104,7 @@ export const ar: TranslationData = {
       },
       _sections: {
         basic: { label: 'المقالة' },
+        content: { label: 'النص' },
       },
     },
   },

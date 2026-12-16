@@ -46,10 +46,11 @@ Each step is used by the one after it.
 3. **Apps and positions.** Install the apps you will use before you invite
    anyone: an app brings its own positions and permission sets
    ([Installing and upgrading apps](./setup_install_upgrade.md)). What each one
-   grants is listed in **Setup → Access & Sharing → Positions and Permissions**.
+   grants is listed in **Setup → Access & Sharing → Positions** and **Setup →
+   Access & Sharing → Permission Sets**.
 4. **People.** Invite from **Setup → Users & Organization → Invitations**, then
-   give each person a position in **Setup → Access & Sharing → Position
-   Members**. Check **Setup → Notifications → Email Channel** before the first
+   give each person a position in **Setup → Access & Sharing → Positions**, on
+   the position's **Members** tab. Check **Setup → Notifications → Email Channel** before the first
    invitation: on a server that delivers no mail, no email goes out, and only
    an invitee whose social or SSO sign-in verifies their address can accept.
    For anyone else, a platform administrator creates the account with
@@ -124,8 +125,8 @@ That is the baseline working, not a fault.
    仍有下级单元的单元不能删除。
 3. **应用与岗位。** 在邀请任何人之前，先安装你要用的应用：应用会带来它自己的岗位和权限集
    （[安装与升级应用](./setup_install_upgrade.md)）。
-   每个岗位和权限集授予了什么，列在**系统设置 → 权限与共享 → 岗位与权限**中。
-4. **人员。** 在**系统设置 → 用户与组织 → 邀请**中发出邀请，然后在**系统设置 → 权限与共享 → 岗位成员**中为每个人指定岗位。
+   每个岗位和权限集授予了什么，列在**系统设置 → 权限与共享 → 岗位**和**系统设置 → 权限与共享 → 权限集**中。
+4. **人员。** 在**系统设置 → 用户与组织 → 邀请**中发出邀请，然后在**系统设置 → 权限与共享 → 岗位**中，在岗位的**成员**标签页为每个人指定岗位。
    第一次发出邀请前，请检查**系统设置 → 消息通知 → 邮件通道**：在不投递邮件的服务器上，不会发出任何邮件，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受邀请。
    对其他人，由平台管理员用**创建用户**创建账号。
 5. **登录规则。** **系统设置 → 登录与安全 → 登录方式**适用于整个部署，并且只向平台管理员显示。

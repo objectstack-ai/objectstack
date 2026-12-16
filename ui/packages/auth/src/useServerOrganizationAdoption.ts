@@ -55,7 +55,8 @@ export interface ServerOrganizationAdoptionOptions {
   setUser: Dispatch<SetStateAction<AuthUser | null>>;
   setSession: (session: AuthClientSession) => void;
   setOrganizations: (organizations: AuthOrganization[]) => void;
-  setActiveOrganization: (organization: AuthOrganization) => void;
+  /** `null` when the server cleared the session's active organization (objectstack#41383). */
+  setActiveOrganization: (organization: AuthOrganization | null) => void;
   /**
    * objectstack#40336 — the provider's own `adoptionPending` state, which the
    * context folds into `isOrganizationsLoading`. Raised while a re-read runs
@@ -77,10 +78,12 @@ export interface ServerOrganizationAdoptionOptions {
  * accepted an invitation over the data lane (`organization-change-events.ts`).
  *
  * On each report it reads the session and the list once. The list is always
- * taken (a create adds a row the switcher must show). The active organization
- * moves only when the server names one, it is on the list, and it differs
- * from the provider's: a create that kept the current organization changes
- * nothing, and a reading the server did not answer changes nothing either.
+ * taken (a create adds a row the switcher must show, a leave drops one). The
+ * active organization moves when the server names one, it is on the list, and
+ * it differs from the provider's; it is dropped when the session's own field
+ * says the server holds none (objectstack#41383: a leave, a delete, removing
+ * oneself). A create that kept the current organization changes nothing, and a
+ * reading the server did not answer changes nothing either.
  * The member row follows through the provider's own effect on
  * `activeOrganization`.
  *
@@ -140,6 +143,16 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
             o.activeOrgIdRef.current = next.id;
             ActiveOrganizationStorage.set(next.id);
             o.setActiveOrganization(next);
+          } else if (!next && o.activeOrgIdRef.current !== null && namesNoActiveOrganization(reading)) {
+            // objectstack#41383 — a leave (or a delete, or removing oneself)
+            // of the active organization: the server cleared it. The console
+            // drops it too, so nothing (the account footer among them) goes
+            // on naming an organization the session no longer holds, and the
+            // `X-Tenant-ID` stamp goes with it, as a reload's boot would.
+            o.onActiveOrganizationMoving();
+            o.activeOrgIdRef.current = null;
+            ActiveOrganizationStorage.clear();
+            o.setActiveOrganization(null);
           }
         } catch {
           /* an unanswered read moves nothing */
@@ -160,6 +173,17 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
       unsubscribe();
     };
   }, [active, client, latest]);
+}
+
+/**
+ * objectstack#41383 — whether the server's answer SAYS there is no active
+ * organization: the session carries the organization plugin's field, and it
+ * names none, or names one the list no longer carries (a membership gone). A
+ * session without the field says nothing about it, and moves nothing.
+ */
+function namesNoActiveOrganization(reading: ServerOrganizationReading): boolean {
+  const session = reading.session;
+  return !!session && Object.prototype.hasOwnProperty.call(session, 'activeOrganizationId') && reading.active === null;
 }
 
 /**

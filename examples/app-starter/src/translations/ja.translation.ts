@@ -101,6 +101,7 @@ export const ja: TranslationData = {
       },
       _sections: {
         basic: { label: '記事' },
+        content: { label: '本文' },
       },
     },
   },

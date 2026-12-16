@@ -183,7 +183,7 @@ describe('the tool-record door forwards a bound record to its target\'s own door
         const direct: any = await dispatchAction(h.kernel, {
             executionContext: PERSON as any, environmentId: 'platform', objectName: 'crm_case', actionName: 'close_case', posture: 'ai',
         });
-        expect(direct.status).toBe(400);
+        expect({ status: direct.status, code: direct.body.error.code }).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
         expect(direct.body.error.message).toContain('is not exposed to AI');
         expect(ran(h)).toBe(1);
     });
@@ -231,7 +231,7 @@ describe('the tool-record door forwards a bound record to its target\'s own door
     it('an action on a `sys_*` object still needs its own `ai.exposed`, whoever\'s record binds it', async () => {
         const h = harness();
         const res = await h.call('nudge_it', BASE);
-        expect(res.status).toBe(400);
+        expect({ status: res.status, code: res.body.error.code }).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
         expect(res.body.error.message).toContain('system object');
         expect(ran(h)).toBe(0);
     });

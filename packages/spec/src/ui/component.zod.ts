@@ -352,7 +352,6 @@ import { INLINE_GRID_SORT_FIELD_LIST } from '../data/inline-grid-sort-fields';
 // together or none.
 // ---------------------------------------------------------------------------
 
-
 /**
  * What silently happened to an undeclared prop before these shapes were closed
  * — the one sentence every rejection on this file carries.
@@ -1877,18 +1876,9 @@ export const RecordRelatedListProps = strictObject({
   aria: AriaPropsSchema.optional().describe('ARIA accessibility attributes'),
 });
 
-/**
- * How many of an object's declared `highlightFields` (ADR-0085), after the
- * record's title field leaves the list, a SYNTHESIZED key-field strip draws.
- * The default record page draws no such strip and leaves every highlighted
- * field in its group; the strip is built only for a page that places one in
- * its `highlights` slot, by the record page synthesizer in
- * `@object-ui/plugin-detail`, which cuts the list with this count.
- *
- * Not the bound of an authored `record:highlights` block's `fields`
- * ({@link RecordHighlightsProps}): an authored page writes its own strip.
- */
-export const RECORD_HIGHLIGHTS_MAX = 6;
+// [#40029] Declared in the zod-free `./record-highlights-max`, so a browser's first load reads it
+// without this schema module; served from here as before.
+export { RECORD_HIGHLIGHTS_MAX } from './record-highlights-max';
 
 /**
  * ⚠️ The object arm is CLOSED, and closing a union arm is a different act from
@@ -7548,7 +7538,7 @@ function masterDetailDetailEntry() {
     relationshipField: z.string().optional().describe('FK on the child pointing back to the parent (auto-detected from the child\'s master_detail/lookup field when omitted)'),
     columns: z.array(InlineGridColumnSchema).optional().describe("Editable grid columns (derived from the child object when omitted). Each entry is the strict, name-keyed inline grid column a relationship field's `inlineColumns` takes ({ name, label?, type?, … } — objectui GridColumn); identity-only entries ({ name }) hydrate everything else from the child object's fields. Unknown keys and the retired `field` spelling are refused at parse."),
     formFields: z.array(z.string()).optional().describe("Child field names for the per-row expand form. When omitted they are derived from the child object's fields — except on an entry that names both `relationshipField` and at least one column, which is kept as authored: nothing is derived, and the per-row form is offered only when `inlineMode` is 'form', where it draws the child object's full field list"),
-    inlineMode: z.enum(['grid', 'form']).optional().describe("Inline-edit form factor: 'grid' = editable cells; 'form' = read-only list + per-row full form. When omitted it is resolved from the relationship field's `inlineEdit`, else from the child object's shape — except on an entry that names both `relationshipField` and at least one column, which is kept as authored: nothing is resolved, the collection renders as a grid, and the per-row form is offered only when `formFields` lists more fields than `columns`"),
+    inlineMode: z.enum(['grid', 'form']).optional().describe("Inline-edit form factor: 'grid' = editable cells; 'form' = read-only list + per-row full form. When omitted it is resolved from the relationship field's `inlineEdit`, else `'grid'` — except on an entry that names both `relationshipField` and at least one column, which is kept as authored: nothing is resolved, the collection renders as a grid, and the per-row form is offered only when `formFields` names a field that `columns` lacks, compared by field name"),
     amountField: z.string().optional().describe("Numeric child column summed for the running total and the `totalField` rollup. A running total is drawn only where one is declared; nothing is derived from the grid's columns — not by a column's name, not by a computed column, not by the last currency or numeric column. When omitted, the renderer reads the `inlineAmountField` the child's relationship field declares — except on an entry that names `relationshipField` and at least one column and gives every column a `type`, which the renderer keeps exactly as authored and reads no declaration for. With neither declared, no tax stack is drawn, and a running total shows only when `totalField` is set, summing a child column named `amount`"),
     // A tombstone: the line-position field is derived from the child object,
     // never authored — see MASTER_DETAIL_DETAIL_SORT_FIELD_RETIRED above.

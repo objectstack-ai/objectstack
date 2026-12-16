@@ -7,7 +7,7 @@
  */
 
 import { createContext } from 'react';
-import type { AuthUser, AuthClientSession, PreviewModeOptions, AuthOrganization, AuthOrganizationMember, AuthInvitation, AuthInvitationPreview, AuthInvitationOneStepInput, AuthInvitationOneStepOutcome, AuthPublicConfig, SignInWithProviderOptions, DelegableScope, TwoFactorChallenge, SignInTwoFactorCodeKind } from './types.js';
+import type { AuthUser, AuthClientSession, PreviewModeOptions, AuthOrganization, AuthOrganizationMember, AuthInvitation, AuthInvitationPreview, AuthInvitationOneStepInput, AuthInvitationOneStepOutcome, AuthPublicConfig, SignInWithProviderOptions, DelegableScope, TwoFactorChallenge, SignInTwoFactorCodeKind, LinkedAccount, LinkSocialAccountOptions } from './types.js';
 
 export interface AuthContextValue {
   /** Current authenticated user */
@@ -154,6 +154,19 @@ export interface AuthContextValue {
   setInitialPassword: (newPassword: string) => Promise<void>;
   /** Whether the current user has a local (credential) password set. */
   hasLocalPassword: () => Promise<boolean>;
+  /**
+   * ADR-0166 D5 — every way the signed-in person can sign in, the password
+   * row included (`AuthClient.listLinkedAccounts`). Optional so a hand-built
+   * context stays valid; a page without it cannot list.
+   */
+  listLinkedAccounts?: () => Promise<LinkedAccount[]>;
+  /** ADR-0166 D5 — unlink one of the person's own rows (`AuthClient.unlinkAccount`). */
+  unlinkAccount?: (accountId: string) => Promise<void>;
+  /**
+   * ADR-0166 D5 — start linking a provider and navigate to it
+   * (`AuthClient.linkSocialAccount`); only on the person's own press.
+   */
+  linkSocialAccount?: (providerId: string, options?: LinkSocialAccountOptions) => Promise<void>;
   /** Fetch the public auth configuration (providers, features) */
   getAuthConfig: () => Promise<AuthPublicConfig>;
   /**

@@ -10,6 +10,7 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "../lib/utils"
+import { BADGE_TONE_CLASSES } from "../lib/badge-tone"
 
 const badgeVariants = cva(
   // `whitespace-nowrap`: a badge is a single-line pill by definition. Without
@@ -27,6 +28,7 @@ const badgeVariants = cva(
           "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/80",
         outline: "text-foreground",
       },
+      tone: BADGE_TONE_CLASSES,
     },
     defaultVariants: {
       variant: "default",
@@ -38,9 +40,9 @@ export interface BadgeProps
   extends React.HTMLAttributes<HTMLDivElement>,
     VariantProps<typeof badgeVariants> {}
 
-function Badge({ className, variant, ...props }: BadgeProps) {
+function Badge({ className, variant, tone, ...props }: BadgeProps) {
   return (
-    <div className={cn(badgeVariants({ variant }), className)} {...props} />
+    <div className={cn(badgeVariants(tone ? { variant: null, tone } : { variant }), className)} {...props} />
   )
 }
 

@@ -40,7 +40,7 @@ import { RuntimeDraftBar } from './RuntimeDraftBar.js';
 import { useMetadataLocale, t as tStudio, tFormat } from './metadata-admin/i18n.js';
 import { authoredBuffer, formatMetadataError, type AuthoredLayers } from '@object-ui/data-objectstack';
 import { unwrapDraftBody } from './runtime-metadata-persistence.js';
-import { draftPinOf, useDraftSaveGuard, type DraftPin, type DraftVersionGuard } from './metadata-admin/DraftConflictDialog.js';
+import { draftPinOf, useDraftSaveGuard, type DraftPin, type DraftVersionGuard, loadDraftPinSchemas } from './metadata-admin/DraftConflictDialog.js';
 import { isSameOptionsValue } from './objectViewOptions.js';
 import { declaredFieldOptions, type ObjectFieldInfo } from './metadata-admin/previews/useObjectFields.js';
 import {
@@ -284,7 +284,7 @@ export function ViewConfigPanel({ open, onClose, mode = 'edit', activeView, obje
                         for: id,
                         state: 'ready',
                         view: { ...storedViewToRuntimeView(authored.body), id },
-                        pin: draftPinOf(draftAnswer),
+                        pin: draftPinOf(await loadDraftPinSchemas(), draftAnswer),
                     };
                 }
             } catch (err) {

@@ -39,8 +39,7 @@
  */
 
 import { RuntimeCreateTaken, isCreateConflict, isRuntimeCreateTaken } from './runtimeCreateTaken.js';
-import { stripReadDecorations } from '@objectstack/spec/kernel';
-import { MetadataConflictErrorSchema } from '@objectstack/spec/api';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
 import { slugify } from './metadata-admin/createDerive.js';
 import {
@@ -48,6 +47,8 @@ import {
   type DraftPin,
   type DraftSaveOutcome,
   type DraftVersionGuard,
+  loadDraftPinSchemas,
+  type DraftPinSchemas,
 } from './metadata-admin/draftVersionGuard.js';
 import { ensureCustomizationPackage, fetchListedPackageManifests } from './studio-design/packages-io.js';
 import { listedCustomizationPairOf, listedPackageVersion, type ListedPackageManifest } from './studio-design/packages-io.js';
@@ -682,8 +683,8 @@ function receiptVersion(receipt: unknown): string | undefined {
  * `MetadataConflictErrorSchema`): the pinned draft is no longer pending, so
  * there is nothing left to publish or to review.
  */
-function isNothingPendingConflict(err: unknown): boolean {
-  const body = MetadataConflictErrorSchema.safeParse((err as { body?: unknown } | null | undefined)?.body);
+function isNothingPendingConflict(schemas: DraftPinSchemas, err: unknown): boolean {
+  const body = schemas.MetadataConflictErrorSchema.safeParse((err as { body?: unknown } | null | undefined)?.body);
   return body.success && body.data.currentVersion === null;
 }
 
@@ -789,7 +790,7 @@ export async function saveAndPublishRuntimeMetadata(
       // `currentVersion: null`: no draft is pending any more — another writer
       // published or discarded it inside the window. There is no draft to
       // review, so the refusal itself is the answer, rethrown as it came.
-      if (isNothingPendingConflict(err)) throw err;
+      if (isNothingPendingConflict(await loadDraftPinSchemas(), err)) throw err;
       // The draft moved: it now holds the other writer's change on top of
       // this call's body, so it is no longer this call's own — ⛔ never
       // discarded here. It stays pending for the draft bar's review, exactly
@@ -912,10 +913,10 @@ export const ensureDashboardSaveTarget = ensureInPlaceSaveTarget;
  * version to declare it at: the editor is refused up front for that
  * (`'no-version'`), as Studio's Customize is.
  */
-export function inPlaceSaveBody(
+export async function inPlaceSaveBody(
   doc: Record<string, unknown>,
   target: Exclude<InPlaceEditTarget, { kind: 'refused' }> | InPlaceSaveTarget,
-): Record<string, unknown> | null {
+): Promise<Record<string, unknown> | null> {
   if (target.kind === 'customization') return overrideDraftBody(doc, target.base, target.basedOn);
   const body: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(doc)) {

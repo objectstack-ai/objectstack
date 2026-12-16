@@ -16,7 +16,7 @@
  * @module services/MetadataService
  */
 
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import {
   assertObjectMetadataWritable,
   dropServedPicklistOptions,

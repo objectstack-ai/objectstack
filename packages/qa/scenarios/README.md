@@ -276,7 +276,7 @@ asked none of them — its host app never became ready, its build was not instal
 Otherwise 0. Every record is still written, and the runner prints one `nothing measured: …` line per such card. Only ask mode
 counts: every other mode runs an authoring turn first, and an ask mode skipped because this run's scratch build was
 measured and did not pass leaves that build's fail as the result (a scratch mode that measured no Build half — a
-scaffold or namespace skip, an authoring turn that did not finish — does not). A wrapper (the daily ask round, a keep/drop round) reads 3 as "this
+scaffold or namespace skip, an authoring turn that did not finish — does not). A wrapper (the weekly ask round, a keep/drop round) reads 3 as "this
 round measured nothing", apart from a crash, as `skill-evals` exits 3 when its quota stop left turns not run.
 
 ### Many runs in one table — `summary`

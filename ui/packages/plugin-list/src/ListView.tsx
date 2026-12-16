@@ -76,10 +76,12 @@ import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLoc
 // objectui's keyed `{ key, defaultValue, params }` ref — that vocabulary lives
 // on the FLAT `schema.ariaLabel` and is resolved by `SchemaRenderer` instead
 // (objectui#5134).
-import { resolveI18nLabel as resolveInlineI18nLabel, normalizeFilterOperator, PaginationConfigSchema } from '@objectstack/spec/ui';
+import { PaginationConfigSchema } from '@objectstack/spec/ui';
+import { resolveI18nLabel as resolveInlineI18nLabel, normalizeFilterOperator } from '@objectstack/spec/browser-safe';
 import type { ColumnSummary, GroupingConfig } from '@objectstack/spec/ui';
-import { BOOLEAN_VALUE_TYPES, canonicalAstOperator, isAggregateCompatibleWithFieldType, isVirtualSearchField, platformProvisionsStorage, resolveInjectedSystemColumns, resolveSearchFieldResolution, type SearchFieldMeta } from '@objectstack/spec/data';
-import { SystemFieldName } from '@objectstack/spec/system';
+import { isAggregateCompatibleWithFieldType, isVirtualSearchField, platformProvisionsStorage, resolveInjectedSystemColumns, type SearchFieldMeta } from '@objectstack/spec/data';
+import { BOOLEAN_VALUE_TYPES, canonicalAstOperator, resolveSearchFieldResolution } from '@objectstack/spec/browser-safe';
+import { SystemFieldName } from '@objectstack/spec/browser-safe';
 import { usePermissions } from '@object-ui/permissions';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
 import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState } from '@object-ui/plugin-grid';

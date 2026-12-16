@@ -209,10 +209,15 @@ export {
   // package (objectui#12526). Named so it cannot be mistaken for
   // `@object-ui/layout`'s `PageHeader`, a different component.
   ConsolePageHeader,
+  // The frame of a hand-built column page (a settings or landing page): the
+  // 44px bar, then the page's `h1` in a centred column (ADR-0167 D1 / D3 / D7).
+  ConsoleColumnPage,
 } from './layout/index.js';
 export type {
   ActivityItem,
   ConsolePageHeaderProps,
+  ConsoleColumnPageProps,
+  ConsoleColumnPageWidth,
   LanguageOptionsProps,
   LanguageOptionsState,
   LanguageLeadingOption,

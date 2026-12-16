@@ -40,7 +40,7 @@
  */
 
 import * as React from 'react';
-import { canonicalMetaUrlType } from '@objectstack/spec/shared';
+import { canonicalMetaUrlType } from '@objectstack/spec/browser-safe';
 import { readDraftChanges, type DraftChange, type MetadataClient } from '@object-ui/data-objectstack';
 import { appPackageOf } from '../../preview/usePendingDrafts.js';
 import { subscribeMetadataRefresh } from '../../assistant/assistantBus.js';

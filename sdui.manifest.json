@@ -3651,6 +3651,18 @@
           ]
         },
         {
+          "name": "tone",
+          "type": "enum",
+          "enum": [
+            "neutral",
+            "info",
+            "success",
+            "warning",
+            "danger"
+          ],
+          "description": "The status colour pair the chip is drawn in; when set it decides the colours over `variant`"
+        },
+        {
           "name": "className",
           "type": "string"
         },
@@ -3675,12 +3687,24 @@
           "type": "string"
         },
         {
+          "name": "severity",
+          "type": "enum",
+          "enum": [
+            "info",
+            "warning",
+            "error",
+            "success"
+          ],
+          "description": "How serious the notice is; when set it alone picks the colours (error in the danger colours) and `variant` is not read"
+        },
+        {
           "name": "variant",
           "type": "enum",
           "enum": [
             "default",
             "destructive"
-          ]
+          ],
+          "description": "Older colour input kept for existing pages, read only when `severity` is not set; a new page writes `severity`"
         },
         {
           "name": "className",

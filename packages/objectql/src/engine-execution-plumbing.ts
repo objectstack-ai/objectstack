@@ -39,7 +39,7 @@
  * stays on the class, the contract, and its function keeps the placeholder.
  */
 
-import { isRunCallerGuest, markRunCaller, runCallerOf } from '@objectstack/core';
+import { isRunCallerGuest, markRunCaller, readAgentChain, runCallerOf } from '@objectstack/core';
 import type { HookContext } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 
@@ -169,6 +169,11 @@ export function buildSession(execCtx?: ExecutionContext): HookContext['session']
  * (ADR-0164 D6, #40904): an agent run writes AS the person who started it,
  * and the run id is what tells that write from a chat's in the audit row.
  *
+ * `agentChain` rides it as one object (ADR-0165 D6): the agent runs a write
+ * descends from, which the agent record trigger reads for its bounds. It is
+ * provenance and nothing in `session` needs it; the record-change trigger
+ * copies it into a flow run's context from here.
+ *
  * `approvalRestoreRequestId` and `approvalRestoreFlowName` ride it so the
  * record-change trigger can tell an approval's restore of its record, and
  * hold back that approval's own flow from it (ADR-0019 amendment R4 ▲5).
@@ -195,10 +200,15 @@ export function buildProvenance(execCtx?: ExecutionContext): HookContext['proven
   // own flow's name rides only beside the request id.
   const approvalRestoreRequestId = execCtx?.isSystem === true ? (execCtx as any)?.approvalRestoreRequestId : undefined;
   const approvalRestoreFlowName = approvalRestoreRequestId ? (execCtx as any)?.approvalRestoreFlowName : undefined;
+  // [ADR-0165 D6] The agent chain, copied unchanged: a well-formed chain as a
+  // copy of its four members, anything else that is there as it is, so the
+  // agent record trigger (its one reader) sees a malformed value and fails
+  // closed on it rather than reading "no chain" and restarting the count.
+  const agentChain = agentChainForHook(execCtx?.agentChain);
   if (
     !flowRunId && !attributedUserId && !performedByClientId && !performedByAgentId
     && !performedByConversationId && !performedByConfirmationId && !performedByRunId && !impersonatedBy
-    && !approvalRestoreRequestId
+    && !approvalRestoreRequestId && agentChain === undefined
   ) return undefined;
   return {
     ...(flowRunId ? { flowRunId: String(flowRunId) } : {}),
@@ -212,7 +222,20 @@ export function buildProvenance(execCtx?: ExecutionContext): HookContext['proven
     ...(performedByConfirmationId ? { performedByConfirmationId: String(performedByConfirmationId) } : {}),
     ...(performedByRunId ? { performedByRunId: String(performedByRunId) } : {}),
     ...(impersonatedBy ? { impersonatedBy: String(impersonatedBy) } : {}),
+    ...(agentChain !== undefined ? { agentChain } : {}),
   };
+}
+
+/**
+ * [ADR-0165 D6] The hook face of `ExecutionContext.agentChain`: `undefined`
+ * when the envelope carries none, a copy holding the four members when it
+ * carries a chain, and the value as it is otherwise (`readAgentChain`).
+ */
+function agentChainForHook(value: unknown): NonNullable<HookContext['provenance']>['agentChain'] | undefined {
+  const reading = readAgentChain(value);
+  if (reading.kind === 'none') return undefined;
+  if (reading.kind === 'chain') return { ...reading.chain };
+  return value as NonNullable<HookContext['provenance']>['agentChain'];
 }
 
 /**

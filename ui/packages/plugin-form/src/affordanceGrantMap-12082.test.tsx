@@ -683,6 +683,7 @@ const RELATED_LIST_BLOCK = 'packages/plugin-detail/src/renderers/record-related-
 const ASSIGNED_USERS = 'packages/app-shell/src/views/metadata-admin/AssignedUsersSection.tsx';
 const POSITION_HOLDERS = 'packages/app-shell/src/views/metadata-admin/PositionHoldersSection.tsx';
 const POSITION_MEMBERS_TAB = 'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx';
+const SET_EXCEPTIONS = 'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx';
 // Setup's declared sharing rules: the list offers Clone only where the caller
 // holds the authored object's create grant.
 const RESOURCE_LIST_PAGE = 'packages/app-shell/src/views/metadata-admin/ResourceListPage.tsx';
@@ -781,6 +782,19 @@ const WRITE_SITES: Record<string, WriteSite> = {
   ),
   'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx :: MembersTab > remove :: delete':
     mapped(['relatedRowDelete'], POSITION_MEMBERS_TAB),
+  // A permission set's personal exceptions (objectstack#41281) are rows of the same grant junction: Add creates one
+  // (`relatedNew`); Set an end date and End early update its `valid_until` (`relatedRowEdit`) and never delete it.
+  'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx :: PersonalExceptionsSection > add :: create':
+    mapped(['relatedNew'], SET_EXCEPTIONS),
+  'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx :: PersonalExceptionsSection > add :: delete': outOfFamily(
+    "a step of Add, not an affordance: a picked person's ENDED grant row is deleted before their fresh one is " +
+      'written, so the unique index never answers a duplicate. It runs only inside an Add the `relatedNew` row ' +
+      'offered; the server asks the delete grant of it like any other, and a refusal is shown in its words.',
+  ),
+  'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx :: PersonalExceptionsSection > end :: update':
+    mapped(['relatedRowEdit'], SET_EXCEPTIONS),
+  'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx :: PersonalExceptionsSection > fix :: update':
+    mapped(['relatedRowEdit'], SET_EXCEPTIONS),
   // A declared sharing rule's Clone (objectui#12982) creates a `sys_sharing_rule`
   // record; the list page draws Clone only when that create's row is held.
   'packages/app-shell/src/views/metadata-admin/SharingRuleCloneDialog.tsx :: SharingRuleCloneDialog > submit :: create':

@@ -69,6 +69,38 @@ standalone boot, but it drops the CLI to its legacy lightweight assembler rather
 than producing a scoped standalone host; `bootMode` is additionally not a
 declared stack key, so `defineStack()` rejects it as an unrecognized key.
 
+A host that assembles its own plugins also sets the environment-membership
+switch itself, once per plugin. Give the REST API plugin the same
+`enforceProjectMembership` value you give the runtime dispatcher's plugin, so
+both doors judge environment membership alike:
+
+```typescript
+import { createRestApiPlugin } from '@objectstack/rest';
+import { createDispatcherPlugin } from '@objectstack/runtime';
+
+const enforceProjectMembership = true; // `false` only for the D9 opt-out below
+
+const plugins = [
+  createDispatcherPlugin({
+    scoping: { enableProjectScoping: true, projectResolution: 'auto' },
+    enforceProjectMembership,
+  }),
+  createRestApiPlugin({
+    api: { api: { enableProjectScoping: true, projectResolution: 'auto' } },
+    enforceProjectMembership,
+  }),
+];
+```
+
+Both plugins read the switch through one function,
+`resolveEnvironmentMembershipEnforcement` (`@objectstack/core`): an explicit
+`enforceProjectMembership` wins, and when it is left undefined the switch is on
+exactly when that plugin's own environment scoping is on —
+`api.api.enableProjectScoping` for the REST API plugin,
+`scoping.enableProjectScoping` for the dispatcher's plugin. `false` is the
+ADR-0135 D9 opt-out, for a host whose environment-native auth is the
+membership.
+
 <Callout type="info">
 `api` is a declared top-level field on `ObjectStackDefinitionSchema`, so it
 survives `defineStack`'s strict parsing — you can pass it directly inside the

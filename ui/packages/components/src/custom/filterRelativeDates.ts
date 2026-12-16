@@ -29,8 +29,8 @@ import {
   DATE_RANGE_PRESETS,
   DATE_RANGE_PRESET_MACRO_WINDOWS,
   isDateMacroToken,
-  type DateRangePreset,
-} from "@objectstack/spec/data"
+} from "@objectstack/spec/browser-safe"
+import type { DateRangePreset } from "@objectstack/spec/data"
 
 /**
  * The relative points `before` / `after` offer, in display order. Each is a

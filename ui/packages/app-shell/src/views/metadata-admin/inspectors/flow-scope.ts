@@ -42,7 +42,7 @@
  * `flow-ref-check`'s messages do; an absent locale reads the en rows.
  */
 
-import { FIELD_GROUP_SYSTEM_FIELDS } from '@objectstack/spec/data';
+import { FIELD_GROUP_SYSTEM_FIELDS } from '@objectstack/spec/browser-safe';
 import { t, tFormat } from '../i18n.js';
 
 /** Which group a reference belongs to (drives the picker's section headers). */

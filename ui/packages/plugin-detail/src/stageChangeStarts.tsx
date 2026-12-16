@@ -37,8 +37,8 @@
 import * as React from 'react';
 import { SchemaRendererContext } from '@object-ui/react';
 import { activeFlowsBundle, flowsResolveOptions, useObjectTranslation } from '@object-ui/i18n';
-import { RecordUpdateStartsResponseSchema, type RecordUpdateStart } from '@objectstack/spec/api';
-import { translateFlow } from '@objectstack/spec/system';
+import type { RecordUpdateStart } from '@objectstack/spec/api';
+import { translateFlow } from '@objectstack/spec/browser-safe';
 import { useDetailTranslation } from './useDetailTranslation';
 
 /** The route of the declared `listRecordUpdateStarts` contract. */
@@ -75,7 +75,10 @@ export function useRecordUpdateStarts(ask: RecordUpdateStartsAsk | null): Record
           body: JSON.stringify({ object, recordId, changes }),
         });
         if (!res.ok) return;
-        const parsed = RecordUpdateStartsResponseSchema.safeParse(await res.json());
+        const body: unknown = await res.json();
+        // #40029: the answer's schema loads with the answer, never on the first load.
+        const { RecordUpdateStartsResponseSchema } = await import('./specApiSchemas');
+        const parsed = RecordUpdateStartsResponseSchema.safeParse(body);
         if (!cancelled && parsed.success) setAnswer({ key, flows: parsed.data.data.flows });
       } catch {
         // No answer names no flow: the confirm keeps its sentence alone.

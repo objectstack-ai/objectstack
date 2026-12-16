@@ -36,7 +36,7 @@ import {
 import { templateEngine } from './template-engine';
 import { compileCelToFilter } from './cel-to-filter';
 import { findTraversalConflicts, hopMemberOf, readRootMembers, rootMemberOf, traversalsOf, type RootMemberRead } from './relationship-traversal';
-import { MULTI_OPTION_TYPES, NUMERIC_VALUE_TYPES, REFERENCE_VALUE_TYPES } from '@objectstack/spec/data';
+import { MULTI_OPTION_TYPES, NUMERIC_VALUE_TYPES, REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 // #13594 — the one reader of cel-js's `found no matching overload for '…'`
 // template. Both this module (which asks whether the name is ADVERTISED, to word
 // a hint) and `firstUnknownFunctionCall` (which asks whether the environment

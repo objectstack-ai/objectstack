@@ -18,12 +18,10 @@
 
 import { useAuth } from '@object-ui/auth';
 import type { TenancyPosture } from '@object-ui/auth';
-import {
-  OverrideDeclarationSchema,
-  isOverridableMetadataType,
-  type OverrideDeclarationParsed,
-} from '@objectstack/spec/kernel';
-import { EXTENSION_FIELD_SUFFIX, isExtensionFieldName, isPlainRecord } from '@objectstack/spec/data';
+import { isOverridableMetadataType } from '@objectstack/spec/browser-safe';
+import type { OverrideDeclarationParsed } from '@objectstack/spec/kernel';
+import { EXTENSION_FIELD_SUFFIX } from '@objectstack/spec/data';
+import { isExtensionFieldName, isPlainRecord } from '@objectstack/spec/browser-safe';
 import { postureHasOrgWall, useTenancyPosture } from '../../hooks/useTenancyPosture.js';
 
 /**
@@ -48,14 +46,38 @@ export function isStudioCustomizeType(type: string | undefined | null): boolean 
 }
 
 /**
+ * The spec's `OverrideDeclarationSchema`, loaded the first time a declaration
+ * is judged (objectstack#40029): this module sits on the console's first load
+ * (the customize-door hooks below are read by every in-page editor), and a
+ * static import of `@objectstack/spec/kernel` put that schema graph and zod
+ * there with it. Every reader is a save or a read that already awaits the
+ * server, so the parse waits for the schema instead — it is never skipped.
+ * A failed load is not cached: the next call asks again.
+ */
+let overrideDeclarationSchema: Promise<typeof import('@objectstack/spec/kernel')['OverrideDeclarationSchema']> | undefined;
+
+function loadOverrideDeclarationSchema(): NonNullable<typeof overrideDeclarationSchema> {
+  overrideDeclarationSchema ??= import('@objectstack/spec/kernel').then(
+    (kernel) => kernel.OverrideDeclarationSchema,
+    (error: unknown) => {
+      overrideDeclarationSchema = undefined;
+      throw error;
+    },
+  );
+  return overrideDeclarationSchema;
+}
+
+/**
  * The override declaration of `base` that `doc` carries (`doc.overrides`,
  * parsed by the spec's `OverrideDeclarationSchema`), or `null`: a document
  * that declares nothing, declares another base, or carries a malformed
- * declaration declares no override of `base`.
+ * declaration declares no override of `base`. Asynchronous only because the
+ * schema loads on demand (above).
  */
-export function declaredOverrideOf(doc: unknown, base: string): OverrideDeclarationParsed | null {
+export async function declaredOverrideOf(doc: unknown, base: string): Promise<OverrideDeclarationParsed | null> {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return null;
-  const parsed = OverrideDeclarationSchema.safeParse((doc as { overrides?: unknown }).overrides);
+  const schema = await loadOverrideDeclarationSchema();
+  const parsed = schema.safeParse((doc as { overrides?: unknown }).overrides);
   return parsed.success && parsed.data.package === base ? parsed.data : null;
 }
 
@@ -70,12 +92,12 @@ export function declaredOverrideOf(doc: unknown, base: string): OverrideDeclarat
  * (`basedOn: null`, a base whose listed manifest states none): nothing is
  * guessed, and the caller says so.
  */
-export function overrideDraftBody(
+export async function overrideDraftBody(
   doc: Record<string, unknown>,
   base: string,
   basedOn: string | null,
-): Record<string, unknown> | null {
-  const declaration = declaredOverrideOf(doc, base) ?? (basedOn ? { package: base, basedOn } : null);
+): Promise<Record<string, unknown> | null> {
+  const declaration = (await declaredOverrideOf(doc, base)) ?? (basedOn ? { package: base, basedOn } : null);
   if (declaration === null) return null;
   const body: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(doc)) {

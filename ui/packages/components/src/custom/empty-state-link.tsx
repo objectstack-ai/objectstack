@@ -47,7 +47,8 @@
  */
 
 import * as React from 'react';
-import { resolveI18nLabel, type EmptyState } from '@objectstack/spec/ui';
+import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
+import type { EmptyState } from '@objectstack/spec/ui';
 import { useAction } from '@object-ui/react';
 import { Button } from '../ui/button';
 import { cn } from '../lib/utils';

@@ -71,7 +71,7 @@ import {
   parseCelToAst,
 } from '@objectstack/formula';
 import type { Expression } from '@objectstack/spec';
-import { referenceTargetOf } from '@objectstack/spec/data';
+import { referenceTargetOf } from '@objectstack/spec/browser-safe';
 
 import type { FieldRulePredicate } from './fieldRules.js';
 

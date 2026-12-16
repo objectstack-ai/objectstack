@@ -41,7 +41,7 @@
  * diagnostics, the header) keep reading what is served. Only the buffer moves.
  */
 
-import { TRANSLATABLE_METADATA_TYPES } from '@objectstack/spec/system';
+import { TRANSLATABLE_METADATA_TYPES } from '@objectstack/spec/browser-safe';
 
 /** The parts of the layered read this reading takes. */
 export interface AuthoredLayers {

@@ -88,6 +88,34 @@ export function afterEdit(
   return bit ? { definition: withSuggestion(next, false), turnedOff: bit } : { definition: next, turnedOff: null };
 }
 
+// ─── Positions ─────────────────────────────────────────────────────────────
+
+/** Whether the position may be delegated (`delegatable`, default `false`). */
+export function isDelegatable(definition: Record<string, unknown>): boolean {
+  return definition.delegatable === true;
+}
+
+/** The position with `delegatable` on, or off (the key removed: the schema's default). */
+export function withDelegatable(definition: Record<string, unknown>, on: boolean): Record<string, unknown> {
+  const next = { ...definition };
+  if (on) next.delegatable = true;
+  else delete next.delegatable;
+  return next;
+}
+
+/** The position with `sets` as its default permission sets, in that order, each once. */
+export function withPositionSets(definition: Record<string, unknown>, sets: readonly string[]): Record<string, unknown> {
+  return { ...definition, permissionSets: [...new Set(sets)] };
+}
+
+/** The position with `label` and `description` (an empty description removes the key). */
+export function withPositionText(definition: Record<string, unknown>, label: string, description: string): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...definition, label };
+  if (description) next.description = description;
+  else delete next.description;
+  return next;
+}
+
 // ─── Delegated admin ───────────────────────────────────────────────────────
 
 /** The delegated-admin scope as the editor reads and writes it (the spec's `adminScope`, current keys only). */
@@ -141,18 +169,23 @@ export function withAdminScope(definition: SetDefinition, scope: AdminScopeDraft
 // ─── New set ───────────────────────────────────────────────────────────────
 
 /**
- * The system name a new set is offered, from its label: the package's
+ * The system name a new set or position is offered, from its label: the package's
  * namespace and the label's latin words (`repair_warehouse`), else a short
  * random stem. The author may change it before creating.
  */
-export function accessSetSystemName(label: string, namespace: string | null, random: () => number = Math.random): string {
+export function accessSetSystemName(
+  label: string,
+  namespace: string | null,
+  random: () => number = Math.random,
+  fallbackPrefix = 'permset_',
+): string {
   const words = label
     .normalize('NFKD')
     .toLowerCase()
     .match(/[a-z0-9]+/g);
   const stem =
     words && words.length > 0 ? words.join('_').slice(0, 40) : Math.floor(random() * 36 ** 6).toString(36).padStart(6, '0');
-  const prefix = namespace && /^[a-z][a-z0-9_]*$/.test(namespace) ? `${namespace}_` : 'permset_';
+  const prefix = namespace && /^[a-z][a-z0-9_]*$/.test(namespace) ? `${namespace}_` : fallbackPrefix;
   const name = `${prefix}${stem}`;
   return /^[a-z]/.test(name) ? name : `p_${name}`;
 }

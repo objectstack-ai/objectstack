@@ -351,6 +351,11 @@ describe('auth route ledger hygiene', () => {
       // the same proof.
       'POST /api/v1/auth/admin/sso/update-provider',
       'POST /api/v1/auth/admin/sso/verify-domain',
+      // [ADR-0166 D5] The administrator's unlink, on this pin's own terms:
+      // `auth-plugin.ts` mounts it itself (a `rawApp.post` on the
+      // `${basePath}/admin/unlink-account` template, ahead of the catch-all);
+      // the vendor's `/unlink-account` is the person's own.
+      'POST /api/v1/auth/admin/unlink-account',
       'POST /api/v1/auth/admin/unlock-user',
       'POST /api/v1/auth/authorized-clients/withdraw',
       // On this pin's own terms: `auth-plugin.ts` mounts it itself (a

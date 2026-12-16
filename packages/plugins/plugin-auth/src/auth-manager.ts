@@ -27,6 +27,7 @@ import {
 import {
   type LinkingAuthContext,
 } from './implicit-account-linking.js';
+import { providerDisplayName, SOCIAL_PROVIDER_NAMES } from './provider-display-name.js';
 import { IdpLocaleSync, type IdpLocaleClaim } from './idp-locale-claim.js';
 import type { IDataEngine } from '@objectstack/core';
 import {
@@ -343,6 +344,18 @@ import { publicBaseUrlOf } from './public-base-url.js';
 import { publicPasswordLength } from './public-password-length.js';
 import { assertTrustedAppSchemes, registeredAppSchemesOf } from './one-time-token-handoff.js';
 import { assertOidcProviderEntries, type OidcProviderEntry } from './oidc-provider-entries.js';
+// [#41662] Entries a plugin adds after the manager is built; the methods
+// `addOidcProvider` and `getContributedOidcProviders` below hand their bodies
+// the members they read, and `applyConfigPatch` keeps the contributions.
+import {
+  addOidcProvider,
+  effectiveOidcProviders,
+  newOidcContributionState,
+  servedOidcContributions,
+  settleOidcContributions,
+  type OidcContributionState,
+  type OidcProviderContribution,
+} from './auth-manager-oidc-contributions.js';
 import type { MintScimConnectionCredentialInput, MintedScimConnectionCredential } from './scim-connection-service.js';
 import type { OrganizationBoundaryJudge } from './scim-group-projection.js';
 import type { OidcAuthorizeGateAnswer, OidcAuthorizeGateRefusal } from './oauth-authorize-refusal.js';
@@ -1893,6 +1906,12 @@ export class AuthManager {
    */
   private deploymentDeclaredVerificationOff: boolean;
   /**
+   * [#41662] The deployment's own `oidcProviders` list apart from the entries
+   * plugins added through {@link addOidcProvider}; `config.oidcProviders` is
+   * what is served of the two (`auth-manager-oidc-contributions.ts`).
+   */
+  private readonly oidcContributions: OidcContributionState;
+  /**
    * [#3653] The auth secret, resolved ONCE per manager. `generateSecret()`'s
    * dev fallback is `'dev-secret-' + Date.now()` — a fresh value per call — so
    * every consumer that needs the same key material (better-auth's own
@@ -2009,6 +2028,7 @@ export class AuthManager {
     // constructor config IS the deployment's declaration, so under `open` its
     // explicit `requireEmailVerification: false` is honoured.
     this.deploymentDeclaredVerificationOff = config.emailAndPassword?.requireEmailVerification === false;
+    this.oidcContributions = newOidcContributionState(config.oidcProviders);
     assertAudienceConfig(config.audience, config.emailAndPassword, { verificationDeclaredBy: 'deployment' });
 
     // [#13816] SCIM ⇄ admin coherence — same boot-loudly rationale as the two
@@ -2581,8 +2601,11 @@ export class AuthManager {
       assertTrustedAppSchemes(next.trustedAppSchemes);
     }
     // [ADR-0166 D2] Same entry validation the constructor runs, on the merged
-    // list: a patch cannot bring in an entry the boot would refuse.
+    // list: a patch cannot bring in an entry the boot would refuse. [#41662]
+    // The patch replaces the deployment's own list; the entries plugins added
+    // are served after it, unless an entry of the patch holds their id.
     if ('oidcProviders' in patch) {
+      next.oidcProviders = effectiveOidcProviders(patch.oidcProviders, this.oidcContributions.contributed).entries;
       assertOidcProviderEntries(next.oidcProviders);
     }
     // ADR-0166 D1: same entry validation the constructor runs, on the MERGED
@@ -2595,6 +2618,9 @@ export class AuthManager {
 
     this.config = next;
     this.deploymentDeclaredVerificationOff = deploymentDeclaredVerificationOff;
+    if ('oidcProviders' in patch) {
+      settleOidcContributions(this.oidcContributions, patch.oidcProviders, (m) => this.config.logger?.warn?.(m));
+    }
     // [#17176] An in-flight build is discarded alongside a materialised one:
     // it was composed from the pre-patch config, so adopting it would serve
     // the superseded configuration to every later caller. `getOrCreateAuth()`
@@ -2604,6 +2630,44 @@ export class AuthManager {
       this.auth = null;
       this.authBuild = null;
     }
+  }
+
+  /**
+   * [#41662] Add one `oidcProviders` entry from a plugin, after `AuthPlugin`
+   * has built this manager: the seam for a plugin that declares
+   * `dependencies: ['com.objectstack.auth']` and so runs its `init` after
+   * `auth:configure` has fired. Call it from that `init`, on the `auth`
+   * service.
+   *
+   * The entry is judged by the checks the boot runs on the list
+   * (`assertOidcProviderEntries`, `assertIdentityLinkConfig`) and refused
+   * with their error; an entry with no `providerId`, or one whose id another
+   * plugin already added, is refused too. A refused add changes nothing.
+   * Otherwise the entry is served after the deployment's own entries, a built
+   * auth instance is dropped so the next request is served with it, and a
+   * later `applyConfigPatch({ oidcProviders })` keeps it: that patch replaces
+   * the deployment's own list only.
+   *
+   * **An id clash is the operator's.** When the deployment's own list holds an
+   * entry with this `providerId`, that entry is served and this one is not:
+   * the add answers `served: false` and the manager reports it once at `warn`.
+   * The entry is kept, and served if a later patch drops the deployment's own.
+   */
+  addOidcProvider(entry: OidcProviderEntry): OidcProviderContribution {
+    return addOidcProvider.call(
+      { oidcContributions: this.oidcContributions, applyConfigPatch: (patch) => this.applyConfigPatch(patch) },
+      entry,
+    );
+  }
+
+  /**
+   * [#41662] The entries plugins added through {@link addOidcProvider} that
+   * are served now, in the order they were added: those whose id the
+   * deployment's own `oidcProviders` does not hold. The sign-in method floor
+   * counts each one that holds a client ID and secret.
+   */
+  getContributedOidcProviders(): readonly OidcProviderEntry[] {
+    return servedOidcContributions(this.oidcContributions);
   }
 
   /**
@@ -4354,7 +4418,7 @@ export class AuthManager {
    */
   handleVendorRequest(request: Request, transport?: { remoteAddress?: string }): Promise<Response> {
     // [#25224 cut 10] The body moved to `auth-manager-request-routing.ts` (see `RequestRoutingHost`).
-    const host: Pick<RequestRoutingHost, 'config' | 'betterAuthEndpointPath' | 'getOrCreateAuth' | 'resolveClientAddress' | 'runSubjectErasureAtomically' | 'answerOAuthTokenRevocation' | 'runSsoCallback' | 'runSsoLogout' | 'runSsoDiscoveryEgress' | 'resolveAuthSecret'> = {
+    const host: Pick<RequestRoutingHost, 'config' | 'betterAuthEndpointPath' | 'getOrCreateAuth' | 'resolveClientAddress' | 'runSubjectErasureAtomically' | 'answerOAuthTokenRevocation' | 'runSsoCallback' | 'runSsoLogout' | 'runSsoDiscoveryEgress' | 'resolveAuthSecret' | 'rerunScimCleanupAfterUnchangedWrite'> = {
       config: this.config,
       betterAuthEndpointPath: (...a) => this.betterAuthEndpointPath(...a),
       getOrCreateAuth: (...a) => this.getOrCreateAuth(...a),
@@ -4365,6 +4429,7 @@ export class AuthManager {
       runSsoLogout: (...a) => this.runSsoLogout(...a),
       runSsoDiscoveryEgress: (...a) => this.runSsoDiscoveryEgress(...a),
       resolveAuthSecret: (...a) => this.resolveAuthSecret(...a),
+      rerunScimCleanupAfterUnchangedWrite: (...a) => this.rerunScimCleanupAfterUnchangedWrite(...a),
     };
     return handleRequest.call(host, request, transport);
   }
@@ -5312,6 +5377,31 @@ export class AuthManager {
   }
 
   /**
+   * Re-run the deactivation clean-up for a SCIM Users PATCH or PUT the vendor
+   * served without the lifecycle callback (one that changed nothing), when the
+   * person behind it is inactive (`scim-unchanged-write-cleanup.ts`, called from
+   * the SCIM request arm of `handleRequest`, inside the request's scope). The
+   * answer the identity provider already has is never changed. Never throws.
+   */
+  private async rerunScimCleanupAfterUnchangedWrite(target: { scimUserId: string; connectionId: string }): Promise<void> {
+    const { rerunCleanupAfterUnchangedScimWrite } = await import('./scim-unchanged-write-cleanup.js');
+    await rerunCleanupAfterUnchangedScimWrite(
+      {
+        getContext: async () => {
+          const context = await this.getAuthContext();
+          return {
+            adapter: context.adapter,
+            deleteUserSessions: (userId: string) => context.internalAdapter.deleteUserSessions(userId),
+          };
+        },
+        reconcile: (state, context) => this.reconcileScimUserLifecycle(state, context),
+        logger: this.config.logger as never,
+      },
+      target,
+    );
+  }
+
+  /**
    * The one notice for a SCIM deprovision whose API key revocation did not
    * finish (`scim-deactivation-key-revocation.ts`). Logged at `error`: the
    * account is disabled, so nothing looks wrong, but a key left unrevoked works
@@ -6112,22 +6202,10 @@ export class AuthManager {
     if (this.config.socialProviders) {
       for (const [id, providerConfig] of Object.entries(this.config.socialProviders)) {
         if (providerConfig.enabled !== false) {
-          // Map provider ID to friendly name
-          const nameMap: Record<string, string> = {
-            google: 'Google',
-            github: 'GitHub',
-            microsoft: 'Microsoft',
-            apple: 'Apple',
-            facebook: 'Facebook',
-            twitter: 'Twitter',
-            discord: 'Discord',
-            gitlab: 'GitLab',
-            linkedin: 'LinkedIn',
-          };
-
           socialProviders.push({
             id,
-            name: nameMap[id] || id.charAt(0).toUpperCase() + id.slice(1),
+            // The provider's friendly name (`provider-display-name.ts`).
+            name: SOCIAL_PROVIDER_NAMES[id] || id.charAt(0).toUpperCase() + id.slice(1),
             enabled: true,
             type: 'social' as const,
           });
@@ -8192,5 +8270,10 @@ export class AuthManager {
    */
   public getDataEngine(): IDataEngine | undefined {
     return this.config.dataEngine;
+  }
+
+  /** The name a person reads for sign-in provider `providerId` (`provider-display-name.ts`). */
+  public getProviderDisplayName(providerId: string): string {
+    return providerDisplayName(providerId, this.config.oidcProviders);
   }
 }

@@ -70,6 +70,11 @@ vi.mock('../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () 
 
 import { t, tFormat } from '../metadata-admin/i18n';
 import { StudioPermissionSetPage } from './StudioPermissionSetPage';
+// The page's package and draft reads load their spec schemas with `import()`
+// (objectstack#40029). Importing that module here pays its first load during
+// collection, so the first case's header read is not racing a cold transform.
+import '../../specApiSchemas';
+import '@objectstack/metadata-core';
 
 window.matchMedia = ((query: string) => ({
   matches: false,

@@ -172,8 +172,11 @@ describe('SharedRecordPage — rows read the resolve answer’s fields projectio
     const badge = within(relationship).getByText('Paying customer');
     // The option label, not the stored code.
     expect(relationship.textContent).toBe('Paying customer');
-    // The option's declared colour reaches the badge the detail view draws.
-    expect(badge.closest('[class*="green"]')).not.toBeNull();
+    // The option's declared colour reaches the badge the detail view draws:
+    // green is a status colour, so the pill carries the success tone pair.
+    const pill = badge.closest('[class*="bg-success-subtle"]');
+    expect(pill).not.toBeNull();
+    expect(pill).toHaveClass('bg-success-subtle', 'text-success-subtle-foreground');
 
     const regions = cellOf('Sales Regions');
     expect(within(regions).getByText('Europe & Africa')).toBeInTheDocument();

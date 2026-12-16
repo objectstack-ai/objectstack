@@ -16,7 +16,7 @@
 
 import * as React from 'react';
 import { cn } from '@object-ui/components';
-import { customizationPackageId } from '@objectstack/spec/kernel';
+import { customizationPackageId } from '@objectstack/spec/browser-safe';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import { fetchListedPackageManifests } from './packages-io.js';
 import { fetchPackageCustomizations, type PackageCustomizations } from './packageCustomizations-io.js';

@@ -70,7 +70,7 @@ export interface HeroBlockProps {
   subtitle?: I18nLabel;
   meta?: string;
   status?: I18nLabel;
-  statusTone?: 'neutral' | 'success' | 'warning' | 'danger';
+  statusTone?: 'neutral' | 'info' | 'success' | 'warning' | 'danger';
   primary?: SchemaNode;
   secondary?: SchemaNode;
 }
@@ -183,16 +183,24 @@ export interface TileGridBlockSchema extends BaseSchema {
 
 /**
  * One `row-table` column — `resultDialog.fields`' `path` / `label` / `format`
- * vocabulary, with `datetime` and `enum` this block's own formats.
+ * vocabulary, with `datetime`, `enum` and `badge` this block's own formats.
  */
 export interface RowTableColumn {
   /** Dotted path into one row, e.g. `owner.name`. */
   path: string;
   label: I18nLabel;
-  /** `text` as written (the default), `datetime` as an instant, `enum` through `enum`. */
-  format?: 'text' | 'datetime' | 'enum';
-  /** For `format: 'enum'`: the label drawn for each value. */
+  /**
+   * `text` as written (the default), `datetime` as an instant, `enum` through
+   * `enum`, `badge` as a status chip coloured by `tones`.
+   */
+  format?: 'text' | 'datetime' | 'enum' | 'badge';
+  /** For `format: 'enum'` (required) or `'badge'` (optional): the label drawn for each value. */
   enum?: Record<string, I18nLabel>;
+  /**
+   * For `format: 'badge'`: each value's tone (ADR-0167 D5). A value the map
+   * does not name is drawn `neutral`.
+   */
+  tones?: Record<string, 'neutral' | 'info' | 'success' | 'warning' | 'danger'>;
 }
 
 /**

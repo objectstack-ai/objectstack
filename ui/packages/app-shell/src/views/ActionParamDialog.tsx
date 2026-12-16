@@ -137,7 +137,7 @@ import {
   type ApiFetch,
 } from '@object-ui/react';
 import { getLazyFieldWidget, fileIdOf, buildValidationRules, resolveParamWidgetType } from '@object-ui/fields';
-import { normalizeUrlFieldValue } from '@objectstack/spec/data';
+import { normalizeUrlFieldValue } from '@objectstack/spec/browser-safe';
 import { useInitialFieldFocus } from '@object-ui/plugin-form/core';
 import { paramToField, paramDegradesWithoutTarget } from '../utils/paramToField.js';
 import { useActionDialogReturnFocus } from './actionDialogReturnFocus.js';

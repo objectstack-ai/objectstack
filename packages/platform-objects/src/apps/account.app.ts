@@ -167,14 +167,18 @@ export const ACCOUNT_APP: App = {
       expanded: true,
       children: [
         {
-          // Names `mine` like every other self-service entry here (#21972):
-          // `sys_account` no longer declares its caller-scoped view first,
-          // so an entry naming no view would open the `all_links` tab.
+          // [ADR-0166 D5] The person's own ways of signing in: a console
+          // page registered as `account:linked_accounts`. It lists their
+          // `sys_account` rows through better-auth's caller-scoped
+          // `/list-accounts`, unlinks one through `/unlink-account` and links
+          // a served method through `/link-social`, so the password row is
+          // shown and never unlinked and nothing reads `sys_account` through
+          // the data door. Gated on the object, which plugin-auth registers
+          // with the auth routes the page calls.
           id: 'nav_account_linked',
-          type: 'object',
+          type: 'component',
           label: 'Linked Accounts',
-          objectName: 'sys_account',
-          viewName: 'mine',
+          componentRef: 'account:linked_accounts',
           icon: 'link-2',
           requiresObject: 'sys_account',
         },

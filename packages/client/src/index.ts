@@ -1,7 +1,14 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { QueryAST, SortNode, AggregationNode, isFilterAST, type DroppedFieldsEvent } from '@objectstack/spec/data';
-import {
+import type { QueryAST, SortNode, AggregationNode, DroppedFieldsEvent } from '@objectstack/spec/data';
+// [#40029] The SDK's static VALUE imports from the protocol come from the
+// zod-free `./browser-safe` entry, each the same object its home subpath
+// serves: a value import from `/api`, `/data` or `/kernel` puts that whole
+// schema graph and zod on the first load of every browser app built on this
+// SDK. The realtime event schemas are the one static `/api` value import left
+// (`realtime-api.ts` says why).
+import { WELL_KNOWN_CAPABILITY_KEYS, isFilterAST } from '@objectstack/spec/browser-safe';
+import type {
   BatchUpdateRequest,
   BatchUpdateResponse,
   GetRecordFieldAccessResponse,
@@ -94,9 +101,6 @@ import {
   GetFieldLabelsResponse,
   RegisterRequest,
   WellKnownCapabilities,
-  // [#5672] A VALUE, not a type: the capability vocabulary's key list, so the
-  // getter below enumerates the spec's keys instead of the server's.
-  WELL_KNOWN_CAPABILITY_KEYS,
   ApiRoutes,
   ImportRequest,
   ImportResponse,
@@ -203,6 +207,7 @@ import type {
   ImportObjectResult,
   ObjectDraft,
   PositionObjectAccess,
+  AccessOverview,
   RecordShare,
   RemoteTable,
   SchemaValidationReport,
@@ -7127,6 +7132,18 @@ export class ObjectStackClient {
               `${this.baseUrl}/api/v1/security/positions/${encodeURIComponent(position)}/object-access${qs}`,
           );
           return this.unwrapResponse<PositionObjectAccess>(res);
+      },
+
+      /**
+       * #41282 — the access overview: per object, which positions' holders
+       * may read it, and how many other people read it through a grant of
+       * their own. Each position's objects are exactly what
+       * `describePositionObjectAccess` answers for it; each count is `null`
+       * when the caller may not read the rows it counts.
+       */
+      describeAccessOverview: async (): Promise<AccessOverview> => {
+          const res = await this.fetch(`${this.baseUrl}/api/v1/security/access-overview`);
+          return this.unwrapResponse<AccessOverview>(res);
       },
 
       suggestedBindings: {

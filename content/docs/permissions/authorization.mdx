@@ -264,7 +264,7 @@ only what it owns:
   `permissionSets`. It owns environment-authored sets and assignments — not
   package sets. The set **definition** has one authoritative store, the
   metadata layer (ADR-0094 D1, ADR-0131 D3): Setup → Access & Sharing →
-  **Positions and Permissions** lists the catalog
+  **Permission Sets** lists the catalog
   (`/apps/setup/component/security/access-directory/permission?scope=environment`;
   the old environment-scope lists in Studio and Setup, the addresses ending in
   `?scope=environment`, redirect there for anyone who can open Setup), a set opens in
@@ -383,6 +383,27 @@ involved (ADR-0049); the clock is checked on every resolution. An expired
 statement about the *grant* anchor. The configured-administrator anchor is not
 a stored grant row at all, so it carries no validity window and nothing here
 dates it; it is revoked by changing the configuration.
+
+Because the date arrives without a write, the last-administrator guard judges
+every write that can change administrator standing at the later dates it
+leaves, not only at the moment it is written (ADR-0135 D5.2). Those dates are
+every future instant an `admin_full_access` grant, as stored or as the write
+leaves it, enters or leaves its window. At each one the guard reads the same
+population it reads now (platform administrators for a grant or
+activation-ledger write; every administrator who can sign in for a ban, a user
+removal, a membership change or an organization change) with and without the
+write, and refuses the write when, from that instant, nobody in it would be
+left who would still stand without the write. Grant the set to another user
+with no end date first, leave the end date empty, or declare an
+`OS_PLATFORM_OWNER_EMAIL` administrator. A write that does not cause the lapse
+is not refused for it: extending or clearing an end date the row already
+carries ends no standing the stored row did not already end.
+
+What is not judged at a later date: everything other than a grant's window is
+read as it stands when the write is made. A ban that expires later still counts
+as a ban, and the `OS_PLATFORM_OWNER_EMAIL` administrators are the ones
+configured now. The guard refuses a write that would leave nobody; it does
+not promise that nobody can ever be left.
 
 The explain engine reports an expired-but-present row as a dedicated
 contributor state ("held until 2026-08-01 — expired"), so "why did access

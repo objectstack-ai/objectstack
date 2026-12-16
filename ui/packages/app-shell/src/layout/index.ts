@@ -25,3 +25,7 @@ export { PageHeader } from './PageHeader.js';
 // different component by that name.
 export { PageHeader as ConsolePageHeader } from './PageHeader.js';
 export type { ConsolePageHeaderProps } from './PageHeader.js';
+// The frame of a hand-built column page — a settings or landing page with no
+// page metadata (ADR-0167 D1 / D3 / D7, objectstack#41436).
+export { ColumnPage as ConsoleColumnPage } from './ColumnPage.js';
+export type { ColumnPageProps as ConsoleColumnPageProps, ColumnPageWidth as ConsoleColumnPageWidth } from './ColumnPage.js';

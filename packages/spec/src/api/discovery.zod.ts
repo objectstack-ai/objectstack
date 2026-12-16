@@ -887,17 +887,15 @@ export const WellKnownCapabilitiesSchema = lazySchema(() => z.object({
 export type WellKnownCapabilities = z.input<typeof WellKnownCapabilitiesSchema>;
 
 /**
- * The capability vocabulary as a key list, derived from
- * {@link WellKnownCapabilitiesSchema} rather than hand-written.
- *
- * Every consumer that has to enumerate the vocabulary — the SDK getter that
- * flattens a discovery response, the three producer conformance gates —
- * reads THIS, so none of them can become a fourth dialect of the contract.
- * Hand-listing the keys anywhere is the drift this constant exists to prevent.
+ * The capability vocabulary as a key list: the keys of
+ * {@link WellKnownCapabilitiesSchema}, declared zod-free beside it in
+ * `well-known-capability-keys.ts` so the SDK's first load reaches it without
+ * zod (#40029) and served from here as before. Its test holds it equal to
+ * `Object.keys(WellKnownCapabilitiesSchema.shape)`. Every consumer that has to
+ * enumerate the vocabulary reads THIS; hand-listing the keys anywhere else is
+ * the drift this constant exists to prevent.
  */
-export const WELL_KNOWN_CAPABILITY_KEYS = Object.freeze(
-  Object.keys(WellKnownCapabilitiesSchema.shape) as Array<keyof WellKnownCapabilities>,
-);
+export { WELL_KNOWN_CAPABILITY_KEYS } from './well-known-capability-keys';
 
 /**
  * The value shape of one entry in `DiscoverySchema.capabilities`.

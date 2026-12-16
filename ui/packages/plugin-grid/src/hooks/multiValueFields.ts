@@ -6,7 +6,8 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { isMultiValueField, type ValueShapeFieldDef } from '@objectstack/spec/data';
+import { isMultiValueField } from '@objectstack/spec/browser-safe';
+import type { ValueShapeFieldDef } from '@objectstack/spec/data';
 
 /**
  * Minimal object-schema field shape needed to decide single- vs multi-value

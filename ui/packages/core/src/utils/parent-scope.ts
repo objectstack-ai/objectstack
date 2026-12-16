@@ -68,7 +68,8 @@
  * spec side moves.
  */
 
-import { isMultiValueField, type ValueShapeFieldDef } from '@objectstack/spec/data';
+import { isMultiValueField } from '@objectstack/spec/browser-safe';
+import type { ValueShapeFieldDef } from '@objectstack/spec/data';
 import type { FieldContainerLike } from './predicate-record.js';
 
 /**

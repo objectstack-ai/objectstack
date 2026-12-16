@@ -10,9 +10,9 @@
  *
  * The real `ObjectQL` engine over a store-backed driver (what is stored is
  * what a later read answers), one object whose state field is NOT required, so
- * the field validator never refuses an empty value on its own. Its machine:
- * `open → closed`, `closed` a declared dead-end (`[]`), and `paused`, which
- * lists the empty value `''` and so may be cleared.
+ * the field validator never refuses an empty value on its own. Its machine
+ * declares no `initialStates`: `open → closed`, `closed` a declared dead-end
+ * (`[]`), and `paused`, which lists the empty value `''`.
  *
  * ## Pins
  *
@@ -21,10 +21,15 @@
  *    by id and through the bulk door, for an elevated caller too, written as
  *    `null` or as `''`; nothing is written, so the next write is judged from
  *    the state still stored;
+ *  - a machine with no `initialStates` refuses emptying a set state even where
+ *    the transitions list `''`, and from a state the transitions do not
+ *    describe;
  *  - the direct illegal transition is still refused (control);
- *  CONTROLS: a declared transition lands; a clear the machine lists lands; an
- *  empty field written empty again, and a write that does not touch the state
- *  field, are not judged.
+ *  CONTROLS: a declared transition lands; a state written onto an already
+ *  empty one lands; an empty field written empty again, and a write that does
+ *  not touch the state field, are not judged; the seed and historical-import
+ *  exemptions still skip the machine. A machine that DOES declare
+ *  `initialStates` keeps the listed clear (second suite below).
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -202,11 +207,42 @@ describe('a state machine judges every write from the stored state, a clear incl
       expect(stored()).toBe('closed');
     });
 
-    it('control: a clear the machine lists lands', async () => {
-      seed('paused');
-      await write(door, { status: null });
-      expect(stored() ?? null).toBeNull();
+    it.each([['null', null], ['the empty string', '']] as const)(
+      'with no initialStates, a clear (written as %s) is refused even where the transitions list it',
+      async (_label, empty) => {
+        seed('paused');
+        const err = await refusalOf(() => write(door, { status: empty }));
+        expect(err).toBeInstanceOf(ValidationError);
+        expect(envelopeOf(err)).toEqual(transitionRefusal('paused', ''));
+        expect(stored()).toBe('paused');
+        expect(envelopeOf(await refusalOf(() => write(door, { status: empty }, SYSTEM)))).toEqual(transitionRefusal('paused', ''));
+        expect(stored()).toBe('paused');
+      },
+    );
+
+    it('with no initialStates, a clear from a state the transitions do not describe is refused', async () => {
+      seed('archived');
+      expect(envelopeOf(await refusalOf(() => write(door, { status: null })))).toEqual(transitionRefusal('archived', ''));
+      expect(stored()).toBe('archived');
     });
+
+    it.each([['null', null], ['the empty string', '']] as const)(
+      'control: a state written onto an already empty one (%s) lands',
+      async (_label, empty) => {
+        seed(empty);
+        await write(door, { status: 'closed' });
+        expect(stored()).toBe('closed');
+      },
+    );
+
+    it.each([['seed replay', { seedReplay: true }], ['historical import', { skipStateMachine: true }]] as const)(
+      'control: the %s exemption still skips the machine',
+      async (_label, flags) => {
+        seed('paused');
+        await write(door, { status: null }, { ...SYSTEM, ...flags });
+        expect(stored() ?? null).toBeNull();
+      },
+    );
 
     it('control: an empty field written empty again, and a write that leaves the state alone, are not judged', async () => {
       seed(null);

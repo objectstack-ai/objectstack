@@ -6,7 +6,9 @@
  * route draws it with no route of its own:
  *
  *  - `/studio/<package>/access-sets` — the package's permission sets;
- *  - `/studio/<package>/access-sets?set=<name>[&tab=<tab>]` — one set.
+ *  - `/studio/<package>/access-sets?set=<name>[&tab=<tab>]` — one set;
+ *  - `/studio/<package>/access-positions` — the package's positions;
+ *  - `/studio/<package>/access-positions?position=<name>[&tab=what]` — one position.
  *
  * The retired Access pillar's segment (`access`) keeps redirecting
  * (`accessPillarRedirect.ts`); these sections are new names, so no old
@@ -30,8 +32,33 @@ export const STUDIO_ACCESS_TAB_PARAM = 'tab';
 export const STUDIO_ACCESS_SET_TABS = ['objects', 'system', 'rules', 'apps', 'admin', 'usage'] as const;
 export type StudioAccessSetTab = (typeof STUDIO_ACCESS_SET_TABS)[number];
 
+/** The position list's section, and the position page's (`?position=`). */
+export const STUDIO_ACCESS_POSITIONS_SECTION = 'access-positions';
+
+/** The metadata type the position section lists. */
+export const STUDIO_ACCESS_POSITIONS_TYPE = 'position';
+
+/** The query key naming the open position. */
+export const STUDIO_ACCESS_POSITION_PARAM = 'position';
+
+/** The position page's tabs, in the mockup's order. */
+export const STUDIO_ACCESS_POSITION_TABS = ['definition', 'what'] as const;
+export type StudioAccessPositionTab = (typeof STUDIO_ACCESS_POSITION_TABS)[number];
+
+/** The access overview's section: per object of the package, who can use it and who sees its records. */
+export const STUDIO_ACCESS_OVERVIEW_SECTION = 'access-overview';
+
 /** Every section the Access group draws. */
-export const STUDIO_ACCESS_SECTIONS: readonly string[] = Object.freeze([STUDIO_ACCESS_SETS_SECTION]);
+export const STUDIO_ACCESS_SECTIONS: readonly string[] = Object.freeze([
+  STUDIO_ACCESS_OVERVIEW_SECTION,
+  STUDIO_ACCESS_SETS_SECTION,
+  STUDIO_ACCESS_POSITIONS_SECTION,
+]);
+
+/** The package's access overview. */
+export function studioAccessOverviewPath(packageId: string): string {
+  return studioPillarPath(packageId, STUDIO_ACCESS_OVERVIEW_SECTION);
+}
 
 /** The package's permission-set list. */
 export function studioAccessSetsPath(packageId: string): string {
@@ -51,4 +78,24 @@ export function studioAccessSetTabOf(search: string | URLSearchParams): StudioAc
   const params = typeof search === 'string' ? new URLSearchParams(search) : search;
   const tab = params.get(STUDIO_ACCESS_TAB_PARAM);
   return (STUDIO_ACCESS_SET_TABS as readonly string[]).includes(tab ?? '') ? (tab as StudioAccessSetTab) : 'objects';
+}
+
+/** The package's position list. */
+export function studioAccessPositionsPath(packageId: string): string {
+  return studioPillarPath(packageId, STUDIO_ACCESS_POSITIONS_SECTION);
+}
+
+/** One position's page, on `tab` (the landing tab, `definition`, is not written). */
+export function studioAccessPositionPath(packageId: string, name: string, tab?: StudioAccessPositionTab): string {
+  const query = new URLSearchParams();
+  query.set(STUDIO_ACCESS_POSITION_PARAM, name);
+  if (tab && tab !== 'definition') query.set(STUDIO_ACCESS_TAB_PARAM, tab);
+  return studioPillarPath(packageId, STUDIO_ACCESS_POSITIONS_SECTION, { query });
+}
+
+/** The tab a position page's query names; an absent or unknown one is the landing tab. */
+export function studioAccessPositionTabOf(search: string | URLSearchParams): StudioAccessPositionTab {
+  const params = typeof search === 'string' ? new URLSearchParams(search) : search;
+  const tab = params.get(STUDIO_ACCESS_TAB_PARAM);
+  return (STUDIO_ACCESS_POSITION_TABS as readonly string[]).includes(tab ?? '') ? (tab as StudioAccessPositionTab) : 'definition';
 }

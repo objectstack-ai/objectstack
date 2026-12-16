@@ -118,9 +118,14 @@ async function waitForBuildingGlyph(label: string) {
   });
 }
 
-/** The `<svg>` inside the element whose text is `label`, walking up to the card. */
+/**
+ * The `<svg>` inside the element whose text is `label`, walking up to the card.
+ * A namespace page names itself twice, in the bar and as the column's `h1`
+ * (ADR-0167 D3, objectstack#41436): the first is the bar's name, beside the
+ * page's icon.
+ */
 function svgNear(label: string, container: HTMLElement = document.body): SVGElement | null {
-  let node: HTMLElement | null = screen.getByText(label);
+  let node: HTMLElement | null = screen.getAllByText(label)[0] ?? null;
   while (node && node !== container) {
     const svg = node.querySelector('svg');
     if (svg) return svg;
@@ -201,7 +206,7 @@ describe('settings icons go through the known-name check (objectui#11679)', () =
       }),
     );
     renderView('legacy');
-    expect(await screen.findByText('Legacy')).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Legacy' })).toBeTruthy();
     await settle();
 
     const button = screen.getByRole('button', { name: 'Probe' });
@@ -236,7 +241,7 @@ describe('settings icons go through the known-name check (objectui#11679)', () =
       }),
     );
     renderView('company');
-    expect(await screen.findByText('Company')).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Company' })).toBeTruthy();
     await waitForBuildingGlyph('Company');
     await settle();
     expect(iconNoise()).toEqual([]);

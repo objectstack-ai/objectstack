@@ -24,13 +24,14 @@
  */
 
 import { describe, it, expect, afterEach, afterAll, vi } from 'vitest';
-import { ObjectKernel, runCallerOf } from '@objectstack/core';
-import { ObjectQLPlugin } from '@objectstack/objectql';
+import { ObjectKernel, continueAgentChain, runCallerOf } from '@objectstack/core';
+import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
-import { RESUME_AUTHORITY_SERVICE, type IDataEngine, type IObjectQLEngine, type ResumeSignal } from '@objectstack/spec/contracts';
+import { RESUME_AUTHORITY_SERVICE, type AgentRunDispatch, type AgentRunRefusal, type IDataEngine, type IObjectQLEngine, type ResumeSignal } from '@objectstack/spec/contracts';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { RecordChangeTriggerPlugin } from './plugin.js';
+import { AgentRecordTrigger, type AgentTriggerDataEngine } from './agent-record-trigger.js';
 // [commit c28e4cfae] `@objectstack/runtime`'s shared expected-noise capture. This import
 // escapes the package on PURPOSE, so it is DECLARED rather than left for CI to
 // discover: `CROSS_PACKAGE_TEST_INPUTS` in
@@ -1630,5 +1631,91 @@ describe('a record-change run keeps the guest origin of the write that fired it'
     const [run] = await runsFor(ON_CREATE, id);
     expect(run.trigger.metadata).toBeUndefined();
     expect((await runRows({ trigger_record_id: id })).map((r) => r.trigger_origin ?? null)).toEqual([null]);
+  }, 15000);
+});
+
+/**
+ * [ADR-0165 D6, "What follows"] Agent, then flow, then record, then the same
+ * agent: refused by bound 1, end to end.
+ *
+ * The real kernel (ObjectQL, the automation engine, the record-change flow
+ * trigger, driver-sql on better-sqlite3 `:memory:`) and the agent record
+ * trigger bound on the same engine; only the dispatcher is the host's
+ * stand-in, which runs an agent by writing its answer on an envelope stamped
+ * as an agent run's (`performedBy` and the chain it continues). The agent's
+ * write starts a flow; the flow's own write (another field of the same record)
+ * carries the chain, through the run context and its data node, back to the
+ * agent's hook, which hands over a refusal by the same agent instead of
+ * starting it again. A second agent watching the record is started off the
+ * flow's write, with the chain: a relay through a flow is not a loop.
+ */
+describe('[ADR-0165 D6] a chain relayed through a flow is still recognised', () => {
+  it('agent → flow → record → the same agent is refused by bound 1, and another agent is handed the chain', async () => {
+    const kernel = new ObjectKernel({ logger: { level: 'silent' } });
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AutomationServicePlugin());
+    await kernel.use(new RecordChangeTriggerPlugin());
+    await kernel.bootstrap();
+
+    const objectql = kernel.getService<ObjectQL>('objectql');
+    const data = kernel.getService<IDataEngine>('data');
+    const automation = kernel.getService<AutomationEngine>('automation');
+    await attachSqlite(objectql);
+    objectql.registry.registerObject(objectDef('agch') as never, 'test', 'test');
+    await objectql.syncSchemas();
+    await installDefaultOrganization(objectql as never);
+    // The flow the agent's answer starts: an escalation to `high` stamps the status.
+    automation.registerFlow('agch_escalate', {
+      name: 'agch_escalate', label: 'agch_escalate', type: 'record_change',
+      nodes: [
+        {
+          id: 'start', type: 'start', label: 'Start',
+          config: { objectName: 'agch', triggerType: 'record-after-write', condition: "priority == 'high' && (previous == null || previous.priority != 'high')" },
+        },
+        { id: 'stamp', type: 'update_record', label: 'Stamp', config: { objectName: 'agch', filter: { id: { dialect: 'cel', source: 'record.id' } }, fields: { status: 'escalated' } } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [{ id: 'e1', source: 'start', target: 'stamp' }, { id: 'e2', source: 'stamp', target: 'end' }],
+    } as any);
+
+    const sent: AgentRunDispatch[] = [];
+    const refused: AgentRunRefusal[] = [];
+    let runs = 0;
+    const dispatcher = {
+      async dispatch(m: AgentRunDispatch) {
+        sent.push(m);
+        if (m.agent !== 'triage') return;
+        // The host runs `triage`: its answer is `priority: high`.
+        runs += 1;
+        const runId = `run_${runs}`;
+        await data.update('agch', { id: m.recordId, priority: 'high' }, {
+          context: { userId: 'u_trigger', performedBy: { agentId: 'triage', runId }, agentChain: continueAgentChain(m.chain, { runId, agentId: 'triage' }) },
+        });
+      },
+      async refuse(r: AgentRunRefusal) { refused.push(r); },
+    };
+    const agents = new AgentRecordTrigger(objectql as AgentTriggerDataEngine, dispatcher, { info() {}, warn() {}, error() {}, debug() {} } as any);
+    agents.sync([
+      { name: 'triage', writeBack: { object: 'agch', field: 'priority' }, trigger: { on: 'write' } },
+      { name: 'notify', writeBack: { object: 'agch', field: 'mirror' }, trigger: { on: 'update' } },
+    ]);
+
+    const created = await data.insert('agch', { status: 'new' }, { context: { userId: 'u_trigger' } });
+    const id = Array.isArray(created) ? created[0]?.id : created?.id ?? created;
+    await sleep(400);
+
+    // The person's create started triage once, with no chain; its answer
+    // started the flow, whose write reached the record.
+    expect(sent.filter((m) => m.agent === 'triage').map((m) => m.chain)).toEqual([undefined]);
+    expect((await data.findOne('agch', { where: { id } }))).toMatchObject({ priority: 'high', status: 'escalated' });
+    const chain = { rootRunId: 'run_1', runId: 'run_1', agentId: 'triage', length: 1 };
+    // The flow's write came back to triage with the chain: refused by the same agent, once.
+    expect(refused.map((r) => [r.agent, r.bound, r.chain])).toEqual([['triage', 'same_agent', chain]]);
+    expect(runs).toBe(1);
+    // Another agent is handed the chain off both of the chain's writes, the flow's included.
+    const notified = sent.filter((m) => m.agent === 'notify');
+    expect(notified.length).toBe(2);
+    expect(notified.every((m) => JSON.stringify(m.chain) === JSON.stringify(chain))).toBe(true);
+    agents.stopAll();
   }, 15000);
 });

@@ -39,7 +39,7 @@
  * or conditional) enforces normally.
  */
 
-import { isRuntimeDefaultToken } from '@objectstack/spec/data';
+import { isRuntimeDefaultToken } from '@objectstack/spec/browser-safe';
 
 /**
  * Is `v` a CEL/template Expression envelope rather than a literal value?

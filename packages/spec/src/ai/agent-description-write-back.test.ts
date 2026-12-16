@@ -53,6 +53,29 @@ describe('agent form and create seed (cloud#5023 slice 1)', () => {
     for (const gone of ['surface', 'access', 'permissions']) expect(controls).not.toContain(gone);
   });
 
+  // #41506: a bare `writeBack` composite left Studio's field picker with no
+  // object to list the fields of. The rows declare the picker's `dependsOn`,
+  // which is what binds its catalog to `writeBack.object`.
+  it('declares the write-back rows: an object picker, and a field picker that depends on it', () => {
+    const writeBack = entries.find((f) => typeof f !== 'string' && f.field === 'writeBack');
+    expect(writeBack).toMatchObject({ type: 'composite' });
+    const rows = (typeof writeBack !== 'string' && writeBack?.fields) || [];
+    expect(rows).toEqual([
+      expect.objectContaining({ field: 'object', widget: 'ref:object' }),
+      expect.objectContaining({ field: 'field', widget: 'field-ref', dependsOn: 'object' }),
+    ]);
+    // The rows are exactly the keys the target declares, so what they write parses.
+    const shape = (AgentSchema.shape.writeBack.unwrap() as unknown as { shape: Record<string, unknown> }).shape;
+    expect(rows.map((r) => (typeof r === 'string' ? r : r.field)).sort()).toEqual(Object.keys(shape).sort());
+    // No row before it draws a field catalog: the first one the form declares
+    // is the one Studio binds the whole form's pickers to.
+    const before = entries.slice(0, entries.indexOf(writeBack!));
+    const catalog = new Set(['field-ref', 'field-multi', 'filter-builder', 'action-multi']);
+    const drawsCatalog = (f: (typeof entries)[number]): boolean =>
+      typeof f !== 'string' && ((typeof f.widget === 'string' && catalog.has(f.widget)) || (f.fields ?? []).some(drawsCatalog));
+    expect(before.filter(drawsCatalog)).toEqual([]);
+  });
+
   it('does not require role', () => {
     const role = entries.find((f) => typeof f !== 'string' && f.field === 'role');
     expect(role).toBeDefined();

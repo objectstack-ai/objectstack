@@ -6,10 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import {
-  EXPRESSION_BINDABLE_TEXT_KEYS,
-  expressionBindableTextKeysFor,
-} from '@objectstack/spec/ui';
+import { EXPRESSION_BINDABLE_TEXT_KEYS, expressionBindableTextKeysFor } from '@objectstack/spec/browser-safe';
 import { nodeSlotValues, nodeSlotsFor } from '@object-ui/types';
 
 import { formatIssuePath } from './issue-path.js';

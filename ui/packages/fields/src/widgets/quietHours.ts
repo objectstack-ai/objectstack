@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { isValueDomainMember } from '@objectstack/spec/shared';
+import { isValueDomainMember } from '@objectstack/spec/browser-safe';
 
 /**
  * The stored shape of a quiet-hours window, as the messaging service reads it

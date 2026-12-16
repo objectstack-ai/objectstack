@@ -43,7 +43,7 @@ import {
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { SchemaRendererContext } from '@object-ui/react';
-import { PageHeader } from '../../layout/PageHeader.js';
+import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import {
   installSlack,
   listSlackLinks,
@@ -71,17 +71,17 @@ export function SlackSetupPage() {
   const apiFetch = useContext(SchemaRendererContext)?.apiFetch as Fetch | undefined;
   const allowed = hasCapabilities([SLACK_ADMIN_CAPABILITY]);
 
-  const header = (
-    <PageHeader
-      title={t('slackSetup.title')}
-      subtitle={t('slackSetup.subtitle')}
-      icon={<MessageSquare className="h-4 w-4" aria-hidden="true" />}
-    />
-  );
+  // ADR-0167 D1 / D3 (objectstack#41436) — a settings page is a column page:
+  // the frame draws the 44px bar and the page's `h1` in the centred column.
+  const frame = {
+    title: t('slackSetup.title'),
+    subtitle: t('slackSetup.subtitle'),
+    icon: <MessageSquare className="h-4 w-4" aria-hidden="true" />,
+    width: 720,
+  } as const;
   return (
-    <div data-testid="slack-setup-page">
-      {header}
-      <div className="space-y-4 p-4 sm:p-6">
+    <ConsoleColumnPage {...frame} data-testid="slack-setup-page">
+      <div className="space-y-4">
         {!allowed || !apiFetch ? (
           <Alert data-testid="slack-setup-not-allowed">
             <AlertDescription>{t('slackSetup.notAllowed', { capability: SLACK_ADMIN_CAPABILITY })}</AlertDescription>
@@ -90,7 +90,7 @@ export function SlackSetupPage() {
           <SlackSetupBody apiFetch={apiFetch} />
         )}
       </div>
-    </div>
+    </ConsoleColumnPage>
   );
 }
 

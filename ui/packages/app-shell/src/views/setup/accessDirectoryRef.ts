@@ -23,6 +23,13 @@ export const ACCESS_DIRECTORY_REF = 'security:access-directory';
  */
 export const ACCESS_DIRECTORY_CAPABILITY = 'studio.access';
 
+/**
+ * The Setup access overview's ref (objectstack#41282): every object, who can
+ * use it and who sees its records by default. Its entry asks the same
+ * {@link ACCESS_DIRECTORY_CAPABILITY}: it reads the catalog the directory reads.
+ */
+export const ACCESS_OVERVIEW_REF = 'security:access-overview';
+
 /** The page's root inside the Setup app. */
 export const ACCESS_DIRECTORY_PATH = `/apps/setup/component/${componentRefToUrlSegments(ACCESS_DIRECTORY_REF).join('/')}`;
 

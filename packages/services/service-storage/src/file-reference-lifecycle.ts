@@ -4,6 +4,15 @@ import { randomUUID } from 'node:crypto';
 import { FILE_REFERENCE_TYPES, isFileIdToken, RAW_FILE_VALUES_CONTEXT_KEY } from '@objectstack/spec/data';
 import type { IStorageService } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import {
+  renderValidationMessage,
+  resolveBundleLocale,
+  translateObject,
+  type ObjectLike,
+  type RenderValidationMessageOptions,
+  type ResolveOptions,
+  type TranslationBundle,
+} from '@objectstack/spec/system';
 import { isEmptyForRequired } from '@objectstack/core';
 import { validationFailure } from '@objectstack/types';
 import { callerContext } from './attachment-access-hooks.js';
@@ -293,6 +302,129 @@ interface FileFieldRefusal {
   label: string;
 }
 
+/**
+ * [#41444] The i18n service, as far as an anonymous-write refusal reads it:
+ * the bundle `translateObject` translates the field labels with (every locale
+ * the service holds), the declared fallback and authored language, and `t`,
+ * the deployment's override of the refusal's sentence
+ * (`validation.field.anonymous_write_file_refused`). The storage plugin hands
+ * it over resolved per refusal (ADR-0029 D8: i18n may register after storage).
+ */
+export interface FileReferenceLabelI18n {
+  t?(key: string, locale: string, params?: Record<string, unknown>): string;
+  getLocales(): string[];
+  getTranslations(locale: string): unknown;
+  getFallbackLocale?(): string | undefined;
+  getSourceLocale?(): string | undefined;
+  getDefaultLocale?(): string | undefined;
+}
+
+/** [#41444] Reads the i18n service per refusal; absent ⇒ the declared labels. */
+export type FileReferenceLabelI18nResolver = () => FileReferenceLabelI18n | null | undefined;
+
+/**
+ * [#41444] The refused fields' labels in `locale`, by the engine's ladder
+ * (`resolveFieldLabel`): the translation bundle through `translateObject` (the
+ * translator `GET /meta/object/:name` serves labels with, over the same
+ * options the engine builds: the locale, the declared fallback, the authored
+ * language), else the declared label, else the field's name. An empty map
+ * when there is nothing to translate with, and when the service or the
+ * translator throws: a misbehaving i18n service must not turn a refusal into
+ * a 500.
+ */
+function translatedFieldLabels(
+  engine: FileReferenceEngine,
+  object: string,
+  fields: string[],
+  locale: string | undefined,
+  i18n: FileReferenceLabelI18n | undefined,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!locale || !i18n || fields.length === 0) return out;
+  try {
+    if (typeof i18n.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') return out;
+    const bundle: Record<string, unknown> = {};
+    for (const code of i18n.getLocales()) {
+      const data = i18n.getTranslations(code);
+      if (data && typeof data === 'object') bundle[code] = data;
+    }
+    if (Object.keys(bundle).length === 0) return out;
+    const fallback = typeof i18n.getFallbackLocale === 'function' ? i18n.getFallbackLocale() : undefined;
+    const source = typeof i18n.getSourceLocale === 'function' ? i18n.getSourceLocale() : undefined;
+    const authored = typeof source === 'string' && source.length > 0
+      ? source
+      : typeof i18n.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined;
+    const options: ResolveOptions = {
+      locale,
+      ...(typeof fallback === 'string' && fallback.length > 0 ? { fallbackChain: [fallback] } : {}),
+      ...(typeof authored === 'string' && authored.length > 0 ? { defaultLocale: authored } : {}),
+    };
+    const doc: ObjectLike = {
+      name: object,
+      fields: Object.fromEntries(fields.map((field) => {
+        const declared = fieldDefOf(engine, object, field)?.label;
+        return [field, typeof declared === 'string' && declared.trim() ? { label: declared.trim() } : {}];
+      })),
+    };
+    const translated = translateObject(doc, bundle as TranslationBundle, options).fields as
+      | Record<string, { label?: unknown }>
+      | undefined;
+    for (const field of fields) {
+      const label = translated?.[field]?.label;
+      if (typeof label === 'string' && label.trim().length > 0) out.set(field, label);
+    }
+  } catch {
+    return new Map();
+  }
+  return out;
+}
+
+/** [#41444] The i18n service for one refusal; a resolver that throws reads as none. */
+function resolvedRefusalI18n(getI18n: FileReferenceLabelI18nResolver | undefined): FileReferenceLabelI18n | undefined {
+  if (!getI18n) return undefined;
+  try {
+    return getI18n() ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * [#41444] How the refusal's sentence is rendered, as the form door
+ * (`doorMessageOptions`) and the engine (`validationMessageContext`) render
+ * theirs: in the caller's locale negotiated against the service's
+ * `getLocales()` (`resolveBundleLocale`, the requested tag when nothing
+ * matches or the service throws), with the service's `t` as the deployment's
+ * override hook (`validation.field.anonymous_write_file_refused`). No `t`:
+ * the catalog alone. A `t` that throws is survived by `renderValidationMessage`
+ * itself, which then reads the catalog: a refusal never becomes a 500.
+ */
+function refusalMessageOptions(
+  locale: string | undefined,
+  i18n: FileReferenceLabelI18n | undefined,
+): RenderValidationMessageOptions {
+  let messageLocale = locale;
+  if (locale && i18n && typeof i18n.getLocales === 'function') {
+    try {
+      const available: unknown = i18n.getLocales();
+      if (Array.isArray(available) && available.length > 0) {
+        const offered: Record<string, true> = {};
+        for (const code of available) {
+          if (typeof code === 'string' && code.length > 0) offered[code] = true;
+        }
+        messageLocale = resolveBundleLocale(offered, locale) ?? locale;
+      }
+    } catch {
+      messageLocale = locale;
+    }
+  }
+  const t = i18n && typeof i18n.t === 'function' ? i18n.t : undefined;
+  return {
+    ...(messageLocale ? { locale: messageLocale } : {}),
+    ...(t ? { translate: (key: string, at: string) => t.call(i18n, key, at) } : {}),
+  };
+}
+
 /** A field's declared label, or its name when it declares none. */
 function fieldLabelOf(engine: FileReferenceEngine, object: string, field: string): string {
   const def = fieldDefOf(engine, object, field);
@@ -415,18 +547,34 @@ function assertAnonymousWriteCarriesNoFile(
   data: Record<string, unknown>,
   fileFields: string[],
   caller: ExecutionContext | null,
+  getI18n?: FileReferenceLabelI18nResolver,
 ): void {
   if (!caller || caller.userId) return;
+  const locale = typeof caller.locale === 'string' && caller.locale.length > 0 ? caller.locale : undefined;
+  // Judged first, worded after: a write that refuses nothing translates nothing.
+  const refusedFields = fileFields.filter((field) =>
+    Object.prototype.hasOwnProperty.call(data, field)
+    && !isEmptyForRequired(fieldDefOf(engine, object, field), data[field]));
+  if (refusedFields.length === 0) return;
+  // [#41444] The label in the caller's language, as the engine names a field
+  // it refuses (`resolveFieldLabel`); else the declared label, else the name.
+  const i18n = resolvedRefusalI18n(getI18n);
+  const translatedLabels = translatedFieldLabels(engine, object, refusedFields, locale, i18n);
+  const messageOptions = refusalMessageOptions(locale, i18n);
   const refused: FileFieldRefusal[] = [];
-  for (const field of fileFields) {
-    if (!Object.prototype.hasOwnProperty.call(data, field)) continue;
-    if (isEmptyForRequired(fieldDefOf(engine, object, field), data[field])) continue;
-    const label = fieldLabelOf(engine, object, field);
+  for (const field of refusedFields) {
+    const label = translatedLabels.get(field) ?? fieldLabelOf(engine, object, field);
     refused.push({
       field,
       code: 'invalid_value',
-      message: `${label} cannot take a file here: an anonymous write carries no file. `
-        + 'Leave it empty, or sign in and provide the file from your account.',
+      // [#41444] Worded by the validation message catalog in the caller's
+      // locale, a deployment's override first, as the form door words its own
+      // file refusal; with no locale and no override it reads the English
+      // sentence this hook always answered.
+      message: renderValidationMessage(
+        { messageKey: 'anonymous_write_file_refused', label, field, params: {} },
+        messageOptions,
+      ),
       label,
     });
   }
@@ -1104,12 +1252,18 @@ export async function ownedBySlot(
  * (see the module header). Absent — a bare kernel, a test of the bookkeeping
  * alone — no caller is asked, which is also where the door itself binds no
  * gate and serves every file.
+ *
+ * [#41444] `getI18n` is the i18n service, read per refusal, for the field
+ * label the anonymous-write refusal names in the caller's language and the
+ * deployment's override of its sentence. Absent, or holding no translation:
+ * the label as the field declares it, in the catalog's sentence.
  */
 export function installFileReferenceHooks(
   engine: FileReferenceEngine,
   getStorage: () => IStorageService | null | undefined,
   logger: FileReferenceLogger,
   authorizeRead?: FileReferenceReadAuthorizer,
+  getI18n?: FileReferenceLabelI18nResolver,
 ): void {
   // ── beforeInsert / beforeUpdate: copy-on-claim ────────────────────
   // Runs before the driver write so the persisted value is already the id
@@ -1123,7 +1277,7 @@ export function installFileReferenceHooks(
       const fileFields = activeFileFields(engine, object);
       if (fileFields.length === 0) return;
       const caller = referencingCallerOf(ctx);
-      assertAnonymousWriteCarriesNoFile(engine, object, data, fileFields, caller);
+      assertAnonymousWriteCarriesNoFile(engine, object, data, fileFields, caller, getI18n);
       await applyCopyOnClaim(
         engine, getStorage, logger, object, null, data, fileFields,
         actingOrganizationOf(ctx), caller, authorizeRead, mintedCopiesFor(ctx),
@@ -1143,7 +1297,7 @@ export function installFileReferenceHooks(
       // [#25694] Before the predicate refusal below: an anonymous write is
       // refused for what it carries, whichever shape the write takes.
       const caller = referencingCallerOf(ctx);
-      assertAnonymousWriteCarriesNoFile(engine, object, data, fileFields, caller);
+      assertAnonymousWriteCarriesNoFile(engine, object, data, fileFields, caller, getI18n);
       // [#6966] "Is this a multi-update?" is the engine's marker, not the shape
       // of `input.id`. A per-row context names ITS row, so the old
       // `ids.length === 1` test answered "single update" on every row of a

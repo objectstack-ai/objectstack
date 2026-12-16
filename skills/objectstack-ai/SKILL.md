@@ -52,8 +52,8 @@ export default defineSkill({
   Declare the tools in a `defineSkill` under the stack's `skills`; its
   `surface` ☁️ names the platform agent that takes them. Scope retrieval on the
   knowledge source (`aiExposed`, `source.where`).
-- **Your own agent is a job, not chat**: `instructions` run ☁️ on one record
-  and answer into a `writeBack` field:
+- **Your own agent is a job, not chat**: `instructions` run ☁️ on one record,
+  by hand or by `trigger`, and answer into a `writeBack` field:
   [references/agents.md](./references/agents.md).
 - **One app's `ask` skills share 8,000 characters**
   (`PACKAGE_SKILL_TEXT_CAP`, `@objectstack/spec/ai`): each active skill with
@@ -113,7 +113,7 @@ the agent acts for confirms:
   an API key or token (even their own), an AI identity and another user's
   `ai:approve` are refused. A script lists the queue and never decides.
 
-## Context packs — one record's material
+## Context packs
 
 A context pack (`aiContexts`, `*.ai-context.ts`) is the material of one record
 that `get_record_context` hands a model, read as the caller;

@@ -232,6 +232,65 @@ Keys that merely hide/re-arrange correct information (`hideRelatedTab`, `showRef
 > [#41418](https://github.com/objectstack-ai/objectstack/pull/41418). The 2026-12-01 note is left
 > as written; read its list of refusals with this note.
 
+> **Note (2026-12-16, [#41400](https://github.com/objectstack-ai/objectstack/issues/41400), the
+> maintainer's words as that card records them, 2026-12-15).** This note records a withdrawal. It amends no
+> sentence of this record, because no note here carried the rule it withdraws. That rule is
+> [#40473](https://github.com/objectstack-ai/objectstack/issues/40473), the maintainer's platform
+> rule of 2026-12-09, shipped in 19.0.0: on the standard record page each `markdown`, `richtext` or
+> `html` field left its field group and was drawn in a tab of its own, which the rule put first
+> and open by default. The tab was derived from the field's type; no key declared it. The
+> maintainer's words as #41400 records them (06:07Z), on a screenshot of a record page whose first
+> tab was such a field, verbatim:
+> 「后来增加了一些场景，文本字段好像自动变成标签页了, 感觉反而很奇怪，这种还是应该以主动声明为准。」
+> The derived tab is withdrawn. A long-text field (`markdown`, `richtext`, `html`) is drawn like
+> any other field, in its field group, and it gets a record-page tab only where the object's
+> `fieldTabs` names its group. An author who wants the tab gives the field a `fieldGroups` entry of
+> its own and names that group in `fieldTabs`, as the starter app's help article does
+> (`examples/app-starter/src/objects/article.object.ts`); the tab is then a field tab as the
+> 2026-12-01 note describes one, right after the overview and titled by its group. No key is added:
+> `fieldTabs` is the key the 2026-11-27 note rules, and the derived tab was never a key. A stored
+> address that names a withdrawn tab (`field:FIELD`) opens no tab of its own: a narrow page opens
+> the overview, and a page that pins the overview opens the first tab beside it. A stored page that
+> carries such a tab is drawn as written, not in columns
+> (`ui/packages/plugin-detail/src/synth/recordPageColumns.ts#recordPageColumnOfTab` answers no
+> column for it). The last clause of the maintainer's sentence is the principle
+> [ADR-0035](./0035-config-driven-master-detail.md)'s note of 2026-12-15 on #41409 cites for the
+> order of related lists. Placement:
+> `ui/packages/plugin-detail/src/synth/buildDefaultPageSchema.ts#fieldTabPlacement`. Pinned in
+> `ui/packages/plugin-detail/src/synth/__tests__/longTextFieldTabs-41400.test.ts` and
+> `ui/packages/plugin-detail/src/__tests__/RecordPageColumns.longTextTabs-41400.test.tsx`. Built by
+> [#41519](https://github.com/objectstack-ai/objectstack/pull/41519). The notes above are left as
+> written.
+
+> **Note (2026-12-16, [#41411](https://github.com/objectstack-ai/objectstack/issues/41411), under the
+> layout topic [#41407](https://github.com/objectstack-ai/objectstack/issues/41407), ruling record
+> [`7732150933`](https://github.com/objectstack-ai/objectstack/issues/41407#issuecomment-7732150933)
+> of 2026-12-15, questions 1 and 3).** The 2026-11-20 note's tab list gains one entry that names no
+> list. A declared `relatedLists` may hold the bare `'*'` once, meaning "the remaining lists here".
+> Every list the page shows when `relatedLists` is absent and no other entry names is drawn at
+> `'*'`, in registration order (stack package order, then each package's `objects` order), as it
+> is drawn with the key absent. A built-in tab no entry names keeps the place it has with the key
+> absent. So `[{ list, label }, '*']` titles and orders one list on the parent without hiding the
+> others, also a list a child adds later. The key still passes both admission tests as the
+> 2026-10-28 note reads them: `'*'` declares that the rest of the object's relationships show, in
+> the order the stack gives them, and names no page. What `'*'` does not draw: a record pointer
+> list still shows only where an entry names it, `relatedList: false` on the child's foreign key
+> (`lookup` or `master_detail`) still hides a list (ruling question 1), and a list the paired
+> `.custom` arrangement hides stays hidden. Where the owner's list holds `'*'`, a list another
+> package brings no longer goes to the end of the tabs as the 2026-11-22 note says. Unplaced, it
+> is drawn at `'*'` with the remaining lists, because the owner does not name it; this half is
+> #41411's own change, not a maintainer ruling. Placed with no anchor, or an anchor nobody has, it
+> goes right before `'*'`, first among the remaining lists; this half is the seat's ruling on the
+> contract review of [#41510](https://github.com/objectstack-ai/objectstack/pull/41510) (record
+> [`7768085241`](https://github.com/objectstack-ai/objectstack/pull/41510#issuecomment-7768085241),
+> S1), not a maintainer ruling. `'*'` is refused
+> anywhere one list is named: as `{ list: '*' }`, a field group's `relatedList`, an extension's
+> `place` anchor, or in a `.custom` package's `relatedLists`; a second `'*'` is refused at its
+> index. No key is added. Spec: `packages/spec/src/data/related-list-entry.ts#RELATED_LISTS_REMAINDER`;
+> order: `ui/packages/app-shell/src/utils/deriveRelatedLists.ts#resolveRelatedListOrder`.
+> Built by [#41510](https://github.com/objectstack-ai/objectstack/pull/41510). The notes above
+> are left as written.
+
 ### 3. Deletions (all evidenced zero-author)
 
 - **`detail` block removed from `ObjectSchema`** — all three typed keys. `renderViaSchema` retires *together with* the legacy monolith renderer path in objectui (separate execution PR; the key is only that path's steering wheel, deleting it alone saves nothing). `hideReferenceRail`/`hideRelatedTab` are removed outright (the former is a proven no-op for spec authors; the latter's raison d'être — overriding rail/tab dedup — died with the rail).

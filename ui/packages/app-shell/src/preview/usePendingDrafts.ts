@@ -53,7 +53,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { I18nLabel } from '@objectstack/spec/ui';
-import { customizationBasePackageId, customizationPackageId } from '@objectstack/spec/kernel';
+import { customizationBasePackageId, customizationPackageId } from '@objectstack/spec/browser-safe';
 import { emitMetadataRefresh, subscribeMetadataRefresh } from '../assistant/assistantBus.js';
 import { isPollingSuspended } from '../hooks/hiddenTabPollStop.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';

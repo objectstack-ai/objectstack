@@ -1,5 +1,5 @@
 import React from 'react';
-import { normalizeUrlFieldValue } from '@objectstack/spec/data';
+import { normalizeUrlFieldValue } from '@objectstack/spec/browser-safe';
 import { Input, EmptyValue, cn } from '@object-ui/components';
 import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import { FieldWidgetComponentProps } from './types.js';

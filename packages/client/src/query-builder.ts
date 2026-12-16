@@ -10,7 +10,7 @@
  * - Type-safe filters and selections
  */
 
-import { QueryAST, FilterCondition, SortNode } from '@objectstack/spec/data';
+import type { QueryAST, FilterCondition, SortNode } from '@objectstack/spec/data';
 
 /**
  * Type-safe filter builder

@@ -24,7 +24,7 @@ import { CONNECTOR_CREDENTIALS_REF } from '../views/setup/connectorCredentials.j
 import { CONNECTOR_CONNECTIONS_REF } from '../views/setup/connectorConnections.js';
 import { PERMISSION_SET_ASSIGNMENT_REF, POSITION_HOLDERS_REF } from '../views/setup/peopleAssignments.js';
 import { RECYCLE_BIN_REF } from '../views/setup/recycleBin.js';
-import { ACCESS_DIRECTORY_REF } from '../views/setup/accessDirectoryRef.js';
+import { ACCESS_DIRECTORY_REF, ACCESS_OVERVIEW_REF } from '../views/setup/accessDirectoryRef.js';
 import { PUBLIC_FORMS_REF } from '../views/setup/publicFormsRef.js';
 import {
   isAggregatedViewContainer,
@@ -34,7 +34,7 @@ import {
 // plugin-designer writers share it; `@object-ui/data-objectstack` is already on
 // the console's eager path (its data source), so this adds no eager chunk.
 import { dropServedPicklistOptions } from '@object-ui/data-objectstack';
-import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/ui';
+import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/browser-safe';
 import { WORKBENCH_HOME_COMPONENT_REF } from '../console/workbench/workbenchApp.js';
 import { RouteMetadataSkeleton } from '../console/ConsoleBootShell.js';
 
@@ -129,6 +129,9 @@ const MobileAppPage = lazyPage('mobile app', () =>
 const NotificationSettingsPage = lazyPage('notification settings', () =>
   import('../console/notification-settings/NotificationSettingsPage.js').then((m) => m.NotificationSettingsPage),
 );
+const LinkedAccountsPage = lazyPage('linked accounts', () =>
+  import('../console/linked-accounts/LinkedAccountsPage.js').then((m) => m.LinkedAccountsPage),
+);
 const ConnectorCredentialsPage = lazyPage('connector credentials', () =>
   import('../views/setup/ConnectorCredentialsPage.js').then((m) => m.ConnectorCredentialsPage),
 );
@@ -143,6 +146,9 @@ const PermissionSetAssignmentPage = lazyPage('permission set assignments', () =>
 );
 const AccessDirectoryPage = lazyPage('positions and permissions', () =>
   import('../views/setup/AccessDirectoryPage.js').then((m) => m.AccessDirectoryPage),
+);
+const AccessOverviewPage = lazyPage('access overview', () =>
+  import('../views/setup/accessOverview/AccessOverviewPage.js').then((m) => m.AccessOverviewPage),
 );
 const RecycleBinPage = lazyPage('recycle bin', () =>
   import('../views/setup/RecycleBinPage.js').then((m) => m.RecycleBinPage),
@@ -233,6 +239,19 @@ registerAppComponent({
 });
 
 /**
+ * The account app's Linked accounts page (framework ADR-0166 D5): the
+ * signed-in person's own ways of signing in, each linked identity unlinkable
+ * by them and each served method linkable by them. The account app's
+ * navigation names `account:linked_accounts`.
+ */
+registerAppComponent({
+  ref: 'account:linked_accounts',
+  label: 'Linked Accounts',
+  source: '@object-ui/app-shell',
+  component: LinkedAccountsPage,
+});
+
+/**
  * Setup → Integrations → Connector Credentials (ruling A on objectstack#27230).
  * The entry naming this ref is contributed by the automation service's UI
  * bundle (`CONNECTOR_CREDENTIALS_UI_BUNDLE`, `@objectstack/service-automation`),
@@ -291,6 +310,18 @@ registerAppComponent({
   label: 'Positions and Permissions',
   source: '@object-ui/app-shell',
   component: AccessDirectoryPage,
+});
+
+/**
+ * Setup → Access & Sharing → Access Overview (objectstack#41282): per object,
+ * who can use it and who sees its records by default. The entry naming this
+ * ref is `@objectstack/platform-objects`' Setup navigation contribution.
+ */
+registerAppComponent({
+  ref: ACCESS_OVERVIEW_REF,
+  label: 'Access Overview',
+  source: '@object-ui/app-shell',
+  component: AccessOverviewPage,
 });
 
 /**

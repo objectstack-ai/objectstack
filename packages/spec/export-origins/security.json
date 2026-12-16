@@ -2,6 +2,7 @@
   "description": "Which SOURCE DECLARATION each name exported by one public entry point of @objectstack/spec resolves to, after its alias chain is unwound: `<src path>#<declared name> (<kind>)`. Two exports share an origin string iff they are the same declaration — so equal origins across two entries are a harmless re-export, and different origins under one name are the #4411 dual-source trap. Generated from src/ (no build needed) and read by the export-surface pin tests, which compare against it instead of each building their own ts.createProgram — that was ~55s of compilation per CI lap and a non-deterministic timeout that ejected unrelated PRs from the merge queue (#4796). Sharded by entry point (#5837) so two retirement PRs never share a file. Carries NO line numbers: the pins asserted the line as `\\d+`, and recording it would rewrite this artifact on every edit that shifts a line in any .zod.ts. Regenerate with `pnpm --filter @objectstack/spec gen:export-origins` and read the diff.",
   "entry": "./security",
   "exports": {
+    "AUTO_ORG_ADMIN_GRANT_REASON_PREFIX": "src/security/system-grant.ts#AUTO_ORG_ADMIN_GRANT_REASON_PREFIX (const)",
     "AccessMatrix": "src/security/explain.zod.ts#AccessMatrix (type)",
     "AccessMatrixEntry": "src/security/explain.zod.ts#AccessMatrixEntry (type)",
     "AccessMatrixEntrySchema": "src/security/explain.zod.ts#AccessMatrixEntrySchema (const)",
@@ -56,15 +57,15 @@
     "MembershipKeys": "src/security/rls.zod.ts#MembershipKeys (type)",
     "MembershipKeysParsed": "src/security/rls.zod.ts#MembershipKeysParsed (type)",
     "MembershipKeysSchema": "src/security/rls.zod.ts#MembershipKeysSchema (const)",
-    "OBJECT_PERMISSION_VERBS": "src/security/permission.zod.ts#OBJECT_PERMISSION_VERBS (const)",
-    "OBJECT_PERMISSION_VERB_NAMES": "src/security/permission.zod.ts#OBJECT_PERMISSION_VERB_NAMES (const)",
+    "OBJECT_PERMISSION_VERBS": "src/security/object-permission-verbs.ts#OBJECT_PERMISSION_VERBS (const)",
+    "OBJECT_PERMISSION_VERB_NAMES": "src/security/object-permission-verbs.ts#OBJECT_PERMISSION_VERB_NAMES (const)",
     "OWDModel": "src/security/sharing.zod.ts#OWDModel (type)",
     "ObjectAccessScope": "src/security/permission.zod.ts#ObjectAccessScope (type)",
     "ObjectAccessScopeSchema": "src/security/permission.zod.ts#ObjectAccessScopeSchema (const)",
     "ObjectPermission": "src/security/permission.zod.ts#ObjectPermission (type)",
     "ObjectPermissionParsed": "src/security/permission.zod.ts#ObjectPermissionParsed (type)",
     "ObjectPermissionSchema": "src/security/permission.zod.ts#ObjectPermissionSchema (const)",
-    "ObjectPermissionVerbTarget": "src/security/permission.zod.ts#ObjectPermissionVerbTarget (type)",
+    "ObjectPermissionVerbTarget": "src/security/object-permission-verbs.ts#ObjectPermissionVerbTarget (type)",
     "OrgScopingEntitlement": "src/security/tenancy-posture.ts#OrgScopingEntitlement (interface)",
     "OrgScopingEntitlementSchema": "src/security/tenancy-posture.ts#OrgScopingEntitlementSchema (const)",
     "PLATFORM_CAPABILITIES": "src/security/capabilities.ts#PLATFORM_CAPABILITIES (const)",
@@ -114,13 +115,14 @@
     "findHierarchyScopeGrants": "src/security/permission.zod.ts#findHierarchyScopeGrants (function)",
     "highPrivilegeBitOf": "src/security/high-privilege.ts#highPrivilegeBitOf (function)",
     "isPublicFormServedField": "src/security/public-form.ts#isPublicFormServedField (function)",
+    "isSystemPermissionSetGrant": "src/security/system-grant.ts#isSystemPermissionSetGrant (function)",
     "judgePermissionSetOwnerBinding": "src/security/permission-set-owner-binding.ts#judgePermissionSetOwnerBinding (function)",
     "normalizeTenancyPosture": "src/security/tenancy-posture.ts#normalizeTenancyPosture (function)",
-    "objectPermissionGrants": "src/security/permission.zod.ts#objectPermissionGrants (function)",
+    "objectPermissionGrants": "src/security/object-permission-grants.ts#objectPermissionGrants (function)",
     "permissionForm": "src/security/permission.metadata-form.ts#permissionForm (const)",
     "postureEnforcesWall": "src/security/tenancy-posture.ts#postureEnforcesWall (function)",
     "postureStampsOrganization": "src/security/tenancy-posture.ts#postureStampsOrganization (function)",
     "postureUsesUnionScope": "src/security/tenancy-posture.ts#postureUsesUnionScope (function)",
-    "resolveObjectPermissionVerb": "src/security/permission.zod.ts#resolveObjectPermissionVerb (function)"
+    "resolveObjectPermissionVerb": "src/security/object-permission-verbs.ts#resolveObjectPermissionVerb (function)"
   }
 }

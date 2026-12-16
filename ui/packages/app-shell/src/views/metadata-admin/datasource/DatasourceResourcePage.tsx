@@ -97,7 +97,7 @@ import { createAuthenticatedFetch } from '@object-ui/auth';
 import { useMetadataClient } from '../useMetadata.js';
 import { t, tFormat, useMetadataLocale, type SupportedLocale } from '../i18n.js';
 import { humanizeKey } from '../inspectors/json-schema-to-fields.js';
-import { PageHeader } from '../../../layout/PageHeader.js';
+import { ColumnPage as ConsoleColumnPage } from '../../../layout/ColumnPage.js';
 import { DatasourceLandingPick, datasourceLandingRefusal, type DatasourceLanding } from './DatasourceLandingPick.js';
 // objectui#7265 — this page used to re-describe the introspection row as a
 // module-local `interface RemoteTable { name; schema?; columnCount? }`. It is
@@ -916,23 +916,20 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
   const confirmBound = confirmDelete && bound?.datasource === confirmDelete.name ? bound.objects : [];
 
   return (
-    <div>
-      {/* objectstack#39047 — the console's one page header, as every other
-          Setup page draws it (objectui#12606): the description under the
-          title, refresh as its icon button and the shell's help button on
-          the right. It used to be a hand-made heading with no help button. */}
-      <PageHeader
-        title={t('engine.datasource.title', locale)}
-        subtitle={t('engine.datasource.subtitle', locale)}
-        icon={<Database className="h-4 w-4" />}
-        refresh={{ onRefresh: () => void load(), label: t('engine.datasource.refresh', locale), busy: loading }}
-        actions={
-          <Button size="sm" onClick={() => void openCreate()}>
-            <Plus className="mr-1.5 h-4 w-4" /> {t('engine.datasource.new', locale)}
-          </Button>
-        }
-      />
-    <div className="mx-auto max-w-4xl px-6 py-8">
+    // ADR-0167 D1 (objectstack#41436): a settings page is a column page, its
+    // title the one `h1` in a centred 960px column (it holds a table); the bar names it.
+    <ConsoleColumnPage
+      title={t('engine.datasource.title', locale)}
+      subtitle={t('engine.datasource.subtitle', locale)}
+      icon={<Database className="h-4 w-4" />}
+      refresh={{ onRefresh: () => void load(), label: t('engine.datasource.refresh', locale), busy: loading }}
+      actions={
+        <Button size="sm" onClick={() => void openCreate()}>
+          <Plus className="mr-1.5 h-4 w-4" /> {t('engine.datasource.new', locale)}
+        </Button>
+      }
+      width={960}
+    >
 
       {loading ? (
         <div className="flex items-center gap-2 py-12 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> {t('engine.datasource.loading', locale)}</div>
@@ -1183,7 +1180,6 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
-    </div>
+    </ConsoleColumnPage>
   );
 }

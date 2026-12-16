@@ -21,7 +21,7 @@
  *   inline grid check a written url value against — the server's accept set
  *   after the rule, not a narrower `http(s)` copy of it.
  */
-import { normalizeUrlFieldValue, URL_FIELD_ACCEPTED_VALUE_RE } from '@objectstack/spec/data';
+import { normalizeUrlFieldValue, URL_FIELD_ACCEPTED_VALUE_RE } from '@objectstack/spec/browser-safe';
 
 // http(s), or a same-origin root-relative path. `//host` is protocol-relative
 // (another origin) and does not qualify; nor does `/\host`, which browsers

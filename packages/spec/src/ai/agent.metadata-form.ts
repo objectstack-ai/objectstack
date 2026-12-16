@@ -56,7 +56,22 @@ export const agentForm = defineMetadataForm({
       label: 'Write-back',
       description: "Where a run writes its answer on the record it ran against.",
       fields: [
-        { field: 'writeBack', type: 'composite', helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type." },
+        // The rows are declared, not left to the composite's schema walk:
+        // the `field` picker's `dependsOn` is what binds Studio's field
+        // catalog to `writeBack.object` (the knowledge source's
+        // `source.object` precedent, `formBoundObject.ts`). Bare, the picker
+        // had no object and offered nothing. The picker lists every field of
+        // the object; publish refuses a type outside
+        // AGENT_WRITE_BACK_FIELD_TYPES with the reason.
+        {
+          field: 'writeBack',
+          type: 'composite',
+          helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type.",
+          fields: [
+            { field: 'object', label: 'Object', widget: 'ref:object', helpText: 'The object whose records a run writes its answer to.' },
+            { field: 'field', label: 'Field', widget: 'field-ref', dependsOn: 'object', helpText: 'The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields.' },
+          ],
+        },
       ],
     },
     {

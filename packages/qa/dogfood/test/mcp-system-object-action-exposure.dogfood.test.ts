@@ -242,10 +242,13 @@ describe('[#27681, #27900] sys_user identity actions over MCP: what each bucket\
   it('the human-only impersonate_user is refused by name, with and without objectName', async () => {
     const scoped = await tool(admin, 'run_action', { actionName: 'impersonate_user', objectName: 'sys_user', recordId: targetUserId });
     expect(scoped.isError).toBe(true);
+    // An authorization verdict on both paths: 403 PERMISSION_DENIED, never an argument fault.
+    expect(scoped.payload?.error, scoped.text).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
     expect(messageOf(scoped)).toContain('system object "sys_user" is not exposed via MCP');
 
     const byName = await tool(admin, 'run_action', { actionName: 'impersonate_user', recordId: targetUserId });
     expect(byName.isError).toBe(true);
+    expect(byName.payload?.error, byName.text).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
     expect(messageOf(byName)).toContain("is on a system object ('sys_user') and is not exposed via MCP");
   }, 120_000);
 
@@ -367,6 +370,7 @@ describe('[#27681, #27900] sys_user identity actions over MCP: what each bucket\
     // from the listing is exposure, so the sentence stays.
     const scoped = await tool(memberAgent, 'run_action', { actionName: 'impersonate_user', objectName: 'sys_user', recordId: agentTargetUserId });
     expect(scoped.isError).toBe(true);
+    expect(scoped.payload?.error, scoped.text).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
     expect(messageOf(scoped)).toContain('system object "sys_user" is not exposed via MCP');
   }, 120_000);
 
@@ -399,6 +403,7 @@ describe('[#27681, #27900] sys_user identity actions over MCP: what each bucket\
     expect(onUser.map((a) => a.name)).not.toContain('impersonate_user');
     const refused = await tool(agent, 'run_action', { actionName: 'impersonate_user', objectName: 'sys_user', recordId: agentTargetUserId });
     expect(refused.isError).toBe(true);
+    expect(refused.payload?.error, refused.text).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
     expect(messageOf(refused)).toContain('system object "sys_user" is not exposed via MCP');
   }, 120_000);
 });

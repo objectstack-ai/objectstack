@@ -8,7 +8,8 @@
 
 import React, { useEffect } from 'react';
 import type { ObjectGridSchema, DataSource, ListColumn } from '@object-ui/types';
-import { parseFilterAST, type FilterCondition } from '@objectstack/spec/data';
+import { parseFilterAST } from '@objectstack/spec/browser-safe';
+import type { FilterCondition } from '@objectstack/spec/data';
 import type { useSafeFieldLabel } from '@object-ui/react';
 import { buildCategoryOrder, buildCategoryRank, isExpandableFieldType, referencedRecordTitle } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';

@@ -140,7 +140,10 @@ are not judged this way, so an extension that brings no child object builds eith
 Write `after` or `before`, not both; neither means the end. An anchor may be an item
 another placement brings, in whatever order the two are written or installed. An anchor
 nobody has puts the item at the end of its group, of the groups, or of the tabs (before the
-approvals and activity-stream tabs). Several packages at one anchor follow ascending
+approvals and activity-stream tabs). When the target's `relatedLists` holds the bare entry
+`'*'` (the remaining lists), a list with no anchor, or an anchor nobody has, goes right before
+`'*'` instead, first among the remaining lists; a list drawn only through `'*'` is not an
+anchor. Several packages at one anchor follow ascending
 `priority`, then package name. When the target's owner already names your list or lists
 your field, the owner's position wins.
 
@@ -148,14 +151,16 @@ your field, the owner's position wins.
 declares `relatedLists`; a group or field placement when it declares `fieldGroups`. On a
 target that declares neither, its automatic arrangement stays and nothing is dropped: your
 list shows in the automatic tab order (and the entry's `label` / `columns` are not applied
-either, so write `relatedListTitle` / `relatedListColumns` on your child object's lookup
-field to title the list on every parent), and your field shows among the fields, its
+either: they apply, with the position, once the target declares `relatedLists`, where
+`['*']` keeps every other list in the automatic order and places yours first among them;
+ask the target's owner to declare it when the target is not yours), and your field shows among the fields, its
 `after` / `before` not applied. The boot log names each placement that did not apply, with
 the object and your package; `os validate` names it too when the target is in the same
 stack.
 
 A child list your package brings is shown even when the target's `relatedLists` does not
-name it: placed, where you put it; unplaced, at the end of the tabs.
+name it: placed, where you put it; unplaced, at `'*'` when the target's list holds it, else at
+the end of the tabs.
 
 **You place only what you bring.** A field of the target or of another package (also one
 you redeclare to relabel it), a group key the target already declares, or a list (or a

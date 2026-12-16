@@ -11,7 +11,7 @@
 
 import type { MetadataClient } from '@object-ui/data-objectstack';
 import type { FlowRuntimeState as SpecFlowRuntimeState } from '@objectstack/spec/contracts';
-import { customizationPackageId } from '@objectstack/spec/kernel';
+import { customizationPackageId } from '@objectstack/spec/browser-safe';
 import {
   fieldsForNodeType,
   localizeFlowFields,

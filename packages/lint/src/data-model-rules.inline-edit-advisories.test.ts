@@ -11,6 +11,12 @@
  * and the FK's `inlineEdit` only picks the form factor. So R5 stays silent on a
  * placed line-item child and suggests a group otherwise, whatever `inlineEdit`
  * says; R6 warns on a placed association and is silent otherwise.
+ *
+ * R16 `relationship/placed-child-form-factor` asks the next question of a
+ * PLACED child: which form factor? Since objectstack#41410 (ruling Q2 of
+ * 7732150933 on objectstack#41407) a placed child with no `inlineEdit` is the
+ * grid whatever its fields, so a child with long-text or JSON fields is asked
+ * to declare `'grid'` or `'form'`. Advice only: a suggestion, never an error.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -87,5 +93,55 @@ describe('R6 relationship/association-inline-edit — warns on a placed associat
 
   it.each(INLINE_VALUES)('is silent when no group places it (inlineEdit: %s)', (inlineEdit) => {
     expect(hits(stack('order_comment', inlineEdit, false), R6)).toEqual([]);
+  });
+});
+
+const R16 = 'relationship/placed-child-form-factor';
+
+/** {@link stack}, with extra fields on the child beside its FK. */
+const stackWith = (child: string, inlineEdit: unknown, placed: boolean, extra: Record<string, unknown>): any[] => {
+  const [parent, c] = stack(child, inlineEdit, placed);
+  return [parent, { ...c, fields: { ...extra, ...c.fields } }];
+};
+
+describe('R16 relationship/placed-child-form-factor — a placed long-text / JSON child declares its form factor', () => {
+  it.each([
+    ['textarea', { notes: { type: 'textarea' } }],
+    ['richtext', { body: { type: 'richtext' } }],
+    ['markdown', { body: { type: 'markdown' } }],
+    ['json', { spec: { type: 'json' } }],
+  ])('suggests a declaration on a placed child with a %s field and no inlineEdit', (_type, extra) => {
+    const [issue, ...rest] = hits(stackWith('order_line', undefined, true, extra), R16);
+    expect(rest).toEqual([]);
+    expect(issue?.severity).toBe('suggestion');
+    expect(issue?.path).toBe('objects[1].fields.order.inlineEdit');
+  });
+
+  it.each(['grid', 'form'])("is silent once the FK declares inlineEdit: '%s'", (inlineEdit) => {
+    expect(hits(stackWith('order_line', inlineEdit, true, { notes: { type: 'textarea' } }), R16)).toEqual([]);
+  });
+
+  it('is silent when no parent group places the child', () => {
+    expect(hits(stackWith('order_line', undefined, false, { notes: { type: 'textarea' } }), R16)).toEqual([]);
+  });
+
+  it('is silent on a placed child with no long-text or JSON field, however many fields it has', () => {
+    const twelve = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`f${i}`, { type: 'text' }]));
+    expect(hits(stackWith('order_line', undefined, true, { ...twelve, receipt: { type: 'file' }, photo: { type: 'image' } }), R16)).toEqual([]);
+  });
+
+  it('counts only the fields the row form draws: a hidden long-text field does not ask', () => {
+    expect(hits(stackWith('order_line', undefined, true, { notes: { type: 'textarea', hidden: true } }), R16)).toEqual([]);
+  });
+
+  it('leaves a placed association to R6, which asks for no placement', () => {
+    const objects = stackWith('order_comment', undefined, true, { body: { type: 'textarea' } });
+    expect(hits(objects, R16)).toEqual([]);
+    expect(hits(objects, R6)).toHaveLength(1);
+  });
+
+  it('is advice only: lintDataModel reports it as a suggestion, never an error or a warning', () => {
+    const all = lintDataModel(stackWith('order_line', undefined, true, { notes: { type: 'textarea' } }));
+    expect(all.filter((i) => i.rule === R16).map((i) => i.severity)).toEqual(['suggestion']);
   });
 });

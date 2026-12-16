@@ -14,8 +14,8 @@
  * relative hop (`./filter.zod` is reached by `import type` only, erased).
  *
  * `{@link}` targets that are not declared here (`FieldReferenceSchema`,
- * `FilterArraySchema`, the `FilterArray*` types) are declared in
- * `./filter.zod.ts`.
+ * `FilterArraySchema`, the `FilterArray*` types, `isFieldReferenceShape`) are
+ * declared in `./filter.zod.ts`.
  */
 
 import { assertListComparandShapes } from './filter-comparand-shape';

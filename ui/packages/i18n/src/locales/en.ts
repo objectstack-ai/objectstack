@@ -882,6 +882,7 @@ const en = {
       duplicateRow: 'Duplicate row',
       removeRow: 'Remove row',
       columnHelp: 'Help',
+      untouchedHint: 'Dimmed lines aren’t counted or saved until you edit them.',
     },
   },
   table: {
@@ -2847,7 +2848,7 @@ const en = {
       title: 'App Studio',
       // What a principal without `studio.access` reads at the Studio URL they
       // opened (objectui#12035), in place of the silent redirect home.
-      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Grants.',
+      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Sets.',
     },
     saveAdvisoryTitle: 'Saved — the authoring check raised {{count}} advisory finding(s)',
     saveAdvisoryTitle_one: 'Saved — the authoring check raised {{count}} advisory finding',
@@ -4030,6 +4031,11 @@ const en = {
         // objectstack#33498 — the vendor's other two link refusals, shown the same way.
         linkAlreadyLinkedToOtherUser: "The account was not linked: it is already linked to a different user of this system. Link a different account, or sign in as the user it is linked to and unlink it there first.",
         linkUnableToLink: "The account could not be linked. Check that its email address is verified with that sign-in service, then try again. If it still fails, ask your administrator.",
+        // ADR-0166 D3 — `signup_disabled`: a sign-in method not linked to any
+        // account here, refused because sign-up through it is off.
+        signupDisabled: "The method you signed in with isn't linked to your account on this system yet, so it can't sign you in. Sign in another way first, then link it under Linked Accounts.",
+        signupDisabledProvider: "{{provider}} isn't linked to your account on this system yet, so it can't sign you in. Sign in another way first; after you sign in, you'll be taken to Linked Accounts to link {{provider}}.",
+        signupDisabledNoOtherWay: "{{provider}} isn't linked to your account on this system yet, so it can't sign you in, and this system offers no other way to sign in. Ask your administrator to set up an account for you.",
         // objectstack#29105 — refusals of the two-factor sign-in step, by the
         // server's code (`signInRefusalMessages`).
         twoFactorInvalidCode: 'That code is not valid. Check your authenticator app and try again.',
@@ -7360,6 +7366,53 @@ const en = {
     sms: "SMS",
     push: "Push",
     slack: "Slack",
+  },
+  // framework ADR-0166 D5 — the account app's Linked Accounts page
+  // (`account:linked_accounts`): the person's own ways of signing in.
+  linkedAccounts: {
+    title: "Linked Accounts",
+    subtitle: "The ways you can sign in to this system",
+    loading: "Loading your sign-in methods…",
+    loadFailed: "Could not read your sign-in methods. Reload the page to try again.",
+    yoursTitle: "Your sign-in methods",
+    yoursHint: "Each of these signs you in as {{name}} ({{email}}).",
+    password: "Password",
+    passwordSet: "Set",
+    passwordHint: "Sign in with {{email}} and your password",
+    passwordNotUnlinkable: "Not a linked account, so it can't be unlinked",
+    linkedBadge: "Linked",
+    linkedOn: "Linked on {{date}}",
+    linked: "Linked",
+    lastWayIn: "This is your only way to sign in right now, so it can't be unlinked. Link another method first, then unlink this one.",
+    unlink: "Unlink",
+    noneLinked: "You haven't linked any other sign-in method yet.",
+    offeredTitle: "Sign-in methods you can link",
+    offeredHint: "Other ways this system offers. Linking takes you to that service to confirm, then brings you back here.",
+    offeredBadge: "Available",
+    notLinked: "Not linked",
+    link: "Link",
+    noneOffered: "This system offers no other sign-in method to link.",
+    footer: "Once you unlink a method, it can no longer sign you in to your account. You can link it again at any time. Your password isn't managed here.",
+    confirmTitle: "Link {{provider}}?",
+    confirmBody: "You just signed in with {{provider}}, but it isn't linked to an account on this system yet. Choose “Link {{provider}}” to go to {{provider}} and confirm; after that, {{provider}} signs you in as {{name}} ({{email}}).",
+    confirmNotYou: "Didn't start this yourself? Choose “Not now” and nothing changes.",
+    confirmLink: "Link {{provider}}",
+    confirmDismiss: "Not now",
+    chooseTitle: "Continue after signing in: link a sign-in method",
+    chooseBody: "The method you just signed in with isn't linked to your account yet. Find it under “Sign-in methods you can link” below and choose Link.",
+    unknownTitle: "No link was started",
+    unknownBody: "The sign-in method asked for before you signed in isn't available on this system, so no link was started. To link one, choose a sign-in method below.",
+    refusedTitle: "{{provider}} was not linked",
+    refusedTitleGeneric: "The sign-in method was not linked",
+    linkFailed: "Linking {{provider}} could not be started. Try again.",
+    unlinkFailed: "{{provider}} could not be unlinked. Reload the page and try again.",
+    unlinkTitle: "Unlink {{provider}}?",
+    unlinkBody: "After this, {{provider}} can no longer sign you in as {{name}} ({{email}}). You can link it again at any time.",
+    cancel: "Cancel",
+    signInAgainTitle: "Sign in again",
+    signInAgainBody: "For your security, unlinking needs a recent sign-in. Sign in again and you'll come back to this page; then choose Unlink once more.",
+    signInAgainNothingChanged: "{{provider}} is still linked. Nothing has changed.",
+    signInAgain: "Sign in again",
   },
   notificationSettings: {
     title: "Notification Settings",

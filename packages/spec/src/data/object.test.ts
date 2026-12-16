@@ -2099,11 +2099,13 @@ describe('ObjectSchema.fieldTabs — field groups drawn as record page tabs', ()
     expect(issues[0].message).toContain("'content' and 'more'");
   });
 
-  it('refuses a group that places a related table', () => {
-    const issues = issuesOf(policy({ fieldTabs: [{ key: 'lines', groups: ['lines'] }] }));
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(['fieldTabs', 0, 'groups', 0]);
-    expect(issues[0].message).toContain('policy_line');
+  it('accepts a group that places a related table (#41075): the record page draws the table in the tab', () => {
+    const tabs = [{ key: 'lines', groups: ['lines'] }];
+    expect(ObjectSchema.safeParse(policy({ fieldTabs: tabs })).success).toBe(true);
+    expect(ObjectSchema.parse(policy({ fieldTabs: tabs })).fieldTabs).toEqual(tabs);
+    // Still judged like any group: a placing group two tabs name is refused at the second.
+    const twice = issuesOf(policy({ fieldTabs: [{ key: 'lines', groups: ['lines'] }, { key: 'more', groups: ['lines'] }] }));
+    expect(twice.map((i) => i.path)).toEqual([['fieldTabs', 1, 'groups', 0]]);
   });
 
   it('refuses a repeated key', () => {

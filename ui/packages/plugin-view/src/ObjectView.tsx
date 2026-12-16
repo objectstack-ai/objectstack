@@ -74,9 +74,9 @@ import { useObjectTranslation, createSafeTranslation, useDisplayLocale, pickLoca
 // objectui#7928 — a named view's `label` is the protocol's `I18nLabel` (a plain
 // string or an inline locale map) since `ObjectViewSchema.listViews` became its
 // record by reference. Resolved the way `ListView` resolves its own `label`.
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel as resolveInlineI18nLabel, objectPermissionGrants } from '@objectstack/spec/browser-safe';
 import type { ListView as SpecListView } from '@objectstack/spec/ui';
-import { objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
+import type { EffectiveObjectPermission } from '@objectstack/spec/security';
 import {
   buildExpandFields,
   normalizeListViewSchema,

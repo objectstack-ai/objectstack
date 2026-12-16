@@ -91,16 +91,15 @@
 
 import { useEffect, useState } from 'react';
 import type { DataSource, ListColumn } from '@object-ui/types';
-import { parseFilterAST } from '@objectstack/spec/data';
-import type { AggregationNode, EngineAggregateOptions, FilterCondition } from '@objectstack/spec/data';
 import {
+  parseFilterAST,
   COLUMN_SUMMARY_AGGREGATION,
   LIST_VIEW_GROUP_COUNT_ALIAS,
   columnSummaryAlias,
   columnSummaryNodeFunctions,
-  type ColumnSummary,
-  type ListViewGroupHeaderRow,
-} from '@objectstack/spec/ui';
+} from '@objectstack/spec/browser-safe';
+import type { AggregationNode, EngineAggregateOptions, FilterCondition } from '@objectstack/spec/data';
+import type { ColumnSummary, ListViewGroupHeaderRow } from '@objectstack/spec/ui';
 import { useDataInvalidation } from '@object-ui/react';
 import { isMeasureAggregate, requiredAggregateGrouping } from './recordCurrencyAggregates';
 

@@ -50,7 +50,7 @@ import {
 } from '@object-ui/components';
 import { extractDraftBody, type MetadataClient } from '@object-ui/data-objectstack';
 import type { OverrideDeclarationParsed } from '@objectstack/spec/kernel';
-import { BASE_FIELD_DISPLAY_WHITELIST, isPlainRecord } from '@objectstack/spec/data';
+import { BASE_FIELD_DISPLAY_WHITELIST, isPlainRecord } from '@objectstack/spec/browser-safe';
 import { Layers, Pencil, RotateCcw } from 'lucide-react';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import { STUDIO_FOLD_LABEL } from './studio-tokens.js';
@@ -132,7 +132,7 @@ export function useServedOverride(
         const draft = await client
           .getDraft(itemType, itemName, { packageId: pair, ...memberScope })
           .catch(() => null);
-        const declared = declaredOverrideOf(extractDraftBody(draft), base);
+        const declared = await declaredOverrideOf(extractDraftBody(draft), base);
         if (declared) return { declaration: declared, state: 'draft', shipped: null };
       }
       if (itemUnpublished) return { declaration: null, state: null, shipped: 'none' };
@@ -141,11 +141,17 @@ export function useServedOverride(
         .catch(() => null);
       if (!layered) return NO_OVERRIDE;
       const shipped = layered.code != null ? 'base' : layered.overlay != null ? 'environment' : 'none';
-      const declared = declaredOverrideOf(layered.overlay, base);
+      const declared = await declaredOverrideOf(layered.overlay, base);
       return declared ? { declaration: declared, state: 'active', shipped } : { declaration: null, state: null, shipped };
-    })().then((served) => {
-      if (!cancelled) setAnswer({ key, served });
-    });
+    })().then(
+      (served) => {
+        if (!cancelled) setAnswer({ key, served });
+      },
+      // The override schema loads on demand (#40029). If that load fails, keep
+      // the last answer rather than claim "no override"; the loader resets, so
+      // the next re-read of this item tries again.
+      () => undefined,
+    );
     return () => {
       cancelled = true;
     };

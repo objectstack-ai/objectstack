@@ -14,7 +14,7 @@
  * from the pair {@link listedPairOf} finds.
  */
 
-import { customizationPackageId } from '@objectstack/spec/kernel';
+import { customizationPackageId } from '@objectstack/spec/browser-safe';
 
 /** One option as this page shows it: what the field offers, by label and value. */
 export interface ShownOption {

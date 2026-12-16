@@ -32,7 +32,7 @@
  * read at all.
  */
 
-import { flowDecisionEdgeBranch } from '@objectstack/spec/automation';
+import { flowDecisionEdgeBranch } from '@objectstack/spec/browser-safe';
 
 // ---------------------------------------------------------------------------
 // Graph: decisions and their branches

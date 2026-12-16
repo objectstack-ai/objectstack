@@ -86,7 +86,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       fieldTabs: {
         label: "Pestañas de campos",
-        helpText: "Grupos de campos que la página de registro estándar muestra como pestañas, justo después del resumen, en este orden, antes de las listas relacionadas. Cada pestaña nombra los grupos que muestra, en orden; el resumen conserva los grupos que ninguna pestaña nombra y los campos sin grupo. La pestaña toma su título e icono de su primer grupo. El formulario de entrada, las páginas de impresión y las páginas propias no cambian. Se rechazan un grupo nombrado dos veces, un grupo que Grupos de campos no declara y un grupo de lista relacionada."
+        helpText: "Grupos de campos que la página de registro estándar muestra como pestañas, justo después del resumen, en este orden, antes de las listas relacionadas. Cada pestaña nombra los grupos que muestra, en orden; el resumen conserva los grupos que ninguna pestaña nombra y los campos sin grupo. La pestaña toma su título e icono de su primer grupo. El formulario de entrada, las páginas de impresión y las páginas propias no cambian. Un grupo que coloca una lista relacionada muestra esa tabla en la pestaña en lugar del resumen; los formularios la siguen mostrando en el grupo. Se rechazan un grupo nombrado dos veces y un grupo que Grupos de campos no declara."
       },
       "fieldTabs.key": {
         label: "Clave",
@@ -94,7 +94,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldTabs.groups": {
         label: "Grupos",
-        helpText: "Las claves de los grupos de campos que muestra esta pestaña, en orden (al menos una). Un grupo que llena una lista relacionada se queda en el resumen y aquí se rechaza."
+        helpText: "Las claves de los grupos de campos que muestra esta pestaña, en orden (al menos una). Un grupo que llena una lista relacionada muestra esa tabla aquí."
       },
       searchableFields: {
         label: "Campos buscables",
@@ -1010,7 +1010,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       inlineEdit: {
         label: "Forma de edición en línea",
-        helpText: "Cómo edita el formulario del padre las filas de este hijo cuando un grupo de campos del padre lo nombra (fieldGroups[].relatedList). Sin definir: se elige según los campos de este objeto.",
+        helpText: "Cómo edita el formulario del padre las filas de este hijo cuando un grupo de campos del padre lo nombra (fieldGroups[].relatedList). Sin definir: cuadrícula, sean cuales sean los campos de este objeto.",
         options: {
           grid: "Cuadrícula (editar filas en una tabla)",
           form: "Formulario (abrir cada fila en su formulario completo)"
@@ -3375,6 +3375,14 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       writeBack: {
         label: "Destino de escritura",
         helpText: "El objeto y el campo de texto, área de texto o markdown donde se escribe la respuesta de una ejecución. La publicación rechaza un objeto o campo que no existe, y un campo de cualquier otro tipo."
+      },
+      "writeBack.object": {
+        label: "Objeto",
+        helpText: "El objeto en cuyos registros una ejecución escribe su respuesta."
+      },
+      "writeBack.field": {
+        label: "Campo",
+        helpText: "El campo de ese objeto en el que se escribe la respuesta: un campo de texto, área de texto o markdown. Elija primero el objeto; la lista ofrece sus campos."
       },
       trigger: {
         label: "Disparador",

@@ -4,8 +4,9 @@
  * The position page's "What they can do" tab (objectstack#41279; mockup
  * `pos:NAME:what`): per object, what a holder of this position alone can
  * do — read, create, edit, delete, export, transfer, the record scope for
- * viewing and for editing, and which permission sets each grant comes from —
- * optionally with what every member has on top.
+ * viewing and for editing, how many fields are restricted (#41447), and which
+ * permission sets each grant comes from — then the system functions the sets
+ * grant (#41447), optionally with what every member has on top.
  *
  * A read-only summary of the SERVER's answer (`positionWhat.ts`): ⛔ no
  * client-side union of sets (ruling 6416233738 Q1, ADR-0131 D4). It offers
@@ -26,9 +27,11 @@ import type { PositionTabProps } from './positionTabs.js';
 import {
   PLATFORM_ADMIN_POSITION,
   VERB_COLUMNS,
+  capabilitySourcesOf,
   failureText,
   httpStatusOf,
   isLevelScope,
+  restrictedFieldsOf,
   scopeCopyKey,
   sourcesOf,
   type PositionObjectAccessAnswer,
@@ -50,6 +53,8 @@ export function PositionWhatTab({ position }: PositionTabProps): React.ReactElem
   const [read, setRead] = React.useState<Read>({ state: 'loading' });
   const [attempt, setAttempt] = React.useState(0);
   const { items: objectItems } = useMetadataType('object');
+  // The capability labels Setup's permission-set page shows (`GET /meta/capability`).
+  const { items: capabilityItems } = useMetadataType('capability');
 
   const objectLabels = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -58,6 +63,13 @@ export function PositionWhatTab({ position }: PositionTabProps): React.ReactElem
     }
     return map;
   }, [objectItems]);
+  const capabilityLabels = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const cap of Array.isArray(capabilityItems) ? capabilityItems : []) {
+      if (cap && typeof cap.name === 'string') map.set(cap.name, typeof cap.label === 'string' && cap.label ? cap.label : cap.name);
+    }
+    return map;
+  }, [capabilityItems]);
 
   React.useEffect(() => {
     if (!adapter || position.name === PLATFORM_ADMIN_POSITION) return;
@@ -134,6 +146,7 @@ export function PositionWhatTab({ position }: PositionTabProps): React.ReactElem
         answer={read.value}
         objectLabel={(name) => objectLabels.get(name) ?? name}
         setLabel={(name) => setLabelOf(data.setsByName, name)}
+        fieldColumn
       />
     );
   }
@@ -145,19 +158,70 @@ export function PositionWhatTab({ position }: PositionTabProps): React.ReactElem
       {read.state === 'ready' && read.value.objects.length > 0 ? (
         <p className="text-xs text-muted-foreground">{c('what.rulesNote')}</p>
       ) : null}
+      {read.state === 'ready' && position.name !== PLATFORM_ADMIN_POSITION ? (
+        <CapabilityList
+          answer={read.value}
+          capabilityLabel={(name) => capabilityLabels.get(name) ?? name}
+          setLabel={(name) => setLabelOf(data.setsByName, name)}
+        />
+      ) : null}
       <p className="pt-1 text-xs text-muted-foreground">{c('what.personNote')}</p>
     </div>
   );
 }
 
-function WhatTable({
+/**
+ * [#41447] The mockup's 系统功能 list under the table: each capability the
+ * server says the sets grant, by the label Setup's permission-set page shows,
+ * with the sets it comes from.
+ */
+function CapabilityList({
+  answer,
+  capabilityLabel,
+  setLabel,
+}: {
+  answer: PositionObjectAccessAnswer;
+  capabilityLabel: (name: string) => string;
+  setLabel: (name: string) => string;
+}): React.ReactElement {
+  const { c } = usePositionsCopy();
+  const rows = [...answer.capabilities].sort((a, b) => capabilityLabel(a.name).localeCompare(capabilityLabel(b.name)));
+  return (
+    <div className="space-y-0.5 pt-2" data-testid="position-what-capabilities">
+      <div className="text-xs font-semibold text-muted-foreground">{c('what.capabilities')}</div>
+      {rows.length === 0 ? (
+        <p className="text-xs text-muted-foreground" data-testid="position-what-capabilities-none">
+          {c('what.capabilitiesNone')}
+        </p>
+      ) : (
+        <ul className="space-y-0.5 text-sm">
+          {rows.map((cap) => (
+            <li key={cap.name} data-testid="position-what-capability" data-capability={cap.name}>
+              · {capabilityLabel(cap.name)}{' '}
+              <span className="text-xs text-muted-foreground">
+                {c('what.capabilityFrom', {
+                  sets: capabilitySourcesOf(cap, answer, setLabel, (label) => c('what.viaEveryone', { set: label })).join(c('ops.sep')),
+                })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function WhatTable({
   answer,
   objectLabel,
   setLabel,
+  fieldColumn = false,
 }: {
   answer: PositionObjectAccessAnswer;
   objectLabel: (name: string) => string;
   setLabel: (name: string) => string;
+  /** [#41447] Draw the mockup's 字段 column (the Setup position page does). */
+  fieldColumn?: boolean;
 }): React.ReactElement {
   const { c } = usePositionsCopy();
   const rows = [...answer.objects].sort((a, b) => objectLabel(a.object).localeCompare(objectLabel(b.object)));
@@ -181,7 +245,7 @@ function WhatTable({
   return (
     <div className="space-y-1">
       <div className="overflow-x-auto rounded-md border">
-        <table className="w-full min-w-[760px] text-sm" data-testid="position-what-table">
+        <table className={cn('w-full text-sm', fieldColumn ? 'min-w-[840px]' : 'min-w-[760px]')} data-testid="position-what-table">
           <thead className="bg-muted/50 text-xs text-muted-foreground">
             <tr>
               <th className="px-3 py-2 text-left font-medium">{c('what.colObject')}</th>
@@ -192,6 +256,7 @@ function WhatTable({
               ))}
               <th className="px-3 py-2 text-left font-medium">{c('what.colReadScope')}</th>
               <th className="px-3 py-2 text-left font-medium">{c('what.colWriteScope')}</th>
+              {fieldColumn ? <th className="px-3 py-2 text-left font-medium">{c('what.colFields')}</th> : null}
               <th className="px-3 py-2 text-left font-medium">{c('what.colFrom')}</th>
             </tr>
           </thead>
@@ -210,6 +275,7 @@ function WhatTable({
                 ))}
                 <td className="px-3 py-2">{scopeCell(row, 'read')}</td>
                 <td className="px-3 py-2">{scopeCell(row, 'write')}</td>
+                {fieldColumn ? <FieldsCell row={row} /> : null}
                 <td className="px-3 py-2 text-xs text-muted-foreground" data-testid="position-what-from">
                   {sourcesOf(row, answer, setLabel, (label) => c('what.viaEveryone', { set: label })).join(c('ops.sep'))}
                 </td>
@@ -220,5 +286,20 @@ function WhatTable({
       </div>
       {anyLevel ? <p className="text-xs text-muted-foreground">* {c('what.scope.levelHint')}</p> : null}
     </div>
+  );
+}
+
+/** [#41447] The 字段 cell: how many fields a holder is not served whole (`restrictedFieldsOf`), or 全部. */
+function FieldsCell({ row }: { row: PositionObjectAccessRow }): React.ReactElement {
+  const { c } = usePositionsCopy();
+  const restricted = restrictedFieldsOf(row).length;
+  return (
+    <td
+      className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground"
+      data-testid="position-what-fields"
+      data-restricted={restricted}
+    >
+      {restricted > 0 ? c('what.fieldsRestricted', { n: restricted }) : c('what.fieldsAll')}
+    </td>
   );
 }

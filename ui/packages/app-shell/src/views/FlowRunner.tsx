@@ -408,9 +408,8 @@ import {
   resolveBundleLocale,
   resolveFlowScreenFieldOptions,
   translateFlow,
-  type ResolveOptions,
-  type TranslationBundle,
-} from '@objectstack/spec/system';
+} from '@objectstack/spec/browser-safe';
+import type { ResolveOptions, TranslationBundle } from '@objectstack/spec/system';
 import type { AutomationResult } from '@objectstack/spec/contracts';
 import { toast } from 'sonner';
 import {

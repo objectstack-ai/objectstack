@@ -492,7 +492,9 @@ export async function refuseSsoAddressChangeOutsideProvenDomain(
  * leave the provider free to re-link implicitly while the user believes it
  * gone. A record written for a delete that then fails is harmless: the record
  * is read only when NO account for the provider is linked. Other deletions
- * (user removal, admin tooling) record nothing.
+ * through this hook (user removal, admin tooling) record nothing; an
+ * administrator's unlink (`admin-unlink-account.ts`) writes the same record
+ * itself, through {@link writeUnlinkTombstone}, before it deletes the row.
  *
  * The record is a `sys_verification` row whether or not a `secondaryStorage`
  * cache is configured (see {@link LinkingDbAdapter}).
@@ -509,13 +511,29 @@ export async function recordUnlinkTombstone(
   if (a.providerId === CREDENTIAL_PROVIDER_ID) return;
   const auth = authContextOf(ctx) ?? (await resolveContext?.(ctx));
   if (!auth) throw new Error('unlink record: store unavailable');
-  if (await hasUnlinkRecord(auth.adapter, a.userId, a.providerId)) return;
+  await writeUnlinkTombstone(auth.adapter, a.userId, a.providerId);
+}
+
+/**
+ * The unlink record itself, written for `userId` + `providerId` whoever
+ * unlinks and through whichever door: the path-free half of
+ * {@link recordUnlinkTombstone}, which a person's own unlink reaches through
+ * the `account.delete.before` hook, and which an administrator's unlink
+ * (`admin-unlink-account.ts`) calls directly, before it deletes the row. An
+ * existing record for the pair is kept as it is (a record is only ever
+ * created or deleted, see {@link unlinkTombstoneIdentifier}); the password
+ * row records nothing. Throws when the store refuses the read or the write,
+ * so the caller can keep the binding (fail closed).
+ */
+export async function writeUnlinkTombstone(adapter: LinkingDbAdapter, userId: string, providerId: string): Promise<void> {
+  if (providerId === CREDENTIAL_PROVIDER_ID) return;
+  if (await hasUnlinkRecord(adapter, userId, providerId)) return;
   const now = new Date();
-  await auth.adapter.create({
+  await adapter.create({
     model: VERIFICATION_MODEL,
     data: {
-      identifier: unlinkTombstoneIdentifier(a.userId, a.providerId),
-      value: JSON.stringify({ userId: a.userId, providerId: a.providerId, unlinkedAt: now.toISOString() }),
+      identifier: unlinkTombstoneIdentifier(userId, providerId),
+      value: JSON.stringify({ userId, providerId, unlinkedAt: now.toISOString() }),
       expiresAt: new Date(now.getTime() + UNLINK_TOMBSTONE_TTL_MS),
       createdAt: now,
       updatedAt: now,

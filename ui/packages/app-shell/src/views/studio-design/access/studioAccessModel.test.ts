@@ -23,12 +23,17 @@ import {
   accessSetSystemName,
   adminScopeOf,
   afterEdit,
+  isDelegatable,
   isSuggested,
   packagePositionsUsing,
   suggestionBlockOf,
   withAdminScope,
+  withDelegatable,
+  withPositionSets,
+  withPositionText,
   withSuggestion,
 } from './studioAccessModel.js';
+import { studioAccessPositionPath, studioAccessPositionTabOf, studioAccessPositionsPath } from './studioAccessAddress.js';
 
 describe('Access addresses', () => {
   it('puts the list and a set on the package section, the tab in the query', () => {
@@ -122,5 +127,28 @@ describe('positions and names', () => {
   it('offers a system name from the label under the namespace, else a random stem', () => {
     expect(accessSetSystemName('Repair Warehouse', 'crm')).toBe('crm_repair_warehouse');
     expect(accessSetSystemName('仓库管理', null, () => 0)).toBe('permset_000000');
+  });
+});
+
+describe('positions', () => {
+  it('puts the position list and a position on their section, the tab in the query', () => {
+    expect(studioAccessPositionsPath('com.acme.crm')).toBe('/studio/com.acme.crm/access-positions');
+    expect(studioAccessPositionPath('com.acme.crm', 'crm_lead')).toBe('/studio/com.acme.crm/access-positions?position=crm_lead');
+    expect(studioAccessPositionPath('com.acme.crm', 'crm_lead', 'what')).toBe('/studio/com.acme.crm/access-positions?position=crm_lead&tab=what');
+    expect(studioAccessPositionTabOf('?position=a&tab=members')).toBe('definition');
+  });
+
+  it('writes delegation, the default sets (each once) and the text', () => {
+    const p = { name: 'crm_lead', label: 'Lead', description: 'x' };
+    expect(isDelegatable(withDelegatable(p, true))).toBe(true);
+    expect('delegatable' in withDelegatable({ ...p, delegatable: true }, false)).toBe(false);
+    expect(withPositionSets(p, ['a', 'b', 'a']).permissionSets).toEqual(['a', 'b']);
+    expect('description' in withPositionText(p, 'Lead 2', '')).toBe(false);
+    expect(withPositionText(p, 'Lead 2', 'y')).toMatchObject({ label: 'Lead 2', description: 'y' });
+  });
+
+  it('offers a position a system name under the namespace, else position_', () => {
+    expect(accessSetSystemName('Storekeeper', 'repair', () => 0, 'position_')).toBe('repair_storekeeper');
+    expect(accessSetSystemName('仓管员', null, () => 0, 'position_')).toBe('position_000000');
   });
 });

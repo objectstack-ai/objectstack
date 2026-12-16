@@ -749,13 +749,21 @@ describe('each schema attaches its export BY IDENTIFIER — no inline copy', () 
     expect(attachments(src, 'checkListViewPageMount')).toBe(0);
   });
 
-  it('page.zod.ts declares all eight exports and attaches each to PageSchema', () => {
+  it('page.zod.ts declares seven of the eight exports, and attaches all eight to PageSchema', () => {
     const src = read('page.zod.ts');
-    for (const name of ['checkPageSourceCompleteness', 'checkPageRequiresKind', 'checkPagePrintComposition', 'checkPageDefaultPlacement', 'checkPageRegionPlacement', 'checkPageRecordBindingPlacement', 'checkPageMainRegionWidth', 'checkPageRecordPlacesComponent']) {
+    for (const name of ['checkPageSourceCompleteness', 'checkPageRequiresKind', 'checkPagePrintComposition', 'checkPageDefaultPlacement', 'checkPageRegionPlacement', 'checkPageRecordBindingPlacement', 'checkPageMainRegionWidth']) {
       expect(src).toContain(`export function ${name}(`);
       expect(declarations(src, name)).toBe(1);
       expect(attachments(src, name)).toBe(1);
     }
+    // [#40029] The eighth is declared once in the zod-free module the console's
+    // first load reads, and page.zod.ts imports it and attaches it by identifier,
+    // so it declares no copy of its own.
+    const zodFree = read('page-record-places-component.ts');
+    expect(zodFree).toContain('export function checkPageRecordPlacesComponent(');
+    expect(declarations(zodFree, 'checkPageRecordPlacesComponent')).toBe(1);
+    expect(declarations(src, 'checkPageRecordPlacesComponent')).toBe(0);
+    expect(attachments(src, 'checkPageRecordPlacesComponent')).toBe(1);
     // `checkPageComponentViewData` was deleted once `validateComponentProps`
     // judged a page component's `properties` at the save door too: one
     // operation, one implementation, the props rule's. A re-attachment would be

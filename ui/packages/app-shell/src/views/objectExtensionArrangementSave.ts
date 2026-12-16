@@ -43,7 +43,7 @@
  * @module
  */
 
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import type { CustomArrangementKey, ObjectActionLayout } from '@objectstack/spec/data';
 import { draftReceiptVersion, isDraftVersionConflict, type DraftPin } from './metadata-admin/draftVersionGuard.js';
 import { OBJECT_EXTENSION_TYPE, objectExtensionBodyOf, type ObjectExtensionBody } from './studio-design/customizeOverride.js';

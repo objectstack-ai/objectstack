@@ -91,7 +91,10 @@
 
 import { mapFlowNodeList } from '../conversions/walk.js';
 import { flowScreenFieldOptionKey } from '../automation/flow-screen-option-key.js';
-import { pageComponentSlotPositions } from '../ui/component.zod.js';
+// The slot positions come through their zod-free twin (pinned equal to
+// `pageComponentSlotPositions()` by test), which keeps this whole module
+// zod-free: `./browser-safe` serves its locale and flow helpers (#40029).
+import { PAGE_COMPONENT_SLOT_POSITIONS } from '../ui/page-component-slot-positions.js';
 import { templateSlotSource } from '../automation/flow-text-slot-template.js';
 import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf } from './platform-locales.js';
 import { mergeNavKeywords } from './i18n-nav-keywords.js';
@@ -3822,7 +3825,7 @@ export function walkAddressedPageComponents(
   // The slot positions this walk descends: the AUTHORABLE entries of the one
   // list the component rows derive (#20940), read once per walk. A retired
   // spelling (`page:card.body`) is not among them — see the docblock above.
-  const slotPositions = pageComponentSlotPositions().filter((position) => !position.retired);
+  const slotPositions = PAGE_COMPONENT_SLOT_POSITIONS.filter((position) => !position.retired);
 
   /** Is `entry` a panel of a panel list — an object carrying `panelKey`'s array? */
   const isPanel = (entry: unknown, panelKey: string): entry is Record<string, unknown> =>

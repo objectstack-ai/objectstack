@@ -1071,6 +1071,9 @@ describe('direct sign-in: start → identity provider → callback', () => {
     expect(`${location.origin}${location.pathname}`).toBe(`${BASE}/_console/login`);
     expect(location.searchParams.get('error')).toBeTruthy();
     expect(location.searchParams.get('direct')).toBeNull();
+    // ADR-0166 D3 — the vendor keeps the provider the door named on its error
+    // address, so a refused sign-in can be offered as a link after another one.
+    expect(location.searchParams.getAll('link')).toEqual([PLATFORM_IDP_PROVIDER_ID]);
   });
 
   it('a sign-in the provider cannot complete (no profile) lands on the sign-in page with error', async () => {

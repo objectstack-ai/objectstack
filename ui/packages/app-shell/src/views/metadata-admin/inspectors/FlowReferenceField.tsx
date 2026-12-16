@@ -49,8 +49,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@object-ui/components';
 import { Pencil, Search } from 'lucide-react';
-import { APPROVER_VALUE_SOURCES } from '@objectstack/spec/automation';
-import { BUILTIN_MEMBERSHIP_ROLE_OPTIONS } from '@objectstack/spec/identity';
+import { APPROVER_VALUE_SOURCES, BUILTIN_MEMBERSHIP_ROLE_OPTIONS } from '@objectstack/spec/browser-safe';
 import { useAdapter } from '@object-ui/react';
 import { LookupField, mergeQueueCandidates, queueCandidateLabel, type QueueCandidate } from '@object-ui/fields';
 import type { DataSource, FormField, LookupFieldMetadata } from '@object-ui/types';

@@ -55,7 +55,7 @@ import {
   type InPlaceSaveTargetDoors,
 } from './runtime-metadata-persistence.js';
 import { inPlacePinFor, inPlacePublishAddress, publishedPinAt } from './inPlacePublishPin.js';
-import type { DraftPin } from './metadata-admin/draftVersionGuard.js';
+import { type DraftPin, loadDraftPinSchemas } from './metadata-admin/draftVersionGuard.js';
 import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import {
   designModeChangedElsewhere,
@@ -153,7 +153,7 @@ export async function openReportForEdit(
     if (authored.kind === 'unserved') return { kind: 'refused', reason: 'unserved' };
     if (Object.keys(authored.body).length === 0) return { kind: 'refused', reason: 'load-failed' };
     const body = authored.body as Record<string, unknown>;
-    if (target.kind === 'customization' && inPlaceSaveBody(body, target) === null) {
+    if (target.kind === 'customization' && (await inPlaceSaveBody(body, target)) === null) {
       return { kind: 'refused', reason: 'no-version', base: target.base };
     }
     const lay = layers as { effective?: unknown; code?: unknown } | null;
@@ -162,7 +162,7 @@ export async function openReportForEdit(
     // to, read at the address it publishes to: the served package (or none),
     // the pair the list names, nothing yet where no pair is listed.
     const publishAt = inPlacePublishAddress(target);
-    const publishPin = !publishAt ? ({ ifNoneMatch: '*' } as const) : publishedPinAt(pairAt ? pairLayers : layers);
+    const publishPin = !publishAt ? ({ ifNoneMatch: '*' } as const) : publishedPinAt(await loadDraftPinSchemas(), pairAt ? pairLayers : layers);
     return { kind: 'ready', target, body, published, publishPin };
   } catch (err) {
     return { kind: 'refused', reason: 'load-failed', detail: formatMetadataError(err) };
@@ -253,7 +253,7 @@ export async function commitStagedReport(
   staged: StagedReport,
   ctx: { client: ReportEditClient; dataSource?: object | null; doors?: InPlaceSaveTargetDoors; texts: ReportCommitTexts },
 ): Promise<void> {
-  const body = staged.target.kind === 'customization' ? inPlaceSaveBody(staged.draft, staged.target) : staged.draft;
+  const body = staged.target.kind === 'customization' ? await inPlaceSaveBody(staged.draft, staged.target) : staged.draft;
   if (!body) throw new Error(ctx.texts.noVersion(staged.target.kind === 'customization' ? staged.target.base : ''));
   let outcome: Awaited<ReturnType<typeof saveInPlace>>;
   try {

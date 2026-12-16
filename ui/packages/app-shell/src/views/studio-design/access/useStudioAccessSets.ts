@@ -23,7 +23,7 @@
 
 import * as React from 'react';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 
 type Client = ReturnType<typeof useMetadataClient>;
 
@@ -50,6 +50,8 @@ export interface StudioAccessSetsData {
   loading: boolean;
   /** The set read's failure, said as the server said it; `null` when it answered. */
   error: string | null;
+  /** The position read's failure, the same way. */
+  positionsError: string | null;
   sets: StudioAccessItem[];
   positions: StudioAccessItem[];
   capabilities: StudioAccessCapability[];
@@ -108,6 +110,7 @@ export function useStudioAccessSets(packageId: string, refreshKey: unknown = 0):
   const [state, setState] = React.useState<Omit<StudioAccessSetsData, 'refresh' | 'declaredCapabilities'>>({
     loading: true,
     error: null,
+    positionsError: null,
     sets: [],
     positions: [],
     capabilities: [],
@@ -125,6 +128,7 @@ export function useStudioAccessSets(packageId: string, refreshKey: unknown = 0):
     setState({
       loading: false,
       error: sets.status === 'rejected' ? sentenceOf(sets.reason) : null,
+      positionsError: positions.status === 'rejected' ? sentenceOf(positions.reason) : null,
       sets: sets.status === 'fulfilled' ? sets.value : [],
       positions: positions.status === 'fulfilled' ? positions.value : [],
       capabilities:

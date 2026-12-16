@@ -19,13 +19,19 @@
  *    lists come from the spec enums.
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { RealtimeEventPayload } from '@objectstack/spec/contracts';
 import { BulkDataEventType, DataEventType, type DataEvent } from '@objectstack/spec/api';
 import { RealtimeAPI } from './realtime-api';
+
+// #40029: the event schemas load on demand, and the poll delivers nothing
+// before they have; loaded once here so a poll tick in a test delivers.
+beforeAll(async () => {
+  await new RealtimeAPI('http://localhost:3000')._eventSchemasLoaded();
+});
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const AT = '2026-11-08T12:00:00.000Z';
@@ -104,7 +110,10 @@ describe('#31473 — the data subscriptions follow the spec event enums', () => 
   it('⭐ realtime-api.ts keeps no hand list of data event types', () => {
     const source = readFileSync(join(HERE, 'realtime-api.ts'), 'utf8');
     expect(source).not.toMatch(/'data\.records?\.[a-z_]+'/);
-    expect(source).toMatch(/DataEventType\.options/);
-    expect(source).toMatch(/BulkDataEventType\.options/);
+    // The spec's enum value arrays (#40029): `DATA_EVENT_TYPES` /
+    // `BULK_DATA_EVENT_TYPES` are what `DataEventType` / `BulkDataEventType`
+    // are built from — the same values, without the schema module.
+    expect(source).toMatch(/\[\.\.\.DATA_EVENT_TYPES\]/);
+    expect(source).toMatch(/\[\.\.\.BULK_DATA_EVENT_TYPES\]/);
   });
 });

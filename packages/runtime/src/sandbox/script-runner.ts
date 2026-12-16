@@ -36,6 +36,7 @@
  */
 
 import type { HookBody, ScriptBody, ExpressionBody, HookContext } from '@objectstack/spec/data';
+import type { AgentChain } from '@objectstack/spec/kernel';
 import type { ActionSession } from '@objectstack/spec/ui';
 
 import type { ActorUser } from '../security/actor-user.js';
@@ -314,6 +315,15 @@ export interface ScriptContext {
     performedByConfirmationId?: string;
     performedByRunId?: string;
     impersonatedBy?: string;
+    /**
+     * [ADR-0165 D6] The agent chain this write descends from. Mirrors
+     * `HookContextSchema.provenance.agentChain`; projected only when it is a
+     * well-formed chain (its four members, copied), and absent otherwise: a
+     * malformed chain is the agent record trigger's to fail closed on, and
+     * nothing a body reads or writes back carries it. Provenance, not
+     * authorization.
+     */
+    agentChain?: AgentChain;
   };
   /**
    * The caller's options bag, PROJECTED to the two members ADR-0058's D2

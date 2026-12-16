@@ -70,6 +70,18 @@ export const NAMESPACE_PATTERN = /^[a-z][a-z0-9_]{1,19}$/;
 export const MANIFEST_ID_PATTERN = /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
 
 /**
+ * Is `value` a package id `ManifestSchema.shape.id` accepts? That row is
+ * `z.string().regex(MANIFEST_ID_PATTERN)` and nothing more, so this is the same
+ * verdict without the schema: a zod-free predicate a browser's first load can
+ * judge an id by (#40029). `address-grammar.test.ts` pins it to the schema
+ * row on a corpus of accepted and refused ids, so a check added to the row and
+ * not here goes red there.
+ */
+export function isManifestPackageId(value: unknown): value is string {
+  return typeof value === 'string' && MANIFEST_ID_PATTERN.test(value);
+}
+
+/**
  * The reserved segment that addresses an environment-authored item, which has
  * no namespace (ADR-0150 D2, D5): `/automation/_env/:name`,
  * `/actions/_env/:object/:action`, and so on. A `_`-led segment is never a

@@ -505,6 +505,34 @@ export interface SignInWithProviderOptions {
   type?: 'social' | 'oidc';
 }
 
+/**
+ * One way the signed-in person can sign in: a row of the auth store's account
+ * table, as `GET /list-accounts` answers it for the caller. The password is a
+ * row too, under {@link CREDENTIAL_PROVIDER_ID}; it is not a linked identity
+ * and is never unlinked (ADR-0166 D5).
+ */
+export interface LinkedAccount {
+  /** The account ROW id, which `unlinkAccount` takes. */
+  id: string;
+  /** The sign-in provider's id: a social or OIDC provider, an SSO provider, or `credential`. */
+  providerId: string;
+  /** The person's id at that provider. Shown to nobody; with `providerId` it names the identity. */
+  accountId: string;
+  /** When the row was written, as the server sent it (an ISO time). */
+  createdAt?: string;
+}
+
+/** The `providerId` of the password row in `GET /list-accounts`: not a linked identity. */
+export const CREDENTIAL_PROVIDER_ID = 'credential';
+
+/** Where the provider returns the browser after a link started by `linkSocialAccount`. */
+export interface LinkSocialAccountOptions {
+  /** Where the browser lands once the identity is linked. */
+  callbackURL?: string;
+  /** Where the browser lands, with `?error=CODE`, when the link is refused. */
+  errorCallbackURL?: string;
+}
+
 /** Auth client interface - abstracts the underlying auth library */
 export interface AuthClient {
   /**
@@ -563,6 +591,27 @@ export interface AuthClient {
   setInitialPassword: (newPassword: string) => Promise<void>;
   /** Whether the current user has a local credential password configured. */
   hasLocalPassword: () => Promise<boolean>;
+  /**
+   * ADR-0166 D5 — every way the signed-in person can sign in, their password
+   * row included (`GET /list-accounts`). Rejects with the server's code.
+   * Optional, as are `unlinkAccount` and `linkSocialAccount`: a client
+   * without them gets no Linked Accounts page, which then says it could not
+   * read the rows. `createAuthClient` supplies all three.
+   */
+  listLinkedAccounts?: () => Promise<LinkedAccount[]>;
+  /**
+   * ADR-0166 D5 — unlink one of the person's own rows by its row id
+   * (`POST /unlink-account`). The server refuses the last way in
+   * (`FAILED_TO_UNLINK_LAST_ACCOUNT`) and a session that is not fresh
+   * (`SESSION_NOT_FRESH`); the rejection carries that `code`.
+   */
+  unlinkAccount?: (accountId: string) => Promise<void>;
+  /**
+   * ADR-0166 D5 — start linking a sign-in provider to the signed-in person
+   * (`POST /link-social`), then navigate the browser to the provider. Call it
+   * only from the person's own press (D6 T2).
+   */
+  linkSocialAccount?: (providerId: string, options?: LinkSocialAccountOptions) => Promise<void>;
   /**
    * Update the signed-in user's profile. Resolves with nothing: the server
    * answers a `{ status: true }` receipt, not the user, so re-read the session

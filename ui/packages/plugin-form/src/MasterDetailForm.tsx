@@ -116,8 +116,8 @@ import type { ObjectMasterDetailFormProps } from '@objectstack/spec/ui';
  *   the per-row expand form's field names (broader than `columns`: rich types
  *   included), derived likewise.
  * - `inlineMode`: `grid` = editable cells, `form` = read-only list + per-row
- *   full form; resolved from the relationship's `inlineEdit` (incl. the smart
- *   default) when omitted.
+ *   full form; resolved from the relationship's `inlineEdit` when omitted,
+ *   and `'grid'` when that is absent too (never picked from the child's shape).
  * - `amountField` is the CHILD column summed, and reaches the grid as its
  *   `totalField`; `totalField` is the PARENT field the sum is saved to, and is
  *   not forwarded to the grid.

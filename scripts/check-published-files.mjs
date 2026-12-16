@@ -231,6 +231,23 @@ const REQUIRED = ['CHANGELOG.md'];
 // reason, far below it and the control is disarmed.
 const EXPORTS_CENSUS_FLOOR = 50;
 
+// The zod-free enum value arrays (#40029). Each `*.zod.ts` that ships builds its enum from one of
+// these (`z.enum(FIELD_TYPES)`), so the member list and its per-value comments live here and
+// nowhere else in src/. The READ route the `src/**/*.zod.ts` entry below serves would show a
+// reader an enum with no values without them. Named file by file, never a wider glob, so no
+// test or helper rides along.
+const SPEC_ENUM_TWIN_REASON =
+  'A zod-free enum value array that a shipped *.zod.ts builds its enum from (#40029): the member list and its per-value comments live only here, so the *.zod.ts READ route needs it beside them. Named per file so nothing else rides along.';
+
+// The zod-free helper modules (#40029): a declaration a browser's first load reads
+// (a predicate, a resolver, a constant) moved out of its `*.zod.ts` file so the
+// browser entry reaches it without zod, and the shipped `*.zod.ts` imports or
+// re-exports it from here. Without them the READ route the `src/**/*.zod.ts`
+// entry serves would show an import of a file that is not in the package. Named
+// file by file, as the enum twins are.
+const SPEC_ZOD_FREE_HELPER_REASON =
+  'A zod-free module that a shipped *.zod.ts imports or re-exports a declaration from (#40029): the declaration and its docblock live only here, so the *.zod.ts READ route needs it beside them. Named per file so nothing else rides along.';
+
 // Package name -> { files entry -> why it is published }. Reconciled against
 // the manifests on every run: an entry here for a pattern no longer declared is
 // an error, exactly as an unregistered pattern is. A list that can only grow
@@ -286,6 +303,35 @@ const EXTRA_ENTRIES = {
     //     every generated pointer in the shipped catalog 404 at once.
     'src/**/*.zod.ts':
       'The Zod schemas are themselves the contract (Prime Directive #1), and the published skills catalog points agents at these files by PATH, to read inside a consumer node_modules -- never by specifier to import, a route the exports map does not offer. Product rather than build input, read rather than resolved. Narrowed to *.zod.ts so no test or helper rides along, and because the reference generator emits pointers to exactly that set.',
+    'src/api/data-event-types.ts': SPEC_ENUM_TWIN_REASON,
+    'src/api/standard-error-codes.ts': SPEC_ENUM_TWIN_REASON,
+    'src/data/dropped-fields-reasons.ts': SPEC_ENUM_TWIN_REASON,
+    'src/data/feed-vocabulary.ts': SPEC_ENUM_TWIN_REASON,
+    'src/data/field-types.ts': SPEC_ENUM_TWIN_REASON,
+    'src/kernel/install-modes.ts': SPEC_ENUM_TWIN_REASON,
+    'src/ui/action-locations.ts': SPEC_ENUM_TWIN_REASON,
+    'src/api/dataset-query-batch-limit.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/api/record-timeline-undrawn-activity-types.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/api/sortability-reasons.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/api/well-known-capability-keys.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/automation/approver-value-sources.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/automation/screen-field-record-link-type.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/identity/builtin-identity-names.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/identity/create-eval-user.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/kernel/customization-package-suffix.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/security/object-permission-grants.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/shared/value-domain-membership.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/ui/ai-chat-component-ref.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/ui/expression-bindable-text-key-vocabulary.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/ui/page-record-places-component.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/ui/page-template-slots.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/ui/record-highlights-max.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/api/package-slotted-meta-types.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/api/record-lock-limit.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/api/record-timeline-folded-activity-types.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/data/filter-operator-vocabulary.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/data/filter-text-match.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/security/object-permission-verbs.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'api-surface':
       'Export snapshot used by downstream compatibility checks — one file per published entry point since #5837.',
     'spec-changes.json': 'Machine-readable spec change log driving the upgrade guide.',

@@ -480,6 +480,7 @@ describe('#6216 — the field set is CLOSED', () => {
     'surface',
     'approvalRestoreRequestId',
     'approvalRestoreFlowName',
+    'agentChain',
   ];
 
   it('every ExecutionContext field is either assembled at the entry or declared non-entry', () => {
@@ -498,6 +499,22 @@ describe('#6216 — the field set is CLOSED', () => {
       expect(ctx).toBeDefined();
       expect(ctx).not.toHaveProperty('approvalRestoreRequestId');
       expect(ctx).not.toHaveProperty('approvalRestoreFlowName');
+    }
+  });
+
+  it('[ADR-0165 D6] no envelope a request assembles carries an agent chain, an OAuth agent\'s included', () => {
+    const base = { localization: undefined, requestLocale: undefined, accessToken: undefined, authGate: undefined } as const;
+    const human = assembleExecutionContext({ ...base, authz: HUMAN_FULL, oauth: undefined });
+    const agent = assembleExecutionContext({
+      ...base,
+      authz: HUMAN_FULL,
+      oauth: { userId: 'u1', scopes: ['data:read'], clientId: 'cli1', scopePermissions: ['agent_data_read'], delegatesActions: false },
+    });
+    const guest = assembleExecutionContextOrGuest({ ...base, authz: ANONYMOUS, oauth: undefined });
+    expect(ENTRY_EXECUTION_CONTEXT_FIELDS).not.toContain('agentChain');
+    for (const ctx of [human, agent, guest]) {
+      expect(ctx).toBeDefined();
+      expect(ctx).not.toHaveProperty('agentChain');
     }
   });
 

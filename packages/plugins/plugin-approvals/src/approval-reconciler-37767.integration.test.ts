@@ -1551,7 +1551,8 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
           // well over the default timeout on a loaded runner (12 s measured in CI).
         }, 60_000);
 
-        describe('the patch on delta review 7269135624: past the bound, a run is placed only once two judgements in a row read it the same', () => {
+        // Every case below drives the real engine and store (CPU, no real wait): 7.9 s and 14.2 s measured on a loaded CI shard vs the 5 s default (#41505).
+        describe('the patch on delta review 7269135624: past the bound, a run is placed only once two judgements in a row read it the same', { timeout: 60_000 }, () => {
           // An object that closes on its approval field admits no pause
           // between two steps (the opening check refuses the flow), so the
           // approvals that wait there by design are those that hold nothing

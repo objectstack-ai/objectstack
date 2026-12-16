@@ -29,13 +29,12 @@
  * one stays in it, tagged `kernel`, for its readers to hide (ADR-0016 §3.8).
  */
 
-import { EnsureCustomizationPackageResponseSchema } from '@objectstack/spec/api';
 import {
-  ManifestSchema,
   customizationPackageId,
   deriveNamespaceFromPackageId,
+  isManifestPackageId,
   validateObjectNamespacePrefix,
-} from '@objectstack/spec/kernel';
+} from '@objectstack/spec/browser-safe';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import { whenQuiet } from '../../observability/settleSignal.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';
@@ -310,6 +309,8 @@ export async function ensureCustomizationPackage(baseId: string): Promise<Ensure
     throw Object.assign(new Error(readEnvelopeFailureText(payload) ?? `HTTP ${res.status}`), { status: res.status });
   }
   // The dispatcher envelope `{ success, data }`; the declaration is the `data`.
+  // #40029: the answer's schema loads with the answer, never on the first load.
+  const { EnsureCustomizationPackageResponseSchema } = await import('../../specApiSchemas.js');
   const parsed = EnsureCustomizationPackageResponseSchema.safeParse(payload?.data);
   if (!parsed.success) {
     throw new Error(`The customization package of '${baseId}' was answered with a body its declaration refuses.`);
@@ -640,15 +641,17 @@ export async function duplicatePackage(sourceId: string, targetId: string, targe
  * `ManifestSchema.shape.id` before anything is written, answering 400
  * otherwise.
  *
- * Judged by the field schema, never by a grammar copied into this repo: the
+ * Judged by the spec, never by a grammar copied into this repo: the
  * hand-copied regex this replaces admitted underscores and refused a digit-led
  * first segment, so it disagreed with the server in both directions
- * (`com.acme.my_app` passed, `163.com.crm` did not). Reading the field schema
- * also survives the spec renaming or retiring whatever pattern constant backs
- * it.
+ * (`com.acme.my_app` passed, `163.com.crm` did not). The spec's
+ * `isManifestPackageId` is the field schema's verdict without the schema (its
+ * test pins the two equal), so this module's first load carries no zod
+ * (objectstack#40029), and a spec that renames or retires the pattern constant
+ * behind it changes nothing here.
  */
 export function isSpecPackageId(v: string): boolean {
-  return ManifestSchema.shape.id.safeParse(v).success;
+  return isManifestPackageId(v);
 }
 
 /**

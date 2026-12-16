@@ -71,6 +71,10 @@ import { useRecordTabsConfig } from '../RecordTabsConfig';
 import { __resetDefaultLocale } from '../../layout/designModeMenuSave';
 import { DesignModeProvider, useDesignModeController } from '../../layout/designMode';
 import { DesignModeBar } from '../../layout/DesignModeBar';
+// The save reads its publish pin through spec schemas it loads with `import()`
+// (objectstack#40029). Importing that module here loads it before any test, so
+// `flush()`'s fixed ticks measure the save and not a cold transform of it.
+import '../../specApiSchemas';
 
 const lookup = { type: 'lookup', reference: 'account' };
 const OBJECTS = [

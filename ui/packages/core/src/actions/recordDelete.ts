@@ -95,7 +95,7 @@
  * converts them.
  */
 
-import { hasPlatformObjectPrefix } from '@objectstack/spec/system';
+import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import type { ActionResult } from './ActionRunner.js';
 import { getRecordDisplayName } from '../utils/record-title.js';
 import { isExternalWriteRefusal } from '../utils/external-write-refusal.js';

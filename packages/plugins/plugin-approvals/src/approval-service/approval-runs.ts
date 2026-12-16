@@ -31,7 +31,7 @@
 
 import { APPROVAL_BRANCH_LABELS, APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
 import { FlowInnerRefusalSchema } from '@objectstack/spec/api';
-import { RESUME_AUTHORITY_SERVICE, type ResumeFailureReport } from '@objectstack/spec/contracts';
+import { RESUME_AUTHORITY_SERVICE, type DeciderCredential, type ResumeFailureReport } from '@objectstack/spec/contracts';
 import { PackageScopedNameRefusedError } from '@objectstack/core';
 import { declaredUserMessage, strandedDecisionFailure } from '@objectstack/types';
 import { ranArmedBody as runRanArmedBody } from '../run-body-witness.js';
@@ -516,7 +516,7 @@ export class ApprovalRuns {
    */
   async serviceResume(
     runId: string,
-    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string } & Partial<ApprovalDecisionDelegation>,
+    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string; deciderCredential?: DeciderCredential; chainEndedBy?: DeciderCredential } & Partial<ApprovalDecisionDelegation>,
   ): Promise<SubflowParentStrandReport | undefined> {
     const result = await this.automation!.resume!(runId, { ...signal, [RESUME_AUTHORITY_SERVICE]: true });
     const reported = result as
@@ -723,7 +723,7 @@ export class ApprovalRuns {
     runId: string,
     requestId: string,
     what: string,
-    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string } & Partial<ApprovalDecisionDelegation>,
+    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string; deciderCredential?: DeciderCredential; chainEndedBy?: DeciderCredential } & Partial<ApprovalDecisionDelegation>,
     decision: string,
   ): Promise<{ resumed: boolean; resumeError?: string; resumeFailure?: ResumeFailureReport }> {
     const missing = this.missingRunCapability(runId, requestId, what, 'resume');
@@ -782,6 +782,10 @@ export class ApprovalRuns {
           ...(signal.resumedBy && signal.impersonatedBy ? { impersonatedBy: signal.impersonatedBy } : {}),
           // [ADR-0090 D10] The decider's delegation, so a replay bounds the segment as the decision did.
           ...(signal.resumedBy && signal.onBehalfOf ? delegationMembersOf(signal) : {}),
+          // [ADR-0165 D6] The decider's credential, so a replay ends the agent chain as the decision did.
+          ...(signal.resumedBy && signal.deciderCredential ? { deciderCredential: signal.deciderCredential } : {}),
+          // [ADR-0165 D6] A send-back's credential, so a replay ends the agent chain as the send-back did.
+          ...(!signal.resumedBy && signal.chainEndedBy ? { chainEndedBy: signal.chainEndedBy } : {}),
         });
       }
       // [#34579] The refusal the continuation met rides the same envelope —

@@ -349,6 +349,10 @@ export function registerApprovalNode(
           // `userId: 42` here is once again a compile error.
           organizationId: context?.organizationId,
           tenantId: context?.tenantId,
+          // [ADR-0165 D6] The run's agent chain: the request keeps it, and
+          // the approval's own writes on the record carry it, as the run's
+          // other writes do (`approval-service/agent-chain-carry.ts`).
+          ...(context?.agentChain !== undefined ? { agentChain: context.agentChain } : {}),
         } as ExecutionContext);
 
         // #3447 P2: empty slate + onEmptyApprovers: 'auto_approve' — nobody to

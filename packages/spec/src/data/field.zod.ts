@@ -49,81 +49,13 @@ const USER_FIELD_TARGET: string = SystemObjectName.USER;
  * Field Type Enum
  */
 import { lazySchema } from '../shared/lazy-schema';
-export const FieldType = z.enum([
-  // Core Text. 'password' on a generic (non-better-auth) object is plaintext at
-  // rest but masked to SECRET_MASK on read — the auth subsystem's one-way
-  // hashing applies only to its own identity tables, never to an authored
-  // 'password' field. Prefer 'secret' for reversible machine credentials. See
-  // ADR-0100. Which types are masked on read, and the `managedBy: 'better-auth'`
-  // exemption for 'password', is DECLARED in `MASKED_ON_READ_FIELD_TYPES`
-  // (`./masked-field-types`) — this prose describes it, the table decides it.
-  // 'url' accepts `scheme://…`, `/…`, `data:` and `blob:`, and a bare domain,
-  // which every write stores with `https://` (`acme.example` →
-  // `https://acme.example`) by the one rule in `./url-value`
-  // (`normalizeUrlFieldValue`), shared with the Console's `UrlField`.
-  'text', 'textarea', 'email', 'url', 'phone', 'password',
-  // Secret — reversible, encrypted-at-rest value (DB password, API key, token).
-  // UNLIKE 'password' (masked-on-read but plaintext at rest, or one-way hashed
-  // inside the auth subsystem), a 'secret' is round-tripped: the engine encrypts
-  // it on write via the registered ICryptoProvider, stores the ciphertext handle
-  // in `sys_secret`, persists only an opaque ref on the row, and masks it on
-  // read (always — `MASKED_ON_READ_FIELD_TYPES`). Fail-closed: no provider ⇒
-  // writes throw rather than persist cleartext. See ADR-0100.
-  'secret',
-  // Rich Content
-  'markdown', 'html', 'richtext',
-  // Numbers
-  'number', 'currency', 'percent', 
-  // Date & Time
-  'date', 'datetime', 'time',
-  // Logic
-  'boolean', 'toggle', // Toggle is a distinct UI from checkbox
-  // Selection
-  'select',       // Single select dropdown
-  'multiselect',  // Multi select (often tags)
-  'radio',        // Radio group
-  'checkboxes',   // Checkbox group
-  // Relational
-  'lookup', 'master_detail', // Dynamic reference
-  'tree',         // Hierarchical reference
-  // User reference — a lookup specialized to the `sys_user` system object (person
-  // picker; single, or multiple for collaborators/watchers). Stored IDENTICALLY to
-  // 'lookup' (FK string column → sys_user.id; `multiple` ⇒ JSON) and resolved via the
-  // same $expand machinery. The distinct type exists for modelling discoverability
-  // (Studio/AI field palette), the user-search picker, and `current_user` defaults —
-  // NOT a separate storage primitive. Ownership stays the existing `owner_id`
-  // convention (plugin-security); a declarative `owner` is a possible future flag.
-  'user',
-  // Media
-  'image', 'file', 'avatar', 'video', 'audio',
-  // Calculated / System
-  'formula', 'summary', 'autonumber',
-  // Embedded structured values (stored as JSON on the parent row — no separate table / FK).
-  // On an OBJECT field, `composite` / `repeater` are UNTYPED JSON containers of CMS lineage
-  // (≈ Strapi component / ACF group / ACF repeater): `FieldSchema` declares no sub-field
-  // member, so nothing types, labels, validates or addresses the inner keys or rows.
-  // A list that needs typed columns is a CHILD OBJECT whose `master_detail` field points
-  // back at the parent; a parent field group naming it edits its rows inline on the parent's form
-  // (ruling 6386744473).
-  // A form view's `fields` sub-rows (`ui/view.zod.ts`) are a different surface.
-  'composite',    // Single embedded JSON object, untyped — no declared sub-fields
-  'repeater',     // Array of embedded JSON objects, untyped — no declared sub-fields or columns
-  'record',       // Name-keyed map of embedded sub-objects (Record<string, SubObject>). Insertion order = display order. Used for collections where each item has a stable machine name (e.g. object.fields). See ADR-0007.
-  // Enhanced Types
-  'location',     // GPS coordinates
-  'address',      // Structured address
-  'code',         // Code editor (JSON/SQL/JS)
-  'json',         // Structured JSON data (untyped escape hatch)
-  'color',        // Color picker
-  'rating',       // Star rating
-  'slider',       // Numeric slider
-  'signature',    // Digital signature
-  'qrcode',       // QR code / Barcode
-  'progress',     // Progress bar
-  'tags',         // Simple tag list
-  // AI/ML Types
-  'vector',       // Vector embeddings for AI/ML (semantic search, RAG)
-]);
+// The values, declared zod-free so `@objectstack/spec/browser-safe` can serve them
+// (#40029); re-exported here so `./data` serves the same array.
+import { FIELD_TYPES } from './field-types';
+
+export { FIELD_TYPES } from './field-types';
+
+export const FieldType = z.enum(FIELD_TYPES);
 
 export type FieldType = z.input<typeof FieldType>;
 
@@ -1712,10 +1644,10 @@ function refuseMalformedLookupFilterEntry(
  * reader of the key — the console's `attachInlineSubforms`
  * (`ui/packages/app-shell/src/providers/MetadataProvider.tsx`), the form
  * plugin's `resolveInlineMode` and the `field-no-consumers` lint's
- * `formFactorOf` — `true` and `false` both read exactly as an absent key: the
- * form factor picked from the child's shape. A boolean therefore declared
- * something nothing did, and the arm leaves the vocabulary; `'grid'` and
- * `'form'` stay.
+ * `formFactorOf` — `true` and `false` both read exactly as an absent key. A
+ * boolean therefore declared something nothing did, and the arm leaves the
+ * vocabulary; `'grid'` and `'form'` stay, and an absent key is `'grid'`
+ * whatever the child's fields (ruling Q2 on the placed-child form factor).
  *
  * Stored and built metadata never meets this refusal: the protocol-19
  * ADR-0087 conversion `field-inline-edit-boolean-removed` deletes a boolean
@@ -1729,9 +1661,10 @@ const INLINE_EDIT_BOOLEAN_RETIRED =
   '`field.inlineEdit: true` and `field.inlineEdit: false` were removed in @objectstack/spec 19.0.0 '
   + '(ADR-0049 enforce-or-remove) — neither boolean had an effect: a field group of the parent '
   + '(`fieldGroups[].relatedList`) decides whether the parent\'s form inlines this child, and both '
-  + '`true` and `false` read as an absent key, the form factor picked from the child\'s shape. '
-  + 'Delete the key, or write `\'grid\'` (an editable line-item grid) or `\'form\'` (a list whose rows '
-  + 'open the child\'s full form) to choose the form factor; to inline the child in the parent\'s form, '
+  + '`true` and `false` read as an absent key. '
+  + 'Delete the key for an editable line-item grid (absent is `\'grid\'`, whatever the child\'s fields), '
+  + 'or write `\'form\'` (a list whose rows open the child\'s full form) to choose that form factor; '
+  + 'to inline the child in the parent\'s form, '
   + 'name it in a field group of the parent (`fieldGroups[].relatedList`). '
   + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
@@ -2458,8 +2391,11 @@ export const FieldSchema = lazySchema(() => {
    * the record page and stays out of the form, whatever this key says.
    *
    * The value selects the EDITING FORM FACTOR of a placed child:
-   *   - absent → auto: the UI picks `grid` or `form` from the child's shape
-   *                (rich types / many fields → `form`, else `grid`).
+   *   - absent → `'grid'`. The form factor is never picked from the child's
+   *                shape (#41410, ruling Q2 on #41407): only a declared
+   *                `'form'` draws the per-row form, and `os lint` asks the
+   *                author of a placed child with long-text or JSON fields to
+   *                declare one.
    *   - `'grid'` → an editable line-item grid (fast bulk entry; thin children
    *                like invoice lines / order items).
    *   - `'form'` → a compact read-only list; "Add" / per-row edit opens the
@@ -2474,7 +2410,7 @@ export const FieldSchema = lazySchema(() => {
    */
   inlineEdit: z.enum(['grid', 'form'], {
     error: (issue) => (typeof issue.input === 'boolean' ? INLINE_EDIT_BOOLEAN_RETIRED : undefined),
-  }).optional().describe('How the parent\'s form edits these child records inline (atomic master-detail) when a field group of the parent names this child (fieldGroups[].relatedList); a child no group names is not inlined, whatever this says. Absent = auto-pick grid/form by child shape; \'grid\' = editable line-item grid; \'form\' = list + per-row full form. A boolean is refused: true and false both read as absent.'),
+  }).optional().describe('How the parent\'s form edits these child records inline (atomic master-detail) when a field group of the parent names this child (fieldGroups[].relatedList); a child no group names is not inlined, whatever this says. Absent = \'grid\', whatever the child\'s fields; \'grid\' = editable line-item grid; \'form\' = list + per-row full form, drawn only where written. A boolean is refused: true and false both read as absent.'),
   /** Optional section title for the inline grid (defaults to the child object label). */
   inlineTitle: z.string().optional().describe('Title for the inline master-detail grid'),
   /**

@@ -115,6 +115,7 @@ export const es: TranslationData = {
       },
       _sections: {
         basic: { label: 'Artículo' },
+        content: { label: 'Cuerpo' },
       },
     },
   },

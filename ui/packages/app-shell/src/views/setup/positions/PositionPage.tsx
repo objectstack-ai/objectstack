@@ -32,6 +32,8 @@ import { tabsFor } from './positionTabs.js';
 import { PositionFormDialog } from './PositionFormDialog.js';
 import { ConfirmWriteDialog } from './ConfirmWriteDialog.js';
 import { deletePosition, draftUnreadableSentence, refusalSentence } from './positionWrites.js';
+import { overviewReturnOf } from './overviewReturn.js';
+import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
 
 function introOf(
   position: ServedPosition,
@@ -67,8 +69,10 @@ export function positionPaths(pathname: string, rest: string): { position: strin
 
 export function PositionPage(): React.ReactElement {
   const { name = '', '*': rest = '' } = useParams();
-  const { pathname } = useLocation();
+  const { pathname, state: routerState } = useLocation();
   const paths = positionPaths(pathname, rest);
+  // objectstack#41282 — opened from the access overview: a crumb back to it.
+  const overviewReturn = overviewReturnOf(routerState);
   const { data, canWrite } = usePositionsContext();
   const { c } = usePositionsCopy();
   const navigate = useNavigate();
@@ -76,6 +80,10 @@ export function PositionPage(): React.ReactElement {
   const sourceOf = usePositionSourceOf();
   const [editing, setEditing] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
+  // objectstack#41585 — the sidebar's expand button leads the crumb row while
+  // the sidebar is collapsed; placing it keeps the shell's corner fallback
+  // from covering the crumbs.
+  const renderSidebarExpand = useShellSidebarExpandSlot();
 
   const position = data.positions.find((p) => p.name === name);
 
@@ -108,12 +116,23 @@ export function PositionPage(): React.ReactElement {
   return (
     <div className="flex h-full flex-col overflow-auto" data-testid="position-page" data-position={position.name}>
       <div className="border-b px-4 pt-4 sm:px-6">
-        <nav className="text-xs">
-          <Link to={paths.list} className="text-primary hover:underline" data-testid="position-page-crumb">
-            {c('page.crumb')}
-          </Link>
-          <span className="text-muted-foreground"> /</span>
-        </nav>
+        <div className="flex items-center gap-2" data-testid="position-page-crumb-row">
+          {renderSidebarExpand?.()}
+          <nav className="text-xs">
+            {overviewReturn ? (
+              <>
+                <Link to={overviewReturn.path} className="text-primary hover:underline" data-testid="position-page-overview-crumb">
+                  {overviewReturn.label}
+                </Link>
+                <span className="text-muted-foreground"> / </span>
+              </>
+            ) : null}
+            <Link to={paths.list} className="text-primary hover:underline" data-testid="position-page-crumb">
+              {c('page.crumb')}
+            </Link>
+            <span className="text-muted-foreground"> /</span>
+          </nav>
+        </div>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <h1 className="text-lg font-semibold" data-testid="position-page-title">
             {label}
@@ -157,6 +176,7 @@ export function PositionPage(): React.ReactElement {
             <NavLink
               key={tab.id}
               to={`${paths.position}/${tab.id}`}
+              state={overviewReturn ? routerState : undefined}
               data-testid={`position-tab-link-${tab.id}`}
               className={({ isActive }) =>
                 cn(

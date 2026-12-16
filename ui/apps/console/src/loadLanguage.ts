@@ -49,7 +49,7 @@ import {
   type DeclaredFlowsFallback,
   type FlowsTranslation,
 } from '@object-ui/i18n';
-import { platformLocaleTagOf, resolveLocaleAmong } from '@objectstack/spec/system';
+import { platformLocaleTagOf, resolveLocaleAmong } from '@objectstack/spec/browser-safe';
 import { i18nFetch, whenSessionAnswered } from './i18nSession';
 import { readLocales } from './localesRead';
 

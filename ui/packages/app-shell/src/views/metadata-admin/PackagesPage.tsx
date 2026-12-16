@@ -84,7 +84,7 @@ import {
 } from './packageActions.js';
 import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { useObjectLabel } from '@object-ui/i18n';
-import { PageHeader } from '../../layout/PageHeader.js';
+import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import { errorCodeIs } from '@object-ui/types';
 import { RefusalMessage } from '../../components/RefusalMessage.js';
 import { forgetPackageListReads } from '../studio-design/packages-io.js';
@@ -106,7 +106,7 @@ import type { InstalledPackageAtEitherStage } from '@objectstack/spec/api-assemb
 import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress.js';
 import { LooseItemsBanner } from './LooseItemsBanner.js';
 import { PackageCustomizationsPanel } from '../studio-design/PackageCustomizationsPanel.js';
-import { isCustomizationPackage } from '@objectstack/spec/kernel';
+import { isCustomizationPackage } from '@objectstack/spec/browser-safe';
 import {
   PACKAGE_SOURCES,
   PACKAGES_ADMIN_FACE,
@@ -1270,25 +1270,23 @@ export function PackagesPage() {
   );
 
   return (
-    <div>
-      {/* The console's one page header (objectui#12606): the posture —
-          description under the title inside Setup, beside it elsewhere — is
-          the header's own. Refresh is its icon button; New stays rightmost. */}
-      <PageHeader
-        title={t('engine.packages.title', locale)}
-        subtitle={t('engine.packages.admin.description', locale)}
-        icon={<PackageIcon className="h-4 w-4" />}
-        refresh={{ onRefresh: () => void load(), label: t('engine.packages.refresh', locale), busy: loading }}
-        // objectstack#37139 — Import beside New Package.
-        actions={
-        <>
-          {importInput}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => fileRef.current?.click()}
-            disabled={importing}
-          >
+    // ADR-0167 D1 (objectstack#41436): a settings page is a column page, its
+    // title the one `h1` in a centred 960px column (it holds a table); the bar names it.
+    <ConsoleColumnPage
+      title={t('engine.packages.title', locale)}
+      subtitle={t('engine.packages.admin.description', locale)}
+      icon={<PackageIcon className="h-4 w-4" />}
+      refresh={{ onRefresh: () => void load(), label: t('engine.packages.refresh', locale), busy: loading }}
+      // objectstack#37139 — Import beside New Package.
+      actions={
+      <>
+        {importInput}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => fileRef.current?.click()}
+          disabled={importing}
+        >
             <FileUp className="mr-1.5 h-3.5 w-3.5" />
             {importLabel}
           </Button>
@@ -1316,8 +1314,8 @@ export function PackagesPage() {
           </DropdownMenu>
         </>
         }
-      />
-    <div className="mx-auto w-full max-w-5xl px-6 py-6">
+      width={960}
+    >
 
       {/* objectstack#34722 — what the catalog says about the installed apps,
           once: how many have a newer version, or that it could not be asked.
@@ -1593,8 +1591,7 @@ export function PackagesPage() {
         onOpenChange={setDetailOpen}
         onChanged={() => void load()}
       />
-    </div>
-    </div>
+    </ConsoleColumnPage>
   );
 }
 

@@ -121,7 +121,7 @@ import { evalFieldPredicate } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { fileIdOf, getLazyFieldWidget } from '@object-ui/fields';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { SCREEN_FIELD_RECORD_LINK_TYPE, flowScreenFieldOptionKey } from '@objectstack/spec/automation';
+import { SCREEN_FIELD_RECORD_LINK_TYPE, flowScreenFieldOptionKey } from '@objectstack/spec/browser-safe';
 import { appRecordPath, routableObjectNames } from './RelatedRecordActionsBridge.js';
 import { recordFormSubforms } from '../utils/recordFormNavigation.js';
 import { recordFormFieldNames } from '../utils/recordFormFields.js';

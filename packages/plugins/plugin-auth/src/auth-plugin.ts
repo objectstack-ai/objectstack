@@ -68,6 +68,8 @@ import { isDefaultOrganizationBootstrapTrigger } from './ensure-default-organiza
 import { ensureDefaultOrganizationExists } from './default-organization-invariant.js';
 import { recoverInternalFieldsForSystemRead } from './internal-field-readback.js';
 import { runAttributedToUser } from './auth-actor-attribution.js';
+import { runAdminUnlinkAccount } from './admin-unlink-account.js';
+import { registerIdentityUnlinkNotificationTopic, type IdentityUnlinkMessagingSurface } from './identity-unlink-notice.js';
 import { withSystemContext } from './objectql-adapter.js';
 import { signInClientFingerprint, type AuthEventAuditSurface } from './auth-session-audit.js';
 import { ipRefusalAuditBoundFor, isSignInEndpoint, recordDeploymentListRefusal } from './ip-allow-list-refusal-audit.js';
@@ -106,6 +108,7 @@ import {
 } from './idp-group-mapping-match.js';
 import { registerServiceAccountOwnerLeavesTrigger } from './service-account-owner-leaves.js';
 import { runOneTimeServiceAccountTimedBanHeal } from './service-account-timed-ban-heal.js';
+import { runOneTimeDisabledOwnerSweep } from './service-account-disabled-owner-sweep.js';
 import { registerMemberRoleCanonicalization } from './member-role-canonical.js';
 import { registerUserLocaleCaseFold } from './sys-user-locale-case.js';
 import { registerSessionFirstActivity } from './session-first-activity.js';
@@ -1426,9 +1429,10 @@ export class AuthPlugin implements Plugin {
       await runSsoSignInRenewal(ql, ctx.logger);
     });
 
-    // The two auth SMS topics, described for the template topic picker
-    // (`phone-sms-notification-topics.ts`), and this package's bundle, which
-    // holds their texts in 11 languages (`translations/index.ts`), loaded into
+    // The two auth SMS topics and the administrator-unlink notice topic,
+    // described for the template topic picker
+    // (`phone-sms-notification-topics.ts`, `identity-unlink-notice.ts`), and
+    // this package's bundle, which holds their texts in 11 languages (`translations/index.ts`), loaded into
     // the `i18n` service (ADR-0029 D8). On `kernel:ready`, where every service
     // is registered; never throws into boot.
     ctx.hook('kernel:ready', async () => {
@@ -1436,6 +1440,7 @@ export class AuthPlugin implements Plugin {
       let messaging: unknown;
       try { messaging = ctx.getService<unknown>('messaging'); } catch { return; }
       registerPhoneSmsNotificationTopics(messaging, ctx.logger);
+      registerIdentityUnlinkNotificationTopic(messaging, ctx.logger);
     });
 
     // [#23367, ruling A; #40808] Record when this deployment started enforcing the
@@ -2440,6 +2445,12 @@ export class AuthPlugin implements Plugin {
         // deployment ledger records the pass (service-account-timed-ban-heal.ts).
         // Never throws into boot.
         await runOneTimeServiceAccountTimedBanHeal(engine, ctx.logger);
+        // [ADR-0151 D6] An AI service account still running whose owner was
+        // disabled, or had left its organization, before the doors suspended
+        // such accounts is suspended once, after the re-judgement above, until
+        // the deployment ledger records the pass
+        // (service-account-disabled-owner-sweep.ts). Never throws into boot.
+        await runOneTimeDisabledOwnerSweep(engine, ctx.logger);
         // An IdP group mapping says whether it matches a group its SCIM
         // connection pushes now, kept current on every write to either side
         // and re-judged once per boot. It describes the row; the projection
@@ -2526,8 +2537,10 @@ export class AuthPlugin implements Plugin {
       },
       hostSignInHandoff: this.options.hostSignInHandoff === true,
       stackConfiguredGoogle: () => !!this.configuredSocialProviders?.google,
-      // Read when judged: the index is set in init, after `auth:configure`.
-      providerHasCredentials: (provider) => providerCredentialsFrom(this.bootProviderCredentials)(provider),
+      // Read when judged: the index is set in init, after `auth:configure`;
+      // [#41662] the entries plugins added later are the manager's.
+      providerHasCredentials: (provider) =>
+        providerCredentialsFrom(this.bootProviderCredentials, manager.getContributedOidcProviders())(provider),
       env: () => ((globalThis as any)?.process?.env ?? {}) as Record<string, string | undefined>,
       // [#30312] A cleared toggle returns to the declaration: judge it there.
       declaredEmailPasswordEnabled: () => this.declaredAuthOptions.emailAndPassword?.enabled !== false,
@@ -5192,6 +5205,45 @@ export class AuthPlugin implements Plugin {
         } catch (error) {
           const err = error instanceof Error ? error : new Error(String(error));
           ctx.logger.error('[AuthPlugin] admin/unban-user failed', err);
+          return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
+        }
+      });
+
+      // ── ADR-0166 D5 (O5): an administrator removes another person's linked
+      // sign-in method. The vendor's `/unlink-account` reads the caller's own
+      // session, so a wrong binding stayed until its owner removed it. Gated
+      // first, before the body is read; the refusals, the unlink record, the
+      // audit row and the notice live in `admin-unlink-account.ts`.
+      rawApp.post(`${basePath}/admin/unlink-account`, async (c: any) => {
+        try {
+          const actor = await gateAdmin(c);
+          if (actor instanceof Response) return actor;
+          const { status, body } = await runAttributedToUser(actor, () =>
+            runAdminUnlinkAccount(
+              {
+                getAuthContext: () => this.authManager!.getAuthContext() as never,
+                getDataEngine: () => this.authManager!.getDataEngine(),
+                getAuditSink: () => {
+                  try { return ctx.getService<AuthEventAuditSurface>('audit'); } catch { return undefined; }
+                },
+                getMessaging: () => {
+                  try { return ctx.getService<IdentityUnlinkMessagingSurface>('messaging'); } catch { return undefined; }
+                },
+                providerDisplayName: (providerId) => this.authManager!.getProviderDisplayName(providerId),
+                clientFingerprint: signInClientFingerprint(
+                  { headers: c.req.raw.headers },
+                  this.authManager!.resolveClientAddress({ headers: (c.req.header() ?? {}) as Record<string, string>, ...transportOf(c) }),
+                ),
+                logger: ctx.logger,
+              },
+              actor,
+              c.req.raw,
+            ),
+          );
+          return c.json(body, status as any);
+        } catch (error) {
+          const err = error instanceof Error ? error : new Error(String(error));
+          ctx.logger.error('[AuthPlugin] admin/unlink-account failed', err);
           return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
         }
       });

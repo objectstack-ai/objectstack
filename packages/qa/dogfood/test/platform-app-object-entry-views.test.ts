@@ -70,7 +70,8 @@
  *     registrant (`apps: []`): a plugin that registers an object an entry
  *     names and lands no nav id itself. `PlatformObjectsPlugin` is one — it
  *     registers `sys_exchange_rate`, which the Setup contribution
- *     `nav_exchange_rates` (shipped by `@objectstack/setup`) opens. That
+ *     `nav_exchange_rates` (shipped by `@objectstack/setup`) opens.
+ *     `SecurityPlugin` is another since #41584. That
  *     gate's roster is a NAV roster that holds every entry to at least one
  *     nav id and judges labels, not objects, so such a plugin is added here
  *     only.
@@ -125,7 +126,10 @@ type Contributor = {
 const CONTRIBUTORS: readonly Contributor[] = [
   { source: '@objectstack/setup', apps: ['setup'], load: () => ({ plugin: createSetupAppPlugin() }) },
   { source: '@objectstack/account', apps: ['account'], load: () => ({ plugin: createAccountAppPlugin() }) },
-  { source: '@objectstack/plugin-security', apps: ['setup'], load: () => ({ plugin: new SecurityPlugin({}) }) },
+  // Object-only since #41584: Positions and Permission Sets moved into the
+  // `@objectstack/setup` shell, and this plugin lands no Setup nav id any more.
+  // It still registers the objects those entries open.
+  { source: '@objectstack/plugin-security', apps: [], load: () => ({ plugin: new SecurityPlugin({}) }) },
   { source: '@objectstack/plugin-sharing', apps: ['setup'], load: () => ({ plugin: new SharingServicePlugin({}) }) },
   {
     source: '@objectstack/plugin-approvals',
@@ -351,7 +355,6 @@ describe('the merged Setup and Account apps are booted whole', () => {
       'sys_api_key',
       'sys_session',
       'sys_oauth_application',
-      'sys_account',
     ]) {
       expect(JUDGED_BY_A, `(a) no longer judges ${name}`).toContain(name);
       expect(JUDGED_BY_B.map((e) => e.objectName), `(b) no longer judges an entry naming ${name}`).toContain(name);
@@ -376,6 +379,40 @@ describe('the merged Setup and Account apps are booted whole', () => {
     const [first, view] = Object.entries(def?.listViews ?? {})[0] ?? [];
     expect(first).toBeTypeOf('string');
     expect(isCallerScoped(view), `sys_user_preference declares the caller-scoped list view "${first}" first`).toBe(false);
+  });
+
+  // A second object this family reordered left the population with Account's
+  // "Linked Accounts" entry (objectstack#41397): `nav_account_linked` opens the
+  // Linked Accounts page (`type: 'component'`), no longer sys_account's list,
+  // so no merged entry names it and neither rule reaches it. (a)'s concern does
+  // not leave with the entry: a sys_account record still has an object
+  // breadcrumb, a door that names no view. So (a) is held for it here, by name,
+  // read from the same two sources the catalogue reads. Should a merged entry
+  // name it again, the first assertion goes red: put it back in the list above.
+  it('holds (a) for sys_account, whose Account entry opens a page now', () => {
+    const account = engine.registry.getApp('account') as { navigation?: unknown[] } | undefined;
+    const find = (list: unknown[] | undefined): NavItem | undefined => {
+      for (const raw of list ?? []) {
+        const item = (raw ?? {}) as NavItem;
+        if (item.id === 'nav_account_linked') return item;
+        const hit = Array.isArray(item.children) ? find(item.children) : undefined;
+        if (hit) return hit;
+      }
+      return undefined;
+    };
+    const linked = find(account?.navigation) as (NavItem & { componentRef?: unknown }) | undefined;
+    expect(linked, 'control: the merged Account app carries no nav_account_linked entry').toBeDefined();
+    expect(linked?.type).toBe('component');
+    expect(linked?.componentRef).toBe('account:linked_accounts');
+
+    expect(NAMED_OBJECTS, 'a merged entry names sys_account again — judge it in the loop above').not.toContain(
+      'sys_account',
+    );
+    const def = (engine.registry.getObject('sys_account') as ObjectDef | undefined) ?? IDENTITY.get('sys_account');
+    expect(def, 'control: neither the composition nor the identity barrel declares sys_account').toBeDefined();
+    const [first, view] = Object.entries(def?.listViews ?? {})[0] ?? [];
+    expect(first).toBeTypeOf('string');
+    expect(isCallerScoped(view), `sys_account declares the caller-scoped list view "${first}" first`).toBe(false);
   });
 
   it('every object an entry names is declared by the composition or by the identity barrel', () => {

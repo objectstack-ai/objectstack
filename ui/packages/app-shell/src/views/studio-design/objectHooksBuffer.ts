@@ -47,6 +47,7 @@ import {
   readDraftForSave,
   useDraftSaveGuard,
   type DraftPin,
+  loadDraftPinSchemas,
 } from '../metadata-admin/DraftConflictDialog.js';
 import type { HookTargetScope } from '../metadata-admin/inspectors/HookDefaultInspector.js';
 import { t, tFormat, useMetadataLocale } from '../metadata-admin/i18n.js';
@@ -335,10 +336,12 @@ export function useObjectHooksBuffer({
               .catch(() => null),
           ),
         );
+        // Loaded before the cancel check, so a cancelled load installs nothing (objectstack#40029).
+        const pinSchemas = await loadDraftPinSchemas();
         if (cancelled) return;
         const publishedPins = new Map<string, DraftPin | null>();
         listedNames.forEach((n, i) => {
-          const pin = publishedPinOf(layers[i]);
+          const pin = publishedPinOf(pinSchemas, layers[i]);
           publishedPins.set(n, pin);
           if (!pin || pending.has(n) || refused.has(n)) return;
           const body = authoredPublished('hook', layers[i]) as HookItem;

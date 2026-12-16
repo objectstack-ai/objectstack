@@ -63,7 +63,7 @@ import {
 } from '@object-ui/components';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import type { ConnectorConnectionState } from '@objectstack/spec/contracts';
-import { PageHeader } from '../../layout/PageHeader.js';
+import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import {
   beginConnection,
   fetchConnection,
@@ -481,21 +481,23 @@ export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnections
   }
 
   return (
-    <div>
-      <PageHeader
-        title={t('connectorConnections.title', { defaultValue: 'Connector connections' })}
-        subtitle={t('connectorConnections.subtitle', {
-          defaultValue:
-            'Sign in once to each vendor your connectors call on this organization\'s behalf. The platform renews access by itself; reconnect when a vendor stops accepting the grant.',
-        })}
-        icon={<Plug className="h-4 w-4" />}
-        refresh={{
-          onRefresh: reload,
-          label: t('connectorConnections.refresh', { defaultValue: 'Refresh' }),
-          busy: listing === null,
-        }}
-      />
-      <div className="space-y-4 p-6">
+    // ADR-0167 D1 (objectstack#41436): a settings page is a column page, its
+    // title the one `h1` in a centred 960px column (it holds a table); the bar names it.
+    <ConsoleColumnPage
+      title={t('connectorConnections.title', { defaultValue: 'Connector connections' })}
+      subtitle={t('connectorConnections.subtitle', {
+        defaultValue:
+          'Sign in once to each vendor your connectors call on this organization\'s behalf. The platform renews access by itself; reconnect when a vendor stops accepting the grant.',
+      })}
+      icon={<Plug className="h-4 w-4" />}
+      refresh={{
+        onRefresh: reload,
+        label: t('connectorConnections.refresh', { defaultValue: 'Refresh' }),
+        busy: listing === null,
+      }}
+      width={960}
+      bodyClassName="space-y-4"
+    >
         {notice ? (
           <div
             role={notice.tone === 'error' ? 'alert' : 'status'}
@@ -511,7 +513,6 @@ export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnections
           </div>
         ) : null}
         {body}
-      </div>
 
       <Dialog open={clientDraft !== null} onOpenChange={(open) => { if (!open && !clientDraft?.busy) setClientDraft(null); }}>
         <DialogContent data-testid="connector-client-form">
@@ -665,6 +666,6 @@ export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnections
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </ConsoleColumnPage>
   );
 }

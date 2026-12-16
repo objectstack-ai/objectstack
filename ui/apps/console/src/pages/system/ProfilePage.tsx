@@ -35,7 +35,7 @@ import {
   AlertDescription,
 } from '@object-ui/components';
 import { useUpload, ImageCropperDialog } from '@object-ui/fields';
-import { ConsolePageHeader, passwordDoorRefusalMessages } from '@object-ui/app-shell';
+import { ConsoleColumnPage, passwordDoorRefusalMessages } from '@object-ui/app-shell';
 import { useDisplayLocale, useObjectTranslation, type TranslateFn } from '@object-ui/i18n';
 import {
   nativeGetAppLock,
@@ -181,17 +181,14 @@ export function ProfilePage() {
   if (!user) return null;
 
   return (
-    <div>
-    {/* The console's one page header (objectui#12553), the one an object list,
-        a dashboard and the Approvals Inbox draw: the title, and the subtitle
-        beside it from `sm` up, in one row across the page above the padded
-        body. This page draws no icon, so the header draws no chip. Below `sm`
-        the header hides the subtitle. */}
-    <ConsolePageHeader
+    // ADR-0167 D1 (objectstack#41436): a settings page is a column page, its
+    // title the one `h1` in a centred 720px column (a form); the bar names it.
+    <ConsoleColumnPage
       title={t('profile.title', { defaultValue: 'Profile' })}
       subtitle={t('profile.subtitle', { defaultValue: 'Manage your account settings' })}
-    />
-    <div className="flex flex-col gap-4 sm:gap-6 p-4 sm:p-6 max-w-2xl">
+      width={720}
+      bodyClassName="flex flex-col gap-4 sm:gap-6"
+    >
       {/* Avatar & Identity */}
       <Card>
         <CardContent className="pt-6">
@@ -353,8 +350,7 @@ export function ProfilePage() {
         setInitialPassword={setInitialPassword}
         hasLocalPassword={hasLocalPassword}
       />
-    </div>
-    </div>
+    </ConsoleColumnPage>
   );
 }
 

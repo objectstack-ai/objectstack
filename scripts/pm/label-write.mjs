@@ -226,7 +226,7 @@
  * merge queue, which ejects it and rebuilds every entry behind it. A pull whose title carries `!` before its colon or
  * whose `Clause-②:` line carries a `(narrowing)` arm therefore owes the battery on its own head BEFORE it queues.
  * Maintainer ruling 7269391948 (letter D, 「云端流水线代跑」) moved that proof off the dev's box: a CI runner runs the
- * three shards on a labelled pull (`.github/workflows/dogfood-optin.yml`, label `needs:dogfood-battery`) and this door
+ * battery, sliced as the queue slices it, on a labelled pull (`.github/workflows/dogfood-optin.yml`, label `needs:dogfood-battery`) and this door
  * reads the result. ⛔ It reads NOTHING an agent typed: the os-dev report's old `dogfood_battery` field is gone, and no
  * report, card thread or commit walk is read here. So `--land` judges it BEFORE anything else in the fold
  * (`landDogfoodGate`), on step ①'s own read of the pull's title and body:

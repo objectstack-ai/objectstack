@@ -11,6 +11,12 @@ import { useAuth } from './useAuth.js';
 import { AuthSpinner } from './authStyles.js';
 import type { AuthProviderInfo } from '@objectstack/spec/api';
 import type { AuthSocialProvider } from './types.js';
+import { refusalReturnURL } from './linkedAccounts.js';
+
+/** {@link refusalReturnURL} over an address that may be absent (no window, no prop). */
+function refusalReturnFor(base: string | undefined, providerId: string): string | undefined {
+  return base === undefined ? undefined : refusalReturnURL(base, providerId);
+}
 
 /**
  * One served provider entry, with the host's optional button image
@@ -119,7 +125,11 @@ export interface SocialSignInButtonsProps {
   mode?: 'sign-in' | 'sign-up';
   /** Where the provider should redirect after success. Defaults to current page. */
   callbackURL?: string;
-  /** Where the provider should redirect on error. Defaults to current page. */
+  /**
+   * Where the provider should redirect on error. Defaults to the success
+   * address (else the current page) with the pressed provider as `?link=`
+   * and a previous refusal's parameters dropped (`refusalReturnURL`).
+   */
   errorCallbackURL?: string;
   /** Divider text shown between social buttons and the email form (defaults to "or continue with email") */
   dividerText?: string;
@@ -204,7 +214,9 @@ export function SocialSignInButtons({
     try {
       await signInWithProvider(provider.id, {
         callbackURL: callbackURL ?? defaultCallback,
-        errorCallbackURL: errorCallbackURL ?? callbackURL ?? defaultCallback,
+        // ADR-0166 D3 — a refused sign-in comes back naming the provider that
+        // was pressed, so the page can offer to link it after another sign-in.
+        errorCallbackURL: errorCallbackURL ?? refusalReturnFor(callbackURL ?? defaultCallback, provider.id),
         type: provider.type ?? 'social',
       });
       // Success = the browser is navigating to the provider. Keep the pending

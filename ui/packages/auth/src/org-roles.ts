@@ -48,8 +48,8 @@ import {
   MEMBERSHIP_ROLE_DELEGATED_ADMIN as ORG_ROLE_DELEGATED_ADMIN,
   MEMBERSHIP_ROLE_MEMBER as ORG_ROLE_MEMBER,
   MEMBERSHIP_ROLE_EXTERNAL as ORG_ROLE_EXTERNAL,
-  type BuiltinMembershipRole,
-} from '@objectstack/spec';
+} from '@objectstack/spec/browser-safe';
+import type { BuiltinMembershipRole } from '@objectstack/spec';
 
 // Kept under the console's own names so call sites read as org-screen
 // vocabulary. `ORG_ROLE_DELEGATED_ADMIN` is ADR-0105 D8's delegated issuer

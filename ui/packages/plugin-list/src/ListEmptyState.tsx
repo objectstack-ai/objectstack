@@ -31,7 +31,7 @@ import { Inbox, Plus, X, type LucideIcon } from 'lucide-react';
 import type { ListViewSchema } from '@object-ui/types';
 // The spec's own resolver for an `I18nLabel` (a plain string or an inline
 // locale map), under the name `ListView` gives it.
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 
 /**
  * Whether a DECLARED filter (the view's own `filter`, or a standalone node's)

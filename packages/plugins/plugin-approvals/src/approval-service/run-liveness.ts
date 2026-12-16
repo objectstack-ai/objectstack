@@ -417,6 +417,20 @@ export interface StrandedContinuationSignal {
   performedBy?: { clientId: string };
   /** [ADR-0090 D10] The delegated agent's scope ceiling, beside {@link onBehalfOf}. */
   permissions?: string[];
+  /**
+   * [ADR-0165 D6] The credential the original resume named as admitting
+   * {@link resumedBy} (`ResumeSignal.deciderCredential`), so a replay ends —
+   * or keeps — the run's agent chain exactly as the decision did. Absent when
+   * the original named none, and then the replay keeps the chain.
+   */
+  deciderCredential?: 'session' | 'action_link' | 'api_key';
+  /**
+   * [ADR-0165 D6] The credential the original resume named as
+   * `ResumeSignal.chainEndedBy` (a person's send-back, which names no
+   * decider), so a replay ends the run's agent chain as the send-back did.
+   * Absent when the original named none, and then the replay keeps the chain.
+   */
+  chainEndedBy?: 'session' | 'action_link' | 'api_key';
 }
 
 /**

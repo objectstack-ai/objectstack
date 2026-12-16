@@ -28,8 +28,12 @@ import {
 } from '@object-ui/components';
 import { AlertCircle, AlertTriangle, Plus, X, Code2, ListFilter } from 'lucide-react';
 import {
-  BOOLEAN_VALUE_TYPES, MULTI_OPTION_TYPES, SINGLE_OPTION_TYPES, expandEmptyOperator, type EmptyOperatorArm,
-} from '@objectstack/spec/data';
+  BOOLEAN_VALUE_TYPES,
+  MULTI_OPTION_TYPES,
+  SINGLE_OPTION_TYPES,
+  expandEmptyOperator,
+} from '@objectstack/spec/browser-safe';
+import type { EmptyOperatorArm } from '@objectstack/spec/data';
 import { useObjectFields } from '../previews/useObjectFields.js';
 import { CelPredicateField } from '../CelPredicateField.js';
 import type { CelLintIssue } from '../celAuthoring.js';

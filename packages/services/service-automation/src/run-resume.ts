@@ -25,6 +25,7 @@
  * are still called by the engine.
  */
 
+import { decisionEndsAgentChain } from '@objectstack/core';
 import { withFlowRunSlot } from './flow-slots.js';
 import { resumeRunFlowChecksum } from './run-flow-checksum.js';
 import { deriveRunLinks, isRunLinkStamped, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
@@ -477,7 +478,7 @@ async function deciderSegmentContext(
     // child's ending act carried up to this parent (`run-parent-delegation.ts`).
     const decided = decidingSignalOf(signal, context);
     const decider = decided?.resumedBy;
-    if (!decided || typeof decider !== 'string' || decider === '') return context;
+    if (!decided || typeof decider !== 'string' || decider === '') return chainEndedContext(decided, context);
     // The decider's segment names exactly the DECISION's impersonating
     // administrator: the one the owning service read off the decision
     // request's session, honoured only beside the decider it vouches for.
@@ -487,9 +488,14 @@ async function deciderSegmentContext(
     // [ADR-0090 D10] A decision a delegated agent makes moves the run to a
     // segment bounded as that delegation (`run-decision-delegation.ts`).
     const delegation = decisionDelegationOf(decided);
+    // [ADR-0165 D6] A person's decision (a signed-in session or an action
+    // link, not a key, not a delegated agent) ends the run's agent chain,
+    // whether or not the decider is already the run's user (`run-agent-chain.ts`).
+    const endsChain = decisionEndsAgentChain(decided) && context?.agentChain !== undefined;
     if (context?.userId === decider) {
-        if (context.impersonatedBy === impersonatedBy && !delegation) return context;
+        if (context.impersonatedBy === impersonatedBy && !delegation && !endsChain) return context;
         const same: AutomationContext = { ...context };
+        if (endsChain) delete same.agentChain;
         if (impersonatedBy) same.impersonatedBy = impersonatedBy;
         else delete same.impersonatedBy;
         if (!delegation) return same;
@@ -532,6 +538,8 @@ async function deciderSegmentContext(
     // who made THIS decision while impersonating the decider.
     delete switched.impersonatedBy;
     if (impersonatedBy) switched.impersonatedBy = impersonatedBy;
+    // [ADR-0165 D6] The chain ends at a person's decision (see `endsChain`).
+    if (endsChain) delete switched.agentChain;
     // The trigger user's email is theirs too: kept under the decider's id,
     // it would admit the decider to every row an email-keyed policy grants
     // the submitter. Removed on both postures, and seeded for the decider
@@ -544,6 +552,24 @@ async function deciderSegmentContext(
     if (switched.runAs === 'system') return switched;
     await this.seedRunGrants(run.flowName, switched, 'deciding');
     return switched;
+}
+
+/**
+ * [ADR-0165 D6] The segment of a resume that names no decider: the persisted
+ * context untouched, unless the owning service's signal says a person's
+ * send-back ended the chain ({@link ResumeSignal.chainEndedBy}, on a session
+ * or an action link). Then a copy without the chain, and nothing else moved:
+ * the identity, grants, delegation and impersonating administrator stay the
+ * run's own. `decided` is the owning service's signal or `undefined`
+ * (`decidingSignalOf`): an unmarked signal never reaches here as one, so a
+ * caller-supplied `chainEndedBy` changes nothing.
+ */
+function chainEndedContext(decided: ResumeSignal | undefined, context: AutomationContext): AutomationContext {
+    if (!decided || decided.resumedBy !== undefined || context?.agentChain === undefined) return context;
+    if (!decisionEndsAgentChain({ onBehalfOf: decided.onBehalfOf, chainEndedBy: decided.chainEndedBy })) return context;
+    const ended: AutomationContext = { ...context };
+    delete ended.agentChain;
+    return ended;
 }
 
 /**

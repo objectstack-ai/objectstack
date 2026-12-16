@@ -34,7 +34,7 @@
 
 import * as React from 'react';
 import { Plus } from 'lucide-react';
-import { customizationBasePackageId, getMetadataCreateSeed } from '@objectstack/spec/kernel';
+import { customizationBasePackageId, getMetadataCreateSeed } from '@objectstack/spec/browser-safe';
 import type { Dataset } from '@objectstack/spec/ui';
 import { Button } from '@object-ui/components';
 import { errorCodeIs } from '@object-ui/types';

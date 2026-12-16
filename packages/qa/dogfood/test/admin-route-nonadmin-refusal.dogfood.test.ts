@@ -295,6 +295,17 @@ function expectationsFor(targetUserId: string): Record<string, RouteExpectation>
       body: { userId: targetUserId },
       note: 'the gate runs first; off a managed environment the admin gets 409 RESOURCE_CONFLICT and no one is removed',
     },
+    // ── ADR-0166 D5 — an administrator removes another person's binding ────
+    // An ObjectStack raw mount whose FIRST statement is the ADR-0068 gate,
+    // then the `{ userId, accountId }` body. The probe names a binding the
+    // target does not hold, so the admin reaches the handler and gets 404
+    // RESOURCE_NOT_FOUND and nothing moves; the unlink's effect is pinned in
+    // plugin-auth's `admin-unlink-account.real-store.test.ts`.
+    'POST /api/v1/auth/admin/unlink-account': {
+      bucket: 'objectstack-gate',
+      body: { userId: targetUserId, accountId: 'refusal-probe-account' },
+      note: 'the gate runs first; the admin gets 404 RESOURCE_NOT_FOUND for a binding the target does not hold, and nothing is removed',
+    },
     // ── #41302 — the roster states the host reports (a read) ───────────────
     // An ObjectStack raw mount whose FIRST statement is the ADR-0068 gate,
     // then the closed `{ userIds }` body. Off a managed environment no host is

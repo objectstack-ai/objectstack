@@ -10,6 +10,7 @@ import {
 } from './file-reference-lifecycle.js';
 import { assertEngineFindOnePredicate } from '@objectstack/objectql';
 import { resolveThrownHttpError } from '@objectstack/types';
+import { renderValidationMessage } from '@objectstack/spec/system';
 
 const silentLogger = () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn() });
 
@@ -1691,6 +1692,121 @@ describe('an anonymous write carries no file (#25694, ruling C at every anonymou
       await engine.trigger('beforeInsert', ctx);
 
       expect(engine.calls).toEqual([]);
+    });
+  });
+  describe('the refusal reads in the caller\'s locale (#41444)', () => {
+    // The sentence was a hard-coded English string: a zh-CN caller read
+    // English around the field's name. It is now worded by the validation
+    // message catalog (`anonymous_write_file_refused`) in the caller's locale.
+    const sentence = (locale?: string) => renderValidationMessage(
+      { messageKey: 'anonymous_write_file_refused', label: 'Photo', field: 'image', params: {} },
+      locale ? { locale } : {},
+    );
+
+    async function refusalFor(context: Record<string, unknown>) {
+      const engine = fakeEngine({ registry: LABELLED, files: [file()] });
+      installAdmitting(engine);
+      const err = await refusedBy(write(engine, 'insert', { image: 'file_a' }, 'p1', { session: guestSession, context }));
+      const answered = resolveThrownHttpError(err);
+      expect({ status: answered.status, code: answered.code }).toEqual({ status: 400, code: 'VALIDATION_FAILED' });
+      expect(err?.fields).toEqual([expect.objectContaining({ field: 'image', code: 'invalid_value', label: 'Photo' })]);
+      return err.fields[0].message as string;
+    }
+
+    /** Shaped like the served i18n service: every locale's bundle, the fallback, the authored language. */
+    const i18nOver = (bundle: Record<string, any>) => ({
+      getLocales: () => Object.keys(bundle),
+      getTranslations: (locale: string) => bundle[locale] ?? {},
+      getFallbackLocale: () => 'en',
+      getDefaultLocale: () => 'en',
+    });
+
+    async function translatedRefusalFor(bundle: Record<string, any>, locale: string) {
+      const engine = fakeEngine({ registry: LABELLED, files: [file()] });
+      installFileReferenceHooks(engine, () => fakeStorage(), silentLogger(), vi.fn(async () => true), () => i18nOver(bundle));
+      const err = await refusedBy(write(engine, 'insert', { image: 'file_a' }, 'p1', {
+        session: guestSession, context: { ...GUEST, locale },
+      }));
+      const answered = resolveThrownHttpError(err);
+      expect({ status: answered.status, code: answered.code }).toEqual({ status: 400, code: 'VALIDATION_FAILED' });
+      return err.fields[0] as { field: string; label: string; message: string };
+    }
+
+    it('a zh-CN caller with a zh-CN bundle reads the translated label inside the zh-CN sentence', async () => {
+      const refusal = await translatedRefusalFor({
+        en: { objects: { product: { label: 'Product' } } },
+        'zh-CN': { objects: { product: { label: '产品', fields: { image: { label: '照片' } } } } },
+      }, 'zh-CN');
+      expect(refusal.field).toBe('image');
+      expect(refusal.label).toBe('照片');
+      expect(refusal.message).toBe(renderValidationMessage(
+        { messageKey: 'anonymous_write_file_refused', label: '照片', field: 'image', params: {} },
+        { locale: 'zh-CN' },
+      ));
+      expect(refusal.message).not.toContain('Photo');
+    });
+
+    it('CONTROL: a bundle with no label for the field leaves the authored label', async () => {
+      const refusal = await translatedRefusalFor({
+        en: { objects: { product: { label: 'Product' } } },
+        'zh-CN': { objects: { product: { label: '产品' } } },
+      }, 'zh-CN');
+      expect(refusal.label).toBe('Photo');
+      expect(refusal.message).toBe(sentence('zh-CN'));
+    });
+
+    /** The served service's `t` over a deployment's overrides: a miss echoes the key back. */
+    const withOverrides = (bundle: Record<string, any>, overrides: Record<string, Record<string, string>>) => ({
+      ...i18nOver(bundle),
+      t: vi.fn((key: string, locale: string) => overrides[locale]?.[key] ?? key),
+    });
+
+    async function overriddenRefusalFor(i18n: ReturnType<typeof withOverrides> | (() => never), locale: string) {
+      const engine = fakeEngine({ registry: LABELLED, files: [file()] });
+      installFileReferenceHooks(engine, () => fakeStorage(), silentLogger(), vi.fn(async () => true),
+        typeof i18n === 'function' ? i18n : () => i18n);
+      const err = await refusedBy(write(engine, 'insert', { image: 'file_a' }, 'p1', {
+        session: guestSession, context: { ...GUEST, locale },
+      }));
+      const answered = resolveThrownHttpError(err);
+      expect({ status: answered.status, code: answered.code }).toEqual({ status: 400, code: 'VALIDATION_FAILED' });
+      expect(err?.fields).toEqual([expect.objectContaining({ field: 'image', code: 'invalid_value' })]);
+      return err.fields[0] as { field: string; label: string; message: string };
+    }
+
+    it('a deployment override at validation.field.anonymous_write_file_refused wins, asked in the negotiated locale', async () => {
+      const i18n = withOverrides(
+        { en: {}, 'zh-CN': { objects: { product: { fields: { image: { label: '照片' } } } } } },
+        { 'zh-CN': { 'validation.field.anonymous_write_file_refused': '匿名提交不能带文件:{{label}}' } },
+      );
+      // `zh-cn` is negotiated to the offered `zh-CN` before `t` is asked, as the door and the engine do.
+      const refusal = await overriddenRefusalFor(i18n, 'zh-cn');
+      expect(refusal.message).toBe('匿名提交不能带文件:照片');
+      expect(i18n.t).toHaveBeenCalledWith('validation.field.anonymous_write_file_refused', 'zh-CN');
+    });
+
+    it('CONTROL: a deployment with no override reads the catalog sentence', async () => {
+      const i18n = withOverrides({ en: {}, 'zh-CN': {} }, {});
+      const refusal = await overriddenRefusalFor(i18n, 'zh-CN');
+      expect(refusal.message).toBe(sentence('zh-CN'));
+      expect(i18n.t).toHaveBeenCalledWith('validation.field.anonymous_write_file_refused', 'zh-CN');
+    });
+
+    it('CONTROL: an i18n service whose t throws, or a resolver that throws, still refuses with the catalog sentence', async () => {
+      const throwing = { ...i18nOver({ en: {}, 'zh-CN': {} }), t: vi.fn(() => { throw new Error('i18n down'); }) };
+      expect((await overriddenRefusalFor(throwing as any, 'zh-CN')).message).toBe(sentence('zh-CN'));
+      const resolverThrows = () => { throw new Error('no i18n'); };
+      expect((await overriddenRefusalFor(resolverThrows, 'zh-CN')).message).toBe(sentence('zh-CN'));
+    });
+
+    it('a zh-CN caller reads the zh-CN sentence', async () => {
+      const message = await refusalFor({ ...GUEST, locale: 'zh-CN' });
+      expect(message).toBe(sentence('zh-CN'));
+      expect(message).not.toBe(sentence());
+    });
+
+    it('CONTROL: a caller with no locale reads the catalog\'s English sentence', async () => {
+      expect(await refusalFor(GUEST)).toBe(sentence());
     });
   });
 });

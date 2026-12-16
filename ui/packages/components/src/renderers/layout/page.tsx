@@ -27,11 +27,13 @@ import {
 import { ComponentRegistry, toDomProps } from '@object-ui/core';
 import { pickLocalized, useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { compile, manifestFromConfigs, type Diagnostic } from '@objectstack/sdui-parser';
-import { PAGE_TEMPLATE_SLOTS, type PageTemplate } from '@objectstack/spec/ui';
+import { PAGE_TEMPLATE_SLOTS } from '@objectstack/spec/browser-safe';
+import type { PageTemplate } from '@objectstack/spec/ui';
 import { ReactKindPage } from './react-page';
 import { PRINT_PAGE_ATTRIBUTE, PRINT_RUNNING_ATTRIBUTE, buildPagePrintStylesheet, isPagePrintDeclaration } from './page-print';
 import { cn } from '../../lib/utils';
 import { PageBlockGrid } from './page-block-grid';
+import { PAGE_COLUMN_TYPES, pageColumnWidth } from './page-block-span';
 import { PageDescriptionContext } from './page-description-context';
 import { PageTitleDemotedContext, PageTitleHostContext } from './page-title-host-context';
 import { PageRegionPostureProvider, PageWidthProvider, usePageWidthStore } from './page-region-posture';
@@ -99,7 +101,13 @@ function getSidebarWidthClass(width?: string): string {
   }
 }
 
-/** Max-width constraint by page type */
+/**
+ * Max-width constraint by page type. Since ADR-0167 D2 (objectstack#41435) a
+ * region page of type `utility`, `home` or `app` is drawn in the content column
+ * instead ({@link pageColumnWidth}); this cap is left for the record page, a
+ * page with no type, and a SOURCE page (`kind: 'html'` / `'react'`) of a column
+ * type, which composes its own layout and keeps the cap its type had.
+ */
 function getPageMaxWidth(pageType?: string): string {
   switch (pageType) {
     case 'utility':
@@ -933,7 +941,26 @@ export const PageRenderer: React.FC<{
   const fullBleed = (schema.regions ?? []).some(
     (r) => r.name?.toLowerCase() === 'main' && (r.width as string) === 'full',
   );
-  const maxWidthClass = fullBleed ? 'max-w-none' : getPageMaxWidth(pageType);
+  // ADR-0167 D1 / D2 (objectstack#41435) — `utility`, `home` and `app` are
+  // COLUMN pages: the title, the description and every region sit in one
+  // centred column, 720px wide, or 960px when the page holds a table anywhere
+  // in its tree (`PAGE_TABLE_BLOCK_TYPES`, beside the span table). Derived,
+  // never authored: `main` `width: 'full'` is the one way out, and a source
+  // page keeps its type's cap (`pageColumnWidth` answers `null` for both).
+  const columnPage = typeof pageType === 'string' && PAGE_COLUMN_TYPES.has(pageType);
+  const columnWidth = React.useMemo(
+    () => pageColumnWidth({ pageType, kind: schema.kind, regions: schema.regions, children: schema.children }),
+    [pageType, schema.kind, schema.regions, schema.children],
+  );
+  // `max-w-180` / `max-w-240` are Tailwind's spacing scale: 45rem / 60rem,
+  // 720px / 960px. The body carries no padding, so this is the content box.
+  const maxWidthClass = fullBleed
+    ? 'max-w-none'
+    : columnWidth === 960
+      ? 'max-w-240'
+      : columnWidth === 720
+        ? 'max-w-180'
+        : getPageMaxWidth(pageType);
 
   // Who renders the page's single `<h1>` (objectui#3434). Record pages always
   // delegate to `page:header`; every other page type delegates too as soon as
@@ -956,10 +983,13 @@ export const PageRenderer: React.FC<{
   const pageContent = (
     <div
       className={cn(
-        'min-h-full w-full bg-background p-3 md:p-4 lg:p-6',
+        // ADR-0167 D7: a column page's side padding is 16px below 768px and
+        // 24px from 768px up; other pages keep their three steps.
+        columnPage ? 'min-h-full w-full bg-background p-4 md:p-6' : 'min-h-full w-full bg-background p-3 md:p-4 lg:p-6',
         className,
       )}
       data-page-type={pageType}
+      data-page-column={columnWidth ?? undefined}
       data-obj-id={dataObjId}
       data-obj-type={dataObjType}
       style={style}
@@ -979,14 +1009,34 @@ export const PageRenderer: React.FC<{
             `label` (required), so dual-read it — mirrors the fallback
             DashboardRenderer already uses (framework#1878 §3 recheck). */}
         {(showPageTitle || drawDescriptionHere) && (
-          <div className="space-y-2">
+          // ADR-0167 D3 — a column page's title: 24px with a 32px line (20 /
+          // 28 below 768px), semibold, the first thing in the column; the
+          // description under it at 14px in the muted colour. The size lives
+          // in ONE stylesheet rule, `.page-title`, beside the type tokens.
+          // Other pages keep their larger title. ONE `h1` element either way.
+          <div
+            className={columnPage ? 'space-y-1' : 'space-y-2'}
+            data-page-title-block={columnPage ? '' : undefined}
+          >
             {showPageTitle && (
-              <h1 className="text-3xl font-bold tracking-tight text-foreground">
+              <h1
+                className={
+                  columnPage
+                    ? 'page-title text-foreground'
+                    : 'text-3xl font-bold tracking-tight text-foreground'
+                }
+              >
                 {pageTitle}
               </h1>
             )}
             {drawDescriptionHere && (
-              <p className="text-muted-foreground">{pageDescription}</p>
+              <p
+                className={
+                  columnPage ? 'text-sm leading-sm-prose text-muted-foreground' : 'text-muted-foreground'
+                }
+              >
+                {pageDescription}
+              </p>
             )}
           </div>
         )}

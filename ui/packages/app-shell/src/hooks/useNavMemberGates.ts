@@ -107,7 +107,7 @@ import {
   type ApiFetch,
 } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
-import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/ui';
+import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/browser-safe';
 import { useAiSurfaceEnabled } from './useAiSurface.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import {

@@ -37,6 +37,22 @@ const FILTERED_OUT = 'showcase_task';
 /** A showcase permission set that is not the first of its list. */
 const PERMISSION_SET = { name: 'showcase_manager', label: 'Showcase Manager' };
 
+/**
+ * The budget of the first reads after a `page.goto`. Each goto reloads the
+ * whole Console, so its first read waits out a cold boot, the Studio route's
+ * lazy chunks and then the pane's own read, all of which a slow or contended
+ * runner stretches past the 5 s default: under one CPU core the list title
+ * after the loose-flows redirect, and the permission set's title still reading
+ * its name rather than its label, both outran it (the reading is on
+ * objectstack#41189). This is the cold-boot budget `HEADING_AFTER_GOTO_MS` in
+ * `master-detail.spec.ts` sizes to the runner's stall tail for the same kind of
+ * read, never to a typical load. Each read still waits on what its route
+ * settles to: the address the route redirects to, the list's title, the item's
+ * exact label (the detail title reads the name until the item's read lands),
+ * the review dialog's list.
+ */
+const AFTER_GOTO_MS = 15_000;
+
 const escapeForRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The path of a Studio address under one package, as a URL matcher that allows any query. */
@@ -167,28 +183,32 @@ test('⌘K away from a page with unsaved edits asks first', async ({ page, reque
 test('retired pillar addresses and the server review link land on the new shape', async ({ page }) => {
   // A pillar opened on one item: the item's own address, full-screen.
   await page.goto(`/studio/${SHOWCASE}/data?surface=object:${FIRST.name}`);
-  await expect(page).toHaveURL(studioPath(SHOWCASE, `metadata/object/${FIRST.name}`));
-  await expect(page.getByTestId('studio-detail-title')).toHaveText(FIRST.label);
+  await expect(page).toHaveURL(studioPath(SHOWCASE, `metadata/object/${FIRST.name}`), { timeout: AFTER_GOTO_MS });
+  await expect(page.getByTestId('studio-detail-title')).toHaveText(FIRST.label, { timeout: AFTER_GOTO_MS });
 
   await page.goto(`/studio/${SHOWCASE}/access?surface=permission:${PERMISSION_SET.name}`);
-  await expect(page).toHaveURL(studioPath(SHOWCASE, `metadata/permission/${PERMISSION_SET.name}`));
-  await expect(page.getByTestId('studio-detail-title')).toHaveText(PERMISSION_SET.label);
+  await expect(page).toHaveURL(studioPath(SHOWCASE, `metadata/permission/${PERMISSION_SET.name}`), {
+    timeout: AFTER_GOTO_MS,
+  });
+  await expect(page.getByTestId('studio-detail-title')).toHaveText(PERMISSION_SET.label, { timeout: AFTER_GOTO_MS });
 
   // A bare pillar: the list of the type it held.
   await page.goto(`/studio/${SHOWCASE}/automations`);
-  await expect(page).toHaveURL(studioPath(SHOWCASE, 'metadata/flow'));
-  await expect(page.getByTestId('studio-list-title')).toBeVisible();
+  await expect(page).toHaveURL(studioPath(SHOWCASE, 'metadata/flow'), { timeout: AFTER_GOTO_MS });
+  await expect(page.getByTestId('studio-list-title')).toBeVisible({ timeout: AFTER_GOTO_MS });
 
   // The retired package-less scope: the loose flows, on the cross-package leg.
   await page.goto('/studio/~org/automations');
-  await expect(page).toHaveURL(/\/studio\/~all\/metadata\/flow\?(?:.*&)?source=loose(?:&|$)/);
-  await expect(page.getByTestId('studio-list-title')).toBeVisible();
+  await expect(page).toHaveURL(/\/studio\/~all\/metadata\/flow\?(?:.*&)?source=loose(?:&|$)/, {
+    timeout: AFTER_GOTO_MS,
+  });
+  await expect(page.getByTestId('studio-list-title')).toBeVisible({ timeout: AFTER_GOTO_MS });
 
   // The server's draft review link (the CLI's and the MCP authoring tools'):
   // the package's object list with the pending changes open, and the request
   // dropped from the address so a refresh does not reopen it.
   await page.goto(`/studio/${SHOWCASE}/data?changes=review`);
-  await expect(page).toHaveURL(studioPath(SHOWCASE, 'metadata/object'));
-  await expect(page.getByRole('dialog').getByTestId('draft-changes-list')).toBeVisible();
+  await expect(page).toHaveURL(studioPath(SHOWCASE, 'metadata/object'), { timeout: AFTER_GOTO_MS });
+  await expect(page.getByRole('dialog').getByTestId('draft-changes-list')).toBeVisible({ timeout: AFTER_GOTO_MS });
   await expect(page).not.toHaveURL(/[?&]changes=/);
 });

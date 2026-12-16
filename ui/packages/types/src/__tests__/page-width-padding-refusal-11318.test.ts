@@ -18,8 +18,10 @@
  * declared neither, so on the tolerant face (`safeValidateSchema`) the fences
  * parsed green with the key kept by `.passthrough()`, and the strict authoring
  * face refused them only as a bare `unrecognized_keys`. `PageRenderer` has no
- * read for either key: its max-width class comes from `pageType` through
- * `getPageMaxWidth`, and its wrapper inset is fixed. An author following the
+ * read for either key: its max-width class comes from `pageType` (since
+ * ADR-0167, a 720 / 960px column derived from the blocks on a `utility`, `home`
+ * or `app` page, and `getPageMaxWidth` on the others), and its wrapper inset is
+ * fixed. An author following the
  * guide got a green validation and an unchanged page.
  *
  * ## The shape

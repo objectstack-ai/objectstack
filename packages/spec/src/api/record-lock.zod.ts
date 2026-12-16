@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
+import { RECORD_LOCKS_MAX_RECORD_IDS } from './record-lock-limit';
 
 /**
  * [ADR-0162 D9] The one lock read, owned by the data layer:
@@ -29,12 +30,9 @@ import { lazySchema } from '../shared/lazy-schema';
  * published: it answers for a pending request only.
  */
 
-/**
- * The most record ids one `POST /api/v1/data/{object}/locks` request carries.
- * A longer list is refused whole (`400 VALIDATION_ERROR`), never truncated. The
- * same bound as the approvals-family page read.
- */
-export const RECORD_LOCKS_MAX_RECORD_IDS = 200;
+// [#40029] Declared in the zod-free `./record-lock-limit`, so a browser's first
+// load reads it without this schema module; served from here as before.
+export { RECORD_LOCKS_MAX_RECORD_IDS } from './record-lock-limit';
 
 /**
  * Whose lock holds a locked record: `'record'`, its own state or its own

@@ -151,6 +151,8 @@ import { READ_FILE_MAX_BYTES, renderReadFile, type McpFileBridge } from './file-
 import { ReadFileExtractionBusyError } from '@objectstack/core/document-text';
 import { actionCallDoorFor, type McpActionCallDoor, type McpActionCallDoorFacts } from './action-confirmation-elicitation.js';
 import type { McpLatestPer } from './types.js';
+// [ADR-0151 D3 rule 3] The delete tools' caller gate: who the call runs as, judged first.
+import { DELETE_AI_SERVICE_ACCOUNT_REFUSED, judgeDeleteCaller, type McpCallerPrincipal } from './delete-caller-gate.js';
 // [#35145] `expand` and `related`: the relation reads, judged before any read.
 import {
   GET_RECORD_MAX_RELATED_LISTS,
@@ -356,6 +358,22 @@ export interface McpDataBridge {
   create(object: string, data: Record<string, unknown>): Promise<unknown>;
   update(object: string, id: string, data: Record<string, unknown>): Promise<unknown>;
   remove(object: string, id: string): Promise<unknown>;
+  /**
+   * [ADR-0151 D3 rule 3] Who this bridge runs its calls as, in the two members
+   * the delete tools judge ({@link McpCallerPrincipal}): read from the context
+   * the HOST admitted the caller as, never from anything a client sent.
+   * `undefined` when the bridge holds no principal.
+   *
+   * `delete_record` and `delete_records` ask it before anything else, and refuse
+   * an AI service account acting for itself (`principalKind: 'agent'`, no
+   * `onBehalfOf`) whatever the call sends ({@link deleteCallerRefusal}).
+   *
+   * OPTIONAL in the type, so a bridge written before it still compiles, but the
+   * delete tools fail CLOSED without it: a bridge that omits it, or answers
+   * `undefined`, has every call to either delete tool refused, and nothing is
+   * read or deleted. Every other tool is unaffected.
+   */
+  callerPrincipal?(): Promise<McpCallerPrincipal | undefined>;
   /**
    * GROUP BY aggregation through the ObjectQL engine's read path (RLS + the
    * FLS aggregate-input gate). OPTIONAL: a runtime that cannot route
@@ -1083,11 +1101,21 @@ async function resolveActionFace(
   return { address: { name: row.name, objectName: row.objectName, namespace: row.namespace } };
 }
 
-function systemObjectActionRefusal(actionName: string, objectName: string): string {
-  return (
-    `Action "${actionName}" on system object "${objectName}" is not exposed via MCP: a system object's action is ` +
-    'reachable only when its author exposed it to AI (ai.exposed) and list_actions lists it for you'
-  );
+/**
+ * `run_action`'s refusal of a system object's action its author did not
+ * expose to AI: `403 PERMISSION_DENIED` beside the sentence, the answer the
+ * runtime's `ai`-posture door, `resume_run` and the record tools' object guard
+ * ({@link objectGuardRefusal}) give for the same condition. An authorization
+ * verdict, never an argument fault, so an agent stops rather than retrying.
+ */
+function systemObjectActionRefusal(actionName: string, objectName: string): ObjectGuardRefusal {
+  return {
+    code: StandardErrorCode.enum.PERMISSION_DENIED,
+    status: 403,
+    message:
+      `Action "${actionName}" on system object "${objectName}" is not exposed via MCP: a system object's action is ` +
+      'reachable only when its author exposed it to AI (ai.exposed) and list_actions lists it for you',
+  };
 }
 
 function textResult(value: unknown) {
@@ -2214,6 +2242,9 @@ const DELETE_RECORD_TOOL = 'delete_record';
  *
  * What it is NOT, as on `run_action`: `confirm: true` is an unverifiable
  * caller claim. The gate makes forgetting loud; it does not prove a human.
+ * So an AI service account acting for itself, which no human stands behind,
+ * never reaches this gate: {@link deleteCallerRefusal} refuses it first,
+ * whatever it sends (ADR-0151 D3 rule 3).
  *
  * Scope, as decided: this tool only. REST `DELETE /api/v1/data/...` (the human
  * path) and `update_record` stay outside it, no object is exempt, and a future
@@ -2291,9 +2322,15 @@ function isDeleteConfirmed(request: AIActionConfirmation): boolean {
  * The ONE builder of the delete tools' confirmation refusal: the code, status
  * and `details` shape (`ActionConfirmationRequiredDetails`) `run_action`'s gate
  * answers, with `details.actionName` naming the tool the refused call
- * addressed. `delete_record` and `delete_records` differ only in the sentence.
+ * addressed. `delete_record` and `delete_records` differ only in the sentence;
+ * an AI service account's refusal adds `details.reason` ({@link deleteCallerRefusal}).
  */
-function deleteConfirmationRefusal(actionName: string, objectName: string, message: string): DeleteConfirmationRefusal {
+function deleteConfirmationRefusal(
+  actionName: string,
+  objectName: string,
+  message: string,
+  reason?: 'service_account',
+): DeleteConfirmationRefusal {
   return {
     code: ACTION_CONFIRMATION_REQUIRED,
     message,
@@ -2302,8 +2339,32 @@ function deleteConfirmationRefusal(actionName: string, objectName: string, messa
       actionName,
       objectName,
       confirmationMember: AI_ACTION_CONFIRMATION_MEMBER,
+      // Set only on the AI service account's refusal ({@link deleteCallerRefusal}),
+      // as `run_action` sets it: a refusal without it is the member gate's.
+      ...(reason !== undefined ? { reason } : {}),
     },
   };
+}
+
+/**
+ * [ADR-0151 D3 rule 3] The caller gate `delete_record` and `delete_records` ask
+ * FIRST, before their confirmation gate and before anything is read or
+ * deleted ({@link judgeDeleteCaller} holds the rule): an AI service account
+ * acting for itself is answered `run_action`'s refusal for such an account
+ * (`428 ACTION_CONFIRMATION_REQUIRED`, `details.reason: 'service_account'`),
+ * whatever the call sends; a bridge that cannot say who the call runs as is
+ * answered `501 NOT_IMPLEMENTED`. Returns `undefined` when the call may go on.
+ */
+async function deleteCallerRefusal(
+  bridge: McpDataBridge,
+  toolName: string,
+  objectName: string,
+  subject: string,
+): Promise<ThrownRefusalEnvelope | undefined> {
+  const verdict = await judgeDeleteCaller(bridge, toolName, objectName, subject);
+  if (verdict.kind === 'proceed') return undefined;
+  if (verdict.kind === 'unknown') return verdict.refusal;
+  return deleteConfirmationRefusal(toolName, objectName, verdict.message, 'service_account');
 }
 
 // ── delete_records: many rows of one object in one confirmed call (#30891) ──
@@ -5091,14 +5152,15 @@ export function registerObjectTools(
     // The two DELETE_* rule sentences ride on the tool description AND the
     // confirm member, so a client that shows only one of them still reads the
     // rule. The gate below is unchanged: a call without confirm: true is
-    // still refused.
+    // still refused. [ADR-0151 D3 rule 3] Ahead of it, an AI service account
+    // acting for itself is refused whatever it sends.
     server.registerTool(
       note('delete_record'),
       {
         description:
           'Delete a record by id. This is destructive. A call is REFUSED unless it also sends ' +
           'confirm: true; nothing is deleted on a refused call. ' +
-          `${DELETE_NAMED_RECORD_IS_APPROVAL} ${DELETE_AMBIGUOUS_ASKS_FIRST} ` +
+          `${DELETE_NAMED_RECORD_IS_APPROVAL} ${DELETE_AMBIGUOUS_ASKS_FIRST} ${DELETE_AI_SERVICE_ACCOUNT_REFUSED} ` +
           `${DELETE_RECYCLE_BIN_FACT} An answer without recycleBinEntryId was a permanent delete.`,
         inputSchema: strictToolInput(
           { surface: 'this delete_record call', aliases: { ...OBJECT_NAME_ALIASES, ...RECORD_ID_ALIASES } },
@@ -5126,11 +5188,17 @@ export function registerObjectTools(
         const { objectName, recordId } = args;
         const bad = guard(objectName);
         if (bad) return codedErrorResult(bad);
-        // The gate, before the bridge: a refused call reaches no bridge, so
-        // nothing is read or deleted whichever bridge serves this server.
-        const unconfirmed = recordDeleteConfirmationRefusal(objectName, recordId, args);
-        if (unconfirmed) return codedErrorResult(unconfirmed);
         try {
+          // [ADR-0151 D3 rule 3] Who the call runs as, first: an AI service
+          // account acting for itself is refused whatever it sends, and a
+          // bridge that cannot say fails closed ({@link deleteCallerRefusal}).
+          const account = await deleteCallerRefusal(bridge, 'delete_record', objectName, 'this record');
+          if (account) return codedErrorResult(account);
+          // The confirmation gate, before the bridge's delete: a refused call
+          // reaches no bridge member that reads or deletes a record, so
+          // nothing is read or deleted whichever bridge serves this server.
+          const unconfirmed = recordDeleteConfirmationRefusal(objectName, recordId, args);
+          if (unconfirmed) return codedErrorResult(unconfirmed);
           return textResult(await bridge.remove(objectName, recordId));
         } catch (err) {
           return landedWriteResultOrError(err, objectName, (e) => dataDoorErrorResult(e, 'delete_record', objectName, faultLogger));
@@ -5174,6 +5242,7 @@ export function registerObjectTools(
             + 'with a `preview` (how many match, sample ids); show it to the human and retry with confirm: true only '
             + `once they approve. A confirmed call deletes at most ${DELETE_RECORDS_MAX_PER_CALL} records (the answer's `
             + 'cap says), each under your permissions and the object\'s delete rules; refused records stay. '
+            + `${DELETE_AI_SERVICE_ACCOUNT_REFUSED} `
             + `${DELETE_RECYCLE_BIN_FACT} A deleted record not in the answer's recycleBinEntries was deleted permanently.`,
           inputSchema: strictToolInput(
             {
@@ -5232,6 +5301,12 @@ export function registerObjectTools(
             );
           }
           try {
+            // [ADR-0151 D3 rule 3] Who the call runs as, before the selection
+            // is read: an AI service account acting for itself is refused
+            // whatever it sends, with no preview, and a bridge that cannot say
+            // fails closed ({@link deleteCallerRefusal}).
+            const account = await deleteCallerRefusal(bridge, DELETE_RECORDS_TOOL, objectName, 'these records');
+            if (account) return codedErrorResult(account);
             const cap = deleteRecordsCap();
             if (recordIds !== undefined && new Set(recordIds).size > cap) {
               // Before any read: the read of a longer list would be the read
@@ -5490,7 +5565,7 @@ export function registerActionTools(
             // runs either way.
             const refusal = await bridge.capabilityRefusal?.(actionName, objectName);
             if (refusal) return errorResultWithCode(Object.assign(new Error(refusal.message), refusal));
-            return errorResult(systemObjectActionRefusal(actionName, objectName));
+            return codedErrorResult(systemObjectActionRefusal(actionName, objectName));
           }
         }
         const request = {

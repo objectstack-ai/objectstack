@@ -40,7 +40,7 @@
  * values are on the same contract.
  */
 
-import { isFileIdToken } from '@objectstack/spec/data';
+import { isFileIdToken } from '@objectstack/spec/browser-safe';
 // Deliberately from a module the package barrel does not re-export: the
 // published surface this card adds is `FileValueView.metadataRefused` alone.
 import { isFileRefusedValue } from './file-refused.js';

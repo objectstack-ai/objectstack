@@ -11,7 +11,7 @@
 
 import * as React from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { canonicalMetaUrlType } from '@objectstack/spec/shared';
+import { canonicalMetaUrlType } from '@objectstack/spec/browser-safe';
 import type { StudioPendingDrafts } from './studioItemDraftStatus.js';
 import { StudioRefusalStrip } from './StudioRefusalStrip.js';
 import type { StudioSavedDraft } from './StudioPillarKit.js';

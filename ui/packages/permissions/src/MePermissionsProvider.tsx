@@ -19,8 +19,8 @@ import type {
   PermissionCheckResult,
   FieldLevelPermission,
 } from '@object-ui/types';
-import { objectPermissionGrants, type ObjectPermissionVerbTarget } from '@objectstack/spec/security';
-import { SystemFieldName } from '@objectstack/spec/system';
+import { objectPermissionGrants, SystemFieldName } from '@objectstack/spec/browser-safe';
+import type { ObjectPermissionVerbTarget } from '@objectstack/spec/security';
 import type { MePermissionsResponse } from '@objectstack/spec/api';
 import { PermCtx, type PermissionContextValue } from './PermissionContext.js';
 import { createDiscardProofCache } from './discardProofCache.js';

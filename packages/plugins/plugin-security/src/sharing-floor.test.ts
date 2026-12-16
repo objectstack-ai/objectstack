@@ -23,7 +23,13 @@
  *    multi-environment host's own kernel is judged like any other;
  *  - the refusal holds on a LiteKernel as on an ObjectKernel;
  *  - only an enforcing service counts, and the engine's shape never lets a
- *    kernel without one pass.
+ *    kernel without one pass;
+ *  - a kernel that composes SecurityPlugin boots only if it dispatches its
+ *    boot-phase hooks, whatever its other options;
+ *  - an author `bypassObjects` entry never removes row scoping from an object
+ *    that has an owner, private or not, registered at boot (the boot is
+ *    refused) or later (its rows stay scoped); the platform's own entries and
+ *    an entry naming an object with no owner still bypass.
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -43,8 +49,9 @@ import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { SecurityPlugin } from './security-plugin.js';
-import { SecurityWithoutSharingError } from './index.js';
-import { isEnforcingSharingService, refuseSecurityWithoutSharing } from './sharing-floor.js';
+import { OwnedObjectBypassError } from '@objectstack/plugin-sharing';
+import { SecurityWithoutBootPhaseHooksError, SecurityWithoutSharingError } from './index.js';
+import { isEnforcingSharingService, refuseSecurityWithoutSharing, refuseWithheldBootPhaseHooks } from './sharing-floor.js';
 
 const OWNER = { type: 'lookup', reference: 'sys_user', label: 'Owner' } as const;
 
@@ -72,6 +79,22 @@ const LATE_PRIVATE_OBJECT = {
   fields: { title: { type: 'text', label: 'Title' }, owner_id: OWNER },
 };
 
+/** An org-readable object with an owner column that arrives after `bootstrap()`. */
+const LATE_READABLE_OWNED_OBJECT = {
+  name: 'floor_late_note',
+  label: 'Late note',
+  sharingModel: 'public_read',
+  fields: { title: { type: 'text', label: 'Title' }, owner_id: OWNER },
+};
+
+/** An object with no owner: `ownership: 'none'` keeps the registry from injecting `owner_id`. */
+const UNOWNED_OBJECT = {
+  name: 'floor_ledger',
+  label: 'Ledger',
+  ownership: 'none',
+  fields: { title: { type: 'text', label: 'Title' } },
+};
+
 const ORG = 'org_floor';
 const MEMBER_A = 'usr_floor_a';
 const MEMBER_B = 'usr_floor_b';
@@ -83,7 +106,7 @@ const MEMBER_SET = PermissionSetSchema.parse({
   name: 'floor_member',
   label: 'Floor member',
   objects: Object.fromEntries(
-    [PRIVATE_OBJECT, READABLE_OWNED_OBJECT, LATE_PRIVATE_OBJECT].map((o) => [
+    [PRIVATE_OBJECT, READABLE_OWNED_OBJECT, LATE_PRIVATE_OBJECT, LATE_READABLE_OWNED_OBJECT].map((o) => [
       o.name,
       { allowRead: true, allowCreate: true, allowEdit: false, allowDelete: false },
     ]),
@@ -96,6 +119,7 @@ const EXTERNAL_SET = PermissionSetSchema.parse({
   label: 'Floor external',
   objects: {
     [READABLE_OWNED_OBJECT.name]: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
+    [LATE_READABLE_OWNED_OBJECT.name]: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
   },
 });
 
@@ -157,7 +181,8 @@ function kernelResolverPlugin(): Plugin {
   };
 }
 
-const sharing = () => new SharingServicePlugin({ registerShareLinkRoutes: false });
+const sharing = (options: { bypassObjects?: string[] } = {}) =>
+  new SharingServicePlugin({ registerShareLinkRoutes: false, ...options });
 
 const kernels: Array<ObjectKernel | LiteKernel> = [];
 
@@ -172,8 +197,18 @@ afterEach(async () => {
 });
 
 /** Boots one kernel; resolves to the boot's error, or `undefined` when it booted. */
-async function boot(opts: { objects: unknown[]; extra?: Plugin[] }): Promise<{ kernel: ObjectKernel; err: unknown }> {
-  const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false } as never);
+async function boot(opts: {
+  objects: unknown[];
+  extra?: Plugin[];
+  bootPhaseHooks?: boolean;
+  rollbackOnFailure?: boolean;
+}): Promise<{ kernel: ObjectKernel; err: unknown }> {
+  const kernel = new ObjectKernel({
+    logger: { level: 'silent' },
+    gracefulShutdown: false,
+    ...(opts.bootPhaseHooks === undefined ? {} : { bootPhaseHooks: opts.bootPhaseHooks }),
+    ...(opts.rollbackOnFailure === undefined ? {} : { rollbackOnFailure: opts.rollbackOnFailure }),
+  } as never);
   kernels.push(kernel);
   await kernel.use(sqliteDriverPlugin());
   await kernel.use(new ObjectQLPlugin());
@@ -435,5 +470,159 @@ describe('only an enforcing sharing service counts', () => {
       const services = { ...(objectql ? { objectql } : {}), sharing: { byIdWriteGateInstalled: true } };
       expect(() => refuseSecurityWithoutSharing(ctxWith(services))).not.toThrow();
     }
+  });
+});
+
+/** Registers `objects` under a fresh app package after the boot, and creates their tables, as a package install does. */
+async function registerLate(kernel: ObjectKernel, objects: unknown[]): Promise<void> {
+  await kernel.getService<{ register(m: unknown): unknown }>('manifest').register({
+    id: 'test.sharing-floor.late',
+    namespace: 'floor',
+    version: '1.0.0',
+    type: 'app',
+    name: 'Late app',
+    objects,
+  });
+  await kernel.getService<ObjectQL>('objectql').syncSchemas();
+}
+
+describe('a kernel that composes SecurityPlugin boots only if it dispatches its boot-phase hooks', () => {
+  it('refuses a kernel built with bootPhaseHooks: false, sharing service mounted, naming the fix', async () => {
+    const { kernel, err } = await boot({ objects: [PRIVATE_OBJECT], extra: [sharing()], bootPhaseHooks: false });
+
+    expect(err).toBeInstanceOf(SecurityWithoutBootPhaseHooksError);
+    expect((err as Error).message).toContain('bootPhaseHooks: false');
+    expect(kernel.getState()).toBe('stopped');
+  });
+
+  it('refuses a kernel built with bootPhaseHooks: false and no sharing service', async () => {
+    const { kernel, err } = await boot({ objects: [], bootPhaseHooks: false });
+
+    expect(err).toBeInstanceOf(SecurityWithoutBootPhaseHooksError);
+    expect(kernel.getState()).toBe('stopped');
+  });
+
+  it('refuses a kernel built with bootPhaseHooks: false whatever its other options: rollbackOnFailure: false too', async () => {
+    const { kernel, err } = await boot({
+      objects: [PRIVATE_OBJECT],
+      extra: [sharing()],
+      bootPhaseHooks: false,
+      rollbackOnFailure: false,
+    });
+
+    expect(err).toBeInstanceOf(SecurityWithoutBootPhaseHooksError);
+    expect(kernel.getState()).toBe('stopped');
+  });
+
+  it('control: the same kernel with its boot-phase hooks dispatched boots, by default and when asked for', async () => {
+    for (const bootPhaseHooks of [undefined, true]) {
+      const { kernel, err } = await boot({ objects: [PRIVATE_OBJECT], extra: [sharing()], bootPhaseHooks });
+
+      expect(err).toBeUndefined();
+      expect(kernel.getState()).toBe('running');
+      expect(kernel.dispatchesBootPhaseHooks()).toBe(true);
+    }
+  });
+
+  it('a kernel is judged by its own answer: false or no reader refuses, true passes, a context with no kernel is not judged', () => {
+    const ctxOn = (kernel: unknown) => ({ getKernel: () => kernel }) as never;
+
+    expect(() => refuseWithheldBootPhaseHooks(ctxOn({ dispatchesBootPhaseHooks: () => false })))
+      .toThrow(SecurityWithoutBootPhaseHooksError);
+    expect(() => refuseWithheldBootPhaseHooks(ctxOn({}))).toThrow(SecurityWithoutBootPhaseHooksError);
+    // Control: a kernel that dispatches them passes, and a double with no kernel is not judged.
+    expect(() => refuseWithheldBootPhaseHooks(ctxOn({ dispatchesBootPhaseHooks: () => true }))).not.toThrow();
+    expect(() => refuseWithheldBootPhaseHooks(ctxOn(undefined))).not.toThrow();
+    expect(() => refuseWithheldBootPhaseHooks({} as never)).not.toThrow();
+  });
+});
+
+describe('an author bypassObjects entry never removes row scoping from an object that has an owner', () => {
+  it('refuses a boot whose entry names a private owned object registered at boot, naming the object and the fix', async () => {
+    const { kernel, err } = await boot({
+      objects: [PRIVATE_OBJECT],
+      extra: [sharing({ bypassObjects: [PRIVATE_OBJECT.name] })],
+    });
+
+    expect(err).toBeInstanceOf(OwnedObjectBypassError);
+    expect((err as OwnedObjectBypassError).objects).toEqual([PRIVATE_OBJECT.name]);
+    expect((err as Error).message).toContain(`'${PRIVATE_OBJECT.name}'`);
+    expect((err as Error).message).toContain('Remove it from bypassObjects');
+    expect(kernel.getState()).toBe('stopped');
+  });
+
+  it('refuses a boot whose entry names an org-readable owned object registered at boot', async () => {
+    const { kernel, err } = await boot({
+      objects: [READABLE_OWNED_OBJECT, UNOWNED_OBJECT],
+      extra: [sharing({ bypassObjects: [READABLE_OWNED_OBJECT.name, UNOWNED_OBJECT.name] })],
+    });
+
+    expect(err).toBeInstanceOf(OwnedObjectBypassError);
+    expect((err as OwnedObjectBypassError).objects).toEqual([READABLE_OWNED_OBJECT.name]);
+    expect(kernel.getState()).toBe('stopped');
+  });
+
+  it('an owned private object registered after the boot that an entry names: a member reads only their own row', async () => {
+    const { kernel, err } = await boot({
+      objects: [],
+      extra: [sharing({ bypassObjects: [LATE_PRIVATE_OBJECT.name] })],
+    });
+    expect(err).toBeUndefined();
+    const ql = kernel.getService<ObjectQL>('objectql');
+    const as = await seedPeople(ql);
+    await registerLate(kernel, [LATE_PRIVATE_OBJECT]);
+    const ids = await seedOwnedRows(ql, LATE_PRIVATE_OBJECT.name);
+
+    expect(await listedIds(ql, LATE_PRIVATE_OBJECT.name, as[MEMBER_A])).toEqual([ids[MEMBER_A]]);
+    expect(await ql.findOne(LATE_PRIVATE_OBJECT.name, { where: { id: ids[MEMBER_B] }, context: as[MEMBER_A] } as never)).toBeNull();
+    // Control: the rows are there, and the system context reads all of them.
+    expect(await listedIds(ql, LATE_PRIVATE_OBJECT.name, SYS)).toEqual(Object.values(ids).sort());
+  });
+
+  it('an org-readable owned object registered after the boot that an entry names: an external reads only the rows it owns', async () => {
+    const { kernel, err } = await boot({
+      objects: [],
+      extra: [sharing({ bypassObjects: [LATE_READABLE_OWNED_OBJECT.name] })],
+    });
+    expect(err).toBeUndefined();
+    const ql = kernel.getService<ObjectQL>('objectql');
+    const as = await seedPeople(ql);
+    await registerLate(kernel, [LATE_READABLE_OWNED_OBJECT]);
+    const ids = await seedOwnedRows(ql, LATE_READABLE_OWNED_OBJECT.name);
+    const service = kernel.getService<{ buildReadFilter(o: string, c: unknown): Promise<unknown> }>('sharing');
+
+    expect(await listedIds(ql, LATE_READABLE_OWNED_OBJECT.name, as[EXTERNAL])).toEqual([ids[EXTERNAL]]);
+    expect(await service.buildReadFilter(LATE_READABLE_OWNED_OBJECT.name, { principalKind: 'guest' })).toEqual({ id: '__deny_all__' });
+    // Control: the object's own model stands for a member.
+    expect(await listedIds(ql, LATE_READABLE_OWNED_OBJECT.name, as[MEMBER_A])).toEqual(Object.values(ids).sort());
+  });
+
+  it('control: an entry naming an object with no owner still bypasses, and that boot is not refused', async () => {
+    const { kernel, err } = await boot({
+      objects: [UNOWNED_OBJECT],
+      extra: [sharing({ bypassObjects: [UNOWNED_OBJECT.name] })],
+    });
+    expect(err).toBeUndefined();
+    expect(kernel.getService<ObjectQL>('objectql').getSchema(UNOWNED_OBJECT.name)?.fields?.owner_id).toBeUndefined();
+    const service = kernel.getService<{ buildReadFilter(o: string, c: unknown): Promise<unknown> }>('sharing');
+
+    expect(await service.buildReadFilter(UNOWNED_OBJECT.name, { principalKind: 'guest' })).toBeNull();
+  });
+
+  it('control: the same object with no entry is scoped for a guest', async () => {
+    const { kernel, err } = await boot({ objects: [UNOWNED_OBJECT], extra: [sharing()] });
+    expect(err).toBeUndefined();
+    const service = kernel.getService<{ buildReadFilter(o: string, c: unknown): Promise<unknown> }>('sharing');
+
+    expect(await service.buildReadFilter(UNOWNED_OBJECT.name, { principalKind: 'guest' })).toEqual({ id: '__deny_all__' });
+  });
+
+  it('control: a platform bypass entry still abstains, also when an author entry repeats it', async () => {
+    const { kernel, err } = await boot({ objects: [], extra: [sharing({ bypassObjects: ['sys_user'] })] });
+    expect(err).toBeUndefined();
+    const service = kernel.getService<{ buildReadFilter(o: string, c: unknown): Promise<unknown> }>('sharing');
+
+    expect(await service.buildReadFilter('sys_user', { principalKind: 'guest' })).toBeNull();
+    expect(await service.buildReadFilter('sys_record_share', { principalKind: 'guest' })).toBeNull();
   });
 });

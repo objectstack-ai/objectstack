@@ -2,6 +2,10 @@
   "description": "Ratchet of every AUTHORABLE key in one category of the spec — what a metadata author may write, which for this platform IS the third-party API. Sharded by category (#5837) so two PRs touching different categories never share a file; the gate reads the whole authorable-surface/ directory as ONE set, so deleting a shard deletes its keys exactly as deleting lines did. Auto-updated on additions (commit the change). A key that disappears without a tombstone fails gen:schema, because these schemas are not .strict() and Zod would silently strip it. \"[RETIRED]\" marks a tombstoned key that still rejects with an upgrade prescription. See #3855, ADR-0059 §5.",
   "category": "kernel",
   "keys": [
+    "kernel/AgentChain:agentId",
+    "kernel/AgentChain:length",
+    "kernel/AgentChain:rootRunId",
+    "kernel/AgentChain:runId",
     "kernel/ArtifactChecksum:algorithm",
     "kernel/ArtifactChecksum:files",
     "kernel/ArtifactFileEntry:category",
@@ -170,6 +174,7 @@
     "kernel/ExecutionContext:accessToken",
     "kernel/ExecutionContext:accessible_org_ids",
     "kernel/ExecutionContext:actor",
+    "kernel/ExecutionContext:agentChain",
     "kernel/ExecutionContext:approvalRestoreFlowName",
     "kernel/ExecutionContext:approvalRestoreRequestId",
     "kernel/ExecutionContext:attributedUserId",

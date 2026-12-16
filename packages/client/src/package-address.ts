@@ -49,7 +49,9 @@
  * grammar at the door, which answers it as it answers that bare path.
  *
  * The namespace grammar, the `_env` segment and the door literals are the
- * spec's one declaration (`@objectstack/spec/kernel`, `address-grammar.ts`).
+ * spec's one declaration (`@objectstack/spec/kernel`, `address-grammar.ts`),
+ * imported through the zod-free `./browser-safe` entry that serves the same
+ * objects (#40029).
  * The two sub-resource sets below are the doors' readings, which no spec
  * constant spells; `package-addressing.test.ts` holds each equal to the server's
  * own (the metadata protocol's export, and the `/automation/:name/…` rows of the
@@ -61,7 +63,7 @@ import {
   NAMESPACE_PATTERN,
   NAMESPACE_POSITION_LITERALS,
   type AddressDoor,
-} from '@objectstack/spec/kernel';
+} from '@objectstack/spec/browser-safe';
 import type { PackageScopedHolder } from '@objectstack/core';
 
 /**

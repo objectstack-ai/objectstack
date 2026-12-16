@@ -18,21 +18,25 @@
 import { describe, expect, it } from 'vitest';
 
 import * as BrowserSafe from './index';
+import * as Api from '../api/index';
 import * as Automation from '../automation/index';
 import * as Data from '../data/index';
 import * as Identity from '../identity/index';
 import * as Kernel from '../kernel/index';
 import * as MetaSpelling from '../meta-spelling/index';
+import * as Security from '../security/index';
 import * as Shared from '../shared/index';
 import * as System from '../system/index';
 import * as Ui from '../ui/index';
 
 const HOMES: Readonly<Record<string, Record<string, unknown>>> = {
+  '@objectstack/spec/api': Api,
   '@objectstack/spec/automation': Automation,
   '@objectstack/spec/data': Data,
   '@objectstack/spec/identity': Identity,
   '@objectstack/spec/kernel': Kernel,
   '@objectstack/spec/meta-spelling': MetaSpelling,
+  '@objectstack/spec/security': Security,
   '@objectstack/spec/shared': Shared,
   '@objectstack/spec/system': System,
   '@objectstack/spec/ui': Ui,
@@ -44,10 +48,10 @@ describe('@objectstack/spec/browser-safe', () => {
   it('serves the names the console first load reads (positive control: the list is not empty)', () => {
     // A barrel that silently exported nothing would pass the identity loop
     // below vacuously; these are names the card names.
-    for (const name of ['resolveI18nLabel', 'normalizeFilterOperator', 'VIEW_FILTER_OPERATORS', 'PLATFORM_LOCALE_TAGS', 'expandServedViewContainer', 'isViewFilterOrGroup', 'isDateMacroToken', 'isContextToken', 'isMultiValueField', 'parseFilterAST', 'isFilterAST']) {
+    for (const name of ['resolveI18nLabel', 'normalizeFilterOperator', 'VIEW_FILTER_OPERATORS', 'PLATFORM_LOCALE_TAGS', 'expandServedViewContainer', 'isViewFilterOrGroup', 'isDateMacroToken', 'isContextToken', 'isMultiValueField', 'parseFilterAST', 'isFilterAST', 'FIELD_TYPES', 'ACTION_LOCATIONS', 'DATA_EVENT_TYPES', 'customizationPackageId', 'validateObjectNamespacePrefix', 'objectPermissionGrants', 'isValueDomainMember', 'PAGE_TEMPLATE_SLOTS', 'expressionBindableTextKeysFor', 'createEvalUser', 'isCustomizationPackage', 'BOOLEAN_VALUE_TYPES', 'compileListViewGroupRowsQuery', 'matchesLikePattern', 'FILTER_OPERATORS', 'resolveObjectPermissionVerb', 'RECORD_LOCKS_MAX_RECORD_IDS', 'isPackageSlottedMetaType', 'RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES']) {
       expect(names).toContain(name);
     }
-    expect(names.length).toBeGreaterThanOrEqual(83);
+    expect(names.length).toBeGreaterThanOrEqual(153);
   });
 
   it.each(names)('%s is the same object its home subpath serves', (name) => {
@@ -58,6 +62,39 @@ describe('@objectstack/spec/browser-safe', () => {
     for (const [sub, mod] of homes) {
       expect(mod[name], `${name} via ${sub}`).toBe(value);
     }
+  });
+
+  it('each enum twin is the array its enum is built from: same values, same order, and the enum still refuses as before', () => {
+    // One declaration of the values: the schema's `options` read back the array,
+    // so a value added to the array is a value the schema accepts, and nothing else.
+    const twins: ReadonlyArray<readonly [string, readonly string[], readonly string[]]> = [
+      ['FIELD_TYPES', BrowserSafe.FIELD_TYPES, Data.FieldType.options],
+      ['FEED_ITEM_TYPES', BrowserSafe.FEED_ITEM_TYPES, Data.FeedItemType.options],
+      ['FEED_FILTER_MODES', BrowserSafe.FEED_FILTER_MODES, Data.FeedFilterMode.options],
+      ['DROPPED_FIELDS_REASONS', BrowserSafe.DROPPED_FIELDS_REASONS, Data.DroppedFieldsEventSchema.shape.reason.options],
+      ['DATA_EVENT_TYPES', BrowserSafe.DATA_EVENT_TYPES, Api.DataEventType.options],
+      ['BULK_DATA_EVENT_TYPES', BrowserSafe.BULK_DATA_EVENT_TYPES, Api.BulkDataEventType.options],
+      ['STANDARD_ERROR_CODES', BrowserSafe.STANDARD_ERROR_CODES, Api.StandardErrorCode.options],
+      ['ACTION_LOCATIONS', BrowserSafe.ACTION_LOCATIONS, Ui.ActionLocationSchema.options],
+      ['PAGE_COMPONENT_ACTION_LOCATIONS', BrowserSafe.PAGE_COMPONENT_ACTION_LOCATIONS, Ui.PageComponentActionLocationSchema.options],
+      ['INSTALL_MODES', BrowserSafe.INSTALL_MODES, Kernel.InstallModeSchema.options],
+    ];
+    for (const [name, twin, options] of twins) {
+      expect(twin.length, name).toBeGreaterThan(0);
+      expect([...options], name).toEqual([...twin]);
+    }
+    // The page-component set is the shared set less `selection`, filtered, not copied.
+    expect(BrowserSafe.PAGE_COMPONENT_ACTION_LOCATIONS).toEqual(BrowserSafe.ACTION_LOCATIONS.filter((l) => l !== 'selection'));
+    expect(Object.isFrozen(BrowserSafe.PAGE_COMPONENT_ACTION_LOCATIONS)).toBe(true);
+    // The error maps the enums carried before are still theirs.
+    const selection = Ui.PageComponentActionLocationSchema.safeParse('selection');
+    expect(selection.success).toBe(false);
+    expect(selection.error?.issues[0]?.message).toMatch(/`selection` is not a location an action written on a page component takes/);
+    const retired = Ui.PageComponentActionLocationSchema.safeParse('list_toolbar');
+    expect(retired.error?.issues[0]?.message).toMatch(/`list_toolbar` became `list`/);
+    expect(Ui.ActionLocationSchema.safeParse('global_nav').error?.issues[0]?.message).toMatch(/`global_nav` was removed/);
+    expect(Api.StandardErrorCode.safeParse('CONCURRENT_LIMIT_EXCEEDED').error?.issues[0]?.message).toMatch(/RATE_LIMIT_EXCEEDED/);
+    expect(Api.StandardErrorCode.enum.INVALID_FILTER).toBe('INVALID_FILTER');
   });
 
   it('the moved view filter-operator vocabulary still answers through ./ui unchanged', () => {

@@ -336,8 +336,8 @@ export const fieldForm = defineMetadataForm({
         // retired, so a select now spells every value: the union that kept it
         // off this form (ruling record 5861442317, "no registered widget spells
         // this union") is gone. Same gate as the relationship keys above;
-        // unset keeps the form factor picked from the child's shape.
-        { field: 'inlineEdit', type: 'select', visibleWhen: "data.type in ['lookup','master_detail']", helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: picked from this object's fields.", options: [
+        // unset is `'grid'`, whatever the child's fields.
+        { field: 'inlineEdit', type: 'select', visibleWhen: "data.type in ['lookup','master_detail']", helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: Grid, whatever this object's fields.", options: [
           { label: 'Grid (edit rows in a table)', value: 'grid' },
           { label: 'Form (open each row in its full form)', value: 'form' },
         ] },

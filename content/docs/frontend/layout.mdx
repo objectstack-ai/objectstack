@@ -264,7 +264,7 @@ renders a button with no text.
   children: SchemaNode,            // Main page content
 
   // Layout
-  pageType?: 'record' | 'home' | 'app' | 'utility' | 'list',  // default 'record'; sets the max width and who draws the heading
+  pageType?: 'record' | 'home' | 'app' | 'utility' | 'list',  // default 'record'; sets the width rule and who draws the heading
   // NO `maxWidth` — refused by name (objectui#11318); use `pageType`, or a `container` in `children`
   // NO `padding` — refused by name (objectui#11318); put a `container` with `padding` in `children`
 
@@ -275,10 +275,16 @@ renders a button with no text.
 
 ### Content Width
 
-A `page` node has no `maxWidth` key. **`pageType`** sets how wide the page's content may
-grow: `utility` is the narrowest and suits settings and forms, `record` (the default),
-`list` and `app` share a wider cap, and `home` is the widest. `getPageMaxWidth` in
-`packages/components/src/renderers/layout/page.tsx` holds the mapping.
+A `page` node has no `maxWidth` key. **`pageType`** picks the width rule (ADR-0167).
+`utility`, `home` and `app` are **column pages**: the title and the content sit in one
+centred column, 720px wide, or 960px when the page holds a table anywhere in its tree, a
+table in a hidden tab included. The width is derived from the blocks, never authored;
+`pageColumnWidth` in `packages/components/src/renderers/layout/page-block-span.ts` derives
+it. `record` (the default) and `list` keep a width cap, and so does a source page
+(`kind: 'html'` or `'react'`) of a column type, which keeps its type's cap;
+`getPageMaxWidth` in `packages/components/src/renderers/layout/page.tsx` holds those caps.
+On a column page the `title` is the column's one `h1`, 24px semibold (20px below 768px),
+and the side padding is 16px below 768px and 24px from 768px up.
 
 ```json
 {
@@ -292,8 +298,8 @@ grow: `utility` is the narrowest and suits settings and forms, `record` (the def
 }
 ```
 
-A page laid out in `regions` can drop the cap altogether: a `main` region declared
-`width: 'full'` makes the page full-bleed. That is the only `width` a `main` region takes.
+A page laid out in `regions` can drop the column or the cap altogether: a `main` region
+declared `width: 'full'` makes the page full-bleed, and it is the one way out of the column. That is the only `width` a `main` region takes.
 The template decides how wide `main` is (the space `sidebar` and `aside` leave, or one grid
 cell on `dashboard`), so `'small'`, `'medium'` and `'large'` on `main` are refused at that
 region's `width`, as `@objectstack/spec` refuses them. Other regions keep all four values.
@@ -302,7 +308,7 @@ region's `width`, as `@objectstack/spec` refuses them. Other regions keep all fo
 block, so a `title` on a page with no `pageType` draws no heading. That is one more reason
 the settings page above says `utility`.
 
-For a column narrower than the page's cap, wrap the content in a `container` and set
+For a column narrower than the page's own column or cap, wrap the content in a `container` and set
 **its** `maxWidth`. That key is a `container` member, and the
 [Container reference](/docs/ui) lists its values:
 
@@ -505,7 +511,7 @@ Omit `sidebar` and the content fills the width under the top bar.
 
 ### Settings Page with Tabs
 
-A settings page is a `utility` page, which gives it the narrowest content width (see
+A settings page is a `utility` page, which draws it in the 720px content column (see
 [Content Width](#content-width)):
 
 ```json
@@ -798,7 +804,7 @@ are **action ids** resolved from the object's own actions metadata, not nodes
 
 Give forms and reading content a narrow column: a `container` with its own `maxWidth`,
 inside the page. ⛔ Not `maxWidth` on the `page` node, which is refused by name
-(objectui#11318); the page's own cap comes from `pageType` (see [Content Width](#content-width)).
+(objectui#11318); the page's own column or cap comes from `pageType` (see [Content Width](#content-width)).
 
 ```json
 {

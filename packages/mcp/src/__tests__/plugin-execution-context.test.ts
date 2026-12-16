@@ -318,6 +318,7 @@ describe('[#31605] the stdio principal reaches the bridged AI tools and the tool
     expect(executed).toHaveLength(1);
     expect(executed[0]!.context).toEqual({
       actor: { id: 'u_stdio', positions: ['sales_rep'], permissions: ['records:read'] },
+      principalKind: 'human',
     });
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({ door: 'mcp', transport: 'stdio', toolName: 'summarize_pipeline' });
@@ -325,6 +326,46 @@ describe('[#31605] the stdio principal reaches the bridged AI tools and the tool
     // Once for the interceptor's principal, once for the tool's context: the
     // identity is never cached across calls (ADR-0101 D1).
     expect(resolveAuthzContextMock.mock.calls.length - before).toBe(2);
+  });
+
+  it('an AI service account\'s key: the bridged tool is told principalKind agent, with no onBehalfOf (ADR-0151 D3)', async () => {
+    const executed: Array<ToolExecutionContext | undefined> = [];
+    const toolRegistry = {
+      getAll: () => [AI_TOOL],
+      async execute(call: ToolCallPart, context?: ToolExecutionContext) {
+        executed.push(context);
+        return { type: 'tool-result', toolCallId: call.toolCallId, toolName: call.toolName, output: { type: 'text', value: 'ok' } };
+      },
+    };
+    // The shared resolver marks an account's key on its grants; the REAL
+    // assembler turns that into the context's kind.
+    resolveAuthzContextMock.mockImplementation(async () => ({ ...AUTHZ, userId: 'u_ai_account', principalKind: 'agent' }));
+    try {
+      const { ctx } = createHarness({ ai: { toolRegistry } });
+      await startStdio(ctx);
+      const runtime = (ctx.registerService.mock.calls.find((c: unknown[]) => c[0] === 'mcp') as unknown[])[1] as InstanceType<
+        typeof MCPServerRuntime
+      >;
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      await runtime.server.connect(serverSide);
+      const client = new Client({ name: 'stdio-account-kind-pin', version: '0.0.0' });
+      await client.connect(clientSide);
+      try {
+        const answer = await client.callTool({ name: 'summarize_pipeline', arguments: {} });
+        expect(answer.isError).toBeFalsy();
+      } finally {
+        await client.close();
+      }
+    } finally {
+      resolveAuthzContextMock.mockImplementation(async () => ({ ...AUTHZ }));
+    }
+
+    expect(executed).toHaveLength(1);
+    expect(executed[0]).toEqual({
+      actor: { id: 'u_ai_account', positions: ['sales_rep'], permissions: ['records:read'] },
+      principalKind: 'agent',
+    });
+    expect(executed[0]).not.toHaveProperty('onBehalfOf');
   });
 });
 

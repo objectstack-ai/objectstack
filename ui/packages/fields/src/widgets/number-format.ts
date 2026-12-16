@@ -29,7 +29,8 @@
  */
 
 import type { FieldMetadata } from '@object-ui/types';
-import { resolveFieldScale, percentScaleOf, type PercentScale } from '@objectstack/spec/data';
+import { resolveFieldScale, percentScaleOf } from '@objectstack/spec/browser-safe';
+import type { PercentScale } from '@objectstack/spec/data';
 import { formatDisplayNumber } from '@object-ui/i18n';
 import { currencyFractionDigits } from '../currency.js';
 

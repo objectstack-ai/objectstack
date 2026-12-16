@@ -9,8 +9,10 @@
  * hooks on its write-back object. When a save of a record of that object
  * passes the checks of ADR-0165 D2, the hook hands the host's agent-run
  * dispatcher (`IAgentRunDispatcher`, `@objectstack/spec/contracts`) a small
- * message — the agent, the object, the record id, the event and the
- * organization — once the save's unit of work commits, and returns. The save
+ * message — the agent, the object, the record id, the event, the
+ * organization and the agent chain the write carried — once the save's unit
+ * of work commits, and returns. A save the chain's bounds stop (D6) hands over
+ * a refusal in its place. The save
  * never waits for the model, and nothing a dispatcher does fails the save.
  *
  * ## Where it binds at all (D2 line 1, D3)
@@ -56,10 +58,19 @@
  *     (`RecordChangeTrigger.conditionRoots`). A condition that cannot be
  *     evaluated is a fault, never a pass: nothing is dispatched, and the fault
  *     is logged with its source;
- *  7. the bounds of D6 — asked last, by the agent chain's own change, which
- *     also declares the refusal a bound hands over in place of a dispatch.
- *     No bound exists yet: nothing here reads a chain, so no message carries
- *     one and no hand-over is ever refused.
+ *  7. the bounds of D6 — asked last, on the chain the write carried
+ *     (`provenance.agentChain`, {@link agentChainBoundOf}): not the agent
+ *     the chain names as its nearest run (bound 1, the nearest run only), and
+ *     not past {@link AGENT_CHAIN_MAX_RUNS} runs (bound 2). A save a bound
+ *     stops is not dropped: a refusal naming the bound is handed over in
+ *     place of the message, after the commit, so the host records it. A
+ *     write with no chain is bounded by neither; a chain that is there and
+ *     malformed hands over nothing and is logged (failing closed: reading it
+ *     as no chain would restart the count). The third bound, the rate, is
+ *     the host's, asked at the start of the run.
+ *
+ * A message a chained write starts carries that chain (`chain`), which the
+ * host continues for the run it starts.
  *
  * ## After the commit, at most once (D3)
  *
@@ -76,8 +87,15 @@
 import type { HookContext } from '@objectstack/spec/data';
 import { AUDIT_FIELD_DEFS, COMPUTED_VALUE_TYPES } from '@objectstack/spec/data';
 import { AGENT_TRIGGER_EVENTS } from '@objectstack/spec/ai';
-import type { AgentRunDispatch, IAgentRunDispatcher } from '@objectstack/spec/contracts';
-import { agentSwitchedOff } from '@objectstack/core';
+import {
+    AGENT_CHAIN_MAX_RUNS,
+    type AgentRunChain,
+    type AgentRunDispatch,
+    type AgentRunRefusal,
+    type AgentRunRefusalBound,
+    type IAgentRunDispatcher,
+} from '@objectstack/spec/contracts';
+import { agentSwitchedOff, readAgentChain } from '@objectstack/core';
 
 import type { RecordChangeDataEngine, TriggerLogger } from './record-change-trigger.js';
 
@@ -211,6 +229,22 @@ export function agentTriggerBindingOf(item: unknown): { binding?: AgentTriggerBi
         },
     };
 }
+
+/**
+ * [ADR-0165 D6] The bound that stops `agent` from starting off a write whose
+ * chain is `chain`, asked in order: `'same_agent'` when the chain's nearest
+ * run ran this agent (bound 1, the nearest run only, so A then B then A is a
+ * hand-over back), `'chain_cap'` when the chain already holds
+ * {@link AGENT_CHAIN_MAX_RUNS} runs (bound 2); `undefined` when neither holds.
+ */
+export function agentChainBoundOf(chain: AgentRunChain, agent: string): AgentRunRefusalBound | undefined {
+    if (chain.agentId === agent) return 'same_agent';
+    if (chain.length >= AGENT_CHAIN_MAX_RUNS) return 'chain_cap';
+    return undefined;
+}
+
+/** What the hook hands over after the commit: a message, or a refusal in its place. */
+type HandOver = { readonly dispatch: AgentRunDispatch } | { readonly refuse: AgentRunRefusal };
 
 /** The data-engine hook events an `on` word binds. */
 export function agentTriggerHookEvents(on: AgentTriggerOn): string[] {
@@ -393,7 +427,7 @@ export class AgentRecordTrigger {
 
     /**
      * The hook body for one bound trigger: the per-save checks of D2 (lines 3
-     * to 6), then the hand-over after the commit. Never throws: a failure here
+     * to 7), then the hand-over after the commit. Never throws: a failure here
      * is logged and the save goes on.
      */
     private async onSave(binding: AgentTriggerBinding, ctx: HookContext): Promise<void> {
@@ -410,9 +444,17 @@ export class AgentRecordTrigger {
             if (event === 'update' && !changedBeyondWriteBack(ctx, binding.field, this.declaredFields(binding.object))) return;
             // Line 6: the condition holds.
             if (binding.condition !== undefined && !(await this.conditionHolds(binding, ctx))) return;
-            // Line 7 (ADR-0165 D6): the chain's bounds are asked here, last, by
-            // the chain's own change, which hands over a refusal in place of
-            // the dispatch below. No chain is read yet.
+            // Line 7 (ADR-0165 D6): the chain's bounds, asked last.
+            const reading = readAgentChain(ctx.provenance?.agentChain);
+            if (reading.kind === 'malformed') {
+                this.logError(
+                    `[agent-trigger] agent '${binding.agent}': the ${event} of '${binding.object}' carried an agent chain that is `
+                        + 'not one (rootRunId, runId and agentId non-blank, length a whole number of at least 1), so its bounds '
+                        + 'cannot be asked and nothing was handed over',
+                );
+                return;
+            }
+            const chain = reading.kind === 'chain' ? reading.chain : undefined;
             const recordId = this.recordIdOf(ctx);
             if (recordId === undefined) {
                 this.logger.warn(
@@ -426,8 +468,15 @@ export class AgentRecordTrigger {
                 recordId,
                 event,
                 ...(nonEmpty(session.organizationId) !== undefined ? { organizationId: session.organizationId } : {}),
+                ...(chain !== undefined ? { chain } : {}),
             };
-            this.engine.runAfterOpenUnitsCommit(() => this.handOver(message));
+            // A bound hands over a refusal in place of the message: the same
+            // ids, the chain, and the bound that refused.
+            const bound = chain !== undefined ? agentChainBoundOf(chain, binding.agent) : undefined;
+            const handOver: HandOver = bound !== undefined && chain !== undefined
+                ? { refuse: { ...message, chain, bound } }
+                : { dispatch: message };
+            this.engine.runAfterOpenUnitsCommit(() => this.handOver(handOver));
         } catch (err) {
             this.logError(`[agent-trigger] agent '${binding.agent}' was not handed over: ${(err as Error)?.message ?? String(err)}`);
         }
@@ -435,11 +484,14 @@ export class AgentRecordTrigger {
 
     /**
      * After the commit: ask the disable switch (D2 line 2), then hand the
-     * message to the dispatcher. A switched-off agent hands nothing over; a
-     * ledger that cannot be read hands nothing over either, and says so. A
-     * dispatcher's throw or rejection is logged, never raised.
+     * message — or, when a bound of D6 stopped the save, the refusal in its
+     * place — to the dispatcher. A switched-off agent hands nothing over, not
+     * even a refusal (its save failed line 2, so no run was stopped by a
+     * bound); a ledger that cannot be read hands nothing over either, and
+     * says so. A dispatcher's throw or rejection is logged, never raised.
      */
-    private handOver(message: AgentRunDispatch): void {
+    private handOver(handOver: HandOver): void {
+        const message = 'refuse' in handOver ? handOver.refuse : handOver.dispatch;
         void Promise.resolve()
             .then(async () => {
                 let off: boolean;
@@ -456,12 +508,25 @@ export class AgentRecordTrigger {
                     this.logger.debug?.(`[agent-trigger] agent '${message.agent}' is switched off — nothing handed over`);
                     return;
                 }
-                await this.dispatcher.dispatch(message);
+                if ('refuse' in handOver) {
+                    this.logger.debug?.(
+                        `[agent-trigger] agent '${message.agent}' refused by the agent chain's ${handOver.refuse.bound} bound — refusal handed over`,
+                    );
+                    if (typeof this.dispatcher.refuse !== 'function') {
+                        throw new TypeError('the registered dispatcher has no `refuse` member, so the refusal cannot be recorded');
+                    }
+                    await this.dispatcher.refuse(handOver.refuse);
+                    return;
+                }
+                await this.dispatcher.dispatch(handOver.dispatch);
             })
             .catch((err: unknown) => {
+                const what = 'refuse' in handOver
+                    ? `refusal (${handOver.refuse.bound}) was not recorded`
+                    : 'run is not retried';
                 this.logError(
                     `[agent-trigger] the agent-run dispatcher failed for agent '${message.agent}' on '${message.object}' ${message.recordId}: `
-                        + `${(err as Error)?.message ?? String(err)} — the save stands; this run is not retried`,
+                        + `${(err as Error)?.message ?? String(err)} — the save stands; this ${what}`,
                 );
             });
     }

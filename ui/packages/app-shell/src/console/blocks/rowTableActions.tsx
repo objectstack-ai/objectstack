@@ -50,7 +50,7 @@ import {
 } from '@object-ui/components';
 import { selectElementApiPath, useAction, usePredicateScope } from '@object-ui/react';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
-import { navigationTargetRefusal } from '@objectstack/spec/ui';
+import { navigationTargetRefusal } from '@objectstack/spec/browser-safe';
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);

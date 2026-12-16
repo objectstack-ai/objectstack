@@ -442,8 +442,12 @@ describe('FilterValuePanel — option chips are coloured only when declared (obj
     expect(chip('Won').className).not.toMatch(
       /(^|\s)(dark:)?(bg|text|border)-(gray|red|orange|yellow|green|blue|indigo|purple|pink)-\d/,
     );
-    expect(chip('Critical').className).toContain('bg-red-50');
-    expect(chip('Critical').className).toContain('dark:bg-red-950/40');
+    // `red` is a status family: it draws the danger tone pair, whose theme
+    // tokens cover light and dark with no `dark:` class and no palette class.
+    expect(chip('Critical').className).toContain('bg-danger-subtle text-danger-subtle-foreground');
+    expect(chip('Critical').className).not.toMatch(
+      /(^|\s)(dark:)?(bg|text|border)-(gray|red|orange|yellow|green|blue|indigo|purple|pink)-\d/,
+    );
   });
 });
 

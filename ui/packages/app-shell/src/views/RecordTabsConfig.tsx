@@ -71,7 +71,11 @@ import { CSS } from '@dnd-kit/utilities';
 import { Eye, EyeOff, GripVertical, LayoutPanelTop, Lock, Pencil } from 'lucide-react';
 import { Button, Input, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { isRecordPageBuiltinTab, readRelatedListsArrangement, relatedListEntryName } from '@objectstack/spec/data';
+import {
+  isRecordPageBuiltinTab,
+  readRelatedListsArrangement,
+  relatedListEntryName,
+} from '@objectstack/spec/browser-safe';
 import { useDesignMode, useDesignModeActive, useDesignModeRefusal } from '../layout/designMode.js';
 import { useDesignModeObjectChange, withoutGroupMarks, type ObjectChangeSaveDoors } from '../layout/designModeObjectSave.js';
 import { objectChangeKey, type ObjectChange } from '../layout/designModeObjectChange.js';

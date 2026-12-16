@@ -55,10 +55,11 @@ services.audit.recordAuthEvent(event: {
     account lockout (`lockoutThreshold`, ADR-0069 D2). They exist without any session.
   - `identity_linked` / `identity_unlinked` are **binding events** (ADR-0166 D5): a sign-in
     method's identity bound to a person (every `sys_account` row of a provider created,
-    never the password row) and a person's own unlink (`/unlink-account`). Like an account
+    never the password row), a person's own unlink (`/unlink-account`) and an
+    administrator's unlink (`/admin/unlink-account`). Like an account
     event the row is about the person (`object_name` `sys_user`, `record_id` their id), but
     somebody acted, so `actor` is the person unless the event names another principal (an
-    administrator's unlink). `context` names the provider (`provider_id`) and the endpoint,
+    administrator's unlink names the administrator). `context` names the provider (`provider_id`) and the endpoint,
     never a token, an email or the provider's answer.
 - **`userId`** must be a real `sys_user` id when given — it lands on the strict `user_id`
   lookup. On an account event it is the account the sign-in named. Every event names one

@@ -275,7 +275,7 @@ it on `label`: `text` is not a `BadgeSchema` key.
 ```json
 {
   "type": "alert",
-  "variant": "default",
+  "severity": "info",
   "title": "Welcome!",
   "children": {
     "type": "text",
@@ -286,10 +286,12 @@ it on `label`: `text` is not a `BadgeSchema` key.
 
 The branch sits on the nested `text` node's `content`, which `SchemaRenderer` evaluates
 on every node type — the escape hatch for a component that carries no expression rows of
-its own, and `alert` is one of those. Its severity could not be chosen by expression in
-any case: `AlertSchema.variant` is the closed set `default` | `destructive`, so `info`,
-`warning` and `success` are not values it accepts. Pick the variant in the host and
-author it as a literal.
+its own, and `alert` is one of those. Its colours cannot be chosen by expression either:
+`severity` is the closed set `info` | `warning` | `error` | `success` (`error` draws in
+the danger colours), and the parse refuses `${…}` there like any other word outside it.
+Pick the severity in the host and author it as a literal. The older `variant` key
+(`default` | `destructive`) is still read on pages that already carry it, but only when
+`severity` is not set; a new page writes `severity`.
 
 ## Event Handling
 
@@ -634,7 +636,7 @@ Always type your schemas for better IDE support and fewer runtime errors.
 ```json
 {
   "type": "alert",
-  "variant": "destructive",
+  "severity": "error",
   "visibleWhen": "${error}",
   "title": "Something went wrong",
   "children": { "type": "text", "content": "${error.message}" }
@@ -644,8 +646,10 @@ Always type your schemas for better IDE support and fewer runtime errors.
 `visibleWhen` is a condition key and is evaluated on every node type. The message text is a
 nested `text` node because `alert` carries no expression rows — and `message` is not an
 `AlertSchema` key at all: the alert's own text keys are `title` and `description`, and the
-renderer falls back from `description` to `children`. `destructive` is the variant this state
-wants; `error` is not in the closed set.
+renderer falls back from `description` to `children`. `severity: "error"` is the word this
+state wants; it draws in the danger colours. An older page that writes `variant: "destructive"`
+instead still draws in the destructive colours, because `variant` is read whenever `severity`
+is not set; when both are set, `severity` alone picks the colours.
 
 ## Next Steps
 

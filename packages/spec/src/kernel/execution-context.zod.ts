@@ -91,6 +91,39 @@ export type PermissionSetAddress = z.input<typeof PermissionSetAddressSchema>;
 /** Post-parse form of {@link PermissionSetAddressSchema}. */
 export type PermissionSetAddressParsed = z.infer<typeof PermissionSetAddressSchema>;
 
+/**
+ * [ADR-0165 D6, "The carrier"] The agent chain a write descends from: the
+ * agent runs that led to it, counted, so that one agent's write may start
+ * another inside the bounds the agent record trigger asks (an agent does not
+ * start itself again; a chain stops at its cap).
+ *
+ * Four members, because the bounds read two of them and a reader of a
+ * refusal needs the other two: {@link rootRunId} names the first run of the
+ * chain, {@link runId} and {@link agentId} the run this write descends from
+ * most directly, and {@link length} how many agent runs the chain holds so
+ * far, that run included.
+ *
+ * An agent run stamps it on every write it makes, in the background and in
+ * the test panel alike, with `runId` and `agentId` equal to
+ * `performedBy.runId` and `performedBy.agentId`. A run that a trigger started
+ * from a write carrying a chain continues that chain: it keeps `rootRunId`
+ * and adds one to `length`. Any other run starts one: `rootRunId` is its own
+ * run id and `length` is 1.
+ *
+ * Provenance, never an authorization input, and server-constructed: no
+ * transport entry point sets it, and no door reads it from a request.
+ */
+export const AgentChainSchema = lazySchema(() => z.object({
+  rootRunId: z.string().min(1).describe('The id of the first agent run of the chain: the run that started it, whose own write carried no chain.'),
+  runId: z.string().min(1).describe('The id of the agent run this write descends from most directly. Equal to `performedBy.runId` on that run\'s own writes.'),
+  agentId: z.string().min(1).describe('The agent definition that run ran (its `name`). Equal to `performedBy.agentId` on that run\'s own writes. The agent record trigger does not start this agent off a write that carries the chain.'),
+  length: z.number().int().min(1).describe('How many agent runs the chain holds so far, the run in `runId` included: 1 for a chain a run started, one more for each run that continued it. The agent record trigger starts no agent off a write whose chain has reached the cap.'),
+}).describe('The agent chain a write descends from (ADR-0165 D6): the first run of the chain, the run this write descends from most directly and its agent, and how many runs the chain holds. Provenance, server-constructed, never an authorization input.'));
+/** Caller-supplied form of {@link AgentChainSchema}. */
+export type AgentChain = z.input<typeof AgentChainSchema>;
+/** Post-parse form of {@link AgentChainSchema}. */
+export type AgentChainParsed = z.infer<typeof AgentChainSchema>;
+
 export const ExecutionContextSchema = lazySchema(() => z.object({
   /** Current user ID (resolved from session) */
   userId: z.string().optional(),
@@ -673,6 +706,41 @@ export const ExecutionContextSchema = lazySchema(() => z.object({
    * `HookContext.provenance.flowRootRunId`.
    */
   flowRootRunId: z.string().optional(),
+
+  /**
+   * [ADR-0165 D6] The agent chain this write descends from
+   * ({@link AgentChainSchema}): set on every write of an agent run, and
+   * copied unchanged by whatever carries that write's cause forward.
+   *
+   * - **Who sets it.** The run's own envelope: the host that runs an agent
+   *   stamps it beside `performedBy.agentId` / `performedBy.runId`, which it
+   *   equals in `agentId` / `runId` (the in-process entrance for a background
+   *   run, `resolveAgentAccountRunContext` in `@objectstack/core`, stamps it
+   *   from the chain the dispatch message carried). No transport entry point
+   *   sets it, and a request never names it.
+   * - **What carries it.** An api derived from the envelope keeps it — a
+   *   hook's `ctx.api`, its `sudo()`, and the platform's own system api, which
+   *   takes {@link flowRunId} and {@link flowRootRunId} off and keeps this key:
+   *   the flow ids say which run owns a row, this key says what a write
+   *   descends from. A flow keeps it too: the record-change trigger copies it
+   *   from the triggering write into the run's context, which persists it
+   *   through a pause, hands it to `subflow` and `map` children, and carries
+   *   it on every data operation of the run under either `runAs`. An
+   *   approval step the run pauses at is part of the run: the approvals
+   *   service keeps the chain with the request and carries it on its own
+   *   writes to the record (the status mirror, the restore).
+   * - **Where it ends.** A person's decision in a paused flow ends it: from
+   *   the step the decision resumes, the run's writes carry none, nor do the
+   *   approval's own writes for that decision (a decision made in a signed-in
+   *   session or through an action link; one made with an API key keeps it). A person's own write, a chat write, a job a hook
+   *   queues, an outbound call that comes back through a door and a scheduled
+   *   flow carry none.
+   *
+   * Provenance, NOT authorization: no security middleware reads it. Surfaced
+   * to hooks as `HookContext.provenance.agentChain`, where the agent record
+   * trigger reads it for the bounds of ADR-0165 D6.
+   */
+  agentChain: AgentChainSchema.optional(),
 
   /**
    * Id of the approval request whose RESTORE this write is: the approvals

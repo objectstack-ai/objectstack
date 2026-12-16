@@ -82,7 +82,7 @@ import { NavTargetLink } from './NavTargetLink';
 // does): this file has its OWN `resolveLabel` over the KEYED vocabulary, and
 // the spec's resolver reads the INLINE locale map — neither accepts the other's
 // shape.
-import { AI_CHAT_COMPONENT_REF, resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/ui';
+import { AI_CHAT_COMPONENT_REF, resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 // Internal module, not re-exported by `index.ts` (objectui#11395). ⛔ Do not
 // re-export `byNavOrder` from this file: `index.ts` re-exports it whole.
 import { byNavOrder } from './navOrder';

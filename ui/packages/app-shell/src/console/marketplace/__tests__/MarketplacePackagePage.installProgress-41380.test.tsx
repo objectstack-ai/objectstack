@@ -8,9 +8,12 @@
  * Real subject: `MarketplacePackagePage`, the real `installPackage` over a
  * control-plane runtime-config boot (no cloud base, no environment of its own:
  * the picker), and the real `waitForServedInstallation` with its interval and
- * bound shrunk. The install goes through `fetch`; the `served` reading through
- * the SDK client the page's adapter hands out (`environments.packages.get`).
- * `t` echoes the KEY.
+ * bound shrunk and driven by a virtual clock (objectstack#41648): `sleep`
+ * advances it and yields one real macrotask, so the bound counts READS, never
+ * wall time, and a loaded shard cannot expire it before the test has looked.
+ * The install goes through `fetch`; the `served` reading through the SDK
+ * client the page's adapter hands out (`environments.packages.get`). `t`
+ * echoes the KEY.
  *
  * - CONTROL: without an adapter, or when the answer carries no `served`, the
  *   page says what the install answered (`marketplace.install.success`), as
@@ -21,7 +24,10 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 
-/** The environments the picker lists; the first is picked on open. */
+/**
+ * The environments the picker lists. One listed is picked on open; with two
+ * listed none is, so the two-environment case picks Staging, then Production.
+ */
 const STAGING = { id: 'env_2', display_name: 'Staging', organization_id: 'org_1' };
 const PRODUCTION = { id: 'env_3', display_name: 'Production', organization_id: 'org_1' };
 let envs = [STAGING];
@@ -61,12 +67,29 @@ vi.mock('../marketplaceApi', async (importOriginal) => ({
   countLocalSampleData: async () => null,
 }));
 
+/**
+ * The wait's clock. `sleep(ms)` moves it on by `ms`, then yields one real
+ * macrotask so React renders between reads; `now()` reads it. With an interval
+ * of 10 and a bound of 60 one wait is seven reads, however slow the shard. A
+ * read that is held (see `adapterServing`) does not move it.
+ */
+const clock = vi.hoisted(() => ({ now: 0 }));
+
 vi.mock('../waitForServedInstallation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../waitForServedInstallation')>();
   return {
     ...actual,
     waitForServedInstallation: (o: Parameters<typeof actual.waitForServedInstallation>[0]) =>
-      actual.waitForServedInstallation({ ...o, intervalMs: 10, capMs: 60 }),
+      actual.waitForServedInstallation({
+        ...o,
+        intervalMs: 10,
+        capMs: 60,
+        now: () => clock.now,
+        sleep: async (ms: number) => {
+          clock.now += ms;
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        },
+      }),
   };
 });
 vi.mock('../../../assistant/assistantBus', () => ({ emitMetadataRefresh: () => {} }));
@@ -111,23 +134,32 @@ async function bootControlPlane() {
   await initRuntimeConfig();
 }
 
-/** An adapter whose SDK client answers `environments.packages.get` from `readings`, the last one repeating. */
-function adapterServing(readings: unknown[]) {
+/**
+ * An adapter whose SDK client answers `environments.packages.get` from
+ * `readings`, the last one repeating. With `holdFrom`, the read at that index
+ * and every later one waits until `open()` is called: the test then decides
+ * when the wait may settle.
+ */
+function adapterServing(readings: unknown[], { holdFrom }: { holdFrom?: number } = {}) {
   const asked: string[][] = [];
   let i = 0;
+  let open: () => void = () => {};
+  const gate = holdFrom === undefined ? null : new Promise<void>((resolve) => { open = resolve; });
   const adapter = {
     getClient: () => ({
       environments: {
         packages: {
           get: async (env: string, pkg: string) => {
             asked.push([env, pkg]);
-            return readings[Math.min(i++, readings.length - 1)];
+            const at = i++;
+            if (gate && at >= holdFrom!) await gate;
+            return readings[Math.min(at, readings.length - 1)];
           },
         },
       },
     }),
   };
-  return { adapter, asked };
+  return { adapter, asked, open: () => open() };
 }
 
 const served = (state: string, error: string | null = null) =>
@@ -156,6 +188,7 @@ async function installFromDialog(adapter?: unknown, env?: RegExp) {
 }
 
 beforeEach(() => {
+  clock.now = 0;
   envs = [STAGING];
   holdInstall = false;
   releaseInstall = null;
@@ -180,10 +213,13 @@ describe('the open install request draws its elapsed time (objectstack#41380)', 
 
 describe('an install into another environment waits for its served reading (objectstack#41380)', () => {
   it('installed, taking effect → live', async () => {
-    const { adapter, asked } = adapterServing([served('pending'), served('pending'), served('live')]);
+    // The third read, the one that settles, is held until the note has been
+    // read pending: nothing can settle or expire the wait before that.
+    const { adapter, asked, open } = adapterServing([served('pending'), served('pending'), served('live')], { holdFrom: 2 });
     const dialog = await installFromDialog(adapter);
     const note = await within(dialog).findByTestId('install-served-status');
     expect(note).toHaveTextContent('«marketplace.install.servedPending»');
+    open();
     await waitFor(() => expect(within(dialog).getByTestId('install-served-status')).toHaveAttribute('data-phase', 'live'));
     expect(within(dialog).getByTestId('install-served-status')).toHaveTextContent('«marketplace.install.servedLive»');
     expect(asked[0]).toEqual(['env_2', 'com.hotcrm.app']);

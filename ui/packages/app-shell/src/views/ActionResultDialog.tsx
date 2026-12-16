@@ -50,7 +50,7 @@ import { Copy, Eye, EyeOff, Check } from 'lucide-react';
 // this resolves. ⛔ Not `resolveKeyedI18nLabel`: the two are structurally
 // confusable and answer wrongly for each other's input (objectui#4167), and
 // `resultDialog`'s label members are the INLINE form.
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import type { ResultDialogSpec, ResultDialogFieldSpec } from '@object-ui/core';
 
 export interface ResultDialogState {

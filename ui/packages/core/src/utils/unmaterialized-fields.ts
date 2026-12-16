@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { SEARCH_VIRTUAL_TYPES } from '@objectstack/spec/data';
+import { SEARCH_VIRTUAL_TYPES } from '@objectstack/spec/browser-safe';
 
 /**
  * Field types no driver materialises a stored column for — the value is

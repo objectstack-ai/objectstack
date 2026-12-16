@@ -24,7 +24,7 @@ metadata:
 
 # Answering a business question over an ObjectStack environment
 
-Work these steps in order for every question. Never skip step 1: a governed
+Work these steps in order. Never skip step 1: a governed
 metric (a dataset measure whose owner wrote its business definition) outranks a
 number you work out yourself.
 
@@ -57,7 +57,7 @@ number you work out yourself.
 | What the answer shows | What you do |
 |:--|:--|
 | Each word for a thing measured matches exactly one measure | Compute: step 3. Two words with one measure each ("营收和赢单率") are two metrics, not a choice: compute both, with one `query_dataset` per dataset. |
-| One word matches several measures, in one dataset or in two | Ask the user which one they mean. List each candidate's label, its dataset's label and its description as written, one bullet each. Do not pick one. |
+| One word matches several measures, in one dataset or in two | Ask the user which one they mean. List each candidate's label, its dataset's label and its description as written, one bullet each. |
 | A word with a measure among its `candidates` | Ask the same way; with one candidate, ask whether it is the one meant. |
 | Such a word in a breakdown or ranking, when `nextStep.note` lists its readings' groupings and no dataset there carries all it is split or ranked by (a date one keeps its calendar buckets) | Do not ask: step 4, naming each reading as a declared metric and the grouping its dataset lacks. |
 | A word that names the field a filtered measure aggregates (`nextStep.note` names the field) | Do not ask about that measure: answer from the field (step 4) and mention the measure as a narrower declared metric. Ask first about another measure candidate left for the word; the field then answers only if the question settles nothing. |
@@ -87,7 +87,7 @@ Use an option only once the user picks it: compute it by its exact name
   dimension for a trend; `selection.order` and `selection.limit` rank.
 - Cite the answer's `sourceLine` as given; without one, build the source from
   `provenance` (the dataset's label and each measure's label, as in
-  「指标：营收（数据集：销售分析）」), not from memory.
+  「指标：营收（数据集：销售分析）」).
 - Use the measure's `description` to say what the number includes and excludes.
 - A `warning` on the answer narrows what you were allowed to read: repeat it.
 
@@ -100,6 +100,7 @@ Use an option only once the user picks it: compute it by its exact name
 - `list_objects`, then `describe_object({ objectName })` on the object you will
   read. Read its fields before you filter: a field with `options` is filtered
   by the option's `value`, never its label.
+- Tasks and notes, any owner: `sys_task`/`sys_note`.
 - Use `aggregate_records` for a count, sum, average or breakdown. Never page
   through `query_records` to add numbers up yourself. For a top or bottom N,
   pass `orderBy` (an aggregation alias or a group key) and `limit: N`.

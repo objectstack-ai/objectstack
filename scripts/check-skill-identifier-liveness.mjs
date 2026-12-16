@@ -423,7 +423,7 @@ const BINDINGS = [
     file: 'skills/objectstack-query/rules/filters.md',
     heading: '## Operator Reference',
     symbol: 'FILTER_OPERATORS',
-    source: 'packages/spec/src/data/filter.zod.ts',
+    source: 'packages/spec/src/data/filter-operator-vocabulary.ts',
     why: 'The operator reference table is the filter vocabulary an author writes from; an operator the spec accepts and the table omits is never used.',
   },
 ];

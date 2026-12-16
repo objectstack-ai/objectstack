@@ -20,9 +20,16 @@
  * description move into that header (`PageTitleHostContext`); what the author
  * composed is drawn as written. The floating pencil is the phone's alone: the
  * phone keeps the face it had.
+ *
+ * objectstack#41435 (ADR-0167 D3) — a COLUMN page (`utility`, `home`, `app`)
+ * is the exception: the page renderer draws its title (the page's one `h1`)
+ * and its description first in the content column, so this route does not set
+ * `PageTitleHostContext` for it, and the header is the 44px bar with the
+ * page's name as plain text (`posture="column"`), the actions and the button
+ * group on its right. Every other page type keeps the header above.
  */
 
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useParams, useSearchParams, useNavigate, useLocation, useHref } from 'react-router-dom';
 import {
   ElementApiRereadScope,
@@ -52,6 +59,7 @@ import {
   EmptyDescription,
   PageActionAddressContext,
   PageTitleHostContext,
+  PAGE_COLUMN_TYPES,
   Spinner,
 } from '@object-ui/components';
 import { FileText, Pencil, RotateCw } from 'lucide-react';
@@ -74,6 +82,8 @@ import { PageHeader } from '../layout/PageHeader.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { metadataText } from '../hooks/useNavTargetLabel.js';
 import { usePageActionAddress } from './pageActionAddress.js';
+import { RECORD_DETAIL_TAB_PARAM } from '../urlParams.js';
+import { withPageTabsUrlSync } from '../utils/pageTabsUrlSync.js';
 
 /**
  * Only an interface page (ADR-0047, `interfaceConfig.source`) draws
@@ -352,6 +362,72 @@ function AppPageRecordRead({
   return <PageRecordScope record={current.row}>{children}</PageRecordScope>;
 }
 
+/**
+ * objectstack#41440 (ADR-0167 D4) — the address of a column page's tabs.
+ *
+ * The page route reads `?tab=` into every `page:tabs` of an `app`, `home` or
+ * `utility` page and writes the user's choice back, with the record page's
+ * semantics (`RecordDetailView`'s `handleTabChange`): the key is `tab`
+ * (`RECORD_DETAIL_TAB_PARAM`), the value is the tab item's `value`, and a
+ * switch REPLACES the history entry, keeping its state, so Back leaves the
+ * page instead of stepping through tabs. A value that names no tab, or a tab
+ * the viewer cannot see, is the strip's to judge: it opens the first visible
+ * tab, with no error (`page:tabs` in `@object-ui/components`).
+ *
+ * The strip reads the value once, when it mounts. A reload mounts it, so the
+ * entry's tab comes back. An address that changes UNDER the mounted page is
+ * a navigation, not the strip's own write: Back or Forward to another entry
+ * of this page, or a `page` navigation entry with `params: { tab }` opened
+ * while the page is showing. For those `generation` moves on, and the page's
+ * renderer is keyed on it, so the page opens again at the entry's tab, as it
+ * does on a reload. The strip's own switches never move it. This is a
+ * navigation key, not a refresh key: a page action still refreshes in place
+ * (`declarePageDataChanged`).
+ */
+function usePageTabsAddress(): { defaultTab: string | undefined; onTabChange: (value: string) => void; generation: number } {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const tab = searchParams.get(RECORD_DETAIL_TAB_PARAM) ?? undefined;
+  // The value this page last wrote, until the address carrying it lands.
+  const ownWrite = useRef<string | undefined>(undefined);
+  // The address the mounted strips were opened at, or last wrote.
+  const opened = useRef(tab);
+  const [generation, setGeneration] = useState(0);
+  // A layout effect, so a page opened again never paints its old tab first.
+  useLayoutEffect(() => {
+    if (opened.current === tab) return;
+    opened.current = tab;
+    const own = tab !== undefined && ownWrite.current === tab;
+    ownWrite.current = undefined;
+    if (!own) setGeneration((n) => n + 1);
+  }, [tab]);
+  const onTabChange = (value: string) => {
+    if (value === tab) return;
+    const next = new URLSearchParams(searchParams);
+    next.set(RECORD_DETAIL_TAB_PARAM, value);
+    ownWrite.current = value;
+    // Without `state`, the navigation would drop the entry's history state.
+    setSearchParams(next, { replace: true, state: location.state });
+  };
+  return { defaultTab: tab, onTabChange, generation };
+}
+
+/**
+ * The page node with its `?tab=` address handed to every `page:tabs` it
+ * holds, on a column page only (ADR-0167 D4): the strips reached through
+ * `regions`, `components` and `children`, never one inside a tab's content
+ * (`withPageTabsUrlSync`). Each strip honours the value only when it names
+ * one of its own tabs. Any other page type is handed on as it is.
+ */
+function withColumnPageTabs<T>(
+  columnPage: boolean,
+  address: { defaultTab: string | undefined; onTabChange: (value: string) => void },
+  node: T,
+): T {
+  if (!columnPage) return node;
+  return withPageTabsUrlSync(node, { defaultTab: address.defaultTab, onTabChange: address.onTabChange });
+}
+
 export function PageView() {
   const { t, language } = useObjectTranslation();
   const { pageName } = useParams<{ pageName: string }>();
@@ -417,6 +493,8 @@ export function PageView() {
   // objectstack#40228 — `?runAction=NAME` opens the page's button of that
   // name once it is drawn (`pageActionAddress.ts`).
   const pageActionAddress = usePageActionAddress();
+  // objectstack#41440 (ADR-0167 D4) — the page's tabs are addressed by `?tab=`.
+  const pageTabs = usePageTabsAddress();
 
   if (!page) {
     // `page` metadata is lazy-loaded: on the very first access `pages` is an
@@ -486,6 +564,11 @@ export function PageView() {
   // as a dashboard's do into its header; an authored `page:header` stays as
   // written, its title one heading level down.
   const consoleHeader = !phone && !interfacePage;
+  // ADR-0167 D1 — the posture is read from the page's type, never authored.
+  const columnPage = !interfacePage && PAGE_COLUMN_TYPES.has(String((page as any).type ?? ''));
+  // Who draws the page's `h1`: the console header for a toolbar page, the
+  // page renderer in its column for a column page (ADR-0167 D3).
+  const hostOwnsTitle = consoleHeader && !columnPage;
   const openInStudio = () => {
     if (studioPath === null) return;
     navigate(studioPath);
@@ -548,8 +631,9 @@ export function PageView() {
           {consoleHeader && (
             <PageHeader
               title={pageLabel}
-              subtitle={pageDescription || undefined}
+              subtitle={columnPage ? undefined : pageDescription || undefined}
               icon={<FileText className="h-4 w-4" />}
+              posture={columnPage ? 'column' : undefined}
             />
           )}
           <div className="flex-1 min-h-0 overflow-auto relative">
@@ -582,7 +666,7 @@ export function PageView() {
               // The record page's bridge, mounted inside this page's action
               // runtime so its executor dispatches through the page's runner;
               // `serve` publishes the page's own value over it (objectui#12870).
-              <PageTitleHostContext.Provider value={consoleHeader}>
+              <PageTitleHostContext.Provider value={hostOwnsTitle}>
               <RelatedRecordActionsBridge
                 appName={appName}
                 objects={objects}
@@ -593,7 +677,10 @@ export function PageView() {
                 <AppPageRecord binding={appPageRecordBinding(page as Record<string, unknown>)} dataSource={dataSource}>
                   <PageActionAddressContext.Provider value={pageActionAddress}>
                   <SchemaRenderer
-                    schema={{
+                    // objectstack#41440 — a navigation to another tab address
+                    // of this page opens it again (`usePageTabsAddress`).
+                    key={columnPage ? `tabs-${pageTabs.generation}` : 'page'}
+                    schema={withColumnPageTabs(columnPage, pageTabs, {
                       ...page,
                       // `type` stays the SchemaNode discriminator ComponentRegistry
                       // dispatches on. The spec's page KIND (`record|home|app|utility|
@@ -635,7 +722,7 @@ export function PageView() {
                       // carry one (objectui#9673). Written after `...page`, it also
                       // overrides whatever an unparsed document smuggled in.
                       context: { params },
-                    }}
+                    })}
                   />
                   </PageActionAddressContext.Provider>
                 </AppPageRecord>

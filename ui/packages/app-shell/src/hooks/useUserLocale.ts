@@ -85,7 +85,7 @@ import {
   resolveBootstrapLanguage,
   useObjectTranslation,
 } from '@object-ui/i18n';
-import { resolveLocaleAmong } from '@objectstack/spec/system';
+import { resolveLocaleAmong } from '@objectstack/spec/browser-safe';
 import { useAdapter, useDataInvalidation, extractWriteErrorMessage } from '@object-ui/react';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { useAfterFirstPaint } from './sharedUserFeeds.js';

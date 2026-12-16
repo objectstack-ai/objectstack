@@ -27,6 +27,7 @@ import {
   fieldGroupsPlaceRelationship,
   readFieldGroupMembership,
   isGroupPlaceableRelationship,
+  deriveInlineRowFormFields,
   masterDetailRequiredOmitted,
   referenceCarrierOf,
   resolveEffectiveApiMethods,
@@ -284,6 +285,25 @@ const VALUE_DOMAIN_BY_FIELD_NAME: ReadonlyMap<string, ValueDomain> = new Map(
     ([domain, names]) => names.map((name) => [name, domain] as const),
   ),
 );
+
+/**
+ * The rule id R16 reports under: a placed child with long-text or JSON fields
+ * whose FK declares no form factor (objectstack#41410, ruling Q2 of
+ * 7732150933 on objectstack#41407). Module-private, as R5 / R6 spell theirs:
+ * an exported id constant is a published-barrel entry
+ * (`rule-id-barrel-exports.test.ts`).
+ */
+const RELATIONSHIP_PLACED_CHILD_FORM_FACTOR = 'relationship/placed-child-form-factor';
+
+/**
+ * Field types R16 reads as long text or JSON — the ones a grid cell draws
+ * worst, and the reason an author might want the per-row form. Only the
+ * child's row-form fields count (`deriveInlineRowFormFields`), so a hidden or
+ * system one does not.
+ */
+const LONG_TEXT_OR_JSON_TYPES: ReadonlySet<string> = new Set([
+  'textarea', 'richtext', 'markdown', 'html', 'code', 'json',
+]);
 
 /** The rule id {@link lintInlineEditBulk} reports under. */
 export const RELATIONSHIP_INLINE_EDIT_NEEDS_BULK = 'relationship/inline-edit-needs-bulk';
@@ -1691,6 +1711,37 @@ export function lintDataModel(objects: any[]): LintIssue[] {
           path: `${fieldPath}`,
           fix: `remove the ${parent} field group whose relatedList names ${obj.name}`,
         });
+      }
+
+      // R16 — a placed child with long-text or JSON fields declares its form
+      // factor. With no `inlineEdit` the parent's form draws its rows as the
+      // editable grid, whatever the child's fields (objectstack#41410, ruling
+      // Q2 of 7732150933 on objectstack#41407; the maintainer's 2026-12-15
+      // 06:07Z words on derived defaults, as objectstack#41400 records them:
+      // 「这种还是应该以主动声明为准」), so the author is asked to choose
+      // rather than left with a default
+      // picked for them. Advice only: it changes nothing the runtime does. An
+      // association is left to R6, which asks for no placement at all.
+      if (
+        def.inlineEdit !== 'grid' && def.inlineEdit !== 'form'
+        && !isAssociationName(obj.name)
+        && formInlines(obj.name, fieldName, def, parent)
+      ) {
+        const fieldMap = Object.fromEntries(fields.map((f) => [f.name, f.def]));
+        const longFields = deriveInlineRowFormFields({ fields: fieldMap }, { relationshipField: fieldName })
+          .filter((name) => LONG_TEXT_OR_JSON_TYPES.has(fieldMap[name]?.type));
+        if (longFields.length > 0) {
+          issues.push({
+            severity: 'suggestion',
+            rule: RELATIONSHIP_PLACED_CHILD_FORM_FACTOR,
+            message:
+              `"${obj.name}" is placed in the ${parent} form by a field group and has long-text or JSON fields ` +
+              `(${longFields.join(', ')}), but "${fieldName}" declares no inlineEdit, so its rows are edited in a grid; ` +
+              'declare the form factor you want',
+            path: `${fieldPath}.inlineEdit`,
+            fix: "inlineEdit: 'grid' (keep the editable grid) or inlineEdit: 'form' (edit each row in the child's full form)",
+          });
+        }
       }
     }
 

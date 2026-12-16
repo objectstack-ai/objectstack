@@ -115,6 +115,7 @@ export const ru: TranslationData = {
       },
       _sections: {
         basic: { label: 'Статья' },
+        content: { label: 'Текст' },
       },
     },
   },

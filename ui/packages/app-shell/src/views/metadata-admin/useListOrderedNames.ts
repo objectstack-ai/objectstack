@@ -23,7 +23,7 @@
 
 import * as React from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { customizationPackageId } from '@objectstack/spec/kernel';
+import { customizationPackageId } from '@objectstack/spec/browser-safe';
 import { matchesQuery, useMetadataClient, useMetadataTypes } from './useMetadata.js';
 import { bundleMemberOf, resolveResourceConfig } from './registry.js';
 import { isEnvironmentScope } from './catalog-scope.js';

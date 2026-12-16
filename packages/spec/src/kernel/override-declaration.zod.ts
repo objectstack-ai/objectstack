@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { strictObject } from '../shared/strict-object';
+import { CUSTOMIZATION_PACKAGE_SUFFIX } from './customization-package-suffix';
 
 /**
  * ## The override declaration (ADR-0146 D2)
@@ -24,7 +25,8 @@ import { strictObject } from '../shared/strict-object';
  *
  * ### Why a leaf module
  *
- * It imports nothing but zod and `strictObject`, on purpose. Every overridable
+ * It imports nothing but zod, `strictObject` and the import-free suffix leaf
+ * (`customization-package-suffix.ts`), on purpose. Every overridable
  * type's schema spreads {@link OverrideDeclarationFields}, and some of those
  * schemas are imported by `manifest.zod.ts` (`ui/app.zod.ts`); importing the
  * manifest or the registry from here would close a module cycle that the eager
@@ -42,18 +44,9 @@ import { strictObject } from '../shared/strict-object';
  * judgement a door makes.
  */
 
-/**
- * The suffix that names a base package's paired customization package:
- * `hotcrm` → `hotcrm.custom`, `com.example.showcase` →
- * `com.example.showcase.custom` (ADR-0146 D3; maintainer, verbatim:
- * 「同意 后缀改成 .custom」).
- *
- * Declared here, in the leaf the schemas import, so the declaration's own
- * refusal ("a pair is never a base") and the pairing helpers in
- * `customization-package.ts` read one spelling. ⛔ Never spell `'.custom'`
- * anywhere else: import this constant or ask a helper.
- */
-export const CUSTOMIZATION_PACKAGE_SUFFIX = '.custom';
+// The pairing suffix is declared once, in a leaf with no imports, so the pairing
+// helpers reach it without reaching zod (#40029); served from here as before.
+export { CUSTOMIZATION_PACKAGE_SUFFIX };
 
 /** {@link CUSTOMIZATION_PACKAGE_SUFFIX}, escaped for a regular expression. */
 const ESCAPED_CUSTOMIZATION_PACKAGE_SUFFIX = CUSTOMIZATION_PACKAGE_SUFFIX.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

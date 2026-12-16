@@ -102,6 +102,10 @@ import type { ResolvedAuthzContext } from './resolve-authz-context.js';
  *   own-write mark (ADR-0019 amendment R4), set by the approvals plugin on
  *   its restore's update alone, never by identity resolution, so no request
  *   envelope carries it.
+ * - `agentChain` — the agent chain a write descends from (ADR-0165 D6),
+ *   stamped by an agent run's own envelope and copied by hooks and flows;
+ *   provenance no door reads from a request, so no request envelope carries
+ *   it.
  */
 type NonEntryExecutionContextField =
   | 'actor'
@@ -119,7 +123,8 @@ type NonEntryExecutionContextField =
   | 'keptOptionValues'
   | 'surface'
   | 'approvalRestoreRequestId'
-  | 'approvalRestoreFlowName';
+  | 'approvalRestoreFlowName'
+  | 'agentChain';
 
 /**
  * The CLOSED field set every transport entry point must decide. Derived from

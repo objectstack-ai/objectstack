@@ -17,6 +17,11 @@
  *
  * jsdom applies no stylesheet, so structure is what is asserted; the one-row
  * shape and its `sm` breakpoint are app-shell's `PageHeader.oneRow-12423` pins.
+ *
+ * Since ADR-0167 D1 / D3 (objectstack#41436) the page is a column page: the
+ * header above is its 44px bar, whose name is plain text, and the page's one
+ * `h1` is the title first in the centred column (`ConsoleColumnPage`). The
+ * pins below are that frame's.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -50,33 +55,29 @@ function renderPage() {
   );
 }
 
-describe('Integrations & APIs — the console page header (objectui#12553)', () => {
-  it('`page-header` holds the one h1, the subtitle in its row and an icon chip', async () => {
-    const { container } = renderPage();
-    await screen.findByText(EMPTY);
-    const header = screen.getByTestId('page-header');
+describe('Integrations & APIs — a column page (objectui#12553, objectstack#41436)', () => {
+  it('the one h1 is first in the 720px column with the subtitle under it; the bar names the page', async () => {
+    const { container } = (await (async () => { const u = renderPage(); await screen.findByText(EMPTY); return u; })());
+    const bar = screen.getByTestId('page-header');
+    expect(bar).toHaveAttribute('data-posture', 'column');
+    expect(within(bar).getByTestId('page-header-name')).toHaveTextContent('Integrations & APIs');
+    expect(bar.querySelector('h1')).toBeNull();
+    expect(bar.querySelector('svg')).not.toBeNull();
 
     const h1s = container.querySelectorAll('h1');
     expect(h1s).toHaveLength(1);
-    expect(header.contains(h1s[0])).toBe(true);
     expect(h1s[0].textContent).toBe('Integrations & APIs');
-
-    const line = within(header).getByText(
-      'Every object you build is instantly a REST API. Drive your app from code or an agent.',
-    );
-    expect(line.tagName).toBe('P');
-    expect(line.parentElement).toBe(h1s[0].parentElement);
-
-    expect(h1s[0].parentElement!.querySelector('svg')).not.toBeNull();
+    expect(h1s[0]).toHaveClass('page-title');
+    const block = h1s[0].closest('[data-page-title-block]') as HTMLElement;
+    expect(within(block).getByText('Every object you build is instantly a REST API. Drive your app from code or an agent.').tagName).toBe('P');
   });
 
-  it('the header spans the page above the padded body, not inside it', async () => {
-    renderPage();
-    await screen.findByText(EMPTY);
-    const header = screen.getByTestId('page-header');
-    const body = header.nextElementSibling as HTMLElement | null;
-    expect(body).not.toBeNull();
-    expect(body!.className.split(' ')).toEqual(expect.arrayContaining(['p-4', 'sm:p-6']));
-    expect(body!.contains(screen.getByText(EMPTY))).toBe(true);
+  it('the bar spans the page above the column, and the body is in the column', async () => {
+    (await (async () => { const u = renderPage(); await screen.findByText(EMPTY); return u; })());
+    const bar = screen.getByTestId('page-header');
+    expect(bar.closest('.max-w-180')).toBeNull();
+    const column = screen.getByRole('heading', { level: 1 }).closest('.max-w-180') as HTMLElement;
+    expect(column).not.toBeNull();
+    expect(column.contains(screen.getByText(EMPTY))).toBe(true);
   });
 });
