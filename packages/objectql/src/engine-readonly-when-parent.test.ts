@@ -569,27 +569,35 @@ describe('parent-scoped readonlyWhen reads the header the write STORES (#19853)'
     expect(reads).toEqual(['inv_a']);
   });
 
-  it('isSystem: the static strip does not run, the FK lands, and the lock reads the header it lands on', async () => {
+  // Corrected 2026-12-16 (ADR-0058 #4889 addendum, as amended): this pinned
+  // the landing header alone. A `readonlyWhen` lock is no `isSystem`
+  // exemption, so the system write is judged under the paid header it leaves
+  // as well: the FK lands and the amount is dropped.
+  it('isSystem: the static strip does not run, the FK lands, and the lock reads the header it leaves as well as the one it lands on', async () => {
     await engine.update(
       'inv_line',
       { id: 'l1', amount: 999, invoice: 'inv_b' },
       { context: { isSystem: true } } as any,
     );
-    expect(row('inv_line', 'l1')).toMatchObject({ invoice: 'inv_b', amount: 999 });
+    expect(row('inv_line', 'l1')).toMatchObject({ invoice: 'inv_b', amount: 100 });
   });
 
-  it('preserveAudit: the static strip keeps the FK, so the lock reads the header it lands on', async () => {
+  // Corrected 2026-12-16, as the isSystem case above.
+  it('preserveAudit: the static strip keeps the FK, so the lock reads the header it leaves as well as the one it lands on', async () => {
     await engine.update(
       'inv_line',
       { id: 'l1', amount: 999, invoice: 'inv_b' },
       { context: { preserveAudit: true } } as any,
     );
-    expect(row('inv_line', 'l1')).toMatchObject({ invoice: 'inv_b', amount: 999 });
+    expect(row('inv_line', 'l1')).toMatchObject({ invoice: 'inv_b', amount: 100 });
   });
 
-  it('LEGITIMATE REPOINT paid → open: judged against the open header it lands on, both fields commit', async () => {
+  // Corrected 2026-12-16 (ADR-0058 #4889 addendum, as amended): this pinned
+  // "both fields commit". The amount is locked under the paid header the row
+  // leaves, so the repoint lands and the amount is dropped.
+  it('REPOINT paid → open: the FK lands, and the amount locked under the paid header it leaves is dropped', async () => {
     await engine.update('inv_line_free', { id: 'f1', invoice: 'inv_b', amount: 999 });
-    expect(row('inv_line_free', 'f1')).toMatchObject({ invoice: 'inv_b', amount: 999 });
+    expect(row('inv_line_free', 'f1')).toMatchObject({ invoice: 'inv_b', amount: 100 });
   });
 
   it('LEGITIMATE REPOINT open → paid: judged against the paid header it lands on, the amount is locked', async () => {
@@ -652,5 +660,238 @@ describe('parent-scoped readonlyWhen reads the header the write STORES (#19853)'
       { where: { note: 'open' }, multi: true } as any,
     );
     expect(row('inv_line', 'l2')).toMatchObject({ invoice: 'inv_b', amount: 999 });
+  });
+});
+
+// ADR-0058, #4889 addendum, as amended 2026-12-16: a `parent`-scoped
+// `readonlyWhen` on a detail field is judged under the header the row LEAVES
+// and the header it LANDS on, and holds when it is TRUE under either, on the
+// by-id and bulk writes. The FK's own `parent`-scoped lock is judged the same
+// way. A stored FK the caller is not served binds no header, which holds the
+// lock. `requiredWhen` keeps its own binding. Freezing a whole document stays
+// the job of `closedStates` (ADR-0162).
+describe('a parent-scoped readonlyWhen locks under the header a row leaves as well as the one it lands on', () => {
+  let engine: ObjectQL;
+  let storeFor: ReturnType<typeof makeDriver>['storeFor'];
+
+  beforeEach(async () => {
+    engine = new ObjectQL();
+    const d = makeDriver();
+    storeFor = d.storeFor;
+    engine.registerDriver(d.driver, true);
+    await engine.init();
+    engine.registry.registerObject({ name: 'lv_hd', fields: { status: { type: 'text' } } } as any);
+    // A writable FK, a locked field and an unlocked one.
+    engine.registry.registerObject({
+      name: 'lv_line',
+      fields: {
+        hd: { type: 'master_detail', reference: 'lv_hd' },
+        qty: { type: 'number', readonlyWhen: "parent.status == 'paid'" },
+        note: { type: 'text' },
+        tag: { type: 'text' },
+      },
+    } as any);
+    // The FK carries the same lock: a line neither leaves nor joins a paid header.
+    engine.registry.registerObject({
+      name: 'lv_line_fk',
+      fields: {
+        hd: { type: 'master_detail', reference: 'lv_hd', readonlyWhen: "parent.status == 'paid'" },
+        // Locked only under a header in review: tells which header the rest
+        // of a write is judged under when the FK stays home.
+        amt: { type: 'number', readonlyWhen: "parent.status == 'review'" },
+        note: { type: 'text' },
+        tag: { type: 'text' },
+      },
+    } as any);
+    // `requiredWhen` reads the same root and keeps its own binding.
+    engine.registry.registerObject({
+      name: 'lv_line_req',
+      fields: {
+        hd: { type: 'master_detail', reference: 'lv_hd' },
+        po_ref: { type: 'text', requiredWhen: "parent.status == 'paid'" },
+        tag: { type: 'text' },
+      },
+    } as any);
+
+    storeFor('lv_hd').set('h_paid', { id: 'h_paid', status: 'paid' });
+    storeFor('lv_hd').set('h_open', { id: 'h_open', status: 'open' });
+    storeFor('lv_hd').set('h_open2', { id: 'h_open2', status: 'open' });
+    storeFor('lv_hd').set('h_review', { id: 'h_review', status: 'review' });
+    for (const id of ['p1', 'p2']) storeFor('lv_line').set(id, { id, hd: 'h_paid', qty: 1, note: 'n', tag: 'paid' });
+    for (const id of ['o1', 'o2']) storeFor('lv_line').set(id, { id, hd: 'h_open', qty: 1, note: 'n', tag: 'open' });
+    for (const id of ['p1', 'p2']) storeFor('lv_line_fk').set(id, { id, hd: 'h_paid', note: 'n', tag: 'paid' });
+    for (const id of ['o1', 'o2']) storeFor('lv_line_fk').set(id, { id, hd: 'h_open', note: 'n', tag: 'open' });
+    storeFor('lv_line_req').set('r1', { id: 'r1', hd: 'h_paid', po_ref: 'PO-1', tag: 'paid' });
+    // Rows that hang off no header: the FK stored as null, and the FK key absent.
+    for (const id of ['z1', 'z2']) storeFor('lv_line').set(id, { id, hd: null, qty: 1, note: 'n', tag: 'null_fk' });
+    for (const id of ['a1', 'a2']) storeFor('lv_line').set(id, { id, qty: 1, note: 'n', tag: 'absent_fk' });
+  });
+
+  const row = (object: string, id: string) => storeFor(object).get(id);
+  const bulk = (tag: string, extra: Record<string, unknown> = {}) => ({ where: { tag }, multi: true, ...extra }) as any;
+
+  async function rejection(p: Promise<unknown>): Promise<any> {
+    try {
+      await p;
+    } catch (err) {
+      return err;
+    }
+    throw new Error('expected the write to be refused, but it resolved');
+  }
+
+  /** The line's `hd` FK is not served to `userId` on reads (the result mask's `hide`). */
+  function hideHeaderFkFrom(userId: string) {
+    engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+      await next();
+      if (ctx.object !== 'lv_line' || ctx.context?.isSystem || ctx.context?.userId !== userId) return;
+      if (!['find', 'findOne'].includes(ctx.operation)) return;
+      const apply = (r: any) => { if (r && typeof r === 'object') delete r.hd; };
+      if (Array.isArray(ctx.result)) ctx.result.forEach(apply);
+      else apply(ctx.result);
+    });
+  }
+
+  // ── The rule ──────────────────────────────────────────────────────────
+
+  it('a repoint off a locked header lands, and the locked field it changes is dropped', async () => {
+    const events: any[] = [];
+    await engine.update('lv_line', { id: 'p1', hd: 'h_open', qty: 9 }, { onFieldsDropped: (e: any) => events.push(e) } as any);
+    expect(row('lv_line', 'p1')).toMatchObject({ hd: 'h_open', qty: 1 });
+    expect(events).toEqual([{ object: 'lv_line', fields: ['qty'], reason: 'readonly_when' }]);
+  });
+
+  it('BULK: a repoint off a locked header lands, and the locked field it changes is dropped', async () => {
+    await engine.update('lv_line', { hd: 'h_open', qty: 9 }, bulk('paid'));
+    for (const id of ['p1', 'p2']) expect(row('lv_line', id)).toMatchObject({ hd: 'h_open', qty: 1 });
+  });
+
+  it('under strictReadonlyWrites the same write is refused naming the locked field, and nothing lands', async () => {
+    const err = await rejection(engine.update('lv_line', { id: 'p1', hd: 'h_open', qty: 9 }, { strictReadonlyWrites: true } as any));
+    expect(err.code).toBe('ERR_READONLY_FIELD_REJECTED');
+    expect(err.fields).toEqual(['qty']);
+    expect(row('lv_line', 'p1')).toMatchObject({ hd: 'h_paid', qty: 1 });
+  });
+
+  it('BULK under strictReadonlyWrites: refused naming the locked field, and nothing lands', async () => {
+    const err = await rejection(engine.update('lv_line', { hd: 'h_open', qty: 9 }, bulk('paid', { strictReadonlyWrites: true })));
+    expect(err.code).toBe('ERR_READONLY_FIELD_REJECTED');
+    expect(err.fields).toEqual(['qty']);
+    for (const id of ['p1', 'p2']) expect(row('lv_line', id)).toMatchObject({ hd: 'h_paid', qty: 1 });
+  });
+
+  it('an FK with its own parent-scoped lock is dropped on a move off a locked header', async () => {
+    await engine.update('lv_line_fk', { id: 'p1', hd: 'h_open', note: 'moved' });
+    expect(row('lv_line_fk', 'p1')).toMatchObject({ hd: 'h_paid', note: 'moved' });
+  });
+
+  it('BULK: an FK with its own parent-scoped lock is dropped on a move off a locked header', async () => {
+    await engine.update('lv_line_fk', { hd: 'h_open', note: 'moved' }, bulk('paid'));
+    for (const id of ['p1', 'p2']) expect(row('lv_line_fk', id)).toMatchObject({ hd: 'h_paid', note: 'moved' });
+  });
+
+  it('an FK held by the header it leaves keeps the row home, and the rest is judged under that home', async () => {
+    // The FK's verdict is settled before the rest (#19853): it stays under the
+    // paid header, where `amt` is unlocked, so `amt` lands; the review header
+    // it named never becomes its header.
+    await engine.update('lv_line_fk', { id: 'p1', hd: 'h_review', amt: 9 });
+    expect(row('lv_line_fk', 'p1')).toMatchObject({ hd: 'h_paid', amt: 9 });
+  });
+
+  it('BULK: an FK held by the header it leaves keeps every row home, and the rest is judged under that home', async () => {
+    await engine.update('lv_line_fk', { hd: 'h_review', amt: 9 }, bulk('paid'));
+    for (const id of ['p1', 'p2']) expect(row('lv_line_fk', id)).toMatchObject({ hd: 'h_paid', amt: 9 });
+  });
+
+  it('a repoint onto a locked header is locked, as before', async () => {
+    await engine.update('lv_line', { id: 'o1', hd: 'h_paid', qty: 9 });
+    expect(row('lv_line', 'o1')).toMatchObject({ hd: 'h_paid', qty: 1 });
+    await engine.update('lv_line_fk', { id: 'o1', hd: 'h_paid' });
+    expect(row('lv_line_fk', 'o1')).toMatchObject({ hd: 'h_open' });
+  });
+
+  it('BULK: a repoint onto a locked header is locked, as before', async () => {
+    await engine.update('lv_line', { hd: 'h_paid', qty: 9 }, bulk('open'));
+    for (const id of ['o1', 'o2']) expect(row('lv_line', id)).toMatchObject({ hd: 'h_paid', qty: 1 });
+    await engine.update('lv_line_fk', { hd: 'h_paid' }, bulk('open'));
+    for (const id of ['o1', 'o2']) expect(row('lv_line_fk', id)).toMatchObject({ hd: 'h_open' });
+  });
+
+  it('isSystem is no exemption: a system repoint off a locked header drops the locked field', async () => {
+    await engine.update('lv_line', { id: 'p1', hd: 'h_open', qty: 9 }, { context: { isSystem: true } } as any);
+    expect(row('lv_line', 'p1')).toMatchObject({ hd: 'h_open', qty: 1 });
+  });
+
+  it('a stored FK the caller is not served binds no left header, which holds the lock', async () => {
+    hideHeaderFkFrom('frank');
+    await engine.update('lv_line', { id: 'o1', hd: 'h_open2', qty: 9 }, { context: { userId: 'frank' } } as any);
+    expect(row('lv_line', 'o1')).toMatchObject({ hd: 'h_open2', qty: 1 });
+  });
+
+  it('BULK: a stored FK the caller is not served binds no left header, which holds the lock', async () => {
+    hideHeaderFkFrom('frank');
+    await engine.update('lv_line', { hd: 'h_open2', qty: 9 }, bulk('open', { context: { userId: 'frank' } }));
+    for (const id of ['o1', 'o2']) expect(row('lv_line', id)).toMatchObject({ hd: 'h_open2', qty: 1 });
+  });
+
+  // ── Controls ──────────────────────────────────────────────────────────
+
+  it('CONTROL: a repoint between two unlocked headers lands both fields', async () => {
+    await engine.update('lv_line', { id: 'o1', hd: 'h_open2', qty: 9 });
+    expect(row('lv_line', 'o1')).toMatchObject({ hd: 'h_open2', qty: 9 });
+  });
+
+  it('CONTROL BULK: a repoint between two unlocked headers lands both fields', async () => {
+    await engine.update('lv_line', { hd: 'h_open2', qty: 9 }, bulk('open'));
+    for (const id of ['o1', 'o2']) expect(row('lv_line', id)).toMatchObject({ hd: 'h_open2', qty: 9 });
+  });
+
+  it('CONTROL: a repoint off a locked header that changes no locked field, with no FK lock, lands', async () => {
+    await engine.update('lv_line', { id: 'p1', hd: 'h_open', note: 'moved' });
+    expect(row('lv_line', 'p1')).toMatchObject({ hd: 'h_open', qty: 1, note: 'moved' });
+  });
+
+  it('CONTROL BULK: a repoint off a locked header that changes no locked field, with no FK lock, lands', async () => {
+    await engine.update('lv_line', { hd: 'h_open', note: 'moved' }, bulk('paid'));
+    for (const id of ['p1', 'p2']) expect(row('lv_line', id)).toMatchObject({ hd: 'h_open', qty: 1, note: 'moved' });
+  });
+
+  it('CONTROL: a caller served the stored FK repoints between unlocked headers as before', async () => {
+    hideHeaderFkFrom('frank');
+    await engine.update('lv_line', { id: 'o1', hd: 'h_open2', qty: 9 }, { context: { userId: 'alice' } } as any);
+    expect(row('lv_line', 'o1')).toMatchObject({ hd: 'h_open2', qty: 9 });
+  });
+
+  it('CONTROL: a row that hangs off no header (FK stored null) attaches to an unlocked header with its field', async () => {
+    await engine.update('lv_line', { id: 'z1', hd: 'h_open', qty: 9 });
+    expect(row('lv_line', 'z1')).toMatchObject({ hd: 'h_open', qty: 9 });
+    await engine.update('lv_line', { id: 'z2', hd: 'h_open', qty: 9 }, { context: { userId: 'alice' } } as any);
+    expect(row('lv_line', 'z2')).toMatchObject({ hd: 'h_open', qty: 9 });
+  });
+
+  it('CONTROL BULK: rows that hang off no header (FK stored null) attach to an unlocked header with their field', async () => {
+    await engine.update('lv_line', { hd: 'h_open', qty: 9 }, bulk('null_fk', { context: { userId: 'alice' } }));
+    for (const id of ['z1', 'z2']) expect(row('lv_line', id)).toMatchObject({ hd: 'h_open', qty: 9 });
+  });
+
+  it('CONTROL: a row whose FK key is absent is judged as one stored null: it attaches with its field', async () => {
+    await engine.update('lv_line', { id: 'a1', hd: 'h_open', qty: 9 });
+    expect(row('lv_line', 'a1')).toMatchObject({ hd: 'h_open', qty: 9 });
+    await engine.update('lv_line', { id: 'a2', hd: 'h_open', qty: 9 }, { context: { userId: 'alice' } } as any);
+    expect(row('lv_line', 'a2')).toMatchObject({ hd: 'h_open', qty: 9 });
+  });
+
+  it('CONTROL BULK: rows whose FK key is absent are judged as stored null: they attach with their field', async () => {
+    await engine.update('lv_line', { hd: 'h_open', qty: 9 }, bulk('absent_fk', { context: { userId: 'alice' } }));
+    for (const id of ['a1', 'a2']) expect(row('lv_line', id)).toMatchObject({ hd: 'h_open', qty: 9 });
+  });
+
+  it('CONTROL: requiredWhen keeps its binding, judged on the header the row lands on', async () => {
+    await engine.update('lv_line_req', { id: 'r1', hd: 'h_open', po_ref: null });
+    expect(row('lv_line_req', 'r1')).toMatchObject({ hd: 'h_open', po_ref: null });
+  });
+
+  it('CONTROL BULK: requiredWhen keeps its binding, judged on the header the row lands on', async () => {
+    await engine.update('lv_line_req', { hd: 'h_open', po_ref: null }, bulk('paid'));
+    expect(row('lv_line_req', 'r1')).toMatchObject({ hd: 'h_open', po_ref: null });
   });
 });
