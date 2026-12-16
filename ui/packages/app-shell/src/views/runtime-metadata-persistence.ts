@@ -39,7 +39,7 @@
  */
 
 import { RuntimeCreateTaken, isCreateConflict, isRuntimeCreateTaken } from './runtimeCreateTaken.js';
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { MetadataConflictErrorSchema } from '@objectstack/spec/api';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
 import { slugify } from './metadata-admin/createDerive.js';

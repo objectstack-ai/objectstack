@@ -50,9 +50,12 @@ function bulkEvent(type: string): RealtimeEventPayload {
 describe('#31473 — the data subscriptions follow the spec event enums', () => {
   let api: RealtimeAPI;
 
-  beforeEach(() => {
-    vi.useFakeTimers();
+  beforeEach(async () => {
     api = new RealtimeAPI('http://localhost:3000');
+    // The event schemas load on demand (#40029): wait for them on real timers,
+    // so the poll tick each test advances delivers.
+    await api._eventSchemasLoaded();
+    vi.useFakeTimers();
   });
 
   afterEach(() => {
@@ -104,7 +107,10 @@ describe('#31473 — the data subscriptions follow the spec event enums', () => 
   it('⭐ realtime-api.ts keeps no hand list of data event types', () => {
     const source = readFileSync(join(HERE, 'realtime-api.ts'), 'utf8');
     expect(source).not.toMatch(/'data\.records?\.[a-z_]+'/);
-    expect(source).toMatch(/DataEventType\.options/);
-    expect(source).toMatch(/BulkDataEventType\.options/);
+    // The spec's enum value arrays (#40029): `DATA_EVENT_TYPES` /
+    // `BULK_DATA_EVENT_TYPES` are what `DataEventType` / `BulkDataEventType`
+    // are built from — the same values, without the schema module.
+    expect(source).toMatch(/\[\.\.\.DATA_EVENT_TYPES\]/);
+    expect(source).toMatch(/\[\.\.\.BULK_DATA_EVENT_TYPES\]/);
   });
 });

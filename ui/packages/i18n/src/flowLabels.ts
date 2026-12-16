@@ -36,13 +36,8 @@
  * the authored label.
  */
 
-import {
-  resolveBundleLocale,
-  resolveFlowApprovalStepLabel,
-  translateFlow,
-  type ResolveOptions,
-  type TranslationBundle,
-} from '@objectstack/spec/system';
+import { resolveBundleLocale, resolveFlowApprovalStepLabel, translateFlow } from '@objectstack/spec/browser-safe';
+import type { ResolveOptions, TranslationBundle } from '@objectstack/spec/system';
 import { useObjectTranslation } from './provider.js';
 import { activeFlowsBundle, flowsLocaleChain, flowsResolveOptions } from './flowsBundle.js';
 

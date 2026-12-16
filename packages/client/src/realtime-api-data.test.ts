@@ -54,9 +54,12 @@ function envelopeOf(
 describe('#4626 — RealtimeAPI.subscribeData contract boundary', () => {
   let api: RealtimeAPI;
 
-  beforeEach(() => {
-    vi.useFakeTimers();
+  beforeEach(async () => {
     api = new RealtimeAPI('http://localhost:3000');
+    // The event schemas load on demand (#40029): wait for them on real timers,
+    // so the poll tick each test advances delivers.
+    await api._eventSchemasLoaded();
+    vi.useFakeTimers();
   });
 
   afterEach(() => {
@@ -208,9 +211,12 @@ describe('#4626 — RealtimeAPI.subscribeData contract boundary', () => {
 describe('#4639 — RealtimeAPI.subscribeBulkData contract boundary', () => {
   let api: RealtimeAPI;
 
-  beforeEach(() => {
-    vi.useFakeTimers();
+  beforeEach(async () => {
     api = new RealtimeAPI('http://localhost:3000');
+    // The event schemas load on demand (#40029): wait for them on real timers,
+    // so the poll tick each test advances delivers.
+    await api._eventSchemasLoaded();
+    vi.useFakeTimers();
   });
 
   afterEach(() => {
