@@ -307,9 +307,11 @@ import type * as M207 from './api/ai-answer.zod.js';
 import type * as M208 from './api/record-lock.zod.js';
 // [ADR-0164 D4] A customer agent's run routes (run, runs list) -- new module, next free index.
 import type * as M209 from './api/ai-agent-run.zod.js';
+// [ADR-0165 D3/D4/D6] A customer agent's background routes (bound account, switch, not-running reason) -- new module, next free index.
+import type * as M210 from './api/ai-agent-background.zod.js';
 
 // ---------------------------------------------------------------------------
-// 898 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
+// 913 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
 //
 // That number is machine-checked, not hand-kept. The runtime companion at the
 // bottom of this file recomputes the pin count from the source and asserts that
@@ -428,6 +430,20 @@ export type Iso_ai_tool__ToolSchema = Assert<Eq< z.input< typeof M9.ToolSchema >
 export type Iso_ai_usage__AIUsageRecordSchema = Assert<Eq< z.input< typeof M10.AIUsageRecordSchema >, z.infer< typeof M10.AIUsageRecordSchema > >>;
 export type Iso_ai_usage__TokenUsageSchema = Assert<Eq< z.input< typeof M10.TokenUsageSchema >, z.infer< typeof M10.TokenUsageSchema > >>;
 
+// api/ai-agent-background.zod.ts
+export type Iso_api_aiAgentBackground__AiAgentBackgroundAccountSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundAccountSchema >, z.infer< typeof M210.AiAgentBackgroundAccountSchema > >>;
+export type Iso_api_aiAgentBackground__AiAgentBackgroundAccountStateSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundAccountStateSchema >, z.infer< typeof M210.AiAgentBackgroundAccountStateSchema > >>;
+export type Iso_api_aiAgentBackground__AiAgentBackgroundErrorCodeSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundErrorCodeSchema >, z.infer< typeof M210.AiAgentBackgroundErrorCodeSchema > >>;
+export type Iso_api_aiAgentBackground__AiAgentBackgroundErrorSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundErrorSchema >, z.infer< typeof M210.AiAgentBackgroundErrorSchema > >>;
+export type Iso_api_aiAgentBackground__AiAgentBackgroundLastRunSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundLastRunSchema >, z.infer< typeof M210.AiAgentBackgroundLastRunSchema > >>;
+export type Iso_api_aiAgentBackground__AiAgentBackgroundLinksSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundLinksSchema >, z.infer< typeof M210.AiAgentBackgroundLinksSchema > >>;
+export type Iso_api_aiAgentBackground__AiAgentBackgroundNotRunningReasonSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundNotRunningReasonSchema >, z.infer< typeof M210.AiAgentBackgroundNotRunningReasonSchema > >>;
+export type Iso_api_aiAgentBackground__AiAgentBackgroundRefusalReasonSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundRefusalReasonSchema >, z.infer< typeof M210.AiAgentBackgroundRefusalReasonSchema > >>;
+export type Iso_api_aiAgentBackground__AiAgentBackgroundRefusalSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundRefusalSchema >, z.infer< typeof M210.AiAgentBackgroundRefusalSchema > >>;
+export type Iso_api_aiAgentBackground__AiAgentBackgroundSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundSchema >, z.infer< typeof M210.AiAgentBackgroundSchema > >>;
+export type Iso_api_aiAgentBackground__AiAgentBackgroundSwitchSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundSwitchSchema >, z.infer< typeof M210.AiAgentBackgroundSwitchSchema > >>;
+export type Iso_api_aiAgentBackground__AiAgentBackgroundUpdateRequestSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundUpdateRequestSchema >, z.infer< typeof M210.AiAgentBackgroundUpdateRequestSchema > >>;
+
 // api/ai-agent-run.zod.ts
 export type Iso_api_aiAgentRun__AiAgentRunErrorCodeSchema = Assert<Eq< z.input< typeof M209.AiAgentRunErrorCodeSchema >, z.infer< typeof M209.AiAgentRunErrorCodeSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunErrorSchema = Assert<Eq< z.input< typeof M209.AiAgentRunErrorSchema >, z.infer< typeof M209.AiAgentRunErrorSchema > >>;
@@ -435,10 +451,13 @@ export type Iso_api_aiAgentRun__AiAgentRunRefusalReasonSchema = Assert<Eq< z.inp
 export type Iso_api_aiAgentRun__AiAgentRunRequestSchema = Assert<Eq< z.input< typeof M209.AiAgentRunRequestSchema >, z.infer< typeof M209.AiAgentRunRequestSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunResponseSchema = Assert<Eq< z.input< typeof M209.AiAgentRunResponseSchema >, z.infer< typeof M209.AiAgentRunResponseSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunSchema = Assert<Eq< z.input< typeof M209.AiAgentRunSchema >, z.infer< typeof M209.AiAgentRunSchema > >>;
+export type Iso_api_aiAgentRun__AiAgentRunSkipReasonSchema = Assert<Eq< z.input< typeof M209.AiAgentRunSkipReasonSchema >, z.infer< typeof M209.AiAgentRunSkipReasonSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunStatusSchema = Assert<Eq< z.input< typeof M209.AiAgentRunStatusSchema >, z.infer< typeof M209.AiAgentRunStatusSchema > >>;
+export type Iso_api_aiAgentRun__AiAgentRunTriggerSchema = Assert<Eq< z.input< typeof M209.AiAgentRunTriggerSchema >, z.infer< typeof M209.AiAgentRunTriggerSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunVersionSchema = Assert<Eq< z.input< typeof M209.AiAgentRunVersionSchema >, z.infer< typeof M209.AiAgentRunVersionSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunWriteOutcomeSchema = Assert<Eq< z.input< typeof M209.AiAgentRunWriteOutcomeSchema >, z.infer< typeof M209.AiAgentRunWriteOutcomeSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunsResponseSchema = Assert<Eq< z.input< typeof M209.AiAgentRunsResponseSchema >, z.infer< typeof M209.AiAgentRunsResponseSchema > >>;
+export type Iso_api_aiAgentRun__AiAgentRunsTriggerFilterSchema = Assert<Eq< z.input< typeof M209.AiAgentRunsTriggerFilterSchema >, z.infer< typeof M209.AiAgentRunsTriggerFilterSchema > >>;
 
 // api/ai-answer.zod.ts
 export type Iso_api_aiAnswer__AiAnswerArtifactDraftSchema = Assert<Eq< z.input< typeof M207.AiAnswerArtifactDraftSchema >, z.infer< typeof M207.AiAnswerArtifactDraftSchema > >>;
@@ -1873,7 +1892,7 @@ describe('ADR-0122 type-alias convention', () => {
   // this title and the section header above the pin list — are now asserted
   // against the recomputed count below, so neither can go stale without a red
   // test naming it.
-  it('still declares all 898 isomorphic pins', () => {
+  it('still declares all 913 isomorphic pins', () => {
     // The truth of each pin is proved by tsc, not here — an `Assert<Eq<...>>`
     // that stops holding is a compile error with the alias named. What tsc
     // cannot notice is a pin that was DELETED: removing the assertion removes
@@ -3030,7 +3049,15 @@ describe('ADR-0122 type-alias convention', () => {
     // plain objects and an `ApiErrorSchema` extension, none with a default or a
     // transform (Iso_api_aiAgentRun__*). Its runs-list query coerces `limit`,
     // so it takes `AiAgentRunsQueryParsed` instead. +10 added.
-    expect(pins).toHaveLength(898);
+    // 898 -> 913 is #40917 (ADR-0165 D3, D4, D6): a customer agent's
+    // background routes (`api/ai-agent-background.zod.ts`), closed enums,
+    // plain objects, a refined strict object and an `ApiErrorSchema`
+    // extension, none with a default or a transform
+    // (Iso_api_aiAgentBackground__*), +12; and the run routes' trigger kind,
+    // skip reason and trigger filter, three plain enums
+    // (Iso_api_aiAgentRun__AiAgentRunSkipReasonSchema, …TriggerSchema,
+    // …RunsTriggerFilterSchema), +3. +15 added.
+    expect(pins).toHaveLength(913);
 
     // The count is stated in PROSE twice as well — this case's title and the
     // section header above the pin list — and until commit c6b05c76a nothing read either
