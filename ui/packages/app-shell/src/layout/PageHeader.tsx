@@ -21,9 +21,11 @@
  * Below `sm` the subtitle is hidden, so a phone draws icon, title and actions.
  *
  * Setup posture — inside the Setup app (objectui#12606) the description sits
- * UNDER the title, so every Setup page (a `sys_*` list, a metadata type, a
- * settings namespace, a component page) draws one header whose title lands
- * at the same place:
+ * UNDER the title, so every Setup LIST page (a `sys_*` list, a metadata type,
+ * a component page that lists records) draws one header whose title lands
+ * at the same place. A Setup SETTINGS page is a column page instead
+ * (ADR-0167 D1, objectstack#41436): it is framed by `ColumnPage`, which draws
+ * this header in its column posture and the page's title in the column.
  *   [accent hairline]
  *   [32px tile] Title (18px / 600) [kind]          [refresh] [actions...]
  *               crumb › description (13px, muted)
@@ -40,7 +42,8 @@
  * Column posture — a metadata column page (`utility`, `home`, `app`) passes
  * `posture="column"` (ADR-0167 D3, objectstack#41435): the same 44px bar,
  * whose name is LOCATION, plain text and never a heading, because the page's
- * one `h1` is the title the page renderer draws in the column. No subtitle:
+ * one `h1` is the title the page renderer draws in the column. A hand-built
+ * column page gets the same bar from `ColumnPage` (objectstack#41436). No subtitle:
  * the description is drawn under that title. It outranks Setup's posture, so
  * a metadata page opened inside Setup still has exactly one `h1`.
  *   [icon] Name                                    [actions...] | [group]
@@ -285,21 +288,7 @@ export function PageHeader({
   );
   const drawnActions = canFold && (folded || compact) ? foldedActions : actions;
 
-  const refreshButton = refresh ? (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      className="h-8 w-8 max-md:size-11 shrink-0"
-      onClick={refresh.onRefresh}
-      disabled={refresh.busy}
-      aria-label={refresh.label}
-      title={refresh.label}
-      data-testid="page-header-refresh"
-    >
-      <RefreshCw className={cn('h-4 w-4', refresh.busy && 'animate-spin')} />
-    </Button>
-  ) : null;
+  const refreshButton = refresh ? <PageHeaderRefresh refresh={refresh} /> : null;
 
   // objectstack#36112 — the sidebar's expand button, at the left edge while
   // the sidebar is collapsed (it draws nothing otherwise).
@@ -442,6 +431,29 @@ export function PageHeader({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The page's Refresh as one icon button (objectui#12606): drawn by the header
+ * before its actions, and by a hand-built column page beside its title on a
+ * phone, where no bar is drawn (`ColumnPage`, ADR-0167 D7).
+ */
+export function PageHeaderRefresh({ refresh }: { refresh: NonNullable<ConsolePageHeaderProps['refresh']> }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="h-8 w-8 max-md:size-11 shrink-0"
+      onClick={refresh.onRefresh}
+      disabled={refresh.busy}
+      aria-label={refresh.label}
+      title={refresh.label}
+      data-testid="page-header-refresh"
+    >
+      <RefreshCw className={cn('h-4 w-4', refresh.busy && 'animate-spin')} />
+    </Button>
   );
 }
 
