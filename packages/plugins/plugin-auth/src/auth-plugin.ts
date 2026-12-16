@@ -108,6 +108,7 @@ import {
 } from './idp-group-mapping-match.js';
 import { registerServiceAccountOwnerLeavesTrigger } from './service-account-owner-leaves.js';
 import { runOneTimeServiceAccountTimedBanHeal } from './service-account-timed-ban-heal.js';
+import { runOneTimeDisabledOwnerSweep } from './service-account-disabled-owner-sweep.js';
 import { registerMemberRoleCanonicalization } from './member-role-canonical.js';
 import { registerUserLocaleCaseFold } from './sys-user-locale-case.js';
 import { registerSessionFirstActivity } from './session-first-activity.js';
@@ -2444,6 +2445,12 @@ export class AuthPlugin implements Plugin {
         // deployment ledger records the pass (service-account-timed-ban-heal.ts).
         // Never throws into boot.
         await runOneTimeServiceAccountTimedBanHeal(engine, ctx.logger);
+        // [ADR-0151 D6] An AI service account still running whose owner was
+        // disabled, or had left its organization, before the doors suspended
+        // such accounts is suspended once, after the re-judgement above, until
+        // the deployment ledger records the pass
+        // (service-account-disabled-owner-sweep.ts). Never throws into boot.
+        await runOneTimeDisabledOwnerSweep(engine, ctx.logger);
         // An IdP group mapping says whether it matches a group its SCIM
         // connection pushes now, kept current on every write to either side
         // and re-judged once per boot. It describes the row; the projection

@@ -138,6 +138,14 @@ export interface ScimRequestScope {
    * one wrote nothing, so it records nothing.
    */
   userManagerUnresolved?: ScimManagerUnresolvedNote;
+  /**
+   * Set when the vendor ran the directory's lifecycle callback for this
+   * request (`noteScimUserLifecycleReconciled`, `scim-unchanged-write-cleanup.ts`).
+   * Read after the vendor answers: a Users PATCH or PUT it served without the
+   * callback (one that changed nothing) has the deactivation clean-up re-run
+   * when the person is inactive.
+   */
+  userLifecycleReconciled?: true;
 }
 
 /** [#33918] What the manager projection noted of an unresolvable reference; never the request body. */

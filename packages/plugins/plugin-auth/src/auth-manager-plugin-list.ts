@@ -906,6 +906,7 @@ export async function buildPluginList(this: PluginListHost): Promise<any[]> {
       const { createScimGroupProjection } = await import('./scim-group-projection.js');
       const { createScimSsoAdoptionResolver } = await import('./scim-sso-adoption.js');
       const { createScimManagerProjection } = await import('./scim-manager-projection.js');
+      const { noteScimUserLifecycleReconciled } = await import('./scim-unchanged-write-cleanup.js');
       const projectScimManager = createScimManagerProjection({
         getDataEngine: () => this.getDataEngine() as never,
         logger: this.config.logger as never,
@@ -978,7 +979,13 @@ export async function buildPluginList(this: PluginListHost): Promise<any[]> {
           // The Enterprise `manager` attribute onto `sys_user.manager_id`,
           // after the lifecycle reconcile and in the same transaction, through
           // the admin endpoint's own refusals. See `scim-manager-projection.ts`.
+          //
+          // The request's scope is marked as reconciled first: a Users PATCH
+          // or PUT the vendor serves WITHOUT this callback (one that changed
+          // nothing) has the deactivation clean-up re-run by the host when the
+          // person is inactive (`scim-unchanged-write-cleanup.ts`).
           reconcileUser: async (state, context) => {
+            noteScimUserLifecycleReconciled();
             await this.reconcileScimUserLifecycle(state, context);
             await projectScimManager(state, context);
           },
