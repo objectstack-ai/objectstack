@@ -3477,15 +3477,15 @@ export const CEILINGS = new Map([
   ['skills/objectui/guides/auth-permissions.md', 3864], // -2 to the measurement (was 3866)
   ['skills/objectui/guides/data-integration.md', 4328], // -123 to the measurement (was 4451)
   ['skills/objectui/guides/i18n.md', 1411], // -2 to the measurement (was 1413)
-  ['skills/objectui/guides/mobile.md', 1349],
+  ['skills/objectui/guides/mobile.md', 1348], // -1 to the measurement (was 1349)
   ['skills/objectui/guides/page-builder.md', 3409], // -2 to the measurement (was 3411)
   ['skills/objectui/guides/plugin-development.md', 4178], // -6 to the measurement (was 4184)
   ['skills/objectui/guides/project-setup.md', 2726], // -1 to the measurement (was 2727)
   ['skills/objectui/guides/schema-expressions.md', 6569], // -2 to the measurement (was 6571)
   ['skills/objectui/guides/testing.md', 3101],
-  ['skills/objectui/rules/composition.md', 1624],
+  ['skills/objectui/rules/composition.md', 1623], // -1 to the measurement (was 1624)
   ['skills/objectui/rules/protocol.md', 4353], // -15 to the measurement (was 4368)
-  ['skills/objectui/rules/styling.md', 2699],
+  ['skills/objectui/rules/styling.md', 2685], // -14 to the measurement (was 2699)
 
   // ── the objectstack-ask skill joins the catalog — epic ruling 6940528935 (D5 A) ──
   // A new published skill for a client that answers a business question over

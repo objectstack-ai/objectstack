@@ -159,13 +159,13 @@ For mobile apps, ensure the HTML template includes proper viewport meta:
 Prevent zoom on input focus (iOS):
 ```css
 input, select, textarea {
-  font-size: 16px; /* Prevents auto-zoom on iOS */
+  font-size: var(--font-size-base); /* 16px: iOS zooms below it */
 }
 ```
 
 ## Common mistakes
 
-- Using fixed pixel widths in schemas — breaks on small screens. Use Tailwind responsive classes.
-- Testing only on desktop viewport — always verify mobile breakpoint behavior.
+- Fixed pixel widths or font sizes in schemas — use responsive classes and the type scale.
+- Testing only on desktop — always verify the mobile breakpoint.
 - Using hover-only interactions — touch devices need tap-friendly alternatives.
 - Not handling offline state — forms lose data when network drops.
