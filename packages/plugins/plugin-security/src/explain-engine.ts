@@ -3348,7 +3348,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
           ? { kind: 'position' as const, name: p, via: `delegation from ${delegatorOf(d.from)}${d.until ? ` until ${d.until}` : ''}` }
           : { kind: 'position' as const, name: p };
       }),
-      ...setNames.map(setContributor),
+      ...setNames.map((n) => ({ kind: 'permission_set' as const, name: n, via: viaOf(n) })),
       // [commit 42b05af89] One shared "held but not resolving, because X" vocabulary for
       // every dropped row — the state member IS the reason, closed enum.
       ...droppedGrants.map((g) => ({

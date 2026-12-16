@@ -26,19 +26,12 @@
           {
             "kind": "permission_set",
             "name": "crm_sales_user",
-            "via": "position:sales_rep",
-            "source": {
-              "kind": "position",
-              "position": "sales_rep"
-            }
+            "via": "position:sales_rep"
           },
           {
             "kind": "permission_set",
             "name": "member_default",
-            "via": "additive baseline (ADR-0090 D5)",
-            "source": {
-              "kind": "baseline"
-            }
+            "via": "additive baseline (ADR-0090 D5)"
           }
         ]
       },
@@ -139,18 +132,12 @@
           {
             "kind": "permission_set",
             "name": "deal_desk",
-            "via": "direct grant",
-            "source": {
-              "kind": "direct"
-            }
+            "via": "direct grant"
           },
           {
             "kind": "permission_set",
             "name": "member_default",
-            "via": "additive baseline (ADR-0090 D5)",
-            "source": {
-              "kind": "baseline"
-            }
+            "via": "additive baseline (ADR-0090 D5)"
           }
         ]
       },
@@ -249,10 +236,7 @@
           {
             "kind": "permission_set",
             "name": "member_default",
-            "via": "additive baseline (ADR-0090 D5)",
-            "source": {
-              "kind": "baseline"
-            }
+            "via": "additive baseline (ADR-0090 D5)"
           }
         ]
       },

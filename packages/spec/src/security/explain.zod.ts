@@ -260,8 +260,10 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
     state: z.enum(['active', 'expired', 'deactivated']).optional(),
     /**
      * Read-only OUTPUT (maintainer ruling 「允许加只读字段」): the channel
-     * `via` names, as structure, for a `permission_set` contributor — so a
-     * consumer can say where a set came from without parsing `via`:
+     * `via` names, as structure, for a `permission_set` contributor of the
+     * `object_crud` and `vama_bypass` layers — the sets that granted the
+     * operation — so a consumer can say where a granting set came from
+     * without parsing `via`:
      *
      *  - `position` — a held position's definition names the set; `position`
      *    is that position.
@@ -272,15 +274,16 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
      *  - `external_baseline` — the baseline an external member holds instead.
      *
      * Omitted where `via` cannot tell the channels apart (the position
-     * definitions could not be read), on every other contributor kind, and by
-     * engines that predate it. Reports only what the engine already resolved:
+     * definitions could not be read), on every other layer and contributor
+     * kind (the `principal` layer's list of held sets keeps `via` alone), and
+     * by engines that predate it. Reports only what the engine already resolved:
      * it never changes a verdict.
      */
     source: z.object({
       kind: z.enum(['position', 'direct', 'baseline', 'external_baseline']),
       position: z.string().optional(),
     }).optional()
-      .describe('permission_set contributors only: where the set came from, as structure beside the `via` prose — position (a held position\'s definition names it; `position` names that position), direct (the user\'s own grant row; `position` set when a held position\'s definition also names it), baseline (the member baseline) or external_baseline. Omitted when the position definitions could not be read.'),
+      .describe('permission_set contributors of the object_crud and vama_bypass layers only: where the granting set came from, as structure beside the `via` prose — position (a held position\'s definition names it; `position` names that position), direct (the user\'s own grant row; `position` set when a held position\'s definition also names it), baseline (the member baseline) or external_baseline. Omitted when the position definitions could not be read.'),
   })).default([]),
   /**
    * Read-only OUTPUT (maintainer ruling 「允许加只读字段」), `depth` layer

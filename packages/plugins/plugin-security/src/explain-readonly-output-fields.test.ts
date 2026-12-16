@@ -5,7 +5,8 @@
  * fields, so Setup's "check a person's access" dialog can answer in plain
  * words without parsing English prose —
  *
- *  - a `permission_set` contributor's `source` (the channel `via` names);
+ *  - a granting `permission_set` contributor's `source` (the channel `via`
+ *    names), on the `object_crud` and `vama_bypass` layers;
  *  - the `depth` layer's `scope` (the depth its `detail` names);
  *  - the `owd_baseline` layer's `owd { model, effect }`.
  *
@@ -155,8 +156,14 @@ describe('explain read-only output fields: what they say', () => {
     expect(layer(d, 'object_crud').contributors).toEqual([
       { kind: 'permission_set', name: 'crm_sales_user', via: 'position:sales_rep', source: { kind: 'position', position: 'sales_rep' } },
     ]);
-    expect(layer(d, 'principal').contributors.find((c: { name: string }) => c.name === 'member_default').source)
-      .toEqual({ kind: 'baseline' });
+    // The principal layer's list of held sets keeps `via` alone.
+    for (const c of layer(d, 'principal').contributors) expect(c, c.name).not.toHaveProperty('source');
+  });
+
+  it('a set the member baseline grants is a baseline source', async () => {
+    expect(layer(await decide('denied', 'read'), 'object_crud').contributors).toEqual([
+      { kind: 'permission_set', name: 'member_default', via: 'additive baseline (ADR-0090 D5)', source: { kind: 'baseline' } },
+    ]);
   });
 
   it('a set the user\'s own grant row names is a direct source', async () => {
