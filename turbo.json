@@ -76,7 +76,13 @@
     "lint": {
       "outputs": [],
       "cache": true,
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/ui/eslint.config.js", "$TURBO_ROOT$/ui/eslint-rules/*.js"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/ui/eslint.config.js",
+        "$TURBO_ROOT$/ui/eslint-rules/*.js",
+        "$TURBO_ROOT$/ui/scripts/browser-safe-value-names.mjs",
+        "$TURBO_ROOT$/packages/spec/src/browser-safe/index.ts"
+      ]
     },
     "test:dist": {
       "dependsOn": ["build"],
