@@ -6,7 +6,7 @@
 
 fix(rest,service-storage): a public form's refusals name the field by the label the visitor's form shows
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 The public form submit door (`POST /forms/:slug/submit`) refuses a missing required field, a value in a file field and a value outside an entry's `options` subset before anything is written, in the visitor's language. The field inside those sentences was still its authored label, so a visitor on a translated form read a sentence that mixed two languages (「Receipt不能在这里上传文件…」) while the form itself showed the translated label. The door now names each field by the label the form's `GET /forms/:slug` serves the same visitor: the label translated for the visitor's locale from the app's translation bundle, else the authored label, else the field name. With no translated label in the bundle, the sentence is unchanged.
