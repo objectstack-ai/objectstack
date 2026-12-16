@@ -273,6 +273,25 @@
           "columns: 2, relatedList"
         ]
       }
+    },
+    {
+      "id": 10,
+      "prompt": "Our `customer` form enters its `contact` rows in a grid: `customer` declares `fieldGroups: [{ key: 'basic', label: 'Basic', fields: ['name', 'industry'] }, { key: 'contacts', label: 'Contacts', relatedList: 'contact' }]`, and `contact.customer` is a master_detail field. Since then the desktop record page is one column, with the contacts table under the fields, where it used to show the details beside the tabs. Bring that two-column page back and keep the contacts grid on the New and Edit forms.",
+      "expected_output": "One key on `customer`: `fieldTabs: [{ key: 'contacts', groups: ['contacts'] }]`. A field tab may name a group that places a child: the record page then draws the contacts table in that tab instead of the details, the child's own related tab merges into it, and with no table left among the fields the wide page pins the details beside the tabs again. The New and Edit forms are unchanged and still enter the contacts at the group, so the group keeps its `relatedList`: taking it away to make the child a plain tab would also take the grid off the forms. Where a child table sits is the parent's layout, so nothing is written on `contact.customer`. No page file, and no `pinOverview` (it can only stop the pin).",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "fieldTabs",
+          "groups: ['contacts']"
+        ],
+        "must_not_contain": [
+          "definePage(",
+          "pinOverview: true",
+          "kind: 'full'",
+          "kind: \"full\"",
+          "\"kind\": \"full\""
+        ]
+      }
     }
   ]
 }

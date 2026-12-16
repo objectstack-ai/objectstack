@@ -208,6 +208,7 @@ which clients are meant to see, acknowledged — a note:
 
 ## Inline Editing (Master-Detail Entry)
 
+Where a child's table sits is the parent's layout, never a key on the child's field.
 The parent's standard create/edit form enters a `master_detail` child's rows where **a
 field group of the parent names that child** (`relatedList`): the group draws
 the child's table at its place in the record's details and in the parent's
@@ -218,16 +219,18 @@ declaring `enable.apiMethods` must list `'bulk'`, or that save is refused `405 O
 ```typescript
 // PARENT `invoice`: the group holds no fields; its `label` heads the grid
 fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line', initialRows: 1 }],
+fieldTabs: [{ key: 'lines', groups: ['lines'] }],  // when asked
 ```
 
 - `initialRows` (a whole number, when asked): the New form alone opens with that
   many blank lines on child defaults; untouched ones are not saved.
-- The table keeps its tab unless `relatedLists` omits it.
+- The table keeps its tab unless `relatedLists` omits it or a field tab names
+  the group and draws it there, so the record page keeps details | tabs.
 
 Name only true line items (invoice lines, order items), and only when asked;
 leave associations (comments, attachments) as tabs.
 
-The rendering side: objectstack-ui → Master-Detail Forms.
+The rendering side: objectstack-ui → Master-Detail Forms, Record Page.
 
 #### Inline-edit form factor
 
