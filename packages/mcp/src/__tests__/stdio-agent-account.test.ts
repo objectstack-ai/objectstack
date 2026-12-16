@@ -174,3 +174,43 @@ describe('[ADR-0151 D3] stdio: an AI service account\'s key admits the account i
     expect(context.positions).toContain('everyone');
   });
 });
+
+/**
+ * [ADR-0151 D3 rule 3, as the maintainer extended it to the MCP delete tools]
+ * The bridge stdio registers names its caller from the key's admission alone,
+ * so the delete tools' caller gate judges the account the key admits. What the
+ * tools do with that fact, over the long-lived server stdio serves, is pinned
+ * in `mcp-delete-records.test.ts`.
+ */
+describe('[ADR-0151 D3 rule 3] stdio: the data bridge names the account its key admits, for the delete tools', () => {
+  const originalEnv = { ...process.env };
+  beforeEach(() => { process.env = { ...originalEnv }; });
+  afterEach(() => { process.env = { ...originalEnv }; });
+
+  async function stdioBridgeFor(key: string): Promise<{ callerPrincipal?: () => Promise<unknown> }> {
+    process.env.OS_MCP_STDIO_API_KEY = key;
+    const { ctx } = createHarness();
+    let bridge: { callerPrincipal?: () => Promise<unknown> } | undefined;
+    const bridgeDataTools = vi
+      .spyOn(MCPServerRuntime.prototype, 'bridgeDataTools')
+      .mockImplementation((b: unknown) => { bridge = b as typeof bridge; return []; });
+    try {
+      await startStdio(ctx);
+    } finally {
+      bridgeDataTools.mockRestore();
+    }
+    if (!bridge) throw new Error('stdio registered no data bridge');
+    return bridge;
+  }
+
+  it('an AI service account\'s key: callerPrincipal is the agent kind with no onBehalfOf', async () => {
+    const bridge = await stdioBridgeFor(BOT_KEY);
+    expect(typeof bridge.callerPrincipal).toBe('function');
+    expect(await bridge.callerPrincipal!()).toEqual({ principalKind: 'agent' });
+  });
+
+  it('CONTROL: a person\'s key: callerPrincipal is the human kind', async () => {
+    const bridge = await stdioBridgeFor(MIA_KEY);
+    expect(await bridge.callerPrincipal!()).toEqual({ principalKind: 'human' });
+  });
+});
