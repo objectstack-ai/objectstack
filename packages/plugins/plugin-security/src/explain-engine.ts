@@ -3669,6 +3669,9 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
     : null;
   const scope = delegated ? narrowerScope(delegated.agentLegScope, delegatorScope!) : agentScope;
   const depthApplies = owd.effect !== 'public';
+  // The scope as the `depth` layer's structured `scope` (ruling 「允许加只读字段」):
+  // the same value `detail` names, published only as one of the canonical depths.
+  const reportedScope = SCOPE_ORDER.find((s) => s === scope);
   layers.push({
     layer: 'depth',
     verdict: !depthApplies ? 'not_applicable' : scope === 'own' ? 'neutral' : 'widens',
@@ -3682,7 +3685,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
           : '') +
         `assignment BU anchors narrow which unit 'unit*' means, ADR-0090 Addendum).`,
     contributors: [],
-    ...(depthApplies ? { scope } : {}),
+    ...(depthApplies && reportedScope ? { scope: reportedScope } : {}),
   });
 
   // ── 7. sharing ─────────────────────────────────────────────────────────
