@@ -147,6 +147,29 @@ export const authPluginManifestHeader = {
 };
 
 /**
+ * The platform's invitation action. Four identity objects declare it, kept
+ * consistent by hand (`@objectstack/platform-objects` `identity/`): `sys_user`,
+ * `sys_member` and `sys_invitation` at `list`, and `sys_organization` at
+ * `record_page`. An organization record shows two of them: its own in the
+ * header, and the `sys_member` and `sys_invitation` ones in the toolbars of
+ * its Members and Invitations lists, the child-table tabs of the standard
+ * record page included.
+ */
+export const INVITE_USER_ACTION = 'invite_user';
+
+/**
+ * `object` without the platform's invitation action: a shallow copy whose
+ * `actions` leave out {@link INVITE_USER_ACTION}. An object that does not
+ * declare it comes back as is. The shared definition is never mutated, so
+ * another kernel in the same process still registers it whole.
+ */
+function withoutInviteUserAction<T extends { actions?: unknown }>(object: T): T {
+  const actions = object.actions;
+  if (!Array.isArray(actions) || !actions.some((a) => a?.name === INVITE_USER_ACTION)) return object;
+  return { ...object, actions: actions.filter((a) => a?.name !== INVITE_USER_ACTION) };
+}
+
+/**
  * The identity-object half of plugin-auth's runtime manifest: the header, the
  * objects and the fields plugin-auth adds to them. `AuthPlugin` spreads it into
  * the one manifest it registers, and `IdentityObjectsPlugin` registers it on its
@@ -155,12 +178,16 @@ export const authPluginManifestHeader = {
  *
  * `datasource` overrides the header's `defaultDatasource`, as
  * `AuthPluginOptions.manifestDatasource` does.
+ *
+ * `offerInviteUserAction: false` registers every object without
+ * {@link INVITE_USER_ACTION}, as `AuthPluginOptions.offerInviteUserAction`
+ * says. Absent or `true`, the objects are registered as authored.
  */
-export function authIdentityManifest(options: { datasource?: string } = {}) {
+export function authIdentityManifest(options: { datasource?: string; offerInviteUserAction?: boolean } = {}) {
   return {
     ...authPluginManifestHeader,
     ...(options.datasource ? { defaultDatasource: options.datasource } : {}),
-    objects: authIdentityObjects,
+    objects: options.offerInviteUserAction === false ? authIdentityObjects.map(withoutInviteUserAction) : authIdentityObjects,
     objectExtensions: authObjectExtensions,
   };
 }
