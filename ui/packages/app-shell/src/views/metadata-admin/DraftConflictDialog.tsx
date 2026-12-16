@@ -140,6 +140,8 @@ export {
   draftReceiptVersion,
   draftPinOf,
   publishedPinOf,
+  loadDraftPinSchemas,
+  type DraftPinSchemas,
   isDraftReadRefused,
   readDraftForSave,
   DraftVersionGuard,

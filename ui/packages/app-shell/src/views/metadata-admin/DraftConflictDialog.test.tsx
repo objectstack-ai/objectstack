@@ -29,6 +29,7 @@ import {
   DraftVersionGuard,
   draftPinOf,
   publishedPinOf,
+  loadDraftPinSchemas,
   isPublishConflictKeptEditing,
   isPublishDraftMoved,
   heldDraftVersionOf,
@@ -38,6 +39,9 @@ import {
   type DraftConflictChoice,
 } from './DraftConflictDialog';
 import { isDraftReadUnresolved, settleDraftRead } from './draftVersionGuard';
+
+// #40029: the pin readers take the spec schemas they judge with as a parameter.
+const pinSchemas = await loadDraftPinSchemas();
 import { draftPublishDoor } from '../__tests__/draftPublishDoor-37440';
 
 interface SentPut {
@@ -301,13 +305,13 @@ describe('DraftVersionGuard — the first save after a load is pinned to the rea
 
 describe('draftPinOf — what one draft read says (objectui#11773)', () => {
   it('reads the version through the spec\'s member: a token, a served null, no draft, a server without the member', () => {
-    expect(draftPinOf({ type: 'object', name: 'x', item: {}, version: v(7) })).toEqual({ ifMatch: v(7) });
-    expect(draftPinOf({ type: 'object', name: 'x', item: {}, version: null })).toEqual({ ifNoneMatch: '*' });
-    expect(draftPinOf(null)).toEqual({ ifNoneMatch: '*' });
+    expect(draftPinOf(pinSchemas, { type: 'object', name: 'x', item: {}, version: v(7) })).toEqual({ ifMatch: v(7) });
+    expect(draftPinOf(pinSchemas, { type: 'object', name: 'x', item: {}, version: null })).toEqual({ ifNoneMatch: '*' });
+    expect(draftPinOf(pinSchemas, null)).toEqual({ ifNoneMatch: '*' });
     // A server from before the read served a version (17.x): nothing to pin.
-    expect(draftPinOf({ type: 'object', name: 'x', item: {} })).toBeNull();
+    expect(draftPinOf(pinSchemas, { type: 'object', name: 'x', item: {} })).toBeNull();
     // Not a token by the spec's own schema: nothing to pin.
-    expect(draftPinOf({ type: 'object', name: 'x', item: {}, version: 7 })).toBeNull();
+    expect(draftPinOf(pinSchemas, { type: 'object', name: 'x', item: {}, version: 7 })).toBeNull();
   });
 
   it('a read that names no package of a package-bound draft serves null — which is why loads read at the save\'s package', async () => {
@@ -588,11 +592,11 @@ describe('DraftVersionGuard — the Save\'s publish is pinned to the published r
   }
 
   it('publishedPinOf reads `overlayVersion` through the spec\'s member: a token, a served null, a server without it', () => {
-    expect(publishedPinOf({ overlayVersion: v(7) })).toEqual({ ifMatch: v(7) });
-    expect(publishedPinOf({ overlayVersion: null })).toEqual({ ifNoneMatch: '*' });
-    expect(publishedPinOf({ overlay: {} })).toBeNull();
-    expect(publishedPinOf(null)).toBeNull();
-    expect(publishedPinOf({ overlayVersion: 42 })).toBeNull();
+    expect(publishedPinOf(pinSchemas, { overlayVersion: v(7) })).toEqual({ ifMatch: v(7) });
+    expect(publishedPinOf(pinSchemas, { overlayVersion: null })).toEqual({ ifNoneMatch: '*' });
+    expect(publishedPinOf(pinSchemas, { overlay: {} })).toBeNull();
+    expect(publishedPinOf(pinSchemas, null)).toBeNull();
+    expect(publishedPinOf(pinSchemas, { overlayVersion: 42 })).toBeNull();
   });
 
   it('sends the recorded pin, and holds the receipt\'s version for the next publish', async () => {

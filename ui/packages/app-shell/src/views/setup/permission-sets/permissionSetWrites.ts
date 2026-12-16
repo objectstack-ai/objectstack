@@ -26,7 +26,7 @@
 
 import { authoredBuffer, type AuthoredLayers, type MetadataClient } from '@object-ui/data-objectstack';
 import { publishDetailSave } from '../../metadata-admin/detailSaveAtOnce.js';
-import { draftReceiptVersion, type DraftPin } from '../../metadata-admin/draftVersionGuard.js';
+import { draftReceiptVersion, type DraftPin, loadDraftPinSchemas } from '../../metadata-admin/draftVersionGuard.js';
 import { publishCreated, publishedPinOfLayers } from '../../studio-design/studioSaveBar.js';
 import type { SetDefinition } from './permissionSetsModel.js';
 
@@ -63,7 +63,7 @@ export async function readSetForWrite(
 ): Promise<SetForWrite | null> {
   const layered = await client.layered(TYPE, name, scope(packageId));
   if (!layered) return null;
-  const pin = publishedPinOfLayers(layered);
+  const pin = publishedPinOfLayers(await loadDraftPinSchemas(), layered);
   const authored = authoredBuffer(TYPE, layered as AuthoredLayers, null);
   if (authored.kind !== 'buffer') return null;
   if (authored.fromDraft) return { body: authored.body as SetDefinition, pin, pendingDraft: true };
