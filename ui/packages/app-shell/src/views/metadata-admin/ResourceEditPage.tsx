@@ -1552,12 +1552,15 @@ function MetadataResourceEditPageImpl({
         // (`readActivePackageBinding`, the folded `?package=`), so the version
         // it serves is the one that save compares against.
         const draftPackage = readActivePackageBinding();
-        const [lay, draftRead] = await Promise.all([
+        const [lay, draftRead, pinSchemas] = await Promise.all([
           client.layered<any>(type, name, scope),
           // Draft reads are best-effort — a 404/error must not block
           // the page; readers without overlay-write permission still
           // see the published item.
           readDraftForSave<any>(client, type, name, draftPackage, bundleMember),
+          // The pin schemas load beside the reads, before the cancel check, so
+          // a load that is cancelled installs nothing (objectstack#40029).
+          loadDraftPinSchemas(),
         ]);
         if (cancelled) return;
         // objectstack#29148 — a refused draft read installs nothing: no
@@ -1659,7 +1662,7 @@ function MetadataResourceEditPageImpl({
         recordDraftRead(type, name, draftPackage, settled.pin);
         // objectstack#36902 — and the Save's publish is pinned to the published
         // row the layers served (objectstack#36601), at the address it writes.
-        recordPublishedVersion(type, name, draftPackage, publishedPinOf(await loadDraftPinSchemas(), lay));
+        recordPublishedVersion(type, name, draftPackage, publishedPinOf(pinSchemas, lay));
         setHasDraft(!!draftReal);
         setDraftChanges(draftReal ? readDraftChanges(draftResp) : null);
         // objectstack#38833 — the buffer is the server's again.

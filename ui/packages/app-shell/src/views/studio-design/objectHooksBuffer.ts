@@ -336,8 +336,9 @@ export function useObjectHooksBuffer({
               .catch(() => null),
           ),
         );
-        if (cancelled) return;
+        // Loaded before the cancel check, so a cancelled load installs nothing (objectstack#40029).
         const pinSchemas = await loadDraftPinSchemas();
+        if (cancelled) return;
         const publishedPins = new Map<string, DraftPin | null>();
         listedNames.forEach((n, i) => {
           const pin = publishedPinOf(pinSchemas, layers[i]);

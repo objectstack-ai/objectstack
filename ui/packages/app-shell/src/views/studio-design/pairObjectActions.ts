@@ -304,6 +304,8 @@ export function usePairObjectActions(
         const layers = await Promise.all(
           listed.map((name) => client.layered<Record<string, unknown>>('action', name, { packageId: readAt })),
         );
+        // Loaded before the cancel check, so a cancelled load installs nothing (objectstack#40029).
+        const pinSchemas = await loadDraftPinSchemas();
         if (cancelled) return;
         listed.forEach((name, i) => {
           const row = byName.get(name)!;
@@ -326,7 +328,6 @@ export function usePairObjectActions(
           const added = mine.filter((m) => open.created.has(m.name) && !byName.has(m.name));
           return { for: objectName, pair: readAt, list: [...merged, ...added] };
         });
-        const pinSchemas = await loadDraftPinSchemas();
         for (const [name, pin] of pins) {
           if (open.edited.has(name)) continue;
           recordRead('action', name, readAt, pin);
