@@ -993,7 +993,7 @@ describe('POST /forms/:slug/submit — the door\'s refusals name the field by th
     const refused = await call(submit, 'zh-CN', refusing);
     const entries = entriesOf(refused.body);
     for (const field of Object.keys(ZH_LABELS)) {
-      expect(entries[field]?.label, field).toBe(form.body.schema.fields[field].label);
+      expect(entries[field]?.label, field).toBe(form.body.objectSchema.fields[field].label);
     }
   });
 
