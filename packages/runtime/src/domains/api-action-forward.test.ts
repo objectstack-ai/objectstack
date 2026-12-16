@@ -55,6 +55,7 @@ import { standardErrorCodeForHttpStatus } from '@objectstack/spec/api';
 import { ActionActivationProjection } from '@objectstack/objectql';
 import { apiKeyManagementCredentialRefusal, API_KEY_MANAGEMENT_SESSION_REQUIRED_MESSAGE } from '@objectstack/core';
 import { SysUser } from '@objectstack/platform-objects/identity';
+import { BAN_OUTCOME_HOST_DEFERRED, runAdminBanUser } from '@objectstack/plugin-auth';
 
 const OBJECT = 'crm_lead';
 const BAN_LEAD = {
@@ -744,6 +745,66 @@ describe('apiActionResultOf — a 2xx answer read as the action\'s result', () =
     it('still unwraps the ordinary success envelope and passes an unenveloped body through', () => {
         expect(apiActionResultOf(at200({ success: true, data: { ok: true } }))).toEqual({ ok: true });
         expect(apiActionResultOf(at200({ status: true }))).toEqual({ status: true });
+    });
+});
+
+// [#41342] The ban door's deferred answer, read the way every caller reads it.
+// The `outcome` the `sys_user` ban actions' `outcomeMessages` entry is picked
+// by must survive this unwrap: a top-level member beside `success` and `data`
+// is dropped here, and the administrator would see a green "User banned".
+describe('[#41342] the ban door\'s deferred outcome survives the result unwrap', () => {
+    const at200 = (body: unknown) => ({ status: 200, body, headers: {} });
+    const ADMIN = { id: 'usr_admin', email: 'admin@example.com' };
+    const banRequest = () =>
+        new Request('http://local/api/v1/auth/admin/ban-user', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId: 'usr_t' }),
+        });
+    const banWith = (userDeactivated: () => unknown) => {
+        const engine = {
+            find: async (object: string) => (object === 'sys_user' ? [{ id: 'usr_t', source: 'idp_provisioned' }] : []),
+            update: async (_object: string, data: Record<string, unknown>) => data,
+            insert: async (_object: string, data: Record<string, unknown>) => data,
+        };
+        return runAdminBanUser(
+            {
+                getAuthContext: async () => ({
+                    internalAdapter: {
+                        findUserById: async (id: string) => ({ id, email: 'target@example.com', name: 'Target' }),
+                        updateUser: async () => ({}),
+                        deleteUserSessions: async () => true,
+                    },
+                    adapter: { findOne: async () => null, findMany: async () => [] },
+                }),
+                host: () => ({ userAdded: () => {}, userDeactivated: userDeactivated as never, userReactivated: () => {} }),
+                getDataEngine: () => engine,
+            },
+            ADMIN,
+            banRequest(),
+        );
+    };
+    const declared = (name: string): Record<string, unknown> => {
+        const action = (SysUser.actions as Array<{ name: string; outcomeMessages?: Record<string, unknown> }>).find((a) => a.name === name);
+        return action?.outcomeMessages ?? {};
+    };
+
+    it('a deferring host: the unwrapped result carries `outcome: host_deferred`, a key both ban actions declare', async () => {
+        const answer = await banWith(async () => ({ deferred: true }));
+        expect(answer.status).toBe(200);
+        const result = apiActionResultOf(at200(answer.body)) as Record<string, unknown>;
+        expect(result.outcome).toBe(BAN_OUTCOME_HOST_DEFERRED);
+        expect(result).toMatchObject({ banned: true, host: { notified: true, deferred: true } });
+        for (const name of ['ban_user', 'deactivate_managed_user']) {
+            expect(Object.keys(declared(name)), name).toContain(result.outcome);
+        }
+    });
+
+    it('CONTROL: a plain host: the unwrapped result carries no `outcome`, so the plain success message shows', async () => {
+        const answer = await banWith(async () => {});
+        const result = apiActionResultOf(at200(answer.body)) as Record<string, unknown>;
+        expect(result).toMatchObject({ banned: true, host: { notified: true } });
+        expect(result).not.toHaveProperty('outcome');
     });
 });
 

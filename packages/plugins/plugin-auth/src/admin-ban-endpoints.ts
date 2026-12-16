@@ -89,11 +89,14 @@
  * never blocks a reactivation, which goes ahead with `host: { notified:
  * false, … }` on the answer. A host that accepts the deactivation but
  * delivers it to the organization later (`userDeactivated` resolved
- * `{ deferred: true }`) lets the ban go ahead, and the answer carries
- * `host: { notified: true, deferred: true }` and a top-level `outcome:
- * 'host_deferred'` beside `success` and `data`: the payload an `api` action
- * reads its `outcomeMessages` entry from, so the administrator is told the
- * sync is still owed rather than a plain success. The event names the administrator, the one at
+ * `{ deferred: true }`) lets the ban go ahead, and the answer's `data`
+ * carries `host: { notified: true, deferred: true }` and `outcome:
+ * 'host_deferred'`. It is written inside `data` because every road to the
+ * result unwraps the envelope first (the action door's `apiActionResultOf`,
+ * the console's direct fetch, the agent's action tool), and the `outcome` the
+ * ban actions' `outcomeMessages` entry is picked by is the top-level member
+ * of that unwrapped payload. So the administrator is told the sync is still
+ * owed rather than a plain success. The event names the administrator, the one at
  * the keyboard on an impersonation session, and their cloud user id read
  * from their linked `objectstack-cloud` account, never from the request.
  *
@@ -506,10 +509,11 @@ export async function runAdminBanUser(
         ...(banExpires ? { banExpires: banExpires.toISOString() } : {}),
         ...(host ? { host } : {}),
         revoked,
+        // [#41342] The host took the deactivation and delivers it later: the
+        // outcome the ban actions' `outcomeMessages` entry is picked by. Inside
+        // `data`, which is what every caller's road hands on (module header).
+        ...(host?.notified === true && host.deferred === true ? { outcome: BAN_OUTCOME_HOST_DEFERRED } : {}),
       },
-      // [#41342] The host took the deactivation and delivers it later: the
-      // outcome the ban actions' `outcomeMessages` entry is picked by.
-      ...(host?.notified === true && host.deferred === true ? { outcome: BAN_OUTCOME_HOST_DEFERRED } : {}),
     },
   };
 }

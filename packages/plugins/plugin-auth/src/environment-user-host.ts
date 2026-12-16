@@ -33,7 +33,10 @@
  * delivers it to the organization later (it cannot reach it now, and queues
  * it). The deactivation goes ahead; the answer carries `host: { notified:
  * true, deferred: true }`, and the ban door adds `outcome: 'host_deferred'`
- * so the administrator is told the sync is still owed. Only that exact value
+ * to its `data` so the administrator is told the sync is still owed. A host
+ * defers only after it has itself settled that the person is not one it
+ * would refuse (an organization owner or admin, ruling 5): the door cannot
+ * check that once the answer is deferred. Only that exact value
  * defers: any other value a member resolves is read as a plain answer, and
  * only `userDeactivated` is read for it (on a removal it stands in for, its
  * value is not read).
@@ -80,7 +83,14 @@ export interface EnvironmentUserEvent {
  * What `userDeactivated` may resolve to instead of nothing: the host accepted
  * the deactivation but delivers it to the organization later (it queued it).
  * The deactivation goes ahead, and the door tells the administrator the sync
- * is still owed (`outcome: 'host_deferred'` on `admin/ban-user`).
+ * is still owed (`data.outcome: 'host_deferred'` on `admin/ban-user`).
+ *
+ * ⛔ A host resolves it only after it has itself settled that the person is
+ * not one it would refuse — an organization owner or admin, whom ruling 5
+ * keeps out of reach from the environment side. A host that cannot settle
+ * that throws instead (the door then refuses with `503`, nothing written):
+ * once the answer is deferred the door writes the ban, and nothing after it
+ * asks again.
  */
 export interface EnvironmentUserDeactivationDeferred {
   deferred: true;
@@ -102,7 +112,10 @@ export interface EnvironmentUserHost {
   /**
    * A person was deactivated (`admin/ban-user`). Resolve
    * `{ deferred: true }` when the deactivation is accepted but reaches the
-   * organization later; the door then says so.
+   * organization later; the door then says so. Defer only after settling,
+   * on the host's own side, that the person is not an organization owner or
+   * admin it would refuse (ruling 5): a deferred answer lets the ban through,
+   * and the door cannot check that itself. Unable to settle it, throw.
    */
   userDeactivated(
     event: EnvironmentUserEvent,

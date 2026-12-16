@@ -459,16 +459,17 @@ describe('[#41342] a deactivation the host accepts as deferred', () => {
     }
   });
 
-  it('the ban lands, and the door answers the host as deferred with outcome host_deferred beside success and data', async () => {
+  it('the ban lands, and the door answers the host as deferred with outcome host_deferred inside data', async () => {
     const { deps, writes, engine } = banDeps(async () => ({ deferred: true }));
     const res = await runAdminBanUser(deps, ADMIN, post({ userId: 'usr_t' }));
     expect(res.status).toBe(200);
     expect(writes.map((w) => w.banned)).toEqual([true]);
     expect(res.body).toMatchObject({
       success: true,
-      outcome: BAN_OUTCOME_HOST_DEFERRED,
-      data: { userId: 'usr_t', banned: true, host: { notified: true, deferred: true } },
+      data: { userId: 'usr_t', banned: true, host: { notified: true, deferred: true }, outcome: BAN_OUTCOME_HOST_DEFERRED },
     });
+    // Inside `data`, never beside it: every road to the result unwraps `data`.
+    expect(res.body).not.toHaveProperty('outcome');
     expect(BAN_OUTCOME_HOST_DEFERRED).toBe('host_deferred');
     expect(auditMetadata(engine.audits)).toMatchObject({ event: 'user.admin_banned', hostNotified: true, hostDeferred: true });
   });
@@ -478,6 +479,7 @@ describe('[#41342] a deactivation the host accepts as deferred', () => {
     const res = await runAdminBanUser(deps, ADMIN, post({ userId: 'usr_t' }));
     expect(res.status).toBe(200);
     expect(res.body).not.toHaveProperty('outcome');
+    expect(res.body.data).not.toHaveProperty('outcome');
     expect(res.body.data).toMatchObject({ host: { notified: true } });
     expect(res.body.data?.host).not.toHaveProperty('deferred');
     const metadata = auditMetadata(engine.audits);
@@ -492,6 +494,7 @@ describe('[#41342] a deactivation the host accepts as deferred', () => {
     const res = await runAdminBanUser(deps, ADMIN, post({ userId: 'usr_t' }));
     expect(res.status).toBe(409);
     expect(res.body).not.toHaveProperty('outcome');
+    expect(res.body).not.toHaveProperty('data');
     expect(writes).toEqual([]);
   });
 });
