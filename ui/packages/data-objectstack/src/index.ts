@@ -38,8 +38,9 @@ import { isFilterAST, parseFilterAST } from '@objectstack/spec/data';
 import { isRefusedTextComparand, textComparandRefusalReason } from '@objectstack/spec/data';
 import type { ApiError, BatchUpdateResponse, ValidateDataIssue } from '@objectstack/spec/api';
 import { DATASET_QUERY_BATCH_MAX_QUERIES, ValidateDataIssueSchema } from '@objectstack/spec/api';
-import { stripReadDecorations } from '@objectstack/spec/kernel';
-import { isPlatformProvidedObjectName } from '@objectstack/spec/system';
+// #40029: both helpers are zod-free and served by the browser-safe entry, so
+// this first-load reader no longer pulls the kernel and system barrels.
+import { isPlatformProvidedObjectName, stripReadDecorations } from '@objectstack/spec/browser-safe';
 // #4237 — the metadata save door's advisory reader, shared with `MetadataClient`
 // rather than forked. ONE reader, two call sites: the other client class calls it
 // from `MetadataClient.save` (#4133/#4236), this one from the interceptor below.

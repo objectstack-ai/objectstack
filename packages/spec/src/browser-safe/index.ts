@@ -227,6 +227,7 @@ export {
   resolveMetadataFormLabels,
   translateFlow,
   type FlowScreenFieldLike,
+  type FlowScreenFieldOptionLike,
 } from '../system/i18n-resolver';
 
 // ── ui ──────────────────────────────────────────────────────────────────────
