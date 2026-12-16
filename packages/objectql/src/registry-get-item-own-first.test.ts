@@ -65,4 +65,14 @@ describe('SchemaRegistry#getItem answers the named package\'s own item before an
     expect(labelOf(reg.getItem('email_template', X, CRM, 'zh-CN'))).toBe('CRM-SHIPPED');
     expect(labelOf(reg.getItem('email_template', X, HR, 'zh-CN'))).toBe('HR-OWN');
   });
+
+  it('page: crm\'s unstamped stored row answers before crm\'s item though another package\'s bound row sorts first', () => {
+    const reg = new SchemaRegistry({ multiTenant: false });
+    reg.registerItem('page', { name: X, label: 'CRM-SHIPPED' } as never, 'name' as never, CRM);
+    reg.registerItem('page', { name: X, label: 'HR-SHIPPED' } as never, 'name' as never, HR);
+    reg.registerItem('page', { name: X, label: 'HR-CUSTOMIZED', _packageId: HR } as never, 'name' as never, undefined, { storedRowPackage: HR });
+    reg.registerItem('page', { name: X, label: 'CRM-UNSTAMPED' } as never, 'name' as never, undefined, { storedRowPackage: CRM });
+    expect(labelOf(reg.getItem('page', X, CRM))).toBe('CRM-UNSTAMPED');
+    expect(labelOf(reg.getItem('page', X, HR))).toBe('HR-CUSTOMIZED');
+  });
 });

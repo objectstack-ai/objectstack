@@ -438,9 +438,13 @@ export class ItemsFacet {
     // holds its own item of the name: then that item answers (prefer-local).
     const local = currentPackageId ? collection.get(`${currentPackageId}:${name}`) : undefined;
     const overlays = overlaySlotEntriesOf(collection, name);
+    // The whole tier is partitioned, as in the bundle branch: an own row whose
+    // binding is no package (an unstamped row in its slot) does not sort first.
     if (overlays.length > 0) {
-      const first = this.orderedOverlayTier(type, collection, name, overlays, currentPackageId)[0];
-      if (!local || isOwnRow(first)) return first.item as T;
+      const ordered = this.orderedOverlayTier(type, collection, name, overlays, currentPackageId);
+      const own = ordered.find(isOwnRow);
+      if (own) return own.item as T;
+      if (!local) return ordered[0].item as T;
     }
 
     // Prefer-local: resolve within the caller's package first.
