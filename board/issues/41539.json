@@ -1,0 +1,37 @@
+{
+  "number": 41539,
+  "kind": "pull_request",
+  "title": "docs(eval): the MCP ask round runs weekly, not daily",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T21:36:06Z",
+  "updated_at": "2026-12-16T02:18:37Z",
+  "closed_at": "2026-12-16T02:18:35Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-16T02:18:35Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41539",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9G8fnz1VEQCGqZubZbLcyeF)_\n\nRefs #34869 (closed on the ruling below)\n\nThe maintainer ruled the MCP ask round's cadence **weekly** (ruling 7750238591 on #34869, option A). The weekly 5-rep round is the standing rhythm, and it supersedes the daily 1-rep round (「至少每天一次吧」, #34632 D3). This PR brings the operational texts for item ⑤ (the MCP ask round) in line with that ruling. Item ② (the product baseline, `lanes/eval.md` l.25) keeps its own cadence, because the ruling does not cover it.\n\n- `.claude/skills/scenario-eval/SKILL.md`:\n  - §1: the cadence line now names only the weekly `--ask-repeats 5` round.\n  - §3 reading (l.93): the round is read week over week.\n  - §4: the copyable command passes `--ask-repeats 5`.\n  - §5: the record-title SCOPE is `weekly ask round` only.\n- `packages/qa/scenarios/README.md`: the exit-code note names \"the weekly ask round\". README.md ships in the published `@objectstack/scenarios`, so this carries a patch changeset (`.changeset/weekly-ask-round-readme.md`).\n\nThe round's name (「问数日轮」) is left as it is so the record titles and the skill's trigger phrase stay stable. This addresses L1-d REWORK 7751029929 and the l2-review pre-read M1, S1, S2, N1, N2 and N3.\n\nClause-②: no\nMetadata-protocol: none\nRule-change: ruled\nRuling-ref: 7750238591 (maintainer ruling on #34869: 「A 改为每周一轮,关卡(推荐)」)\n\nChecks run locally at head: `pnpm check:pm-skill-ratchet` exit 0, `pnpm check:skill-frame-sync` exit 0, and `overlap-check` clean. `check:doc-formula-expressions` was not measured: its prerequisite (a built `@objectstack/formula`) is not met here, and CI's.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmR2YbKCcYkazniZbpu\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmR2YbKCcYkazniZbpu -->\n"
+}

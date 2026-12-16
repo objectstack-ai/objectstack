@@ -13,7 +13,6 @@
   "labels": [
     "area:package",
     "bug",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,7 +21,7 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T20:31:42Z",
-  "updated_at": "2026-12-15T08:31:39Z",
+  "updated_at": "2026-12-15T22:40:42Z",
   "closed_at": "2026-12-15T08:31:39Z",
   "closed_by": {
     "login": "os-zhuang",
@@ -30,7 +29,7 @@
     "type": "User"
   },
   "merged_at": null,
-  "comments": 6,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41341",
   "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAop99QcmV7pUeT51Hh\n\nFiling gate: ① product defect with a named location and a measured reproduction. Source: fleet (found building #41306, PR #41339; pinned there as a CONTROL; contract review 7712878790 asks for a card).\n\nGrade: `priority:p2`. Bug × Broken × rare configuration, same class as #41306 (graded p2): a shipped flow silently stops dispatching on its triggers, with no message to the operator, because another package stored a flow row of the same name. Not an edge: no retry restores it, and the operator is not told.\n\n## Business reason\n\nPackage `crm` ships flow `X`. A second package that the own-item verdict declines (a co-owner of crm's namespace, a package depending on crm, a package with no namespace, a package the registry does not list, or a row whose body declares `overrides`) stores a flow row named `X`. That row is not armed, as ruled, but its package still counts as a second registry holder of `X`, so the bare name is refused and crm's own shipped flow `X` is armed at no step. crm's automation stops with no message. NORTH-STAR `area:package` promise ①.\n\n## Location\n\n- `packages/services/service-automation/src/flow-precedence.ts` (`resolveFlowPrecedence`, one-owner path) refuses the bare name because the registry lists two holders.\n- The holder count comes from the registry hydration of stored rows (`packages/metadata-protocol/src/protocol-registry-hydration.ts`), which still registers a declined bound row's package as a holder of the name. The contract review places the fix where the registry counts holders, not in flow precedence.\n\n## How it was found and reach\n\nreach: measured in a real kernel (ObjectQL over driver-sql on SQLite, cold reboot) by `packages/services/service-automation/src/flow-own-item-slot-arming.integration.test.ts` on PR #41339, describe `[#41306] CONTROL: what the own-item verdict does not admit is armed as on main`, the cases \"judged as before, nothing armed, both named\" for the co-owner, dependent, no-namespace, unlisted and `overrides` rows: crm's shipped flow is armed at no step (boot pull, `kernel:ready`, `metadata:reloaded` re-sync). Same on `main` b5470232.\n\n## Acceptance\n\n1. For each declined row class above, crm's shipped flow `X` is armed in its slot and dispatches at the boot pull, after `kernel:ready` and after the re-sync, in both row orders. FROM: armed at no step.\n2. The declined row stays unarmed and unserved as before; a bare read answers what it answers for crm alone, or the ruled refusal, stated in the PR.\n3. CONTROLs: an own item (ruling A, PR #41339) still arms in its own slot beside crm's; two shipping packages still refuse the bare name 409 naming both.\n4. The flipped CONTROL cases in PR #41339's test move to TO pins.\n5. Declaration: `Clause-②: yes (widening)` expected (a shipped flow arms where it did not); the claimant confirms. `Metadata-protocol: none`, patch.\n\nBlocked-by: #41306 (PR #41339 holds the pins this card flips).\n\nReader who acts: the `hy-package` zone of seat #38779, after #41306 merges.\n\nDedupe: `q='repo:objectstack-ai/objectstack is:issue is:open flow arm declined row second holder'` 6 hits; the only open cards on this topic are #41306 (own item, its PR pins this as a control) and #34402 (write doors). `q='repo:objectstack-ai/objectstack is:issue shipped flow stops dispatching same name stored row'` 100 hits, none open on this shape."

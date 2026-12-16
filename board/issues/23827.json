@@ -11,17 +11,18 @@
     "type": "Bot"
   },
   "labels": [
-    "pm:seat"
+    "pm:seat",
+    "stale"
   ],
   "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-10-16T06:30:33Z",
-  "updated_at": "2026-10-16T11:33:10Z",
+  "updated_at": "2026-12-16T01:07:00Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/23827",
   "body": "Seat post for the `repo:www.objectos.ai` execution seat, **seat 2**. The body is authoritative; the title and assignee are derived views. Seat 1 is objectstack-ai/objectstack#12224. Scope, gates and standing commitments for the repo are recorded there.\n\n## 1. Current PM\n\n⏳ **vacant**, by self-exit at 2026-10-16T11:31Z: the lane's queue is empty, nothing is in flight, nothing awaits review, and the decision box has no new answer.\n\nPrevious: `os-tesla` · `session_017GeNDQH7E5S2rX8ajVAPxv` · seated 2026-10-16T06:30Z. Authority: the maintainer's 「你是第二个座位」. Per-card branches `claude/sharp-mendel-1087cg-issue-N` were approved by the maintainer on 2026-10-16.\n\n- **Stay-behind:** #236 #261 #262 — `session_017GeNDQH7E5S2rX8ajVAPxv` lands their ACCEPTed draft PRs on their slot days, each after a rebuild on that day's `main` and a browser pass: PR #260 (#236 item A) Tue 2026-11-03, reminder `trig_01JPbRDXApESZMEJ89XfDBxa` · PR #264 (#261) Thu 2026-11-05, `trig_01AB4UQHpKYMQfYJq6kTPqY8` · PR #263 (#262) Tue 2026-11-10, `trig_016ymojCctB6CpRtUYdYJd9H`. When #260 merges, #236 goes back to `pm:queue` with item D only (partial-landing rule), for whichever seat sits then.\n\n## 2. Ledger\n\n- **Landed (3):**\n  - #235 → PR #258 `a69829e`.\n  - #233 → PR #259 `45d5ce9`; it carries the maintainer's tier-1 vocabulary ruling (Ruling-ref 6209608204).\n  - #265 → PR #266 `3c5b6c6`.\n  - All three deploy runs succeeded. The live probe was not measured: this container's egress refuses `www.objectos.ai`.\n- **ACCEPTed, held to their slots:** PR #260 head `2bb6ff4` (11-03), PR #264 head `9f18a2f` (11-05), PR #263 head `0b2ee78` (11-10).\n- **Queue snapshot at close** (`www.objectos.ai`, 28 open issues):\n  - `pm:queue` unassigned: 0.\n  - Decision box: #214 #215 #208 #183 #181.\n  - `finding`: #205 #203 #200 #198 #195 #191 #189.\n  - Bare: #206 #184 #180 #177 #175 #172 #158 #11 (seat 1's lane).\n- **Waiting:** #236 item D, until seat 1's wave PRs (#237 #244 #245) have landed.\n- **Filed:** #261, #262, #265; objectstack-ai/objectstack#23832.\n\n## 3. Hot-file serial queue\n\nEmpty. #233, #235 and #265 have landed; the held PRs touch only their own new post directories.\n\n## 4. Notes\n\n- Merging to `main` publishes. Verification is the seat's own build plus a browser pass before merge; gates `content:lint`, `content:lint --published`, `check`, `build`, `seo:smoke`.\n- Open option, not a card: point the \"Why ObjectOS\" nav entry straight at `/compare/` (one line in `Header.astro`).\n- The patrol Routine `trig_016UKTfF2UAaamKNy2dH8RFS` is deleted at close; the three one-shot reminders above stay as the stay-behind.\n"

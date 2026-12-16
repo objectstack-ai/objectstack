@@ -1,0 +1,36 @@
+{
+  "number": 41542,
+  "kind": "pull_request",
+  "title": "fix(console): recover a Studio builder chunk that fails to load with one guarded reload",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T22:01:48Z",
+  "updated_at": "2026-12-15T22:45:16Z",
+  "closed_at": "2026-12-15T22:45:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-15T22:45:14Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41542",
+  "body": "Fixes #41189\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:应用搭建页面在加载搭建器时若下载被浏览器中断,页面不再一直空白,而是自动刷新一次;再失败就显示控制台通用的「出错了」页面,带重试与回首页按钮。\n- 为什么做:修复定时全量测试和合并队列里反复出现的「应用搭建页面空白」故障,替持续集成解阻。\n- 出错会怎样:最坏情况是用户在应用搭建页面多看到一次自动刷新或一个错误提示页;改动只在前端,直接撤回即可恢复原状。\n- 要你做什么:无\n\n## What changes\n\n**Mechanism** (diagnosis: dev report comment 7750237328 on this card). The `/studio` subtree (`ui/apps/console/src/components/StudioRoute.tsx`, mounted via `App.tsx`) loads the Studio builder through `lazy(() => import('./studioBuilder'))`. When the browser aborts the chunk requests (`net::ERR_ABORTED` on `studioBuilder-HASH.js` and its preload deps), the import rejects with `TypeError: Failed to fetch dynamically imported module`. The subtree sits outside every ErrorBoundary (only app-shell `AppContent` has one, and `main.tsx` renders no root boundary), so the rejected lazy unmounts the whole React root: a blank page that never recovers. Reproduced 2 of 109 on `origin/main`; every Live E2E UI failure the diagnosis read on CI hit the `studio-shell-journey` step that lands on the Loose flows list this way.\n\n**Fix (a)** — the `/studio` element now carries its own boundary, `StudioChunkRecovery` (new module `ui/apps/console/src/components/studioChunkRecovery.tsx`):\n\n- A builder chunk that fails to load (a rejection of the builder loader, recognised by the dynamic-import fetch error message) triggers ONE `window.location.reload()`, guarded by a sessionStorage counter (`os-studio-chunk-reloads`, max 1), the same shape as the boot-entry retry in `ui/apps/console/index.html` (`RETRY_KEY`). The loading state shows while the reload is in flight.\n- The counter is cleared when a builder component mounts (each lazy export is wrapped so its mount clears it).\n- A second failure within the guard, a sessionStorage that cannot keep the counter, or any other error is rethrown to the app-shell `ErrorBoundary` (`ui/packages/app-shell/src/chrome/ErrorBoundary.tsx`), whose already-translated fallback (Try again / Go home) renders. Never an empty root. That boundary unmounts the inner one while it shows the fallback, so its Try again mounts the subtree fresh.\n- Only the builder loader's OWN rejection reloads. A chunk the builder loads later (a designer, a lazy page) could fail after the counter was cleared, on every load; reloading for it would loop forever, so such a failure draws the fallback instead.\n\nNo new user-visible strings and no i18n keys. The e2e spec `ui/e2e/live/studio-shell-journey.spec.ts` and every budget are unchanged.\n\n**Follow-up, not in this PR:** the app-shell service worker's cache keying (cache key and lookup disagree under `Vary: Origin`, so it refetches every asset on every load), the likely trigger of the aborts, is #41536.\n\n### Read first\n\n1. `ui/apps/console/src/components/studioChunkRecovery.tsx`, `ChunkReloadBoundary` — the decision in `getDerivedStateFromError`, the counter write and reload in `componentDidCatch`, and the rethrow from `render` (risk: a reload loop or an empty root).\n2. `ui/apps/console/src/components/StudioRoute.tsx` — the three lazy factories now run inside `loadStudioBuilder(...)` and wrap each export in `clearsReloadsOnMount`; `StudioRoute` wraps its tree in the boundary.\n3. `ui/apps/console/src/components/StudioRoute.chunkRecovery-41189.test.tsx` — the instrument (getter exports that throw the browser's error inside the lazy factory).\n\n## Tests\n\n- New `StudioRoute.chunkRecovery-41189.test.tsx`, 6 cases against the real `studioRoutes` tree, the real app-shell `ErrorBoundary`, and a mocked `./studioBuilder` whose exports throw `TypeError: Failed to fetch dynamically imported module: …` inside the lazy factory: reload fires exactly once and the counter reads 1; a second failure renders the fallback (non-empty container, the error text shown) with no reload; a good mount clears the counter; a non-chunk render error renders the fallback with no reload; the fetch-error message thrown from a render (not the loader) does not reload; blocked sessionStorage does not reload and renders the fallback.\n\n<details><summary>Readings</summary>\n\n- New file: `Tests 6 passed (6)`, `tests 2.78s` (each case about 0.45 s; the module is loaded once at module scope per ui/AGENTS.md 测试纪律, so no case pays a first load).\n- Ablation (boundary wrap removed from `StudioRoute`, on-disk edit, then restored): `Tests 5 failed | 1 passed (6)`; the one that stays green is the counter-clear case, which the mount wrapper alone carries.\n- `StudioRoute*` console tests (7 files): `Tests 107 passed (107)`.\n- Console `type-check` (`tsc --noEmit`, whose `include` covers `src`, tests included): exit 0.\n- eslint on the three files (console config and root `--no-inline-config`): 0 errors; warnings only, the `react-refresh/only-export-components` kind already present on `StudioRoute.tsx`.\n- `dispatch-gates.mjs --commands` derived families: listed in the dev report comment on the card.\n\n</details>\n\n## Acceptance notes\n\n- The changeset (`.changeset/41189-studio-chunk-recovery.md`, `@object-ui/console` patch) is the one file outside the claim's file surface; the console publishes, so AGENTS.md requires it.\n- Fix (c) from the diagnosis (a `vite:preloadError` hook in `main.tsx` for lazy imports outside `/studio`) is not taken: those routes sit under `AppContent`'s ErrorBoundary already.\n\n## Verification\n\nTwo-minute check: `cd ui && pnpm exec vitest run apps/console/src/components/StudioRoute.chunkRecovery-41189.test.tsx` — expect `Tests 6 passed (6)`. Live: in a built Console, block `studioBuilder-*.js` in DevTools (Network request blocking) and open `/studio/~org/automations`: the page reloads once, then shows the \"Something went wrong\" screen with Try again and Go home instead of a blank page.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzj7Jo7fyFWKKvjqeZG\n"
+}

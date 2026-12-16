@@ -1,0 +1,37 @@
+{
+  "number": 41548,
+  "kind": "pull_request",
+  "title": "fix(plugin-form): a seeded line nobody edited no longer counts in the master-detail subtotal or stored total",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T23:23:35Z",
+  "updated_at": "2026-12-16T01:27:17Z",
+  "closed_at": "2026-12-16T01:27:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-16T01:27:14Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41548",
+  "body": "Fixes #41424\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：新建主子表单时，预置的空明细行如果没人动过，即使金额列有默认值，也不再算进页面小计，保存后父记录的合计也只含真正存下的明细。\n- 为什么做：之前合计和实际保存的明细对不上，父记录存进了错误的总额。\n- 出错会怎样：只影响新建表单上的合计显示与写入的合计，改动可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`sumRows` (`ui/packages/plugin-form/src/masterDetailTx.ts`) now skips a row still marked untouched (`isUntouchedNewRow`), the same rule every save path already applies through `isBlankRow`. All three callers share it, so with no change to them:\n\n- the form's Subtotal / Tax / Total stack no longer counts a seeded `initialRows` line nobody edited;\n- the create batch's parent `totalField` equals the lines the batch writes;\n- `LineItemsPanel`'s rollup is unchanged in practice and stays consistent: its save goes through `buildMasterDetailEditBatch`, which skips the same untouched rows (`isBlankRow` on `toCreate`).\n\nRead first (by risk):\n1. `ui/packages/plugin-form/src/masterDetailTx.ts`, the `sumRows` hunk: the one behaviour change.\n2. `ui/packages/plugin-form/src/MasterDetailForm.test.tsx`, the new last `describe`: the form-level pin (subtotal on screen and `total` in the batch).\n3. `ui/packages/plugin-form/src/masterDetailTx.test.ts`: the unit pin.\n\nTwo-minute check: `cd ui && npx vitest run --root . packages/plugin-form/src/masterDetailTx.test.ts packages/plugin-form/src/MasterDetailForm.test.tsx -t \"untouched\"`; expect 2 passed.\n\n## Tests\n\n<details><summary>Unit pin: sumRows over two untouched rows at 10 and one edited row at 25</summary>\n\n`masterDetailTx.test.ts` › `sumRows skips a seeded line nobody edited, as the save does`: `sumRows` is 25, the create batch writes one `po_line` (amount 25) and `total_amount: 25` on op 0. Ablation (the skip line removed, on disk): `AssertionError: expected 45 to be 25`; restored from HEAD.\n</details>\n\n<details><summary>Form pin: child amount default 10, initialRows 2, one line edited to 25</summary>\n\n`MasterDetailForm.test.tsx` › `two seeded lines on amount 10, one edited to 25: subtotal and total_field read 25`: the Subtotal reads 0.00 before any edit and 25.00 after; the submitted batch carries one `po_line` create (amount 25) and `total: 25` on the parent create. Ablation: `expected '20.00' to be '0.00'` (both seeded defaults were counted); restored from HEAD.\n</details>\n\n<details><summary>Neighbouring suite and type-check</summary>\n\n- `npx vitest run --root . --maxWorkers=2 packages/plugin-form/` (ui): 264 files passed, 2918 tests passed, 1 skipped.\n- `pnpm --filter @object-ui/plugin-form run type-check`: exit 0 (`tsc --noEmit && tsc -p tsconfig.test.json`), after building the plugin-form dependency closure.\n</details>\n\n<details><summary>Derived gate families</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands`: 38 commands, all run, each exit 0; `--ran` reconciliation: 38 derived, 38 run, 0 NOT-MEASURED (derived zero, every line with an exit code). The ratchet-adjacent ones (`check:nul-bytes`, `check:cross-package-test-inputs`, `check:test-source-alias`, changeset gates, `pnpm --dir ui exec vitest run scripts/`) re-run on the final head.\n</details>\n\n## Screenshots\n\nDesktop 1440x900, light, zh-CN. Fixture: showcase 报销单 (`showcase_expense_report`) with a **local-only, uncommitted** edit. Files are in the project evidence folder `evidence/objectstack-41424/`.\n\n**With a tax stack** (lines group `initialRows: 2`, line `amount` default `10`, header `tax_rate` default `10`). Console built from `3113b463`:\n\n| # | State | Shot | Reads |\n|---|---|---|---|\n| 1 | Before any edit | `1-before-edit.png` | Both lines show Amount `10`. 小计 US$0.00 · 税额 (0%) US$0.00 · 合计 US$0.00 |\n| 2 | After editing line 1 only (出租车, 25) | `2-after-one-edit.png` | 小计 US$25.00 · 税额 (10%) US$2.50 · 合计 US$27.50. Line 2 still shows 10 and is not counted |\n| 3 | After 创建 | `3-after-save-toast.png` | Toasts 「报销单“EXP-41424”已创建」 and 「1 行空白明细未保存」 beside the record: Expense Lines 1, 汇总 合计 25.00 (API: `total_amount` 25, `line_count` 1) |\n\n**Without a tax stack: grid footer 合计** (same fixture minus `tax_rate`, so only the grid's own footer total draws). Console built from `70b7698c`, which includes the `sumColumn` fix:\n\n| # | State | Shot | Reads |\n|---|---|---|---|\n| 4 | Before any edit | `r2-grid-footer-before-edit-0.png` | Both lines show Amount `10`. Footer 合计 `0` (round 1, before the fix: 20) |\n| 5 | After editing line 1 only (出租车, 25) | `r2-grid-footer-after-edit-25.png` | Footer 合计 `25` (round 1, before the fix: 35). Line 2 still shows 10 and is not counted |\n| 6 | After 创建, record page | `r2-grid-footer-after-save-stored-25.png` | Record EXP-41424-R2: Expense Lines 1 (出租车 US$25.00, list 合计 US$25.00), 汇总 合计 25.00 (API: `total_amount` 25, `line_count` 1). The toasts 「报销单“EXP-41424-R2”已创建」 and 「1 行空白明细未保存」 were read from the DOM right after 创建. They are not in this shot, which was taken after opening the record |\n\nVerdict: every sum on screen now matches the save. The totals stack and the grid footer both read 0, then 25, and 25 is stored.\n\n## Acceptance notes\n\n- **State 1 reads broken (UI follow-up, not patched here).** On a create form whose line amount has a non-zero default, the seeded `initialRows` lines show their amount (10, 10) while the total reads 0. This holds for the totals stack (`1-before-edit.png`) and the grid footer (`r2-grid-footer-before-edit-0.png`). Nothing marks an untouched line as different. The numbers are now right, because they match the save, but the screen contradicts itself. Follow-up: draw an untouched line muted or with a hint. That UI decision is not made on this card, and the seat files the follow-up: filed #41552.\n- The grid footer 合计 (`sumColumn` in `@object-ui/fields` `GridField.ts`) now skips untouched lines too (claim 7753669057): before the fix it read 20, then 35, against 25 stored.\n- `LineItemsPanel.tsx` and `MasterDetailForm.tsx` are not edited; both consume the shared `sumRows`.\n- The form-level pin sits as a top-level `describe` in the existing `MasterDetailForm.test.tsx` harness (the shared-harness rule in AGENTS.md), not a new file.\n\n## Verification\n\nUnit and form-level pins above, each ablated red and restored green. CI runs the full UI suites.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DjpuS6UUCEFSueBAGU\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DjpuS6UUCEFSueBAGU -->\n\n"
+}

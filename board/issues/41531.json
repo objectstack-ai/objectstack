@@ -1,0 +1,31 @@
+{
+  "number": 41531,
+  "kind": "issue",
+  "title": "skills(objectstack-ai/agents.md): name the agent chain bound once it ships (#40915), replacing \"no other chain bound exists yet\"",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-15T20:21:00Z",
+  "updated_at": "2026-12-15T21:16:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41531",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzh2ua5ZyvGvGnMaTvi\n\nSource: fleet — follow-up owed by PR #41520 (card #40915, AI 员工 topic cloud#5023 slice 2), whose body carries `Skills-docs: follow-up owed`; the sentence it replaces arrives with PR #41515 (card #41472), which is with the maintainer.\n\nBlocked-by: #41515\nBlocked-by: #41520\n\n## What is wrong\n\nPR #41515 teaches `skills/objectstack-ai/references/agents.md` that for record-triggered agents \"no other chain bound exists yet\": two agents whose triggers include updates of one object can alternate, and only each one's `condition` stops it. PR #41520 adds the chain bound of ADR-0165 D6 (an agent's write carries `agentChain` through flows and approvals, so a write that re-enters the same agent is recognised and does not trigger it again). Once both are on `main`, the published skill tells authors a guard is missing that the platform now has.\n\n## Done when\n\nThe agents.md sentence names the bound as shipped by #41520 (what it stops, what still needs a `condition`), with the eval assertions touched only if they test that sentence; `skills/**` makes the PR Tier H. Measured against `main` after both PRs merge.\n\nIf-never-done: shipped-text — the published objectstack-ai skill keeps telling AI authors that no chain bound exists, so generated agents carry redundant guards or advice the platform has outgrown.\nRe-check: `git grep -n \"chain bound\" -- skills/objectstack-ai/references/agents.md`"
+}

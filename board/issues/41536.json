@@ -1,0 +1,32 @@
+{
+  "number": 41536,
+  "kind": "issue",
+  "title": "App-shell service worker: cacheFirst never hits under `Vary: Origin`, so every load refetches ~300 assets (likely abort source behind #41189)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-15T21:24:14Z",
+  "updated_at": "2026-12-16T01:29:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41536",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzj7Jo7fyFWKKvjqeZG\n\nIf-never-done: fleet-cost — while the worker refetches every asset on every load, a page's own module requests race the worker's writes to the same URLs, and the live e2e lane (and possibly users) see whole-chunk aborts that blank the Studio (#41189).\n\nSource: fleet (zone osw-fleet, diagnosis of #41189, dev report 7750237328). Grading asked by the seat: `area:fleet` · Bug · p2; it becomes the p0 if the #41189 boundary fix lands and the 4-hourly full run still goes red on that case.\n\n## What was measured\n\nFrom the #41189 diagnosis, on `origin/main` with the Live E2E UI stack (vite preview on :5190, `start-backend.sh` backend):\n- The Console's app-shell service worker (`ui/packages/mobile/src/serviceWorkerSource.ts`) answers `/assets` GETs `cacheFirst`. Page module requests carry an `Origin` header, and vite preview answers with `Vary: Origin`. The worker's message-handler refetch matches by bare URL, so the cache lookup and the cache key never agree.\n- The result: over four identical page loads, the worker made 247 / 512 / 319 / 319 network fetches, and the cache held 361 entries with 361 distinct URLs. The cache never serves; it only writes.\n- In both reproduced #41189 failures (2 of 109 single-core loops), every aborted request (`net::ERR_ABORTED`, 57 at one instant, `studioBuilder` among them) was a worker-handled `/assets` GET. The `/api` requests the worker does not intercept succeeded in the same window, and the worker's refetch burst started at the moment of the abort.\n- Not proven: a `serviceWorkers: 'block'` A/B was not run (at a 2-in-109 base rate it needs about 200 runs). Production server headers were not measured.\n\n## Done when\n\n- The app-shell strategy's lookup and put agree (for example `ignoreVary` on both, or both keyed by the URL string), so a cached asset is served and a reload refetches nothing it holds. Pinned by a unit test in the worker's suite.\n- An A/B over at least 100 single-core loops of the #41189 probe reads the abort rate with and without the change, or with `serviceWorkers: 'block'`.\n- ⛔ The #41189 e2e case and its budgets stay unchanged.\n\nRelated: #41189 (fix (a), the `/studio` chunk-load error boundary, is in flight there; this is fix (b) of report 7750237328)."
+}

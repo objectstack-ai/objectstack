@@ -1,0 +1,37 @@
+{
+  "number": 41543,
+  "kind": "pull_request",
+  "title": "fix(ui): light neutral status background one step darker so the gray badge shows on a hovered row",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-15T22:27:42Z",
+  "updated_at": "2026-12-16T02:15:35Z",
+  "closed_at": "2026-12-16T02:15:33Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-16T02:15:32Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41543",
+  "body": "Fixes #41538\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：浅色主题下灰色状态徽标的底色加深一档，在白底和鼠标悬停的表格行上都能看出是一个有底色的徽标；暗色主题和其余四种状态色不变。\n- 为什么做：统一界面规范专题的后续修正，按你批准的第一种做法（灰底加深一档、不加描边）解决灰色徽标在悬停行上几乎看不出底色的问题。\n- 出错会怎样：只影响浅色主题下灰色徽标的底色，看着不对可以直接撤回本改动；文字颜色不变，对比度仍高于专题要求。\n- 要你做什么：合并前看一眼前后对比截图（白底行与悬停行、桌面与手机）。\n\n## What changes\n\n- Light `--neutral-subtle` moves from `#f1f1f5` (`240 16.7% 95.3%`) to `#e5e5ec` (`240 15.6% 91.2%`) in all three copies kept in parity: `ui/packages/components/src/index.css`, `ui/apps/console/src/index.css` (`:root`), and the generated app stylesheet in `ui/packages/cli/src/utils/app-generator.ts`.\n- `ui/apps/console/src/design-token-sync.test.ts`: the ruled light neutral pin moves to `['#e5e5ec', '#475569']`. `#f1f1f5` was the value ruled in topic #41429; it changes here by the maintainer's approval relayed on this card (the card's quote of the option chosen: 「浅色主题下灰色（neutral）徽标在鼠标悬停行上几乎看不出底色（1.04:1）。可选：灰底加深一档，或只给灰色加描边。」, answered 「同意」, first option).\n- Not changed: the text colour `--neutral-subtle-foreground` (`#475569`), the dark theme, the other four tones, no border on the gray badge.\n- Changeset: patch for `@object-ui/components`, `@object-ui/console`, `@object-ui/cli`.\n\n### Contrast (WCAG relative luminance; hovered row = `hover:bg-muted/50` over white = `#f6f6f9`, read from the render)\n\n| background | vs hovered row `#f6f6f9` (goal >= 1.15) | vs white (goal >= 1.25) | `#475569` text on it (goal >= 6) |\n|---|---|---|---|\n| `#f1f1f5` (before) | 1.044 | 1.127 | 6.726 |\n| **`#e5e5ec` (after)** | **1.162** | **1.254** | **6.044** |\n| `#e4e4eb` (one step further) | 1.173 | 1.265 | 5.988 (misses) |\n| `#e2e2e9` | 1.195 | 1.289 | 5.878 (misses) |\n\n`#e5e5ec` is the darkest value on this hue that keeps the text at >= 6:1, so the foreground stays unchanged. The HSL written, `240 15.6% 91.2%`, rounds to rgb(229, 229, 236) = `#e5e5ec` (Chromium's computed `background-color` on the rendered badge reads `rgb(229, 229, 236)`). The dispatch's approximation `240 13.7% 91.2%` also rounds to it but sits on the rounding edge (red 229.49), so the exact conversion is used.\n\n### Read first\n1. `ui/apps/console/src/design-token-sync.test.ts`, `LIGHT_PAIRS.neutral`: the moved pin.\n2. `ui/packages/cli/src/utils/app-generator.ts`, the `:root` block of `APP_THEME_VARIABLES`: the generated-app copy, held to the library by `app-generator.test.ts`.\n\n### Two-minute check\n`cd ui && pnpm exec vitest run apps/console/src/design-token-sync.test.ts packages/cli/src/__tests__/app-generator.test.ts` — expect `Test Files 2 passed`.\n\n## Screenshots\n\nLight theme, a table with the five tone badges on plain rows and on hovered rows (`#f6f6f9`), before and after, desktop 1280 and phone 390 at deviceScaleFactor 2 (Playwright Chromium; static sheet using the `:root` tokens of `ui/packages/components/src/index.css` from `origin/main` and from this branch). Files, outside the repo, under the project files mount `pm/uispec/neutral-41538/`:\n- `neutral-41538-before-desktop.png`, `neutral-41538-after-desktop.png`\n- `neutral-41538-before-phone.png`, `neutral-41538-after-phone.png`\n\nOn the after sheets the gray \"Draft\" badge shows a visible fill on the hovered rows, where the before sheets show it as near-plain text.\n\n## Tests\n\n<details><summary>Focused suites, on 8ae43eefa4</summary>\n\n- `pnpm exec vitest run --maxWorkers=2 apps/console/src/design-token-sync.test.ts packages/cli/src/__tests__/app-generator.test.ts` (from `ui/`): `Test Files 2 passed (2)`, `Tests 75 passed (75)`.\n- Ablation: `ui/apps/console/src/index.css` put back to `#f1f1f5` on disk, then the console suite: `2 failed | 21 passed`, `neutral-subtle vs #e5e5ec: expected 12.01 to be less than or equal to 1` and the sheet-parity case red; file restored.\n- `pnpm --dir ui exec vitest run --maxWorkers=2 scripts/`: `Test Files 172 passed | 2 skipped (174)`.\n</details>\n\n## Acceptance notes\n\n- `@object-ui/cli` has no `typecheck` script (`ERR_PNPM_RECURSIVE_RUN_NO_SCRIPT`); its change is one CSS literal inside a template string.\n- The Fable aesthetic check named in the card's acceptance is the seat's step; not run here.\n\n## Verification\n\n<details><summary>Derived gate families (`dispatch-gates.mjs --commands`), on 8ae43eefa4</summary>\n\n38 derived families run locally, every one exit 0; `dispatch-gates --ran`: `38 derived famil(ies) accounted for — 38 run, 0 NOT-MEASURED (a DERIVED zero)`. Families CI runs are read from this PR's check-runs.\n</details>\n\nrepo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DkGurwBAfaQWZEpXwU\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DkGurwBAfaQWZEpXwU\n"
+}

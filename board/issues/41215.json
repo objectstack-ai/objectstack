@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:ux",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -21,7 +20,7 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T04:24:23Z",
-  "updated_at": "2026-12-15T12:08:11Z",
+  "updated_at": "2026-12-15T22:40:15Z",
   "closed_at": "2026-12-15T12:08:11Z",
   "closed_by": {
     "login": "os-zhuang",
@@ -29,7 +28,7 @@
     "type": "User"
   },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41215",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Seen\n\n**Setup:** a project scaffolded from the Starter template, 19.0.0-next, `os dev`, zh-CN, Studio. Opened 访问 → 权限集 → 入门示例成员 (`acme_crm_member`), then ⋯ → 另存为新权限集, with machine name `acme_crm_member_copy` and label 入门示例成员副本.\n\n1. **The copy's description is English.** The list row and the editor show \"Reads, adds and edits companies, contacts and help articles.\", while the original shows 查看、新建并编辑公司、联系人与知识文章。.\n   - The clone door copies the raw definition (`packages/runtime/src/domains/permission-set-clone.ts`).\n   - The zh translation is keyed on the original set's name, so the new name has none.\n2. **The sidebar count misses the copy.** In 入门应用's Studio, the list says 全部来源（3） and shows the copy, which `ResourceListPage` lists from the paired `.custom` package. The menu entry still reads 权限集 2.\n3. **Studio jumps to an English-named package.** After the clone, Studio navigates to `/_console/studio/com.example.acme-crm.custom/...`. The package switcher reads **Acme Crm (custom)**, while the package the admin was in is labelled 入门应用. To the admin this looks like a different app.\n   - Related: the list hint says 「Acme Crm 是只读软件包…」, also not 入门应用.\n4. **The lock hint is developer text.** `perm.readOnly.artifact.hint` (`ui/packages/i18n/src/namespaces/studio/zh.ts` ~:209 on `origin/main`) tells the admin about 「覆盖（overlay）」「allowEnvironmentOverlay 为 false」「ADR-0131 D6」「403 not_overridable」.\n   - Same register in `perm.clone.hint`: 「基线」「存放你的修改的软件包」.\n\n## Fix\n\n1. **Description:** translate the copy's description when cloning, or drop it so the admin writes one. Never show the source-language string in a zh UI.\n2. **Count:** count the same rows the list shows, including the paired `.custom` items that the list already includes.\n3. **Package label:** derive the `.custom` package's display label from the original's localized label, for example 「入门应用（定制）」, in the switcher and in hints. At minimum, say in the post-clone notice that Studio moved into the customization package.\n4. **Lock hint:** rewrite for admins: why it cannot be edited, and what to do, in one or two sentences. Move ADR/HTTP detail to code comments.\n\n## Acceptance\n\n- [ ] After cloning in zh-CN, the copy's list row shows no English description.\n- [ ] The 权限集 menu count equals the list's count in the same Studio package.\n- [ ] The post-clone Studio header names the package in the admin's language and ties it to the original (入门应用).\n- [ ] No zh string in the permission-set lock or clone flow contains an ADR number, an HTTP status or an internal key name.\n- [ ] i18n keys exist for all shipped locales.\n\n## Grading\n\np2. Every admin who clones a shipped set meets these on the first try. Nothing is lost, but the flow reads as broken."
