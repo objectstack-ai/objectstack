@@ -3264,15 +3264,20 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
     return 'resolved';
   };
   // [Ruling 「允许加只读字段」] `viaOf`'s channel as structure, read from the
-  // same three facts; `undefined` where `viaOf` cannot tell the channels apart.
+  // same facts, and emitted only where those facts establish it. `direct`
+  // needs the resolver's split to name the set; `position` alone needs the
+  // split read and NOT naming it. So no source when the split was tried and
+  // could not be read (`directUnread`), when the context carries none (an
+  // agent, guest or system self-explanation), when the position definitions
+  // could not be read, or when no channel the engine reads names the set
+  // (`viaOf`'s bare 'resolved', or a set conferred some other way).
+  const splitRead = Array.isArray(context?.directPermissions) && !directUnread;
   const sourceOf = (name: string): ExplainContributorSource | undefined => {
     if (baselineNames.includes(name)) return { kind: externalBaseline ? 'external_baseline' : 'baseline' };
-    const position = boundBy?.get(name);
-    if (position !== undefined) {
-      return direct.includes(name) ? { kind: 'direct', position } : { kind: 'position', position };
-    }
-    if ((context?.permissions ?? []).includes(name) && boundBy) return { kind: 'direct' };
-    return undefined;
+    if (!boundBy || !splitRead) return undefined;
+    const position = boundBy.get(name);
+    if (direct.includes(name)) return position !== undefined ? { kind: 'direct', position } : { kind: 'direct' };
+    return position !== undefined ? { kind: 'position', position } : undefined;
   };
   const setContributor = (n: string) => {
     const source = sourceOf(n);

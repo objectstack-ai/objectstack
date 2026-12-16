@@ -97,6 +97,13 @@ function withoutReadOnlyFields(decision: unknown): unknown {
   return copy;
 }
 
+/** A context as one the resolver did not build: no split of the user's own grants. */
+function withoutSplit(context: Record<string, unknown>): Record<string, unknown> {
+  const copy = { ...context };
+  delete copy.directPermissions;
+  return copy;
+}
+
 const layer = (d: { layers: Array<{ layer: string }> }, id: string) => d.layers.find((l) => l.layer === id) as any;
 
 /**
@@ -182,6 +189,49 @@ describe('explain read-only output fields: what they say', () => {
     const c = layer(d, 'object_crud').contributors[0];
     expect(c.via).toBe('direct grant or position definition (the position definitions could not be read)');
     expect(c).not.toHaveProperty('source');
+  });
+
+  it('no source where the user\'s direct grants could not be read: a position source would deny a direct grant the engine never saw', async () => {
+    const d = await explainAccess(deps(SCHEMA, [SALES]), {
+      object: OBJECT, operation: 'update', context: { ...withoutSplit(CASES.position.context), directPermissionsUnread: true },
+    });
+    const c = layer(d, 'object_crud').contributors[0];
+    expect(c.via).toBe('position:sales_rep (whether a direct grant also names it could not be read)');
+    expect(c).not.toHaveProperty('source');
+  });
+
+  it('no source where the context carries no split at all (an agent, guest or system explaining itself)', async () => {
+    const held = await explainAccess(deps(SCHEMA, [SALES]), {
+      object: OBJECT, operation: 'update', context: withoutSplit(CASES.position.context),
+    });
+    expect(layer(held, 'object_crud').contributors[0]).toMatchObject({ name: 'crm_sales_user', via: 'position:sales_rep' });
+    expect(layer(held, 'object_crud').contributors[0]).not.toHaveProperty('source');
+    const own = await explainAccess(deps(SCHEMA, [EXCEPTION]), {
+      object: OBJECT, operation: 'update', context: withoutSplit(CASES.exception.context),
+    });
+    expect(layer(own, 'object_crud').contributors[0]).toMatchObject({ name: 'deal_desk', via: 'direct grant' });
+    expect(layer(own, 'object_crud').contributors[0]).not.toHaveProperty('source');
+    // The baseline is the engine's own configuration, read without the split.
+    const base = await explainAccess(deps(SCHEMA, [BASELINE]), {
+      object: OBJECT, operation: 'read', context: { userId: 'u5', posture: 'MEMBER', positions: [], permissions: ['member_default'] },
+    });
+    expect(layer(base, 'object_crud').contributors[0].source).toEqual({ kind: 'baseline' });
+  });
+
+  it('no source for a set neither the split nor a held position names', async () => {
+    // Held (in `permissions`), read split, no grant row and no position
+    // definition names it: conferred another way, so not a direct source.
+    const d = await explainAccess(deps(SCHEMA, [EXCEPTION]), {
+      object: OBJECT, operation: 'update', context: { ...CASES.exception.context, directPermissions: [] },
+    });
+    expect(layer(d, 'object_crud').contributors[0].name).toBe('deal_desk');
+    expect(layer(d, 'object_crud').contributors[0]).not.toHaveProperty('source');
+    // `viaOf`'s bare 'resolved': a granting set the context does not list.
+    const r = await explainAccess(deps(SCHEMA, [EXCEPTION]), {
+      object: OBJECT, operation: 'update', context: { ...CASES.exception.context, permissions: ['member_default'], directPermissions: [] },
+    });
+    expect(layer(r, 'object_crud').contributors[0]).toMatchObject({ name: 'deal_desk', via: 'resolved' });
+    expect(layer(r, 'object_crud').contributors[0]).not.toHaveProperty('source');
   });
 
   it('the depth layer carries the scope its detail names, and none where the axis does not apply', async () => {

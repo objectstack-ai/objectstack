@@ -273,23 +273,32 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
      *  - `baseline` — the additive member baseline every member holds.
      *  - `external_baseline` — the baseline an external member holds instead.
      *
-     * Omitted where `via` cannot tell the channels apart (the position
-     * definitions could not be read), on every other layer and contributor
-     * kind (the `principal` layer's list of held sets keeps `via` alone), and
-     * by engines that predate it. Reports only what the engine already resolved:
-     * it never changes a verdict.
+     * Present only where the engine established the channel, so every
+     * emitted `source` is true without reading `via`: `direct` needs the
+     * resolver's split of the user's own grants to name the set, and
+     * `position` needs that split read and NOT naming it. Omitted otherwise:
+     * when the user's direct grants could not be read (`via` then says so),
+     * when the context carries no split at all (an agent, guest or system
+     * explaining itself), when the position definitions could not be read,
+     * and when no channel the engine reads names the set (`via` is the bare
+     * `resolved`, or the set was conferred another way). Also omitted on
+     * every other layer and contributor kind (the `principal` layer's list
+     * of held sets keeps `via` alone), and by engines that predate it.
+     * Reports only what the engine already resolved: it never changes a
+     * verdict.
      */
     source: z.object({
       kind: z.enum(['position', 'direct', 'baseline', 'external_baseline']),
       position: z.string().optional(),
     }).optional()
-      .describe('permission_set contributors of the object_crud and vama_bypass layers only: where the granting set came from, as structure beside the `via` prose — position (a held position\'s definition names it; `position` names that position), direct (the user\'s own grant row; `position` set when a held position\'s definition also names it), baseline (the member baseline) or external_baseline. Omitted when the position definitions could not be read.'),
+      .describe('permission_set contributors of the object_crud and vama_bypass layers only: where the granting set came from, as structure beside the `via` prose — position (a held position\'s definition names it; `position` names that position), direct (the user\'s own grant row; `position` set when a held position\'s definition also names it), baseline (the member baseline) or external_baseline. Present only where the channel was established: omitted when the user\'s direct grants were not read (unreadable, or a context with no split such as an agent, guest or system caller), when the position definitions could not be read, and when no channel the engine reads names the set (via is the bare resolved, or the set was conferred another way).'),
   })).default([]),
   /**
    * Read-only OUTPUT (maintainer ruling 「允许加只读字段」), `depth` layer
    * only: the effective record depth the layer's `detail` names, as a value.
-   * Present exactly when the depth axis applies (the record baseline is not
-   * already org-wide); it answers which records the operation reaches when
+   * Present when the depth axis applies (the record baseline is not already
+   * org-wide) and the depth is one of the five canonical values; it answers
+   * which records the operation reaches when
    * `allowed` is true and means nothing otherwise. Omitted on every other
    * layer, and by engines that predate it.
    */
