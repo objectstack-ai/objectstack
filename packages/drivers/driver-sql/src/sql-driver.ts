@@ -395,8 +395,11 @@ export class SqlDriver implements IDataDriver {
       // TSDoc in `data/driver.zod.ts` states, measured dialects named there).
       aggregationFilter: true,
       // `find()` honours `DriverOptions.lockRows` inside a transaction (see
-      // `lockRowsIfAsked` in `sql-driver-crud.ts`): `FOR UPDATE` / `UPDLOCK`,
-      // and on SQLite the single-connection pool and the database lock. A
+      // `lockRowsIfAsked` in `sql-driver-crud.ts`): `FOR UPDATE` on PostgreSQL
+      // and MySQL, and on SQLite the single-connection pool and the database
+      // lock — the three dialects measured (`sql-driver-34373-lock-rows.test.ts`).
+      // Declared on SQL Server (`UPDLOCK`) and Oracle (`FOR UPDATE`) as well,
+      // where it is not measured (the bit's TSDoc in `data/driver.zod.ts`). A
       // subclass whose transport takes no transaction handle (TursoDriver's
       // remote mode, `transactionsUnsupported`) is never sent the key: the
       // engine sends it only inside a transaction.
