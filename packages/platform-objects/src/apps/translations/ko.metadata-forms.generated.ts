@@ -1010,7 +1010,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       inlineEdit: {
         label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: picked from this object's fields.",
+        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: Grid, whatever this object's fields.",
         options: {
           grid: "그리드(표에서 행 편집)",
           form: "양식(각 행을 전체 양식으로 열기)"
