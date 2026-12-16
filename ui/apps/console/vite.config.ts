@@ -1717,10 +1717,11 @@ export default defineConfig({
             // staged-arrangement provider, which `ConsoleLayout` mounts around
             // every page. Same reason as the three above; without this group
             // the two modules ride in `plugin-grid` and pull the whole grid
-            // into every first load.
+            // into every first load. The compact row classes the eager
+            // `row-table` block reads (objectstack#41645) ride here too.
             {
               name: 'plugin-grid-core',
-              test: /[\\/]packages[\\/]plugin-grid[\\/]src[\\/](core|stagedActionLayout)\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-grid[\\/]src[\\/](core|stagedActionLayout|objectGridCompactRow)\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },

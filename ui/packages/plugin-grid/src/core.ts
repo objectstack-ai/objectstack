@@ -32,3 +32,5 @@
 
 export { StagedActionLayoutProvider, useStagedActionLayout } from './stagedActionLayout';
 export type { StagedActionLayout, StagedActionLayouts, StagedActionLayoutProviderProps } from './stagedActionLayout';
+// objectstack#41645 — the grid's compact row, for a table drawn beside a grid list.
+export { OBJECT_GRID_COMPACT_CELL_CLASS, OBJECT_GRID_COMPACT_HEAD_CLASS } from './objectGridCompactRow';

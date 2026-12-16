@@ -128,6 +128,7 @@ import {
   offeredColumnSummaries, isTemporalSummaryField, useSummaryTranslation, type ColumnSummaryType,
 } from './useColumnSummary';
 import { useObjectGridRowHeightSync } from './objectGridRowHeight';
+import { OBJECT_GRID_COMPACT_CELL_CLASS } from './objectGridCompactRow';
 import { useObjectGridColumnState } from './objectGridColumnState';
 import { useObjectGridMobile } from './objectGridMobile';
 import { phoneCardHostTitleKey, phoneCardPartIsNumeric, phoneCardPercentPart, phoneCardTitleDrawsFace, PhoneCardFigures, PhoneCardSubtitle, PhoneCardTitleFace } from './objectGridPhoneCardFace';
@@ -2679,9 +2680,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // objectstack#36048 — the default (`compact`) row is 36px, its line
   // included, as the header is (it was a 32px cell, objectstack#35548). The
   // measured heights are pinned by `e2e/list-frame-geometry-35548.spec.ts`.
+  // The compact arm is `./objectGridCompactRow`, which the page `row-table`
+  // block reads too (objectstack#41645).
   const rowHeightCellClass =
     rowHeightMode === 'compact'
-      ? 'px-3 py-1 h-9 text-sm leading-tight'
+      ? OBJECT_GRID_COMPACT_CELL_CLASS
       : rowHeightMode === 'short'
         ? 'px-3 py-1 h-9 text-sm leading-normal'
         : rowHeightMode === 'tall'

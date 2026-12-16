@@ -20,6 +20,7 @@ import { ComponentRegistry, formatDateTime, setDisplayTimeZone } from '@object-u
 import { I18nProvider } from '@object-ui/i18n';
 import { SchemaRenderer, SchemaRendererContext } from '@object-ui/react';
 import type { DeclaredNode } from '@object-ui/types';
+import { OBJECT_GRID_COMPACT_CELL_CLASS, OBJECT_GRID_COMPACT_HEAD_CLASS } from '@object-ui/plugin-grid/core';
 import '../productBlocks';
 
 const ACTORS = {
@@ -191,5 +192,55 @@ describe('row-table badge column (#41439)', () => {
     const panel = screen.getByTestId('row-table-datasource-error');
     expect(panel.textContent).toContain('columns[0].tones["active"] "error"');
     expect(screen.queryByTestId('row-table-block')).toBeNull();
+  });
+});
+
+describe('row-table compact rows (#41645)', () => {
+  const tokens = (classes: string) => classes.split(' ');
+  const ROWS = [
+    { name: 'Ada', status: 'active', source: 'marketplace', at: '2026-11-09T08:30:00Z' },
+    { name: 'Grace', status: 'paused', source: 'ai', at: null },
+  ];
+  const ALL_FORMATS = [
+    { path: 'name', label: 'Name' },
+    { path: 'status', label: 'Status', format: 'badge', tones: { active: 'success' } },
+    { path: 'at', label: 'At', format: 'datetime' },
+  ];
+  const ACTIONS = {
+    rowActions: [{ name: 'open', label: 'Open', type: 'url', target: '/x', visible: "record.source == 'marketplace'" }],
+    rowActionsFallback: 'Managed elsewhere',
+  };
+
+  it('reads real class lists (floor)', () => {
+    expect(tokens(OBJECT_GRID_COMPACT_CELL_CLASS)).toContain('h-9');
+    expect(tokens(OBJECT_GRID_COMPACT_HEAD_CLASS)).toContain('h-9');
+  });
+
+  it("draws every body cell, the actions cell included, on the grid's compact row, still centred", () => {
+    renderTable({ rows: ROWS, columns: ALL_FORMATS, ...ACTIONS }, false);
+    for (const row of [0, 1]) {
+      const tds = within(screen.getByTestId(`row-table-row-${row}`)).getAllByRole('cell');
+      expect(tds).toHaveLength(ALL_FORMATS.length + 1);
+      for (const td of tds) {
+        for (const token of tokens(OBJECT_GRID_COMPACT_CELL_CLASS)) {
+          expect(td.classList.contains(token), `row ${row} cell "${td.className}" lacks ${token}`).toBe(true);
+        }
+        expect(td.classList.contains('align-middle'), td.className).toBe(true);
+      }
+    }
+    expect(screen.getByTestId('row-table-actions-0').querySelector('[data-testid="row-table-actions-trigger-0"]')).not.toBeNull();
+    expect(screen.getByTestId('row-table-actions-1').textContent).toBe('Managed elsewhere');
+  });
+
+  it("draws every header cell, the actions head included, at the grid's compact header", () => {
+    renderTable({ rows: ROWS, columns: ALL_FORMATS, ...ACTIONS }, false);
+    const ths = [0, 1, 2].map((i) => screen.getByTestId(`row-table-head-${i}`));
+    ths.push(screen.getByTestId('row-table-head-actions'));
+    for (const th of ths) {
+      for (const token of tokens(OBJECT_GRID_COMPACT_HEAD_CLASS)) {
+        expect(th.classList.contains(token), `header "${th.className}" lacks ${token}`).toBe(true);
+      }
+      expect(th.classList.contains('h-12'), `header "${th.className}" keeps the primitive's 48px`).toBe(false);
+    }
   });
 });
