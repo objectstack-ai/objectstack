@@ -6,8 +6,11 @@
  * authored, and the renderer keeps such an entry's own `formFields` without
  * deriving any. So the entry itself must carry the child's row-form fields, or
  * `isInlineRowFormOffered` answers false and a field outside the columns
- * cannot be entered from the parent form. An entry with no authored columns is
- * left to the renderer's own derivation: no `formFields` are added there.
+ * cannot be entered from the parent form. The offer is a count comparison:
+ * more row-form fields than columns. Only a `'grid'` entry gets them: a
+ * declared `'form'` keeps the child's full ObjectForm as its row editor. An
+ * entry with no authored columns is left to the renderer's own derivation: no
+ * `formFields` are added there.
  */
 import { describe, it, expect } from 'vitest';
 import { isInlineRowFormOffered } from '@objectstack/spec/data';
@@ -57,6 +60,14 @@ describe('attachInlineSubforms — authored inlineColumns keep the row form (obj
     const out = attachInlineSubforms([PARENT, asArray]);
     const entry = out.find((o: any) => o.name === 'quote')!.groupSubforms[0];
     expect(entry.formFields).toEqual(['qty', 'price', 'description', 'notes']);
+  });
+
+  it('adds no formFields under a declared inlineEdit: form, so its row editor stays the full ObjectForm', () => {
+    const entry = entryFor({ inlineColumns: ['qty', 'price'], inlineEdit: 'form' });
+
+    expect(entry.inlineMode).toBe('form');
+    expect(entry.columns).toEqual(['qty', 'price']);
+    expect(entry).not.toHaveProperty('formFields');
   });
 
   it('adds no formFields when the relationship authors no inlineColumns', () => {

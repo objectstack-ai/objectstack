@@ -758,12 +758,15 @@ function placingGroupInitialRows(fieldGroups: unknown, child: string, field: str
  * `'grid'` — ruling Q2 of 7732150933 on objectstack#41407).
  *
  * objectstack#41561 — a relationship that authors `inlineColumns` keeps them
- * as the grid's `columns`, exactly as authored, and its entry also carries the
- * child's row-form fields (`@objectstack/spec`'s `deriveInlineRowFormFields`,
- * the rule `deriveFormFields` reads). The renderer keeps an authored entry's
- * own `formFields` and derives none for it, so without them
- * `isInlineRowFormOffered` answered false under the grid default and a field
- * outside the columns could not be entered from the parent form.
+ * as the grid's `columns`, exactly as authored. When the resolved mode is
+ * `'grid'` its entry also carries the child's row-form fields
+ * (`@objectstack/spec`'s `deriveInlineRowFormFields`, the rule
+ * `deriveFormFields` reads). The renderer keeps an authored entry's own
+ * `formFields` and derives none for it, so without them
+ * `isInlineRowFormOffered` answered false under the grid default. It offers
+ * the row form when the child has more row-form fields than the grid has
+ * columns (a count comparison). A declared `'form'` gets no `formFields`, so
+ * its row editor stays the child's full ObjectForm.
  */
 export function attachInlineSubforms(objects: any[]): any[] {
   if (!objects?.length) return objects;
@@ -797,20 +800,29 @@ export function attachInlineSubforms(objects: any[]): any[] {
       // objectstack#41374 — the placing group's starting line count, handed to
       // the form as the collection's `initialRows` (read on create only).
       const initialRows = placingGroupInitialRows(groupsByParent.get(parent), child.name, fname);
+      // Resolve the inline-edit form factor (grid vs per-row form) from the
+      // declared value; absent = 'grid' (ruling Q2 of 7732150933 on
+      // objectstack#41407). It is never inferred from the child's shape.
+      const inlineMode = resolveInlineMode(child, d.inlineEdit === 'grid' || d.inlineEdit === 'form' ? d.inlineEdit : undefined, { relationshipField: fname });
       (inlineByParent[parent] ||= []).push({
         childObject: child.name,
         relationshipField: fname,
-        // Resolve the inline-edit form factor (grid vs per-row form) from the
-        // declared value; absent = 'grid' (ruling Q2 of 7732150933 on
-        // objectstack#41407). It is never inferred from the child's shape.
-        inlineMode: resolveInlineMode(child, d.inlineEdit === 'grid' || d.inlineEdit === 'form' ? d.inlineEdit : undefined, { relationshipField: fname }),
+        inlineMode,
         ...(d.inlineTitle ? { title: d.inlineTitle } : {}),
-        // objectstack#41561 — authored columns stay exactly as authored; the
-        // entry also carries the child's row-form fields, which the renderer
-        // derives for no authored entry, so the row form is offered whenever
-        // it draws more fields than the columns.
+        // objectstack#41561 — authored columns stay exactly as authored. In
+        // 'grid' mode the entry also carries the child's row-form fields,
+        // which the renderer derives for no authored entry, so the row form
+        // is offered when the child has more row-form fields than the grid
+        // has columns (`isInlineRowFormOffered` compares the two counts). A
+        // declared 'form' gets none: its row editor stays the child's full
+        // ObjectForm, as before.
         ...(Array.isArray(d.inlineColumns)
-          ? { columns: d.inlineColumns, formFields: deriveInlineRowFormFields({ fields: fieldMap }, { relationshipField: fname }) }
+          ? {
+              columns: d.inlineColumns,
+              ...(inlineMode === 'grid'
+                ? { formFields: deriveInlineRowFormFields({ fields: fieldMap }, { relationshipField: fname }) }
+                : {}),
+            }
           : {}),
         ...(typeof d.inlineAmountField === 'string' ? { amountField: d.inlineAmountField } : {}),
         ...(initialRows !== undefined ? { initialRows } : {}),
