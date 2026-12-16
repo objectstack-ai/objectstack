@@ -121,6 +121,7 @@ export {
   RECORD_OVERLAY_DEFAULT_WIDTH,
 } from './RecordDetailPanel';
 export type { RecordDetailPanelProps } from './RecordDetailPanel';
+export { BODY_TABLE_ERROR_SELECTOR } from './refusedSaveTab';
 export {
   ConcurrentUpdateDialog,
   isConcurrentUpdateError,
