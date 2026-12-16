@@ -7,8 +7,13 @@
  */
 
 /**
- * pageTabsUrlSync — make a record page's `page:tabs` node URL-aware
+ * pageTabsUrlSync — make a page's `page:tabs` nodes URL-aware
  * (objectui#2257, ADR-0054 C3 "URL-addressable state").
+ *
+ * Two hosts call it with one meaning: the record page (`RecordDetailView`)
+ * and, for `app`, `home` and `utility` pages, the page route (`PageView`,
+ * objectstack#41440, ADR-0167 D4). Both read `?tab=` (`RECORD_DETAIL_TAB_PARAM`)
+ * into `defaultTab` and write a switch back with `replace`.
  *
  * The active detail tab is user state that must SURVIVE the page subtree
  * remounting — which happens for real on every `refreshKey`-style save
