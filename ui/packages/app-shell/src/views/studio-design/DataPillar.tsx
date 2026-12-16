@@ -26,7 +26,8 @@ import {
   readDraftChanges,
   type DraftChange,
 } from '@object-ui/data-objectstack';
-import { resolveI18nLabel, type I18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
+import type { I18nLabel } from '@objectstack/spec/ui';
 import { useStudioRightSlot } from './studioRightSlotState.js';
 import { TranslatedBeside, useTranslatedObjectLabel } from './translatedLabel.js';
 import { StudioInspector } from './StudioInspector.js';

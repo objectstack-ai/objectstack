@@ -641,6 +641,106 @@ function DesignTokensSpecimen() {
   );
 }
 
+/**
+ * The badge's `tone` (ADR-0167 D5): the five tones as page metadata writes
+ * them (`badge` nodes through the real `SchemaRenderer`), the hero's status
+ * chip at `statusTone: 'info'`, and beside them a list status column as the
+ * grid draws it today (`getCellRenderer('select')`), for comparison. Isolate
+ * it with `?only=badge_tones`; add `&theme=dark` for dark mode.
+ */
+const BADGE_TONES_KEY = 'badge_tones';
+
+const BADGE_TONE_SPECIMENS: ReadonlyArray<{ tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger'; label: string }> = [
+  { tone: 'neutral', label: 'Draft' },
+  { tone: 'info', label: 'In review' },
+  { tone: 'success', label: 'Active' },
+  { tone: 'warning', label: 'Expiring' },
+  { tone: 'danger', label: 'Suspended' },
+];
+
+const NEIGHBOUR_STATUS_FIELD = {
+  name: 'status',
+  label: 'Status',
+  type: 'select',
+  options: [
+    { value: 'draft', label: 'Draft', color: 'gray' },
+    { value: 'in_review', label: 'In review', color: 'blue' },
+    { value: 'active', label: 'Active', color: 'green' },
+    { value: 'expiring', label: 'Expiring', color: 'yellow' },
+    { value: 'suspended', label: 'Suspended', color: 'red' },
+  ],
+};
+
+const NEIGHBOUR_ROWS: ReadonlyArray<{ name: string; owner: string; status: string }> = [
+  { name: 'Acme Corp renewal', owner: 'Dana Lee', status: 'draft' },
+  { name: 'Globex onboarding', owner: 'Sam Ortiz', status: 'in_review' },
+  { name: 'Initech expansion', owner: 'Priya Shah', status: 'active' },
+  { name: 'Umbrella contract', owner: 'Chen Wei', status: 'expiring' },
+  { name: 'Hooli pilot', owner: 'Ana Costa', status: 'suspended' },
+];
+
+function BadgeTonesSpecimen() {
+  const StatusCell = getCellRenderer('select');
+  return (
+    <section className="scroll-mt-4 space-y-6" id="badge-tones" data-testid="badge-tones-specimen">
+      <h2 className="text-sm font-semibold tracking-tight text-foreground">badge tones</h2>
+      <div className="space-y-2">
+        <code className="rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">badge · tone (page metadata)</code>
+        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-background p-4" data-testid="badge-tones-row">
+          {BADGE_TONE_SPECIMENS.map(({ tone, label }) => (
+            <SchemaRenderer key={tone} schema={{ type: 'badge', label, tone }} />
+          ))}
+        </div>
+      </div>
+      <div className="space-y-2">
+        <code className="rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">hero · statusTone: info</code>
+        <div className="rounded-md border bg-background p-4">
+          <MemoryRouter>
+            <SchemaRenderer
+              schema={{
+                type: 'hero',
+                properties: {
+                  title: 'Acme workspace',
+                  subtitle: 'Production environment · Team plan',
+                  meta: 'acme.objectos.app',
+                  status: 'In review',
+                  statusTone: 'info',
+                  primary: { type: 'element:button', properties: { label: 'Open' } },
+                },
+              }}
+            />
+          </MemoryRouter>
+        </div>
+      </div>
+      <div className="space-y-2">
+        <code className="rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">neighbour · list status column, as drawn today</code>
+        <div className="overflow-x-auto rounded-md border bg-background">
+          <table className="w-full text-sm">
+            <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
+              <tr>
+                <th className="px-4 py-2 font-medium">Name</th>
+                <th className="px-4 py-2 font-medium">Owner</th>
+                <th className="px-4 py-2 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {NEIGHBOUR_ROWS.map((row) => (
+                <tr key={row.name}>
+                  <td className="px-4 py-2 text-foreground">{row.name}</td>
+                  <td className="px-4 py-2 text-muted-foreground">{row.owner}</td>
+                  <td className="px-4 py-2">
+                    <StatusCell value={row.status} field={NEIGHBOUR_STATUS_FIELD as never} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function Gallery() {
   const registered = new Set(useRegisteredMetadataPreviewTypes());
   const all = ORDER.filter((t) => registered.has(t));
@@ -655,7 +755,8 @@ function Gallery() {
   const pickerOnly = only === RECORD_PICKER_KEY;
   const blocksOnly = only === PRODUCT_BLOCKS_KEY;
   const tokensOnly = only === DESIGN_TOKENS_KEY;
-  const types = pickerOnly || blocksOnly || tokensOnly ? [] : only && all.includes(only) ? [only] : all;
+  const tonesOnly = only === BADGE_TONES_KEY;
+  const types = pickerOnly || blocksOnly || tokensOnly || tonesOnly ? [] : only && all.includes(only) ? [only] : all;
   const [active, setActive] = React.useState(types[0]);
 
   return (
@@ -712,6 +813,7 @@ function Gallery() {
           <DesignerCard key={t} type={t} />
         ))}
         {(!only || tokensOnly) && <DesignTokensSpecimen />}
+        {(!only || tonesOnly) && <BadgeTonesSpecimen />}
         {(!only || blocksOnly) && <ProductBlocksSpecimen />}
         {(!only || pickerOnly) && <RecordPickerSpecimen autoOpen={pickerOnly} />}
       </main>

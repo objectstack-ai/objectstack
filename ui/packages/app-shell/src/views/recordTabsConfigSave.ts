@@ -29,7 +29,7 @@
  * @module
  */
 
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
 import { saveObjectChange } from '../layout/designModeObjectSave.js';
 import {

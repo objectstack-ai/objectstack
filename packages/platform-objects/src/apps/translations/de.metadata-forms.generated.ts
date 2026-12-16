@@ -1010,7 +1010,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       inlineEdit: {
         label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: picked from this object's fields.",
+        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: Grid, whatever this object's fields.",
         options: {
           grid: "Raster (Zeilen in einer Tabelle bearbeiten)",
           form: "Formular (jede Zeile im vollständigen Formular öffnen)"

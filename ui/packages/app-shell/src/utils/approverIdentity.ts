@@ -65,7 +65,7 @@
  * `approvalOverride.ts`.
  */
 
-import { APPROVER_VALUE_SOURCES } from '@objectstack/spec/automation';
+import { APPROVER_VALUE_SOURCES } from '@objectstack/spec/browser-safe';
 import { APPROVER_REGISTRY_TYPES, APPROVER_TWO_SOURCE_BINDINGS } from './approverValueSources.js';
 
 export { APPROVER_REGISTRY_TYPES, APPROVER_TWO_SOURCE_BINDINGS };

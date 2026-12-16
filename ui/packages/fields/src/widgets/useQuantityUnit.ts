@@ -23,7 +23,7 @@
 
 import { useContext, useEffect, useState } from 'react';
 import { SchemaRendererContext } from '@object-ui/react';
-import { standardUnitName } from '@objectstack/spec/data';
+import { standardUnitName } from '@objectstack/spec/browser-safe';
 import {
   quantityUnitCode,
   resolveQuantityUnit,

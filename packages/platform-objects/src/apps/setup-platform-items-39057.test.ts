@@ -92,9 +92,11 @@ const platformItem = (id: string): NavItem | undefined =>
 // 通知事件), which the table does not list either: the plan keeps every page
 // as its own entry, and once Delivery Log opened the delivery list (#39439)
 // the event list, with its Send In-App Message action, needed its own.
+// Access & Sharing opens with the access overview (`nav_access_overview`,
+// 访问总览, #41282), first as the approved positions mockup draws it.
 const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[]]> = [
   ['group_users_org', ['nav_settings_company', 'nav_users', 'nav_invitations', 'nav_teams', 'nav_business_units', 'nav_organizations', 'nav_organization'], ['公司信息', '用户', '邀请', '团队', '业务单元', '所有组织', '当前组织']],
-  ['group_access_sharing', ['nav_access_directory'], ['岗位与权限']],
+  ['group_access_sharing', ['nav_access_overview', 'nav_access_directory'], ['访问总览', '岗位与权限']],
   ['group_apps_ai', ['nav_packages', 'nav_settings_ai'], ['已安装应用', 'AI 模型服务']],
   ['group_routing_approvals', [], []],
   ['group_audit_data', ['nav_recycle_bin', 'nav_settings_lifecycle', 'nav_settings_storage'], ['回收站', '数据保留', '文件存储']],

@@ -60,7 +60,7 @@ import {
 import { Link, useInRouterContext } from 'react-router-dom';
 import { resolveHref, type NavTargetLabelResolver } from '@object-ui/layout';
 import type { NavigationItemType } from '@object-ui/types';
-import { resolveI18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
 import { useNavTargetLabel } from '../../../hooks/useNavTargetLabel.js';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { t as tr, translateMetadataType } from '../i18n.js';

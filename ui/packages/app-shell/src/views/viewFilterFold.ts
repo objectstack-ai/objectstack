@@ -32,7 +32,7 @@
  * toolbar and Studio now fold through ONE function rather than two dialects.
  */
 
-import { normalizeFilterOperator } from '@objectstack/spec/ui';
+import { normalizeFilterOperator } from '@objectstack/spec/browser-safe';
 import type { ViewFilterElement, ViewFilterRule } from '@objectstack/spec/ui';
 import { VALUELESS_FILTER_BUILDER_OPERATORS, isFilterValueComplete } from '@object-ui/components';
 

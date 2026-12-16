@@ -19,7 +19,7 @@ import {
   pickLocalized,
 } from '@object-ui/i18n';
 import { formatCurrency, formatPercent, percentCellScale } from '@object-ui/fields';
-import { isFilterAST, parseFilterAST, resolveFieldScale } from '@objectstack/spec/data';
+import { isFilterAST, parseFilterAST, resolveFieldScale } from '@objectstack/spec/browser-safe';
 import { MetricWidget, metricPatternDecimals } from './MetricWidget';
 import { DrillDownDrawer } from './DrillDownDrawer';
 import {

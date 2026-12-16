@@ -22,7 +22,7 @@
  * synthesize an `event` object and rely on the same defaults / templating.
  */
 
-import { parseFilterAST } from '@objectstack/spec/data';
+import { parseFilterAST } from '@objectstack/spec/browser-safe';
 import type { DrillDownConfig } from '@object-ui/types';
 
 import { FilterOperatorError, mergeFilterNodes } from './filter-converter.js';

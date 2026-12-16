@@ -101,6 +101,15 @@ const CALLERS: Record<string, Classification> = {
       'the provider: it implements the admission, hands it to its service registration, and asks it itself only to '
       + 'decide whether `describePositionGrants` may count a position\'s holders and `describePermissionSetUsage` a set\'s; it serves no rows',
   },
+  // [#41282] The access overview's counts.
+  'packages/plugins/plugin-security/src/security-plugin-position-access.ts': {
+    kind: 'not-a-door',
+    reason:
+      'the access overview (`describeAccessOverview`): it asks the admission of `sys_user_position` and '
+      + '`sys_user_permission_set` only to decide whether to COUNT holders and exceptions, as `describePositionGrants` '
+      + 'counts holders; it serves numbers and catalog names, never a row or a field of either object, and the whole '
+      + 'read is refused to a caller without `studio.access`',
+  },
   'packages/plugins/plugin-security/src/security-plugin-security-service.ts': {
     kind: 'not-a-door',
     reason: 'the provider\'s service registration: it binds the admission into the `security` service the plugin registers; it serves no rows',

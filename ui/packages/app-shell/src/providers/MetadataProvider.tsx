@@ -7,7 +7,13 @@ import {
   useLayoutEffect,
   type ReactNode,
 } from 'react';
-import { expandServedViewContainer } from '@objectstack/spec/ui';
+import {
+  expandServedViewContainer,
+  fieldGroupsPlaceRelationship,
+  isGroupPlaceableRelationship,
+  isPointerRelatedListChild,
+  relatedListEntryName,
+} from '@objectstack/spec/browser-safe';
 import { ActiveOrganizationStorage, TokenStorage, useAuth } from '@object-ui/auth';
 import {
   isMetaItemAbsentError,
@@ -20,7 +26,6 @@ import {
 import { isActionSwitchedOff, markSwitchedOffActions, markSwitchedOffActionsByObject, normalizeSchemaReferenceKeys } from '@object-ui/core';
 import { errorCodeIs } from '@object-ui/types';
 import { resolveInlineMode } from '@object-ui/plugin-form/core';
-import { fieldGroupsPlaceRelationship, isGroupPlaceableRelationship, isPointerRelatedListChild, relatedListEntryName } from '@objectstack/spec/data';
 import {
   MetadataCtx,
   MetadataStoreCtx,

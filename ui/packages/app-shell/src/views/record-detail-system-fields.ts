@@ -27,7 +27,7 @@
  */
 
 import { AUDIT_FIELD_NAMES } from '@object-ui/types';
-import { FIELD_GROUP_SYSTEM_FIELDS } from '@objectstack/spec/data';
+import { FIELD_GROUP_SYSTEM_FIELDS } from '@objectstack/spec/browser-safe';
 
 export { AUDIT_FIELD_NAMES };
 

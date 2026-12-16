@@ -115,6 +115,7 @@ export const ptBR: TranslationData = {
       },
       _sections: {
         basic: { label: 'Artigo' },
+        content: { label: 'Conteúdo' },
       },
     },
   },

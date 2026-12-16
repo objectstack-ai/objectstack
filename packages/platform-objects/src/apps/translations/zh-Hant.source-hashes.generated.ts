@@ -60,7 +60,7 @@ export const zhHantGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.dashboard.fields.requiredPermissions.label": "a47b2168b71f5e68",
   "metadataForms.dashboard.sections.access.description": "fea0fbc00761c87f",
   "metadataForms.dashboard.sections.access.label": "5a06534d8d136ba3",
-  "metadataForms.field.fields.inlineEdit.helpText": "1ce60e4c6d5fc0e1",
+  "metadataForms.field.fields.inlineEdit.helpText": "35c43a5eb63bfedd",
   "metadataForms.field.fields.inlineEdit.label": "f29ea014320f588e",
   "metadataForms.knowledge_source.fields.adapter.helpText": "9529330956105d79",
   "metadataForms.knowledge_source.fields.adapter.label": "da213009390baa11",
