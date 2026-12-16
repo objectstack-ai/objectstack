@@ -367,7 +367,7 @@ a self-referential FK surfaces a "children" list.
 > a placed one (`'grid'`, `'form'`, or the shape-picked default)". With
 > `inlineEdit` left out, the form factor was picked from the child's fields:
 > one long-text, JSON, location or address field, two file, image or avatar
-> fields, or more than eight editable fields turned the parent's entry grid
+> fields, or more than eight row-form fields turned the parent's entry grid
 > into the per-row form, and nothing in the metadata said so. Now a placed
 > child whose relationship field writes no `inlineEdit` is edited in the
 > grid, whatever its fields, and the per-row form is drawn only where
@@ -386,10 +386,26 @@ a self-referential FK surfaces a "children" list.
 > serves an `object-master-detail-form` page block: a `details[]` entry with
 > no `inlineMode` takes the child relationship's `inlineEdit`, and with none
 > it is the grid (an entry that names both `relationshipField` and its
-> columns is kept as authored, a grid, as before). No field becomes
-> uneditable under the default: a `textarea` is a grid cell, and a grid row
-> still opens the child's full form when that form draws fields the cells
-> leave out. `os lint` suggests a declaration, and the suggestion never
+> columns is kept as authored, a grid, as before). Where the grid's
+> columns are derived from the child's fields, no field becomes
+> uneditable under the default: a `textarea` is a grid cell, and a
+> grid row still opens the child's full form when that form draws
+> fields the cells leave out. That does not hold where the
+> relationship field declares `inlineColumns` (at least one column).
+> For that placed child the parent's form draws exactly those columns,
+> derives no row-form fields, and offers no row form in the grid:
+> `ui/packages/plugin-form/src/MasterDetailForm.tsx` keeps the entry
+> as authored, and a grid offers the row form only where the form has
+> more fields than the grid has columns
+> (`packages/spec/src/data/inline-grid-columns.ts#isInlineRowFormOffered`).
+> While those columns stay declared, a child field outside them is
+> entered from the parent's form only where `inlineEdit: 'form'` is
+> written (its per-row form is the child's full form) or once the
+> field is added to the columns, where a grid cell can edit its type.
+> The shape-picked default drew the per-row form for such a child
+> whenever the child's fields picked it, and the grid default never
+> does: at this date card #41561 is open on that case.
+> `os lint` suggests a declaration, and the suggestion never
 > fails a run: a placed child with long-text or JSON fields and no
 > `inlineEdit` is asked to write `'grid'` or `'form'`
 > (`relationship/placed-child-form-factor`,
