@@ -835,7 +835,14 @@ drive this MCP server. Same word, different layer.
 - **An AI service account does not confirm an action for itself.** An action
   declaring `ai.requiresConfirmation: true` refuses an AI service account's key
   (`428` `ACTION_CONFIRMATION_REQUIRED`) at `run_action`, `resume_run` and REST
-  `/actions`, whatever the call carries; a person runs that action.
+  `/actions`, whatever the call carries; a person runs that action. Nor does it
+  confirm a delete: `delete_record` and `delete_records` refuse an AI service
+  account's key on both transports (the same `428`, with
+  `details.reason: "service_account"`), whatever the call carries,
+  `confirm: true` included. Nothing is read or deleted, and `delete_records`
+  answers no preview; a person deletes the records. An agent acting for a
+  person keeps the confirmation below, and REST `DELETE` with the account's
+  key is unchanged.
 - **`delete_record` needs `confirm: true` on every call.** A record delete over
   MCP is destructive, so the tool refuses a call without it with `run_action`'s
   refusal (`428` `ACTION_CONFIRMATION_REQUIRED`, its `details.actionName`

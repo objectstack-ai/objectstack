@@ -49,19 +49,21 @@
 
 import * as React from 'react';
 import {
-  BASE_FIELD_DISPLAY_WHITELIST,
-  COMPUTED_VALUE_TYPES,
   FieldSchema,
   isAggregateCompatibleWithFieldType,
-  MULTI_OPTION_TYPES,
-  NUMERIC_VALUE_TYPES,
-  resolveFieldHistory,
   SelectOptionSchema,
-  SINGLE_OPTION_TYPES,
   summaryFunctionReadsField,
   VALUE_DOMAIN_FIELD_TYPES,
   type SelectOptionKind,
 } from '@objectstack/spec/data';
+import {
+  BASE_FIELD_DISPLAY_WHITELIST,
+  COMPUTED_VALUE_TYPES,
+  MULTI_OPTION_TYPES,
+  NUMERIC_VALUE_TYPES,
+  resolveFieldHistory,
+  SINGLE_OPTION_TYPES,
+} from '@objectstack/spec/browser-safe';
 import { ValueDomainSchema } from '@objectstack/spec/shared';
 import { detectStatusField, type StatusFieldSource } from '@object-ui/types';
 import { isExpressionComputedField } from '@object-ui/core';

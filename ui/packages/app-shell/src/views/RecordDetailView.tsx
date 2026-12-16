@@ -26,7 +26,7 @@ import { buildExpandFields, captureUpdateUndoData, recordDelete, resolveAffordan
 import { toast } from 'sonner';
 import { useRecordPresence, PresenceAvatars } from '@object-ui/collaboration';
 import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, RotateCw, Printer, FileText, CheckCircle2, Inbox, X } from 'lucide-react';
-import { checkPageRecordPlacesComponent } from '@objectstack/spec/ui';
+import { checkPageRecordPlacesComponent } from '@objectstack/spec/browser-safe';
 import { MetadataPanel, useMetadataInspector } from './MetadataInspector.js';
 import { SkeletonDetail } from '../skeletons/index.js';
 import { ManagedByBadge, useManagedByNote } from '../components/ManagedByBadge.js';

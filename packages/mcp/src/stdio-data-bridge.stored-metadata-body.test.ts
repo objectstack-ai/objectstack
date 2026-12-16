@@ -479,6 +479,7 @@ const BRIDGE_MEMBERS: Record<string, string> = {
   update: 'refused by the exposure gate — the stored-body tables admit no write verb (family pin)',
   remove: 'refused by the exposure gate — the stored-body tables admit no write verb (family pin)',
   userTextLocales: 'no row body — the principal\'s locale codes and the i18n default',
+  callerPrincipal: 'no row body — the principal\'s kind and delegator, for the delete tools\' caller gate',
 };
 
 /**

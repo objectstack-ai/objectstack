@@ -30,14 +30,14 @@ import { DROPPED_FIELDS_REASONS } from '@objectstack/spec/browser-safe';
 // second lowering that could disagree with the door it is feeding. Same
 // predicate and same sink the server ingress runs, so the producer-side refusal
 // and the wire-side one cannot drift.
-import { isFilterAST, parseFilterAST } from '@objectstack/spec/data';
+import { isFilterAST, parseFilterAST } from '@objectstack/spec/browser-safe';
 // objectui#9048 — the case-insensitive-contains comparand door, read from the
 // contract's owner rather than restated: the predicate that decides which
 // comparands `FILTER_TEXT_CASES` declares REFUSED, and the reason text its
 // `mustMention` makes load-bearing. `@object-ui/core`'s `convertFiltersToAST`
 // and `ValueDataSource` read these same two functions, so the rule-entry form
 // below cannot judge a different set than the `$` dialect beside it.
-import { isRefusedTextComparand, textComparandRefusalReason } from '@objectstack/spec/data';
+import { isRefusedTextComparand, textComparandRefusalReason } from '@objectstack/spec/browser-safe';
 import type { ApiError, BatchUpdateResponse, ValidateDataIssue } from '@objectstack/spec/api';
 import { DATASET_QUERY_BATCH_MAX_QUERIES } from '@objectstack/spec/browser-safe';
 // #40029: both helpers are zod-free and served by the browser-safe entry, so

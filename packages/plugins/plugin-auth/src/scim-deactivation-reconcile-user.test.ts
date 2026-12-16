@@ -107,6 +107,8 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';
 import { runAdminBanUser, runAdminUnbanUser } from './admin-ban-endpoints.js';
 import { AuthManager } from './auth-manager.js';
+import { AuthPlugin } from './auth-plugin.js';
+import type { PluginContext } from '@objectstack/core';
 import { authIdentityObjects } from './manifest.js';
 import { createTenancyService } from './tenancy-service.js';
 import { mintScimConnectionCredential, verifyScimBearerToken } from './scim-connection-service.js';
@@ -121,6 +123,10 @@ import {
   runOneTimeServiceAccountTimedBanHeal,
   SERVICE_ACCOUNT_TIMED_BAN_HEAL_MIGRATION_ID,
 } from './service-account-timed-ban-heal.js';
+import {
+  runOneTimeDisabledOwnerSweep,
+  SERVICE_ACCOUNT_DISABLED_OWNER_SWEEP_MIGRATION_ID,
+} from './service-account-disabled-owner-sweep.js';
 import { SysMigration } from '@objectstack/platform-objects/system';
 import { FORCED_RESET_REVOKE_REASON } from './forced-reset-revocation.js';
 import { MEMBERSHIP_ENDED_REVOKE_REASON } from './membership-ended-session.js';
@@ -624,8 +630,9 @@ describe('[#14360] SCIM active:false disables the account through the platform b
     const dana = await provision(h, 'dana');
 
     expect((await setActive(h, dana.scimId, false)).status).toBe(200);
-    // The vendor reports "no change" for an identical PATCH; the callback
-    // still runs on the vendor's terms and must leave the row as it is.
+    // The vendor answers an identical PATCH without the lifecycle callback; the
+    // host then re-runs the inactive clean-up (the describe on a repeated
+    // deactivation below), which must leave the row as it is.
     expect((await setActive(h, dana.scimId, false)).status).toBe(200);
     const banned = await userRow(h, dana.email);
     expect(isBanned(banned)).toBe(true);
@@ -3175,5 +3182,389 @@ describe('[ADR-0135 D4/D5.2] admin/set-user-password refuses a SCIM-provisioned 
       else process.env.OS_CLOUD_MANAGED = prev;
       resetCloudManagedForTesting();
     }
+  }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// A repeated deactivation re-runs the clean-up an earlier one left unfinished
+// ---------------------------------------------------------------------------
+
+/** The directory's lifecycle callback on `h.manager`, spied through: each call still runs it. */
+function spyLifecycle(h: Harness) {
+  return vi.spyOn(
+    h.manager as unknown as { reconcileScimUserLifecycle: (...a: unknown[]) => Promise<void> },
+    'reconcileScimUserLifecycle',
+  );
+}
+
+/** `h.engine` with every `sys_user` update of `accountId` refused, and how many were. */
+function refuseAccountWrites(h: Harness, accountId: string): { engine: ObjectQL; refused: () => number } {
+  let refused = 0;
+  const engine = new Proxy(h.engine, {
+    get(target, prop, receiver) {
+      if (prop === 'update') {
+        return (object: string, data: Record<string, unknown>, options?: unknown) => {
+          if (object === 'sys_user' && data?.id === accountId) {
+            refused += 1;
+            throw new Error('account suspension write refused (test)');
+          }
+          return target.update(object, data as never, options as never);
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return { engine, refused: () => refused };
+}
+
+/** `PUT /Users/{id}` — the identity provider replacing the whole resource. */
+const replaceUser = (h: Harness, person: Provisioned, active: boolean) =>
+  h.send(
+    scimRequest(h, 'PUT', `/Users/${person.scimId}`, {
+      schemas: [USER_SCHEMA],
+      userName: person.email,
+      name: { givenName: person.email.split('@')[0], familyName: 'Example' },
+      displayName: `${person.email.split('@')[0]} Example`,
+      emails: [{ value: person.email, primary: true, type: 'work' }],
+      active,
+    }),
+  );
+
+describe('a SCIM write that leaves an already-inactive person inactive re-runs the deactivation clean-up, a repeated PATCH active:false included', () => {
+  it('(r) a suspension left unfinished by the deactivation is completed by an identical repeated PATCH active:false', async () => {
+    const h = await boot();
+    const vic = await provision(h, 'vic');
+    const raw = await agentAccount(h, vic.userId, 'usr_agent_vic');
+    const real = h.engine;
+    const refusing = refuseAccountWrites(h, 'usr_agent_vic');
+    vi.spyOn(h.manager, 'getDataEngine').mockReturnValue(refusing.engine as never);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect((await setActive(h, vic.scimId, false)).status).toBe(200);
+      expect(refusing.refused()).toBe(1);
+      expect(isBanned(await userRow(h, vic.email))).toBe(true);
+      expect(await accountBan(h, 'usr_agent_vic')).toEqual(RUNNING);
+      expect(await keyDoor(h, raw)).toBe('admitted');
+    } finally {
+      errors.mockRestore();
+    }
+
+    vi.mocked(h.manager.getDataEngine).mockReturnValue(real as never);
+    const lifecycle = spyLifecycle(h);
+    const res = await setActive(h, vic.scimId, false);
+    expect(res.status, `SCIM PATCH failed: ${await res.clone().text()}`).toBe(200);
+    expect(((await res.json()) as { active?: boolean }).active).toBe(false);
+    expect(lifecycle).toHaveBeenCalledTimes(1);
+    expect(lifecycle.mock.calls[0]![0]).toMatchObject({ userId: vic.userId, active: false });
+    expect(await accountBan(h, 'usr_agent_vic')).toEqual(DIRECTORY_SUSPENDED);
+    expect(await keyDoor(h, raw)).toBe('refused:owner_banned');
+    // The person stays deactivated with the directory's own reason.
+    const row = await userRow(h, vic.email);
+    expect(isBanned(row)).toBe(true);
+    expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+  }, 60_000);
+
+  it('(r) a key left unrevoked by the deactivation is revoked by the repeated PATCH, and the person\'s sessions end with it', async () => {
+    const h = await boot();
+    const wes = await provision(h, 'wes');
+    await mintKey(h, wes.userId, 'key_wes');
+    const real = h.engine;
+    const refusing = new Proxy(real, {
+      get(target, prop, receiver) {
+        if (prop === 'update') {
+          return (object: string, data: Record<string, unknown>, options?: unknown) => {
+            if (object === 'sys_api_key') throw new Error('key revocation write refused (test)');
+            return target.update(object, data as never, options as never);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    vi.spyOn(h.manager, 'getDataEngine').mockReturnValue(refusing as never);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect((await setActive(h, wes.scimId, false)).status).toBe(200);
+      expect(await keyRow(h, 'key_wes')).toEqual(LIVE);
+    } finally {
+      errors.mockRestore();
+    }
+    vi.mocked(h.manager.getDataEngine).mockReturnValue(real as never);
+    // A session opened while the directory's ban was lifted out of band, as
+    // the vendor's own revocation after an inactive reconcile would end it.
+    await h.engine.update('sys_user', { id: wes.userId, banned: false, ban_reason: null }, SYSTEM);
+    await attachPassword(h, wes);
+    await expectSignInAccepted(h, wes.email);
+    expect(await sessionCount(h, wes.userId)).toBeGreaterThan(0);
+
+    expect((await setActive(h, wes.scimId, false)).status).toBe(200);
+    expect(await keyRow(h, 'key_wes')).toEqual(SCIM_REVOKED);
+    const row = await userRow(h, wes.email);
+    expect(isBanned(row)).toBe(true);
+    expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+    expect(await sessionCount(h, wes.userId)).toBe(0);
+  }, 60_000);
+
+  it('(r) CONTROL: an active person\'s repeated PATCH, and a deactivation that changes the resource, run the callback no more than the vendor does', async () => {
+    const h = await boot();
+    const xia = await provision(h, 'xia');
+    await agentAccount(h, xia.userId, 'usr_agent_xia');
+    const lifecycle = spyLifecycle(h);
+
+    expect((await setActive(h, xia.scimId, true)).status).toBe(200);
+    expect((await setDisplayName(h, xia.scimId, 'xia Example')).status).toBe(200);
+    expect(lifecycle).not.toHaveBeenCalled();
+    expect(isBanned(await userRow(h, xia.email))).toBe(false);
+    expect(await accountBan(h, 'usr_agent_xia')).toEqual(RUNNING);
+
+    // The deactivation itself changes the resource: the vendor's one call, no second.
+    expect((await setActive(h, xia.scimId, false)).status).toBe(200);
+    expect(lifecycle).toHaveBeenCalledTimes(1);
+    expect(await accountBan(h, 'usr_agent_xia')).toEqual(DIRECTORY_SUSPENDED);
+  }, 60_000);
+
+  it('(r) CONTROL: a PUT and a DELETE on an inactive person run the callback once each, as before', async () => {
+    const h = await boot();
+    const yan = await provision(h, 'yan');
+    expect((await setActive(h, yan.scimId, false)).status).toBe(200);
+    const lifecycle = spyLifecycle(h);
+
+    const put = await replaceUser(h, yan, false);
+    expect(put.status, `SCIM PUT failed: ${await put.clone().text()}`).toBe(200);
+    expect(lifecycle).toHaveBeenCalledTimes(1);
+
+    const del = await h.send(scimRequest(h, 'DELETE', `/Users/${yan.scimId}`));
+    expect(del.status, `SCIM DELETE failed: ${await del.clone().text()}`).toBe(204);
+    expect(lifecycle).toHaveBeenCalledTimes(2);
+    const row = await userRow(h, yan.email);
+    expect(isBanned(row)).toBe(true);
+    expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+  }, 60_000);
+
+  it('(r) a clean-up that throws on the repeat keeps the answer served and says so once at error', async () => {
+    const h = await boot();
+    const zed = await provision(h, 'zed');
+    expect((await setActive(h, zed.scimId, false)).status).toBe(200);
+    const lifecycle = spyLifecycle(h).mockRejectedValueOnce(new Error('reconcile refused (test)'));
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await setActive(h, zed.scimId, false);
+      expect(res.status, `SCIM PATCH failed: ${await res.clone().text()}`).toBe(200);
+      expect(lifecycle).toHaveBeenCalledTimes(1);
+      expect(errors.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('deactivation clean-up for user'))).toHaveLength(1);
+    } finally {
+      errors.mockRestore();
+    }
+    expect(isBanned(await userRow(h, zed.email))).toBe(true);
+  }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// At the first boot, AI service accounts of owners disabled earlier are suspended once
+// ---------------------------------------------------------------------------
+
+describe('at the first boot on the release, a running AI service account whose owner is not accountable is suspended once', () => {
+  const disableDirectly = (h: Harness, userId: string, reason: string) =>
+    h.engine.update('sys_user', { id: userId, banned: true, ban_reason: reason, ban_expires: null }, SYSTEM);
+  const sweepLedgerRow = (h: Harness) =>
+    h.engine.findOne('sys_migration', { where: { id: SERVICE_ACCOUNT_DISABLED_OWNER_SWEEP_MIGRATION_ID }, fields: ['id', 'details'] }, SYSTEM) as Promise<
+      Record<string, unknown> | null
+    >;
+  const quietLogger = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() });
+
+  it('(s) accounts of an owner banned, deactivated or gone before the release are suspended with the reason the owner\'s state names, listed once; a second boot does nothing', async () => {
+    const h = await boot();
+    const ada = await member(h, 'ada_sweep');
+    const bo = await member(h, 'bo_sweep');
+    const cal = await member(h, 'cal_sweep');
+    const rawBanned = await agentAccount(h, ada.userId, 'usr_agent_sweep_a_banned');
+    const rawGone = await agentAccount(h, bo.userId, 'usr_agent_sweep_b_deactivated');
+    const rawLeft = await agentAccount(h, cal.userId, 'usr_agent_sweep_c_left');
+    // Owners disabled the way a row from before the doors suspended accounts was: a direct write, nothing suspended.
+    await disableDirectly(h, ada.userId, 'Policy violation');
+    await disableDirectly(h, bo.userId, SCIM_DEACTIVATION_BAN_REASON);
+    await h.engine.delete('sys_member', { where: { id: `mem_${cal.userId}_${AGENT_ORG}` }, ...SYSTEM } as never);
+    expect([await keyDoor(h, rawBanned), await keyDoor(h, rawGone), await keyDoor(h, rawLeft)], 'CONTROL: running before the sweep').toEqual([
+      'admitted',
+      'admitted',
+      'admitted',
+    ]);
+
+    const logger = quietLogger();
+    // Two rows a page: the walk crosses page boundaries.
+    const first = await runOneTimeDisabledOwnerSweep(h.engine, logger, { pageSize: 2 });
+    expect(first.status).toBe('ran');
+    expect(first.summary).toMatchObject({
+      scanned: 3,
+      suspended: [
+        { accountId: 'usr_agent_sweep_a_banned', reason: SERVICE_ACCOUNT_OWNER_BANNED_REASON },
+        { accountId: 'usr_agent_sweep_b_deactivated', reason: SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON },
+        { accountId: 'usr_agent_sweep_c_left', reason: SERVICE_ACCOUNT_OWNER_LEFT_REASON },
+      ],
+      failed: [],
+    });
+    expect(await accountBan(h, 'usr_agent_sweep_a_banned')).toEqual(BAN_SUSPENDED);
+    expect(await accountBan(h, 'usr_agent_sweep_b_deactivated')).toEqual(DIRECTORY_SUSPENDED);
+    expect(await accountBan(h, 'usr_agent_sweep_c_left')).toEqual({ banned: true, ban_reason: SERVICE_ACCOUNT_OWNER_LEFT_REASON });
+    expect([await keyDoor(h, rawBanned), await keyDoor(h, rawGone), await keyDoor(h, rawLeft)]).toEqual([
+      'refused:owner_banned',
+      'refused:owner_banned',
+      'refused:owner_banned',
+    ]);
+    // Suspension is the ban: nothing is revoked.
+    expect(await keyRow(h, 'key_usr_agent_sweep_a_banned')).toEqual(LIVE);
+    const listed = logger.warn.mock.calls.filter((c) => String(c[0]).includes('were suspended at this boot'));
+    expect(listed).toHaveLength(1);
+    expect((listed[0]![1] as { accounts: { accountId: string }[] }).accounts.map((a) => a.accountId)).toEqual([
+      'usr_agent_sweep_a_banned',
+      'usr_agent_sweep_b_deactivated',
+      'usr_agent_sweep_c_left',
+    ]);
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(await sweepLedgerRow(h)).toMatchObject({ id: SERVICE_ACCOUNT_DISABLED_OWNER_SWEEP_MIGRATION_ID });
+
+    // Recorded: a later boot reads the record and changes nothing, even on an account the sweep would have suspended.
+    // (A row written past the doors, which refuse a disabled owner at register.)
+    await agentAccount(h, ada.userId, 'usr_agent_sweep_d_later');
+    expect((await runOneTimeDisabledOwnerSweep(h.engine, logger)).status).toBe('already-run');
+    expect(await accountBan(h, 'usr_agent_sweep_d_later')).toEqual(RUNNING);
+  }, 60_000);
+
+  it('(s) CONTROL: an active owner\'s account, an account already suspended and a retired account are left as they are', async () => {
+    const h = await boot();
+    const dov = await member(h, 'dov_sweep');
+    const eli = await member(h, 'eli_sweep');
+    const rawActive = await agentAccount(h, dov.userId, 'usr_agent_sweep_e_active');
+    await agentAccount(h, eli.userId, 'usr_agent_sweep_f_stopped');
+    await h.engine.update('sys_user', { id: 'usr_agent_sweep_f_stopped', banned: true, ban_reason: 'Stopped by a platform administrator', ban_expires: null }, SYSTEM);
+    await agentAccount(h, eli.userId, 'usr_agent_sweep_g_retired');
+    await h.engine.delete('sys_member', { where: { id: 'mem_usr_agent_sweep_g_retired' }, ...SYSTEM } as never);
+    await disableDirectly(h, eli.userId, 'Policy violation');
+
+    const pass = await runOneTimeDisabledOwnerSweep(h.engine, quietLogger());
+    expect(pass.status).toBe('ran');
+    expect(pass.summary).toMatchObject({
+      scanned: 3,
+      suspended: [],
+      leftRunning: 1,
+      retired: ['usr_agent_sweep_g_retired'],
+      alreadyStopped: 1,
+      failed: [],
+    });
+    expect(await accountBan(h, 'usr_agent_sweep_e_active')).toEqual(RUNNING);
+    expect(await keyDoor(h, rawActive)).toBe('admitted');
+    expect(await accountBan(h, 'usr_agent_sweep_f_stopped')).toEqual({ banned: true, ban_reason: 'Stopped by a platform administrator' });
+    expect(await accountBan(h, 'usr_agent_sweep_g_retired')).toEqual(RUNNING);
+  }, 60_000);
+
+  it('(s) a suspended account is resumed through the resume door once an administrator names an active owner', async () => {
+    const h = await boot();
+    const fay = await member(h, 'fay_sweep');
+    const gus = await member(h, 'gus_sweep');
+    const raw = await agentAccount(h, fay.userId, 'usr_agent_sweep_h');
+    await disableDirectly(h, fay.userId, SCIM_DEACTIVATION_BAN_REASON);
+    expect((await runOneTimeDisabledOwnerSweep(h.engine, quietLogger())).status).toBe('ran');
+    expect(await accountBan(h, 'usr_agent_sweep_h')).toEqual(DIRECTORY_SUSPENDED);
+
+    // Resume is refused while the owner is still deactivated …
+    expect(await platformResume(h, 'usr_agent_sweep_h')).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
+    // … and works once an active member is named the owner.
+    expect(await setOwner(h, 'usr_agent_sweep_h', gus.userId)).toEqual({ status: 200 });
+    expect(await platformResume(h, 'usr_agent_sweep_h')).toEqual({ status: 200 });
+    expect(await accountBan(h, 'usr_agent_sweep_h')).toEqual(RUNNING);
+    expect(await keyDoor(h, raw)).toBe('admitted');
+  }, 60_000);
+
+  it('(s) a sweep with a failed write records nothing and logs it at error; the next boot runs it again and finishes', async () => {
+    const h = await boot();
+    const hal = await member(h, 'hal_sweep');
+    await agentAccount(h, hal.userId, 'usr_agent_sweep_i');
+    await disableDirectly(h, hal.userId, 'Policy violation');
+    const refusing = refuseAccountWrites(h, 'usr_agent_sweep_i');
+    const logger = quietLogger();
+    const failed = await runOneTimeDisabledOwnerSweep(refusing.engine, logger);
+    expect(failed.status).toBe('incomplete');
+    expect(logger.error.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('did not finish'))).toHaveLength(1);
+    expect(await sweepLedgerRow(h)).toBeNull();
+    expect(await accountBan(h, 'usr_agent_sweep_i')).toEqual(RUNNING);
+
+    const again = await runOneTimeDisabledOwnerSweep(h.engine, quietLogger());
+    expect(again.status).toBe('ran');
+    expect(await accountBan(h, 'usr_agent_sweep_i')).toEqual(BAN_SUSPENDED);
+    expect(await sweepLedgerRow(h)).toMatchObject({ id: SERVICE_ACCOUNT_DISABLED_OWNER_SWEEP_MIGRATION_ID });
+  }, 60_000);
+});
+
+describe('the plugin\'s boot runs the timed-ban re-judgement and then the disabled-owner sweep on the kernel\'s engine', () => {
+  /**
+   * The kernel's `objectql` service as the plugin's `kernel:ready` hooks see
+   * it: the harness engine, with hook registration a no-op so the pooled
+   * engine does not gain a second copy of guards it already carries.
+   */
+  const kernelEngine = (h: Harness) =>
+    new Proxy(h.engine, {
+      get(target, key, receiver) {
+        if (key === 'registerHook' || key === 'unregisterHooksByPackage') return () => undefined;
+        const value = Reflect.get(target, key, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+
+  async function bootPlugin(h: Harness) {
+    const ready: Array<() => Promise<void>> = [];
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    const engine = kernelEngine(h);
+    const ctx = {
+      registerService: vi.fn(),
+      getService: vi.fn((name: string): unknown => {
+        if (name === 'manifest') return { register: vi.fn() };
+        if (name === 'objectql') return engine;
+        return undefined;
+      }),
+      getServices: vi.fn(() => new Map()),
+      hook: vi.fn((name: string, handler: () => Promise<void>) => {
+        if (name === 'kernel:ready') ready.push(handler);
+      }),
+      trigger: vi.fn(),
+      logger,
+      getKernel: vi.fn(),
+    } as unknown as PluginContext;
+    const plugin = new AuthPlugin({ secret: SECRET, baseUrl: BASE });
+    await plugin.init(ctx);
+    await plugin.start(ctx);
+    for (const handler of ready) {
+      try {
+        await handler();
+      } catch {
+        /* other kernel:ready work needs services this double does not offer */
+      }
+    }
+    return logger;
+  }
+
+  it('(s) one boot suspends the running account of a disabled owner and lists it once, and makes a timed ban in force lasting', async () => {
+    const h = await boot();
+    const ivy = await member(h, 'ivy_boot');
+    const jon = await member(h, 'jon_boot');
+    const raw = await agentAccount(h, ivy.userId, 'usr_agent_boot_sweep');
+    await agentAccount(h, jon.userId, 'usr_agent_boot_timed', AGENT_ORG, {
+      banReason: 'Cooling off',
+      banExpires: new Date(Date.now() + 3_600_000),
+    });
+    await h.engine.update('sys_user', { id: ivy.userId, banned: true, ban_reason: 'Policy violation', ban_expires: null }, SYSTEM);
+    expect(await keyDoor(h, raw), 'CONTROL: running before the boot').toBe('admitted');
+    expect(await accountBanExpiry(h, 'usr_agent_boot_timed'), 'CONTROL: the stored ban is timed').not.toBeNull();
+
+    const logger = await bootPlugin(h);
+
+    expect(await accountBan(h, 'usr_agent_boot_sweep')).toEqual(BAN_SUSPENDED);
+    expect(await keyDoor(h, raw)).toBe('refused:owner_banned');
+    const listed = logger.warn.mock.calls.filter((c) => String(c[0]).includes('were suspended at this boot'));
+    expect(listed).toHaveLength(1);
+    expect((listed[0]![1] as { accounts: { accountId: string }[] }).accounts.map((a) => a.accountId)).toEqual(['usr_agent_boot_sweep']);
+    // The timed-ban re-judgement ran in the same boot: the ban in force now lasts.
+    expect(await accountBan(h, 'usr_agent_boot_timed')).toEqual({ banned: true, ban_reason: 'Cooling off' });
+    expect(await accountBanExpiry(h, 'usr_agent_boot_timed')).toBeNull();
   }, 60_000);
 });
