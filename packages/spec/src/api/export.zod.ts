@@ -5,6 +5,7 @@ import { BaseResponseSchema } from './contract.zod';
 import { ValidateDataIssueSchema } from './protocol.zod';
 import { DroppedFieldsEventSchema } from '../data/data-engine.zod';
 import { ColumnApplyOnSchema } from '../data/column-apply-on.zod';
+import { MatchFieldsSchema } from './batch.zod';
 
 /**
  * Data Export & Import Protocol
@@ -292,10 +293,7 @@ export const ImportRequestSchema = lazySchema(() => z.object({
     ),
   writeMode: ImportWriteMode.default('insert')
     .describe('insert / update / upsert semantics'),
-  matchFields: z.union([
-    z.array(z.string()),
-    z.array(z.array(z.string()).min(1)).min(1),
-  ]).optional()
+  matchFields: MatchFieldsSchema.optional()
     .describe(
       'Fields that identify an existing record (required for update/upsert). Either one key set ' +
       '(`[\'email\']`), or an ordered list of key sets (`[[\'credit_code\'], [\'country\', ' +
