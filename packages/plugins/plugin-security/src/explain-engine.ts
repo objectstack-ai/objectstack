@@ -84,6 +84,7 @@ import {
   type UnresolvedPostureCause,
 } from './unresolved-posture.js';
 import { grantSetNameOf } from './grant-permission-set-name.js';
+import { directGrantEnds } from './explain-direct-grant-ends.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
 import { isExternalAudienceContext, type ReadableIdsRefusalLog } from '@objectstack/core';
 import {
@@ -803,12 +804,15 @@ async function collectGrantProvenance(
   ql: any,
   userId: string,
   nowMs: number,
+  tenantId?: string,
 ): Promise<{
   droppedGrants: DroppedGrant[];
   delegatedPositions: Array<{ name: string; from: string; until?: string }>;
+  directGrantUntil: Record<string, string | null>;
 }> {
   const droppedGrants: DroppedGrant[] = [];
   const delegatedPositions: Array<{ name: string; from: string; until?: string }> = [];
+  let directGrantUntil: Record<string, string | null> = {};
 
   try {
     const rows = await ql.find('sys_user_position', { where: { user_id: userId }, limit: 500, context: SYSTEM_CTX });
@@ -851,6 +855,7 @@ async function collectGrantProvenance(
     // Window-ACTIVE direct grants: resolvable unless the SET's catalogue row is
     // deactivated — the one remaining reason the resolver drops them (step 6b).
     const activeRows = grantRows.filter((g: any) => isGrantActive(g, nowMs));
+    directGrantUntil = directGrantEnds(activeRows, tenantId);
     if (expiredRows.length > 0 || activeRows.length > 0) {
       // [ADR-0131 D3/D4] A grant's set is the security catalog's definition of
       // the name it carries — the one the resolver grants (step 6). A name the
@@ -891,7 +896,7 @@ async function collectGrantProvenance(
     }
   } catch { /* table unavailable → no provenance to report */ }
 
-  return { droppedGrants, delegatedPositions };
+  return { droppedGrants, delegatedPositions, directGrantUntil };
 }
 
 /**
@@ -954,11 +959,12 @@ export async function buildContextForUser(
   // the moment someone is checking. `explain` therefore takes the force-fresh
   // path unconditionally, whatever `OS_AUTHZ_GRANTS_CACHE_TTL_MS` says.
   const grants = await resolveUserAuthzGrants(ql, userId, { tenantId, nowMs, bypassGrantsCache: true });
-  const { droppedGrants, delegatedPositions } = await collectGrantProvenance(ql, userId, nowMs);
+  const { droppedGrants, delegatedPositions, directGrantUntil } = await collectGrantProvenance(ql, userId, nowMs, tenantId);
   return {
     ...contextOfUserGrants(userId, grants),
     droppedGrants,
     delegatedPositions,
+    directGrantUntil,
     // [ADR-0068 D2] Not a second derivation: `derivePosture` returns
     // PLATFORM_ADMIN if and only if the resolver saw the unscoped
     // `admin_full_access` USER grant, so this reads that one verdict back.
@@ -3272,11 +3278,17 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // could not be read, or when no channel the engine reads names the set
   // (`viaOf`'s bare 'resolved', or a set conferred some other way).
   const splitRead = Array.isArray(context?.directPermissions) && !directUnread;
+  const directUntil: Record<string, string | null> =
+    context?.directGrantUntil && typeof context.directGrantUntil === 'object' ? context.directGrantUntil : {};
   const sourceOf = (name: string): ExplainContributorSource | undefined => {
     if (baselineNames.includes(name)) return { kind: externalBaseline ? 'external_baseline' : 'baseline' };
     if (!boundBy || !splitRead) return undefined;
     const position = boundBy.get(name);
-    if (direct.includes(name)) return position !== undefined ? { kind: 'direct', position } : { kind: 'direct' };
+    if (direct.includes(name)) {
+      // [#41642] When the user's own grant ends, where the rows were read.
+      const until = Object.prototype.hasOwnProperty.call(directUntil, name) ? { until: directUntil[name] } : {};
+      return position !== undefined ? { kind: 'direct', position, ...until } : { kind: 'direct', ...until };
+    }
     return position !== undefined ? { kind: 'position', position } : undefined;
   };
   const setContributor = (n: string) => {

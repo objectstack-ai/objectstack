@@ -286,12 +286,23 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
      * of held sets keeps `via` alone), and by engines that predate it.
      * Reports only what the engine already resolved: it never changes a
      * verdict.
+     *
+     * `until` (#41642, same ruling), `direct` only: when the user's own grant
+     * window closes — the ADR-0091 `valid_until` of the user's window-active
+     * grant rows naming the set in the organization explained, as stored (the
+     * exclusive bound). `null` = no end date: at least one such row is
+     * open-ended. Several rows ending at different times report the latest.
+     * Omitted when the engine did not read those rows (a principal explaining
+     * itself, whose context carries no rows) or could not read a bound from
+     * them, on every other `kind`, and by engines that predate it.
      */
     source: z.object({
       kind: z.enum(['position', 'direct', 'baseline', 'external_baseline']),
       position: z.string().optional(),
+      until: z.string().nullable().optional()
+        .describe('direct only: the exclusive end (ADR-0091 valid_until, as stored) of the user\'s own grant window for the set in the organization explained; null = no end date (a held row is open-ended); the latest end when several rows name it. Omitted when the rows were not read (a principal explaining itself) or no bound could be read, and on every other kind.'),
     }).optional()
-      .describe('permission_set contributors of the object_crud and vama_bypass layers only: where the granting set came from, as structure beside the `via` prose — position (a held position\'s definition names it; `position` names that position), direct (the user\'s own grant row; `position` set when a held position\'s definition also names it), baseline (the member baseline) or external_baseline. Present only where the channel was established: omitted when the user\'s direct grants were not read (unreadable, or a context with no split such as an agent, guest or system caller), when the position definitions could not be read, and when no channel the engine reads names the set (via is the bare resolved, or the set was conferred another way).'),
+      .describe('permission_set contributors of the object_crud and vama_bypass layers only: where the granting set came from, as structure beside the `via` prose — position (a held position\'s definition names it; `position` names that position), direct (the user\'s own grant row; `position` set when a held position\'s definition also names it), baseline (the member baseline) or external_baseline. Present only where the channel was established: omitted when the user\'s direct grants were not read (unreadable, or a context with no split such as an agent, guest or system caller), when the position definitions could not be read, and when no channel the engine reads names the set (via is the bare resolved, or the set was conferred another way). For direct, `until` says when the user\'s own grant ends (null = no end date).'),
   })).default([]),
   /**
    * Read-only OUTPUT (maintainer ruling 「允许加只读字段」), `depth` layer
