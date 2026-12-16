@@ -14,8 +14,8 @@
  *
  * Read-only in phase 1: it offers no write, so the read-only admin sees the
  * same page, with one line saying they may view but not change.
- * "Check if someone can access" opens the existing explain panel
- * (`AccessExplainPanel`), the server's `explain` contract.
+ * "Check if someone can access" opens {@link ExplainAccessDialog}, which asks
+ * the server's `explain` contract and answers in plain words (objectstack#41583).
  *
  * Gated as the positions pages are ({@link holdsAccessDirectoryCapability}):
  * the overview must not widen who reads the catalog they read.
@@ -30,7 +30,7 @@ import { usePermissions } from '@object-ui/permissions';
 import { Info } from 'lucide-react';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
-import { AccessExplainPanel } from '../../metadata-admin/AccessExplainPanel.js';
+import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
 import {
   ACCESS_DIRECTORY_CAPABILITY,
   ACCESS_DIRECTORY_PATH,
@@ -38,9 +38,12 @@ import {
   holdsAccessDirectoryCapability,
 } from '../accessDirectory.js';
 import { useSetupPositions } from '../positions/useSetupPositions.js';
-import { positionLabelOf } from '../positions/positionsUi.js';
+import { positionLabelOf, setLabelOf, sourceLabel } from '../positions/positionsUi.js';
+import { sourceOf } from '../positions/positionsModel.js';
+import { usePositionsCopy } from '../positions/positionsCopy.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
 import { useAccessOverviewCopy } from './accessOverviewCopy.js';
+import { ExplainAccessDialog, type ExplainObjectOption } from './ExplainAccessDialog.js';
 import {
   overviewRows,
   sharingCopyKey,
@@ -100,6 +103,10 @@ function AccessOverview(): React.ReactElement {
   const [limit, setLimit] = React.useState(ACCESS_OVERVIEW_PAGE_SIZE);
   const [systemOpen, setSystemOpen] = React.useState(false);
   const [explainOpen, setExplainOpen] = React.useState(false);
+  const { c: positionsC } = usePositionsCopy();
+  // objectstack#41583 — the shell's sidebar-expand button, drawn at the title's
+  // left edge while the sidebar is collapsed, so it never covers the title.
+  const renderSidebarExpand = useShellSidebarExpandSlot();
 
   React.useEffect(() => {
     if (!adapter) return;
@@ -253,6 +260,24 @@ function AccessOverview(): React.ReactElement {
   }
 
   const positionOptions = positionsData.positions.filter((p) => p.name !== 'guest' && p.name !== 'platform_admin');
+  // Two positions under one label are told apart by where each comes from.
+  const labelCounts = new Map<string, number>();
+  for (const p of positionOptions) labelCounts.set(positionLabelOf(p), (labelCounts.get(positionLabelOf(p)) ?? 0) + 1);
+  const optionLabel = (p: (typeof positionOptions)[number]): string => {
+    const label = positionLabelOf(p);
+    const n = holderCountOf(p.name);
+    if ((labelCounts.get(label) ?? 0) > 1) {
+      const source = sourceLabel(sourceOf(p, positionsData.packages, { position: true }), positionsC);
+      return n === null ? c('byPosition.source', { position: label, source }) : c('byPosition.optionSource', { position: label, source, n });
+    }
+    return n === null ? label : c('byPosition.option', { position: label, n });
+  };
+  const explainObjects: ExplainObjectOption[] = rows.map((row) => ({
+    name: row.object,
+    label: row.label,
+    app: appLabel(row.packageId, row) || c('app.platform'),
+  }));
+  const setLabel = (name: string) => setLabelOf(positionsData.setsByName, name);
 
   return (
     <div className="flex h-full flex-col overflow-auto" data-testid="access-overview-page">
@@ -270,6 +295,7 @@ function AccessOverview(): React.ReactElement {
           </Alert>
         ) : null}
         <div className="flex flex-wrap items-start gap-2">
+          {renderSidebarExpand ? <div className="shrink-0">{renderSidebarExpand()}</div> : null}
           <div className="min-w-0 flex-1">
             <h1 className="text-lg font-semibold">{c('title')}</h1>
             <p className="text-sm text-muted-foreground">{c('subtitle')}</p>
@@ -308,19 +334,22 @@ function AccessOverview(): React.ReactElement {
             aria-label={c('byPosition')}
           >
             <option value="">{c('byPosition')}</option>
-            {positionOptions.map((p) => {
-              const n = holderCountOf(p.name);
-              return (
-                <option key={p.name} value={p.name}>
-                  {n === null ? positionLabelOf(p) : c('byPosition.option', { position: positionLabelOf(p), n })}
-                </option>
-              );
-            })}
+            {positionOptions.map((p) => (
+              <option key={p.name} value={p.name}>
+                {optionLabel(p)}
+              </option>
+            ))}
           </select>
         </div>
         {body}
       </div>
-      <AccessExplainPanel open={explainOpen} onOpenChange={setExplainOpen} />
+      <ExplainAccessDialog
+        open={explainOpen}
+        onOpenChange={setExplainOpen}
+        objects={explainObjects}
+        positionLabel={positionLabel}
+        setLabel={setLabel}
+      />
     </div>
   );
 }

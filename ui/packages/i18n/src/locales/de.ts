@@ -2325,7 +2325,7 @@ const de = {
     },
     studio: {
       title: "App Studio",
-      accessRequired: "Sie benötigen App-Studio-Zugriff, um App Studio zu öffnen. Ein Administrator kann ihn mit einem Berechtigungssatz erteilen, unter Setup → Zugriff & Freigabe → Vergabe von Berechtigungssätzen.",
+      accessRequired: "Sie benötigen App-Studio-Zugriff, um App Studio zu öffnen. Ein Administrator kann ihn mit einem Berechtigungssatz erteilen, unter Setup → Zugriff & Freigabe → Berechtigungssätze.",
     },
     saveAdvisoryTitle: "Gespeichert — die Autorenprüfung ergab {{count}} Hinweis(e)",
     saveAdvisoryTitle_one: "Gespeichert — die Autorenprüfung ergab {{count}} Hinweis",

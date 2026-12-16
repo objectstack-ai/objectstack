@@ -2537,8 +2537,10 @@ export class AuthPlugin implements Plugin {
       },
       hostSignInHandoff: this.options.hostSignInHandoff === true,
       stackConfiguredGoogle: () => !!this.configuredSocialProviders?.google,
-      // Read when judged: the index is set in init, after `auth:configure`.
-      providerHasCredentials: (provider) => providerCredentialsFrom(this.bootProviderCredentials)(provider),
+      // Read when judged: the index is set in init, after `auth:configure`;
+      // [#41662] the entries plugins added later are the manager's.
+      providerHasCredentials: (provider) =>
+        providerCredentialsFrom(this.bootProviderCredentials, manager.getContributedOidcProviders())(provider),
       env: () => ((globalThis as any)?.process?.env ?? {}) as Record<string, string | undefined>,
       // [#30312] A cleared toggle returns to the declaration: judge it there.
       declaredEmailPasswordEnabled: () => this.declaredAuthOptions.emailAndPassword?.enabled !== false,
