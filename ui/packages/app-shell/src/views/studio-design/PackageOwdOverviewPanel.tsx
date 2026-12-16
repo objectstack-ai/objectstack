@@ -83,6 +83,8 @@ import {
   type DraftReadForSave,
   readDraftForSave,
   useDraftSaveGuard,
+  loadDraftPinSchemas,
+  type DraftPinSchemas,
 } from '../metadata-admin/DraftConflictDialog.js';
 import {
   STUDIO_SAVE_TOAST_ID,
@@ -233,8 +235,8 @@ async function readObjectBodies(
  * published list does not hold (its layers not asked while its draft is in
  * hand), no published row. A saved row whose layers read failed pins nothing.
  */
-function publishedPinOfRow(layered: unknown, saved: boolean): DraftPin | null {
-  if (layered) return publishedPinOfLayers(layered);
+function publishedPinOfRow(schemas: DraftPinSchemas, layered: unknown, saved: boolean): DraftPin | null {
+  if (layered) return publishedPinOfLayers(schemas, layered);
   return saved ? null : { ifNoneMatch: '*' };
 }
 
@@ -457,6 +459,7 @@ export function PackageOwdOverviewPanel({
       // object's body (its pending draft as-is, else its layered baseline),
       // exactly as the per-object Settings tab does, and derive every column
       // from that one source.
+      const pinSchemas = await loadDraftPinSchemas();
       const built = await Promise.all(
         names.map(async (name): Promise<OwdRow> => {
           // objectui#11799 — saved = held by the published list read above.
@@ -481,7 +484,7 @@ export function PackageOwdOverviewPanel({
             hasDraft: !!draftBody,
             aiDraft: !!draftBody && (readDraftChanges(draftRead.answer) ?? []).some((change) => isAgentDraftSurface(change.by)),
             saved,
-            basis: { ...draftBasis, published: publishedPinOfRow(layRaw, saved) },
+            basis: { ...draftBasis, published: publishedPinOfRow(pinSchemas, layRaw, saved) },
           };
         }),
       );

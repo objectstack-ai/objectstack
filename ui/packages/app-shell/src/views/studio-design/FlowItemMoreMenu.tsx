@@ -168,6 +168,7 @@ export function useFlowItemMenu({ name, label, locale, disabled, onDelete, newSi
 }): FlowItemMenu {
   const [confirming, setConfirming] = React.useState(false);
   const [copy, setCopy] = React.useState<NewSimilarDraft | null>(null);
+  const reasonId = React.useId();
   const vars = { type: 'flow', name, typeLabel: translateMetadataType('flow', locale), item: label || name };
   const copyValid = !!copy && copy.name.trim() !== '' && copy.label.trim() !== '';
 
@@ -212,11 +213,23 @@ export function useFlowItemMenu({ name, label, locale, disabled, onDelete, newSi
             data-testid="auto-item-new-similar"
             disabled={disabled || newSimilar.blocked !== null}
             title={newSimilar.blocked ?? t('engine.studio.auto.newSimilar.hint', locale)}
+            aria-describedby={newSimilar.blocked !== null ? reasonId : undefined}
             onSelect={openNewSimilar}
           >
             <Copy className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
             {t('engine.studio.auto.newSimilar.action', locale)}
           </DropdownMenuItem>
+        )}
+        {/* A disabled item takes no hover, so its `title` never shows: the
+            reason is drawn as text under it, aligned with its label. */}
+        {newSimilar && newSimilar.blocked !== null && (
+          <p
+            id={reasonId}
+            data-testid="auto-item-new-similar-reason"
+            className="max-w-64 pb-1.5 pl-10 pr-2 text-xs leading-snug text-muted-foreground"
+          >
+            {newSimilar.blocked}
+          </p>
         )}
         {onDelete && (
           <DropdownMenuItem

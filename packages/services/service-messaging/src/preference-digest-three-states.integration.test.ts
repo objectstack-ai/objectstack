@@ -43,6 +43,19 @@ const LEGACY_PREFERENCE = {
     fields: { ...NotificationPreference.fields, digest: { ...(NotificationPreference.fields as any).digest, defaultValue: 'none' } },
 };
 
+/**
+ * The budget of every case in this file. Each one boots a real better-sqlite3
+ * FILE database (one to three times) and commits through fsync, about 15 calls
+ * a case (strace), inside the synchronous binding, so a stalled runner disk
+ * blocks the event loop and the 5 s default fires late or never. Measured:
+ * at most 2.2 s a case over 11 green scheduled CI runs; 10.6 s for the first
+ * case in run 49749441430, whose shard otherwise ran at a median 0.78x of the
+ * last green run; one boot() 13-15 ms at both ends of that run's range; 500 ms
+ * injected per fsync reproduces the timeouts here and nowhere in the
+ * in-memory files. 60 s is the plugin-approvals per-describe precedent.
+ */
+const FILE_DATABASE_BUDGET_MS = 60_000;
+
 let dir: string | undefined;
 const open: ObjectQL[] = [];
 
@@ -115,7 +128,7 @@ function interceptOnce(ql: ObjectQL, method: 'update' | 'insert', object: string
     }) as never;
 }
 
-describe('an upgraded database: the digest column still carries the physical DEFAULT none', () => {
+describe('an upgraded database: the digest column still carries the physical DEFAULT none', { timeout: FILE_DATABASE_BUDGET_MS }, () => {
     it('an insert that leaves the digest unset stores it empty, an explicit none stays none', async () => {
         const file = dbFile();
         const legacy = await boot(file, LEGACY_PREFERENCE, { seed: true });
@@ -132,7 +145,7 @@ describe('an upgraded database: the digest column still carries the physical DEF
     });
 });
 
-describe('the one-time conversion of the legacy none', () => {
+describe('the one-time conversion of the legacy none', { timeout: FILE_DATABASE_BUDGET_MS }, () => {
     it('rewrites every organization’s legacy none to empty, once, and records itself', async () => {
         const file = dbFile();
         const legacy = await boot(file, LEGACY_PREFERENCE, { seed: true });
@@ -261,7 +274,7 @@ describe('the one-time conversion of the legacy none', () => {
     });
 });
 
-describe("the door answers a member's explicit off as their own", () => {
+describe("the door answers a member's explicit off as their own", { timeout: FILE_DATABASE_BUDGET_MS }, () => {
     it('digest none and quiet hours { off: true } on the member row beat the organization default', async () => {
         const ql = await boot(dbFile(), NotificationPreference, { seed: true, hook: true });
         await insert(ql, 'org_a', { topic: '*', channel: '*', enabled: true, digest: 'daily', quiet_hours: { start: '22:00', end: '07:00' } });

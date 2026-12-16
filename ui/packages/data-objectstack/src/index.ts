@@ -20,7 +20,9 @@ import { isViewFilterOrGroup } from '@objectstack/spec/ui';
 // wire's `reason` against the enum the spec itself declares, so the accept set
 // is read off the pin instead of hand-copied here (a hand copy is the drift
 // this seam already paid for once — see `DroppedFieldsEvent`'s comment below).
-import { DroppedFieldsEventSchema } from '@objectstack/spec/data';
+// #40029: `DROPPED_FIELDS_REASONS` is the array `DroppedFieldsEventSchema`'s
+// `reason` enum is built from, served by the zod-free browser entry.
+import { DROPPED_FIELDS_REASONS } from '@objectstack/spec/browser-safe';
 // #6825 / #7752 — the spec's OWN filter-AST gate and its OWN lowering sink,
 // imported as VALUES for the same reason: `aggregate()` decides whether a
 // `where` is a filter, and turns a `FilterArray` into the `FilterCondition` the
@@ -37,7 +39,7 @@ import { isFilterAST, parseFilterAST } from '@objectstack/spec/data';
 // below cannot judge a different set than the `$` dialect beside it.
 import { isRefusedTextComparand, textComparandRefusalReason } from '@objectstack/spec/data';
 import type { ApiError, BatchUpdateResponse, ValidateDataIssue } from '@objectstack/spec/api';
-import { DATASET_QUERY_BATCH_MAX_QUERIES, ValidateDataIssueSchema } from '@objectstack/spec/api';
+import { DATASET_QUERY_BATCH_MAX_QUERIES } from '@objectstack/spec/browser-safe';
 // #40029: both helpers are zod-free and served by the browser-safe entry, so
 // this first-load reader no longer pulls the kernel and system barrels.
 import { isPlatformProvidedObjectName, stripReadDecorations } from '@objectstack/spec/browser-safe';
@@ -99,6 +101,9 @@ import {
 import { MetadataCache } from './cache/MetadataCache';
 import { AppBundleStore, indexAppBundle, type AppBundleAnswer, type AppBundlePeek } from './app-bundle';
 import { MetadataClient } from './metadata-client';
+// #40029: the api answer schemas, loaded with `import()` where an answer is judged.
+type SpecApiSchemas = typeof import('./specApiSchemas.js');
+const loadSpecApiSchemas = (): Promise<SpecApiSchemas> => import('./specApiSchemas.js');
 import { authoredPublished, type AuthoredLayers } from './authored-layers';
 import { formatMetadataError } from './metadata-error';
 import { getSharedDiscovery } from './sharedDiscovery';
@@ -2348,15 +2353,14 @@ export type { DroppedFieldsEvent };
 
 /**
  * The `reason` values THIS bundle's `@objectstack/spec` pin declares, read off
- * `DroppedFieldsEventSchema` rather than restated (objectui#4934).
+ * `DroppedFieldsEventSchema` rather than restated (objectui#4934): `DROPPED_FIELDS_REASONS`,
+ * the array that schema's `reason` enum is built from (#40029).
  *
  * Derived, so a pin bump that adds an arm widens the accept set here on its own
  * — the alternative is a hand list that silently classifies a brand-new spec
  * reason as skew, which is the same drift in the other direction.
  */
-const RECOGNIZED_DROP_REASONS: ReadonlySet<unknown> = new Set<unknown>(
-  DroppedFieldsEventSchema.shape.reason.options,
-);
+const RECOGNIZED_DROP_REASONS: ReadonlySet<unknown> = new Set<unknown>(DROPPED_FIELDS_REASONS);
 
 /**
  * The `reason` of a write-strip this bundle's spec pin cannot name
@@ -3095,9 +3099,18 @@ function sameWireValue(a: unknown, b: unknown): boolean {
  * absent key, a non-array or an empty array all answer `[]`, so an answer from
  * a runtime that predates the key adds nothing.
  */
-function readWriteWarnings(result: unknown): ValidateDataIssue[] {
+async function readWriteWarnings(result: unknown): Promise<ValidateDataIssue[]> {
   const raw = (result as { warnings?: unknown } | null | undefined)?.warnings;
   if (!Array.isArray(raw) || raw.length === 0) return [];
+  // #40029: the schema loads on demand, and only when there is an entry to
+  // judge. A load that fails shows no warning rather than an unparsed one.
+  let ValidateDataIssueSchema: SpecApiSchemas['ValidateDataIssueSchema'];
+  try {
+    ({ ValidateDataIssueSchema } = await loadSpecApiSchemas());
+  } catch (error) {
+    console.warn('[ObjectStack] write warnings not shown: their schema did not load', error);
+    return [];
+  }
   const out: ValidateDataIssue[] = [];
   for (const entry of raw) {
     const parsed = ValidateDataIssueSchema.safeParse(entry);
@@ -4537,13 +4550,13 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * hit or a hook's notice still reaches the subscriber, with
    * `droppedFields: []`.
    */
-  private notifyDroppedFields(
+  private async notifyDroppedFields(
     operation: 'create' | 'update',
     resource: string,
     result: unknown,
     id?: string | number,
     sent?: Record<string, unknown> | null,
-  ): void {
+  ): Promise<void> {
     const dropped = (result as { droppedFields?: unknown } | null | undefined)?.droppedFields;
     let droppedFields: DroppedFieldsNotice[] = [];
     if (Array.isArray(dropped) && dropped.length > 0) {
@@ -4554,7 +4567,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       const stored = (result as { record?: Record<string, unknown> } | null | undefined)?.record;
       droppedFields = withoutNoOpDrops(valid, sent, stored);
     }
-    const warnings = readWriteWarnings(result);
+    const warnings = await readWriteWarnings(result);
     const notice = readWriteNotice(result);
     if (droppedFields.length === 0 && warnings.length === 0 && notice === undefined) return;
     this.emitWriteWarning({
@@ -4988,7 +5001,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     try {
       const result = await this.client.data.create<T>(resource, data);
       this.emitMutation({ type: 'create', resource, record: { ...result.record } });
-      this.notifyDroppedFields(
+      await this.notifyDroppedFields(
         'create',
         resource,
         result,
@@ -5037,7 +5050,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       // String, as sent on the wire above (objectui#10078): the event states
       // the protocol id, whatever this method's wider parameter admitted.
       this.emitMutation({ type: 'update', resource, id: String(id), record: { ...result.record } });
-      this.notifyDroppedFields('update', resource, result, id, data as Record<string, unknown>);
+      await this.notifyDroppedFields('update', resource, result, id, data as Record<string, unknown>);
       notifyWithheldMentions(result, opts?.onMentionsWithheld);
       return result.record;
     } catch (err) {

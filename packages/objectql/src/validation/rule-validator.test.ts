@@ -1725,6 +1725,64 @@ describe('state_machine initialStates enforcement on INSERT (#3165)', () => {
   });
 });
 
+// A machine with no entry contract cannot judge the state a later write puts
+// onto an empty one, so it never lets a set state be emptied.
+describe('state_machine without initialStates refuses emptying a set state', () => {
+  const machine = (initialStates?: string[]) => ({
+    validations: [
+      {
+        type: 'state_machine' as const,
+        name: 'ticket_flow',
+        field: 'status',
+        message: 'That status change is not allowed.',
+        events: ['update' as const],
+        ...(initialStates ? { initialStates } : {}),
+        transitions: { open: ['paused'], paused: ['open', ''] },
+      },
+    ],
+  });
+  const fieldsOf = (run: () => void) => {
+    try {
+      run();
+    } catch (e) {
+      expect(e).toBeInstanceOf(ValidationError);
+      return (e as ValidationError).fields.map((f) => ({ field: f.field, code: f.code, constraint: f.constraint }));
+    }
+    throw new Error('expected the write to be refused');
+  };
+  const clearRefusal = (from: string) => [{ field: 'status', code: 'invalid_transition', constraint: { from, to: '' } }];
+
+  it.each([['null', null], ['the empty string', ''], ['a present undefined', undefined]] as const)(
+    'refuses a clear written as %s, even where the transitions list it',
+    (_label, empty) => {
+      expect(fieldsOf(() => evaluateValidationRules(machine(), { status: empty }, 'update', { previous: { status: 'paused' } })))
+        .toEqual(clearRefusal('paused'));
+    },
+  );
+
+  it('treats an empty initialStates list as none declared', () => {
+    expect(fieldsOf(() => evaluateValidationRules(machine([]), { status: null }, 'update', { previous: { status: 'paused' } })))
+      .toEqual(clearRefusal('paused'));
+  });
+
+  it('refuses a clear from a state the transitions do not describe', () => {
+    expect(fieldsOf(() => evaluateValidationRules(machine(), { status: '' }, 'update', { previous: { status: 'archived' } })))
+      .toEqual(clearRefusal('archived'));
+  });
+
+  it('control: a machine that declares initialStates keeps the clear it lists', () => {
+    expect(() => evaluateValidationRules(machine(['open']), { status: null }, 'update', { previous: { status: 'paused' } }))
+      .not.toThrow();
+  });
+
+  it('control: a state written onto an already empty one is not refused as a clear', () => {
+    expect(() => evaluateValidationRules(machine(), { status: 'paused' }, 'update', { previous: { status: null } }))
+      .not.toThrow();
+    expect(() => evaluateValidationRules(machine(), { status: '' }, 'update', { previous: { status: null } }))
+      .not.toThrow();
+  });
+});
+
 // #3433 — seed writes are curated end-state facts, not lifecycle events, so the
 // engine passes `skipStateMachine` for them: the `state_machine` rule is skipped
 // on BOTH insert (initialStates) and update (transitions), while every OTHER

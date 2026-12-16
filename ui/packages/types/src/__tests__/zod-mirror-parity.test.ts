@@ -5340,6 +5340,10 @@ const SPEC_DERIVED_PAIRS: readonly string[] = [
   'base.zod.ts#BaseSchema',
   'complex.zod.ts#DashboardComponentSchema',
   'complex.zod.ts#DashboardWidgetSchema',
+  // ADR-0167 D5: `severity` is the spec's alert severity set by reference (the
+  // record banner's `severity`, unwrapped), so a spec bump that moves the
+  // severity words moves ONE side of this pair.
+  'data-display.zod.ts#AlertSchema',
   // ⛔ `complex.zod.ts#KanbanSchema` removed with the retired `kanban` arm
   // (objectui#8802) — it was listed here because `grouping` was
   // `SpecGroupingConfigSchema` by reference, the way `ObjectGallerySchema` below
