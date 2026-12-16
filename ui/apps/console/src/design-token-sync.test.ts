@@ -20,7 +20,10 @@
  *    `leading-xs-prose` classes and `line-height-sm-prose` /
  *    `line-height-xs-prose` table tokens;
  *  - every status pair's text clears 4.5:1 on its own background and on the
- *    page and card surfaces, in both themes.
+ *    page and card surfaces, in both themes;
+ *  - the scale rule's two tables in `@objectstack/lint` (#41438) are the
+ *    sheets' values: `SDUI_FONT_SIZE_SCALE` the `--font-size-*` steps, and
+ *    `SDUI_STATUS_HEX` every status-pair colour as hex, light and dark.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,7 +31,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { compile } from 'tailwindcss';
-import { SDUI_DESIGN_TOKENS } from '@objectstack/lint';
+import { SDUI_DESIGN_TOKENS, SDUI_FONT_SIZE_SCALE, SDUI_STATUS_HEX } from '@objectstack/lint';
 import { stripComments as strip } from '../../../scripts/js-comment-mask.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -275,5 +278,32 @@ describe('the Tailwind classes compile from each @theme (#41432)', () => {
       expect(rule(out, `bg-${tone}-subtle`)).toContain(`var(--color-${tone}-subtle)`);
       expect(rule(out, `text-${tone}-subtle-foreground`)).toContain(`var(--color-${tone}-subtle-foreground)`);
     }
+  });
+});
+
+// The scale rule judges page metadata against two tables (#41438). They are not
+// a list of the rule's own: each sheet is read and the tables held equal to it.
+describe('the scale rule\'s tables are the sheets\' values (#41438)', () => {
+  const hex = (triple: string) =>
+    '#' + hslToRgb(triple).map((c) => Math.round(c).toString(16).padStart(2, '0')).join('');
+
+  it.each(SHEET_NAMES)('SDUI_FONT_SIZE_SCALE is the %s sheet\'s --font-size-* steps', (sheet) => {
+    const declared: Record<number, string> = {};
+    for (const [name, value] of vars(sheet, ':root')) {
+      if (/^font-size-[a-z0-9]+$/.test(name)) declared[px(value)] = name;
+    }
+    expect(Object.keys(declared).length).toBeGreaterThanOrEqual(6);
+    expect(declared).toEqual(SDUI_FONT_SIZE_SCALE);
+  });
+
+  it.each(SHEET_NAMES)('SDUI_STATUS_HEX is the %s sheet\'s status pairs, light and dark', (sheet) => {
+    const derived: Record<string, string> = {};
+    for (const mode of [':root', '.dark']) {
+      for (const [name, value] of vars(sheet, mode)) {
+        if (/^[a-z]+-subtle(-foreground)?$/.test(name)) derived[hex(value)] = name;
+      }
+    }
+    expect(Object.keys(derived)).toHaveLength(20);
+    expect(derived).toEqual(SDUI_STATUS_HEX);
   });
 });

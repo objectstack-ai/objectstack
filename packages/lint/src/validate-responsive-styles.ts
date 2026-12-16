@@ -106,8 +106,8 @@ const KNOWN_TOKENS = new Set<string>(SDUI_DESIGN_TOKENS);
  * (ADR-0167 D6: "the SDUI style rule offers page authors 30 / 24 / 16 / 14 /
  * 12 / 11 and not 10"). The values are the `--font-size-*` declarations of the
  * two theme sheets (`ui/packages/components/src/index.css` and
- * `ui/apps/console/src/index.css`, card #41432); this file's test reads both
- * sheets and holds this table equal to them.
+ * `ui/apps/console/src/index.css`, card #41432); the console's
+ * `design-token-sync.test.ts` reads both sheets and holds this table equal to them.
  */
 export const SDUI_FONT_SIZE_SCALE: Readonly<Record<number, string>> = Object.freeze({
   30: 'font-size-3xl',
@@ -123,8 +123,8 @@ export const SDUI_FONT_SIZE_SCALE: Readonly<Record<number, string>> = Object.fre
  * the dark theme, keyed by the hex: the colour an author copies when they
  * hand-assemble a status badge instead of naming the token. Written as the
  * hex the sheets' HSL declarations round to (`ui/packages/components/src/index.css`,
- * `:root` and `.dark`); this file's test converts both sheets' HSL and holds
- * this table equal to them. A raw hex cannot follow the theme switch, so a
+ * `:root` and `.dark`); the console's `design-token-sync.test.ts` converts
+ * both sheets' HSL and holds this table equal to them. A raw hex cannot follow the theme switch, so a
  * light-theme pair copied this way is wrong on the dark default.
  */
 export const SDUI_STATUS_HEX: Readonly<Record<string, string>> = Object.freeze({
@@ -334,9 +334,6 @@ function checkNode(
  * silently dropped and should fail validate/build; `warning` findings are
  * advisory (typos, drift, footguns, and off-scale values unless
  * `options.strict` is set).
- *
- * Reads `stack.pages` and nothing else, and locates every finding on the page
- * it judges, so a page write's per-write snapshot is its whole input.
  */
 export function validateResponsiveStyles(stack: AnyRec, options: ResponsiveStyleOptions = {}): StyleFinding[] {
   const scaleSeverity: StyleSeverity = options.strict ? 'error' : 'warning';
