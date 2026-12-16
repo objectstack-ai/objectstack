@@ -204,12 +204,9 @@ function BlockAvatar({
 // hero
 // ---------------------------------------------------------------------------
 
-const STATUS_TONE_CLASSES: Record<string, string> = {
-  neutral: 'border-transparent bg-muted text-muted-foreground',
-  success: 'border-transparent bg-success/15 text-success',
-  warning: 'border-transparent bg-warning/15 text-warning',
-  danger: 'border-transparent bg-destructive/15 text-destructive',
-};
+/** The status chip's colours: the badge's own `tone` (ADR-0167 D5), neutral when unset or unknown. */
+const STATUS_TONES = ['neutral', 'info', 'success', 'warning', 'danger'] as const;
+type StatusTone = (typeof STATUS_TONES)[number];
 
 /** The copy-to-clipboard affordance, `ConnectAgentWidget`'s `CopyButton` pattern. */
 function CopyValueButton({ text }: { text: string }) {
@@ -251,8 +248,8 @@ export function HeroBlock({ schema, className }: BlockRendererProps) {
   const subtitle = pickLocalized(props.subtitle, language);
   const status = pickLocalized(props.status, language);
   const meta = typeof props.meta === 'string' || typeof props.meta === 'number' ? String(props.meta) : '';
-  const tone = typeof props.statusTone === 'string' && props.statusTone in STATUS_TONE_CLASSES
-    ? props.statusTone
+  const tone: StatusTone = (STATUS_TONES as readonly unknown[]).includes(props.statusTone)
+    ? (props.statusTone as StatusTone)
     : 'neutral';
   const hasActions = isRecord(props.primary) || isRecord(props.secondary);
   return (
@@ -273,7 +270,7 @@ export function HeroBlock({ schema, className }: BlockRendererProps) {
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="truncate text-xl font-semibold tracking-tight">{title}</h2>
               {status && (
-                <Badge className={STATUS_TONE_CLASSES[tone]} data-testid="hero-status">
+                <Badge tone={tone} data-testid="hero-status">
                   {status}
                 </Badge>
               )}
@@ -781,7 +778,7 @@ ComponentRegistry.register('hero', HeroBlock, {
     { name: 'subtitle', type: ['string', 'object'], description: 'One line under the heading. None when omitted.' },
     { name: 'meta', type: 'string', description: 'A value drawn in monospace with a copy-to-clipboard button, e.g. a hostname. None when omitted.' },
     { name: 'status', type: ['string', 'object'], description: 'A status chip beside the heading. None when omitted.' },
-    { name: 'statusTone', type: 'enum', enum: ['neutral', 'success', 'warning', 'danger'], description: 'The status chip\'s colour; neutral when omitted.' },
+    { name: 'statusTone', type: 'enum', enum: ['neutral', 'info', 'success', 'warning', 'danger'], description: 'The status chip\'s colour; neutral when omitted.' },
     { name: 'primary', type: 'slot', description: 'The primary action: an element:button or action:button node. None when omitted.' },
     { name: 'secondary', type: 'slot', description: 'The secondary action, drawn after the primary one. None when omitted.' },
     API_BINDING_INPUT,

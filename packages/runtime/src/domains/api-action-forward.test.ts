@@ -1764,6 +1764,29 @@ describe('[#28657] a denied subject load forwards an api action whose request ne
         expect(messageOf(res)).toBe(sentence);
     });
 
+    it('REST: a flat `{ code, error, userMessage }` refusal relays its marked `userMessage` beside the code and sentence', async () => {
+        // The approvals routes put the service's marked end-user text at the
+        // top level of their flat body; the console reads it at `error.userMessage`.
+        const sentence = "'u_bob' is already a pending approver";
+        const marked = '周静已是该步骤的待审批人，请选择其他人。';
+        const { dispatcher } = boot({ answer: { status: 400, body: { code: 'VALIDATION_FAILED', error: sentence, userMessage: marked } } });
+
+        const res = await dispatcher.handleActions(`/${OBJECT}/${APPROVE_LEAD.name}`, 'POST', { recordId: 'u_target' }, CTX());
+
+        expect(statusOf(res)).toBe(400);
+        expect(codeOf(res)).toBe('VALIDATION_FAILED');
+        expect(messageOf(res)).toBe(sentence);
+        expect(res?.response?.body?.error?.userMessage).toBe(marked);
+
+        // Presence is the marking: a blank one is not relayed, and an unmarked flat body keeps its old envelope.
+        for (const body of [{ code: 'VALIDATION_FAILED', error: sentence, userMessage: '  ' }, { code: 'VALIDATION_FAILED', error: sentence }]) {
+            const bare = boot({ answer: { status: 400, body } });
+            const answer = await bare.dispatcher.handleActions(`/${OBJECT}/${APPROVE_LEAD.name}`, 'POST', { recordId: 'u_target' }, CTX());
+            expect(messageOf(answer)).toBe(sentence);
+            expect(answer?.response?.body?.error).not.toHaveProperty('userMessage');
+        }
+    });
+
     it('REST: a `recordIdParam` read from `id` is seeded from the routed id alone', async () => {
         const { dispatcher, injected } = boot();
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { diffRows, sumRows, idOf, isBlankRow, buildMasterDetailBatch, buildMasterDetailEditBatch } from './masterDetailTx';
+import { UNTOUCHED_NEW_ROW } from '@object-ui/fields';
 
 describe('buildMasterDetailBatch — atomic master-detail ops', () => {
   it('puts the parent first and references it via $ref:0 on each child FK', () => {
@@ -128,6 +129,22 @@ describe('masterDetailTx — pure helpers', () => {
     expect(sumRows([{ amount: 10 }, { amount: 20.5 }, { amount: null }, { amount: 'x' }], 'amount')).toBe(30.5);
     expect(sumRows([], 'amount')).toBe(0);
     expect(sumRows(undefined as any, 'amount')).toBe(0);
+  });
+
+  it('sumRows skips a seeded line nobody edited, as the save does', () => {
+    // Two seeded `initialRows` lines still on a non-zero default amount and one
+    // edited line: only the edited line is saved, so only it counts.
+    const rows = [
+      { amount: 10, [UNTOUCHED_NEW_ROW]: true },
+      { amount: 10, [UNTOUCHED_NEW_ROW]: true },
+      { amount: 25 },
+    ];
+    expect(sumRows(rows, 'amount')).toBe(25);
+    const ops = buildMasterDetailBatch('po', { total_amount: sumRows(rows, 'amount') }, [
+      { childObject: 'po_line', relationshipField: 'po', rows },
+    ]);
+    expect(ops.filter((o) => o.object === 'po_line').map((o) => o.data?.amount)).toEqual([25]);
+    expect(ops[0]?.data?.total_amount).toBe(25);
   });
 
   it('diffRows classifies create / update / delete', () => {

@@ -71,6 +71,7 @@
 
 import { createServerActionHandler, interpretActionResponse, readBrowserTimeZone } from '@object-ui/core';
 import type { ActionDef, ActionResult, ServerActionFetch } from '@object-ui/core';
+import { movesActiveOrganization, notifyActiveOrganizationMayHaveMoved } from '@object-ui/auth';
 
 /**
  * `true` for a `target` the action door forwards to: a path on this origin.
@@ -368,6 +369,17 @@ export async function sendApiActionThroughDoor(input: ApiActionDoorInput): Promi
     browserTimeZone: readBrowserTimeZone,
   });
   const result = await dispatch({ ...input.action, objectName: input.objectName, params: input.params });
+  // objectstack#41383 — the browser's only request here is `/actions/...`, so
+  // the data lane's URL-keyed organization hint never sees the better-auth
+  // call the door forwards to. A successful door call whose declared target
+  // (the host's lookup proved the click's target is the one the declaration
+  // produces) is an active-organization moving endpoint raises the same hint,
+  // forwarded with the same method the server uses (`method`, default `POST`).
+  // The hint is never the verdict: `AuthProvider` reads the session and adopts
+  // what the server now names.
+  if (answered?.res.ok && movesActiveOrganization(String(input.action.target ?? ''), input.action.method ?? 'POST')) {
+    notifyActiveOrganizationMayHaveMoved();
+  }
   return answered ? { answered: true, ...answered } : { answered: false, result };
 }
 

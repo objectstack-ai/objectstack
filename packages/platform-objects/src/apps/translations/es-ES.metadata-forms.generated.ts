@@ -1010,7 +1010,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       inlineEdit: {
         label: "Forma de edición en línea",
-        helpText: "Cómo edita el formulario del padre las filas de este hijo cuando un grupo de campos del padre lo nombra (fieldGroups[].relatedList). Sin definir: se elige según los campos de este objeto.",
+        helpText: "Cómo edita el formulario del padre las filas de este hijo cuando un grupo de campos del padre lo nombra (fieldGroups[].relatedList). Sin definir: cuadrícula, sean cuales sean los campos de este objeto.",
         options: {
           grid: "Cuadrícula (editar filas en una tabla)",
           form: "Formulario (abrir cada fila en su formulario completo)"
@@ -3375,6 +3375,14 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       writeBack: {
         label: "Destino de escritura",
         helpText: "El objeto y el campo de texto, área de texto o markdown donde se escribe la respuesta de una ejecución. La publicación rechaza un objeto o campo que no existe, y un campo de cualquier otro tipo."
+      },
+      "writeBack.object": {
+        label: "Objeto",
+        helpText: "El objeto en cuyos registros una ejecución escribe su respuesta."
+      },
+      "writeBack.field": {
+        label: "Campo",
+        helpText: "El campo de ese objeto en el que se escribe la respuesta: un campo de texto, área de texto o markdown. Elija primero el objeto; la lista ofrece sus campos."
       },
       trigger: {
         label: "Disparador",

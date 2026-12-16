@@ -25,7 +25,7 @@ import { formatDate, formatDateTime, formatRelativeDate } from './date-display.j
 import { resolveMeasureLabel, type BuiltinAggregateLabels } from './chart-series.js';
 import { composeDrillFilter } from './drill-down.js';
 import { FilterOperatorError } from './filter-converter.js';
-import { isMultiValueField, referenceTargetOf } from '@objectstack/spec/data';
+import { isMultiValueField, referenceTargetOf } from '@objectstack/spec/browser-safe';
 import type { DataSource } from '@object-ui/types';
 
 /**

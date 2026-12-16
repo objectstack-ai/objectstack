@@ -5,8 +5,9 @@
 // rules (positions held by `heldPositionNames` and the `everyone` anchor, direct
 // grants by organization, validity window and the ledger), each person once.
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import { describePermissionSetReach } from './resolve-authz-context.js';
+import { resetPlatformAdminEmailMemo } from './platform-admin.js';
 import { bindStaticSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
 const ALPHA = 'org_alpha';
@@ -61,18 +62,20 @@ function rig(extra: Partial<Record<string, any[]>> = {}) {
       ],
       sys_user_permission_set: [
         // A direct grant to a person who already holds the set through a position: counted once.
-        { user_id: 'u2', permission_set: 'crm_sales_mgr', organization_id: ALPHA },
-        { user_id: 'u3', permission_set: 'region_export', organization_id: ALPHA, valid_until: '2026-12-31T00:00:00Z' },
+        { user_id: 'u2', permission_set: 'crm_sales_mgr', organization_id: ALPHA, granted_by: 'admin' },
+        { user_id: 'u3', permission_set: 'region_export', organization_id: ALPHA, valid_until: '2026-12-31T00:00:00Z', granted_by: 'admin' },
         // Expired direct grant.
-        { user_id: 'u1', permission_set: 'region_export', organization_id: ALPHA, valid_until: '2026-12-01T00:00:00Z' },
-        { user_id: 'u9', permission_set: 'region_export', organization_id: BETA },
+        { user_id: 'u1', permission_set: 'region_export', organization_id: ALPHA, valid_until: '2026-12-01T00:00:00Z', granted_by: 'admin' },
+        { user_id: 'u9', permission_set: 'region_export', organization_id: BETA, granted_by: 'admin' },
         ...(extra.sys_user_permission_set ?? []),
       ],
       ...(extra.sys_metadata_activation ? { sys_metadata_activation: extra.sys_metadata_activation } : {}),
+      ...(extra.sys_user ? { sys_user: extra.sys_user } : {}),
+      ...(extra.sys_organization ? { sys_organization: extra.sys_organization } : {}),
     }),
     {
       ...definitions,
-      permissions: [...definitions.permissions, { name: 'acme_export', _packageId: 'com.acme.app' }],
+      permissions: [...definitions.permissions, { name: 'acme_export', _packageId: 'com.acme.app' }, { name: 'admin_full_access' }],
     },
   );
 }
@@ -109,7 +112,7 @@ describe('describePermissionSetReach (objectstack#41280)', () => {
   it('judges a direct grant by the holder it resolves to, as §6b does', async () => {
     // A grant naming a set no catalog body answers confers nothing: not counted.
     const unresolved = await describePermissionSetReach(
-      rig({ sys_user_permission_set: [{ user_id: 'u1', permission_set: 'ghost_set', organization_id: ALPHA }] }),
+      rig({ sys_user_permission_set: [{ user_id: 'u1', permission_set: 'ghost_set', organization_id: ALPHA, granted_by: 'admin' }] }),
       ALPHA,
       { nowMs: NOW },
     );
@@ -118,7 +121,7 @@ describe('describePermissionSetReach (objectstack#41280)', () => {
 
     // A grant with no package column resolves to the package that holds the
     // set; that holder's switch-off is the one asked.
-    const grant = { user_id: 'u1', permission_set: 'acme_export', organization_id: ALPHA };
+    const grant = { user_id: 'u1', permission_set: 'acme_export', organization_id: ALPHA, granted_by: 'admin' };
     const on = await describePermissionSetReach(rig({ sys_user_permission_set: [grant] }), ALPHA, { nowMs: NOW });
     expect(on.directHolders?.get('acme_export')).toBe(1);
     const off = await describePermissionSetReach(
@@ -136,7 +139,7 @@ describe('describePermissionSetReach (objectstack#41280)', () => {
   it('withholds a stale-column grant beside a grant bound to the holder it reads, as §6b does', async () => {
     // The column names a package that no longer serves the set: read as a null
     // one, it lands on com.acme.app, the package u1's other grant is bound to.
-    const stale = { user_id: 'u1', permission_set: 'acme_export', permission_set_package: 'com.acme.gone', organization_id: ALPHA };
+    const stale = { user_id: 'u1', permission_set: 'acme_export', permission_set_package: 'com.acme.gone', organization_id: ALPHA, granted_by: 'admin' };
     // The bound grant's window is closed: it grants nothing, and the stale grant does not grant in its place.
     const boundClosed = { ...stale, permission_set_package: 'com.acme.app', valid_until: '2026-12-01T00:00:00Z' };
     const withheld = await describePermissionSetReach(rig({ sys_user_permission_set: [stale, boundClosed] }), ALPHA, { nowMs: NOW });
@@ -145,5 +148,91 @@ describe('describePermissionSetReach (objectstack#41280)', () => {
     // CONTROL: beside no bound grant the stale grant reads as before.
     const alone = await describePermissionSetReach(rig({ sys_user_permission_set: [stale] }), ALPHA, { nowMs: NOW });
     expect(alone.directHolders?.get('acme_export')).toBe(1);
+  });
+
+  it('counts a grant the platform maintains in the reach, never as a personal exception (objectstack#41281)', async () => {
+    const reach = await describePermissionSetReach(
+      rig({
+        sys_user_permission_set: [
+          // Written by the system: `granted_by` null (ADR-0118 D1).
+          { user_id: 'u1', permission_set: 'acme_export', organization_id: ALPHA, granted_by: null },
+          // The reconcile's marker typed into the reason of a set the reconcile never grants: just text, an exception.
+          { user_id: 'u2', permission_set: 'acme_export', organization_id: ALPHA, granted_by: 'u9', reason: 'auto-org-admin-grant: granted from membership grade' },
+          // Given by hand: an exception.
+          { user_id: 'u3', permission_set: 'acme_export', organization_id: ALPHA, granted_by: 'admin', reason: 'Q4 audit' },
+        ],
+      }),
+      ALPHA,
+      { nowMs: NOW },
+    );
+    expect(reach.holders?.get('acme_export')).toBe(3);
+    expect(reach.directHolders?.get('acme_export')).toBe(2);
+  });
+
+  describe('exceptionPeople (objectstack#41282)', () => {
+    afterEach(() => {
+      delete process.env.OS_PLATFORM_OWNER_EMAIL;
+      delete process.env.OS_TENANCY_POSTURE;
+      resetPlatformAdminEmailMemo();
+    });
+
+    it('answers each member a personal exception reaches: held positions and exception sets', async () => {
+      const ql = rig({
+        sys_user_permission_set: [{ user_id: 'u1', permission_set: 'acme_export', permission_set_package: 'com.acme.app', organization_id: ALPHA, granted_by: null }],
+      });
+      const { exceptionPeople, directHolders } = await describePermissionSetReach(ql, ALPHA, { nowMs: NOW, exceptionPeople: true });
+      // u1's only grant is the platform's: in the reach, never an exception.
+      expect([...exceptionPeople!.keys()]).toEqual(['u2', 'u3']);
+      expect(exceptionPeople!.get('u2')!.positions).toEqual(expect.arrayContaining(['sales_manager', 'everyone']));
+      expect(exceptionPeople!.get('u2')!.sets).toEqual([{ packageId: null, name: 'crm_sales_mgr' }]);
+      expect(exceptionPeople!.get('u3')!.positions).not.toContain('sales_rep');
+      // The same people directHolders counts, set by set.
+      expect(directHolders!.get('crm_sales_mgr')).toBe(1);
+      expect(directHolders!.get('region_export')).toBe(1);
+    });
+
+    it('leaves out an AI service account and a configured platform administrator', async () => {
+      process.env.OS_PLATFORM_OWNER_EMAIL = 'owner@example.com';
+      resetPlatformAdminEmailMemo();
+      const ql = rig({
+        sys_user: [
+          { id: 'u2', principal_kind: 'agent' },
+          { id: 'u3', email: 'owner@example.com', email_verified: true },
+        ],
+      });
+      const { exceptionPeople } = await describePermissionSetReach(ql, ALPHA, { nowMs: NOW, exceptionPeople: true });
+      expect([...exceptionPeople!.keys()]).toEqual([]);
+    });
+
+    it('leaves out a holder of an anchoring admin_full_access grant, and only them', async () => {
+      process.env.OS_TENANCY_POSTURE = 'single';
+      const ql = rig({
+        sys_organization: [{ id: ALPHA, slug: 'default' }, { id: BETA, slug: 'beta' }],
+        sys_user_permission_set: [
+          // u2: the platform's admin_full_access in the Default Organization anchors standing.
+          { user_id: 'u2', permission_set: 'admin_full_access', organization_id: ALPHA, granted_by: 'admin' },
+          // u3: admin_full_access in another organization anchors nothing — still a person with an exception.
+          { user_id: 'u3', permission_set: 'admin_full_access', organization_id: BETA, granted_by: 'admin' },
+        ],
+      });
+      const { exceptionPeople } = await describePermissionSetReach(ql, ALPHA, { nowMs: NOW, exceptionPeople: true });
+      expect([...exceptionPeople!.keys()]).toEqual(['u3']);
+
+      // An expired anchoring grant confers no standing either: u2 is counted again.
+      const expired = rig({
+        sys_organization: [{ id: ALPHA, slug: 'default' }],
+        sys_user_permission_set: [
+          { user_id: 'u2', permission_set: 'admin_full_access', organization_id: ALPHA, granted_by: 'admin', valid_until: '2026-12-01T00:00:00Z' },
+        ],
+      });
+      const again = await describePermissionSetReach(expired, ALPHA, { nowMs: NOW, exceptionPeople: true });
+      expect([...again.exceptionPeople!.keys()]).toEqual(['u2', 'u3']);
+    });
+
+    it('is null without an organization, and absent unless asked', async () => {
+      const ql = rig();
+      expect((await describePermissionSetReach(ql, undefined, { exceptionPeople: true })).exceptionPeople).toBeNull();
+      expect('exceptionPeople' in (await describePermissionSetReach(ql, ALPHA, { nowMs: NOW }))).toBe(false);
+    });
   });
 });

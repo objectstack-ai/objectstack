@@ -18,7 +18,7 @@ adapter layer for a production deployment.
 | CSRF                                   | Adapter-layer concern | `hono/secure-headers` / `hono/csrf` |
 | Auth (better-auth)                     | On                    | `@objectstack/plugin-auth`     |
 | Auth hardening (ADR-0069)              | Off (opt-in)          | Setup → Authentication         |
-| Project membership (RBAC)              | On when scoped        | dispatcher plugin              |
+| Project membership (RBAC)              | On when scoped        | dispatcher and REST API plugins |
 | Field- and row-level perms             | On                    | SecurityPlugin                 |
 | Request id / metrics / 5xx reporting   | Noop default          | see [Observability](./OBSERVABILITY.md) |
 
@@ -441,7 +441,9 @@ Run the production hardening checklist before each release:
       one, `{ networks: [...] }` naming only the proxies' own addresses —
       `true` is refused at boot); multi-node: the `cache` service is shared
 - [ ] CORS origin list is explicit, not `*`
-- [ ] `enforceProjectMembership: true` on scoped routes
+- [ ] `enforceProjectMembership: true` on scoped routes; a host that assembles
+      its own plugins passes the same value to `createDispatcherPlugin` and
+      `createRestApiPlugin`, so both doors judge environment membership alike
 - [ ] `osv-scanner --lockfile=pnpm-lock.yaml` clean (npm retired the
       `pnpm audit` endpoint — see issue #2974; CI enforces this via OSV-Scanner)
 - [ ] `pnpm outdated` reviewed

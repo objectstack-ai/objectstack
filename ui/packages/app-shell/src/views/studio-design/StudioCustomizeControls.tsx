@@ -50,7 +50,7 @@ import {
 } from '@object-ui/components';
 import { extractDraftBody, type MetadataClient } from '@object-ui/data-objectstack';
 import type { OverrideDeclarationParsed } from '@objectstack/spec/kernel';
-import { BASE_FIELD_DISPLAY_WHITELIST, isPlainRecord } from '@objectstack/spec/data';
+import { BASE_FIELD_DISPLAY_WHITELIST, isPlainRecord } from '@objectstack/spec/browser-safe';
 import { Layers, Pencil, RotateCcw } from 'lucide-react';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import { STUDIO_FOLD_LABEL } from './studio-tokens.js';

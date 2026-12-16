@@ -7,7 +7,7 @@
  */
 
 import { useContext, useEffect, useState, type ReactNode } from 'react';
-import { SystemFieldName } from '@objectstack/spec/system';
+import { SystemFieldName } from '@objectstack/spec/browser-safe';
 import { PermCtx, type PermissionContextValue } from './PermissionContext.js';
 
 /**

@@ -53,7 +53,7 @@ import { DeploymentNotice } from '../deployment-notice/DeploymentNotice.js';
 import { HomeGreeting, homeWorkSummary } from './HomeGreeting.js';
 import { useHomeRecentRows } from './useHomeRecentRows.js';
 import { HomeActionCenter, HomeContinue, HomeActivity, HomePendingDraftsRow } from './HomeRail.js';
-import { resolveI18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
 import { useHomeInbox } from '../../hooks/useHomeInbox.js';
 import { useLauncherApps } from '../../hooks/useLauncherApps.js';
 import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';

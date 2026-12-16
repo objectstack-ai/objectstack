@@ -97,6 +97,7 @@ export const zhHant: TranslationData = {
         // the same case as the entry above; see `en.ts` (#31123).
         nav_scim_credentials: { label: 'SCIM 憑證' },
         nav_api_keys: { label: 'API 金鑰' },
+        nav_access_overview: { label: '訪問總覽' },
         nav_access_directory: { label: '職位與權限' },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left

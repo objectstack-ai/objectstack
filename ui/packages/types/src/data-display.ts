@@ -180,6 +180,11 @@ export interface BadgeSchema extends BaseSchema {
    */
   variant?: 'default' | 'secondary' | 'destructive' | 'outline';
   /**
+   * The status colour pair the chip is drawn in (ADR-0167 D5). When set it
+   * decides the colours, and `variant` is not read for them.
+   */
+  tone?: 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+  /**
    * Badge icon
    */
   icon?: string;

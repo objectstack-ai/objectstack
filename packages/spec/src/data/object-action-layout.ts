@@ -2,6 +2,19 @@
 
 import { z } from 'zod';
 import { strictObject } from '../shared/strict-object';
+import {
+  OBJECT_ACTION_LAYOUT_BUILTINS,
+  OBJECT_ACTION_LAYOUT_PINNED_LIMIT,
+  OBJECT_ACTION_LAYOUT_SCOPES,
+  type ObjectActionLayoutScope,
+} from './object-action-layout-vocabulary';
+
+export {
+  OBJECT_ACTION_LAYOUT_BUILTINS,
+  OBJECT_ACTION_LAYOUT_PINNED_LIMIT,
+  OBJECT_ACTION_LAYOUT_SCOPES,
+  type ObjectActionLayoutScope,
+};
 
 /**
  * `ObjectSchema.actionLayout` (objectstack#36366): the order of an object's
@@ -72,25 +85,11 @@ import { strictObject } from '../shared/strict-object';
  * the object does. Only the base's paired `.custom` package writes it there
  * (`CUSTOM_ARRANGEMENT_KEYS`); each arm it writes replaces the object's arm
  * for that scope whole, applied last.
+ *
+ * The scopes, the pinned limit and the built-ins are plain values in the
+ * zod-free `./object-action-layout-vocabulary`, which the console's first load
+ * reads without this schema (`@objectstack/spec/browser-safe`, #40029).
  */
-
-/** The most actions one arm pins as buttons. */
-export const OBJECT_ACTION_LAYOUT_PINNED_LIMIT = 3;
-
-/** The action scopes an object's actions are arranged in. */
-export const OBJECT_ACTION_LAYOUT_SCOPES = ['list', 'record', 'selection'] as const;
-export type ObjectActionLayoutScope = (typeof OBJECT_ACTION_LAYOUT_SCOPES)[number];
-
-/**
- * The built-in buttons an arm may name beside the object's actions, per scope.
- * The list page's import and export are the console's own buttons, not object
- * actions; the record and selection scopes have none.
- */
-export const OBJECT_ACTION_LAYOUT_BUILTINS: Readonly<Record<ObjectActionLayoutScope, readonly string[]>> = {
-  list: ['$import', '$export'],
-  record: [],
-  selection: [],
-};
 
 /**
  * The entries one scope's arm accepts: an action name (the spelling

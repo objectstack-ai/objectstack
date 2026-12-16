@@ -190,8 +190,9 @@ export function checkSingleOwner(map: SkillCoreMap, shared: Record<string, strin
  * Which transitive pointers a package publishes, when the closure is wrong.
  *
  * A row here is a DECLARED pointer. It publishes when the file exists under
- * `packages/spec/src` and ships (`*.zod.ts` is what the package's `files`
- * allowlist sends to a consumer's `node_modules`), whether or not the textual
+ * `packages/spec/src` and is a `*.zod.ts` source (every one ships in the
+ * package's `files` allowlist; the few zod-free neighbours it also ships are
+ * reached through a `*.zod.ts` file's import, never pointed at), whether or not the textual
  * import closure of the package's core files reaches it. For a package with a
  * list, the closure decides nothing; the list does. A package with NO entry
  * here publishes its full closure, unchanged. Declaring a list is a claim about
@@ -333,7 +334,7 @@ export const TRANSITIVE_ALLOWLIST: Record<string, readonly string[]> = {
 /** Whether a `packages/spec/src`-relative path exists on disk; injected so the guard stays pure. */
 export type ExistsInSpecSrc = (rel: string) => boolean;
 
-/** A path the published package carries: a `*.zod.ts` source that exists. */
+/** A path a pointer may name: a `*.zod.ts` source that exists (every one ships). */
 function shipsFromSpec(rel: string, exists: ExistsInSpecSrc): boolean {
   return rel.endsWith('.zod.ts') && exists(rel);
 }
@@ -379,9 +380,10 @@ export function checkTransitiveAllowlist(
         );
       } else if (!rel.endsWith('.zod.ts')) {
         problems.push(
-          `${skillName} → ${rel} is in TRANSITIVE_ALLOWLIST but is not a *.zod.ts path — only ` +
-            `those sources ship in @objectstack/spec, so this row would publish a pointer that ` +
-            `404s in a consumer's node_modules. Point it at the schema file, or drop the row.`,
+          `${skillName} → ${rel} is in TRANSITIVE_ALLOWLIST but is not a *.zod.ts path — pointers ` +
+            `name *.zod.ts sources only (the few other src files @objectstack/spec ships are reached ` +
+            `through a *.zod.ts file's import), so this row would publish a pointer that may 404 in a ` +
+            `consumer's node_modules. Point it at the schema file, or drop the row.`,
         );
       } else if (!exists(rel)) {
         problems.push(
@@ -426,9 +428,11 @@ export function publishedPointers(
 /**
  * Every core entry must be a path this generator can actually publish.
  *
- * `resolveAll()` keeps only `*.zod.ts` from the closure, because the published
- * package's `files` allowlist ships those sources and nothing else — a pointer
- * to any other src file 404s in a consumer's `node_modules`. That filter runs
+ * `resolveAll()` keeps only `*.zod.ts` from the closure, because pointers name
+ * those sources only: the published package's `files` allowlist ships every one
+ * of them, and the few zod-free neighbours it also ships are reached through a
+ * `*.zod.ts` file's import — a pointer to any other src file 404s in a
+ * consumer's `node_modules`. That filter runs
  * over the CORE list too, and the index template then intersects the core set
  * with what survived: so a core entry that is not a `.zod.ts` path is dropped
  * from the index SILENTLY — no `missing` row, and a green `--check`. The map is
@@ -441,9 +445,8 @@ export function checkCoreEntryShape(map: SkillCoreMap): string[] {
     for (const rel of coreFiles) {
       if (rel.endsWith('.zod.ts')) continue;
       problems.push(
-        `${skillName} → ${rel} is not a *.zod.ts path — only those sources ship in ` +
-          `@objectstack/spec, so this entry emits no pointer row at all. Point it at the ` +
-          `schema file, or drop it.`,
+        `${skillName} → ${rel} is not a *.zod.ts path — pointers name *.zod.ts sources ` +
+          `only, so this entry emits no pointer row at all. Point it at the schema file, or drop it.`,
       );
     }
   }

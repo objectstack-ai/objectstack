@@ -126,6 +126,17 @@ describe('the pair\'s namespace — `<base_ns>_custom`, never derived', () => {
   ])('customizationNamespace(%j) is refused: %s — no truncation, no hashing', (base, reason) => {
     expect(customizationNamespace(base)).toEqual({ ok: false, reason });
   });
+
+  it('judges a pair namespace exactly as the manifest schema does (it reads the pattern, never the schema)', () => {
+    // The helper stays zod-free by testing `NAMESPACE_PATTERN` itself (#40029);
+    // this holds that read equal to the schema's verdict on every shape of
+    // base, accepted and refused, so the two cannot come apart.
+    const bases = ['crm', 'a', 'feature_flags', 'abcdefghijklm', 'Crm', '1crm', '_crm', 'crm-x', 'cr m', 'crm1', 'c_1', 'ç'];
+    for (const base of bases) {
+      const schemaAccepts = ManifestSchema.shape.namespace.safeParse(`${base}${CUSTOMIZATION_NAMESPACE_SUFFIX}`).success;
+      expect(customizationNamespace(base).ok, base).toBe(schemaAccepts);
+    }
+  });
 });
 
 describe('the pair\'s dependency range — `^<major>` of the base version', () => {

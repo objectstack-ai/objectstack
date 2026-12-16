@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
 import type { PermissionSet } from '../security/permission.zod';
+import { BUILTIN_IDENTITY_ORG_ADMIN, BUILTIN_IDENTITY_ORG_EXTERNAL, BUILTIN_IDENTITY_ORG_MEMBER, BUILTIN_IDENTITY_ORG_OWNER, BUILTIN_IDENTITY_PLATFORM_ADMIN, type BuiltinIdentityName } from './builtin-identity-names';
 
 /**
  * EvalUser — the one user-context contract (ADR-0068 D1).
@@ -44,45 +45,19 @@ import type { PermissionSet } from '../security/permission.zod';
  * @see docs/adr/0068-unified-user-context-and-built-in-identity-roles.md
  */
 
-// ==========================================
-// Built-in identity role names (ADR-0068 D2)
-// ==========================================
-
-/**
- * Platform operator (SaaS admin). NOT a tenant user role.
- * Unscoped (`org_id = null`); source of truth = unscoped
- * `sys_user_permission_set` -> `admin_full_access`.
- */
-export const BUILTIN_IDENTITY_PLATFORM_ADMIN = 'platform_admin';
-/** Organization owner within a tenant. Source: `sys_member.role = owner`. */
-export const BUILTIN_IDENTITY_ORG_OWNER = 'org_owner';
-/** Organization administrator within a tenant. Source: `sys_member.role = admin`. */
-export const BUILTIN_IDENTITY_ORG_ADMIN = 'org_admin';
-/** Organization member within a tenant. Source: `sys_member.role = member`. */
-export const BUILTIN_IDENTITY_ORG_MEMBER = 'org_member';
-
-/**
- * External member of a tenant: a portal user admitted to the organization who
- * reaches its data only through explicit grants. Source:
- * `sys_member.role = external` (ruling of record 6355206139). Holding it
- * withholds the `everyone` audience anchor; see `MEMBERSHIP_ROLE_EXTERNAL`.
- */
-export const BUILTIN_IDENTITY_ORG_EXTERNAL = 'org_external';
-
-/**
- * The reserved, framework-seeded role names (ADR-0068 D2). These are a
- * normalized **projection** into `current_user.positions`; their sources of truth
- * (membership rows, the unscoped admin link) are never changed by the projection.
- */
-export const BUILTIN_IDENTITY_NAMES = [
-  BUILTIN_IDENTITY_PLATFORM_ADMIN,
-  BUILTIN_IDENTITY_ORG_OWNER,
+// [#40029] The built-in identity names (ADR-0068 D2) are declared in the zod-free
+// `./builtin-identity-names`, and `createEvalUser` in `./create-eval-user`, so a
+// browser's first load (and `@objectstack/formula`) reads them without this
+// schema; served from here as before.
+export {
+  BUILTIN_IDENTITY_NAMES,
   BUILTIN_IDENTITY_ORG_ADMIN,
-  BUILTIN_IDENTITY_ORG_MEMBER,
   BUILTIN_IDENTITY_ORG_EXTERNAL,
-] as const;
-
-export type BuiltinIdentityName = (typeof BUILTIN_IDENTITY_NAMES)[number];
+  BUILTIN_IDENTITY_ORG_MEMBER,
+  BUILTIN_IDENTITY_ORG_OWNER,
+  BUILTIN_IDENTITY_PLATFORM_ADMIN,
+  type BuiltinIdentityName,
+} from './builtin-identity-names';
 
 /**
  * Permission-set name whose unscoped grant is the source of truth for
@@ -285,28 +260,4 @@ export type EvalUser = z.input<typeof EvalUserSchema>;
 /** Post-parse shape of {@link EvalUser} — defaults applied, transforms run (ADR-0122). */
 export type EvalUserParsed = z.infer<typeof EvalUserSchema>;
 
-/**
- * Build a canonical EvalUser from loosely-typed source fields. The single factory
- * every surface uses (server buildScope, the customSession bridge, objectui
- * fallback/guest/preview users) so the user shape — and the isPlatformAdmin
- * derivation — never drifts. isPlatformAdmin is always derived from positions.
- */
-export function createEvalUser(input: {
-  id: string;
-  name?: string | null;
-  email?: string | null;
-  positions?: readonly string[] | null;
-  organizationId?: string | null;
-}): EvalUserParsed {
-  const positions = Array.from(
-    new Set((input.positions ?? []).map((r) => String(r).trim()).filter(Boolean))
-  );
-  return {
-    id: input.id,
-    ...(input.name != null ? { name: input.name } : {}),
-    ...(input.email != null ? { email: input.email } : {}),
-    positions,
-    isPlatformAdmin: positions.includes(BUILTIN_IDENTITY_PLATFORM_ADMIN),
-    ...(input.organizationId !== undefined ? { organizationId: input.organizationId } : {}),
-  };
-}
+export { createEvalUser } from './create-eval-user';

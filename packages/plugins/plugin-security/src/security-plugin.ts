@@ -231,6 +231,7 @@ import {
 // [#41279, #41282 ruling ①] What a position grants, per object — one
 // computation for the position page and the access overview.
 import {
+  describeAccessOverview,
   describePositionObjectAccess,
   type PositionAccessHost,
 } from './security-plugin-position-access.js';
@@ -323,6 +324,7 @@ import {
   type ControlledByParentWriteDenialLeg,
   type ControlledByParentWriteOutcome,
   type PositionGrantSummary,
+  type AccessOverview,
   type PositionObjectAccess,
   type PermissionSetUsageSummary,
   type ExplainAccessRequest,
@@ -2392,7 +2394,7 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readTenancyPosture = () => this.tenancyPosture;
       const readEpoch = () => this.epoch;
-      const host: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+      const host: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
         acceptedDefaultPermissionSets: this.acceptedDefaultPermissionSets,
         baselinePermissionSets: this.baselinePermissionSets,
         bootstrapPermissionSets: this.bootstrapPermissionSets,
@@ -2405,6 +2407,7 @@ export class SecurityPlugin implements Plugin {
         get delegatedAdminGate() { return readDelegatedAdminGate(); },
         describeEffectiveAccess: (...a) => this.describeEffectiveAccess(...a),
         describePositionGrants: (...a) => this.describePositionGrants(...a),
+        describeAccessOverview: (...a) => this.describeAccessOverview(...a),
         describePositionObjectAccess: (...a) => this.describePositionObjectAccess(...a),
         describePermissionSetUsage: (...a) => this.describePermissionSetUsage(...a),
         get epoch() { return readEpoch(); },
@@ -4172,22 +4175,39 @@ export class SecurityPlugin implements Plugin {
     options?: { includeEveryone?: boolean },
     context?: any,
   ): Promise<PositionObjectAccess> {
+    return describePositionObjectAccess.call(this.positionAccessHost(), position, options, context);
+  }
+
+  /**
+   * [#41282 ruling ①] `ISecurityService.describeAccessOverview` — per object,
+   * which positions read it and how many others read it through their own
+   * grants, on {@link describePositionObjectAccess}'s computation.
+   * The body lives in `security-plugin-position-access.ts` (see `PositionAccessHost`).
+   */
+  private describeAccessOverview(context?: any): Promise<AccessOverview> {
+    return describeAccessOverview.call(this.positionAccessHost(), context);
+  }
+
+  /** The members `security-plugin-position-access.ts` reads, read live. */
+  private positionAccessHost(): PositionAccessHost {
     const readLogger = () => this.logger;
     const readMetadata = () => this.metadata;
     const readPermissionEvaluator = () => this.permissionEvaluator;
     const readQl = () => this.ql;
-    const host: PositionAccessHost = {
+    const readTenancyPosture = () => this.tenancyPosture;
+    return {
       baselinePermissionSets: this.baselinePermissionSets,
       bootstrapPermissionSets: this.bootstrapPermissionSets,
       get logger() { return readLogger(); },
       get metadata() { return readMetadata(); },
       get permissionEvaluator() { return readPermissionEvaluator(); },
       get ql() { return readQl(); },
+      get tenancyPosture() { return readTenancyPosture(); },
+      canReadObject: (...a) => this.canReadObject(...a),
       dbLoaderForContext: (...a) => this.dbLoaderForContext(...a),
       getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
       effectiveObjectPermissionsSource: () => this.effectiveObjectPermissionsSource(),
     };
-    return describePositionObjectAccess.call(host, position, options, context);
   }
 
   /**

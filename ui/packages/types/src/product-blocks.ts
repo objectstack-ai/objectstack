@@ -70,7 +70,7 @@ export interface HeroBlockProps {
   subtitle?: I18nLabel;
   meta?: string;
   status?: I18nLabel;
-  statusTone?: 'neutral' | 'success' | 'warning' | 'danger';
+  statusTone?: 'neutral' | 'info' | 'success' | 'warning' | 'danger';
   primary?: SchemaNode;
   secondary?: SchemaNode;
 }

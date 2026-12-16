@@ -1010,7 +1010,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       inlineEdit: {
         label: "インライン編集形式",
-        helpText: "親オブジェクトのフィールドグループがこの子を指定したとき（fieldGroups[].relatedList）、親フォームがこの子の行を編集する形式。未設定: このオブジェクトのフィールドから自動で選択。",
+        helpText: "親オブジェクトのフィールドグループがこの子を指定したとき（fieldGroups[].relatedList）、親フォームがこの子の行を編集する形式。未設定: グリッド（このオブジェクトのフィールドに関係なく）。",
         options: {
           grid: "グリッド（表で行を編集）",
           form: "フォーム（各行を完全なフォームで開く）"
@@ -3375,6 +3375,14 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       writeBack: {
         label: "書き戻し先",
         helpText: "実行結果を書き込むオブジェクトと、そのテキスト・テキストエリア・Markdown 項目。存在しないオブジェクトや項目、他の型の項目を指定すると公開は拒否されます。"
+      },
+      "writeBack.object": {
+        label: "オブジェクト",
+        helpText: "実行結果をレコードに書き込むオブジェクト。"
+      },
+      "writeBack.field": {
+        label: "項目",
+        helpText: "実行結果を書き込む、そのオブジェクトの項目（テキスト・テキストエリア・Markdown 項目）。先にオブジェクトを選ぶと、その項目が一覧に表示されます。"
       },
       trigger: {
         label: "トリガー",

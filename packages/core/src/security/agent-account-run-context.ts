@@ -31,6 +31,11 @@
  *    applies to every agent run (`auditPerformerMetadata`,
  *    `@objectstack/plugin-audit`). ADR-0151 D5's refusal stands: no key here
  *    names the account as a performer.
+ *  - `agentChain` is the chain the run stamps on every write it makes
+ *    (ADR-0165 D6): the chain the dispatch message carried, continued — its
+ *    `rootRunId` kept and its `length` one more — or, for a run no chain
+ *    started, a new chain of length 1 rooted at this run. Its `runId` and
+ *    `agentId` are `performedBy`'s.
  *
  * It never answers `isSystem`, and it never answers a person.
  *
@@ -75,6 +80,7 @@
  */
 
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import type { AgentRunChain } from '@objectstack/spec/contracts';
 import { isMissingTableError } from '@objectstack/types';
 
 import { assembleExecutionContext } from './assemble-execution-context.js';
@@ -87,6 +93,7 @@ import {
   type ResolvedAuthzContext,
 } from './resolve-authz-context.js';
 import { isUserBanInForce, USER_BAN_FIELDS } from './user-ban.js';
+import { continueAgentChain } from './agent-chain.js';
 
 /** Why the entrance refused an account. */
 export type AgentAccountRunRefusalReason =
@@ -156,6 +163,13 @@ export interface AgentAccountRunInput {
   agentId: string;
   /** The id of the run record the host opened — `performedBy.runId` (ADR-0164 D6, ADR-0165 D5). */
   runId: string;
+  /**
+   * [ADR-0165 D6] The agent chain the triggering write carried: the `chain`
+   * of the dispatch message that started this run (`AgentRunDispatch.chain`),
+   * passed back unread. Absent for a run no chain started. The envelope
+   * answered stamps the chain the run continues ({@link continueAgentChain}).
+   */
+  chain?: AgentRunChain;
   /** Clock injection for the ban expiry and the validity windows (tests). */
   nowMs?: number;
 }
@@ -208,6 +222,11 @@ export async function resolveAgentAccountRunContext(
   // [ADR-0165 D5] The performer is the agent, never the subject: an agent id
   // equal to the account id is a host defect, refused before any read.
   if (agentId === accountId) throw new AgentAccountRunRefusedError('agent_is_account', accountId);
+  // [ADR-0165 D6] The chain this run stamps on every write: the triggering
+  // write's continued, or a new one. Computed before any read, so a chain the
+  // host handed back malformed is refused (a `TypeError`, a host defect)
+  // rather than replaced by a fresh one, which would restart the count.
+  const agentChain = continueAgentChain(input.chain, { runId, agentId });
   if (!ql || typeof ql.find !== 'function') {
     // No engine, no store to read the account from: nothing can be established.
     throw new AuthzStoreUnavailableError('sys_user');
@@ -274,5 +293,7 @@ export async function resolveAgentAccountRunContext(
   // the one door that names a performer at admission (the `/mcp` OAuth client)
   // and leaves it absent for an account; a background run names its agent and
   // its run here, and nothing else.
-  return { ...context, performedBy: { agentId, runId } };
+  // [ADR-0165 D6] Beside it, the chain the run continues, whose `runId` and
+  // `agentId` are these same two.
+  return { ...context, performedBy: { agentId, runId }, agentChain };
 }

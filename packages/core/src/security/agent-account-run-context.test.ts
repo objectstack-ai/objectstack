@@ -226,3 +226,30 @@ describe('[ADR-0165 D4] the entrance refuses, and answers no envelope', () => {
     }
   });
 });
+
+describe('[ADR-0165 D6] the entrance stamps the chain the run continues', () => {
+  it('a run no chain started starts one: rooted at itself, length 1, its runId and agentId performedBy\'s', async () => {
+    const ctx = await resolveAgentAccountRunContext(makeQl(), { accountId: 'u_bot', ...RUN });
+    expect(ctx.agentChain).toEqual({ rootRunId: 'run_1', runId: 'run_1', agentId: 'ticket_triage', length: 1 });
+    expect(ctx.agentChain?.runId).toBe(ctx.performedBy?.runId);
+    expect(ctx.agentChain?.agentId).toBe(ctx.performedBy?.agentId);
+  });
+
+  it('a run a chained write started continues it: the same root, one more run, this run as the nearest', async () => {
+    const chain = { rootRunId: 'run_0', runId: 'run_prev', agentId: 'ticket_summary', length: 2 };
+    const ctx = await resolveAgentAccountRunContext(makeQl(), { accountId: 'u_bot', ...RUN, chain });
+    expect(ctx.agentChain).toEqual({ rootRunId: 'run_0', runId: 'run_1', agentId: 'ticket_triage', length: 3 });
+    // The message's chain is read, never written.
+    expect(chain).toEqual({ rootRunId: 'run_0', runId: 'run_prev', agentId: 'ticket_summary', length: 2 });
+  });
+
+  it('a chain handed back malformed is refused before any read, never replaced by a fresh one', async () => {
+    const ql = makeQl();
+    for (const chain of [{ rootRunId: 'run_0', runId: 'run_prev', agentId: 'a', length: 0 }, { runId: 'run_prev', agentId: 'a', length: 1 }, 'run_0']) {
+      await expect(
+        resolveAgentAccountRunContext(ql, { accountId: 'u_bot', ...RUN, chain: chain as never }),
+      ).rejects.toBeInstanceOf(TypeError);
+    }
+    expect(ql.reads).toEqual([]);
+  });
+});

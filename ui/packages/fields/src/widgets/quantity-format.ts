@@ -21,7 +21,7 @@
 
 import type { FieldMetadata } from '@object-ui/types';
 import type { ResolvedUnit } from '@object-ui/core';
-import { resolveFieldScale } from '@objectstack/spec/data';
+import { resolveFieldScale } from '@objectstack/spec/browser-safe';
 import { formatDisplayNumber } from '@object-ui/i18n';
 import { formatNumberFieldValue } from './number-format.js';
 

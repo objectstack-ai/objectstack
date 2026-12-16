@@ -116,6 +116,10 @@ export const BadgeSchema = BaseSchema.extend({
   type: z.literal('badge'),
   label: z.string().optional().describe('Badge label'),
   variant: z.enum(['default', 'secondary', 'destructive', 'outline']).optional().describe('Badge variant'),
+  tone: z
+    .enum(['neutral', 'info', 'success', 'warning', 'danger'])
+    .optional()
+    .describe('The status colour pair the chip is drawn in; when set it decides the colours over `variant`.'),
   icon: z.string().optional().describe('Badge icon'),
   // INVERTED by objectui#6771, which retired `body`: the refusal follows the
   // read, and this renderer now reads `children`. objectui#8284's rule — the

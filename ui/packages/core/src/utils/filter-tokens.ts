@@ -11,8 +11,8 @@ import {
   CONTEXT_TOKEN_SUGGESTIONS,
   isContextToken,
   isRecordContextToken,
-  type RecordContextToken,
-} from '@objectstack/spec/data';
+} from '@objectstack/spec/browser-safe';
+import type { RecordContextToken } from '@objectstack/spec/data';
 
 import { resolveDateMacros, resolvePeriodKeyTokens } from './date-macros.js';
 

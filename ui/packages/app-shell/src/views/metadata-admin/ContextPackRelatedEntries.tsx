@@ -30,7 +30,7 @@
 import * as React from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@object-ui/components';
 import { useMetadata } from '@object-ui/react';
-import { REFERENCE_VALUE_TYPES, referenceTargetOf } from '@objectstack/spec/data';
+import { REFERENCE_VALUE_TYPES, referenceTargetOf } from '@objectstack/spec/browser-safe';
 import { t, tFormat, useMetadataLocale } from './i18n.js';
 import { useObjectFields } from './previews/useObjectFields.js';
 

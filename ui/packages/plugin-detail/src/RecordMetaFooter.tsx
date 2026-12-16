@@ -9,7 +9,7 @@
 import * as React from 'react';
 import { cn, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@object-ui/components';
 import { getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
-import { SystemFieldName } from '@objectstack/spec/system';
+import { SystemFieldName } from '@objectstack/spec/browser-safe';
 import { AUDIT_FIELD_BY_ROLE } from '@object-ui/types';
 import type { FieldMetadata } from '@object-ui/types';
 import { useDisplayLocale } from '@object-ui/i18n';

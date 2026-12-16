@@ -1010,7 +1010,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       inlineEdit: {
         label: "内嵌编辑方式",
-        helpText: "父对象的字段分组指向此子对象（fieldGroups[].relatedList）时，父对象表单编辑此子对象各行的方式。未设置：根据本对象的字段自动选择。",
+        helpText: "父对象的字段分组指向此子对象（fieldGroups[].relatedList）时，父对象表单编辑此子对象各行的方式。未设置：表格，与本对象的字段无关。",
         options: {
           grid: "表格（在表格中编辑各行）",
           form: "表单（在完整表单中打开每行）"
@@ -3375,6 +3375,14 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       writeBack: {
         label: "回写字段",
         helpText: "运行结果写入的对象及其文本、多行文本或 Markdown 字段。对象或字段不存在、或字段为其他类型时，发布会被拒绝。"
+      },
+      "writeBack.object": {
+        label: "对象",
+        helpText: "运行结果写入其记录的对象。"
+      },
+      "writeBack.field": {
+        label: "字段",
+        helpText: "运行结果写入的该对象字段：文本、多行文本或 Markdown 字段。请先选择对象，列表中会列出它的字段。"
       },
       trigger: {
         label: "触发器",

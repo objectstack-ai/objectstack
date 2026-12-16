@@ -135,7 +135,8 @@ import {
 import { usePermissions } from '@object-ui/permissions';
 import { DataEmptyState, EmptyStateLink, Skeleton, resolveIcon } from '@object-ui/components';
 import { useDisplayLocale } from '@object-ui/i18n';
-import { resolveI18nLabel as resolveInlineI18nLabel, type EmptyState } from '@objectstack/spec/ui';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
+import type { EmptyState } from '@objectstack/spec/ui';
 import {
   CONTEXT_TOKENS,
   buildExpandFields,
