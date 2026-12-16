@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { FILE_REFERENCE_TYPES, isFileIdToken, RAW_FILE_VALUES_CONTEXT_KEY } from '@objectstack/spec/data';
 import type { IStorageService } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { renderValidationMessage } from '@objectstack/spec/system';
 import { isEmptyForRequired } from '@objectstack/core';
 import { validationFailure } from '@objectstack/types';
 import { callerContext } from './attachment-access-hooks.js';
@@ -417,6 +418,7 @@ function assertAnonymousWriteCarriesNoFile(
   caller: ExecutionContext | null,
 ): void {
   if (!caller || caller.userId) return;
+  const locale = typeof caller.locale === 'string' && caller.locale.length > 0 ? caller.locale : undefined;
   const refused: FileFieldRefusal[] = [];
   for (const field of fileFields) {
     if (!Object.prototype.hasOwnProperty.call(data, field)) continue;
@@ -425,8 +427,13 @@ function assertAnonymousWriteCarriesNoFile(
     refused.push({
       field,
       code: 'invalid_value',
-      message: `${label} cannot take a file here: an anonymous write carries no file. `
-        + 'Leave it empty, or sign in and provide the file from your account.',
+      // [#41444] Worded by the validation message catalog in the caller's
+      // locale, as the form door words its own file refusal; with no locale it
+      // reads the English sentence this hook always answered.
+      message: renderValidationMessage(
+        { messageKey: 'anonymous_write_file_refused', label, field, params: {} },
+        locale ? { locale } : {},
+      ),
       label,
     });
   }

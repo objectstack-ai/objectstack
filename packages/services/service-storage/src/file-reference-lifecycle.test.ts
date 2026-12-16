@@ -10,6 +10,7 @@ import {
 } from './file-reference-lifecycle.js';
 import { assertEngineFindOnePredicate } from '@objectstack/objectql';
 import { resolveThrownHttpError } from '@objectstack/types';
+import { renderValidationMessage } from '@objectstack/spec/system';
 
 const silentLogger = () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn() });
 
@@ -1691,6 +1692,35 @@ describe('an anonymous write carries no file (#25694, ruling C at every anonymou
       await engine.trigger('beforeInsert', ctx);
 
       expect(engine.calls).toEqual([]);
+    });
+  });
+  describe('the refusal reads in the caller\'s locale (#41444)', () => {
+    // The sentence was a hard-coded English string: a zh-CN caller read
+    // English around the field's name. It is now worded by the validation
+    // message catalog (`anonymous_write_file_refused`) in the caller's locale.
+    const sentence = (locale?: string) => renderValidationMessage(
+      { messageKey: 'anonymous_write_file_refused', label: 'Photo', field: 'image', params: {} },
+      locale ? { locale } : {},
+    );
+
+    async function refusalFor(context: Record<string, unknown>) {
+      const engine = fakeEngine({ registry: LABELLED, files: [file()] });
+      installAdmitting(engine);
+      const err = await refusedBy(write(engine, 'insert', { image: 'file_a' }, 'p1', { session: guestSession, context }));
+      const answered = resolveThrownHttpError(err);
+      expect({ status: answered.status, code: answered.code }).toEqual({ status: 400, code: 'VALIDATION_FAILED' });
+      expect(err?.fields).toEqual([expect.objectContaining({ field: 'image', code: 'invalid_value', label: 'Photo' })]);
+      return err.fields[0].message as string;
+    }
+
+    it('a zh-CN caller reads the zh-CN sentence', async () => {
+      const message = await refusalFor({ ...GUEST, locale: 'zh-CN' });
+      expect(message).toBe(sentence('zh-CN'));
+      expect(message).not.toBe(sentence());
+    });
+
+    it('CONTROL: a caller with no locale reads the catalog\'s English sentence', async () => {
+      expect(await refusalFor(GUEST)).toBe(sentence());
     });
   });
 });
