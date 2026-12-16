@@ -51,7 +51,7 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
 ```typescript
 import { ObjectSchema } from '@objectstack/spec/data';
 
-export default ObjectSchema.create({
+export const Account = ObjectSchema.create({
   name: 'account',
   label: 'Account',
   sharingModel: 'private',
@@ -80,7 +80,7 @@ export default ObjectSchema.create({
 ```typescript
 import { ObjectSchema } from '@objectstack/spec/data';
 
-export default ObjectSchema.create({
+export const SupportCase = ObjectSchema.create({
   name: 'support_case',
   label: 'Support Case',
   pluralLabel: 'Support Cases',
@@ -153,9 +153,9 @@ export default defineHook({
 `body` is the metadata-native form: `source` is a function body run against
 `ctx` in an isolated VM (`capabilities` gates `ctx.api`, `ctx.log`, …), the
 shape AI/Studio-authored hooks and every build artifact carry. The inline
-`handler` function is deprecated. See [references/data-hooks.md](./data-hooks.md) for all 8
-lifecycle events, both registration forms, the **sandboxed `body` ctx + capability
-contract**, and the canonical patterns.
+`handler` function is deprecated. See [data-hooks.md](./data-hooks.md) for each
+lifecycle event, both registration forms, the **sandboxed `body` ctx + capability
+contract**, and canonical patterns.
 
 ## Metadata Protection (`protection`)
 
