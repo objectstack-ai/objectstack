@@ -57,15 +57,15 @@
     "MembershipKeys": "src/security/rls.zod.ts#MembershipKeys (type)",
     "MembershipKeysParsed": "src/security/rls.zod.ts#MembershipKeysParsed (type)",
     "MembershipKeysSchema": "src/security/rls.zod.ts#MembershipKeysSchema (const)",
-    "OBJECT_PERMISSION_VERBS": "src/security/permission.zod.ts#OBJECT_PERMISSION_VERBS (const)",
-    "OBJECT_PERMISSION_VERB_NAMES": "src/security/permission.zod.ts#OBJECT_PERMISSION_VERB_NAMES (const)",
+    "OBJECT_PERMISSION_VERBS": "src/security/object-permission-verbs.ts#OBJECT_PERMISSION_VERBS (const)",
+    "OBJECT_PERMISSION_VERB_NAMES": "src/security/object-permission-verbs.ts#OBJECT_PERMISSION_VERB_NAMES (const)",
     "OWDModel": "src/security/sharing.zod.ts#OWDModel (type)",
     "ObjectAccessScope": "src/security/permission.zod.ts#ObjectAccessScope (type)",
     "ObjectAccessScopeSchema": "src/security/permission.zod.ts#ObjectAccessScopeSchema (const)",
     "ObjectPermission": "src/security/permission.zod.ts#ObjectPermission (type)",
     "ObjectPermissionParsed": "src/security/permission.zod.ts#ObjectPermissionParsed (type)",
     "ObjectPermissionSchema": "src/security/permission.zod.ts#ObjectPermissionSchema (const)",
-    "ObjectPermissionVerbTarget": "src/security/permission.zod.ts#ObjectPermissionVerbTarget (type)",
+    "ObjectPermissionVerbTarget": "src/security/object-permission-verbs.ts#ObjectPermissionVerbTarget (type)",
     "OrgScopingEntitlement": "src/security/tenancy-posture.ts#OrgScopingEntitlement (interface)",
     "OrgScopingEntitlementSchema": "src/security/tenancy-posture.ts#OrgScopingEntitlementSchema (const)",
     "PLATFORM_CAPABILITIES": "src/security/capabilities.ts#PLATFORM_CAPABILITIES (const)",
@@ -123,6 +123,6 @@
     "postureEnforcesWall": "src/security/tenancy-posture.ts#postureEnforcesWall (function)",
     "postureStampsOrganization": "src/security/tenancy-posture.ts#postureStampsOrganization (function)",
     "postureUsesUnionScope": "src/security/tenancy-posture.ts#postureUsesUnionScope (function)",
-    "resolveObjectPermissionVerb": "src/security/permission.zod.ts#resolveObjectPermissionVerb (function)"
+    "resolveObjectPermissionVerb": "src/security/object-permission-verbs.ts#resolveObjectPermissionVerb (function)"
   }
 }

@@ -325,6 +325,12 @@ const EXTRA_ENTRIES = {
     'src/ui/page-record-places-component.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/ui/page-template-slots.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/ui/record-highlights-max.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/api/package-slotted-meta-types.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/api/record-lock-limit.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/api/record-timeline-folded-activity-types.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/data/filter-operator-vocabulary.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/data/filter-text-match.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/security/object-permission-verbs.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'api-surface':
       'Export snapshot used by downstream compatibility checks — one file per published entry point since #5837.',
     'spec-changes.json': 'Machine-readable spec change log driving the upgrade guide.',
