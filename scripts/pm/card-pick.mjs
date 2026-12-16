@@ -37,8 +37,11 @@
  *   7. Not a candidate: an assignee, `pm:dispatched`, `needs-user-decision`, `pm:retriage`, a second pm state, an
  *      epic or tracking parent (`pm:epic`, `tracking`), an open line-start `Blocked-by:` target in the body or a
  *      comment (a PR target holds until it MERGES; closed unmerged keeps the block), a newest `Claim:` (not
- *      followed by a `Release:`), and a fleet card with no triage audit record (`references/seat-lifecycle.md`'s
- *      blocking-point vocabulary).
+ *      followed by a `Release:`), a fleet card with no triage audit record (`references/seat-lifecycle.md`'s
+ *      blocking-point vocabulary), and a sub-issue of an open `tracking` / `pm:epic` parent whose lane names a seat
+ *      other than `--seat` (`parent #N lane SEAT`; 〈Epic 子树车道〉: the child lives in that lane's queue). The lane is
+ *      the milestone-table row naming the child when that row names a seat, else the header `Lane:` field
+ *      (`card-pick.parent-lane.mjs` reads both); a parent naming no seat, or the calling seat's own, changes nothing.
  *   8. Leases are not read: a lease guards file overlap, and overlap is checked at claim time (`overlap-check.mjs`).
  *
  * ## What it does NOT read — named in the footer of every run
@@ -60,7 +63,9 @@
  *   3. a card's comment thread, only for a card the order reaches, in rank order — every one with `--why`, and only
  *      until `--limit` picks without it (the rest are counted as not reached);
  *   4. each `Blocked-by:` target's row, cross-repo included (`blockerTargetKey`), once per run;
- *   5. a fleet card's sub-issue parent only when its thread carries no triage audit (`h74NeedsParentRead`).
+ *   5. a card's sub-issue parent — when its row names one (`parent_issue_url`), when the row does not say, or when a
+ *      fleet card's thread carries no triage audit (`h74NeedsParentRead`) — ONE read per parent per run, shared by
+ *      the triage-audit exemption and the parent's lane.
  *
  * Every reader is borrowed, never re-spelled: `check-half-states.mjs` owns the `Blocked-by:` line, the target row,
  * the claim and release markers, the seat signature, the fleet reading, the grade ladder, H67's age order and H74's
@@ -112,6 +117,7 @@ import {
   subIssueParentPath,
   withSeatNumbers,
 } from './check-half-states.mjs';
+import { parentLaneValues } from './card-pick.parent-lane.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
 
 const REPO_ROOT = new URL('../../', import.meta.url);
@@ -158,7 +164,7 @@ export const UNREAD_LEGS = Object.freeze([
   "a `tooling` card's three-gate admission — triage's reading; flagged on the row, not judged",
   'multi-seat odd/even alternation — the seat applies it to this list',
   "batching a p3 onto a PR that touches the same files (rule ④'s \"or batched\") — a judgement over a diff; here every area p3 ranks as its close-out",
-  "lane ownership — a cloud card or a security card is listed here but a seat may not claim it; each row's `domain:*` reads as file ownership only (lanes are seats and epics), never as a lane the card belongs to",
+  "lane ownership — a cloud card or a security card is listed here but a seat may not claim it; each row's `domain:*` reads as file ownership only (lanes are seats and epics), never as a lane the card belongs to; only a tracking or epic parent's lane is read (`parent #N lane`)",
   "an area item that holds a sub-epic — ranked here p2 before p3, but rule 3 ③ binds that sub-epic's child order; name it as `epic:#N` in --order to get it",
 ]);
 
@@ -322,6 +328,28 @@ export function claimReason(comments, seat) {
   return `Claim: by ${who}`;
 }
 
+/**
+ * The lane reason for a card whose sub-issue parent is an open `tracking` / `pm:epic` card naming a seat other than
+ * `seat` (any seat when there is none, as a claim reads): `parent #N lane SEAT`, else null. The milestone row naming
+ * the child binds when it names a seat, else the header `Lane:` field (`card-pick.parent-lane.mjs`). Pure.
+ */
+export function parentLaneReason(parent, childNumber, seat) {
+  if (!parent || parent === H74_PARENT_UNREADABLE || parent.state === 'closed') return null;
+  if (!labelNames(parent).some((l) => PARENT_LABELS.includes(l))) return null;
+  const { row, header } = parentLaneValues(parent.body, childNumber);
+  const lane = [row, header].map((v) => (v ? parseSeat(v) : null)).find(Boolean);
+  if (!lane) return null;
+  const id = seatNameId(lane.lane, lane.seat);
+  return seat && seatNameId(seat.lane, seat.seat) === id ? null : `parent #${parent.number} lane ${id}`;
+}
+
+/** The parent a row names (`parent_issue_url`): `OWNER/REPO#N`, `null` for none, `undefined` when the row does not say. Pure. */
+export function parentKeyOf(issue) {
+  if (!issue || !Object.hasOwn(issue, 'parent_issue_url')) return undefined;
+  const m = /\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)$/.exec(String(issue.parent_issue_url ?? ''));
+  return m ? `${m[1]}#${m[2]}` : null;
+}
+
 const ageDays = (issue, nowMs) => {
   const t = Date.parse(issue?.created_at ?? '');
   return Number.isFinite(t) ? `${Math.max(0, Math.floor((nowMs - t) / 86_400_000))}d` : '?d';
@@ -388,6 +416,17 @@ export async function pick({ repo, items, seat, limit = DEFAULT_LIMIT, why = fal
   const { ranked } = rankCards(placed);
   const rowOf = new Map(rows.map((r) => [r.issue.number, r]));
   const targetCache = new Map();
+  // One sub-issue parent read per parent per run, keyed by the parent the row names; a row that does not say is read.
+  const parentCache = new Map();
+  const readParent = (issue) => {
+    const key = parentKeyOf(issue);
+    if (key && parentCache.has(key)) return parentCache.get(key);
+    reads.parents += 1;
+    const p = getCounted(subIssueParentPath(repo, issue.number));
+    const res = p.ok ? p.value : is404(p) ? null : H74_PARENT_UNREADABLE;
+    if (key) parentCache.set(key, res);
+    return res;
+  };
   const resolveTarget = (t) => {
     if (targetCache.has(t.key)) return targetCache.get(t.key);
     reads.targets += 1;
@@ -423,15 +462,15 @@ export async function pick({ repo, items, seat, limit = DEFAULT_LIMIT, why = fal
     const claim = claimReason(comments, seat);
     if (claim) row.reasons.push(claim);
     let parent = row.place?.childIndex >= 0 ? epicRows.get(Number(row.place.item.replace(/\D/g, ''))) : undefined;
-    if (parent === undefined && h74NeedsParentRead(issue, bodies)) {
-      reads.parents += 1;
-      const p = getCounted(subIssueParentPath(repo, issue.number));
-      parent = p.ok ? p.value : is404(p) ? null : H74_PARENT_UNREADABLE;
-    }
-    if (h74QueuedWithoutTriageAudit(issue, bodies, parent) !== null) {
+    if (parent === undefined && (parentKeyOf(issue) !== null || h74NeedsParentRead(issue, bodies))) parent = readParent(issue);
+    const lane = parentLaneReason(parent, issue.number, seat);
+    if (lane) row.reasons.push(lane);
+    const h74 = h74QueuedWithoutTriageAudit(issue, bodies, parent) !== null;
+    if (h74) {
       row.reasons.push(parent === H74_PARENT_UNREADABLE ? 'no triage audit (parent unreadable — unjudged, held)' : 'no triage audit — write it under lane self-triage ③ (own-lane graded card), else knock triage');
     }
     if (parent === H74_PARENT_UNREADABLE) {
+      if (!h74) row.reasons.push('sub-issue parent unreadable — its lane unjudged, held');
       row.gap = true;
       incomplete.push(`#${issue.number}'s sub-issue parent could not be read`);
     }
@@ -693,8 +732,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the candidate definition: label reasons, claims and the triage audit': 14,
   'the walk: every page, the count checked, the limit and --why': 11,
   'the CLI: usage, exits and the footer': 14,
+  "the parent lane: a tracking or epic parent's lane holds its child for every other seat": 11,
 });
-const SELF_TEST_BATTERY_FLOOR = 8;
+const SELF_TEST_BATTERY_FLOOR = 9;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 const batteryCases = new Map();
 let openBattery = null;
@@ -939,6 +979,43 @@ async function selfTestBody() {
     t('⭐ every run names the legs it cannot read', UNREAD_LEGS.every((l) => ok.out.includes(l)), true);
     const down = await quiet(main)(['--order', 'area:ux'], { get: () => ({ ok: false, error: 'HTTP 403' }) });
     t('an unread queue exits 3, a usage error 2', [down.code, (await quiet(main)(['--bogus'])).code], [EXIT_PREREQUISITE, EXIT_USAGE]);
+  }
+
+  battery("the parent lane: a tracking or epic parent's lane holds its child for every other seat");
+  {
+    // The measured shape: a `tracking` parent's header `Lane:` field and its milestone table (Child · Lane, ditto marks).
+    const STEVE = 'repo:objectstack@os-steve';
+    const body = (header, rows = []) => [SIG, '', `Category ③ · Source: maintainer${header ? ` · Lane: \`${header}\`` : ''}`, '', '## Milestone table', '', '| Milestone | Child | Blocked-by | Lane |', '|---|---|---|---|', ...rows].join('\n');
+    const TABLE = ['| P1 | #801 Setup list (folds in #802) | — | `repo:objectstack@os-bill` |', '| P1 | #803 Members tab | #801 | 〃 |', '| Gate | Maintainer accepts P1 | all | maintainer |', '| P1 | #804 Overview | — | `area:cloud` |'];
+    const tracked = (number, text, labels = ['tracking'], extra = {}) => ({ number, state: 'open', labels: labels.map((name) => ({ name })), body: text, ...extra });
+    t('the readers: the header field (value in backticks, text after it ignored), the row by its child cell\'s FIRST reference, a ditto mark, a non-seat cell returned raw', [parentLaneValues(body(STEVE, TABLE), 801), parentLaneValues(body(STEVE, TABLE), 803).row, parentLaneValues(body(STEVE, TABLE), 802).row, parentLaneValues(body(STEVE, TABLE), 804).row, parentLaneValues(`${SIG}\n\nSource: maintainer · Lane: \`${STEVE}\` (a zone of its own) · cloud rows: x`, 1).header], [{ row: 'repo:objectstack@os-bill', header: STEVE }, 'repo:objectstack@os-bill', null, 'area:cloud', STEVE]);
+    t('⛔ a Lane: below the first heading, or inside a code fence, is not the header', [parentLaneValues(`${SIG}\n\n## Notes\nSource: x · Lane: \`${STEVE}\``, 1).header, parentLaneValues(`${SIG}\n\n\`\`\`\nLane: ${STEVE}\n\`\`\`\n`, 1).header], [null, null]);
+    const own = parseSeat('repo:objectstack@os-bill');
+    t('⭐ a parent whose header lane is another seat holds the child: `parent #N lane SEAT`', parentLaneReason(tracked(700, body(STEVE)), 900, own), `parent #700 lane ${STEVE}`);
+    t('⭐ the calling seat\'s own lane is no reason — under either mark the retired-number table maps', [parentLaneReason(tracked(700, body(STEVE)), 900, parseSeat(STEVE)), withSeatNumbers([{ lane: 'repo:objectstack', number: 5, account: 'os-steve' }], () => parentLaneReason(tracked(700, body(STEVE)), 900, parseSeat('repo:objectstack#5')))], [null, null]);
+    t('⭐ a parent naming no lane, or no seat (`maintainer`, a label, a work stream), is no reason', [parentLaneReason(tracked(700, body(null)), 900, own), parentLaneReason(tracked(700, body('maintainer')), 900, own), parentLaneReason(tracked(700, body('area:ux')), 900, own)], [null, null, null]);
+    t('⭐ CONTROL — a parent that is not `tracking` / `pm:epic` is unchanged however its body reads; an epic parent reads the same; a closed one is history', [parentLaneReason(tracked(700, body(STEVE), ['area:ux']), 900, own), parentLaneReason(tracked(700, body(STEVE), ['pm:epic']), 900, own), parentLaneReason(tracked(700, body(STEVE), ['tracking'], { state: 'closed' }), 900, own)], [null, `parent #700 lane ${STEVE}`, null]);
+    t('the row naming the child binds when it names a seat; a non-seat row falls back to the header', [parentLaneReason(tracked(700, body(STEVE, TABLE)), 801, own), parentLaneReason(tracked(700, body(STEVE, TABLE)), 803, parseSeat(STEVE)), parentLaneReason(tracked(700, body(STEVE, TABLE)), 804, own)], [null, 'parent #700 lane repo:objectstack@os-bill', `parent #700 lane ${STEVE}`]);
+    t('with no --seat every seat is another seat, as a claim reads', parentLaneReason(tracked(700, body(STEVE)), 900, null), `parent #700 lane ${STEVE}`);
+    // The walk: four audited p2 cards, each a sub-issue, the parent named on the row as the listing names it.
+    const url = (n) => `https://api.github.com/repos/${REPO}/issues/${n}`;
+    const other = card(['area:build', 'priority:p2'], { parent_issue_url: url(710) });
+    const sibling = card(['area:build', 'priority:p2'], { parent_issue_url: url(710) });
+    const mine = card(['area:build', 'priority:p2'], { parent_issue_url: url(711) });
+    const bare = card(['area:build', 'priority:p2'], { parent_issue_url: url(712) });
+    const plain = card(['area:build', 'priority:p2'], { parent_issue_url: url(713) });
+    const orphan = card(['area:build', 'priority:p2'], { parent_issue_url: null });
+    const all = [other, sibling, mine, bare, plain, orphan];
+    const parents = { [other.number]: tracked(710, body(STEVE)), [sibling.number]: tracked(710, body(STEVE)), [mine.number]: tracked(711, body('repo:objectstack@os-bill')), [bare.number]: tracked(712, body(null)), [plain.number]: tracked(713, body(STEVE), ['area:build']) };
+    const asked = [];
+    const base = fixtureGet({ issues: all, comments: Object.fromEntries(all.map((c) => [c.number, [{ body: AUDIT }]])), parents }, REPO);
+    const r = await run(null, { order: 'area:build', seat: 'repo:objectstack@os-bill', get: (p) => (asked.push(p), base(p)) });
+    const why = (c) => r.others.find((o) => o.issue.number === c.number)?.reasons.join('; ') ?? 'PICKED';
+    t('⭐ the walk: another seat\'s parent lane holds both its children; the own lane, no lane and a non-tracking parent are picks', [why(other), why(sibling), why(mine), why(bare), why(plain), why(orphan), r.complete], [`parent #710 lane ${STEVE}`, `parent #710 lane ${STEVE}`, 'PICKED', 'PICKED', 'PICKED', 'PICKED', true]);
+    t('⭐ each parent is read ONCE per run, and a row that names no parent buys no read', [r.reads.parents, asked.filter((p) => p.endsWith('/parent')).length, asked.includes(`/repos/${REPO}/issues/${orphan.number}/parent`)], [4, 4, false]);
+    const dark = card(['area:build', 'priority:p2'], { parent_issue_url: url(714) });
+    const d = await run({ issues: [dark], comments: { [dark.number]: [{ body: AUDIT }] }, parents: { [dark.number]: null } }, { order: 'area:build', why: false });
+    t('⭐ an unreadable parent of an audited card holds it, named, and makes the run INCOMPLETE — never a pick', [d.picks.length, d.complete, nums(d.held), d.held[0]?.reasons], [0, false, [dark.number], ['sub-issue parent unreadable — its lane unjudged, held']]);
   }
 
   const failed = cases.filter((x) => !x.ok);
