@@ -107,6 +107,8 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';
 import { runAdminBanUser, runAdminUnbanUser } from './admin-ban-endpoints.js';
 import { AuthManager } from './auth-manager.js';
+import { AuthPlugin } from './auth-plugin.js';
+import type { PluginContext } from '@objectstack/core';
 import { authIdentityObjects } from './manifest.js';
 import { createTenancyService } from './tenancy-service.js';
 import { mintScimConnectionCredential, verifyScimBearerToken } from './scim-connection-service.js';
@@ -3491,5 +3493,78 @@ describe('at the first boot on the release, a running AI service account whose o
     expect(again.status).toBe('ran');
     expect(await accountBan(h, 'usr_agent_sweep_i')).toEqual(BAN_SUSPENDED);
     expect(await sweepLedgerRow(h)).toMatchObject({ id: SERVICE_ACCOUNT_DISABLED_OWNER_SWEEP_MIGRATION_ID });
+  }, 60_000);
+});
+
+describe('the plugin\'s boot runs the timed-ban re-judgement and then the disabled-owner sweep on the kernel\'s engine', () => {
+  /**
+   * The kernel's `objectql` service as the plugin's `kernel:ready` hooks see
+   * it: the harness engine, with hook registration a no-op so the pooled
+   * engine does not gain a second copy of guards it already carries.
+   */
+  const kernelEngine = (h: Harness) =>
+    new Proxy(h.engine, {
+      get(target, key, receiver) {
+        if (key === 'registerHook' || key === 'unregisterHooksByPackage') return () => undefined;
+        const value = Reflect.get(target, key, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+
+  async function bootPlugin(h: Harness) {
+    const ready: Array<() => Promise<void>> = [];
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    const engine = kernelEngine(h);
+    const ctx = {
+      registerService: vi.fn(),
+      getService: vi.fn((name: string): unknown => {
+        if (name === 'manifest') return { register: vi.fn() };
+        if (name === 'objectql') return engine;
+        return undefined;
+      }),
+      getServices: vi.fn(() => new Map()),
+      hook: vi.fn((name: string, handler: () => Promise<void>) => {
+        if (name === 'kernel:ready') ready.push(handler);
+      }),
+      trigger: vi.fn(),
+      logger,
+      getKernel: vi.fn(),
+    } as unknown as PluginContext;
+    const plugin = new AuthPlugin({ secret: SECRET, baseUrl: BASE });
+    await plugin.init(ctx);
+    await plugin.start(ctx);
+    for (const handler of ready) {
+      try {
+        await handler();
+      } catch {
+        /* other kernel:ready work needs services this double does not offer */
+      }
+    }
+    return logger;
+  }
+
+  it('(s) one boot suspends the running account of a disabled owner and lists it once, and makes a timed ban in force lasting', async () => {
+    const h = await boot();
+    const ivy = await member(h, 'ivy_boot');
+    const jon = await member(h, 'jon_boot');
+    const raw = await agentAccount(h, ivy.userId, 'usr_agent_boot_sweep');
+    await agentAccount(h, jon.userId, 'usr_agent_boot_timed', AGENT_ORG, {
+      banReason: 'Cooling off',
+      banExpires: new Date(Date.now() + 3_600_000),
+    });
+    await h.engine.update('sys_user', { id: ivy.userId, banned: true, ban_reason: 'Policy violation', ban_expires: null }, SYSTEM);
+    expect(await keyDoor(h, raw), 'CONTROL: running before the boot').toBe('admitted');
+    expect(await accountBanExpiry(h, 'usr_agent_boot_timed'), 'CONTROL: the stored ban is timed').not.toBeNull();
+
+    const logger = await bootPlugin(h);
+
+    expect(await accountBan(h, 'usr_agent_boot_sweep')).toEqual(BAN_SUSPENDED);
+    expect(await keyDoor(h, raw)).toBe('refused:owner_banned');
+    const listed = logger.warn.mock.calls.filter((c) => String(c[0]).includes('were suspended at this boot'));
+    expect(listed).toHaveLength(1);
+    expect((listed[0]![1] as { accounts: { accountId: string }[] }).accounts.map((a) => a.accountId)).toEqual(['usr_agent_boot_sweep']);
+    // The timed-ban re-judgement ran in the same boot: the ban in force now lasts.
+    expect(await accountBan(h, 'usr_agent_boot_timed')).toEqual({ banned: true, ban_reason: 'Cooling off' });
+    expect(await accountBanExpiry(h, 'usr_agent_boot_timed')).toBeNull();
   }, 60_000);
 });

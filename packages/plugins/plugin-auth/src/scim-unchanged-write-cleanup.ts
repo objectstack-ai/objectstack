@@ -5,7 +5,7 @@
  * the deactivation clean-up, an identical repeated `PATCH active:false`
  * included.
  *
- * ## Why the host does it
+ * ## The rule
  *
  * The clean-up is the inactive arm of the directory's lifecycle callback
  * (`AuthManager#reconcileScimUserLifecycle`): the ban, the end of sessions
@@ -13,19 +13,17 @@
  * accounts the person is accountable for, the end of the person's
  * registrations and the removal of their local password. Each step after the
  * ban is best-effort, so one that does not finish never fails the
- * deprovision; it is reported once at `error`, and the next SCIM write that
- * leaves the user inactive runs it again.
+ * deprovision; it is reported once at `error`, and the next SCIM Users write
+ * that leaves the person inactive runs it again, whatever that write changes,
+ * nothing included.
  *
- * `@better-auth/scim` calls that callback on every user create, replace and
- * delete, and on a PATCH that changes the stored resource. A PATCH that
- * changes nothing (the identity provider sending the same `active: false`
- * again) is answered 200 without it. So the very write an identity provider
- * re-sends to retry a deactivation was the one write that did not retry the
- * clean-up. No vendor patch carries this (the standing ruling forbids more
- * of them): the host's SCIM request arm (`auth-manager-request-routing.ts`)
- * sees every SCIM answer, and the callback marks the request's scope when it
- * runs ({@link noteScimUserLifecycleReconciled}). A Users PATCH or PUT on one
- * resource that the vendor served without running the callback is judged
+ * ## Where it is held
+ *
+ * In the host, never in the vendor package (the standing ruling forbids more
+ * patches to it). The callback marks the request's scope when it runs
+ * ({@link noteScimUserLifecycleReconciled}); the host's SCIM request arm
+ * (`auth-manager-request-routing.ts`) sees every SCIM answer, and a Users
+ * PATCH or PUT on one resource that was served without the mark is judged
  * here, after the answer, inside the same request scope.
  *
  * ## What is judged
@@ -34,14 +32,14 @@
  * lifecycle is active, which is the vendor's own aggregate: every `scimUser`
  * row linked to the person, minus the rows of a connection whose binding is
  * no longer `active` (decommissioned). Read through the better-auth adapter
- * with the vendor's model names, the reads the vendor's own reconcile makes.
- * An active person is left alone: an unchanged write on an active person
- * does nothing extra.
+ * with the vendor's model names, the reads the vendor's own reconcile makes,
+ * on the same transaction that then runs the clean-up. An active person is
+ * left alone: a write on a person with an active source does nothing extra.
  *
  * ## Failure posture
  *
  * The answer the identity provider already has is never changed. The
- * clean-up runs in one adapter transaction, which in a SCIM request scope is
+ * judgement and the clean-up run in one adapter transaction, which in a SCIM request scope is
  * a real engine transaction (`objectql-adapter.ts`), so a step that throws
  * (a refused re-ban of the last administrator) rolls back with it. A run
  * that throws, or a read that fails before it, is reported once at `error`
@@ -148,54 +146,75 @@ export async function rerunCleanupAfterUnchangedScimWrite(
   let userId: string | undefined;
   try {
     const { adapter, deleteUserSessions } = await deps.getContext();
-    const source = await adapter.findOne<ScimUserRow>({
-      model: 'scimUser',
-      where: [
-        { field: 'id', value: target.scimUserId },
-        { field: 'connectionId', value: target.connectionId },
-      ],
+    // The person is judged on the transaction that runs the clean-up, so the
+    // reads and the writes are one unit of work: what is cleaned up is the
+    // state this transaction read.
+    const person = await adapter.transaction(async (trx) => {
+      const state = await inactivePersonState(trx as unknown as UnchangedWriteReader, target);
+      if (state === undefined) return undefined;
+      userId = state.userId;
+      await deps.reconcile(state, { database: trx });
+      return state.userId;
     });
-    if (!source || source.active === true) return 'active-or-absent';
-    userId = source.userId;
-    const sources = await adapter.findMany<ScimUserRow>({
-      model: 'scimUser',
-      where: [{ field: 'userId', value: userId }],
-      limit: SCIM_UNBOUNDED_ROW_LIMIT,
-    });
-    const connectionIds = [...new Set(sources.map((s) => s.connectionId))];
-    const bindings = connectionIds.length === 0
-      ? []
-      : await adapter.findMany<{ connectionId: string; decommissionStatus?: string }>({
-          model: 'scimConnectionBinding',
-          where: [{ field: 'connectionId', value: connectionIds, operator: 'in' }],
-          limit: connectionIds.length,
-        });
-    const decommissioned = new Set(
-      bindings.filter((b) => b.decommissionStatus !== 'active').map((b) => b.connectionId),
-    );
-    const participating = sources.filter((s) => !decommissioned.has(s.connectionId));
-    if (participating.some((s) => s.active === true)) return 'active-or-absent';
-
-    const state: SCIMIdentityState = {
-      userId,
-      active: false,
-      sources: participating
-        .map((s) => ({
-          id: s.id,
-          connectionId: s.connectionId,
-          provisioningDomainId: s.provisioningDomainId,
-          active: s.active === true,
-        }))
-        .sort((a, b) => a.id.localeCompare(b.id)),
-    };
-    const person = userId;
-    await adapter.transaction((trx) => deps.reconcile(state, { database: trx }));
+    if (person === undefined) return 'active-or-absent';
     await deleteUserSessions(person);
     return 'reran';
   } catch (e) {
     reportFailed(deps.logger, target, userId, e);
     return 'failed';
   }
+}
+
+/** The reads that judge the person, on the clean-up's own transaction. */
+export type UnchangedWriteReader = Pick<UnchangedWriteAdapter, 'findOne' | 'findMany'>;
+
+/**
+ * The lifecycle state of the person behind `scimUserId` on `connectionId`
+ * when no source that takes part in their lifecycle is active, or `undefined`
+ * when the resource is gone or the person has an active source.
+ */
+export async function inactivePersonState(
+  reader: UnchangedWriteReader,
+  target: { scimUserId: string; connectionId: string },
+): Promise<SCIMIdentityState | undefined> {
+  const source = await reader.findOne<ScimUserRow>({
+    model: 'scimUser',
+    where: [
+      { field: 'id', value: target.scimUserId },
+      { field: 'connectionId', value: target.connectionId },
+    ],
+  });
+  if (!source || source.active === true) return undefined;
+  const sources = await reader.findMany<ScimUserRow>({
+    model: 'scimUser',
+    where: [{ field: 'userId', value: source.userId }],
+    limit: SCIM_UNBOUNDED_ROW_LIMIT,
+  });
+  const connectionIds = [...new Set(sources.map((s) => s.connectionId))];
+  const bindings = connectionIds.length === 0
+    ? []
+    : await reader.findMany<{ connectionId: string; decommissionStatus?: string }>({
+        model: 'scimConnectionBinding',
+        where: [{ field: 'connectionId', value: connectionIds, operator: 'in' }],
+        limit: connectionIds.length,
+      });
+  const decommissioned = new Set(
+    bindings.filter((b) => b.decommissionStatus !== 'active').map((b) => b.connectionId),
+  );
+  const participating = sources.filter((s) => !decommissioned.has(s.connectionId));
+  if (participating.some((s) => s.active === true)) return undefined;
+  return {
+    userId: source.userId,
+    active: false,
+    sources: participating
+      .map((s) => ({
+        id: s.id,
+        connectionId: s.connectionId,
+        provisioningDomainId: s.provisioningDomainId,
+        active: s.active === true,
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+  };
 }
 
 /** The one `error` line for a repeated inactive write whose clean-up did not run to its end. */

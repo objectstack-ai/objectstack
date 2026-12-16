@@ -9,9 +9,10 @@
  * accountable for as they disable them: a directory deactivation or delete
  * (`AuthManager#reconcileScimUserLifecycle`), an administrator's ban
  * (`admin-ban-endpoints.ts`), the owner's leaving the account's organization
- * (`service-account-owner-leaves.ts`). A person disabled before the release
- * that carries those rules left their accounts running, and no door passes
- * over them again. This pass reads every AI service account once:
+ * (`service-account-owner-leaves.ts`). Once per deployment, at boot, the
+ * same rule is applied to every AI service account as it is stored, so it
+ * holds for an owner disabled before those doors suspended anything. This
+ * pass reads every AI service account once:
  *
  *  - **its ban holds** (an account already suspended or stopped): left as it
  *    is, with its own reason;
