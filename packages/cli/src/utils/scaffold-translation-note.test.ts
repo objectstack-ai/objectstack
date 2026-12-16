@@ -46,6 +46,7 @@ function translated(keys: readonly string[]): Record<string, unknown> {
 const errorsOf = (config: unknown) =>
   computeI18nCoverage(authoringRuleUnionStack(normalizeStackInput(config as Record<string, unknown>)), {
     strict: true,
+    platformMetadataForms: 'auto', // as `os i18n check` asks, flagless
   }).issues.filter((i) => i.severity === 'error');
 
 describe('os g object: the translations the new object needs', () => {
