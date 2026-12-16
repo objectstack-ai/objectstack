@@ -12,10 +12,7 @@
  * `packages/react/src/__tests__/useSpecUiRenderSchemas-40029.test.tsx`, which
  * reads the hooks on a fresh module whose load has not started.
  */
-// The module itself, not the `@object-ui/react` barrel: it is the same module
-// instance the barrel re-exports, and this light setup stays off the barrel's
-// graph.
-import { loadSpecUiRenderSchemas } from './packages/react/src/useSpecUiRenderSchemas';
+import { loadSpecUiRenderSchemas } from '@object-ui/react';
 
 export async function installSpecUiRenderSchemas(): Promise<void> {
   await loadSpecUiRenderSchemas();
