@@ -18,6 +18,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ExplainDecisionSchema, PermissionSetSchema } from '@objectstack/spec/security';
 import { PermissionEvaluator } from './permission-evaluator';
 import { explainAccess, type ExplainEngineDeps } from './explain-engine';
@@ -96,88 +99,41 @@ function withoutReadOnlyFields(decision: unknown): unknown {
 const layer = (d: { layers: Array<{ layer: string }> }, id: string) => d.layers.find((l) => l.layer === id) as any;
 
 /**
- * What the engine answered for each case BEFORE the read-only fields existed,
- * as it published each layer: layer, verdict, detail and contributors (`via`
- * and all). Measured on the engine as it stood at the base of this change;
- * the read-only fields are the only difference this change may make.
+ * The three seed cases as the engine answers them, fields and all. The file
+ * lives beside Setup's dialog, whose test draws these same decisions, so the
+ * dialog's 能 / 不能 and source are read from exactly what the engine answers
+ * for these inputs.
  */
-const PRINCIPAL_DETAIL = (who: string, positions: string, sets: string) =>
-  `Principal ${who} holds position(s) [${positions}] resolving to permission set(s) [${sets}] (union-merged, most-permissive).`;
-const PRIVATE_OWD_DETAIL = 'Record baseline (OWD) is private: rows are owner-visible only; sharing can only WIDEN from here.';
-const SHARING_WIDENS = 'Record shares, sharing rules and team grants OR-in additional rows at query time (record-level; evaluate per record via the sharing service).';
-const depthDetail = (scope: string) =>
-  `Effective write depth: '${scope}' (ADR-0057 D1 — widest across granting sets; assignment BU anchors narrow which unit 'unit*' means, ADR-0090 Addendum).`;
+const HERE = dirname(fileURLToPath(import.meta.url));
+function findUp(predicate: (dir: string) => boolean): string {
+  let dir = HERE;
+  for (;;) {
+    if (predicate(dir)) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) throw new Error('reached the filesystem root without a match');
+    dir = parent;
+  }
+}
+const REPO = findUp((dir) => existsSync(join(dir, 'pnpm-workspace.yaml')));
+const SEED = JSON.parse(
+  readFileSync(join(REPO, 'ui/packages/app-shell/src/views/setup/accessOverview/explainSeedCases.fixture.json'), 'utf8'),
+) as Record<keyof typeof CASES, unknown>;
 
 describe('explain read-only output fields: every existing field is unchanged for the same inputs', () => {
-  it('allowed through a position', async () => {
-    const d = withoutReadOnlyFields(await decide('position')) as any;
-    expect(d.allowed).toBe(true);
-    expect(d.principal).toEqual({ userId: 'u1', positions: ['sales_rep'], permissionSets: ['crm_sales_user', 'member_default'], posture: 'MEMBER' });
-    expect(layer(d, 'principal')).toEqual({
-      layer: 'principal',
-      kernelTier: 'layer_1_business',
-      verdict: 'neutral',
-      detail: PRINCIPAL_DETAIL('u1', 'sales_rep', 'crm_sales_user, member_default'),
-      contributors: [
-        { kind: 'position', name: 'sales_rep' },
-        { kind: 'permission_set', name: 'crm_sales_user', via: 'position:sales_rep' },
-        { kind: 'permission_set', name: 'member_default', via: 'additive baseline (ADR-0090 D5)' },
-      ],
+  // With the read-only fields taken away, the decision is the seed's with
+  // them taken away: `allowed`, every layer, verdict, `via` and `detail`.
+  // This half was run green against the engine as it stood before the fields
+  // existed, so the seed minus the fields IS the pre-change answer.
+  for (const key of Object.keys(CASES) as Array<keyof typeof CASES>) {
+    it(`${key}: the decision minus the read-only fields is the pre-change answer`, async () => {
+      expect(withoutReadOnlyFields(await decide(key))).toEqual(withoutReadOnlyFields(SEED[key]));
     });
-    expect(layer(d, 'object_crud')).toEqual({
-      layer: 'object_crud',
-      kernelTier: 'layer_1_business',
-      verdict: 'grants',
-      detail: "update on 'deal' is granted by [crm_sales_user].",
-      contributors: [{ kind: 'permission_set', name: 'crm_sales_user', via: 'position:sales_rep' }],
-    });
-    expect(layer(d, 'owd_baseline')).toEqual({
-      layer: 'owd_baseline', kernelTier: 'layer_1_business', verdict: 'narrows', detail: PRIVATE_OWD_DETAIL, contributors: [],
-    });
-    expect(layer(d, 'depth')).toEqual({
-      layer: 'depth', kernelTier: 'layer_1_business', verdict: 'widens', detail: depthDetail('own_and_reports'), contributors: [],
-    });
-    expect(layer(d, 'sharing')).toEqual({
-      layer: 'sharing', kernelTier: 'layer_1_business', verdict: 'widens', detail: SHARING_WIDENS, contributors: [],
-    });
-    expect(d.layers.map((l: { layer: string; verdict: string }) => `${l.layer}:${l.verdict}`)).toEqual([
-      'principal:neutral', 'object_crud:grants', 'fls:not_applicable', 'owd_baseline:narrows', 'depth:widens',
-      'sharing:widens', 'vama_bypass:not_applicable', 'rls:neutral',
-    ]);
-  });
+  }
 
-  it('allowed through a personal exception', async () => {
-    const d = withoutReadOnlyFields(await decide('exception')) as any;
-    expect(d.allowed).toBe(true);
-    expect(layer(d, 'principal').contributors).toEqual([
-      { kind: 'permission_set', name: 'deal_desk', via: 'direct grant' },
-      { kind: 'permission_set', name: 'member_default', via: 'additive baseline (ADR-0090 D5)' },
-    ]);
-    expect(layer(d, 'object_crud')).toEqual({
-      layer: 'object_crud',
-      kernelTier: 'layer_1_business',
-      verdict: 'grants',
-      detail: "update on 'deal' is granted by [deal_desk].",
-      contributors: [{ kind: 'permission_set', name: 'deal_desk', via: 'direct grant' }],
-    });
-    expect(layer(d, 'depth')).toEqual({
-      layer: 'depth', kernelTier: 'layer_1_business', verdict: 'neutral', detail: depthDetail('own'), contributors: [],
-    });
-  });
-
-  it('denied', async () => {
-    const d = withoutReadOnlyFields(await decide('denied')) as any;
-    expect(d.allowed).toBe(false);
-    expect(layer(d, 'object_crud')).toEqual({
-      layer: 'object_crud',
-      kernelTier: 'layer_1_business',
-      verdict: 'denies',
-      detail: "No resolved permission set grants update on 'deal'.",
-      contributors: [],
-    });
-    expect(layer(d, 'owd_baseline')).toEqual({
-      layer: 'owd_baseline', kernelTier: 'layer_1_business', verdict: 'narrows', detail: PRIVATE_OWD_DETAIL, contributors: [],
-    });
+  it('the seed cases are what the dialog draws: allowed via a position, via a personal exception, and denied', () => {
+    expect((SEED.position as { allowed: boolean }).allowed).toBe(true);
+    expect((SEED.exception as { allowed: boolean }).allowed).toBe(true);
+    expect((SEED.denied as { allowed: boolean }).allowed).toBe(false);
   });
 
   it('every decision, fields and all, still parses as the published contract', async () => {
@@ -188,6 +144,12 @@ describe('explain read-only output fields: every existing field is unchanged for
 });
 
 describe('explain read-only output fields: what they say', () => {
+  it('the engine answers each seed case exactly as the dialog\'s fixture holds it', async () => {
+    for (const key of Object.keys(CASES) as Array<keyof typeof CASES>) {
+      expect(await decide(key), key).toEqual(SEED[key]);
+    }
+  });
+
   it('a set a held position\'s definition names is sourced to that position', async () => {
     const d = await decide('position');
     expect(layer(d, 'object_crud').contributors).toEqual([
@@ -254,11 +216,3 @@ describe('explain read-only output fields: what they say', () => {
   });
 });
 
-describe('TEMP dump', () => {
-  it('dump', async () => {
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(CASES) as Array<keyof typeof CASES>) out[key] = await decide(key);
-    // eslint-disable-next-line no-console
-    console.log('DUMP>>' + JSON.stringify(out) + '<<DUMP');
-  });
-});
