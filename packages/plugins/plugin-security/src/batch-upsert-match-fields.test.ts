@@ -36,7 +36,6 @@ import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 
-const SYS = { context: { isSystem: true } } as never;
 const MEMBER_DEFAULT = defaultPermissionSets.find((p) => p.name === 'member_default')!;
 
 const INVOICE = 'qa_bu_invoice';
@@ -95,7 +94,7 @@ async function boot(grant: Grant = { allowRead: true, allowCreate: true, allowEd
     { id: 'inv_mine', erp_ref: 'ERP-MINE', batch_code: 'B-1', amount: 1, owner: ME, hidden: false, secret_ref: 'S-1' },
     { id: 'inv_twin', erp_ref: 'ERP-TWIN', batch_code: 'B-1', amount: 2, owner: ME, hidden: false },
     { id: 'inv_hidden', erp_ref: 'ERP-HIDDEN', batch_code: 'B-HIDDEN', amount: 3, owner: OTHER, hidden: true },
-  ], SYS);
+  ], { context: { isSystem: true, tenantId: DEFAULT_ORGANIZATION_ID } } as never);
   await engine.insert(INVOICE, [
     { id: 'inv_other_org', erp_ref: 'ERP-ELSEWHERE', amount: 4, owner: OTHER, hidden: false, organization_id: OTHER_ORG },
   ], { context: { isSystem: true, tenantId: OTHER_ORG } } as never);
@@ -228,13 +227,11 @@ describe('[#41614] batch upsert by matchFields — permission pins (ruling 77777
     const scoped = await r.batch({ operation: 'upsert', matchFields: ['erp_ref'], records: [{ data: { erp_ref: 'ERP-ELSEWHERE', amount: 40 } }] });
     const stored = await r.stored({ erp_ref: 'ERP-ELSEWHERE' });
     expect(stored.find((x) => x.id === 'inv_other_org')).toMatchObject({ amount: 4, organization_id: OTHER_ORG });
-    if (row(scoped).success) {
-      expect(row(scoped).id).not.toBe('inv_other_org');
-    } else {
-      // A unique index over the key alone (not leading with the organization)
-      // refuses the create as a plain create would: still no cross-org match.
-      expect(row(scoped).errors[0]).toMatchObject({ code: 'UNIQUE_VIOLATION' });
-    }
+    // Unique is per organization, so the key is free here: the create arm
+    // runs and the other organization's row is untouched.
+    expect(row(scoped)).toMatchObject({ success: true, data: { organization_id: DEFAULT_ORGANIZATION_ID, amount: 40 } });
+    expect(row(scoped).id).not.toBe('inv_other_org');
+    expect(stored).toHaveLength(2);
   });
 
   it('(e) atomic: a later row sees an earlier row\'s create, inside the transaction', async () => {
