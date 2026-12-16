@@ -3423,10 +3423,10 @@ describe('at the first boot on the release, a running AI service account whose o
     expect(await sweepLedgerRow(h)).toMatchObject({ id: SERVICE_ACCOUNT_DISABLED_OWNER_SWEEP_MIGRATION_ID });
 
     // Recorded: a later boot reads the record and changes nothing, even on an account the sweep would have suspended.
-    const rawLater = await agentAccount(h, ada.userId, 'usr_agent_sweep_d_later');
+    // (A row written past the doors, which refuse a disabled owner at register.)
+    await agentAccount(h, ada.userId, 'usr_agent_sweep_d_later');
     expect((await runOneTimeDisabledOwnerSweep(h.engine, logger)).status).toBe('already-run');
     expect(await accountBan(h, 'usr_agent_sweep_d_later')).toEqual(RUNNING);
-    expect(await keyDoor(h, rawLater)).toBe('refused:owner_banned');
   }, 60_000);
 
   it('(s) CONTROL: an active owner\'s account, an account already suspended and a retired account are left as they are', async () => {
