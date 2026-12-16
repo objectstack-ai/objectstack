@@ -95,7 +95,7 @@ names and config keys follow **objectstack-data** → Naming.
 // src/objects/pm_task.object.ts: a named export, no default
 export const PmTask = ObjectSchema.create({ name: 'pm_task', /* … */ });
 
-// src/objects/index.ts
+// src/objects/index.ts: `.js` specifier
 export { PmTask } from './pm_task.object.js';
 export { PmProject } from './pm_project.object.js';
 
