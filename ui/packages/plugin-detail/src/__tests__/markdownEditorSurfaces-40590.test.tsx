@@ -14,16 +14,17 @@
  * The surfaces, each driven through its real host:
  *
  * - the record form's widget (`RichTextField`), the reference;
- * - the long-text tab's Edit and Add on the synthesized record page
- *   (objectstack#40473), which open the long-content panel;
- * - a field row's click on the record page's field face, the same panel;
+ * - a field row's click on the synthesized record page, where the markdown
+ *   field draws in its group (objectstack#41400), which opens the
+ *   long-content panel;
+ * - a field row's click on a composed section's field face, the same panel;
  * - the panel's Expand, the fullscreen dialog;
  * - the whole-record edit session of a details section, and the header
  *   highlights inside it (`InlineFieldInput`).
  *
  * The editor is recognised by what only it draws: its root
  * (`markdown-editor-visual` / `markdown-editor-source`), the 「可视 | 源码」
- * radio group and its toolbar. Beside it, on the tab: an unedited save writes
+ * radio group and its toolbar. Beside it, on the page: an unedited save writes
  * the stored bytes (nothing at all), an edit writes Markdown, out-of-subset
  * content opens in source with the one-line reason, and `html` / `richtext`
  * keep their own editors.
@@ -84,7 +85,7 @@ const article = {
 };
 const RECORD = { id: 'a1', title: 'Wi-Fi and printing FAQ', body: STORED, status: 'published', updated_at: 'v1' };
 
-/** The synthesized record page, with the article's body in its own tab (objectstack#40473). */
+/** The synthesized record page, the article's body a row of its group (objectstack#41400). */
 function drawPage(def: Record<string, unknown> = article, data: Record<string, unknown> = RECORD) {
   const columns = buildDefaultPageColumns(buildDefaultPageSchema(def as ObjectDefLike, { related: [], hideDiscussion: true }))!;
   expect(columns, 'the synthesized page lays out').not.toBeNull();
@@ -136,9 +137,16 @@ const editorIn = (root: HTMLElement): Editor => {
   return editor!;
 };
 
-async function openFromTab() {
+/** Click the body's row on the drawn page: its in-place editor opens the long-content panel. */
+const clickBodyRow = () => {
+  const row = document.querySelector('[data-detail-field="body"]') as HTMLElement;
+  expect(row, 'the body is a row of its group').not.toBeNull();
+  fireEvent.click(row.querySelector('[title="Click to edit"]') as HTMLElement);
+};
+
+async function openFromRow() {
   const { dataSource } = drawPage();
-  fireEvent.click(document.querySelector('[data-long-text-tab-edit]') as HTMLElement);
+  clickBodyRow();
   await waitFor(() => expect(layerOf('body')).not.toBeNull());
   return { dataSource };
 }
@@ -149,8 +157,8 @@ describe('every editing surface of a markdown field mounts the form\'s editor (o
     await expectMarkdownEditor(() => document.body);
   });
 
-  it('the long-text tab: Edit opens it in the long-content panel, visual by default', async () => {
-    await openFromTab();
+  it('the synthesized record page: a click on the field\'s row opens it in the long-content panel, visual by default', async () => {
+    await openFromRow();
     const panel = () => layerOf('body')?.querySelector<HTMLElement>('[data-long-content-editor="markdown"]') ?? null;
     await expectMarkdownEditor(panel);
     // The panel adds no toggle of its own: the switch is the editor's.
@@ -158,15 +166,9 @@ describe('every editing surface of a markdown field mounts the form\'s editor (o
     expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull();
   });
 
-  it('the long-text tab, empty: Add opens it too', async () => {
-    drawPage(article, { ...RECORD, body: '' });
-    fireEvent.click(screen.getByRole('button', { name: 'Add Body' }));
-    await expectMarkdownEditor(() => layerOf('body'));
-  });
-
-  it('a field row on the record page\'s field face: a click opens it', async () => {
-    // A composed section that draws the body beside another field is a row,
-    // not the tab's face; the click opens the same panel.
+  it('a field row on a composed section\'s field face: a click opens it', async () => {
+    // A composed section that draws the body beside another field: the click
+    // opens the same panel.
     const section = { fields: [{ name: 'title', label: 'Title' }, { name: 'body', label: 'Body' }] } as unknown as DetailViewSection;
     function Section() {
       const inline = useInlineEdit();
@@ -201,7 +203,7 @@ describe('every editing surface of a markdown field mounts the form\'s editor (o
   });
 
   it('the panel\'s Expand: the fullscreen dialog', async () => {
-    await openFromTab();
+    await openFromRow();
     await expectMarkdownEditor(() => layerOf('body'));
     fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
     const dialog = await screen.findByTestId('long-content-fullscreen-dialog');
@@ -238,9 +240,9 @@ describe('every editing surface of a markdown field mounts the form\'s editor (o
   });
 });
 
-describe('the tab\'s editor keeps the form editor\'s fidelity rules (objectstack#40590 acceptance)', () => {
+describe('the page\'s editor keeps the form editor\'s fidelity rules (objectstack#40590 acceptance)', () => {
   it('an unedited save writes the stored bytes: nothing is written, though the value is not in canonical style', async () => {
-    const { dataSource } = await openFromTab();
+    const { dataSource } = await openFromRow();
     await expectMarkdownEditor(() => layerOf('body'));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(layerOf('body')).toBeNull());
@@ -248,7 +250,7 @@ describe('the tab\'s editor keeps the form editor\'s fidelity rules (objectstack
   });
 
   it('CONTROL: a visual edit and Save write Markdown, once', async () => {
-    const { dataSource } = await openFromTab();
+    const { dataSource } = await openFromRow();
     const root = await expectMarkdownEditor(() => layerOf('body'));
     const editor = editorIn(root);
     act(() => {
@@ -260,7 +262,7 @@ describe('the tab\'s editor keeps the form editor\'s fidelity rules (objectstack
   });
 
   it('the Source switch shows the stored bytes in the textarea', async () => {
-    await openFromTab();
+    await openFromRow();
     await expectMarkdownEditor(() => layerOf('body'));
     fireEvent.click(screen.getByRole('radio', { name: 'Source' }));
     const root = await expectMarkdownEditor(() => layerOf('body'), 'source');
@@ -269,7 +271,7 @@ describe('the tab\'s editor keeps the form editor\'s fidelity rules (objectstack
 
   it('out-of-subset content opens in source with the one-line reason, and an unedited save writes nothing', async () => {
     const { dataSource } = drawPage(article, { ...RECORD, body: OUT_OF_SUBSET });
-    fireEvent.click(document.querySelector('[data-long-text-tab-edit]') as HTMLElement);
+    clickBodyRow();
     const root = await expectMarkdownEditor(() => layerOf('body'), 'source');
     expect((root.querySelector('textarea') as HTMLTextAreaElement).value).toBe(OUT_OF_SUBSET);
     const notice = root.querySelector('[data-testid="richtext-source-notice"]') as HTMLElement;
@@ -282,14 +284,14 @@ describe('the tab\'s editor keeps the form editor\'s fidelity rules (objectstack
   });
 });
 
-describe('CONTROL: html and richtext keep their own editors on the tab', () => {
+describe('CONTROL: html and richtext keep their own editors on the page', () => {
   it.each([
     ['html', '<p>Hello html</p>'],
     ['richtext', '<p>Hello rich</p>'],
   ])('%s', async (type, value) => {
     const def = { ...article, fields: { ...article.fields, body: { ...article.fields.body, type } } };
     drawPage(def, { ...RECORD, body: value });
-    fireEvent.click(document.querySelector('[data-long-text-tab-edit]') as HTMLElement);
+    clickBodyRow();
     const panel = await waitFor(() => {
       const el = layerOf('body')?.querySelector<HTMLElement>(`[data-long-content-editor="${type}"]`);
       expect(el).toBeTruthy();

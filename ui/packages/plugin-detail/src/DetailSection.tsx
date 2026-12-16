@@ -64,7 +64,6 @@ import { useSafeFieldLabel } from '@object-ui/react';
 import { NON_EDITABLE_SYSTEM_FIELDS } from './systemFields';
 import { InlineFieldInput } from './InlineFieldInput';
 import { FieldInPlaceEditor, isToggleFieldType, type FieldInPlaceWriter } from './FieldInPlaceEditor';
-import { LongTextFieldTabFace, useLongTextFieldTabSection } from './LongTextFieldTabFace';
 import { FieldHistoryButton, fieldHistoryOffered } from './FieldHistory';
 import { headerColorClass } from './headerColor';
 import { DetailsColumnCapContext, framelessSectionColumns, useDefaultRecordPage } from './defaultRecordPage';
@@ -277,12 +276,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   // objectstack#36147 — on the laid-out record page every group folds its
   // empty rows into the field list's one last row, not a toggle of its own.
   const fieldList = useRecordFieldList();
-  // objectstack#40473 — the body of a long-text field's tab: its one field is
-  // drawn with the tab's own face (`LongTextFieldTabFace`), empty or not, and
-  // takes no part in the field list's empty-row fold.
-  const longTextTab = useLongTextFieldTabSection(section.fields);
-  const tabFace = frameless && longTextTab;
-  const foldsIntoList = frameless && fieldList !== null && !tabFace;
+  const foldsIntoList = frameless && fieldList !== null;
   const [copiedField, setCopiedField] = React.useState<string | null>(null);
   const [visibleCount, setVisibleCount] = React.useState<number | undefined>(undefined);
   // objectstack#25883 — "Show N empty fields" is the reader's choice for the
@@ -553,7 +547,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   // keeps the hide.
   const allFieldsEmpty = section.fields.length > 0 && filledCount === 0;
   const readerShowsEmpty = !isPrintPage && (foldsIntoList ? fieldList?.showEmpty === true : showEmptyOverride);
-  const hideAllEmptySection = section.hideEmpty === true && allFieldsEmpty && !isEditing && !readerShowsEmpty && !tabFace;
+  const hideAllEmptySection = section.hideEmpty === true && allFieldsEmpty && !isEditing && !readerShowsEmpty;
 
   // objectui#13386 (ruling C, batch #7 item 4, maintainer 2026-10-23) — what a
   // KEPT all-empty section draws for a reader: its heading plus ONE fold row,
@@ -574,7 +568,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   // renders every row as an input (the ruling leaves it unchanged), and a print
   // page prints every declared row with no toggle (objectui#12717).
   const foldAllEmptySection =
-    !foldsIntoList && !tabFace && allFieldsEmpty && !hideAllEmptySection && !isEditing && !isPrintPage;
+    !foldsIntoList && allFieldsEmpty && !hideAllEmptySection && !isEditing && !isPrintPage;
 
   // The all-empty hide yields to the reader's "show empty fields" choice
   // (objectstack#36593, above); that choice is one per object and reaches
@@ -997,35 +991,6 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
       ? t('detail.clickToEdit', { defaultValue: 'Click to edit' })
       : t('detail.editInlineHint');
     const isCopied = copiedField === field.name;
-
-    // objectstack#40473 — a long-text field's tab draws its one field as the
-    // tab's face: no label, an empty state with an Add action, an Edit action
-    // over a filled value, both opening this field's own in-place editor.
-    if (tabFace && !(isEditing && fieldEditable)) {
-      return (
-        <LongTextFieldTabFace
-          key={field.name}
-          fieldName={field.name}
-          label={fieldLabelText}
-          empty={!hasCellValue(value)}
-          content={displayValue}
-          canEdit={editsInPlace && !isEditing}
-          onEdit={enterEdit}
-          editor={
-            inPlace && inPlaceWriter ? (
-              <FieldInPlaceEditor
-                name={field.name}
-                field={enrichedField}
-                record={data}
-                writer={inPlaceWriter}
-                label={fieldLabelText}
-                onClose={() => closeInPlace(field.name)}
-              />
-            ) : null
-          }
-        />
-      );
-    }
 
     // iOS-style grouped-inset row (mobile, read mode): label left, value right,
     // hairline-separated rows inside the section card. The native-feeling

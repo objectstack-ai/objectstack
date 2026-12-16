@@ -101,6 +101,7 @@ export const ko: TranslationData = {
       },
       _sections: {
         basic: { label: '문서' },
+        content: { label: '본문' },
       },
     },
   },
