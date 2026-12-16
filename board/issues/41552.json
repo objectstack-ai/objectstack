@@ -2,8 +2,8 @@
   "number": 41552,
   "kind": "issue",
   "title": "Line grid: untouched seeded lines look counted while the subtotal leaves them out",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,24 @@
   "labels": [
     "area:ux",
     "bug",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "zhuangjianguo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T01:01:49Z",
-  "updated_at": "2026-12-16T01:15:02Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-16T07:08:44Z",
+  "closed_at": "2026-12-16T07:08:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41552",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ① product defect, reproduced · Source: fleet (L1 REWORK 7753318576 on PR #41548 for #41424; evidence round report 7753623294; shot `1-before-edit.png` in the project evidence folder `objectstack-41424/`)\nDedupe: searched open issues for `untouched line muted`, `initialRows default visual` — no card.\nIf-never-done: shipped-text — on a create form whose line grid seeds `initialRows`, untouched lines show their default amount (US$10 each) above a 小计 / 合计 of US$0.00, with nothing marking them as not counted, so the form reads as miscalculating.\n\n## What\nAfter #41424, seeded lines the user has not touched are (correctly) left out of the subtotal and the stored total, but the grid draws them exactly like counted lines.\n\n## Fix\nDraw an untouched seeded line visibly as not-yet-counted (muted row, or a one-line hint under the grid) in the master-detail / line grid renderer, with a pin; no change to what is counted or stored.\n\n## Done when\nOn the showcase invoice New dialog, untouched seeded lines read as not counted, and a line becomes normal once edited."

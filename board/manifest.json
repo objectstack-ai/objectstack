@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repo": "objectstack-ai/objectstack",
-  "generated_at": "2026-12-16T02:19:23.466Z",
+  "generated_at": "2026-12-16T08:22:32.727Z",
   "walk_phase": "incremental",
   "walk": {
     "open_set": {
@@ -11,8 +11,8 @@
     },
     "delta": {
       "complete": true,
-      "cursor": "2026-12-16T02:03:32.313Z",
-      "since": "2026-12-15T20:04:48.420Z",
+      "cursor": "2026-12-16T08:06:46.723Z",
+      "since": "2026-12-16T02:03:32.313Z",
       "slice": 300
     },
     "history": {
@@ -20,28 +20,28 @@
       "cursor": "2026-09-23T20:24:00Z"
     }
   },
-  "since": "2026-12-15T20:04:48.420Z",
-  "since_reason": "incremental from the previous run's next_since (2026-12-15T20:04:48.420Z)",
-  "next_since": "2026-12-16T02:03:32.313Z",
+  "since": "2026-12-16T02:03:32.313Z",
+  "since_reason": "incremental from the previous run's next_since (2026-12-16T02:03:32.313Z)",
+  "next_since": "2026-12-16T08:06:46.723Z",
   "resume": null,
   "counts": {
-    "issues_open": 443,
-    "issues_closed": 18724,
+    "issues_open": 441,
+    "issues_closed": 18731,
     "issues_transferred": 14,
-    "pulls_open": 38,
-    "pulls_closed": 20218,
-    "records": 39437
+    "pulls_open": 41,
+    "pulls_closed": 20230,
+    "records": 39457
   },
   "board": {
-    "open_issues_count": 414,
-    "open_pull_requests": 33,
-    "read_at": "2026-12-16T02:19:22.625Z"
+    "open_issues_count": 415,
+    "open_pull_requests": 36,
+    "read_at": "2026-12-16T08:22:31.617Z"
   },
   "count_check": {
     "verdict": "ok",
     "reason": null,
-    "expected": 381,
-    "archived": 443,
+    "expected": 379,
+    "archived": 441,
     "shortfall": 0,
     "surplus": 0,
     "gone_ledger": 62,
@@ -52,10 +52,10 @@
     "pending_since": null,
     "reason": null
   },
-  "requests": 177,
+  "requests": 135,
   "run": {
-    "numbers_read": 81,
-    "files_written": 152,
+    "numbers_read": 58,
+    "files_written": 107,
     "walk_complete": true,
     "open_set_completed_here": false,
     "delta_ran": false,
@@ -64,34 +64,18 @@
     "blank_pages_reasked": 0,
     "reconcile": {
       "first": {
-        "verdict": "surplus",
-        "expected": 381,
-        "archived": 445,
+        "verdict": "ok",
+        "expected": 379,
+        "archived": 441,
         "shortfall": 0,
-        "surplus": 2
+        "surplus": 0
       },
-      "listed": 414,
-      "candidates": 10,
+      "listed": 415,
+      "candidates": 6,
       "left": 0,
       "reread": [
         {
-          "number": 41472,
-          "state": "closed"
-        },
-        {
-          "number": 41515,
-          "state": "closed"
-        },
-        {
-          "number": 41522,
-          "state": "closed"
-        },
-        {
-          "number": 41539,
-          "state": "closed"
-        },
-        {
-          "number": 41545,
+          "number": 40249,
           "state": "closed"
         }
       ],
@@ -121,7 +105,7 @@
       "unreadable": [],
       "blank_pages_reasked": 0,
       "reason": null,
-      "wrote": 10,
+      "wrote": 2,
       "cut_short": false
     }
   }

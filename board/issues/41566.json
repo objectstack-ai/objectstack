@@ -1,0 +1,36 @@
+{
+  "number": 41566,
+  "kind": "pull_request",
+  "title": "fix(app-shell): authored inlineColumns keep the child row form under the grid default",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T05:13:48Z",
+  "updated_at": "2026-12-16T07:21:37Z",
+  "closed_at": "2026-12-16T07:21:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-16T07:21:35Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41566",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9E6jJKn79oX7rsZ7gMqfV1G)_\n\nFixes #41561\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:在父记录的新建/编辑表单里,声明了显示列的明细表,当明细的可填字段比表格列多时,每行恢复展开表单,列外的字段又能从父表单里填写;表格的列不变,声明为逐行表单的明细照旧显示完整表单。\n- 为什么做:修复上一轮「明细默认用表格」改动带来的回退,属于明细表布局专题。\n- 出错会怎样:最坏是声明了显示列的明细行多出或少了一个展开按钮,不影响保存的数据,可以直接撤回。\n- 要你做什么:无\n\n## What changes\n- `attachInlineSubforms` (app-shell `MetadataProvider.tsx`): when the child's relationship authors `inlineColumns` and the resolved mode is `'grid'`, the placed entry now carries `formFields` from the spec's `deriveInlineRowFormFields` (the rule `deriveFormFields` in plugin-form wraps) beside the columns, which stay exactly as authored. The renderer's kept-as-authored branch keeps an entry's own `formFields`, so `isInlineRowFormOffered` offers the row form again when the child has more row-form fields than the grid has columns. That check is a count comparison (`formFields.length` against `columns.length`), not a per-field one; see Acceptance notes.\n- A relationship that declares `inlineEdit: 'form'` gets no `formFields`, so its row editor stays the child's full ObjectForm, as before this PR and as the ADR-0035 note from #41559 describes.\n- No `formFields` are added when `inlineColumns` is absent (the renderer derives them there, as before).\n- The default form factor stays `'grid'` (ruling Q2 of 7732150933); R16 is not relaxed; `MasterDetailForm.tsx` is untouched.\n- Stale comments: the `resolveInlineMode` call site and the `attachInlineSubforms` docblock now say absent = `'grid'`; the 「这种还是应该以主动声明为准」 quote in `deriveMasterDetail.ts` and R16 (`data-model-rules.ts`, comment only, the message carries no attribution) is attributed to the maintainer's 2026-12-15 06:07Z words as #41400 records them; the `po_vec` fixture comment in `inlineRowForm.specSource-11428.test.tsx` no longer says \"smart default\".\n- The helper is imported from `@objectstack/spec/browser-safe` rather than plugin-form: `deriveFormFields` is not on the side-effect-free `@object-ui/plugin-form/core` subpath, and the package root registers renderers, so importing it there would pull the form renderers into the shell chunk. Same rule, same answer.\n\n## Tests\n<details><summary>Pins (head 6c01e949c5)</summary>\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/app-shell/src/providers/__tests__/MetadataProvider.inlineColumnsRowForm-41561.test.tsx` -> Tests 4 passed (4). New pin: `inlineColumns` + `inlineEdit: 'form'` -> mode `'form'`, columns as authored, no `formFields`.\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/app-shell/src/providers/` -> Test Files 43 passed (43), Tests 407 passed (407).\n- Ablation, form case: the `inlineMode === 'grid'` condition replaced by `true` on disk -> the new form pin reds (`adds no formFields under a declared inlineEdit: form ...`, 1 failed / 3 passed); restored from a byte copy.\n- Ablation, grid case (previous round, unchanged code path): the `formFields` leg removed -> the file reds 2 of 3; restored byte-identical.\n- `pnpm --filter @object-ui/app-shell run type-check`: exit 0.\n</details>\n<details><summary>Showcase invoice_line reading</summary>\n\n`showcase_invoice_line` authors seven `inlineColumns` (product, description, service_start, quantity, unit_price, receipt, amount). `deriveInlineRowFormFields` over the compiled showcase `objectstack.json` gives the same seven names, so `isInlineRowFormOffered` answers false: 7 is not more than 7. It does not gain the expand control. Browser check on the booted showcase, Create Invoice, Add line: 0 `Open row` buttons.\n</details>\n\n## Screenshots\n`41561-inline-columns-row-form-1280.png` (1280 wide, deviceScaleFactor 2), in the seat's card folder `objectstack-seat-os-steve/card-41561/screenshots/`. Showcase booted with `objectstack dev --ui --seed-admin`, console built from this branch. The fixture is a local, uncommitted narrowing of `showcase_invoice_line.inlineColumns` to five columns (service_start and receipt dropped), since no showcase child as committed has more row-form fields than columns. Create Invoice, Add line, Open row: the row form shows Service Start (focused) and Receipt, the two fields outside the grid's columns.\n\n## Acceptance notes\n- count-rule finding: #41570, filed by the seat. `isInlineRowFormOffered` compares counts, so a child whose columns include a field the row form excludes (for example a computed column) can have equal counts and still leave a row-form field outside the columns unreachable.\n- `MetadataProvider.merge.test.ts` still carries a fixture comment \"the form factor picked by shape\" for `invoice_part`; it is outside this claim's file surface and is left for a later touch (carrier: none).\n\n## Verification\nRead first: `MetadataProvider.tsx` `attachInlineSubforms` (the `inlineMode` const and the `inlineColumns` spread), then the new test file.\nTwo-minute check: in showcase, narrow `showcase_invoice_line.inlineColumns` to five entries, open Create Invoice, add a line: the row shows the expand control, and it opens a form with Service Start and Receipt.\n\n<details><summary>Local gates (dispatch-gates --ran, head 6c01e949c5)</summary>\n\n`dispatch-gates --ran`: 73 derived families accounted for, 73 run, 0 NOT MEASURED (a derived zero: all 73 recorded an exit code, all exit 0). `pnpm --dir ui exec vitest run scripts/`: Test Files 173 passed, 2 skipped. Gates ran on tree c0a366ac21, which has the same tree hash as the pushed head 6c01e949c5 (the merge was redone after a commit trailer was reworded).\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPcf7n2BxF64fQjVko)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPcf7n2BxF64fQjVko -->\n\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 41558,
+  "kind": "pull_request",
+  "title": "fix(mobile): app-shell worker serves cached assets under Vary: Origin",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T02:57:56Z",
+  "updated_at": "2026-12-16T03:47:01Z",
+  "closed_at": "2026-12-16T03:46:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-16T03:46:58Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41558",
+  "body": "Fixes #41536\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：浏览器里的控制台在第二次及以后打开时，直接用已缓存的页面文件，不再每次都把三百多个文件重新下载一遍。\n- 为什么做：控制台离线缓存一直只写不读，这是“工作室页面偶发整页空白”那张急卡怀疑的诱因。\n- 出错会怎样：最坏是某个文件仍走网络下载，与今天的行为相同；撤回这次合并即可恢复原样。\n- 要你做什么：无\n\n## What changes\n\nThe Console's `'app-shell'` service worker (`ui/packages/mobile/src/serviceWorkerSource.ts`) looked hashed assets up by the page's request (`cacheFirst`), while the page-posted `cache-urls` message handler stored and looked them up by bare URL. A module request carries `Origin`, and vite preview answers `Vary: Origin`, so the two keys never matched. In Chromium, which keeps one entry per URL, each writer replaced the other's entry, so every load fetched about 300 assets over the network again and the cache never served one.\n\nNow every entry is keyed by its URL string (`cacheFirst`, `networkFirst`, message handler) and every lookup passes `ignoreVary: true`. Either half alone closes the gap; both together keep one entry per URL, whichever writer put it. `networkFirst` takes the same keying because it is the same defect class in the same file: its offline fallback missed entries the message handler had stored.\n\nThe #41189 e2e case and its budgets are unchanged.\n\n## Tests\n\nThe worker suite's fake Cache API now models `Vary` matching and both put semantics: the specification's (a put replaces only Vary-matching entries) and Chromium's (one entry per URL). Three new pins in `serviceWorkerSource.test.ts`, under the describe block for `Vary: Origin`:\n\n- a reload fetches nothing it holds (each load = page module requests with `Origin`, then the `cache-urls` post), under both put models;\n- the message handler skips what the page already cached, and the page reads what the handler cached;\n- `networkFirst` serves offline the copy the message handler cached by URL.\n\n<details><summary>Unit run and ablation, head ae4e1af7</summary>\n\n- `pnpm --filter @object-ui/mobile test`: Test Files 9 passed, Tests 168 passed. `type-check` (tsc plus `tsconfig.test.json`, which lists the test file): exit 0. os-verify-lock VERDICT command-exit 0.\n- Ablation: with the fix committed, `serviceWorkerSource.ts` was restored to the base blob (3240af74), and the single file ran 4 failed, 25 passed. Under the Chromium model the reload pin read `expected [ 4, 4, 4 ] to deeply equal [ 2, 0, 0 ]`. After `git checkout HEAD` the restored blob equalled HEAD (d0237161), with empty `git diff HEAD` and clean status. Green on HEAD: 29 passed.\n\n</details>\n\n<details><summary>Live fetch counts: Live E2E UI-style stack (start-backend.sh plus vite preview, Console built with VITE_BASE_PATH=/)</summary>\n\nOne Console build, two previews. The before worker was regenerated from the base source with the same build id and precache list. The after worker was regenerated from HEAD and is byte-identical to the built one. Each arm used one fresh Chromium context and 5 identical loads of the showcase flow list. Counted per load: the worker's own network fetches.\n\n| load | before (base) | after (this PR) |\n|---|---|---|\n| 1 (install + precache) | 247 | 247 |\n| 2 | 514 | 118 (the 117 files load 1 never cached, plus the navigation) |\n| 3 | 319 | 1 (the network-first navigation; 0 assets) |\n| 4 | 319 | 1 (0 assets) |\n| 5 | 319 | 1 (0 assets) |\n\nBoth arms: 362 page asset answers per load came from the worker, and the cache held 363 entries, all distinct URLs. Before reproduces the #41189 diagnosis (247/512/319/319).\n\n</details>\n\n<details><summary>A/B over the #41189 probe: 100 single-core loops per arm</summary>\n\nBackend, both previews and the browser were pinned to core 0. Each loop used a fresh context and ran the first four gotos of the target case (data, access, automations, ~org/automations), with a 15 s wait on each title.\n\n| arm | loops | blank pages | loops with aborted asset requests | aborted asset requests | ~org title p50 / p90 / max |\n|---|---|---|---|---|---|\n| before | 100 | 0 | 7 (1, 5, 13, 16, 16, 29, 40) | 120 | 2807 / 3000 / 4936 ms |\n| after | 100 | 0 | 0 | 0 | 1787 / 1890 / 2225 ms |\n\nNeither arm produced a blank page. At the diagnosis's 2-in-109 base rate, 100 loops cannot tell the blank-page rates apart. The worker-handled asset aborts, the mechanism the diagnosis named, went from 7 of 100 loops to 0. One extra after-arm row is excluded: it was killed at 1.2 s by a session restart, before any timeout could fire. The raw rows keep it.\n\n</details>\n\n## Acceptance notes\n\n- Read first: (1) `serviceWorkerSource.ts`, the `MATCH` constant and the three `key` lines. Risk: a request whose URL carries a query now shares no key with a different query, the same as before. (2) The test fake's `varyMatches` and `store1`. Risk: the fake now decides what red means. (3) The changeset.\n- Two-minute check: `pnpm --filter @object-ui/mobile exec vitest run --root ../.. packages/mobile/src/__tests__/serviceWorkerSource.test.ts` should print 29 passed.\n- Not measured: production server headers. This PR does not depend on them, because the keying holds whether or not the server sends `Vary`.\n\n## Verification\n\nDerived gates (`dispatch-gates --commands`, head ae4e1af7): 50 derived; 45 run, 5 NOT MEASURED, 0 unrun.\n\n- Not measured, 4 families: `check-adr-0087-registration --self-test`, `pnpm --dir ui exec vitest run scripts/`, `check:changeset-gate-self-tests` and `check:query-options-erasure` hit a 240 to 300 s timeout on the shared box. This diff does not feed them; CI runs them.\n- Not measured, 1 family: `check:dual-build-cjs-loads` exited 3 because a prerequisite was missing (packages not built locally).\n- `check:dts-closure` exited 1. The cause is local: the Console was built with `vite build` alone, as the Live E2E UI job does, so `plugin.d.ts` was never emitted. CI builds it in full.\n- Every other derived family exited 0.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Lft5DjpuS6UUCEFSueBAGU)_\n"
+}

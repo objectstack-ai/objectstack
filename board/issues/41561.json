@@ -1,0 +1,36 @@
+{
+  "number": 41561,
+  "kind": "issue",
+  "title": "Child table with authored inlineColumns lost its row form under the grid default: fields outside the columns cannot be entered from the parent form",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-16T03:19:51Z",
+  "updated_at": "2026-12-16T08:09:16Z",
+  "closed_at": "2026-12-16T07:21:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41561",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nSource: L2 review of PR #41559 (7757946791), item (1). It is a regression from merged PR #41527, which applied the layout ruling 7732150933 Q2 (grid by default) on #41407.\n\n## Problem\n- A relationship that declares `inlineColumns` now renders as a grid by default, and that grid has no row form.\n- Fields outside the declared columns can no longer be entered from the parent form.\n- Before #41527, the child's shape gave such a table the full form.\n\n## Options\n- Relax R16.\n- Give a child table with authored `inlineColumns` a row form for its remaining fields.\n\nThe zone should pick the one that keeps \"layout is declared on the parent\". If either option changes what the maintainer ruled, the seat takes it to him.\n\n## Stale comments to fix in the same PR\n- MetadataProvider.tsx: the comment above `inlineMode: resolveInlineMode(...)` still says \"falling back to the smart default by child shape\".\n- deriveMasterDetail.ts (above resolveInlineMode) and data-model-rules.ts (R16) attribute the words 「这种还是应该以主动声明为准」 to ruling Q2. Those words are not in record 7732150933, which records the Q1–Q5 rulings. Re-attribute them to the maintainer's 12-15 06:07Z message (#41400) or drop the quote.\n\nSuggested: p2 (regression in a shipped layout topic), zone ost-L."
+}

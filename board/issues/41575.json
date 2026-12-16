@@ -1,0 +1,33 @@
+{
+  "number": 41575,
+  "kind": "pull_request",
+  "title": "fix(spec): offer the inline row form when a form field is missing from the columns, by name",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:data",
+    "protocol:ui",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T08:06:53Z",
+  "updated_at": "2026-12-16T08:16:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41575",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9E6jJKn79oX7rsZ7gMqfV1G)_\n\nFixes #41570\n\nClause-②: yes (semantic: the exported `isInlineRowFormOffered` answers by field name, not count; no accept set or signature changes)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:明细子表在网格模式下,只要整行表单里有一个字段不在网格列里,该行就会出现\"展开整行表单\"按钮;现有示例应用里没有任何一张子表因此新增按钮。\n- 为什么做:属于内联明细表的布局专题;此前按字段个数比较,计算列占位时会让某个可填字段既不在网格里也打不开整行表单。\n- 出错会怎样:最坏情况是某张子表多出或少出一个展开按钮,不丢数据、不影响保存,撤回本改动即恢复原判定。\n- 要你做什么:无。\n\n## What changes\n\n- `isInlineRowFormOffered` (`packages/spec/src/data/inline-grid-columns.ts`) now returns true when `inlineMode` is `'form'`, or when any row-form field's name is missing from the columns' names. It used to compare counts (`formFields.length > columns.length`), so a grid column the row form leaves out (a computed `total`) could keep the counts equal while a form field (`notes`) was still missing from the grid, and that field could not be entered from the row. Entries of either list are read as a name: a string is the name, an object is read by its `name` key; an entry naming no field is skipped. Signature unchanged.\n- Caller shapes checked: `MasterDetailForm.tsx` passes `d.columns` as `GridColumn[]` (`{ name, ... }`, from `hydrateColumns` / `deriveColumns`) and `d.formFields` as `string[]` (from `deriveFormFields`); lint passes authored `columns` (name-keyed objects) or `deriveInlineGridColumns` output (`{ name }`), and `formFields` as authored strings or `deriveInlineRowFormFields` output; `inlineRowForm.specSource-11428.test.tsx` passes `{ name, label, type }` columns and string form fields. All are read by name. `MasterDetailForm.tsx` is not touched.\n- `packages/lint/src/validate-field-consumers.ts`: docblocks of `creditDerivedRowForm` and `creditAuthoredRowForm` now state the by-name comparison; code unchanged (it already feeds the spec predicate). An authored `formFields` list naming a field no grid column draws is now credited `display`, even when the list is not longer than the grid.\n- Visible effect on shipped examples: none. Probed with the built predicate over every shipped inline child (`showcase_invoice_line` with its authored 7 `inlineColumns`, `showcase_expense_line`, crm `opportunity_line_item`, all `grid`): each child's derived row-form fields equal its columns by name, so old rule and new rule both answer `false`. The `form`-factor children (`showcase_task`) are offered under both rules. So 0 shipped children newly gain the row-expand control.\n\n## Tests\n\n<details><summary>spec: new pins and ablation</summary>\n\n- `packages/spec/src/data/inline-grid-columns.test.ts`: the card's example (columns `[qty, price, total]`, `total` computed, row-form fields `[qty, price, notes]` -> offered, both literal and via `deriveInlineRowFormFields` on a child with a `formula` total); equal sets (any order) -> not offered; `'form'` -> offered; fewer form fields than columns but one missing -> offered; string / object / unnamed entries.\n- `pnpm --filter @objectstack/spec test`: `Test Files 956 passed (956)`, `Tests 30284 passed | 12 todo`.\n- Ablation (old count rule swapped in through `scripts/ablation-replace.mjs`, anchor 1 -> 0, marker grep 1, restored, `git diff HEAD` empty): `Tests 2 failed | 25 passed (27)`; failing: `equal counts do not hide a form field the grid lacks...` and `reads a string entry as the name...`, both `expected false to be true`.\n\n</details>\n\n<details><summary>lint</summary>\n\n- `packages/lint/src/validate-field-consumers.test.ts`, position 3: the three cases whose fixture relied on the count (one or two form fields against two columns, not among them) now assert the by-name answer; new pins: `inlineMode: grid` with `[qty, notes]` against columns `[qty, name]` (equal counts) is offered and `notes` credited; a list the columns already draw is not offered and adds nothing; against a derived grid, `['notes']` is offered and `['qty']` is not.\n- `pnpm --filter @objectstack/lint test` (after building spec): `Test Files 276 passed (276)`, `Tests 10908 passed | 5 skipped`. `pnpm --filter @objectstack/lint typecheck` and `pnpm --filter @objectstack/spec typecheck`: exit 0.\n\n</details>\n\n## Acceptance notes\n\n- `packages/spec/liveness/field.json` (row `inlineColumns`) still describes the offer condition as \"more `formFields` than `columns`\" at the objectui pin `31971ff1e28f`. It records what that pinned renderer applied, so it is left as is; the claim's file surface does not include it.\n\n## Verification\n\nRead first: `packages/spec/src/data/inline-grid-columns.ts` (`isInlineRowFormOffered`, `entryName`), then the position-3 block of `packages/lint/src/validate-field-consumers.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/data/inline-grid-columns.test.ts` shows `27 passed`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPcf7n2BxF64fQjVko\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPcf7n2BxF64fQjVko -->\n"
+}

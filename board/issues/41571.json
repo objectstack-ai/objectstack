@@ -1,0 +1,35 @@
+{
+  "number": 41571,
+  "kind": "pull_request",
+  "title": "test(e2e): name Access Overview in the admin Setup menu live spec",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T06:45:11Z",
+  "updated_at": "2026-12-16T07:27:38Z",
+  "closed_at": "2026-12-16T07:27:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-16T07:27:36Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41571",
+  "body": "Fixes #41569\n\n## 维护者速读\n\n- 用户无感:只改夜间实机测试里管理员「访问与共享」菜单的期望清单,产品界面不变。\n- 夜间实机测试自上次新增「访问概览」菜单项后每晚变红,这次让测试认得这个有意加入的菜单项。\n- 改错只会让夜间这一项测试继续变红,不影响任何用户,可直接撤回。\n- 无\n\n## What changes\n\nThe Setup navigation live spec (`ui/e2e/live/helpers/setup-nav-39060.ts`) lists the admin role's `Access & Sharing` group exactly. PR #41509 (#41282) put a new entry first in that group on purpose: `nav_access_overview`, label `Access Overview`, gated on `studio.access` (`packages/platform-objects/src/apps/setup-nav.contributions.ts`). The admin's exact list now names it first. `exact` stays as it is, and no case is skipped or deleted.\n\nOther roles: neither the auditor (its authored set is exactly `setup.access` + `view_all_audit_log`) nor the department administrator (`organization_admin`, which `default-permission-sets.ts` says deliberately withholds `studio.access`) holds `studio.access`. Their exact `Access & Sharing` lists stay as they are. They already fail if the entry ever leaks to them.\n\n## Tests\n\nLive, the way `examples/app-showcase/test/console-live-specs.live.test.ts` runs it: the workspace backend (`ui/e2e/live/ci/start-backend.sh`, this tree's built CLI serving the showcase, fresh sqlite), the Console built with `VITE_BASE_PATH=/` and served by `vite preview`, then `playwright test --config=playwright.live.config.ts setup-nav-39060.spec.ts setup-nav-39060-phone.spec.ts`. Both admin desktop and admin phone ran.\n\n<details><summary>Red: the base helper (97a0948b95) on a fresh backend: 2 failed, 16 passed</summary>\n\n```\n  ✘   1 [chromium] › Setup navigation, admin, phone › shows the groups and entries its gates allow, and none they withhold\n  ✘  10 [chromium] › Setup navigation, admin, desktop › shows the groups and entries its gates allow, and none they withhold\n    - Expected  - 0\n    + Received  + 1\n    +     \"Access Overview\",\n  2 failed\n  16 passed (57.0s)\n```\n</details>\n\n<details><summary>Green: this head (6b7fe099) on a fresh backend: 18 passed</summary>\n\n```\n  18 passed (51.5s)\n```\n</details>\n\n## Acceptance notes\n\n- The spec does not survive a rerun on a reused backend. A second run against the same backend reported an extra `Recent` group on admin desktop. The first run's palette and entry visits left that state behind. A fresh backend (which the nightly and the Live E2E lane always boot) passes 18 of 18. This is test hygiene, not a product defect. Not filed.\n\n## Verification\n\nRead first: `ui/e2e/live/helpers/setup-nav-39060.ts`, the admin `Access & Sharing` list (the only hunk).\n\nTwo-minute check: the next nightly `test-nightly-tiers` run on main no longer names `console-live-specs.live.test.ts`. Locally, the playwright command above on a fresh backend shows `18 passed`.\n\nLocal gates (dispatch-gates --commands, 15 derived, 15 run, each exit 0, reconciled with `--ran`) at 6b7fe099. No changeset: `ui/e2e/**` ships in no package (`skip-changeset`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DjpuS6UUCEFSueBAGU\n"
+}
