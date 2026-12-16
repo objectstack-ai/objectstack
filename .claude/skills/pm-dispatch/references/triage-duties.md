@@ -27,7 +27,7 @@
 - 窗内无锚红当轮立锚卡、照首触定级,转绿照立并点名承修卡;逾 90 分钟无记录记明断档;main-red 锚卡由席位先立先派,首触事后补作记录级:可改域,⛔ 不改动作,在飞照补;锚卡关闭同轮照 project-forms.md 敲门,一 PR 一敲;敲门数进轮次记录。
 - 主干全量红与确定性队列红首触定 p0(锚卡、根因卡、full-run 卡);flake 锚卡判确定性才升。
 - 例外:一签名 2h 内踢 ≥2 独立 head 组的队列 flake 即 p0;修复合入关卡,2h 无新踢按上行定。须失败用例 `main` 已有;一 PR 后叠组算一 head,其新红测试即出队;计数插队见 `lanes/queue.md`。
-- 车道席自分诊三例,限本车道卡、认领前做:① 卡挡自有在飞(认领卡/PR/落地/拆分链),可首触定 p1/p2,须证据:卡上引具名失败 check/run、复现读数或 pin 测试;② 自立且留本车道卡,立卡同轮首触 area、type、级(`filing-gate.md`)、size 与审计;③ `card-pick.mjs` 报 `no triage audit` 而已带 area、type、级 ⇒ 只补审计,⛔ 不改级;记录 = 车道签名下英文 `Triage:` 首行审计,行首 `Ruling-ref:` 引本例外裁决原话,末行 `Review: triage`;⛔ 不改 `domain:*`、不定 p0(归 main-red)、不碰人工地板、cloud 卡与决策箱卡,不关卡(答 `nothing` 者由下条复审照首触序关)。
+- 车道席自分诊三例,限本车道卡、认领前做:① 卡挡自有在飞(认领卡/PR/落地/拆分链),可首触定 p1/p2,须证据:卡上引具名失败 check/run、复现读数或 pin 测试;② 自立且留本车道卡,立卡同轮首触 area、type、级(`filing-gate.md`)、size 与审计;③ `card-pick.mjs` 报 `no triage audit` 而已带 area、type、级 ⇒ 只补审计,⛔ 不改级。记录 = 车道签名下英文 `Triage:` 首行审计,行首 `Ruling-ref:` 引本例外裁决原话,末行 `Review: triage`;⛔ 不改 `domain:*`、不定 p0(归 main-red)、不碰人工地板、cloud 卡与决策箱卡,不关卡(答 `nothing` 者由下条复审照首触序关)。
 - 分诊每轮复审上轮以来末行 `Review: triage` 的记录,回帖行首 `First-touch review:` 接 `confirmed`、`re-graded pN — 理由`、`closed — 理由`(答 `nothing` 且不留,同笔关卡)或`returned — 未过项`(⛔ 不写标签,认领席释放),并做跨车道四查(路由、cloud、查重并卡、决策箱);复审前席位定级有效;分诊定级轮读车道 `Suggested-grade:` 行:是输入不是定级,确认或改判,不采纳给理由。
 - 分类动作每张三选一,外加一修复通道;裁定写方向、给六态之一。
 - 日对账 fire 读 `check-half-states` 阻塞与决策诸行,照 `state-machine.md` 处置;卡号进轮次记录。
