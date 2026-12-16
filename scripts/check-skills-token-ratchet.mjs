@@ -3438,7 +3438,24 @@ export const CEILINGS = new Map([
   // another, so the remainder is raised at the measurement under ruling 6513306068 letter B
   // 「A:先削重复,余额按实测提高」: 2516 -> 3694 bytes (+1178) -> 924 tokens, zero headroom.
   //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(3694 / 4)
-  ['skills/objectstack-ai/references/agents.md', 924],
+  // RAISED 924 -> 1062 (#41531): the page said "No other chain bound exists yet", which stopped
+  // being true when the chain bounds of ADR-0165 D6 landed. It now names what main ships: a run's
+  // write, directly or through a hook, flow or approval step, does not start that agent again; a
+  // chain holds at most five runs; a save that a bound stops is handed to the host as a refusal; a
+  // decision that names a person (signed-in session or action link) ends the chain and one by API
+  // key keeps it; the cap is per chain and a person's edit starts a chain for each agent it
+  // triggers, so two agents on one object answer each other for up to ten runs on each edit (the
+  // count D6 gives; the bullet first said "up to that cap on each edit", which read as five); and
+  // what still needs a `condition` (those two agents, and a chain that spreads across records,
+  // which no bound here covers). PAID DOWN FIRST in this file: the replaced sentence itself
+  // (-183 bytes; its `condition` advice closes the new bullet), and "Every other key may be
+  // omitted." (-34 bytes; home: the same bullet's "**Required**: `name`, `label` and
+  // `instructions`", which says it by listing the three). No other line on the page restates
+  // another, so the remainder is raised at the measurement under ruling 6513306068 letter B
+  // 「A:先削重复,余额按实测提高」: the new bullet is 771 bytes against those 217, 3694 -> 4248
+  // bytes (+554) -> 1062 tokens, zero headroom.
+  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(4248 / 4)
+  ['skills/objectstack-ai/references/agents.md', 1062],
 
   // ── 2026-10-26 the objectui bundle joins the catalog — decision C, #25832 ──
   // The maintainer ruled (decision C, 2026-10-25, recorded as item 17d of the
