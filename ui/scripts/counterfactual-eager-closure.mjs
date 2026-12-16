@@ -222,6 +222,11 @@ async function main() {
     candidates.map((c) => [c, allSaving - saving(candidates.filter((x) => x !== c))]),
   );
 
+  // The load-bearing set: every cut whose omission from "all" costs ≥ 1 KiB.
+  // Does cutting ONLY these reach the cliff, and what do the rest add on top?
+  const loadBearing = candidates.filter((c) => leaveOneOut[c] >= PLATEAU);
+  const loadBearingRun = build(loadBearing);
+
   const order = [];
   let chosen = [];
   let cumulative = 0;
@@ -249,12 +254,15 @@ async function main() {
   const rows = [];
   for (const c of candidates) {
     const g = graph.readers[c];
-    const work = await analyseReaders(c, g.rendered.length ? g.rendered : g.reachable);
+    // Every statically reachable reader holds the graph: rolldown's `$initial`
+    // is decided before tree-shaking, so a reader the bundle later drops still
+    // pins its spec modules into the eager `vendor-objectstack` chunk.
+    const work = await analyseReaders(c, g.reachable);
     const step = order.find((o) => o.add === c);
     rows.push({
       subpath: c,
-      eagerReaders: g.rendered.length,
-      eagerReachable: g.reachable.length,
+      eagerReaders: g.reachable.length,
+      eagerRendered: g.rendered.length,
       singleSavingB: singles[c],
       leaveOneOutB: leaveOneOut[c],
       order: step.step,
@@ -282,6 +290,7 @@ async function main() {
       guardTrips: base.guardTrips,
     },
     candidates,
+    loadBearing: { cuts: loadBearing, gzip: loadBearingRun.gzip, savingB: base.gzip - loadBearingRun.gzip, zodEager: loadBearingRun.zodEager },
     rows,
     all: { ...all, savingB: allSaving },
     allPlusZod: { ...allZod, savingB: base.gzip - allZod.gzip, zodRowB: all.gzip - allZod.gzip },
@@ -308,16 +317,17 @@ function renderMarkdown(r) {
   L.push('# Counterfactual first-load saving per spec subpath (objectstack#40029)', '');
   L.push(`Baseline (harness, no cut): **${fmt(r.baseline.gzip)} B gzip**, ${r.baseline.chunks}/${r.baseline.totalChunks} eager chunks, zod eager: **${r.baseline.zodEager ? 'yes' : 'no'}** (${r.baseline.zodEagerModules} modules), \`vendor-objectstack\` ${fmt(r.baseline.vendorObjectstackGzip)} B gzip.`);
   L.push(`Shipped config, same tree: ${fmt(r.plain.gzip)} B gzip, ${r.plain.chunks}/${r.plain.totalChunks} chunks (Δ ${fmt(r.baseline.gzip - r.plain.gzip)} B).`, '');
-  L.push('| Cliff order | Cut | Eager readers (rendered / reachable) | Names not served by browser-safe | of them `*Schema` | `.safeParse`/`.parse` · `.shape` · `.options` in readers | Single cut saving B | Only-this-cut B (all − all-but-it) | Marginal B | Cumulative B |');
+  L.push('| Cliff order | Cut | Eager readers (static-reachable / rendered in an eager chunk) | Names not served by browser-safe | of them `*Schema` | `.safeParse`/`.parse` · `.shape` · `.options` in readers | Single cut saving B | Only-this-cut B (all − all-but-it) | Marginal B | Cumulative B |');
   L.push('|--:|:--|--:|--:|--:|:--|--:|--:|--:|--:|');
   for (const row of r.rows) {
     const w = row.work;
     L.push(
-      `| ${row.order}${row.tieBreak ? '*' : ''} | \`${row.subpath}\` | ${row.eagerReaders} / ${row.eagerReachable} | ${w.blockingNames.length} (${w.filesWithBlocking} files) | ${w.schemaNameCount} | ${w.safeParse} · ${w.shape} · ${w.options} | ${fmt(row.singleSavingB)} | ${fmt(row.leaveOneOutB)} | ${fmt(row.marginalB)} | ${fmt(row.cumulativeB)} |`,
+      `| ${row.order}${row.tieBreak ? '*' : ''} | \`${row.subpath}\` | ${row.eagerReaders} / ${row.eagerRendered} | ${w.blockingNames.length} (${w.filesWithBlocking} files) | ${w.schemaNameCount} | ${w.safeParse} · ${w.shape} · ${w.options} | ${fmt(row.singleSavingB)} | ${fmt(row.leaveOneOutB)} | ${fmt(row.marginalB)} | ${fmt(row.cumulativeB)} |`,
     );
   }
   L.push('', `\\* plateau step: no remaining cut freed ≥ ${PLATEAU} B on its own; picked by the only-this-cut column.`, '');
   L.push(`- **All cuts:** ${fmt(r.totalAllCutsB)} B gzip leave the first load (${fmt(r.all.gzip)} B remain, ${r.all.chunks} eager chunks, zod eager: ${r.all.zodEager ? 'yes' : 'no'}, ${r.all.zodEagerModules} zod modules).`);
+  L.push(`- **Load-bearing cuts only** (only-this-cut ≥ ${PLATEAU} B: ${r.loadBearing.cuts.map((c) => `\`${c}\``).join(', ')}): ${fmt(r.loadBearing.savingB)} B (zod eager: ${r.loadBearing.zodEager ? 'yes' : 'no'}).`);
   L.push(`- **zod itself, after all cuts:** a further ${fmt(r.allPlusZod.zodRowB)} B (all cuts + zod: ${fmt(r.totalAllCutsPlusZodB)} B). zod stubbed alone, nothing else cut: ${fmt(r.zodAlone.savingB)} B.`);
   L.push(`- **Ruled lines (7754151888):** ≥ 307,200 B ⇒ continue; < 153,600 B ⇒ stop; between ⇒ report. All-cuts total ${fmt(r.totalAllCutsB)} B ⇒ **${r.line}**.`, '');
   L.push('Blocking names per cut (not served by `@objectstack/spec/browser-safe` as the same object):', '');
