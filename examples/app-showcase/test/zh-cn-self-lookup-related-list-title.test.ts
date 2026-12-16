@@ -4,7 +4,7 @@
  * Under zh-CN, the title of a self-lookup's related list is served translated.
  *
  * `showcase_business_unit.parent` points back at the same object, so a unit's
- * record page lists its child units. The console derives that list (the side
+ * record page lists its child units. The console derives that list (a
  * tab, or the body table a parent field group places) from the served
  * CHILD field's `relatedListTitle`, read off `GET /meta/object`; with no
  * translatable title it was headed by the object's own label, the same word

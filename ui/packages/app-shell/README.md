@@ -1450,7 +1450,7 @@ Below, two columns (one on a narrow page):
   (`approvalsInbox.snapshotChanged`) with its current value beside it. If the
   record cannot be read, nothing is marked and the card says so. Below the
   card, the record's child tables (owned `master_detail` children and
-  `relatedList: 'primary'` tables), read-only, with their CURRENT rows and a
+  lists a field group places as body tables), read-only, with their CURRENT rows and a
   note saying so: the snapshot keeps the record's own row only. Without the
   target object's definition, or with no snapshot, the record is not drawn.
   A request served with `payload_withheld: true` (its values not served to
