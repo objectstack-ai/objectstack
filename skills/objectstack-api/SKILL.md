@@ -69,7 +69,7 @@ other operation derives and is never declared (a declared one is stripped at par
 warning): `aggregate`, `export` and, where `searchable`, `search` (the global
 `GET /api/v1/search`) from `list`; `import` from `create` ∨ `update`; `history` from `get`
 ∧ `trackHistory`; `restore` and `purge` (trap 3) from `delete`; `upsert` from `create` ∧
-`update`, with no route: query by the external ID, then create or update through `/batch`.
+`update`, with no route: `/batch` `upsert`, keyed by `matchFields` (e.g. `['erp_ref']`).
 
 ## A declared endpoint
 
