@@ -20,6 +20,11 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { act, cleanup, render } from '@testing-library/react';
 import { useEffect, type ReactNode } from 'react';
 import { RegisterDeviceRequestSchema } from '@objectstack/spec/api';
+// The register request is judged by a schema module the registration loads with
+// `import()` (objectstack#40029). Importing it here loads it before any test, so
+// `settle()`'s fixed microtask flush measures the registration flow and not the
+// test runner's first, cold transform of that module.
+import '../specApiSchemas';
 import { AuthCtx, type AuthContextValue } from '../../../../packages/auth/src/AuthContext';
 import { useAuth } from '../../../../packages/auth/src/useAuth';
 import { resetBeforeSignOutForTests, runBeforeSignOut } from '../../../../packages/auth/src/beforeSignOut';
