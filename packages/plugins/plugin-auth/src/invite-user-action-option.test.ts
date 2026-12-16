@@ -41,6 +41,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+// Paid at collection, not inside a case's clock: the source reaches it lazily
+// (`check:test-source-alias`).
+import '@objectstack/core/egress';
 import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
