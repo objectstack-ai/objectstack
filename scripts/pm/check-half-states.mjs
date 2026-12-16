@@ -2249,8 +2249,19 @@ const DIRECTIVE_MARKER = String.raw`(?:\`|\*\*)`;
  */
 const DIRECTIVE_PREFIX = String.raw`[ \t]*(?:[-*][ \t]+)?((?:${DIRECTIVE_MARKER}[ \t]*)*)`;
 
+/**
+ * The colon each key accepts. `Blocked-by` alone also takes the full-width
+ * colon U+FF1A: Chinese-language cards and comments write 「Blocked-by：#N」
+ * by hand, a comment cannot be rewritten later, and a line read as absent is
+ * H4's false row AND an edge the index and H19 never see. Accepted HERE, in
+ * the one key the presence test and the value reader both build from, so H4,
+ * the index, H19 and blocked-liveness inherit it together. Every other key
+ * keeps the ASCII colon alone (no ruling widens them).
+ */
+const DIRECTIVE_COLON = Object.freeze({ 'Blocked-by': String.raw`[:：]` });
+
 /** The key itself, with the bold/code markers a decorated one may carry. */
-const directiveKey = (key) => String.raw`${key}(?:\*\*)?:(?:${DIRECTIVE_MARKER})?`;
+const directiveKey = (key) => String.raw`${key}(?:\*\*)?${DIRECTIVE_COLON[key] ?? ':'}(?:${DIRECTIVE_MARKER})?`;
 
 /**
  * Drop the trailing decoration that MATCHES what opened the line.
@@ -6083,6 +6094,12 @@ export function h19BlockOutlivedBlocker(issue, resolutions, ownerRepo = OWNER_RE
           ? ' No target this row JUDGED is still open, but a PR that closed unmerged withholds, so this is ' +
             'a PARTIAL discharge and the card may still be legitimately blocked — the row reports it, it ' +
             'does not decide it.'
+        : unresolved.length > 0
+          ? ` No target this row JUDGED is still open, but ${unresolved.length} judged target(s) could not ` +
+            `be read this sweep (${namedTargets(unresolved)}) and are unjudged, not open (#4690) — so this is ` +
+            '⛔ NOT reported as a full discharge: it is a PARTIAL discharge whose remainder is UNJUDGED, and ' +
+            'the card may still be legitimately blocked. Unread is not closed; judge the unread target(s) by ' +
+            'hand before any release.'
         : supersededUnreadable.length > 0
           ? ` No target this row JUDGED is still open, but ${supersededUnreadable.length} target(s) ` +
             `the comment archive names (${namedTargets(supersededUnreadable)}) could not be read at ` +
@@ -6093,8 +6110,10 @@ export function h19BlockOutlivedBlocker(issue, resolutions, ownerRepo = OWNER_RE
             'That is the FULL discharge the daily scan acts on: after the installable check it returns ' +
             'the card to `pm:queue` with one comment, or rewrites the line to the next real blocker ' +
             'when one remains.';
+    // Named once: where the branch above already names the unread targets
+    // (nothing open, nothing unmerged), the trailing clause would repeat them.
     const alsoUnresolved =
-      unresolved.length === 0
+      unresolved.length === 0 || (open.length === 0 && unmerged.length === 0)
         ? ''
         : ` A further ${unresolved.length} target(s) could not be resolved this sweep ` +
           `(${namedTargets(unresolved)}) and are unjudged, not open (#4690).`;
@@ -29262,6 +29281,11 @@ async function selfTest() {
     '**Blocked-by:** #9823',
   ].map((b) => numbersOf(blockedByTargets(b))).join('|'), '6234,6245|9823|9823');
   t('hasBlockedByLine: a `none` line is still a line (H4 asks presence, not targets)', hasBlockedByLine('Blocked-by: none. Order: independent of #36987.'), true);
+  // The full-width colon U+FF1A after `Blocked-by` reads exactly as `:` does —
+  // presence, values and targets, local and cross-repo, bulleted and bare.
+  t('hasBlockedByLine: the FULL-WIDTH colon is a line, as `:` is', [hasBlockedByLine('Blocked-by：#9'), hasBlockedByLine('- Blocked-by：objectstack-ai/cloud#5832'), hasBlockedByLine('`Blocked-by：#9`')].join(), 'true,true,true');
+  t('blockedByTargets: …and its targets are read, the cross-repo one keyed against its own repo', [numbersOf(blockedByTargets('Blocked-by：#9, #10')), blockerTargetsFor({ number: 1, body: '- Blocked-by：objectstack-ai/cloud#5832' }, [], 'objectstack-ai/objectstack').map((x) => `${x.key}/${x.local}`).join()].join('|'), '9,10|objectstack-ai/cloud#5832/false');
+  t('directiveValues: ⛔ only `Blocked-by` takes the full-width colon — every other key is unchanged', [directiveValues('Blocked-by：#9', 'Blocked-by').join(), directiveValues('Restart-when：closed acme/w#9', 'Restart-when').length].join('|'), '#9|0');
   // The whole directive family reads through `directiveValues`, so all of it
   // gains the multiplicity — pinned on a NON-`Blocked-by:` key, beside the pin
   // that a key after a WORD is still prose and invents nothing.
@@ -29544,6 +29568,12 @@ async function selfTest() {
   const closedAndUnresolved = String(h19BlockOutlivedBlocker(blockedCard(1), [target(2, 'closed'), foreign('objectstack-ai/cloud', 88, 'unresolved', { detail: 'HTTP 404' })]) ?? '');
   t('H19: a closed target leads even when another is unresolved', closedAndUnresolved.includes('outlived its blocker'), true);
   t('H19: …and the unresolved one is still declared unjudged', closedAndUnresolved.includes('unjudged, not open'), true);
+  // The live #40919 shape: one local target closed, one cross-repo target the
+  // sweep could not read (HTTP 403, the repo itself unreadable), none open. ⛔
+  // Never a FULL discharge — partial, its unread remainder named.
+  const shape40919 = String(h19BlockOutlivedBlocker(blockedCard(40919, 'Blocked-by: #2 and objectstack-ai/cloud#5698'), [target(2, 'closed'), foreign('objectstack-ai/cloud', 5698, 'unresolved', { detail: 'HTTP 403', repoReadable: false })], REPO_OS) ?? '');
+  t('H19 #40919 shape: one closed, one cross-repo unread (403), none open -> ⛔ NOT a full discharge', [shape40919.includes('outlived its blocker'), shape40919.includes('Every target it names is closed'), shape40919.includes('NOT reported as a full discharge'), shape40919.includes('PARTIAL')].join(), 'true,false,true,true');
+  t('H19 #40919 shape: …and the row names the target it could not read, once', [shape40919.includes('`objectstack-ai/cloud#5698`'), shape40919.split('objectstack-ai/cloud#5698').length - 1].join(), 'true,1');
 
   // The render budget: many targets are capped and the row says it counted.
   const manyClosed = String(h19BlockOutlivedBlocker(blockedCard(1), [2, 3, 4, 5, 6, 7, 8].map((n) => target(n, 'closed'))) ?? '');

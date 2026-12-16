@@ -333,9 +333,9 @@ function usage(message) {
 const SELF_TEST_BATTERIES = Object.freeze({
   'the unlock candidates: every judged target closed as done or merged, cross-repo included': 6,
   'not a candidate: a partial row, an unmerged PR, an unread target, a live re-park, a close not done': 7,
-  'the no-line list: H4, both channels, an unread thread': 5,
+  'the no-line list: H4, both channels, an unread thread': 6,
   'the boards: one run, three boards, one target cache, a refused board NOT MEASURED': 5,
-  'the reuse: H19 and H4 are borrowed, never restated': 4,
+  'the reuse: H19 and H4 are borrowed, never restated': 5,
   'the CLI: usage, exits, json, and the round-open door': 6,
 });
 const SELF_TEST_BATTERY_FLOOR = 6;
@@ -451,12 +451,14 @@ export async function selfTest() {
       blocked(302, 'body clean'),
       blocked(303, 'body clean, thread unreadable'),
       blocked(304, '- Blocked-by：objectstack-ai/cloud#5832'),
-    ], { 302: [{ body: 'Blocked-by: #1' }], 303: { error: 'gh: Server Error (HTTP 502)' } }, { [issueAt(OS, 1)]: openIssue(1) });
+    ], { 302: [{ body: 'Blocked-by: #1' }], 303: { error: 'gh: Server Error (HTTP 502)' } }, { [issueAt(OS, 1)]: openIssue(1), [issueAt(CLOUD, 5832)]: openIssue(5832) });
     const { j } = runFx(fx);
     t('⭐ no `Blocked-by:` line in either channel ⇒ the H4 list', nums(j.noLine).includes(`${OS}#301`));
     t('a line parked in a COMMENT clears H4, as H4 reads it', nums(j.noLine).includes(`${OS}#302`), false);
     t('an unreadable thread on a body-clean card: H4 fires UNJUDGED, listed with the mark, and the run is INCOMPLETE', [j.noLine.find((r) => r.number === 303)?.threadRead, j.gaps.some((g) => g.startsWith(`${OS}#303`))], [false, true]);
-    t('the full-width colon reads as NO line — H4\'s reader, unchanged here (BLOCKED_BY_PRESENT is not this file\'s)', nums(j.noLine).includes(`${OS}#304`));
+    const card304 = readBlockedLiveness({ repos: [OS], get: fixtureGet(fx) }).boards[0].cards.find((c) => c.issue.number === 304);
+    t('⭐ the full-width colon (U+FF1A) is a line, as `:` is — inherited from H4\'s shared reader, so the card leaves the H4 list', [nums(j.noLine).includes(`${OS}#304`), classifyBlockedCard(card304, OS).kind], [false, 'waiting']);
+    t('…and its cross-repo target is read against its own repo', card304.resolutions.map((r) => `${r.key}:${r.state}`), [`${CLOUD}#5832:open`]);
     t('the text marks the unjudged row', renderBlockedLiveness(j).includes(`${OS}#303 — card 303 — ⚠️ thread unread: H4 fires UNJUDGED`));
   }
 
@@ -489,6 +491,12 @@ export async function selfTest() {
     const sentence = (n) => h19BlockOutlivedBlocker(r.boards[0].cards.find((c) => c.issue.number === n).issue, r.boards[0].cards.find((c) => c.issue.number === n).resolutions, OS) ?? '';
     t('⭐ a candidate is a card H19 reports as a FULL discharge', sentence(501).includes('Every target it names is closed'));
     t('…and a card H19 reports as PARTIAL is not one', [sentence(502).includes('PARTIAL'), judgeBlockedLiveness(r).candidates.map((x) => x.number)], [true, [501]]);
+    // The #40919 shape: one target closed, one cross-repo target unreadable (403, its repo refused), none open.
+    const fx40919 = board(OS, [blocked(503, '- Blocked-by: #1 and objectstack-ai/cloud#5698')], {}, { [issueAt(OS, 1)]: closedIssue(1), [issueAt(CLOUD, 5698)]: { error: 'gh: Forbidden (HTTP 403)' }, [`/repos/${CLOUD}`]: { error: 'gh: Forbidden (HTTP 403)' } });
+    const r40919 = readBlockedLiveness({ repos: [OS], get: fixtureGet(fx40919) });
+    const c40919 = r40919.boards[0].cards[0];
+    const s40919 = h19BlockOutlivedBlocker(c40919.issue, c40919.resolutions, OS) ?? '';
+    t('⭐ the #40919 shape (one closed, one cross-repo unread, none open) is ⛔ not a candidate, and H19 agrees: no FULL discharge', [classifyBlockedCard(c40919, OS).kind, judgeBlockedLiveness(r40919).candidates.length, s40919.includes('Every target it names is closed'), s40919.includes('NOT reported as a full discharge')], ['h19-other', 0, false, true]);
   }
 
   battery('the CLI: usage, exits, json, and the round-open door');
