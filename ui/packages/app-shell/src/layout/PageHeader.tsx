@@ -364,9 +364,9 @@ export function PageHeader({
                 {title}
               </span>
             ) : (
-              <h1 className="min-w-0 max-w-full shrink-0 truncate text-sm font-medium leading-5 text-foreground">
+              <PageTitle className="min-w-0 max-w-full shrink-0 truncate text-sm font-medium leading-5 text-foreground">
                 {title}
-              </h1>
+              </PageTitle>
             )}
             {badge}
           </div>
@@ -379,9 +379,9 @@ export function PageHeader({
             {iconTile ?? (icon && <IconTile size="setup">{icon}</IconTile>)}
             <div ref={textRef} className="min-w-0 flex-1">
               <div className="flex items-center gap-2 min-w-0">
-                <h1 className="min-w-0 truncate text-lg font-semibold leading-6 tracking-tight text-foreground">
+                <PageTitle className="min-w-0 truncate text-lg font-semibold leading-6 tracking-tight text-foreground">
                   {title}
-                </h1>
+                </PageTitle>
                 {badge}
               </div>
               {/* Always drawn, empty or not: a page without a description
@@ -413,9 +413,9 @@ export function PageHeader({
             {/* The 60 % cap keeps room for the description beside the title;
                 the compact form draws none, so its title takes the whole row
                 (objectstack#35446). */}
-            <h1 className={cn('min-w-0 max-w-full shrink-0 text-base sm:text-lg font-semibold tracking-tight text-foreground truncate leading-tight', !compact && 'sm:max-w-[60%]')}>
+            <PageTitle className={cn('min-w-0 max-w-full shrink-0 text-base sm:text-lg font-semibold tracking-tight text-foreground truncate leading-tight', !compact && 'sm:max-w-[60%]')}>
               {title}
-            </h1>
+            </PageTitle>
             {badge}
             {(subtitle || breadcrumb) && !compact && (
               <>
@@ -432,6 +432,16 @@ export function PageHeader({
       )}
     </div>
   );
+}
+
+/**
+ * The page's one `h1` (ADR-0167 D3): every posture of this header that holds
+ * the page's title, and the hand-built column page's frame (`ColumnPage`),
+ * draw it through this one element, so the console's page title is written
+ * in one place.
+ */
+export function PageTitle({ className, children }: { className?: string; children: React.ReactNode }) {
+  return <h1 className={className}>{children}</h1>;
 }
 
 /**

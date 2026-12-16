@@ -44,7 +44,7 @@
 import * as React from 'react';
 import { cn } from '@object-ui/components';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
-import { PageHeader, PageHeaderRefresh, type ConsolePageHeaderProps } from './PageHeader.js';
+import { PageHeader, PageHeaderRefresh, PageTitle, type ConsolePageHeaderProps } from './PageHeader.js';
 
 /** The two widths of a column's content box (ADR-0167 D2): a form, a table. */
 export type ColumnPageWidth = 720 | 960;
@@ -126,7 +126,7 @@ export function ColumnPage({
           <div className="space-y-1" data-page-title-block="">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               {/* ADR-0167 D3 — the page's one `h1`, first in the column. */}
-              <h1 className="page-title min-w-0 break-words text-foreground">{title}</h1>
+              <PageTitle className="page-title min-w-0 break-words text-foreground">{title}</PageTitle>
               {badge}
             </div>
             {description}
