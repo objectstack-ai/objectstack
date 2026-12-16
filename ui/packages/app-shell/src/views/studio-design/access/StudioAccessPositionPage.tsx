@@ -239,9 +239,9 @@ export function StudioAccessPositionPage({
           <span className="text-muted-foreground"> /</span>
         </nav>
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          <h1 className="text-lg font-semibold" data-testid="studio-access-position-title">
+          <h2 className="text-base font-semibold" data-testid="studio-access-position-title">
             {label}
-          </h1>
+          </h2>
           {loaded.fromDraft && <DraftChip />}
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -275,7 +275,7 @@ export function StudioAccessPositionPage({
         )}
         {loaded.fromDraft && (
           <div
-            className="flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"
+            className="flex flex-wrap items-center gap-2 rounded-md bg-warning-subtle px-3 py-2 text-sm text-warning-subtle-foreground"
             data-testid="studio-access-position-draft-line"
           >
             <span className="min-w-0 flex-1">{c('pos.draftLine')}</span>
@@ -635,7 +635,7 @@ function WhatPreview({
     <div className="space-y-2" data-testid="studio-access-position-what">
       <p className="text-xs text-muted-foreground">{c('what.preview')}</p>
       {draft && !neverPublished && (
-        <p className="text-xs text-amber-800 dark:text-amber-200" data-testid="studio-access-what-draft">
+        <p className="text-xs text-warning" data-testid="studio-access-what-draft">
           {c('what.previewPublished')}
         </p>
       )}

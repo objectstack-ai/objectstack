@@ -123,7 +123,7 @@ function StudioAccessPositionsList({
     <div className="flex h-full min-h-0 flex-col overflow-auto" data-testid="studio-access-positions">
       <div className="flex flex-wrap items-start gap-2 px-4 pt-4 sm:px-6">
         <div className="min-w-0 flex-1">
-          <h1 className="text-lg font-semibold">{c('pos.title')}</h1>
+          <h2 className="text-base font-semibold">{c('pos.title')}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{c('pos.subtitle')}</p>
         </div>
         {readOnlyReason === null && (

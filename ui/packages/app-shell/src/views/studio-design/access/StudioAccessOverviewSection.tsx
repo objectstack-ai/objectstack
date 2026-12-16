@@ -132,7 +132,7 @@ export function StudioAccessOverviewSection({
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto" data-testid="studio-access-overview">
       <div className="px-4 pt-4 sm:px-6">
-        <h1 className="text-lg font-semibold">{c('ov.title')}</h1>
+        <h2 className="text-base font-semibold">{c('ov.title')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{c('ov.subtitle')}</p>
       </div>
       <div className="space-y-3 p-4 sm:px-6">
@@ -204,7 +204,7 @@ export function StudioAccessOverviewSection({
                               <>
                                 <Badge
                                   variant="outline"
-                                  className="border-amber-300 bg-amber-50 font-normal text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+                                  className="border-warning/30 bg-warning-subtle font-normal text-warning-subtle-foreground"
                                   data-testid="studio-access-overview-admin-only"
                                 >
                                   {c('ov.adminOnly')}
