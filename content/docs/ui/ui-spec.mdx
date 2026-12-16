@@ -94,9 +94,10 @@ The frame around a page is derived from its `type`; no key selects it.
 
 ### Source pages start at `h2` [#source-headings]
 
-A page of `kind: 'html'` or `'react'` composes its own layout, and the frame still draws
-its title and description above the source. An `h1` in the source is a second title on
-screen, so the source's own headings start at `h2`.
+A page of `kind: 'html'` or `'react'` composes its own layout, and on a column page
+(`home`, `app`, `utility`) the frame still draws its title and description above the
+source. An `h1` in the source is a second title on screen, so the source's own headings
+start at `h2`. A page that declares no `type` is a `record` page, not a column page.
 
 {/* os:check */}
 ```typescript
