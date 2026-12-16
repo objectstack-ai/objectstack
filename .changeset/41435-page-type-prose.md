@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 ---
 
 docs(spec): `PageTypeSchema` says `utility`, `home` and `app` are column pages, no longer three widths (ADR-0167 D1, D2)
