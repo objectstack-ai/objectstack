@@ -11,6 +11,7 @@ import { defineStack } from '@objectstack/spec';
 
 import { RELATED_LIST_REF_UNKNOWN, validateRelatedListRefs } from './validate-related-list-refs.js';
 import { collectExpectedEntries } from './i18n-walk.js';
+import { EXTENSION_PLACEMENT_ANCHOR_MISSING, validateExtensionPlacement } from './validate-extension-placement.js';
 
 const lead = (extra: Record<string, unknown> = {}) => ({
   name: 'rlr_lead',
@@ -41,5 +42,21 @@ describe("relatedLists '*' in lint (#41411)", () => {
       .map((e) => e.path.join('.'))
       .filter((path) => path.includes('_relatedLists'));
     expect(keys).toEqual(['objects.rlr_lead._relatedLists.rlr_task.label']);
+  });
+
+  it('an extension list at a missing anchor is told it lands right before *, else at the end of the tabs', () => {
+    const placed = (relatedLists: unknown[]) =>
+      validateExtensionPlacement({
+        objects: [lead({ relatedLists })],
+        objectExtensions: [{ extend: 'rlr_lead', place: [{ list: 'rlr_task', after: 'rlr_nope' }] }],
+      });
+    const [star] = placed(['*']);
+    expect(star.rule).toBe(EXTENSION_PLACEMENT_ANCHOR_MISSING);
+    expect(star.message).toContain("so the item goes right before '*'.");
+    expect(star.hint).toContain("drop the anchor to place the list right before '*', first among the remaining lists.");
+    // control: the same placement on a list with no '*'
+    const [plain] = placed(['rlr_note']);
+    expect(plain.message).toContain('so the item goes to the end.');
+    expect(plain.hint).toContain('drop the anchor to place the list at the end of the tabs.');
   });
 });

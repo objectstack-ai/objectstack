@@ -154,7 +154,10 @@ export interface ObjectExtensionRelatedListEntryObject extends RelatedListEntryO
  * related lists; attachments drawn where the object enables files). A record
  * pointer list (#40888) still shows only where an entry names it.
  *
- * So `['*']` draws the page an absent `relatedLists` draws, and
+ * So `['*']` draws the page an absent `relatedLists` draws (except a list
+ * another package places with its extension's `place` entry, which a declared
+ * list applies: right before `'*'` when unanchored, with the entry's `label`
+ * / `columns`), and
  * `[{ list: 'a', label: 'X' }, '*']` titles `a` and puts it first without
  * hiding a list, also one added later. It is written at most once, only as
  * the bare string, and only in an object's own `relatedLists`: a field
