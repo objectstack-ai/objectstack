@@ -87,6 +87,12 @@ export {
   isContextToken,
   isRecordContextToken,
 } from '../data/context-tokens';
+export {
+  MANAGED_BY_WRITE_LOCKED_BUCKETS,
+  resolveCrudAffordances,
+  type CrudAffordances,
+  type RowCrudPredicates,
+} from '../data/crud-affordances';
 export { CURRENCY_FRACTION_DIGITS } from '../data/currency-fraction-digits';
 export { DATE_MACRO_ALIAS_TOKENS, DATE_MACRO_WRAPPED_RE, isDateMacroToken } from '../data/date-macros';
 export {
@@ -177,6 +183,7 @@ export {
   isRecordPageBuiltinTab,
   readRelatedListsArrangement,
   relatedListEntryName,
+  relatedListsRemainderIndex,
   type RelatedListsArrangement,
 } from '../data/related-list-entry';
 export { SEARCH_VIRTUAL_TYPES, isVirtualSearchField, resolveSearchFieldResolution, type SearchFieldMeta } from '../data/search-fields';
