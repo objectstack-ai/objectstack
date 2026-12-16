@@ -1,6 +1,6 @@
 ---
-'@object-ui/app-shell': minor
-'@object-ui/console': minor
+'@object-ui/app-shell': patch
+'@object-ui/console': patch
 ---
 
 feat(ui): Setup's settings pages draw their title in a centred content column under the 44px bar (ADR-0167 D1, D3, D7)
