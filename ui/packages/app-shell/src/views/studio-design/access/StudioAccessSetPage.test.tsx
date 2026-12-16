@@ -77,6 +77,7 @@ function data(over: Partial<StudioAccessSetsData> = {}): StudioAccessSetsData {
   return {
     loading: false,
     error: null,
+    positionsError: null,
     sets: [{ name: 'crm_rep', body: REP, draft: false, published: true }],
     positions: [
       { name: 'crm_sales', body: { label: '销售', permissionSets: ['crm_rep'] }, draft: false, published: true },
