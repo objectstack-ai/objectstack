@@ -5,18 +5,21 @@
  * in place of the assignment section itself (objectstack ADR-0146 D1 and D7,
  * #28561).
  *
- * Assigning people is Setup's work: D7 gives position holders and
- * permission-set assignment their own Setup pages (N-27), and D1 keeps Studio
- * the developer's surface. So the area does not draw `PositionHoldersSection`
- * or `AssignedUsersSection` under a definition, as Setup's catalog does; it
- * names the Setup page that does, opened on this item.
+ * Assigning people is Setup's work, and D1 keeps Studio the developer's
+ * surface. So the area does not draw `PositionHoldersSection` or
+ * `AssignedUsersSection` under a definition; it names the Setup page that
+ * holds this item's people, opened on this item (objectstack#41584): a
+ * position's Members tab, or a permission set's Usage tab, where a personal
+ * grant asks for an expiry and a reason. Neither link goes through the retired
+ * D7 assignment pages, so no redirect stands between the link and the tab.
  */
 
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, UserCheck } from 'lucide-react';
 import { Button } from '@object-ui/components';
-import { permissionSetAssignmentPagePath, positionHoldersPagePath } from '../setup/peopleAssignments.js';
+import { permissionSetUsageAddress } from '../setup/peopleAssignments.js';
+import { positionMembersAddress } from '../setup/positions/members/membersAddress.js';
 import { t, useMetadataLocale } from './i18n.js';
 
 export type SetupAssignmentsKind = 'position' | 'permission';
@@ -26,7 +29,7 @@ export function SetupAssignmentsLink({
   name,
   holderPackage,
 }: {
-  /** `position` names the Position Members page, `permission` the Permission Set Grants page. */
+  /** `position` names the position's Members tab, `permission` the permission set's Usage tab. */
   kind: SetupAssignmentsKind;
   /** The item the Setup page opens on. */
   name: string;
@@ -37,7 +40,7 @@ export function SetupAssignmentsLink({
   holderPackage?: string;
 }): React.ReactElement {
   const locale = useMetadataLocale();
-  const href = kind === 'position' ? positionHoldersPagePath(name) : permissionSetAssignmentPagePath(name, holderPackage);
+  const href = kind === 'position' ? positionMembersAddress(name) : permissionSetUsageAddress(name, holderPackage);
   return (
     <div
       className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-md border px-4 py-3"

@@ -32,9 +32,10 @@ export const SETUP_ACCESS_DOC: Doc = {
 A person's access is the union of three sources:
 
 - the permission sets handed out by each **position** they hold
-  (**Setup → Access & Sharing → Position Members**);
+  (**Setup → Access & Sharing → Positions**, on the position's **Members** tab);
 - the permission sets granted to them directly
-  (**Setup → Access & Sharing → Permission Set Grants**);
+  (**Setup → Access & Sharing → Permission Sets**, on the set's **Usage** tab,
+  where a personal grant asks for an expiry and a reason);
 - the baseline permission sets every signed-in member gets.
 
 No permission set takes access away. To restrict someone, do not grant.
@@ -71,8 +72,8 @@ platform enforces and reports what each step contributed: which permission set
 granted, through which position, and which sharing rule widened. Give it a
 record and it says whether that record is visible and which step decided.
 It is in App Studio, on a permission set's page and on a package's **Who can see
-which records** page; **Setup → Access & Sharing → Positions and Permissions**
-opens permission sets there. Explaining another user needs the \`manage_users\`
+which records** page; **Setup → Access & Sharing → Permission Sets** opens
+permission sets there. Explaining another user needs the \`manage_users\`
 capability, or a delegated administration scope that covers that user.
 
 Then check the cases a permission cannot fix:
@@ -104,9 +105,9 @@ Then check the cases a permission cannot fix:
 一个人的访问权限是三个来源的并集：
 
 - 他所担任的每个**岗位**所发放的权限集
-  （**系统设置 → 权限与共享 → 岗位成员**）；
+  （**系统设置 → 权限与共享 → 岗位**，在岗位的**成员**标签页）；
 - 直接授予他的权限集
-  （**系统设置 → 权限与共享 → 权限集授权**）；
+  （**系统设置 → 权限与共享 → 权限集**，在权限集的**使用情况**标签页，个人授权需要填写到期日和原因）；
 - 每位已登录成员都有的基线权限集。
 
 没有任何权限集会收回访问权限。要限制某人，就不要授予。
@@ -130,7 +131,7 @@ Then check the cases a permission cannot fix:
 
 **先问平台。** **解释访问权限**会运行与平台实际执行完全相同的评估，并报告每一步的贡献：哪个权限集授予了权限，通过哪个岗位，哪条共享规则放宽了范围。
 给它一条记录，它会告诉你这条记录是否可见，以及由哪一步决定。
-它位于应用搭建中，在权限集的页面上，也在软件包的**谁能看到哪些记录**页面上；**系统设置 → 权限与共享 → 岗位与权限**会在那里打开权限集。
+它位于应用搭建中，在权限集的页面上，也在软件包的**谁能看到哪些记录**页面上；**系统设置 → 权限与共享 → 权限集**会在那里打开权限集。
 解释其他用户需要 \`manage_users\` 能力，或覆盖该用户的委托管理范围。
 
 然后检查权限无法解决的情况：
