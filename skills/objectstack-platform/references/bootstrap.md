@@ -123,10 +123,10 @@ npx create-objectstack
 npx create-objectstack my-app
 ```
 
-`blank` is bundled (no network fetch) and scaffolds one example object;
-`requires: ['automation', 'triggers']` plus the generic connector executors in
-`plugins:`; and the generator barrels,
-each `src/*/index.ts` handed to the stack key of its name through
+`blank` is bundled (no network fetch) and scaffolds no object (its
+`src/objects/index.ts` is `export {};`);
+`requires: ['automation', 'triggers', 'approvals']` and no `plugins:` yet; and the generator barrels,
+each `src/*/index.ts` handed to its stack key through
 `exportsOf` — the scaffolded `AGENTS.md` says how to add to them. The retired
 remote templates (`todo`, `compliance`, `content`, `contracts`, `procurement`)
 are refused by name.
@@ -339,7 +339,7 @@ resuming, re-run the defect's own reproduction on the version you pin.
 
 **`src/objects/task.object.ts`** — `export const Task = ObjectSchema.create({ … })`. Field
 types, `indexes:` and the rest of the object surface are **objectstack-data**'s;
-the scaffolder's own `note.object.ts` is the shape to copy.
+`os generate object task` writes the shape to copy.
 
 **`src/objects/index.ts`**:
 ```typescript
