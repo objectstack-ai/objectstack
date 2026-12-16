@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
+import { ObjectAccessScopeSchema } from './permission.zod';
 
 /**
  * [ADR-0090 D6] Access-explanation contract — `explain(principal, object,
@@ -257,7 +258,55 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
      * enum rather than growing a second per-cause shape or a sibling array.
      */
     state: z.enum(['active', 'expired', 'deactivated']).optional(),
+    /**
+     * Read-only OUTPUT (maintainer ruling 「允许加只读字段」): the channel
+     * `via` names, as structure, for a `permission_set` contributor — so a
+     * consumer can say where a set came from without parsing `via`:
+     *
+     *  - `position` — a held position's definition names the set; `position`
+     *    is that position.
+     *  - `direct` — the user's own grant row names the set (a personal
+     *    exception); `position`, when present, is a held position whose
+     *    definition ALSO names it, so revoking either leaves the other.
+     *  - `baseline` — the additive member baseline every member holds.
+     *  - `external_baseline` — the baseline an external member holds instead.
+     *
+     * Omitted where `via` cannot tell the channels apart (the position
+     * definitions could not be read), on every other contributor kind, and by
+     * engines that predate it. Reports only what the engine already resolved:
+     * it never changes a verdict.
+     */
+    source: z.object({
+      kind: z.enum(['position', 'direct', 'baseline', 'external_baseline']),
+      position: z.string().optional(),
+    }).optional()
+      .describe('permission_set contributors only: where the set came from, as structure beside the `via` prose — position (a held position\'s definition names it; `position` names that position), direct (the user\'s own grant row; `position` set when a held position\'s definition also names it), baseline (the member baseline) or external_baseline. Omitted when the position definitions could not be read.'),
   })).default([]),
+  /**
+   * Read-only OUTPUT (maintainer ruling 「允许加只读字段」), `depth` layer
+   * only: the effective record depth the layer's `detail` names, as a value.
+   * Present exactly when the depth axis applies (the record baseline is not
+   * already org-wide); it answers which records the operation reaches when
+   * `allowed` is true and means nothing otherwise. Omitted on every other
+   * layer, and by engines that predate it.
+   */
+  scope: ObjectAccessScopeSchema.optional()
+    .describe('depth layer only: the effective record depth (own, own_and_reports, unit, unit_and_below, org) the detail names; present when the depth axis applies, meaningful only when the operation is allowed.'),
+  /**
+   * Read-only OUTPUT (maintainer ruling 「允许加只读字段」), `owd_baseline`
+   * layer only: the record baseline the layer's `detail` names, as values.
+   * `model` is the object's declared org-wide default, `null` when it declares
+   * none of the canonical four (the engine then applies the system default or
+   * fails closed, as `effect` says). `effect` is the baseline THIS principal
+   * meets for THIS operation: `private` (owner-visible only), `read` (all rows
+   * readable, writes owner-scoped) or `public` (org-shared). The two can
+   * differ: an external principal meets `private` on a `public_read` object.
+   */
+  owd: z.object({
+    model: z.enum(['private', 'public_read', 'public_read_write', 'controlled_by_parent']).nullable(),
+    effect: z.enum(['private', 'read', 'public']),
+  }).optional()
+    .describe('owd_baseline layer only: the declared org-wide default (null when none of the canonical four is declared) and the baseline effect this principal meets for this operation — private, read or public.'),
   /**
    * [Field-axis split, ruling of record 6912661484] `fls` layer only: for each
    * field of the object, the channel that cast the winning READ vote and the

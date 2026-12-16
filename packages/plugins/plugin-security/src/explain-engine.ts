@@ -1256,6 +1256,8 @@ export function intersectFieldMasks(
 }
 
 type FieldChannelEntry = NonNullable<ExplainLayer['fieldChannels']>[number];
+/** A `permission_set` contributor's structured source (ruling 「允许加只读字段」). */
+type ExplainContributorSource = NonNullable<NonNullable<ExplainLayer['contributors']>[number]['source']>;
 
 /**
  * [Field-axis split, ruling of record 6912661484] The `fls` layer's
@@ -1349,6 +1351,17 @@ function owdForPrincipal(
     declared: owd.declared,
     effect: 'private',
   };
+}
+
+/**
+ * [Ruling 「允许加只读字段」] The object's declared org-wide default as the
+ * `owd_baseline` layer's structured `owd.model`: one of the canonical four, or
+ * `null` when it declares none of them. Read from the same key
+ * {@link describeOwd} reads; it decides nothing.
+ */
+function owdModelOf(schema: any): 'private' | 'public_read' | 'public_read_write' | 'controlled_by_parent' | null {
+  const m = schema?.sharingModel ?? schema?.security?.sharingModel;
+  return m === 'private' || m === 'public_read' || m === 'public_read_write' || m === 'controlled_by_parent' ? m : null;
 }
 
 /** D1-equivalent OWD reading (mirrors plugin-sharing's effectiveSharingModel). */
@@ -3250,6 +3263,21 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
     }
     return 'resolved';
   };
+  // [Ruling 「允许加只读字段」] `viaOf`'s channel as structure, read from the
+  // same three facts; `undefined` where `viaOf` cannot tell the channels apart.
+  const sourceOf = (name: string): ExplainContributorSource | undefined => {
+    if (baselineNames.includes(name)) return { kind: externalBaseline ? 'external_baseline' : 'baseline' };
+    const position = boundBy?.get(name);
+    if (position !== undefined) {
+      return direct.includes(name) ? { kind: 'direct', position } : { kind: 'position', position };
+    }
+    if ((context?.permissions ?? []).includes(name) && boundBy) return { kind: 'direct' };
+    return undefined;
+  };
+  const setContributor = (n: string) => {
+    const source = sourceOf(n);
+    return { kind: 'permission_set' as const, name: n, via: viaOf(n), ...(source ? { source } : {}) };
+  };
   // [ADR-0091 D2 / ADR-0049 / commit 42b05af89] Held-but-dropped grant rows (populated by
   // buildContextForUser when explaining by userId): present, but contributing
   // nothing, each carrying the closed reason enumeration (`expired` |
@@ -3320,7 +3348,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
           ? { kind: 'position' as const, name: p, via: `delegation from ${delegatorOf(d.from)}${d.until ? ` until ${d.until}` : ''}` }
           : { kind: 'position' as const, name: p };
       }),
-      ...setNames.map((n) => ({ kind: 'permission_set' as const, name: n, via: viaOf(n) })),
+      ...setNames.map(setContributor),
       // [commit 42b05af89] One shared "held but not resolving, because X" vocabulary for
       // every dropped row — the state member IS the reason, closed enum.
       ...droppedGrants.map((g) => ({
@@ -3493,7 +3521,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
                     `owner, so it needs edit beside the transfer grant: the transfer grant alone transfers no record.`
                   : `No resolved permission set grants ${operation} on '${object}'` +
                   (secMeta.isPrivate ? " (object is 'private' posture — non-superuser '*' wildcards are excluded, ADR-0066 D2)." : '.'),
-    contributors: granting.map((n) => ({ kind: 'permission_set' as const, name: n, via: viaOf(n) })),
+    contributors: granting.map(setContributor),
   });
 
   // ── 4. fls ─────────────────────────────────────────────────────────────
@@ -3616,6 +3644,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
           ? 'all rows readable org-wide, writes owner-scoped.'
           : 'rows are org-shared at this baseline.'),
     contributors: [],
+    owd: { model: owdModelOf(schema), effect: owd.effect },
   });
 
   // ── 6. depth ───────────────────────────────────────────────────────────
@@ -3653,6 +3682,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
           : '') +
         `assignment BU anchors narrow which unit 'unit*' means, ADR-0090 Addendum).`,
     contributors: [],
+    ...(depthApplies ? { scope } : {}),
   });
 
   // ── 7. sharing ─────────────────────────────────────────────────────────
@@ -3711,7 +3741,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
           ? `View All Data held via [${viewOnlySets.join(', ')}] does NOT bypass ownership for ${operation} — ` +
             `a write bypass requires Modify All Data (modifyAllRecords), so ownership and sharing still decide.`
           : 'No View/Modify All Data bypass.',
-    contributors: vamaEffective ? vamaSets.map((n) => ({ kind: 'permission_set' as const, name: n, via: viaOf(n) })) : [],
+    contributors: vamaEffective ? vamaSets.map(setContributor) : [],
   });
 
   // ── 9. rls — the composed machine artifact ─────────────────────────────
