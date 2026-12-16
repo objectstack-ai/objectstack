@@ -38,6 +38,13 @@
  * organization_id)` never reaches the admin as a duplicate-key error. Ended
  * rows are the rows whose `valid_until` has passed; a removed row is gone
  * (its history is the audit log's).
+ *
+ * After every write (add, remove, end early) the tab re-reads its own rows
+ * and the page's positions together (objectstack#41587): the page header's
+ * people count and this tab's label are the served holder count in the
+ * page's data, so both must be read again with the rows. The page's refresh
+ * never sets loading, so the tab stays mounted and keeps its filter and
+ * search.
  */
 
 import * as React from 'react';
@@ -70,6 +77,7 @@ import { AlertCircle, Info, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useDelegableScope } from '../../../metadata-admin/AssignedUsersSection.js';
 import { membershipOrganization } from '../../../metadata-admin/organization-members.js';
+import { usePositionsContext } from '../positionsUi.js';
 import { AddMembersDialog, type AddMembersChoice } from './AddMembersDialog.js';
 import { useMembersCopy, type MembersCopy } from './membersCopy.js';
 import {
@@ -206,10 +214,12 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   const delegable = useDelegableScope(auth.describeDelegableScope, activeOrganizationId);
   const { objects } = useMetadata();
   const perms = usePermissions();
+  const { data: positions } = usePositionsContext();
+  const refreshPositions = positions.refresh;
   const name = position.name;
   const label = positionLabelOf(position);
 
-  const [data, setData] = React.useState<MembersData | null>(null);
+  const [members, setMembers] = React.useState<MembersData | null>(null);
   const [nowMs, setNowMs] = React.useState(() => Date.now());
   const [loading, setLoading] = React.useState(true);
   const [readFailure, setReadFailure] = React.useState<{ said: string } | null>(null);
@@ -245,10 +255,10 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
     setLoading(true);
     try {
       const answer = await readMembersData(adapter, name, { unitsRegistered });
-      setData(answer);
+      setMembers(answer);
       setReadFailure(null);
     } catch (err) {
-      setData(null);
+      setMembers(null);
       setReadFailure({ said: said(err) });
     } finally {
       setNowMs(Date.now());
@@ -260,12 +270,17 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
     void load();
   }, [load]);
 
-  const rows = React.useMemo(() => data?.rows ?? [], [data]);
+  /** After a write: this tab's rows and the page's served counts, read again together (module doc). */
+  const reloadAfterWrite = React.useCallback(async () => {
+    await Promise.all([load(), refreshPositions()]);
+  }, [load, refreshPositions]);
+
+  const rows = React.useMemo(() => members?.rows ?? [], [members]);
   const counts = filterCounts(rows, nowMs, zone);
-  const views = data
+  const views = members
     ? rows
         .filter((r) => inFilter(r, filter, nowMs, zone))
-        .map((r) => viewOf(r, data, nowMs, zone, c))
+        .map((r) => viewOf(r, members, nowMs, zone, c))
         .filter((v) => matchesSearch(query, [v.personLabel, v.person?.email, v.department]))
         .sort((a, b) => (b.row.createdAt ?? 0) - (a.row.createdAt ?? 0))
     : [];
@@ -282,7 +297,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
       let conflict = plan.length < new Set(choice.userIds).size;
       let added = 0;
       for (const step of plan) {
-        const who = data?.people.get(step.userId)?.label ?? step.userId;
+        const who = members?.people.get(step.userId)?.label ?? step.userId;
         try {
           if (step.replaces) {
             try {
@@ -301,14 +316,14 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
           else failures.push(c('add.failedLine', { name: who, reason: said(err) || c('write.refused') }));
         }
       }
-      await load();
+      await reloadAfterWrite();
       if (added > 0) toast.success(c('add.done', { n: added }));
       const lines: string[] = [];
       if (conflict) lines.push(c('write.conflict'));
       if (failures.length > 0) lines.push(c('add.someFailed', { n: failures.length }), ...failures);
       return lines.length > 0 ? lines.join('\n') : null;
     },
-    [adapter, c, zone, rows, activeOrganizationId, data, name, load],
+    [adapter, c, zone, rows, activeOrganizationId, members, name, reloadAfterWrite],
   );
 
   /** Remove a row (or end a delegation early): the row is deleted, as Setup did before. */
@@ -320,13 +335,13 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         await adapter.delete(MEMBER_OBJECT, view.row.id);
       } catch (err) {
         if (isRowAlreadyGone(err)) {
-          await load();
+          await reloadAfterWrite();
           setNotice(c('write.conflict'));
           return null;
         }
         return c('write.failed', { reason: said(err) || c('write.refused') });
       }
-      await load();
+      await reloadAfterWrite();
       toast.success(
         view.row.delegatedFrom
           ? c('remove.doneDelegation', { name: view.personLabel })
@@ -334,7 +349,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
       );
       return null;
     },
-    [adapter, c, load],
+    [adapter, c, reloadAfterWrite],
   );
 
   const holding = React.useMemo(
@@ -369,7 +384,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                 filter === f ? 'border-foreground bg-foreground text-background' : 'hover:bg-muted',
               )}
             >
-              {c(`filter.${f}`)} {data ? counts[f] : ''}
+              {c(`filter.${f}`)} {members ? counts[f] : ''}
             </button>
           ))}
         </div>
@@ -410,7 +425,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         </div>
       )}
 
-      {loading && !data ? (
+      {loading && !members ? (
         <div className="space-y-2" role="status" aria-label={c('loading')} data-testid="position-members-loading">
           <Skeleton className="h-8 w-full" />
           <Skeleton className="h-8 w-full" />
@@ -512,10 +527,10 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         </>
       )}
 
-      {data?.truncated && (
+      {members?.truncated && (
         <p className="text-xs text-muted-foreground">{c('truncated', { n: MEMBER_PAGE_SIZE })}</p>
       )}
-      {data && (
+      {members && (
         <p className="text-xs text-muted-foreground" data-testid="position-members-footer">
           {position.delegatable ? c('footer.delegatable') : c('footer.notDelegatable')}
         </p>

@@ -35,6 +35,7 @@ const EN = {
   'list.loading': 'Loading…',
   'list.new': 'New position',
   'people.unknown': 'No count: you may not read who holds positions, or no organization is active.',
+  'people.guest': 'No count: guests are visitors who are not signed in, so nobody holds this position by name.',
 
   'source.builtin': 'Built-in',
   'source.own': 'Own',
@@ -213,6 +214,7 @@ const ZH: Record<PositionsCopyKey, string> = {
   'list.loading': '正在加载…',
   'list.new': '新建岗位',
   'people.unknown': '无法统计：你不能查看谁担任岗位，或当前没有组织。',
+  'people.guest': '不计人数：访客是未登录的访问者，没有具体的人担任这个岗位。',
 
   'source.builtin': '内置',
   'source.own': '自建',
