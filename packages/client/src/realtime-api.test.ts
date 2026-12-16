@@ -19,10 +19,16 @@
  *    through or coerced.
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import type { RealtimeEventPayload } from '@objectstack/spec/contracts';
 import type { MetadataEvent, MetadataEventSubject } from '@objectstack/spec/api';
 import { RealtimeAPI } from './realtime-api';
+
+// #40029: the event schemas load on demand, and the poll delivers nothing
+// before they have; loaded once here so a poll tick in a test delivers.
+beforeAll(async () => {
+  await new RealtimeAPI('http://localhost:3000')._eventSchemasLoaded();
+});
 
 const VALID_EVENT = {
   id: 'a3bb189e-8bf9-4888-9912-ace4e6543002',
