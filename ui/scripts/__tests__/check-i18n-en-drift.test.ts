@@ -744,8 +744,13 @@ describe('the waiver ledger', () => {
  * eight packs follow to their own entry labels in the same change, and zh
  * already read 岗位成员 / 权限集授权 (職位成員 / 權限集授權), so it had nothing
  * to follow.
+ *
+ * 9 -> 8 (objectstack#41584). `console.studio.accessRequired` now names the
+ * Permission Sets entry, the Permission Set Grants entry having left Setup, in
+ * `en` and all ten packs in the same change, so its waiver expired and was
+ * deleted.
  */
-const WAIVER_CEILING = 9;
+const WAIVER_CEILING = 8;
 
 describe('the shipped ledger', () => {
   const ledger = readLedger(repoRoot);

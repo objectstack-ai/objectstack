@@ -80,8 +80,6 @@ export const zhHant: TranslationData = {
         nav_teams: { label: '團隊' },
         nav_organizations: { label: '所有組織' },
         nav_invitations: { label: '邀請' },
-        nav_position_holders: { label: '職位成員', keywords: ['職位持有人'] },
-        nav_permission_set_assignment: { label: '權限集授權', keywords: ['權限集指派'] },
 
         nav_sharing_rules: { label: '共用規則' },
         nav_record_shares: { label: '共用明細', keywords: ['記錄共用'] },
@@ -98,7 +96,8 @@ export const zhHant: TranslationData = {
         nav_scim_credentials: { label: 'SCIM 憑證' },
         nav_api_keys: { label: 'API 金鑰' },
         nav_access_overview: { label: '訪問總覽' },
-        nav_access_directory: { label: '職位與權限' },
+        nav_access_positions: { label: '職位', keywords: ['職位成員'] },
+        nav_access_permission_sets: { label: '權限集', keywords: ['權限集授權'] },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in
@@ -189,6 +188,15 @@ export const zhHant: TranslationData = {
         nav_email_templates: { label: '郵件範本' },
       },
     },
+  },
+
+  // The package-name overlay Setup's installed-apps list and Studio's package
+  // switcher draw (`TranslationData.packages`). The workbench: same word as
+  // `apps.workbench.label`. Tasks and Notes: this bundle's sys_task and sys_note
+  // plural labels, joined as the language says "X and Y".
+  packages: {
+    'com.objectstack.workbench': { name: '工作台' },
+    'com.objectstack.platform-objects.work': { name: '任務與備忘' },
   },
 
   dashboards: {

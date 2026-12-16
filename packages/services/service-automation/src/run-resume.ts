@@ -478,7 +478,7 @@ async function deciderSegmentContext(
     // child's ending act carried up to this parent (`run-parent-delegation.ts`).
     const decided = decidingSignalOf(signal, context);
     const decider = decided?.resumedBy;
-    if (!decided || typeof decider !== 'string' || decider === '') return context;
+    if (!decided || typeof decider !== 'string' || decider === '') return chainEndedContext(decided, context);
     // The decider's segment names exactly the DECISION's impersonating
     // administrator: the one the owning service read off the decision
     // request's session, honoured only beside the decider it vouches for.
@@ -552,6 +552,24 @@ async function deciderSegmentContext(
     if (switched.runAs === 'system') return switched;
     await this.seedRunGrants(run.flowName, switched, 'deciding');
     return switched;
+}
+
+/**
+ * [ADR-0165 D6] The segment of a resume that names no decider: the persisted
+ * context untouched, unless the owning service's signal says a person's
+ * send-back ended the chain ({@link ResumeSignal.chainEndedBy}, on a session
+ * or an action link). Then a copy without the chain, and nothing else moved:
+ * the identity, grants, delegation and impersonating administrator stay the
+ * run's own. `decided` is the owning service's signal or `undefined`
+ * (`decidingSignalOf`): an unmarked signal never reaches here as one, so a
+ * caller-supplied `chainEndedBy` changes nothing.
+ */
+function chainEndedContext(decided: ResumeSignal | undefined, context: AutomationContext): AutomationContext {
+    if (!decided || decided.resumedBy !== undefined || context?.agentChain === undefined) return context;
+    if (!decisionEndsAgentChain({ onBehalfOf: decided.onBehalfOf, chainEndedBy: decided.chainEndedBy })) return context;
+    const ended: AutomationContext = { ...context };
+    delete ended.agentChain;
+    return ended;
 }
 
 /**

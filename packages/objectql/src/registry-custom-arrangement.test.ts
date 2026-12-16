@@ -234,6 +234,13 @@ describe('ADR-0146 D10 — `.custom` relatedLists replaces the tab list whole', 
     ]);
   });
 
+  it('[#41411] the owner\'s \'*\' is carried, at the place the other carried entries take', () => {
+    const base = vendorLead({ relatedLists: ['crm_task', '*'] });
+    const reg = customize(withBase(base), { relatedLists: ['crm_event', { list: 'crm_note', hidden: true }] });
+    expect(served(reg).relatedLists).toEqual(['crm_event', 'crm_task', '*']);
+    expect(reg.getRelatedListsArrangement(OBJ)).toEqual({ packageId: PAIR, hidden: ['crm_note'], unlisted: 'hidden' });
+  });
+
   it('an extension package\'s placed list the arrangement does not name still shows, after the listed ones', () => {
     const reg = customize(withExtensionPackage(withBase()), { relatedLists: ['crm_note', 'crm_task'] });
     expect(served(reg).relatedLists).toEqual(['crm_note', 'crm_task', 'acme_audit', 'crm_event']);

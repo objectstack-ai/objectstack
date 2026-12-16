@@ -1,6 +1,6 @@
-# ADR-0164: A customer builds agents in its own package — authored by an administrator, never overridden, run from the Studio test panel as the current user; the platform writes the reply to one named field
+# ADR-0164: A customer builds agents in its own package — authored by an administrator, never overridden, run from the Studio test panel as the current user; the platform writes the reply to the declared fields of one record
 
-**Status**: Proposed (2026-12-11) — draft. `docs/adr/**` is a Tier H governed surface: the maintainer's merge is the acceptance act, and the record is in force from that merge. Until then every decision below is a proposal.
+**Status**: Proposed (2026-12-11) — draft. `docs/adr/**` is a Tier H governed surface: the maintainer's merge is the acceptance act, and the record is in force from that merge. Until then every decision below is a proposal. **Amended 2026-12-16** by card [#41534](https://github.com/objectstack-ai/objectstack/issues/41534): [D6](#d6) gains a dated Note (a run writes a declared set of up to five fields), and the title, TL;DR item 7, the Context sentence, the D5 bullet, the D6 heading, point 6, the #40907 row and the Consequences line are reworded to match it. The Note is decided, not yet built: card [#41535](https://github.com/objectstack-ai/objectstack/issues/41535) and objectstack-ai/cloud#5805 build it.
 - **Date**: 2026-12-11
 - **Card**: [#40901](https://github.com/objectstack-ai/objectstack/issues/40901) (p2, `area:ai`), the first card of slice 1 of topic [objectstack-ai/cloud#5023](https://github.com/objectstack-ai/cloud/issues/5023), customer-built agents.
 - **Decided by**: the maintainer, 2026-12-11, on topic objectstack-ai/cloud#5023, verbatim and untranslated as card #40901 records the words: 「都同意」 at 14:39Z, on the plan for slices 0 to 2 (the card gives the record as comment 7623946130 of that topic), and the assignment of slice 1 at 14:49Z, quoted in [Provenance](#provenance). The ruling of 2026-11-27 on page buttons stands and is quoted where it binds ([D4](#d4)).
@@ -50,7 +50,7 @@ The first record notes that each question put to the lane owner also offered 「
 4. **Only an administrator builds one**, through the metadata authoring door every other type uses ([D3](#d3)).
 5. **It is run from the test panel on its own page in Studio**, synchronously, on one record. A draft that is not yet published can be tried there too, preview only. No page gets an AI button ([D4](#d4)).
 6. **The run acts as the person who pressed Run.** The agent has no authority of its own ([D5](#d5)).
-7. **The platform writes, not the model.** The reply goes to one named text field of the record the run was given, attributed to the person and to the agent and the run. Every run is recorded, the agent appears in the AI employee list, and a disabled agent does not run ([D6](#d6)).
+7. **The platform writes, not the model.** The reply goes to the declared fields of the record the run was given, attributed to the person and to the agent and the run. Every run is recorded, the agent appears in the AI employee list, and a disabled agent does not run ([D6](#d6)).
 8. **A background run, which is slice 2's, takes the AI service account and nothing else.** No agent names a user to run as ([D5](#d5)).
 9. **Not here:** record triggers, the background executor, the service account's wiring, picking an agent in chat, an AI step in a flow ([Not decided here](#not-decided-here)).
 
@@ -63,7 +63,7 @@ The card's example is an administrator who wants AI to work a record by a fixed 
 - **An agent is defined only in platform code.** The kernel ships two, `ask` and `build`, and ADR-0063 §2 closed `*.agent.ts` to third parties. A package can still declare an agent; nothing runs it, and the lint rule says so.
 - **A skill does not fill the gap.** A skill is loaded into a conversation a person opened, with `ask` or with `build`. It has no run of its own, no record it is given, no field it answers into, and no run record. That is ADR-0063 §2's model, and it stays the right one for conversation.
 
-So the gap is not the custom chat persona ADR-0063 refused, and this record does not bring that back. It is a job: a fixed instruction, one record in, one field out, with a name on the write and a record of the run.
+So the gap is not the custom chat persona ADR-0063 refused, and this record does not bring that back. It is a job: a fixed instruction, one record in, its declared fields out, with a name on the write and a record of the run.
 
 ### As built {#as-built}
 
@@ -131,19 +131,32 @@ The card, scope item 2, second clause: 「运行入口是 Studio agent 编辑页
 The card, scope item 3, verbatim: 「运行身份：测试面板与同步运行按当前用户；后台运行（第 2 片）只用 AI 服务账号（ADR-0151），不设「指定用户」」.
 
 - **A synchronous run is the person's own act.** The run reads and writes as the signed-in person who started it. Their id is the subject. Their grants, their record rules and their field permissions decide every read and the write. The principal stays a person, nothing is widened for the run, and the agent holds no grant of its own. This is the shape ADR-0090 D10's note of 2026-11-20 records for the in-product AI path: the person writes, and `performedBy` names what acted for them. Card [#40904](https://github.com/objectstack-ai/objectstack/issues/40904) widens the contract text of `performedBy.agentId` so that it covers a run that is not a conversation.
-- **Inside the run, the model reads and does not write.** Card #40907 checks both sides: a tool outside the read-only set is refused, and nothing but the named field is written. The one write of a run is the platform's ([D6](#d6)).
+- **Inside the run, the model reads and does not write.** Card #40907 checks both sides: a tool outside the read-only set is refused, and nothing outside the declared fields is written. The one write of a run is the platform's ([D6](#d6)).
 - **A background run takes the AI service account, and only that.** A run no signed-in person started, which is slice 2's, acts as an AI service account as ADR-0151 defines it: a registered principal with its own grants under the agent ceiling and its own name on the row. This record fixes that rule and nothing of the wiring. The wiring, and the amendment of ADR-0151 D5 it needs, are slice 2's.
 - **No designated user.** No agent names a user to run as. There is no such key on the definition (card #40902: 「不加指定用户字段」), no such parameter on the run route, and no such setting anywhere else. The reasons are this record's:
   - Whoever can edit the agent's instructions would act with the named person's authority. Authoring would become a grant of someone else's rights, and the door of [D3](#d3) does not judge that.
   - The authority would outlive the person's presence. They change position or leave, and the platform would have to rule on what a stored name still means.
   - The row would carry the name of a person who did nothing. Attribution exists to prevent exactly that (ADR-0151 D5: the account is the subject, so its id is the name on the row).
 
-### D6 — The platform writes the reply to one named field, attributed; every run is recorded; a disabled agent does not run {#d6}
+### D6 — The platform writes the reply to the declared fields of one record, attributed; every run is recorded; a disabled agent does not run {#d6}
 
 The card's outcome for slice 1, verbatim: 「管理员在自己的软件包里建 agent，在详情页测试面板对一条记录同步运行（按当前用户权限），平台把结果写回指定字段并署名，每次运行有记录，出现在 AI 员工清单、可一键停用」.
 
 - **One target, declared on the agent.** `writeBack` names one object and one field (card #40902). Publish refuses a target that does not exist or is not a text field (text, textarea or markdown) and says why (card #40902, item 2). A target that cannot be honoured is refused where it is authored and not discovered at the first run (ADR-0078).
 - **The platform writes.** When the model has replied, the run door writes the reply into that field of the record the run was given. The model is handed no tool that writes. A run writes one field of one record, or nothing. Text hidden in a record can change what the reply says. It cannot change where the reply is written, and it cannot touch anything else.
+  > **Note (2026-12-16, #41534).** This replaces "one object and one field", "not a text field" and "A run writes one field of one record, or nothing" above.
+  > - A declared set of targets. `writeBack` names one object and at most five of its fields, each of type
+  >   text, textarea, markdown, number, boolean or single-value select. Once built, publish refuses a select that is
+  >   multi-value or that declares no inline options, and a number that does not declare both a min and a max.
+  >   A select target may narrow the values a run may write.
+  > - The platform writes. The model answers with one value per declared field and is handed no tool that
+  >   writes. A run writes the declared fields of one record in one write, or nothing: a value the field or
+  >   the narrowing refuses fails the run and nothing is written. A text value longer than the field's
+  >   maxLength is cut to fit, which this Note decides; no other value is altered.
+  > - Who builds it. Card #41535 (spec, lint, trigger, panel) and objectstack-ai/cloud#5805 (runtime).
+  >   Until they merge, `main` still refuses all but the three text types.
+  > - What record content can do. Text hidden in a record can choose any value the definition allows. It
+  >   cannot add a field, write a value outside the allowed set, or touch another record.
 - **Through the ordinary write path, as the person.** By [D5](#d5) the write is the person's own. Field permissions, validation rules and hooks apply to it as to any write of theirs. A refused write is a failed run, and the panel shows the refusal. Nothing is bypassed to make a run succeed.
 - **Attributed.** The write carries `performedBy` with the agent's name and the run's id. Card #40904 adds the run id (`performedBy.runId`, in the room ADR-0090 D10 reserved) and carries both to hooks and to the audit row, so an audit reader can tell an agent's run from the person's own edit. The person stays the name on the row. The agent and the run are provenance, and they grant nothing.
 - **Every run is recorded.** A run leaves a record of who started it, on which agent and which record, when, how it ended and whether it wrote. The store is cloud's. The contract for reading it is the runs route of card #40905.
@@ -182,7 +195,7 @@ Card #40901 does not state the points below, or states the outcome without the m
 3. **A test is a run.** There is no separate simulation path. The panel calls the one run route, and a test appears in the runs list like any other run. A preview-only run is recorded too, marked as having written nothing: the model was called, record content went to the model's provider, and cost was spent.
 4. **One disable switch for every customer agent, built in this slice.** *Ruled 2026-12-11 by the lane owner ([ruling record 7636660212](https://github.com/objectstack-ai/objectstack/issues/40901#issuecomment-7636660212) on card #40901).* The lane owner's words, at 22:13:54Z: 「现在就做统一停用开关」. The text of the option so named, verbatim: 「所有 AI 员工含安装包带来的都能在清单里一键停用，兑现卡面承诺。框架和 Jack 那边各要加开关，第 1 片变大。」 Slice 1 builds one disable switch that works for every customer agent, an agent sealed in an installed package included, so 「可一键停用」 in [D6](#d6) holds without exception. This point as first drafted recommended disabling through the definition's own `active: false`, which left a sealed agent with no switch until slice 2. It is struck. Where the switch is stored is not ruled, and this record does not choose. Whatever store is chosen, [D2](#d2) stands beside it: no overlay of the `agent` type is opened to carry the switch. The ruling adds work in this repository and in cloud. No card of slice 1 carried that work when the ruling was recorded, and card [#41034](https://github.com/objectstack-ai/objectstack/issues/41034) carries it since.
 5. **The classification's basis promises no override door.** Card #40903 aligns the agent's classification row with the skill's. This record decides the disposition, `excluded`, and charters no override door. The skill's basis, `behavioural_switch_first`, says that a ledger switch lands first and an override door opens later. If the agent's row takes that basis, neither half of the sentence is a promise of this record.
-6. **An AI author may draft an agent; a person publishes it.** Once the type is runtime-creatable, the draft door takes an agent draft from an AI author as it does for any type, whether the in-console `build` assistant or an external AI over the MCP draft door. This record adds no lock for it. The MCP draft door already asks that the person behind the AI hold the authoring capability (`packages/runtime/src/domains/mcp-authoring.ts`), a draft is not a publish, and the person who publishes is judged by [D3](#d3). An agent is no more dangerous to draft than a flow: under [D6](#d6) a run writes one text field.
+6. **An AI author may draft an agent; a person publishes it.** Once the type is runtime-creatable, the draft door takes an agent draft from an AI author as it does for any type, whether the in-console `build` assistant or an external AI over the MCP draft door. This record adds no lock for it. The MCP draft door already asks that the person behind the AI hold the authoring capability (`packages/runtime/src/domains/mcp-authoring.ts`), a draft is not a publish, and the person who publishes is judged by [D3](#d3). An agent is no more dangerous to draft than a flow: under [D6](#d6) a run writes the declared fields of one record.
 7. **A run record is not a second read path.** What the run store keeps is cloud's. One rule binds it: reading a run, in the runs list or anywhere else, never shows record content, or a reply made from it, to a reader the record's own permissions would refuse. The list can always say who ran which agent on which record, when, how it ended and whether it wrote. The reply is read in the field it was written to, under that field's permissions.
 
 ## Alternatives considered
@@ -207,7 +220,8 @@ Slice 1, in this repository. Cards #40902, #40903 and #40904 wait on this record
 | [#40904](https://github.com/objectstack-ai/objectstack/issues/40904) | Attribution: `performedBy.runId`, the hook and audit carriers, the widened contract text of `performedBy.agentId`. |
 | [#40905](https://github.com/objectstack-ai/objectstack/issues/40905) | The contract of the run route and the runs route; the test panel and the runs list in Studio. |
 | [#40906](https://github.com/objectstack-ai/objectstack/issues/40906) | Retiring `access` and `permissions` from the agent schema under ADR-0087. |
-| [#40907](https://github.com/objectstack-ai/objectstack/issues/40907) | The security checklist: a tool outside the read-only set, a write outside the named field, instructions injected through record content, a field the runner cannot read, a run after disabling, a run by someone who is not an administrator. |
+| [#40907](https://github.com/objectstack-ai/objectstack/issues/40907) | The security checklist: a tool outside the read-only set, a write outside the declared fields, instructions injected through record content, a field the runner cannot read, a run after disabling, a run by someone who is not an administrator. |
+| [#41535](https://github.com/objectstack-ai/objectstack/issues/41535) | The [D6](#d6) Note of 2026-12-16 (card #41534): `writeBack` as a set of up to five fields, the publish refusals, the lint rule, the trigger and the test panel. The runtime write is objectstack-ai/cloud#5805. |
 
 In `objectstack-ai/cloud`, as the cards above name them and not read by this lane: the implementation of the run route and the runs route, the write-back included (cloud#5687, cloud#5688), the change that keeps a customer agent out of the chat catalog (cloud#5683), the two reads card #40906 waits for (cloud#5682, cloud#5690), and the acceptance script for the whole slice (cloud#5691).
 
@@ -226,7 +240,7 @@ Slice 2: card #40913 drafts the record for triggers, dispatch and the loop guard
 - A customer's administrator can build the job the card describes, and slice 2 has something to trigger.
 - One authoring door and one history for agents, as for every other authored type. An agent exports and installs with its package.
 - No new principal and no new capability in this slice. A run is a person's own act with a name for what helped.
-- The write is narrow enough to check: one declared field, one record, written by the platform.
+- The write is narrow enough to check: a declared set of fields, one record, written by the platform.
 - An administrator can see what an edited agent answers before publishing it, and every customer agent can be disabled in one action, an agent that arrived in an installed package included ([points 2 and 4](#decided-here)).
 
 **What it costs, and what to watch**

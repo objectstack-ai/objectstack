@@ -21,12 +21,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { accessOverviewCopy } from './accessOverviewCopy.js';
+import { ShellSidebarExpandSlotContext } from '../../../layout/shellPageActionsSlot.js';
 import type { AccessOverviewAnswer } from './accessOverviewModel.js';
 
 const held = vi.hoisted(() => {
   const describe = vi.fn();
   const adapter = { getClient: () => ({ security: { describeAccessOverview: describe } }) };
-  return { describe, adapter, canWrite: true, permissions: ['studio.access', 'setup.access'] as string[] };
+  return { describe, adapter, canWrite: true, permissions: ['studio.access', 'setup.access'] as string[], extraPositions: [] as Array<Record<string, unknown>> };
 });
 
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
@@ -51,8 +52,15 @@ vi.mock('@object-ui/permissions', async (importOriginal) => ({
   usePermissions: () => ({ systemPermissions: held.permissions }),
 }));
 vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => held.canWrite }));
-vi.mock('../../metadata-admin/AccessExplainPanel.js', () => ({
-  AccessExplainPanel: ({ open }: { open: boolean }) => (open ? <div data-testid="explain-panel" /> : null),
+vi.mock('./ExplainAccessDialog.js', () => ({
+  ExplainAccessDialog: ({ open, objects }: { open: boolean; objects: Array<{ name: string; label: string; app: string }> }) =>
+    open ? (
+      <ul data-testid="explain-panel">
+        {objects.map((o) => (
+          <li key={o.name} data-testid="explain-object">{`${o.app}/${o.label}`}</li>
+        ))}
+      </ul>
+    ) : null,
 }));
 vi.mock('../positions/useSetupPositions.js', () => ({
   useSetupPositions: () => ({
@@ -63,6 +71,7 @@ vi.mock('../positions/useSetupPositions.js', () => ({
       { name: 'sales_rep', label: '销售代表' },
       { name: 'sales_manager', label: '销售经理' },
       { name: 'guest', label: '访客' },
+      ...held.extraPositions,
     ],
     sets: [],
     setsByName: new Map(),
@@ -113,6 +122,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  held.extraPositions = [];
   held.describe.mockReset();
   held.canWrite = true;
   held.permissions = ['studio.access', 'setup.access'];
@@ -249,5 +259,51 @@ describe('[#41282] 访问总览 draws the server answer', () => {
     renderPage();
     expect(screen.getByTestId('access-overview-not-allowed')).toBeInTheDocument();
     await waitFor(() => expect(held.describe).not.toHaveBeenCalled());
+  });
+});
+
+describe('[#41583] the explain dialog, the position picker and the header', () => {
+  it('the dialog is handed every object by its label under its app, never an API name', async () => {
+    held.describe.mockResolvedValue(answer());
+    renderPage();
+    await screen.findByTestId('access-overview-table');
+    fireEvent.click(screen.getByTestId('access-overview-explain'));
+    const offered = screen.getAllByTestId('explain-object').map((li) => li.textContent);
+    expect(offered).toEqual(expect.arrayContaining(['HotCRM/客户', 'HotCRM/报价', '平台/附件', '平台/通知']));
+    expect(offered.join(' ')).not.toMatch(/crm_|sys_/);
+  });
+
+  it('two positions under one label say where each comes from in 按岗位查看', async () => {
+    held.extraPositions = [
+      { name: 'crm_sales_rep', label: '销售代表', _packageId: 'com.hotcrm' },
+    ];
+    held.describe.mockResolvedValue(answer());
+    renderPage();
+    await screen.findByTestId('access-overview-table');
+    const select = screen.getByTestId('access-overview-by-position') as HTMLSelectElement;
+    const texts = [...select.options].map((o) => o.textContent);
+    expect(texts).toContain('销售代表（自建） · 12 人');
+    expect(texts).toContain('销售代表（HotCRM 自带）');
+    // A label only one position carries stays as it was.
+    expect(texts).toContain('销售经理 · 3 人');
+  });
+
+  it('the sidebar-expand button sits on the title row, before the title', async () => {
+    held.describe.mockResolvedValue(answer());
+    render(
+      <ShellSidebarExpandSlotContext.Provider value={() => <button type="button" data-testid="shell-sidebar-expand" />}>
+        <MemoryRouter initialEntries={['/apps/setup/component/security/access-overview']}>
+          <Routes>
+            <Route path="/apps/setup/component/security/access-overview" element={<AccessOverviewPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ShellSidebarExpandSlotContext.Provider>,
+    );
+    await screen.findByTestId('access-overview-table');
+    const expand = screen.getByTestId('shell-sidebar-expand');
+    const title = screen.getByRole('heading', { name: ZH.title });
+    const rowOfTitle = title.parentElement!.parentElement!;
+    expect(rowOfTitle.contains(expand)).toBe(true);
+    expect(expand.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

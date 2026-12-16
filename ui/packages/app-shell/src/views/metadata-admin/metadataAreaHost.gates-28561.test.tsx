@@ -19,6 +19,7 @@
 import '@testing-library/jest-dom/vitest';
 // The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
@@ -206,12 +207,13 @@ describe('the permission-set editor under the area', () => {
     expect(screen.queryByTestId('catalog-item-active-stub')).toBeNull();
   });
 
-  it('the cross-package leg links Setup\'s assignment page, opened on the set, and draws no holders', async () => {
+  it('the cross-package leg links the set\'s Usage tab in Setup, and draws no holders', async () => {
     await openSet({ packageId: null, readOnly: false, basePath: '/studio/~all/metadata' }, '?scope=environment');
     expect(screen.queryByTestId('perm-assignments')).toBeNull();
     expect(screen.queryByTestId('assigned-users-stub')).toBeNull();
     const link = screen.getByTestId('setup-assignments-link-permission').querySelector('a');
-    expect(link).toHaveAttribute('href', '/apps/setup/component/security/permission-set-assignment?set=sales_rep');
+    // objectstack#41584 — the set's Usage tab, not the retired grant page.
+    expect(link).toHaveAttribute('href', '/apps/setup/component/security/access-directory/permission/sales_rep/usage');
     // N-28 — and the set's Active switch, which left Setup's catalog list.
     expect(screen.getByTestId('catalog-item-active-stub')).toHaveTextContent('permission/sales_rep');
   });

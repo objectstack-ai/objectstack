@@ -134,6 +134,8 @@ function refusingBridge(thrown: () => Error): Bridge {
     async get(_object, id) { return { id, status: 'draft' }; },
     async create() { throw thrown(); },
     async update() { throw thrown(); },
+    // [ADR-0151 D3 rule 3] A person: the delete tools' caller gate lets the call through.
+    async callerPrincipal() { return { principalKind: 'human' as const }; },
     async remove() { throw thrown(); },
     async listActions() {
       return [{ name: 'submit', objectName: OBJECT, type: 'script', requiresRecord: true, requiresConfirmation: false }];

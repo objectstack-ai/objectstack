@@ -70,9 +70,9 @@ describe('#39058 — plugin-sharing names its new Setup groups', () => {
     ).toEqual(['group_access_sharing']);
   });
 
-  it('serves the sharing entries after Access Overview and Positions and Permissions, and the routing entries in Routing & Approvals', async () => {
+  it('serves the sharing entries after Access Overview, Positions and Permission Sets, and the routing entries in Routing & Approvals', async () => {
     const contributions = setupContributions(await manifestsRegisteredBy(new SharingServicePlugin()));
-    expect(mergedGroup(contributions, 'group_access_sharing')).toEqual(['nav_access_overview', 'nav_access_directory', 'nav_sharing_rules', 'nav_record_shares']);
+    expect(mergedGroup(contributions, 'group_access_sharing')).toEqual(['nav_access_overview', 'nav_access_positions', 'nav_access_permission_sets', 'nav_sharing_rules', 'nav_record_shares']);
     expect(mergedGroup(contributions, 'group_routing_approvals')).toEqual(['nav_assignment_rules', 'nav_queues', 'nav_queue_members']);
     // Routing & Approvals keeps the gate the retired Approvals group carried,
     // and each routing entry declares the same gate itself: who sees them

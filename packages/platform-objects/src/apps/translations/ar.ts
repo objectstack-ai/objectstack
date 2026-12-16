@@ -80,8 +80,6 @@ export const ar: TranslationData = {
         nav_teams: { label: 'الفرق' },
         nav_organizations: { label: 'المؤسسات' },
         nav_invitations: { label: 'الدعوات' },
-        nav_position_holders: { label: 'أعضاء المناصب', keywords: ['شاغلو المناصب'] },
-        nav_permission_set_assignment: { label: 'منح مجموعات الأذونات', keywords: ['إسناد مجموعات الأذونات'] },
 
         nav_sharing_rules: { label: 'قواعد المشاركة' },
         nav_record_shares: { label: 'تفاصيل المشاركة', keywords: ['مشاركات السجلات'] },
@@ -98,7 +96,8 @@ export const ar: TranslationData = {
         nav_scim_credentials: { label: 'بيانات اعتماد SCIM' },
         nav_api_keys: { label: 'مفاتيح API' },
         nav_access_overview: { label: 'نظرة عامة على الوصول' },
-        nav_access_directory: { label: 'المناصب والأذونات' },
+        nav_access_positions: { label: 'المناصب', keywords: ['أعضاء المناصب'] },
+        nav_access_permission_sets: { label: 'مجموعات الأذونات', keywords: ['منح مجموعات الأذونات'] },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in
@@ -189,6 +188,15 @@ export const ar: TranslationData = {
         nav_email_templates: { label: 'قوالب البريد الإلكتروني' },
       },
     },
+  },
+
+  // The package-name overlay Setup's installed-apps list and Studio's package
+  // switcher draw (`TranslationData.packages`). The workbench: same word as
+  // `apps.workbench.label`. Tasks and Notes: this bundle's sys_task and sys_note
+  // plural labels, joined as the language says "X and Y".
+  packages: {
+    'com.objectstack.workbench': { name: 'منضدة العمل' },
+    'com.objectstack.platform-objects.work': { name: 'المهام والملاحظات' },
   },
 
   dashboards: {

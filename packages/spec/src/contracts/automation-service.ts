@@ -945,7 +945,8 @@ export const RESUME_AUTHORITY_SERVICE: unique symbol = Symbol.for(
 );
 
 /**
- * [ADR-0165 D6] The credential that admitted a decision on a paused run:
+ * [ADR-0165 D6] The credential that admitted a decision on a paused run, or
+ * a send-back for revision ({@link ResumeSignal.chainEndedBy}):
  *
  *  - `'session'` — a signed-in session (an administrator impersonating the
  *    decider included);
@@ -1066,6 +1067,29 @@ export interface ResumeSignal {
      * a credential here changes nothing.
      */
     deciderCredential?: DeciderCredential;
+    /**
+     * [ADR-0165 D6] The credential that admitted a person whose act at the
+     * paused step ends the run's agent chain WITHOUT naming a decider: an
+     * approver who sends a draft back for revision. A person who sends a
+     * draft back may start the agent that wrote it, so a send-back made in a
+     * signed-in session or through an action link ends the chain, as a
+     * decision does: the segment it resumes carries no
+     * {@link AutomationContext.agentChain}, so an agent its writes start
+     * begins a new chain. Named with an API key, or not named, the chain is
+     * kept.
+     *
+     * Unlike {@link resumedBy}, it moves nothing else: the segment keeps the
+     * identity, grants, delegation and impersonating administrator the run
+     * had (a send-back's segment runs as the run's submitter). Read only on a
+     * signal that names no {@link resumedBy}; beside a decider,
+     * {@link deciderCredential} says whether the chain ends.
+     *
+     * Server-set: the owning service names it from the door's own mark on
+     * the request's context, never from a request body. Honoured ONLY on a
+     * signal that also carries {@link RESUME_AUTHORITY_SERVICE}; a signal
+     * built from an HTTP body naming a credential here changes nothing.
+     */
+    chainEndedBy?: DeciderCredential;
     /**
      * [ADR-0090 D10] The delegated decider's scope ceiling: the decision
      * request's `ExecutionContext.permissions`, the permission sets its

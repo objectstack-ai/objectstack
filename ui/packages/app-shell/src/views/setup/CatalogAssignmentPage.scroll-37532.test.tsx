@@ -6,7 +6,10 @@
  * objects) left the section above the visible area and the page read blank.
  * On two columns the list now stays in view and scrolls on its own; a pick the
  * administrator makes brings the section into view when it is not. Driven
- * through Position Members, the smallest page on the shared layout.
+ * through the shared layout itself, with a positions catalog and a stub
+ * section: Position Members, the page it was driven through, became a redirect
+ * to the position's Members tab (objectstack#41584), and the recycle bin is
+ * the page that still renders this layout.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -32,7 +35,33 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
   useMetadata: () => metadata,
 }));
 
-import { PositionHoldersPage } from './PositionHoldersPage';
+import { CatalogAssignmentPage } from './CatalogAssignmentPage';
+
+function PositionsCatalogPage() {
+  return (
+    <CatalogAssignmentPage
+      type="position"
+      param="position"
+      testId="setup-position-holders"
+      icon={null}
+      copy={{
+        title: 'Position Members',
+        subtitle: 'Pick a position to see who holds it.',
+        listLabel: 'Positions',
+        filterPlaceholder: 'Filter positions',
+        emptyTitle: 'No positions',
+        emptyBody: 'No position is defined in this environment yet.',
+        pick: 'Pick a position to see its holders.',
+        loadFailed: 'Could not read the positions.',
+        noMatch: 'Nothing matches the filter.',
+        notFound: (name) => `"${name}" is not in this list.`,
+        retry: 'Try again',
+        refresh: 'Refresh',
+      }}
+      renderSection={(name) => <div data-testid="stub-section">{name}</div>}
+    />
+  );
+}
 
 const SECTION = 'setup-position-holders-section';
 let sectionTop = 0;
@@ -41,7 +70,7 @@ const scrollIntoView = vi.fn();
 function renderPage(search = '') {
   return render(
     <MemoryRouter initialEntries={[`/apps/setup/component/security/position-holders${search}`]}>
-      <PositionHoldersPage />
+      <PositionsCatalogPage />
     </MemoryRouter>,
   );
 }

@@ -166,10 +166,123 @@ describe('#35901 — a child list of the extension\'s package lands among the ta
     expect(served(reg).relatedLists).toEqual(['crm_contact', 'acme_contract', 'sys_approval_request', 'sys_activity']);
   });
 
+  it('[#41411] with no anchor, where the owner\'s list holds \'*\': right before it, first among the remaining lists', () => {
+    const reg = withVendor(vendorAccount({ relatedLists: ['crm_contact', '*', 'sys_activity'] }));
+    extend(reg, [{ list: 'acme_contract' }]);
+    expect(served(reg).relatedLists).toEqual(['crm_contact', 'acme_contract', '*', 'sys_activity']);
+  });
+
+  it('[#41411] an anchor the list lacks lands at \'*\' too; control: without \'*\' it is the end', () => {
+    const star = withVendor(vendorAccount({ relatedLists: ['*', 'crm_contact'] }));
+    extend(star, [{ list: 'acme_contract', after: 'crm_missing' }]);
+    expect(served(star).relatedLists).toEqual(['acme_contract', '*', 'crm_contact']);
+    const plain = withVendor(vendorAccount({ relatedLists: ['crm_contact'] }));
+    extend(plain, [{ list: 'acme_contract', after: 'crm_missing' }]);
+    expect(served(plain).relatedLists).toEqual(['crm_contact', 'acme_contract']);
+  });
+
   it('the owner already naming the list keeps the owner\'s position', () => {
     const reg = withVendor(vendorAccount({ relatedLists: ['acme_contract', 'crm_contact', 'crm_opportunity'] }));
     extend(reg, [{ list: 'acme_contract', after: 'crm_opportunity' }]);
     expect(served(reg).relatedLists).toEqual(['acme_contract', 'crm_contact', 'crm_opportunity']);
+  });
+});
+
+describe('#41412 — where the owner names the list, its entry wins and a key it leaves out comes from the placement', () => {
+  // Two packages: A (the vendor) owns the account, B (EXT_PKG) owns acme_contract and places it.
+  const PLACEMENT = { list: 'acme_contract', after: 'crm_opportunity', label: 'Contracts', columns: ['account_id', 'name'] };
+  const withContract = (relatedLists: unknown[]) => {
+    const reg = withVendor(vendorAccount({ relatedLists }));
+    reg.registerObject(child('acme_contract', 'Contract') as any, EXT_PKG, undefined, 'own');
+    extend(reg, [PLACEMENT]);
+    return served(reg).relatedLists;
+  };
+
+  it('A names the list bare: its position, B\'s label and columns', () => {
+    expect(withContract(['acme_contract', 'crm_contact'])).toEqual([
+      { list: 'acme_contract', label: 'Contracts', columns: ['account_id', 'name'] },
+      'crm_contact',
+    ]);
+  });
+
+  it('A writes its own columns: A\'s columns win, the label it leaves out is B\'s', () => {
+    expect(withContract([{ list: 'acme_contract', columns: ['name'] }, 'crm_contact'])).toEqual([
+      { list: 'acme_contract', columns: ['name'], label: 'Contracts' },
+      'crm_contact',
+    ]);
+  });
+
+  it('A writes both: the entry is A\'s alone', () => {
+    const own = { list: 'acme_contract', label: 'Agreements', columns: ['name'] };
+    expect(withContract([own, 'crm_contact'])).toEqual([own, 'crm_contact']);
+  });
+
+  it('A names the list as { list } by the same name: that entry is filled too', () => {
+    expect(withContract([{ list: 'acme_contract' }, 'crm_contact'])).toEqual([
+      { list: 'acme_contract', label: 'Contracts', columns: ['account_id', 'name'] },
+      'crm_contact',
+    ]);
+  });
+
+  it('a placement with no label / columns leaves A\'s entry as written (control)', () => {
+    const reg = withVendor(vendorAccount({ relatedLists: ['acme_contract', 'crm_contact'] }));
+    reg.registerObject(child('acme_contract', 'Contract') as any, EXT_PKG, undefined, 'own');
+    extend(reg, [{ list: 'acme_contract', after: 'crm_contact' }]);
+    expect(served(reg).relatedLists).toEqual(['acme_contract', 'crm_contact']);
+  });
+
+  it('a body that already carries the filled entry folds to itself', () => {
+    const reg = withVendor(vendorAccount({ relatedLists: ['acme_contract', 'crm_contact'] }));
+    reg.registerObject(child('acme_contract', 'Contract') as any, EXT_PKG, undefined, 'own');
+    extend(reg, [PLACEMENT]);
+    const body = served(reg);
+    expect((reg.foldObjectExtendersOnto(OBJ, structuredClone(body)) as any).relatedLists).toEqual(body.relatedLists);
+  });
+});
+
+describe('#41412 — an entry that only covers the placed list keeps its own display, named', () => {
+  // Fill only on the same name: a covering entry draws other lists too (the bare
+  // child) or is only part of the placed one (a relationship of the child).
+  const coverNote = (list: string, covering: string): string =>
+    `[Registry] An extension of object "${OBJ}" from package "${EXT_PKG}" places list '${list}' (place[0]), ` +
+    `which keeps the position "${OBJ}" gives it: its \`relatedLists\` names it as ${covering}, so this entry's ` +
+    '`label` / `columns` are not applied.';
+  const lines = (warn: { mock: { calls: unknown[][] } }): string[] => warn.mock.calls.map((c) => String(c[0]));
+  const twoLookups = {
+    name: 'acme_contract',
+    label: 'Contract',
+    fields: {
+      a: { name: 'a', type: 'lookup', label: 'Account A', reference: OBJ },
+      b: { name: 'b', type: 'lookup', label: 'Account B', reference: OBJ },
+    },
+  };
+
+  it('A writes the bare child, B places child.field: A\'s bare entry is untouched, the note names it', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const reg = withVendor(vendorAccount({ relatedLists: ['acme_contract', 'crm_contact'] }));
+    reg.registerObject(twoLookups as any, EXT_PKG, undefined, 'own');
+    extend(reg, [{ list: 'acme_contract.a', label: 'Contracts (A)', columns: ['a'] }]);
+    expect(served(reg).relatedLists).toEqual(['acme_contract', 'crm_contact']);
+    expect(lines(warn)).toContain(coverNote('acme_contract.a', "'acme_contract'"));
+  });
+
+  it('A writes two relationships of the child, B places the bare child: neither entry is filled, both named', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const own = [{ list: 'acme_contract.a', columns: ['a'] }, 'acme_contract.b', 'crm_contact'];
+    const reg = withVendor(vendorAccount({ relatedLists: own }));
+    reg.registerObject(twoLookups as any, EXT_PKG, undefined, 'own');
+    extend(reg, [{ list: 'acme_contract', label: 'Contracts', columns: ['b'] }]);
+    expect(served(reg).relatedLists).toEqual(own);
+    expect(lines(warn)).toContain(coverNote('acme_contract', "'acme_contract.a', 'acme_contract.b'"));
+  });
+
+  it('a covering entry and a placement with no label / columns: untouched and not named (control)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const reg = withVendor(vendorAccount({ relatedLists: ['acme_contract', 'crm_contact'] }));
+    reg.registerObject(twoLookups as any, EXT_PKG, undefined, 'own');
+    extend(reg, [{ list: 'acme_contract.a', after: 'crm_contact' }]);
+    expect(served(reg).relatedLists).toEqual(['acme_contract', 'crm_contact']);
+    expect(lines(warn).some((l) => l.includes("places list 'acme_contract.a'"))).toBe(false);
   });
 });
 
@@ -247,17 +360,23 @@ describe('#35901 — arm (a): where the object declares no arrangement, it stays
     expect(PLACEMENT_ARRANGES_DECLARED_ONLY).toBe(true);
   });
 
-  it('no relatedLists: no tab list is made, the note names the object, the package and the FK keys', () => {
+  it('[#41412] no relatedLists: no tab list is made, label / columns not applied, the note names the parent\'s [\'*\'] as the remedy', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const account = vendorAccount();
     delete account.relatedLists;
     const reg = withVendor(account);
-    extend(reg, [{ list: 'acme_contract', after: 'crm_opportunity', label: 'Contracts' }]);
+    reg.registerObject(child('acme_contract', 'Contract') as any, EXT_PKG, undefined, 'own');
+    extend(reg, [{ list: 'acme_contract', after: 'crm_opportunity', label: 'Contracts', columns: ['account_id'] }]);
     expect(served(reg).relatedLists).toBeUndefined();
     const line = warn.mock.calls.map((c) => String(c[0])).find((l) => l.includes("places list 'acme_contract'"));
-    expect(line).toContain(`object "${OBJ}" from package "${EXT_PKG}"`);
-    expect(line).toContain('declares no `relatedLists`');
-    expect(line).toContain('`relatedListTitle` / `relatedListColumns`');
+    expect(line).toBe(
+      `[Registry] An extension of object "${OBJ}" from package "${EXT_PKG}" places list 'acme_contract' (place[0]), ` +
+      `which is not applied: "${OBJ}" declares no \`relatedLists\`, so its tabs keep the automatic order and the list ` +
+      'shows there, and this entry\'s `label` / `columns` are not applied either. It applies, with them, once ' +
+      `"${OBJ}" declares \`relatedLists\`: \`['*']\` keeps every other list in the automatic order and places this ` +
+      'one first among them.',
+    );
+    expect(line).not.toContain('relatedListTitle');
   });
 
   it('no fieldGroups: no group is made, the field keeps its place among the fields, both named', () => {
@@ -446,7 +565,7 @@ describe('#35901 — the manifest loop carries place onto the extension def', ()
 describe('#35901 — applyExtensionPlacements is pure and returns the object by reference when nothing applies', () => {
   it('no placements: same reference, no notes', () => {
     const object = vendorAccount();
-    const out = applyExtensionPlacements(object, [], { objectName: OBJ, ownerGroupKeys: new Set(), childPackageOf: () => undefined });
+    const out = applyExtensionPlacements(object, [], { objectName: OBJ, ownerGroupKeys: new Set(), childPackageOf: () => undefined, lookupPackageOf: () => undefined });
     expect(out.object).toBe(object);
     expect(out.notes).toEqual([]);
   });

@@ -25,7 +25,8 @@
 // what widened an unrelated test's partial mock into a suite failure under
 // the prior shape. A subpath import never pulls the barrel in.
 import { retiredFieldKeysFor } from '@object-ui/types/internal/retired-field-keys';
-import { FieldType as SpecFieldType, REFERENCE_VALUE_TYPES } from '@objectstack/spec/data';
+import { FieldType as SpecFieldType } from '@objectstack/spec/data';
+import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 
 import type { FieldTypeId } from './field-types.js';
 

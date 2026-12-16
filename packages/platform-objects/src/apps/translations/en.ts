@@ -113,11 +113,6 @@ export const en: TranslationData = {
         nav_teams: { label: 'Teams' },
         nav_organizations: { label: 'Organizations' },
         nav_invitations: { label: 'Invitations' },
-        // Contributed by @objectstack/plugin-security (ADR-0146 D7): the two
-        // assignment pages, `security:position-holders` and
-        // `security:permission-set-assignment`.
-        nav_position_holders: { label: 'Position Members' },
-        nav_permission_set_assignment: { label: 'Permission Set Grants' },
 
         // Access Control
         nav_sharing_rules: { label: 'Sharing Rules' },
@@ -147,7 +142,8 @@ export const en: TranslationData = {
         nav_scim_credentials: { label: 'SCIM Credentials' },
         nav_api_keys: { label: 'API Keys' },
         nav_access_overview: { label: 'Access Overview' },
-        nav_access_directory: { label: 'Positions and Permissions' },
+        nav_access_positions: { label: 'Positions' },
+        nav_access_permission_sets: { label: 'Permission Sets' },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in
@@ -251,6 +247,15 @@ export const en: TranslationData = {
         nav_email_templates: { label: 'Email Templates' },
       },
     },
+  },
+
+  // The package-name overlay Setup's installed-apps list and Studio's package
+  // switcher draw (`TranslationData.packages`). The workbench: same word as
+  // `apps.workbench.label`. Tasks and Notes: this bundle's sys_task and sys_note
+  // plural labels, joined as the language says "X and Y".
+  packages: {
+    'com.objectstack.workbench': { name: 'Workbench' },
+    'com.objectstack.platform-objects.work': { name: 'Tasks and Notes' },
   },
 
   dashboards: {

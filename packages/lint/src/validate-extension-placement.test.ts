@@ -51,7 +51,11 @@ describe('validateExtensionPlacement', () => {
     expect(findings[0].severity).toBe('warning');
     expect(findings[0].message).toContain("declares no `relatedLists`");
     expect(findings[0].message).toContain('label / columns are not applied either');
-    expect(findings[0].hint).toContain('relatedListTitle / relatedListColumns');
+    // [#41412] The remedy is the parent's own relatedLists, never the child FK's keys.
+    expect(findings[0].hint).toBe(
+      "Declare relatedLists on 'account' (ask its owner when it is not yours): ['*'] keeps every other list in the " +
+      'automatic order and places this one first among them, any label / columns this entry writes applied.',
+    );
   });
 
   it('names group and field placements on an object with no fieldGroups, the field\'s after included', () => {

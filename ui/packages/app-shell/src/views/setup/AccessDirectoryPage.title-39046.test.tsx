@@ -1,43 +1,35 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#39046 — Setup → Access control → Positions and permissions opened
- * a page titled 「元数据」 whose tiles printed each type's machine name. The
- * directory is the Setup page's own, so it is named as its navigation entry and
- * drawn for an administrator (ADR-0146 D1, as amended 2026-11-26):
+ * objectstack#39046 — Setup's access directory was titled 「元数据」 and its
+ * tiles printed each type's machine name; it was then drawn on an
+ * administrator's face. objectstack#41584 retired that face: Setup's Access &
+ * Sharing group opens Positions and Permission Sets directly, and the
+ * directory's root lands on the positions list, so Setup draws no directory
+ * at all. What stays pinned here:
  *
- *  1. its heading is the label the sidebar draws for the entry that opened it
- *     (`resolveNavItemLabel` over the served app's entry): zh, en and de as
- *     the Setup app serves them, a stack's own relabel, and the package-id
- *     address; only with no such entry does it fall back to the Studio string
- *     for the same catalog;
- *  2. each tile names its type by its label, with no machine name;
- *  3. the metadata browser's instruments are not drawn: no lock count, no
- *     state chip (可新增 / 只读) nor the lead sentence that explains them, no
- *     Quick Find hint, and ⌘⇧M opens no palette;
- *  4. CONTROL — Studio's directory, on the cross-package leg's host and on a
- *     package, keeps its own title (元数据), each type's machine name, and every
- *     instrument above.
+ *  1. Setup's root draws no directory — no heading, no tile — and lands on the
+ *     positions list, at the alias and at the package-id address;
+ *  2. CONTROL — Studio's directory, on the cross-package leg's host and on a
+ *     package, keeps its own title (元数据), each type's machine name, and
+ *     every instrument (lock count, state chips, Quick Find).
  *
- * Over the real Setup page and the real directory page; the metadata reads, the
- * capability answer and the served app (the expression context's `app`, the
- * one the shell hands the sidebar) are stubbed.
+ * Over the real Setup page and the real directory page; the metadata reads and
+ * the capability answer are stubbed.
  */
 
 import '@testing-library/jest-dom/vitest';
 // The page's source reach loads this lazily; pay that load during collection (check:test-source-alias).
 import '@objectstack/lint';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '@objectstack/metadata-core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
-import { resolveNavItemLabel } from '@object-ui/layout';
-import type { NavigationItem } from '@object-ui/types';
 import { MetadataAreaHostContext, type MetadataAreaHost } from '../metadata-admin/metadataAreaHost';
 import type { RichMetadataTypeEntry } from '../metadata-admin/useMetadata';
 
-const EN = await loadStudioCatalogue('en');
 const ZH = await loadStudioCatalogue('zh');
 
 const PKG = 'com.example.crm';
@@ -80,16 +72,14 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => ({
   }),
 }));
 
-const held = vi.hoisted(() => ({ locale: 'zh-CN', app: {} as Record<string, unknown> }));
 vi.mock('../metadata-admin/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useMetadataLocale: () => held.locale,
+  useMetadataLocale: () => 'zh-CN',
 }));
 
-vi.mock('../../providers/ExpressionProvider', async (importOriginal) => {
-  const actual = await importOriginal<Record<string, any>>();
-  return { ...actual, useExpressionContext: () => ({ ...actual.useExpressionContext(), app: held.app }) };
-});
+vi.mock('./positions/SetupPositionsPage.js', () => ({
+  SetupPositionsPage: () => <div data-testid="positions-page" />,
+}));
 
 vi.mock('@object-ui/permissions', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -114,49 +104,12 @@ import { MetadataDirectoryPage } from '../metadata-admin/DirectoryPage';
 
 const SETUP = '/apps/setup/component/security/access-directory';
 
-/** The Setup sidebar entry that opens the page, labelled as the Setup app serves it in each locale. */
-const SERVED_ENTRY_LABELS = {
-  'zh-CN': '岗位与权限',
-  en: 'Positions and Permissions',
-  de: 'Positionen und Berechtigungen',
-} as const;
+afterEach(cleanup);
 
-function accessEntry(label: string): NavigationItem {
-  return {
-    id: 'nav_access_directory',
-    type: 'component',
-    label,
-    componentRef: 'security:access-directory',
-    requiredPermissions: ['studio.access'],
-  } as NavigationItem;
+function Where() {
+  const { pathname, search } = useLocation();
+  return <div data-testid="where">{`${pathname}${search}`}</div>;
 }
-
-/** The served Setup app: the entry under its access-control group, beside another page's. */
-function setupApp(label: string, name = 'setup'): Record<string, unknown> {
-  return {
-    name,
-    navigation: [
-      {
-        id: 'group_access_control',
-        type: 'group',
-        label: 'Access Control',
-        children: [
-          { id: 'nav_users', type: 'url', label: 'Users', url: `/apps/${name}/sys_user` },
-          accessEntry(label),
-        ],
-      },
-    ],
-  };
-}
-
-beforeEach(() => {
-  held.app = setupApp(SERVED_ENTRY_LABELS['zh-CN']);
-});
-
-afterEach(() => {
-  cleanup();
-  held.locale = 'zh-CN';
-});
 
 function mountSetup(url = SETUP) {
   return render(
@@ -164,6 +117,7 @@ function mountSetup(url = SETUP) {
       <Routes>
         <Route path="/apps/:appName/component/:ns/:name/*" element={<AccessDirectoryPage />} />
       </Routes>
+      <Where />
     </MemoryRouter>,
   );
 }
@@ -192,71 +146,16 @@ async function pressQuickFind() {
   });
 }
 
-describe('Setup → Positions and permissions: titled as its navigation entry (objectstack#39046)', () => {
-  it.each(Object.entries(SERVED_ENTRY_LABELS))('%s: the heading is the label the sidebar draws for the entry', async (locale, served) => {
-    held.locale = locale;
-    held.app = setupApp(served);
-    mountSetup();
-    const sidebarLabel = resolveNavItemLabel(accessEntry(served), undefined, undefined, locale);
-    expect(sidebarLabel).toBe(served);
-    expect(await heading()).toBe(sidebarLabel);
-    expect(screen.queryByRole('heading', { level: 1, name: ZH['engine.directory.title'] })).toBeNull();
-  });
-
-  it('a stack\'s own relabel of the entry is followed', async () => {
-    held.app = setupApp('Access roles');
-    mountSetup();
-    expect(await heading()).toBe('Access roles');
-  });
-
-  it('the entry is found on the package-id address the shell serves Setup at', async () => {
-    held.app = setupApp(SERVED_ENTRY_LABELS.de, 'com.objectstack.setup');
-    mountSetup('/apps/com.objectstack.setup/component/security/access-directory');
-    expect(await heading()).toBe(SERVED_ENTRY_LABELS.de);
-  });
-
+describe('Setup draws no directory: its root is the positions list (objectstack#41584)', () => {
   it.each([
-    ['zh-CN', ZH],
-    ['en', EN],
-  ] as const)('%s: with no entry that opens this page, the heading falls back to the Studio string for the catalog', async (locale, catalogue) => {
-    held.locale = locale;
-    held.app = { name: 'setup', navigation: [{ id: 'nav_users', type: 'url', label: 'Users', url: '/apps/setup/sys_user' }] };
-    mountSetup();
-    expect(await heading()).toBe(catalogue['engine.studio.menu.environment']);
-    expect(catalogue['engine.studio.menu.environment']).not.toBe(catalogue['engine.directory.title']);
-  });
-
-  it('each tile names its type by its label, with no machine name', async () => {
-    mountSetup();
-    await heading();
-    for (const type of TYPES) {
-      const el = tile(type);
-      expect(el.querySelector('code'), `${type} tile prints no machine name`).toBeNull();
-      expect(el.textContent).not.toContain(type);
-    }
-    // CONTROL on the same render: the labels are there, so the tile is not simply empty.
-    expect(tile('position')).toHaveTextContent('岗位');
-    expect(tile('permission')).toHaveTextContent('权限集');
-  });
-
-  it('draws no lock count, no state chip and not the sentence that explains the chips', async () => {
-    mountSetup();
-    await heading();
-    expect(lockBadge()).toBeNull();
-    expect(document.querySelectorAll('[data-state-word]')).toHaveLength(0);
-    for (const word of ['可新增', '只读', '可写', '可定制']) {
-      for (const type of TYPES) expect(tile(type).textContent).not.toContain(word);
-    }
-    expect(screen.queryByTestId('directory-description')).toBeNull();
-  });
-
-  it('offers no Quick Find: no hint, and ⌘⇧M opens no palette', async () => {
-    mountSetup();
-    await heading();
-    expect(screen.queryByTestId('directory-quick-find-hint')).toBeNull();
-    expect(screen.queryByText(ZH['engine.directory.quickFind'])).toBeNull();
-    await pressQuickFind();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    ['the setup alias', SETUP],
+    ['the package-id address the shell serves Setup at', '/apps/com.objectstack.setup/component/security/access-directory'],
+  ])('%s: no heading, no tile, and the positions list', async (_label, from) => {
+    mountSetup(from);
+    expect(await screen.findByTestId('positions-page')).toBeInTheDocument();
+    expect(screen.getByTestId('where')).toHaveTextContent(`${from}/position?scope=environment`);
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    for (const type of TYPES) expect(screen.queryByTestId(`directory-tile-${type}`)).toBeNull();
   });
 });
 

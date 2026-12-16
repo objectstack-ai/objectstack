@@ -24,7 +24,7 @@
  * @module
  */
 
-import { isExtensionFieldName } from '@objectstack/spec/data';
+import { isExtensionFieldName } from '@objectstack/spec/browser-safe';
 import { readFields } from '../metadata-admin/previews/object-fields-io.js';
 import type { FieldLayoutSource } from './ObjectFormDesigner.js';
 

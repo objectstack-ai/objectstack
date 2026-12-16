@@ -1683,6 +1683,11 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   },
   // ADR-0065 — a styled node's responsiveStyles must be scopable (needs an
   // `id`), name real CSS properties + design tokens, and carry a `large` base.
+  // [#41438] Also the scale (ADR-0167 D6): an off-scale `fontSize` and a
+  // status token's raw hex, warnings here; `{ strict: true }` makes them
+  // errors for a caller judging first-party pages only, never on this registry.
+  // CLI only by the maintainer's ruling on #41438 (first-party pages only): a
+  // customer's page save shows none of these findings and is refused by none.
   {
     name: 'validateResponsiveStyles',
     tier: 'gating',
@@ -2364,8 +2369,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     run: (stack, ctx) => validateSeedRecordKeys(stack, objectsAsServed(stack, ctx.storedObjectExtensions ?? []).objects),
   },
   // An active state machine with no (or an empty) `initialStates`: a record
-  // can be born in any state. Gating: the declaration works against its author
-  // on every create. Reads the object's own body alone, so it judges an `object` write
+  // can be born in any state, and a `''` target can never land (the engine
+  // refuses emptying a set state without an entry contract). Gating: the
+  // declaration works against its author on every create or clear. Reads the object's own body alone, so it judges an `object` write
   // at the runtime door exactly as on the CLI.
   {
     name: 'validateInertObjectDeclarations',

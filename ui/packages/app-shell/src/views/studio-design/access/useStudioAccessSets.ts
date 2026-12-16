@@ -23,7 +23,7 @@
 
 import * as React from 'react';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 
 type Client = ReturnType<typeof useMetadataClient>;
 

@@ -8,6 +8,8 @@ import {
   STYLE_RESPONSIVE_NO_BASE,
   STYLE_UNKNOWN_CSS_PROPERTY,
   STYLE_UNKNOWN_TOKEN,
+  STYLE_FONT_SIZE_OFF_SCALE,
+  STYLE_RAW_STATUS_COLOR,
 } from './validate-responsive-styles.js';
 
 /** Wrap component nodes into a minimal stack with one page. */
@@ -27,7 +29,7 @@ describe('validateResponsiveStyles (ADR-0065)', () => {
       },
       properties: {
         children: [
-          { id: 'price', type: 'element:text', responsiveStyles: { large: { fontSize: '40px', color: 'var(--text-strong)' } }, properties: { content: '$29' } },
+          { id: 'price', type: 'element:text', responsiveStyles: { large: { fontSize: 'var(--font-size-3xl)', color: 'var(--text-strong)' } }, properties: { content: '$29' } },
         ],
       },
     }));
@@ -111,5 +113,78 @@ describe('validateResponsiveStyles — the ten-token chart palette (objectstack#
     const findings = tokenFindings('chart-11');
     expect(findings).toHaveLength(1);
     expect(findings[0].path).toBe('pages[0].regions[0].components[0].responsiveStyles.large.backgroundColor');
+  });
+});
+
+// ─── #41438: the scale (ADR-0167 D6) ─────────────────────────────────
+
+const styled = (large: Record<string, unknown>, small?: Record<string, unknown>) =>
+  stackWith({ id: 'n', type: 'element:text', responsiveStyles: { large, ...(small ? { small } : {}) } });
+const scaleFindings = (stack: any, options?: { strict?: boolean }) =>
+  validateResponsiveStyles(stack, options).filter((f) => f.rule === STYLE_FONT_SIZE_OFF_SCALE || f.rule === STYLE_RAW_STATUS_COLOR);
+
+describe('validateResponsiveStyles — fontSize off the type scale (#41438)', () => {
+  it.each(['40px', '13px', '18px', '2.5rem', 32, '10px'])('warns on fontSize %j', (fontSize) => {
+    const findings = scaleFindings(styled({ fontSize }));
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [STYLE_FONT_SIZE_OFF_SCALE, 'warning', 'pages[0].regions[0].components[0].responsiveStyles.large.fontSize'],
+    ]);
+  });
+
+  it('names the nearest step and its token in the hint', () => {
+    const [f] = scaleFindings(styled({ fontSize: '40px' }));
+    expect(f.hint).toContain('var(--font-size-3xl)');
+    const [g] = scaleFindings(styled({ fontSize: '13px' }));
+    expect(g.hint).toContain('var(--font-size-sm)');
+  });
+
+  it('judges every breakpoint, not only `large`', () => {
+    const findings = scaleFindings(styled({ fontSize: '30px' }, { fontSize: '27px' }));
+    expect(findings.map((f) => f.path)).toEqual(['pages[0].regions[0].components[0].responsiveStyles.small.fontSize']);
+  });
+
+  it.each(['30px', '24px', '16px', '14px', '12px', '11px', '1.875rem', '0.875rem', '.75rem', 14])(
+    'accepts the on-scale fontSize %j', (fontSize) => {
+      expect(scaleFindings(styled({ fontSize }))).toEqual([]);
+    });
+
+  it.each(['var(--font-size-2xl)', '1.2em', '120%', 'inherit', 'larger', 'clamp(1rem, 2vw, 2rem)', 'calc(1rem + 2px)'])(
+    'does not judge %j (a token, a relative size or a function)', (fontSize) => {
+      expect(scaleFindings(styled({ fontSize }))).toEqual([]);
+    });
+
+  it('strict makes it an error', () => {
+    const findings = scaleFindings(styled({ fontSize: '40px' }), { strict: true });
+    expect(findings.map((f) => [f.rule, f.severity])).toEqual([[STYLE_FONT_SIZE_OFF_SCALE, 'error']]);
+  });
+
+  it('strict leaves the other rules\' severities alone', () => {
+    const stack = stackWith({ id: 'x', type: 'flex', responsiveStyles: { large: { padding: 'var(--spcae-6)' } } });
+    expect(validateResponsiveStyles(stack, { strict: true }).map((f) => f.severity)).toEqual(['warning']);
+  });
+});
+
+describe('validateResponsiveStyles — a status token written as raw hex (#41438)', () => {
+  it.each([
+    ['backgroundColor', '#dcfce7', 'success-subtle'],
+    ['color', '#166534', 'success-subtle-foreground'],
+    ['border', '1px solid #B91C1C', 'danger-subtle-foreground'],
+    ['backgroundColor', '#451c1c', 'danger-subtle'],
+  ])('warns on %s %j and names `--%s`', (prop, value, token) => {
+    const findings = scaleFindings(styled({ [prop]: value }));
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [STYLE_RAW_STATUS_COLOR, 'warning', `pages[0].regions[0].components[0].responsiveStyles.large.${prop}`],
+    ]);
+    expect(findings[0].hint).toContain(`hsl(var(--${token}))`);
+  });
+
+  it.each(['#123456', '#fff', 'hsl(var(--success-subtle))', 'var(--surface)', '#dcfce7aa', 'url(#dcfce7x)'])(
+    'does not flag %j', (value) => {
+      expect(scaleFindings(styled({ backgroundColor: value }))).toEqual([]);
+    });
+
+  it('strict makes it an error', () => {
+    const findings = scaleFindings(styled({ backgroundColor: '#fee2e2' }), { strict: true });
+    expect(findings.map((f) => [f.rule, f.severity])).toEqual([[STYLE_RAW_STATUS_COLOR, 'error']]);
   });
 });

@@ -72,13 +72,19 @@
  *     package's lists) follow its named ones in this same order.
  *     The primary flag places a list and no longer orders it; consumers that
  *     split body tables from side cards keep this order within each half.
+ *     A declared list holding the bare entry `'*'` (objectstack#41411, the
+ *     spec's `RELATED_LISTS_REMAINDER`) draws every list no other entry names
+ *     at that entry, in this same order: entries before `'*'` come first,
+ *     entries after it last.
  *   - VISIBILITY (objectstack#35897): a DECLARED `relatedLists` is the record
  *     page's tab list, so a side list no entry names is not derived at all
  *     (the authoring surface, `includeHidden`, keeps it flagged
  *     `isUnlisted`). A body table (`isPrimary`) is the field groups' to place
  *     and is kept, after the listed ones, with no tab of its own (no
  *     `keepsTab`) unless an entry names it. Undeclared or empty: every list, as
- *     before. A side list ANOTHER package brings (the child and the parent
+ *     before. Declared with `'*'` (objectstack#41411): every list no entry
+ *     names is kept as the undeclared page keeps it (a side list shown, a
+ *     group-placed table with the tab it keeps), at `'*'`. A side list ANOTHER package brings (the child and the parent
  *     belong to different packages, objectstack#35901) is the exception: the
  *     declared list does not hide it; that package places it (the server
  *     splices its `place` into `relatedLists`), and an unplaced one is kept
@@ -145,6 +151,7 @@ import {
   isRecordPointerRelationship,
   readRelatedListsArrangement,
   relatedListEntryName,
+  relatedListsRemainderIndex,
 } from '@objectstack/spec/data';
 import { convertSortToQueryParams } from '@object-ui/core';
 import { relatedListEntryNames } from '@object-ui/plugin-detail/core';
@@ -451,6 +458,9 @@ function isDeclaredFilter(value: unknown): value is Record<string, any> {
  * The ONE resolution of related-list order (objectstack#27069): the parent's
  * declared `relatedLists` first, in the declared order; every list no entry
  * names after it, in the order `lists` already carries (the derived order).
+ * Where the declared list holds `'*'` (objectstack#41411), the lists no entry
+ * names stand at `'*'` instead: the lists named before it, then those, then
+ * the lists named after it.
  *
  * An entry names a child object (`'task'` — every list of that child, in their
  * derived order) or one FK (`'event.related_to'`). A list takes the position of
@@ -467,8 +477,15 @@ export function resolveRelatedListOrder<T extends { childObject: string; referen
 ): T[] {
   const naming = relatedListNamingEntries(lists, declared);
   if (!naming) return [...lists];
-  const head = [...naming.keys()];
-  return [...head, ...lists.filter((list) => !naming.has(list))];
+  const unnamed = lists.filter((list) => !naming.has(list));
+  const remainder = relatedListsRemainderIndex(declared);
+  if (remainder === -1) return [...naming.keys(), ...unnamed];
+  const before: T[] = [];
+  const after: T[] = [];
+  for (const [list, entry] of naming) {
+    (declared!.indexOf(entry) < remainder ? before : after).push(list);
+  }
+  return [...before, ...unnamed, ...after];
 }
 
 /** The object form of one `relatedLists` entry, as a reader of a stored row sees it. */
@@ -731,7 +748,10 @@ export function deriveRelatedLists(
   const arrangement = readRelatedListsArrangement(objectDef);
   const hiddenByArrangement = (list: Working): boolean =>
     arrangement !== undefined && arrangement.hidden.some((name) => relatedListEntryNames(name, list));
-  const unlistedShown = arrangement?.unlisted === 'shown';
+  // objectstack#41411 — a declared list holding `'*'` keeps every list no
+  // entry names, as the undeclared page draws it, at `'*'`: the same keep as
+  // the environment's list over an automatic one.
+  const unlistedShown = arrangement?.unlisted === 'shown' || relatedListsRemainderIndex(objectDef.relatedLists) !== -1;
   const derived = discovered;
   // An empty `relatedLists` reads as "none declared". Beside `unlisted:
   // 'hidden'` it is a declared list whose every tab the environment hid: no

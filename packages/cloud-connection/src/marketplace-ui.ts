@@ -37,7 +37,19 @@ export const MARKETPLACE_BROWSE_UI_BUNDLE = {
             group: 'group_apps_ai',
             priority: 150,
             items: [
-                { id: 'nav_marketplace_browse', type: 'url', label: 'Browse Marketplace', url: '/apps/setup/system/marketplace', icon: 'store' },
+                // The gate every other door to this page already reads:
+                // `manage_metadata`, the authoring capability. The catalog is
+                // an install surface, and the console offers its route (Home's
+                // Install from Marketplace chip and apps strip, the Add app
+                // menu) only to a workspace administrator who also holds
+                // `manage_metadata` (objectstack#8270); the install-local
+                // doors refuse without it. Ungated, this entry put Apps & AI
+                // in front of administrators who hold `setup.access` alone
+                // (an auditor, an organization administrator), and the page
+                // then refused them. The page itself declares no key (a route,
+                // not page metadata), so the rule is stated here.
+                // `marketplace-installed-ui-entry.pin.test.ts` pins it as served.
+                { id: 'nav_marketplace_browse', type: 'url', label: 'Browse Marketplace', url: '/apps/setup/system/marketplace', icon: 'store', requiredPermissions: ['manage_metadata'] },
             ],
         },
     ],

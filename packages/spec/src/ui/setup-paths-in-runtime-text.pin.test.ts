@@ -71,7 +71,7 @@ const CONTRIBUTOR: Record<string, string> = {
   nav_settings_knowledge: 'packages/services/service-knowledge/src/knowledge-settings-contribution.ts',
   nav_search_terms: 'packages/services/service-segmenter/src/segmenter-service-plugin.ts',
   nav_knowledge_sync_states: 'packages/services/service-knowledge/src/knowledge-service-plugin.ts',
-  nav_permission_set_assignment: 'packages/plugins/plugin-security/src/security-plugin.ts',
+  nav_access_permission_sets: PLATFORM_NAV,
 };
 
 /**
@@ -228,7 +228,7 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
   ...UI_PACK_LOCALES.flatMap(([pack, locale]) => [
     { file: UI_PACK(pack), entries: ['nav_users'], locale, only: 'noDeliveryDescription:' },
     ...(pack === 'zh-Hant' ? [] : [
-      { file: UI_PACK(pack), entries: ['nav_permission_set_assignment'], locale, only: 'accessRequired:' },
+      { file: UI_PACK(pack), entries: ['nav_access_permission_sets'], locale, only: 'accessRequired:' },
       { file: UI_PACK(pack), entries: ['nav_settings_ai'], locale, only: pack === 'zh-Hans' ? '豆包' : 'Doubao' },
       { file: UI_PACK(pack), entries: ['nav_settings_localization'], locale, only: 'seeded:' },
     ]),

@@ -39,6 +39,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { SidebarProvider } from '@object-ui/components';
 import { toast } from 'sonner';
 import type { ServedPermissionSet, ServedPosition } from './positionsModel.js';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
@@ -135,6 +136,7 @@ const positionReads = () => listReads.mock.calls.filter(([type]) => type === 'po
 const doorCall = (name: string) => door.calls.filter(([d]) => d === name);
 
 import { SetupPositionsPage } from './SetupPositionsPage';
+import { ShellPageActionsScope, ShellSidebarExpandFallback } from '../../../layout/ShellPageActions';
 import { positionPaths } from './PositionPage';
 
 const BASE = '/apps/com.objectstack.setup/component/security/access-directory/position';
@@ -706,5 +708,51 @@ describe('the copy', () => {
     held.locale = 'en-US';
     await mount();
     expect(screen.getByTestId('setup-positions-search')).toHaveAttribute('placeholder', positionsCopy('en-US')['list.search']);
+  });
+});
+
+/**
+ * objectstack#41585 — inside the shell with the sidebar collapsed, the
+ * position page's crumb row leads with the sidebar's expand button, so the
+ * shell's corner fallback (which takes no room) stays away from the crumbs.
+ */
+describe('[#41585] the sidebar expand button in the position page header', () => {
+  function mountShelled(path: string, open: boolean) {
+    return render(
+      <SidebarProvider defaultOpen={open}>
+        <ShellPageActionsScope on={false} sidebarExpand>
+          <ShellSidebarExpandFallback />
+          <MemoryRouter initialEntries={[`${BASE}${path}`]}>
+            <Routes>
+              <Route path={`${BASE}/*`} element={<SetupPositionsPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ShellPageActionsScope>
+      </SidebarProvider>,
+    );
+  }
+
+  it('collapsed: the crumb row draws the expand button first, and the corner fallback is absent', async () => {
+    mountShelled('/sales_rep/sets', false);
+    const row = await screen.findByTestId('position-page-crumb-row');
+    const button = within(row).getByTestId('shell-sidebar-expand');
+    expect(row.firstElementChild).toBe(button);
+    expect(screen.getAllByTestId('shell-sidebar-expand')).toHaveLength(1);
+    expect(screen.queryByTestId('shell-sidebar-expand-fallback')).toBeNull();
+  });
+
+  it('CONTROL — a route state with no header (the loading page) still gets the corner fallback', () => {
+    catalog.positions = 'pending';
+    mountShelled('/sales_rep/sets', false);
+    expect(screen.getByTestId('position-page-loading')).toBeInTheDocument();
+    expect(screen.getByTestId('shell-sidebar-expand-fallback')).toBeInTheDocument();
+  });
+
+  it('open: no expand button and no fallback; the crumbs are unchanged', async () => {
+    mountShelled('/sales_rep/sets', true);
+    const row = await screen.findByTestId('position-page-crumb-row');
+    expect(screen.queryByTestId('shell-sidebar-expand')).toBeNull();
+    expect(screen.queryByTestId('shell-sidebar-expand-fallback')).toBeNull();
+    expect(within(row).getByTestId('position-page-crumb')).toHaveTextContent(ZH['page.crumb']);
   });
 });
