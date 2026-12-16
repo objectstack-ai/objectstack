@@ -265,8 +265,23 @@ export function __setCelFormulaLoader(
 function loadFormula(): Promise<FormulaModule | null> {
   if (loaderOverride) return Promise.resolve(loaderOverride()).catch(() => null);
   if (!cached) {
+    // The five names this module reads, each taken as a static member. The
+    // console's first load imports `@objectstack/formula` statically too, so
+    // this `import()` shares that module, and a namespace handed on whole (or
+    // passed to a function, spread, or walked) keeps EVERY export on the first
+    // load, the engine's synchronous `@objectstack/spec` parses included.
+    // ⛔ Never widen this back to the namespace: add the one name a new
+    // affordance needs here instead.
     cached = import('@objectstack/formula')
-      .then((m) => m as unknown as FormulaModule)
+      .then(
+        (m): FormulaModule => ({
+          validateExpression: m.validateExpression,
+          introspectScope: m.introspectScope,
+          inferExpressionType: m.inferExpressionType,
+          inferFormulaReturn: m.inferFormulaReturn,
+          ExpressionEngine: m.ExpressionEngine,
+        }) as unknown as FormulaModule,
+      )
       .catch(() => null);
   }
   return cached;
