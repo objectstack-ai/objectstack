@@ -23,6 +23,7 @@
  * not move.
  */
 
+import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { applyOldShapeFormRowRemovals, formTypeWriteRefusal, healOldShapeFormRowRemovals, oldShapeFormRowNames, restoreOldShapeFormRowRemovals, type AppliedOldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { stampHtmlPageRequires } from './runtime-authoring-gate.js';
 import type { RuntimeAuthoringIssue, RuntimePendingDeclarations } from './runtime-authoring-gate.js';
@@ -974,6 +975,13 @@ export class ProtocolHistoryAndPublishFacet {
             { verb: 'publish' },
         );
         if (unboundBase) throw unboundBase;
+        // [#40333, ADR-0146 D3 merge question 18] …and the type gate: a draft
+        // of another type never goes live in the organization customization
+        // package. See {@link organizationCustomizationTypeRefusal}.
+        const wrongType = organizationCustomizationTypeRefusal(
+            host.engine, { type: singularType, name: request.name, packageId: promoteInto }, 'publish',
+        );
+        if (wrongType) throw wrongType;
         // [#21207] A conflict refused at this door, keyed values or none in
         // the text and attributes, carrying its audit row. `draft-pin` is the
         // caller's `draftVersion` refused; `promotion` is the store's own

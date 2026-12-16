@@ -14,7 +14,8 @@ import type { MetadataType } from './metadata-plugin.zod';
  * spelling of those constants, for the doors the ADR asks of the package:
  * its ensure door creates the package from them (merge question 20), its
  * lifecycle doors refuse disabling, uninstalling, duplicating it or editing
- * its manifest (merge question 21), and its type gate, when it lands, asks
+ * its manifest (merge question 21), and its type gate — at the save door, the
+ * publish promotion and the local install of its export — asks
  * {@link isOrganizationCustomizationMetadataType} (merge question 18). The
  * doors hold the package that carries this id AND declares
  * {@link ORGANIZATION_CUSTOMIZATION_NAMESPACE} (`@objectstack/metadata-core`'s
@@ -56,11 +57,11 @@ export const ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME = 'Organization customizati
 
 /**
  * The metadata types the package takes: positions and permission sets, and no
- * other type (ruling record 7541385016, choice A; merge question 18). By the
- * ADR's contract, which the type gate implements when it lands, a save, a
- * move-in or an install that brings any other type into it is refused. What
- * a create offers is decided by the types the served package row says it
- * takes (merge question 18), never by a client reading this constant.
+ * other type (ruling record 7541385016, choice A; merge question 18). The
+ * type gate refuses a save, a publish, a move-in or an install that brings
+ * any other type into it. What a create offers is decided by the types the
+ * served package row says it takes (`admittedTypes`, merge question 18),
+ * never by a client reading this constant.
  */
 export const ORGANIZATION_CUSTOMIZATION_METADATA_TYPES = Object.freeze(
   ['position', 'permission'] as const satisfies readonly MetadataType[],

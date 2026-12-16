@@ -129,11 +129,29 @@ function itemNameOf(type: string, item: Record<string, unknown>): string | undef
 }
 
 /**
+ * What the planner's sentences name the package being installed as: a body
+ * written item by item into a writable package that already exists — a
+ * paired customization package (the default) or, [#40333] the organization
+ * customization package, whose local install writes its items the same way.
+ */
+export interface PairInstallSubject {
+    /** The package, after "is not part of". */
+    readonly noun: string;
+    /** The package the items are written into, after "stored items of". */
+    readonly holder: string;
+}
+
+const PAIR_SUBJECT: PairInstallSubject = { noun: 'a paired customization package', holder: 'the pair' };
+
+/**
  * The items one flat pair body carries, in write order (the registry's
  * `loadOrder`, so an object and its extensions are written before a view that
  * names their fields), or every problem the body alone shows. Pure.
  */
-export function planCustomizationPairInstall(body: Record<string, unknown>): PairInstallPlan {
+export function planCustomizationPairInstall(
+    body: Record<string, unknown>,
+    subject: PairInstallSubject = PAIR_SUBJECT,
+): PairInstallPlan {
     const problems: string[] = [];
     const ranked: Array<PairInstallItem & { rank: readonly [number, number, number] }> = [];
     let carriesSeedData = false;
@@ -152,8 +170,8 @@ export function planCustomizationPairInstall(body: Record<string, unknown>): Pai
                 : undefined;
             if (key === 'data' && disposition === 'door') carriesSeedData = true;
             if (disposition === undefined || REFUSED_DISPOSITIONS.has(disposition)) {
-                problems.push(`\`${key}\` is not part of a paired customization package: its items are written as `
-                    + 'stored items of the pair, and this key has no item form');
+                problems.push(`\`${key}\` is not part of ${subject.noun}: its items are written as `
+                    + `stored items of ${subject.holder}, and this key has no item form`);
             }
             return;
         }

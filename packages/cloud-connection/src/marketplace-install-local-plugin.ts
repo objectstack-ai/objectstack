@@ -297,6 +297,8 @@ import {
     // [ADR-0146 D3, #30106] The one spelling of the pair suffix: which ids are a
     // base's paired customization package.
     customizationBasePackageId,
+    ORGANIZATION_CUSTOMIZATION_NAMESPACE,
+    ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
     type InstallMode,
 } from '@objectstack/spec/kernel';
 // [#28640 ruling ③A] The export's list of the connector maps it withheld whole,
@@ -380,7 +382,7 @@ import {
     type SeedOwnerStampInput,
     type SeedOwnerStampResult,
 } from './marketplace-install-local-seed-owner.js';
-import { planCustomizationPairInstall, type PairInstallItem } from './marketplace-install-local-customization-pair.js';
+import { planCustomizationPairInstall, type PairInstallItem, type PairInstallSubject } from './marketplace-install-local-customization-pair.js';
 import {
     INSTALL_RENAME_PLANNER_SERVICE,
     carryInstallDeclaredRenames,
@@ -427,7 +429,12 @@ import { unmanagedInstallPostureRefusal, isWritablePackage, READ_ONLY_PACKAGE_SC
 // the predicate every package install asks of such an id — asked by the pair
 // install before the pair's ensure door.
 import { customizationPairManifestRefusal } from '@objectstack/metadata-protocol';
-import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
+import {
+    isOrganizationCustomizationManifest,
+    organizationCustomizationManifestRefusal,
+    organizationCustomizationTypeRefusalMessage,
+    platformReservedMarkerRefusal,
+} from '@objectstack/metadata-core';
 // [ADR-0164 D1, point 1] Step 1c-agent-bounds: every agent the install would
 // register, judged by the customer-agent bounds the package build and the
 // publish gate run.
@@ -723,6 +730,12 @@ const INSTALL_LOCAL_CAPABILITY = 'manage_metadata';
  * is no upstream fault. 422 derives `VALIDATION_ERROR`
  * (`standardErrorCodeForHttpStatus`), so code and status agree.
  */
+/** [#40333] What the item planner names the organization customization package as. */
+const ORGANIZATION_CUSTOMIZATION_SUBJECT: PairInstallSubject = {
+    noun: 'the organization customization package',
+    holder: 'that package',
+};
+
 const UNRUNNABLE_REFUSAL_CODE = 'VALIDATION_ERROR';
 const UNRUNNABLE_REFUSAL_STATUS = 422;
 
@@ -945,6 +958,8 @@ const UNMANAGED_COPY_RECORD_UNINSTALL_CLEANUP = 'install-local:unmanaged-copy-re
  */
 type CustomizationPairInstaller = {
     ensureCustomizationPackage?: ObjectStackProtocolImplementation['ensureCustomizationPackage'];
+    /** [#40333] The organization customization package's ensure door, for its own items branch. */
+    ensureOrganizationCustomizationPackage?: ObjectStackProtocolImplementation['ensureOrganizationCustomizationPackage'];
     saveMetaItem?: ObjectStackProtocolImplementation['saveMetaItem'];
     deletePackage?: ObjectStackProtocolImplementation['deletePackage'];
 };
@@ -3259,6 +3274,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 const refusal = platformReservedMarkerRefusal(candidate, {
                     packageId: candidate === manifest ? manifestId : undefined,
                     installed: (id) => registry?.getPackage?.(id),
+                    // [#40333, ADR-0146 D3 merge questions 20/22] The organization
+                    // customization package arrives here as its export, and is
+                    // routed below to its own items branch — never registered
+                    // as code. Admitted only with its declared namespace.
+                    admitOrganizationCustomization: true,
                 });
                 if (refusal !== undefined) {
                     return c.json({
@@ -3707,6 +3727,63 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const withheld = judgeWithheldMaps(manifest, manifestId, callerManifest ? 400 : 502);
         if (!withheld.ok) return c.json({ success: false, error: withheld.error }, withheld.status as any);
         const { withheldMaps } = withheld;
+
+        // ── [#40333, ADR-0146 D3 merge questions 20–22] THE ORGANIZATION
+        //    CUSTOMIZATION PACKAGE is installed as what it is, never as code:
+        //    the target's own writable package, created by its ensure door
+        //    when absent, holding every item of the body as a stored item
+        //    written through the save door ({@link installOrganizationCustomization}).
+        //    Asked here, before the unmanaged copy, the pair branch, the
+        //    conflict check and every later step of the managed install:
+        //    those register, ledger and sync a package as code, and none of
+        //    them is this package's. ⛔ Never carried inside a multi-package
+        //    artifact, never copied unmanaged (the copy would be a second
+        //    package under the platform prefix), never dry-run (a dry run
+        //    previews a package's install or upgrade).
+        {
+            const bundledOrg = Array.isArray(manifest.packages)
+                && manifest.packages.some((entry: unknown) => isPlainObject(entry)
+                    && isOrganizationCustomizationManifest(declaredPackageManifest(((entry as any).manifest ?? {}) as Record<string, any>)));
+            const isOrg = isOrganizationCustomizationManifest(declaredPackageManifest(manifest));
+            if (Array.isArray(manifest.packages) && (isOrg || bundledOrg)) {
+                return c.json({
+                    success: false,
+                    error: {
+                        code: UNRUNNABLE_REFUSAL_CODE,
+                        message: `Package '${manifestId}' cannot be installed: it carries the organization customization `
+                            + `package '${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}' inside a multi-package artifact. That `
+                            + 'package is installed on its own, from its own export, so that its items are written into the '
+                            + 'deployment\'s writable package (ADR-0146 D3). Nothing was installed or written.',
+                        details: { packageId: ORGANIZATION_CUSTOMIZATION_PACKAGE_ID },
+                    },
+                }, UNRUNNABLE_REFUSAL_STATUS);
+            }
+            if (isOrg) {
+                if (installMode === 'unmanaged' || dryRun) {
+                    return c.json({
+                        success: false,
+                        error: {
+                            code: 'INVALID_REQUEST',
+                            message: `Package '${manifestId}' is the deployment's organization customization package `
+                                + `(ADR-0146 D3): ${installMode === 'unmanaged'
+                                    ? 'it is never copied unmanaged — its items are written into the one such package '
+                                        + 'this deployment holds. Omit `installMode: \'unmanaged\'`.'
+                                    : 'a dry run previews a package install or upgrade, not this package. Omit `dryRun`.'} `
+                                + 'Nothing was installed or written.',
+                        },
+                    }, 400);
+                }
+                return this.installOrganizationCustomization(c, ctx, {
+                    manifest,
+                    manifestId,
+                    version,
+                    versionId: resolvedVersionId,
+                    userId,
+                    withheldMaps,
+                    protocolCheckSkipped,
+                });
+            }
+        }
 
         // ── [ADR-0131 D6] The `unmanaged` install: a copy, not a registration.
         //    The package's metadata is copied ONCE into a new writable base in
@@ -6792,6 +6869,205 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     : {}),
                 note: `The package's items are items of the writable pair '${manifestId}' of '${baseId}': served now, and `
                     + 'editable here. Refresh the console to see them.',
+            },
+        }, 200);
+    };
+
+    /**
+     * [#40333, ADR-0146 D3 merge questions 18, 20–22] Install the
+     * organization customization package's export into THIS deployment's one
+     * such package — its items, never its code. Mirrors
+     * {@link installCustomizationPair}:
+     *  1. the body is converted forward and walked into its items
+     *     ({@link planCustomizationPairInstall}); a key with no item form, a
+     *     nameless item or two items claiming one name refuse it whole;
+     *  2. THE TYPE GATE, whole body: an item of any type but a position or a
+     *     permission set refuses the body, every such item named — nothing
+     *     is written (merge question 18);
+     *  3. the manifest is the export's, judged on the keys that describe the
+     *     package (`organizationCustomizationManifestRefusal`, `export`
+     *     shape): an export writes no `type` or `scope`;
+     *  4. the ensure door answers the package, creating it when absent (its
+     *     one creation path, merge question 20), its refusals answered as
+     *     it states them;
+     *  5. every item through `saveMetaItem` with `mode: 'publish'` and the
+     *     package as its package — permission sets before positions.
+     *
+     * The install writes the package's items; it deletes none — an item the
+     * package already holds that the body does not carry stays (merge
+     * question 22). A write the save door refuses answers failure, naming the
+     * item, with the save's own code and status, and ⛔ the package is never
+     * deleted, created by this install or not: it is never uninstalled (merge
+     * question 21), and an empty package is the ensure door's own state. The
+     * answer lists what was written (it stays published) and what was not.
+     * Nothing is registered as code, ledgered or rehydrated at boot, and no
+     * install disables it. Seed `data` is not loaded.
+     */
+    private installOrganizationCustomization = async (
+        c: any,
+        ctx: PluginContext,
+        args: {
+            manifest: Record<string, any>; manifestId: string;
+            version: string; versionId: string; userId: string | null;
+            /** [#28640 ruling ③A] The connector maps the export withheld ({@link judgeWithheldMaps}). */
+            withheldMaps: readonly WithheldMap[];
+            /** [#30326] The handshake admitted the package unchecked ({@link protocolCheckSkippedOf}). */
+            protocolCheckSkipped: ProtocolCheckSkipped | undefined;
+        },
+    ): Promise<Response> => {
+        const { manifest, manifestId, version, versionId, userId, withheldMaps, protocolCheckSkipped } = args;
+        const refuse = (status: number, code: string, message: string, details?: Record<string, unknown>) =>
+            c.json({ success: false, error: { code, message, ...(details ? { details } : {}) } }, status as any);
+        const opening = `Package '${manifestId}' cannot be installed as the deployment's organization customization package`;
+
+        // 1. The body, converted forward, walked into its items.
+        const converted = flattenPackageBody(this.convertPackageBodyForward(ctx, manifest));
+        const plan = planCustomizationPairInstall(converted, ORGANIZATION_CUSTOMIZATION_SUBJECT);
+        if (!plan.ok) {
+            const shown = plan.problems.slice(0, 5).join('; ');
+            return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
+                `${opening}: ${shown}${plan.problems.length > 5 ? ` (+${plan.problems.length - 5} more)` : ''}. Nothing was `
+                + 'installed or written.',
+                { problems: [...plan.problems] });
+        }
+
+        // 2. The type gate, the whole body before any write.
+        const wrongTypes = plan.items
+            .map((entry) => {
+                const message = organizationCustomizationTypeRefusalMessage(entry.type, entry.name, 'install');
+                return message === undefined ? undefined : `\`${entry.path}\`: ${message}`;
+            })
+            .filter((problem): problem is string => problem !== undefined);
+        if (wrongTypes.length > 0) {
+            const named = plan.items
+                .filter((entry) => organizationCustomizationTypeRefusalMessage(entry.type, entry.name, 'install') !== undefined)
+                .map((entry) => `${entry.type} '${entry.name}' (\`${entry.path}\`)`);
+            return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
+                `${opening}: it takes positions and permission sets only (ADR-0146 D3), and the body carries `
+                + `${named.slice(0, 5).join(', ')}${named.length > 5 ? ` (+${named.length - 5} more)` : ''}. Remove them from `
+                + 'the body, or install them in another package. Nothing was installed or written.',
+                { problems: wrongTypes });
+        }
+
+        // 3. The manifest, as the export writes it.
+        const manifestRefusal = organizationCustomizationManifestRefusal(declaredPackageManifest(converted), { shape: 'export' });
+        if (manifestRefusal !== undefined) {
+            return refuse(400, 'PLUGIN_MANIFEST_INVALID', manifestRefusal.replace(/Nothing was installed\.$/, 'Nothing was installed or written.'));
+        }
+
+        // 4. The doors the write takes.
+        let protocol: CustomizationPairInstaller | undefined;
+        try { protocol = ctx.getService<CustomizationPairInstaller>('protocol'); } catch { /* no protocol service */ }
+        const ensure = protocol?.ensureOrganizationCustomizationPackage;
+        const save = protocol?.saveMetaItem;
+        if (typeof ensure !== 'function' || typeof save !== 'function') {
+            return refuse(503, 'SERVICE_UNAVAILABLE',
+                `Package '${manifestId}' is the deployment's organization customization package, and this runtime cannot `
+                + 'install it: its metadata protocol has no ensure door for it or no save door for its items. Upgrade '
+                + '@objectstack/metadata-protocol alongside @objectstack/cloud-connection. Nothing was installed or written.');
+        }
+        let created: boolean;
+        try {
+            const ensured = await ensure.call(protocol, {});
+            created = ensured.created === true;
+            if (ensured.writable !== true) {
+                return refuse(409, 'RESOURCE_CONFLICT',
+                    `Package '${manifestId}' is installed here read-only, so its items cannot be written into it. The `
+                    + 'organization customization package is a writable package (ADR-0146 D3). Nothing was installed or written.',
+                    { packageId: manifestId });
+            }
+        } catch (err: any) {
+            const resolved = resolveThrownHttpError(err, 500);
+            const fallback = `The organization customization package '${manifestId}' could not be ensured; the reason is in the server log.`;
+            const message = pairDoorRefusalText(err, resolved, fallback);
+            if (message === fallback) {
+                ctx.logger?.warn?.(`[MarketplaceInstallLocal] ensuring ${manifestId} for its install failed (${resolved.status} `
+                    + `${resolved.code}): ${err?.message ?? err}`);
+            }
+            return refuse(resolved.status, resolved.code,
+                `Package '${manifestId}' cannot be installed: ${message} Nothing was installed or written.`);
+        }
+
+        // 5. Every item through the save door: permission sets before the
+        //    positions that may name them (both load at the same order).
+        const items = [...plan.items].sort((a, b) => Number(a.type !== 'permission') - Number(b.type !== 'permission'));
+        const written: Array<{ type: string; name: string }> = [];
+        for (const [at, entry] of items.entries()) {
+            try {
+                await save.call(protocol, {
+                    type: entry.type,
+                    name: entry.name,
+                    item: entry.item,
+                    mode: 'publish',
+                    packageId: manifestId,
+                    ...(userId ? { actor: userId } : {}),
+                });
+                written.push({ type: entry.type, name: entry.name });
+            } catch (err: any) {
+                const notWritten = items.slice(at + 1).map((i) => ({ type: i.type, name: i.name }));
+                const resolved = resolveThrownHttpError(err, 500);
+                ctx.logger.error(
+                    `[MarketplaceInstallLocal] the install of ${manifestId} failed: ${entry.type} '${entry.name}' `
+                    + `(${entry.path}) was refused by the save door (${resolved.status} ${resolved.code}): ${err?.message ?? err}. `
+                    + `The package is kept${created ? ' (created by this install; it is never uninstalled)' : ''}: `
+                    + `${written.length} item(s) written before it stay published, ${notWritten.length} were not written. `
+                    + 'Correct the item and install the package again.',
+                );
+                const reason = pairDoorRefusalText(err, resolved, 'the reason is in the server log');
+                const cause = isPlainObject(err?.details) ? err.details : undefined;
+                return c.json({
+                    success: false,
+                    error: {
+                        code: resolved.code,
+                        message: `Package '${manifestId}' was not fully installed: ${entry.type} '${entry.name}' `
+                            + `(\`${entry.path}\`) could not be written — ${reason.replace(/[.\s]+$/, '')}. The package is kept — `
+                            + 'it is never uninstalled (ADR-0146 D3) — so the items written before this one stay published '
+                            + '(`details.written`), and the rest were not written (`details.notWritten`). Correct the item and '
+                            + 'install again: every item is written again.',
+                        details: {
+                            failed: { type: entry.type, name: entry.name, path: entry.path },
+                            written: [...written],
+                            notWritten,
+                            ...(cause ? { cause } : {}),
+                        },
+                    },
+                }, resolved.status as any);
+            }
+        }
+
+        ctx.logger?.info?.(
+            `[MarketplaceInstallLocal] installed ${manifestId} into the deployment's organization customization package`
+            + `${created ? ', created by its ensure door,' : ''}: ${written.length} item(s) written through the save door`
+            + `${userId ? ` by ${userId}` : ''}. Nothing is registered as code or ledgered under '${manifestId}'.`,
+        );
+        return c.json({
+            success: true,
+            data: {
+                manifestId,
+                version,
+                versionId,
+                installedAt: new Date().toISOString(),
+                organizationCustomization: {
+                    packageId: manifestId,
+                    namespace: ORGANIZATION_CUSTOMIZATION_NAMESPACE,
+                    created,
+                    writable: true,
+                },
+                writtenCount: written.length,
+                written,
+                ...(withheldMaps.length > 0 ? { withheldMaps: [...withheldMaps] } : {}),
+                ...(protocolCheckSkipped !== undefined ? { protocolCheckSkipped } : {}),
+                ...(plan.carriesSeedData
+                    ? {
+                        seeded: {
+                            mode: 'skipped',
+                            reason: 'the organization customization package installs its items, not data: its sample data was not loaded',
+                        },
+                    }
+                    : {}),
+                note: `The package's items are items of the deployment's organization customization package '${manifestId}': `
+                    + 'served now, and editable here. An item it already held that this body does not carry is kept. '
+                    + 'Refresh the console to see them.',
             },
         }, 200);
     };
