@@ -18,6 +18,11 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, act } from '@testing-library/react';
 import React from 'react';
+// A declared `preflight` is judged by a schema module the handler loads with
+// `import()` (objectstack#40029). Importing it here loads it before any test, so
+// the fixed flush below measures the handler and not the runner's first, cold
+// transform of that module.
+import '../../specUiSchemas';
 
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('@object-ui/auth', async (importOriginal) => ({
