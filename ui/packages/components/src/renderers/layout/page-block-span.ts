@@ -97,7 +97,11 @@ export const PAGE_BLOCK_SPAN_CLASS: Readonly<Record<PageBlockSpan, string>> = {
  *
  * The keys are registry keys, bare and namespaced, as the registrations store
  * them. A block that draws rows in columns and is not named here gets the
- * 720px column, so a new table-like block belongs in this set. The page
+ * 720px column, so a new table-like block belongs in this set;
+ * `apps/console/src/__tests__/page-table-block-types-41435.test.ts` reads the
+ * registry and refuses a table-like key that is neither here nor in its list
+ * of blocks judged NOT to be tables (a layout `grid`, `tile-grid`, a
+ * `tree-view` with no columns, the form field `field:grid`). The page
  * renderer (`PageRenderer` in `./page.tsx`) and the Studio page designer
  * (app-shell `PageBlockCanvas`) both read it through {@link pageColumnWidth}.
  */
@@ -120,10 +124,31 @@ export const PAGE_TABLE_BLOCK_TYPES: ReadonlySet<string> = new Set<string>([
   // The console's product row table.
   'row-table',
   'app-shell:row-table',
+  // Pivot and data tables from the dashboard plugin.
+  'pivot',
+  'plugin-dashboard:pivot',
+  'object-pivot',
+  'plugin-dashboard:object-pivot',
+  'object-data-table',
+  'plugin-dashboard:object-data-table',
+  // An object tree draws its `fields` as flat columns beside the tree.
+  'object-tree',
+  'plugin-tree:object-tree',
+  // An object view opens on a grid (`defaultViewType: 'grid'`).
+  'object-view',
+  'plugin-view:object-view',
+  // A report draws its rows in columns: tabular, summary and matrix alike.
+  'report',
+  'plugin-report:report',
+  'report-viewer',
+  'plugin-report:report-viewer',
+  // A timesheet is a row per record and a column per day.
+  'object-timesheet',
+  'plugin-timesheet:object-timesheet',
 ]);
 
 /** The page types drawn in the column posture (ADR-0167 D1). */
-export const COLUMN_PAGE_TYPES: ReadonlySet<string> = new Set<string>(['utility', 'home', 'app']);
+export const PAGE_COLUMN_TYPES: ReadonlySet<string> = new Set<string>(['utility', 'home', 'app']);
 
 /** Content-box widths of the page column, in px (ADR-0167 D2). */
 export type PageColumnWidth = 720 | 960;
@@ -162,7 +187,7 @@ export function pageColumnWidth(page: {
   children?: unknown;
 }): PageColumnWidth | null {
   const pageType = typeof page?.pageType === 'string' ? page.pageType : page?.type;
-  if (typeof pageType !== 'string' || !COLUMN_PAGE_TYPES.has(pageType)) return null;
+  if (typeof pageType !== 'string' || !PAGE_COLUMN_TYPES.has(pageType)) return null;
   if (page.kind === 'html' || page.kind === 'react') return null;
   const regions = Array.isArray(page.regions) ? (page.regions as Array<{ name?: unknown; width?: unknown }>) : [];
   const fullWidth = regions.some(

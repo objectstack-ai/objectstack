@@ -12,7 +12,7 @@ A metadata page of type `utility`, `home` or `app` is now a column page. Its tit
 
 The console's page route no longer draws the title or the description in its header on a column page. Its 44px bar shows the page's name as plain text, not a heading, with the actions and the button group on the right (`PageHeader` `posture="column"`, which also outranks Setup's posture). List and record pages, dashboards and reports are unchanged.
 
-`@object-ui/components` exports `pageColumnWidth`, `PAGE_TABLE_BLOCK_TYPES` and `COLUMN_PAGE_TYPES`. The Studio page designer reads them, so its canvas is as wide as the column the page will draw.
+`@object-ui/components` exports `pageColumnWidth`, `PAGE_TABLE_BLOCK_TYPES`, `PAGE_COLUMN_TYPES` and the type `PageColumnWidth`. `PAGE_TABLE_BLOCK_TYPES` names the table, pivot, grid, list-view, related-list, line-item, row-table, tree, object-view, report and timesheet blocks. The Studio page designer reads them, so its canvas is as wide as the column the page will draw.
 
 What changes on a page nobody edits:
 

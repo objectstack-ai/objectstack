@@ -33,7 +33,7 @@ import '../renderers';
 // (`check:test-source-alias`).
 import '@object-ui/react-runtime';
 import {
-  COLUMN_PAGE_TYPES,
+  PAGE_COLUMN_TYPES,
   PAGE_TABLE_BLOCK_TYPES,
   pageColumnWidth,
   pageHoldsTable,
@@ -114,13 +114,17 @@ describe('ADR-0167 D2 — the content column', () => {
     expect(pageColumnWidth({ type: 'home', regions: [] })).toBe(720);
     expect(pageColumnWidth({ type: 'list' })).toBeNull();
     expect(pageColumnWidth({ type: 'record' })).toBeNull();
+    // Pivot, data-table, tree, report and timesheet blocks draw rows in columns too.
+    for (const type of ['object-pivot', 'object-data-table', 'object-tree', 'report', 'object-timesheet']) {
+      expect(pageColumnWidth({ type: 'app', regions: [{ name: 'main', components: [{ type }] }] })).toBe(960);
+    }
   });
 
   it('`pageHoldsTable` reads the tree, not the page type', () => {
     expect(pageHoldsTable({ regions: [{ components: [{ type: 'flex', children: [{ type: 'object-grid' }] }] }] })).toBe(true);
     expect(pageHoldsTable({ children: [{ type: 'record:related_list' }] })).toBe(true);
     expect(pageHoldsTable({ regions: [{ components: [{ type: 'grid' }, { type: 'list' }] }] })).toBe(false);
-    expect([...COLUMN_PAGE_TYPES].sort()).toEqual(['app', 'home', 'utility']);
+    expect([...PAGE_COLUMN_TYPES].sort()).toEqual(['app', 'home', 'utility']);
   });
 
   it('every type in the table is a key the registry resolves once the blocks are registered', async () => {

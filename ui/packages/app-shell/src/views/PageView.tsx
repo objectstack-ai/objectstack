@@ -59,7 +59,7 @@ import {
   EmptyDescription,
   PageActionAddressContext,
   PageTitleHostContext,
-  COLUMN_PAGE_TYPES,
+  PAGE_COLUMN_TYPES,
   Spinner,
 } from '@object-ui/components';
 import { FileText, Pencil, RotateCw } from 'lucide-react';
@@ -495,7 +495,7 @@ export function PageView() {
   // written, its title one heading level down.
   const consoleHeader = !phone && !interfacePage;
   // ADR-0167 D1 — the posture is read from the page's type, never authored.
-  const columnPage = !interfacePage && COLUMN_PAGE_TYPES.has(String((page as any).type ?? ''));
+  const columnPage = !interfacePage && PAGE_COLUMN_TYPES.has(String((page as any).type ?? ''));
   // Who draws the page's `h1`: the console header for a toolbar page, the
   // page renderer in its column for a column page (ADR-0167 D3).
   const hostOwnsTitle = consoleHeader && !columnPage;

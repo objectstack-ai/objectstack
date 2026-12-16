@@ -32,7 +32,7 @@ import { ReactKindPage } from './react-page';
 import { PRINT_PAGE_ATTRIBUTE, PRINT_RUNNING_ATTRIBUTE, buildPagePrintStylesheet, isPagePrintDeclaration } from './page-print';
 import { cn } from '../../lib/utils';
 import { PageBlockGrid } from './page-block-grid';
-import { COLUMN_PAGE_TYPES, pageColumnWidth } from './page-block-span';
+import { PAGE_COLUMN_TYPES, pageColumnWidth } from './page-block-span';
 import { PageDescriptionContext } from './page-description-context';
 import { PageTitleDemotedContext, PageTitleHostContext } from './page-title-host-context';
 import { PageRegionPostureProvider, PageWidthProvider, usePageWidthStore } from './page-region-posture';
@@ -946,7 +946,7 @@ export const PageRenderer: React.FC<{
   // in its tree (`PAGE_TABLE_BLOCK_TYPES`, beside the span table). Derived,
   // never authored: `main` `width: 'full'` is the one way out, and a source
   // page keeps its type's cap (`pageColumnWidth` answers `null` for both).
-  const columnPage = typeof pageType === 'string' && COLUMN_PAGE_TYPES.has(pageType);
+  const columnPage = typeof pageType === 'string' && PAGE_COLUMN_TYPES.has(pageType);
   const columnWidth = React.useMemo(
     () => pageColumnWidth({ pageType, kind: schema.kind, regions: schema.regions, children: schema.children }),
     [pageType, schema.kind, schema.regions, schema.children],

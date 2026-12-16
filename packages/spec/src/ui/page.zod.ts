@@ -866,11 +866,13 @@ export const PageVariableSchema = lazySchema(() => strictObject({
  * - `home`, `app` and `utility` render alike, as COLUMN pages (ADR-0167 D1,
  *   D2): the page's title, its description and its regions, laid out by its
  *   `template`, sit in one centred content column, 720px wide, or 960px when
- *   the page holds a table anywhere in its tree. The width is derived from the
- *   page's blocks, never from the type (an `app` page is no wider than the
- *   other two) and never from a key; a `main` region
- *   declaring `width: 'full'` keeps the full width, and a source page
- *   (`kind: 'html'` / `'react'`) keeps its own layout. The renderer draws the
+ *   the page holds a table anywhere in its tree. On a REGION page the width is
+ *   derived from the page's blocks, never from the type (an `app` page is no
+ *   wider than the other two) and never from a key; a `main` region
+ *   declaring `width: 'full'` keeps the full width. A source page
+ *   (`kind: 'html'` / `'react'`) composes its own layout and keeps the width
+ *   cap its type had, so there the three types still differ in width (the
+ *   column's padding and title apply to it all the same). The renderer draws the
  *   page's `label` as its one `h1`, first in the column, unless a titled
  *   `page:header` in a region takes that place (ADR-0167 D3).
  * - `home` is a region page. It is NOT a landing declaration: an app opens
@@ -881,8 +883,7 @@ export const PageVariableSchema = lazySchema(() => strictObject({
  * - `utility` is an ordinary inline page in the main column. The console has
  *   no floating or docked shell slot for it — no utility bar, no panel beside
  *   the page a user is on — and none is declared. The print door
- *   ({@link PRINT_PAGE_TYPES} leaves it out) still branches on it; a source
- *   page of this type also keeps the narrower cap the type had.
+ *   ({@link PRINT_PAGE_TYPES} leaves it out) still branches on it.
  * - `record` binds one record of its `object`; `list` draws a record list
  *   through `interfaceConfig`.
  *

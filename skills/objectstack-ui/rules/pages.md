@@ -19,14 +19,15 @@ Register under `defineStack({ pages: [...] })`.
 | `type`    | Purpose |
 |:----------|:--------|
 | `record`  | Component-based record layout with regions (overrides the default record detail) |
-| `home`    | Widest region page; not a landing (`isDefault` refused): an app opens on its first navigation item |
-| `app`     | Region page at app width |
-| `utility` | Narrow inline region page for a tool (notes, a dialer); no floating or docked shell slot exists |
+| `home`    | Column page; not a landing (`isDefault` refused): an app opens on its first navigation item |
+| `app`     | Column page |
+| `utility` | Column page for a tool (notes, a dialer); no docked shell slot |
 | `list`    | Record list/grid interface page — configured via `interfaceConfig` |
 
 There is **no** `record_detail`, `app_launcher` or `utility_bar` type, and
 grid/kanban/calendar/gallery/timeline are *visualizations* of a `list` page
-(`interfaceConfig.appearance.allowedVisualizations`), not page types.
+(`interfaceConfig.appearance.allowedVisualizations`), not page types. Column
+pages are 720px wide, 960px with a table.
 
 ### Templates & Regions
 
