@@ -115,6 +115,7 @@ import type { ShareLinkLabelProtocol, ShareLinkShapeSecurity } from '@objectstac
 import { backfillStoredDeclarationPackagesAtBoot } from './stored-declaration-package-backfill.js';
 import { registeredObjectNames, reportInertShareGrantHolders, shareGrantRegistrationRefusal } from './share-arm-boot.js';
 import { reportPrimaryRecordArmAtBoot } from './primary-record-read-arm.js';
+import { OwnedObjectBypassError } from './bypass-objects.js';
 
 /**
  * One page of the boot's organization enumeration. A PAGE size, not a cap: the
@@ -208,7 +209,13 @@ function createdOrganizationId(opCtx: any): string | undefined {
 }
 
 export interface SharingPluginOptions {
-  /** Extra object names that bypass sharing entirely. */
+  /**
+   * Extra object names that bypass record sharing. An entry bypasses only an
+   * object with no owner field (`owner_id`): on an object that has an owner,
+   * whatever its sharing model, it removes no row scoping, and a kernel whose
+   * entries name an owned object registered at boot is refused
+   * (`bypass-objects.ts`).
+   */
   bypassObjects?: string[];
   /**
    * Disable the public share-link REST routes. The `IShareLinkService`
@@ -1395,6 +1402,16 @@ export class SharingServicePlugin implements Plugin {
       if (!this.service) return;
       const refusal = shareGrantRegistrationRefusal(this.engine as any, ctx.logger as any);
       if (refusal) throw refusal;
+    });
+
+    // An author bypass entry never removes row scoping from an object that has
+    // an owner: a kernel whose entries name one registered at boot is refused
+    // here, where every boot-time registration is final. An owned object
+    // registered later is judged on every call. See `bypass-objects.ts`.
+    ctx.hook('kernel:bootstrapped', async () => {
+      if (!this.service) return;
+      const owned = this.service.ownedAuthorBypassEntries();
+      if (owned.length > 0) throw new OwnedObjectBypassError(owned);
     });
 
     // [ADR-0139 D7.2, D7.3, D7.4] Where a task or a note derives no read
