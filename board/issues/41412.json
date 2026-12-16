@@ -2,8 +2,8 @@
   "number": 41412,
   "kind": "issue",
   "title": "A package's `place` list entry applies its `label` / `columns` on every parent, and may place a list whose FK it adds",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ux",
     "finding",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T06:47:34Z",
-  "updated_at": "2026-12-16T13:40:25Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-16T17:24:28Z",
+  "closed_at": "2026-12-16T17:23:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41412",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFiling gate: **③ maintainer direct order** · Source: the maintainer, 2026-12-15, this account's fleet project, verbatim: 「用fable完整的分析一下，然后开始立专题卡，p2 ，你开专区处理」 (06:34Z), under his principles 「子表放在哪里属于布局，不应该定义在字段上」 (01:56Z) and 「这种还是应该以主动声明为准」 (06:07Z).\nPart of: #41407 · Suggested-grade: priority:p2 (the maintainer's word) · Analysis: fable, seat file decisions/layout-topic-plan-2026-12-15.md (read at objectstack f4d68310, hotcrm 5b16c0f)\n\n## Problem\n`place: [{ list, after|before, label?, columns? }]` exists (`object.zod.ts:6856-6877`), but:\n1. When the extended object declares no `relatedLists`, the entry's `label` / `columns` are dropped, and the note tells the author to write `relatedListTitle` / `relatedListColumns` on the child's FK (`packages/objectql/src/registry-extension-placement.ts:492-500`; `packages/lint/src/validate-extension-placement.ts:176`; `object.zod.ts:6931-6934`).\n2. When the extended object names that list itself, the placement returns early and its `label` / `columns` are dropped (`registry-extension-placement.ts:503`).\n3. A package that only adds the FK, on another package's child, cannot place the list, because the owner check wants the child object to be its own (`:483-490`; hotcrm `src/psa/extensions/billing.extension.ts:46`).\n\nSo the child FK key is the only lever for 20 of hotcrm's 62 `relatedListColumns` sites. (Correction to #41407 comment 7725867315: the `.custom` `relatedLists` entry already takes `label` / `columns`, `object.zod.ts:7106`.)\n\n## Change\n1. On a parent with no `relatedLists`, a placement's `label` / `columns` apply to the list in the automatic order. The position stays not applied, and the note says so.\n2. Where the parent names the list, the parent entry's own `label` / `columns` win. A key it leaves absent falls back to the placement.\n3. `place[].list` also accepts `child.field` where this package's extensions add that FK.\n4. Descriptions, the boot note and the lint hint stop prescribing `relatedListTitle` / `relatedListColumns`. No new key.\n\n## Done when\n- In a two-package fixture, B's child listed on A's parent (no `relatedLists`) draws B's columns and label. With A naming it bare, B's columns still apply. With A's own columns, A's win.\n- The three-package FK case is placed. Note and lint texts are pinned.\n\nClause-②: yes (semantic + widening of `place[].list`) · Metadata-protocol: semantic · Governed: an ADR-0146 D10 note, separate PR.\nDepends-on: N1 (same files). Blocks: N4, N5, hotcrm H2. Size: M.\n\nBlocked-by: #41411\n"

@@ -1,0 +1,35 @@
+{
+  "number": 41650,
+  "kind": "pull_request",
+  "title": "test(app-shell): wait for the permission set title to settle in the reader-41230 mount",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T15:23:46Z",
+  "updated_at": "2026-12-16T16:50:03Z",
+  "closed_at": "2026-12-16T16:50:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-16T16:50:01Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41650",
+  "body": "Fixes #41637\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:只改了一个界面测试的等待方式,产品行为不变。\n- 为什么做:这个测试在繁忙的合并队列机器上偶发失败,把无关的合并请求连带踢出队列。\n- 出错会怎样:只影响测试本身,可直接撤回,不影响任何用户。\n- 要你做什么:无。\n\n## What changes\n\n`StudioPermissionSetPage.reader-41230.test.tsx` `mount()` read the set's title once, right after `findByTestId('studio-detail-title')` resolved. That element draws on first render with the set's NAME (`hotcrm_sales_rep`) and switches to its label (`Sales rep`) only once the item's read lands, so on a loaded runner the single read saw the name: the queue signature `Expected: Sales rep · Received: hotcrm_sales_rep` at :126 (job logs 153385041303, 153483204892).\n\nThe fix retries the same exact-label assertion until it holds, inside the same 8 s:\n\n```ts\nawait waitFor(() => expect(screen.getByTestId('studio-detail-title')).toHaveTextContent('Sales rep'), { timeout: 8000 });\n```\n\nEvery assertion and expected value is kept; no skip, quarantine, timeout raise or product code. Test file only.\n\nThe other find-then-assert reads were checked and left as they are, because neither element can draw before its asserted text:\n- :159 `studio-item-status`: the chip draws only when `status` is defined, and its label is built in the same render from fixed strings (`engine.studio.access.banner`, or `bannerPair` with the base package id; the manifest lookup that could relabel it gets `data: {}` from this file's stubbed fetch, so it stays the id the test expects).\n- :198 `studio-ai-draft-notice`: the notice text is `text ?? t('engine.studio.aiDraft.notice')`, and this page passes no `text`, so the sentence is there from the first draw.\n\n## Tests\n\n<details><summary>Repeated runs on one core (`taskset -c 0`, `--maxWorkers=1`), fixed file: 5/5 green</summary>\n\n```\nafter run 1 exit=0 ::       Tests  6 passed (6)\nafter run 2 exit=0 ::       Tests  6 passed (6)\nafter run 3 exit=0 ::       Tests  6 passed (6)\nafter run 4 exit=0 ::       Tests  6 passed (6)\nafter run 5 exit=0 ::       Tests  6 passed (6)\n```\nThe old file passed 3/3 under the same one-core loop on this box. The race needs a slower item read than this box gives it, which is why the probe below makes it deterministic.\n</details>\n\n<details><summary>Ablation: item read delayed 1500 ms in the test's own mock (probe not committed)</summary>\n\nThe `layered` mock was made to wait 1500 ms before answering, with the rest unchanged:\n\n```\nprobe-new run 1 exit=0 ::       Tests  6 passed (6)\nprobe-old run 1 exit=1 ::       Tests  6 failed (6)\n  Expected element to have text content:\n    Sales rep\n  Received:\n    hotcrm_sales_rep\n```\nThe old line fails with exactly the queue's signature, and the new wait passes on the same probe.\n</details>\n\n<details><summary>Lint and typecheck</summary>\n\n- `eslint` on the file: exit 0.\n- `tsc --noEmit -p tsconfig.test.json --listFiles` (app-shell's test project, with the heap its own `type-check` script uses): exit 0, 0 errors, and the file is in the list (1 hit).\n</details>\n\n## Acceptance notes\n\n- `skip-changeset`: test-only. app-shell ships only `dist`, `src/styles.css`, README, CHANGELOG and LICENSE, so this file is not published.\n\n## Verification\n\nRead first: the `mount()` hunk, the only change.\n\nTwo-minute check: put a 1500 ms delay in the file's `layered` mock and run the file with vitest. The old line fails with `Received: hotcrm_sales_rep`, and this branch passes.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzj7Jo7fyFWKKvjqeZG\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzj7Jo7fyFWKKvjqeZG -->"
+}

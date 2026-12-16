@@ -1,0 +1,34 @@
+{
+  "number": 41666,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0146 notes the maintainer's ruling that retires the grant entry for everyone",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "security",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T18:01:33Z",
+  "updated_at": "2026-12-16T20:04:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41666",
+  "body": "Part of #41584\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：用户无感；只在架构决策记录里补一段说明，代码与界面都不动。\n- 为什么做：把您在权限体系改版第一阶段验收时的裁决「对所有人都收掉」写进对应的决策记录，旧的权限集授权入口对所有人去掉，不再按系统设置访问权限保留。\n- 出错会怎样：只是文字说明，读者可能对旧授权页的去留产生误解，撤回本次合并即可恢复原文。\n- 要你做什么：无。\n\n## What changes\n\nOne file, add-only: `docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md`, +18 / -0. No existing sentence is rewritten.\n\n- **A note under D7** (Setup pages the move owes). It records the maintainer's ruling on the old Permission Set Grants entry, verbatim: 「对所有人都收掉」. The entry and its page are retired for everyone, including a caller who holds `setup.access` without `studio.access`. That overrides D7's placement of the two assignment pages as people-and-organization pages in the `setup.access` scope. The note says what replaces them: the position's Members tab and the set's Usage tab, reached from Setup → Access & Sharing → Positions and Permission Sets. Those entries are gated on `studio.access`, as PR #41659 ships them. It also says the gates are unchanged. A caller with `setup.access` and without `studio.access` therefore loses the direct-grant entry until those gates are revisited. The note also quotes the capabilities ruling, verbatim 「只留在 Studio」, against D1's amendment of 2026-11-26, which moves the cross-package directory to Setup. D7's redirect rule stands.\n- **A Status-line pointer** (`· **Amended by note** (2026-12-16, …)`), added as a new line after the last amendment bullet. It points at the note, so the reversal is visible from the record's head (Prime Directive #13).\n- Source: the maintainer's phase-1 console acceptance, 2026-12-16, recorded in hand-over comment [7765975662](https://github.com/objectstack-ai/objectstack/issues/34584#issuecomment-7765975662) on #34584. Card #41584, implementation PR #41659.\n\nRead first:\n1. The note under D7. Check that each claim matches what #41659 ships: the entries, their gate, the Members and Usage tabs, the redirects.\n2. The Status-line pointer, so the ADR index line stays parseable (`check:adr-index` reports the README current).\n\n## Tests\n\nNo code, so no tests. Gates for this diff are listed under Verification.\n\n## Acceptance notes\n\n- **Security-touching is the reviewer's call.** The note describes who loses a grant entry, which is permission wording. The low-risk add-only arm lands this only on a `Security-touching: no` record. If the reviewer reads it as `yes`, the PR stays Tier H.\n- **No changeset.** `docs/adr/**` is not published by any package (`files[]`), so this goes in with `skip-changeset`. The derivation names 15 families that would apply once a changeset exists. They do not apply here.\n- **Phase-2 gates.** Revisiting the `setup.access` / `studio.access` gates for the direct-grant pages is outside this note. The note names it as a decision of its own.\n\n## Verification\n\n- `node scripts/pm/dispatch-gates.mjs --commands` (objectstack-ai/objectstack at `fe57a3b296b`) derived 21 families. All 21 ran and exited 0, among them `check:adr-anchors`, `check:adr-index` (README current), `check:adr-symbol-anchors`, `check-adr-links` and its self-test, `check:doc-authoring`, `check:nul-bytes`, `check:pm-governed-merges` and `check:pm-prior-rulings`. `check:doc-formula-expressions` first refused with exit 3 because `@objectstack/formula` and `@objectstack/lint` were not built. It exited 0 once they were built. `--ran` reconciliation: 21 derived, 21 run, 0 NOT-MEASURED.\n- Two-minute check: `git diff origin/main -- docs/adr/` shows only `+` lines, and the note sits between D7 and D8.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPm6sMiLmRP5JpYzrD\n"
+}

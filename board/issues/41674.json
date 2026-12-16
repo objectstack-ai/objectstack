@@ -1,0 +1,31 @@
+{
+  "number": 41674,
+  "kind": "pull_request",
+  "title": "docs(agents): point UI work at the UI spec page",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T18:53:26Z",
+  "updated_at": "2026-12-16T19:16:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41674",
+  "body": "Refs #41441\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：用户无感；仓库总规则里多一行，叫做界面的开发者和助手去读界面规范页。\n- 为什么做：统一平台界面规范专题的收尾卡要求总规则指向规范页，这一半按规定由你合并。\n- 出错会怎样：只是一行指引，写错可直接撤回；在规范页那个改动合并之前，这一行的链接还打不开。\n- 要你做什么：总规则的字节上限要抬 73 字节才放得下这一行，自动审核不让座位自己抬，请你说一句是否同意抬，或指出可删的等量文字。\n\n## What changes\n\n- `AGENTS.md`: one line under the Context Routing table: \"Every page, block and UI example follows the [UI spec](content/docs/ui/ui-spec.mdx).\" (+86 bytes).\n- The page it links lands in PR #41673; merge this after that one.\n\n## Tests\n\n- `node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack` derived 16 families on head `c74b42305e`; 15 exited 0 (`check:pm-governed-prose`, `check:pm-skill-id-lint`, `check:pm-governed-merges`, `check:nul-bytes`, `check:adr-anchors`, `check:docs-audit-scope` and the rest).\n- **`check:pm-skill-ratchet` is red, on purpose of record:** AGENTS.md is 77064 bytes against its ceiling 76991 (73 over). Raising that row needs the ruling of record that orders the text; this seat's raise was refused by the session's safety classifier, so the row is left as it is.\n\n## Acceptance notes\n\n- Two ways to green it, the maintainer's choice: (A) a word that the line is ordered, quoted in this PR, and the `AGENTS.md` row in `scripts/pm/check-skill-line-ratchet.mjs` raised 76991 to 77077 (+86, headroom 13 kept); (B) name 73 bytes of AGENTS.md to delete in the same PR.\n- Tier H: lands only on the maintainer's approval.\n\n## Verification\n\nRead first: the `AGENTS.md` hunk (one line). Two minutes: `pnpm check:pm-skill-ratchet` shows the one red row named above.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DkGurwBAfaQWZEpXwU\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DkGurwBAfaQWZEpXwU -->\n"
+}

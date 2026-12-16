@@ -1,0 +1,31 @@
+{
+  "number": 41678,
+  "kind": "issue",
+  "title": "skills eval: objectstack-ui record-page.json case 9's own reference answer fails its grader (expected_output lacks the must_contain token fieldGroups)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-16T19:24:44Z",
+  "updated_at": "2026-12-16T20:15:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41678",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzHA8qx4y6MqPfha3rWb\n\nFiling gate: ① follow-up named by L1 ACCEPT 7781400683 on PR #41656 (pre-existing, found by that PR's rework dev, report 7780974465 on #41416). One card per finding.\nSource: fleet\nSuggested-grade: p3 · eval fixture only; no shipped skill text changes\n\n## What is wrong\n`skills/objectstack-ui/evals/record-page.json` case 9 on `main` (a9ed8090): running the runner's own `gradeAnswer` over the case's `expected_output` reports `missing fieldGroups`. The reference answer does not contain a token the case requires, so the case cannot tell a right answer by its reference. 47 of the 48 reference answers in `record-page.json` and `objectstack-data/evals/objects-fields-relationships.json` pass their own grader; this is the 48th.\n\n## Done when\nCase 9's `expected_output` passes its own `must_contain` / `must_contain_any` / `must_not_contain` under `gradeAnswer`, and the case still fails the wrong answer it targets.\n\nIf-never-done: agent-facing — the eval cannot confirm its own reference answer, so a regression on this teaching reads the same as a pass.\nRe-check: run `gradeAnswer` (packages/qa/scenarios/src/skill-evals) over objectstack-ui/record-page#9's expected_output"
+}

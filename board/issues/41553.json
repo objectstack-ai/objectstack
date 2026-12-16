@@ -2,8 +2,8 @@
   "number": 41553,
   "kind": "issue",
   "title": "Record page banner draws severities in raw palette colours, so it no longer matches the alert block's status colours",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:ux",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T01:32:16Z",
-  "updated_at": "2026-12-16T11:48:30Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-16T17:33:29Z",
+  "closed_at": "2026-12-16T17:32:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 7,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41553",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DkGurwBAfaQWZEpXwU\n\nCategory ① (defect) · Source: topic #41429, found in L1 review of PR #41549 (card #41434) · Lane: `repo:objectstack@zhuangjianguo`\n\nFiling gate: ① — reach: public door: a record page `record:alert` banner and a page `alert` block with the same `severity` draw in different colours, border and icon, most visibly in dark mode (banner near-black with a coloured outline, block a filled tone), against ADR-0167 D5 / F1 \"colours from F1 tokens, no raw palette class\". Evidence: L1 REWORK 7754561468 on PR #41549 and the neighbour screenshots `alert-neighbour-*.png` (project files `pm/uispec/alert-41434/`).\n\nPriority: p2 — topic #41429 one design system (`area:ux` ①); not on the critical path. Size: S.\nBlocked-by: #41434 (PR #41549 — the block's severity → tone map lands there; reuse it rather than restate it)\nReader who acts: `repo:objectstack@zhuangjianguo`, in its zone for topic #41429.\nDedupe: searched `record-alert SEVERITY_STYLES is:issue`, `record:alert banner tone is:issue` — no card covers it.\n\n## 维护者速读\n- **问题**：记录页顶部横幅（record:alert）和页面提示条（alert 积木）用同样的 severity 词，但颜色画法不同：横幅用原始调色板（浅底 + 彩色描边 + 图标），提示条用 F1 状态色（无描边、无图标）；深色主题下差别很大。\n- **本卡做**：横幅改用同一套 F1 状态色（info/warning/error→danger/success），与提示条一个来源。\n- **不做**：去掉横幅图标或改它的布局；提示条本身。\n- **你要看**：合并前看明/暗 × 桌面/手机截图，横幅与提示条并排。\n\n## Scope (verified on main; PR #41549 open)\n- `ui/packages/plugin-detail/src/renderers/record-alert.tsx` `SEVERITY_STYLES`: replace the raw palette classes (`bg-blue-50 text-blue-900`, `bg-amber-50`, `bg-emerald-50`, `bg-destructive/10`, `dark:*-950/30`, coloured borders) with the F1 `*-subtle` / `*-subtle-foreground` pairs through the same map the alert block uses (`SEVERITY_CLASSES` in `ui/packages/components/src/renderers/data-display/alert.tsx`, exported or moved to a shared helper).\n- Border: follow the block (transparent) unless the screenshots show the banner loses its edge on the record page background; state the choice with the screenshots.\n- Icon: keep the per-severity icon, coloured by the pair's foreground.\n- ui-style ratchet: if `record-alert.tsx` has an `EXEMPT` entry or baseline count for raw status colours, shrink it.\n\n## Out of scope\n- The alert block itself; the record hero; other hand-written status colours.\n\n## Acceptance\n- Screenshots light/dark × desktop/phone, banner beside the alert block at the four severities. 👁 maintainer sees them before merge.\n- An Opus look check on those screenshots, linked on the PR.\n- Existing record-alert tests updated; one test pins that each severity draws the same pair as the alert block.\n- Changeset for `@object-ui/plugin-detail`."

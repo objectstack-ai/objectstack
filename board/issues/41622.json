@@ -2,9 +2,9 @@
   "number": 41622,
   "kind": "pull_request",
   "title": "fix(console): Setup position and permission-set pages carry the sidebar expand button in their crumb row",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-16T12:02:29Z",
-  "updated_at": "2026-12-16T14:05:05Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-16T16:52:40Z",
+  "closed_at": "2026-12-16T16:52:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-16T16:52:38Z",
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41622",
   "body": "Fixes #41585\nPart of #41276\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 管理员在设置里打开某个岗位或权限集的详情页、侧边栏收起时：以前左上角的展开按钮压住面包屑，现在按钮排在面包屑那一行的最前面，面包屑和标题完整可见；侧边栏展开或用手机时页面不变。\n- 属于第一阶段验收的问题收尾（访问管理改版总卡），替做验收的管理员解决“岗位 /”只露出“位 /”的遮挡。\n- 出错时最坏是这两页的展开按钮位置不对或看不到，只影响布局，不碰权限与数据；可直接撤回。\n- 无\n\n## What changes\n\n- `PositionPage` and `PermissionSetPage` (Setup, access directory) call `useShellSidebarExpandSlot()` and draw the sidebar's expand button as the leading item of a new crumb row (`position-page-crumb-row`, `permission-set-page-crumb-row`), the same pattern `PageHeader` and `RecordDetailView` use.\n- Drawing the button registers the header with the shell, so `ShellSidebarExpandFallback` (absolute, takes no room) is no longer drawn over the crumbs.\n- Sidebar open or phone: the slot draws nothing, the row holds only the crumbs, so the layout is as before.\n- The loading and not-found states of both pages still have no header and keep the corner fallback (unchanged; there are no crumbs there to cover).\n\nRead first (by risk):\n1. `ui/packages/app-shell/src/views/setup/positions/PositionPage.tsx` — the hook call sits above the early returns (rules of hooks); the crumb row wraps the existing nav.\n2. `ui/packages/app-shell/src/views/setup/permission-sets/PermissionSetPage.tsx` — same change.\n3. `ui/packages/app-shell/src/views/setup/positions/SetupPositionsPage.test.tsx` — the pin, with a CONTROL leg that proves the fallback is drawn when no header registers.\n\n## Tests\n\nPins added as a top-level `describe` in each page's existing harness file: the real `SidebarProvider`, the real `ShellPageActionsScope sidebarExpand` and the real `ShellSidebarExpandFallback`.\n- collapsed: the crumb row's first element is `shell-sidebar-expand`, exactly one expand button on the page, fallback absent;\n- CONTROL: loading state (no header) still gets the fallback;\n- open: no expand button, no fallback, crumb text unchanged.\n\n<details><summary>Test run (head 6f64cb1e032)</summary>\n\n```\ncd ui && pnpm exec vitest run --maxWorkers=2 packages/app-shell/src/views/setup/positions/SetupPositionsPage.test.tsx packages/app-shell/src/views/setup/permission-sets/SetupPermissionSetsPage.test.tsx\n Test Files  2 passed (2)\n      Tests  67 passed (67)\npnpm --filter @object-ui/app-shell type-check   (tsc --noEmit + tsc -p tsconfig.test.json)  exit 0\n```\n</details>\n\n<details><summary>Ablation (one-shot, restored, git diff HEAD empty)</summary>\n\nDeleted only the `renderSidebarExpand?.()` line from both pages (`scripts/ablation-replace.mjs`): both \"collapsed\" pins went red with `Unable to find an element by: [data-testid=\"shell-sidebar-expand\"]` (2 failed, 4 passed); restored, blobs equal HEAD. A first leg reverting both pages to base also turned both collapsed and open pins red (crumb row absent).\n</details>\n\n## Screenshots\n\nShowcase app, fresh database, dev admin, Console dev server on this branch, light theme. Files: `/mnt/project-files/objectstack-seat-os-steve/card-41585/`.\n- `position-collapsed-1280.png`, `position-collapsed-800.png` — sidebar collapsed: button at x 24–52, crumb starts at x 60, title fully visible; fallback absent.\n- `permission-set-collapsed-1280.png`, `permission-set-collapsed-800.png` — same geometry.\n- `position-open-1280.png`, `permission-set-open-1280.png` — sidebar open: no button, crumb and title at the same place as before.\n- `position-phone-390.png`, `permission-set-phone-390.png` — phone: no button, top bar keeps its own controls.\n- `neighbor-positions-list-collapsed-1280.png` — the list page (`PageHeader`) for comparison: the button sits at the same left edge.\n\nUI quality lines judged against these: ② the button sits at the start of the row it controls, ⑥ consistent with the neighbor list page; ①③④⑤ are not changed by this diff.\n\n## Acceptance notes\n\n- Observation only, not filed: the two detail pages draw no shell action group (help menu) at the top right, while the list pages do. Pre-existing, outside this card.\n\n## Verification\n\nTwo-minute check: open Setup, then a position (or a permission set), collapse the sidebar with Ctrl+B. Expected: the expand icon sits at the start of the crumb row and \"Positions /\" (or \"Permission sets /\") reads in full.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPm6sMiLmRP5JpYzrD)_\n"

@@ -1,0 +1,31 @@
+{
+  "number": 41653,
+  "kind": "issue",
+  "title": "Skills: teach placing child.field for a package-added lookup, and the parent entry filling from placement",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-16T15:29:41Z",
+  "updated_at": "2026-12-16T16:15:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41653",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nSource: fleet — L1-e REWORK 7776087429 on PR #41649 (card #41412, layout topic #41407).\n\n## What is wrong\n\n`skills/objectstack-data/references/examples-objects.md` has a paragraph on `place` that doesn't teach two things #41412 builds:\n1. A package that adds a lookup to another package's object can place `child.field` for that added foreign key.\n2. When the parent declares its own `relatedLists` entry with the exact same name, that entry fills from the placement (label / columns), and the parent's own keys win.\n\n## Done when\n\nThe `place` paragraph teaches both points with one short example, matching the merged behaviour of #41412. Governed (`skills/**`): at-tier L2, maintainer approval.\n\nIf-never-done: authors following the skill don't know they can place an added lookup's list, or how it merges with the parent's entry.\nRe-check: `git grep -n \"place\" -- skills/objectstack-data/references/examples-objects.md`"
+}

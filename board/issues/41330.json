@@ -13,18 +13,20 @@
   "labels": [
     "area:ai",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T18:18:32Z",
-  "updated_at": "2026-12-16T13:58:39Z",
+  "updated_at": "2026-12-16T15:26:22Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41330",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFiling gate: ② review follow-up with a named location · Source: fleet (PR #41319 for #41301, `Skills-docs: follow-up owed`; L1-e REWORK 7709216973).\n\n## What\n\nPR #41319 adds a `${ctx.browserTimeZone}` hole to action targets: the viewer's IANA time zone. The console fills it on the direct-fetch road; the action door fills it from a new optional `browserTimeZone` body member and answers 400 when the call sends none. It also refuses near-miss spellings (`timezone`, `tz`, `browserTimezone`, …) in an action `target` at parse.\n\n`skills/objectstack-ui/rules/actions.md` lists the `${ctx.X}` holes an action target carries (~L56, ~L63, ~L191) and names neither the new member nor the near-miss refusal. `skills/objectstack-ui/evals/views-apps-actions-pages.json` may pin the hole list.\n\nGoverned surface (`skills/**`): needs the governed hand-off.\n\n## Expected\n\nThe skill names `${ctx.browserTimeZone}` (what fills it on each road, the 400 when absent at the action door) and the near-miss refusal, and the eval's hole list (if it pins one) matches.\n\nDone when: actions.md and any pinning eval match PR #41319's shipped behaviour."

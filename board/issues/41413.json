@@ -13,18 +13,18 @@
   "labels": [
     "area:ux",
     "finding",
-    "pm:blocked",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T06:48:27Z",
-  "updated_at": "2026-12-15T10:45:56Z",
+  "updated_at": "2026-12-16T18:17:11Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41413",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFiling gate: **③ maintainer direct order** · Source: the maintainer, 2026-12-15, this account's fleet project, verbatim: 「用fable完整的分析一下，然后开始立专题卡，p2 ，你开专区处理」 (06:34Z), under his principles 「子表放在哪里属于布局，不应该定义在字段上」 (01:56Z) and 「这种还是应该以主动声明为准」 (06:07Z).\nPart of: #41407 · Suggested-grade: priority:p2 (the maintainer's word) · Analysis: fable, seat file decisions/layout-topic-plan-2026-12-15.md (read at objectstack f4d68310, hotcrm 5b16c0f)\n\n## Problem\nWhere a child's table sits is decided on the child's FK. A group may place a `lookup` child only if its FK says `relatedList: 'primary'` (`packages/spec/src/data/related-list-body-table.ts:80-84`; refusal at `:142`; `packages/lint/src/validate-related-list-refs.ts:190`). `'primary'` alone draws a body table with no group (`related-list-body-table.ts:98`). `true` forbids a group from placing a master-detail child (`packages/spec/src/data/field.zod.ts:2546`). That is layout on the field, which the maintainer ruled out (also why option E of #41075 was rejected, 7725445217).\n\n## Change\n- `isGroupPlaceableRelationship` is true for any lookup / master_detail FK that does not declare `relatedList: false`. `isBodyTableRelationship` is true only when a parent group places it.\n- `FieldSchema.relatedList` narrows to `false` (Q1: kept). `'primary'` and `true` are refused with a prescription, following the `inlineEdit` boolean-arm precedent (`field.zod.ts:1706-1736`) and `.claude/skills/spec-property-retirement/SKILL.md` (conversion, registry, D3 semantic entry, ledger, `field.metadata-form.ts`, pins).\n- Conversion:\n  - `true`: delete.\n  - `'primary'` whose parent has a group naming it: delete.\n  - `'primary'` with no group: add `{ key, label, relatedList: 'child.field' }` to the parent's `fieldGroups` where the parent is in the stack. Otherwise a notice.\n- `deriveRelatedLists.ts:684` (`keepsTab`) loses its `'primary'` arm. The refusal text, the Studio group inspector and the group description (`object.zod.ts:1601`) follow.\n\n## Migration\n- objectstack: 2 sites (`examples/app-showcase/src/data/objects/invoice.object.ts:118`, `project.object.ts:52`, both lookups with no group). `true`: 0.\n- hotcrm: 2 sites, removed ahead by the hotcrm H1 card.\n- Visible: a group-placed table keeps a tab on a parent with no `relatedLists`, where a `'primary'` one had none. State it in the PR.\n\n## Done when\n- A group naming a plain lookup child draws its table at the group and inlines it in the form.\n- `'primary'` / `true` fail tsc and parse with the prescription, and `os migrate meta` rewrites the fixture.\n- Showcase before/after screenshots. `relatedList: false` still hides.\n\nClause-②: yes (narrowing + widening) · Metadata-protocol: narrowed · Governed: ADR-0035/0085 notes, separate PR; skills via S1 (`skills/objectstack-ui/evals/record-page.json:160`, `skills/objectstack-automation/references/state-machines-and-approvals.md:404`).\nDepends-on: #41075, N2 (file order), S1 part 1. Blocks: N4. Size: L, card-thread sized. Open question it rests on: Q1 (keep `false`), the seat's recommendation.\n\nBlocked-by: #41412\n"

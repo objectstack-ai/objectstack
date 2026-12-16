@@ -21,11 +21,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-13T09:23:53Z",
-  "updated_at": "2026-12-16T14:15:31Z",
+  "updated_at": "2026-12-16T15:15:04Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 4,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41176",
   "body": "security@sunhaolin · sunhaolin · session_017xRBcT4kxruCz1radarLjR\n\nFollow-up from #41146, which adds an optional rate-limit parameter to `createHonoApp`.\n\nWork: add one rule-level line to `skills/objectstack-platform/references/operations.md` teaching that a host that mounts the app with `createHonoApp` passes the rate limit explicitly; the CLI-served path is unchanged.\n\nNotes: the skills token ratchet has zero headroom on this file, so cut a restatement in the same file first (standing ruling 「A:先削重复,余额按实测提高」, record 6513306068). The option name must be on main first (skill-identifier liveness).\n\nBlocked-by: #41146\n"

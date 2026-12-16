@@ -1,0 +1,33 @@
+{
+  "number": 41670,
+  "kind": "pull_request",
+  "title": "docs(pm-dispatch): claim rule points to the epic subtree lane",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T18:18:28Z",
+  "updated_at": "2026-12-16T18:35:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41670",
+  "body": "Fixes #41644\nRule-change: yes\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:用户无感;车队席位每次认领前读的规则里,「只有指派人和认领评论才算占卡」这一句多了一条例外,文件总字数不变。\n- 为什么做:替车队席位解决专题子卡归谁领的问题,两条规则单独读各说各话,已有席位误领后又退回;取卡工具自动避让的上一半已合入。\n- 出错会怎样:措辞若有偏差,最坏是某个席位误领或漏领专题子卡,可直接撤回这一个提交。\n- 要你做什么:这是受管的车队规则文本,需要你审阅后亲手合入。\n\n## What changes\n\nItem 2 of #41644 (item 1 landed in PR #41658). One file: `.claude/skills/pm-dispatch/references/execution-duties.md`.\n\n**The added text.** The 认领 line 「占卡只认 assignee 与未释放的 `Claim:`;…此前任何席位可领。」 now ends:\n\n> 此前任何席位可领;唯 epic 子卡住父单车道队列、他席不领(`seat-lifecycle.md`〈Epic 子树车道〉;`card-pick.mjs` 印 `parent #N lane SEAT`)。\n\nSo the \"only assignee and Claim hold a card\" reading carries its exception, points to the subtree rule (「子卡一律 `sub_issue_add` 挂父单、住车道队列」), and names the reason `card-pick.mjs` has printed since PR #41658. That is +138 bytes.\n\n**How it is paid for.** The file was exactly at its ratchet ceiling (24188 bytes). It is paid for by tightening the same file, and no rule is dropped. The ratchet row is not touched. Net **0 bytes: 24188 → 24188**.\n\n| Δ bytes | Tightening |\n|---|---|\n| −11 | `scripts/pm/os-verify-lock.sh --depth` → `os-verify-lock.sh --depth`, matching how the file names every other script. The `os-verify-lock.sh` self-test pin still matches. |\n| −7 | 「记到该 issue 上」 → 「记到该卡」 |\n| −14 | 「公开面 = …所达。」+「所达 = 再导出名,…」: two bullets that define one term, joined with a colon |\n| −6 | `(gates / line_budget / deviations / files_changed)`: spaces around the slashes dropped |\n| −5 | 「(点名 call site / 路径 / 迁移)」 → 「(点名调用点/路径/迁移)」 |\n| −3 | the one wrapped continuation (「…卡」 / two-space indent 「追加一行」) joined |\n| −22 | 「旧称协议语义面;」 dropped. It is a retired alias, and `git grep` finds it nowhere else in the tree. |\n| −70 | 14 continuation bullets joined to the bullet they continue (「。」 newline 「- 」 → 「;」, −5 each). The bullets are p0 「卡记 Paused-for」, fold-or-serial 「答题处」, the race 「更早评论」, 收集 ③ 「已有远程分支」, the direct-accept 「三条件全立」, 「多仓项目线程」, 并行纪律 「②」, 「派发后一单前」, 「折叠的一 PR 正文」, 「例外仅新增」, 「只限被钉词表」, 「引文不符」, 「⛔ 不砍卡类特有约束」 and 「基线 =」. |\n\nThe sum is −138, which pays exactly for the +138.\n\n## Tests\n\nThe file has no test of its own. The families below read it, or pin phrases from it, and all ran at head `15ea77845b`.\n\n<details><summary>ratchet, derived families, phrase-pin self-tests</summary>\n\n- `node scripts/pm/check-skill-line-ratchet.mjs`: exit 0. execution-duties.md is 24188 bytes against a ceiling of 24188.\n- `dispatch-gates --commands` derived 21 families. All exited 0 after `pnpm install` and a locked build of `@objectstack/formula` + `@objectstack/lint` (`os-verify-lock` VERDICT command-exit 0). `--ran` printed `21 derived, 21 run, 0 NOT-MEASURED, 0 UNRUN`.\n- Self-tests that pin phrases of this file, each exit 0: `card-pick.mjs` (80 cases), `check-prior-rulings.mjs` (211), `label-write.mjs` (578), `post-stamped.mjs` (906), `check-handover.mjs` (116).\n- `check-governed-merges.mjs --branch claude/issue-41644-claim-subtree-xref`: GOVERNED, landing tier H, `.claude/**` ×1. 60 changed lines (+22 / −38).\n\n</details>\n\n## Acceptance notes\n\n- The order allowed one file only. No other file is touched, and the ratchet row is not moved.\n- The joins change line breaks only. Every rule keeps its wording, apart from the four wording tightenings in the table.\n\n## Verification\n\nRead first: the 认领 line (the added text). Then check the joined lines in the 候选与批次 section, which is the riskiest hunk: verify that each joined half still reads as one rule.\n\nTwo-minute check: `wc -c .claude/skills/pm-dispatch/references/execution-duties.md` prints `24188`, and `node scripts/pm/check-skill-line-ratchet.mjs` exits 0.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzj7Jo7fyFWKKvjqeZG\n"
+}

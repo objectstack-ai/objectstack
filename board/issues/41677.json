@@ -1,0 +1,32 @@
+{
+  "number": 41677,
+  "kind": "issue",
+  "title": "dogfood-optin.yml: the opt-in battery still runs three shards while the queue runs four, and shard 1/3 now hits its 30-minute cap",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-16T19:23:54Z",
+  "updated_at": "2026-12-16T20:15:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41677",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzj7Jo7fyFWKKvjqeZG\n\nIf-never-done: blocks — a narrowing or breaking PR's opt-in dogfood run is cancelled at the job cap, so the seat cannot read a green battery on the head it means to land, and the relay cannot rerun it (#41663).\n\nSource: fleet (zone osw-fleet, on the seat's reading of #41663). Grading asked by the seat: `area:fleet` · Task · p2.\n\n## 维护者速读\n- 是什么：给破坏性改动 PR 单独跑的 dogfood 回归（打标签才跑）还按 3 份切分，合并队列早已改成 4 份。每份的活多了三分之一，第 1 份已经撞上 30 分钟上限被取消。\n- 为什么要修：这条线被取消时，席位拿不到绿灯，收窄或破坏性改动的 PR 就落不了地；中转脚本也不能重跑它。\n- 建议：改成和队列一样切 4 份（推荐），而不是把上限调高。\n- 要你做什么：这个工作流文件受管控，修复 PR 需要你审批。\n\n## What was measured\n- #41663, run 49876471419: `Dogfood battery shard (1/3, opt-in)` (job 153700348388) was **cancelled at 30m17s**, the job's `timeout-minutes: 30`. The same shard passed on the previous head in 29m44s.\n- The 4 complete opt-in runs of 2026-12-16, 12 shard jobs, by shard:\n  - 1/3: 23.7, 29.7, 29.7 and 30.3 (cancelled) minutes.\n  - 2/3: 29.4, 23.2, 29.9 and 22.9.\n  - 3/3: 26.6, 20.9, 18.5 and 29.8.\n  - That is 6 of 12 jobs at or above 29.4 minutes.\n- The queue runs the same battery as `Dogfood Regression Gate (k/4)` in `ci.yml`, cap 30. On the last 15 green `merge_group` runs (60 shard jobs) it took 15.8 min median, 21.7 p90, 22.8 max.\n- The cause: PR #39667 (#36646 lever B) moved the queue from three shards to four. `dogfood-optin.yml` still has `shard: [1, 2, 3]` and `OS_TEST_SHARD=\"k/3\"`. Its header still says \"~19 minutes per shard\" and that \"the queue already runs the same three shards\". Each opt-in shard therefore carries about 4/3 of a queue shard's work, which lands it at the cap.\n- The drift is already known as sweep row #38737 on #39766 (and #39691, folded there). Its shard-step half was returned in sweep round 7 because it needs this workflow edit. This card is that half, now with a live failure.\n\n## What to build\n1. **Recommended:** slice `dogfood-optin.yml` into four, the same as the queue: `shard: [1, 2, 3, 4]`, `OS_TEST_SHARD=\"k/4\"`, job names `(k/4, opt-in)`. Update the verdict's credential count and the `check-shard-attestation.mjs` expectations it reads. Correct the header's shard count and cost figures from a measurement. Keep every ⛔ in the header: still no `paths:`, no labeler and no `merge_group`.\n   - The alternative is raising `timeout-minutes`. That keeps the drift and makes each labelled push slower, so it needs a measured reason if chosen.\n2. If `scripts/pm/land-dogfood-lane.mjs` or any reader names the opt-in shard count, it moves in the same PR. A pin that the opt-in matrix equals the queue's dogfood matrix closes row #38737's other half (that row can be ticked by the same PR).\n3. **Seat to route, not in this card's PR unless ruled:** whether `scripts/pm/rerun-failed.mjs`'s list (`RERUN_FAILED_WORKFLOWS_BY_REPO`) should admit `dogfood-optin.yml`, and whether a run cancelled at its cap may be rerun. Today it refuses both, so a cap-cancelled shard waits for a push or a human.\n\n## Acceptance\n- One labelled PR head shows four opt-in shard jobs, each well under the cap, and the opt-in verdict reads `success` on four credentials.\n- No header or reader in the repo states the opt-in lane runs three shards.\n- `dogfood-optin.yml` is a governed path (`check-governed-merges --test` hits the register), so the PR is Tier H, or Tier S by content per the workflow split. Read it on the final head."
+}

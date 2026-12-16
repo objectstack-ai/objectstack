@@ -1,0 +1,31 @@
+{
+  "number": 41669,
+  "kind": "issue",
+  "title": "Test Core (14/14): two load-sensitive timeouts (plugin-approvals beforeEach 10 s, client 5 s test) and a runner loss red a lint-only PR four times",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-16T18:15:06Z",
+  "updated_at": "2026-12-16T19:14:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41669",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH7iVRXaYxswSsjo67k\n\nFiling gate: ① product defect with a named location (CI test timing) · Source: fleet\nIf-never-done: fleet-efficiency — a PR whose affected set lands `plugin-approvals` and `client` on shard 14 can go red on timeouts its diff never touches; each failure costs a re-run or a queue round.\n\n## What happened\nPR #41631 changes only `packages/lint` plus one metadata-protocol test. `Test Core (14/14)` failed four times on it, never on a file the diff touches:\n\n| Run / attempt | Head | Result | Cause |\n|---|---|---|---|\n| 49801764362 / 1 | 014eccc0 | fail | `packages/plugin-approvals/src/approval-reconciler-37767.integration.test.ts` `beforeEach` (line 188): `Hook timed out in 10000ms`; an earlier test in that file took 37 s |\n| 49801764362 / 2 | 014eccc0 | pass | — |\n| queue 49814553921 | 014eccc0 | fail | log unreadable to the triage workflow |\n| 49851998556 / 1 | 5cac2bba | fail | `packages/client/src/organization-invitation-resend-team-placement.test.ts:258`: `Test timed out in 5000ms` (5092 ms) |\n| 49851998556 / 2 | 5cac2bba | fail | annotation \"The hosted runner lost communication with the server\"; log 404 |\n\n## Measured: not a heavier shard\nOn this PR, shard 14 held 8 items with a predicted 1506 s (affected set 69 packages). Three green comparison runs (49854395190, 49850069504, 49848314443) held 11 items with a predicted 1684 s (affected set 88). The same `verify` package took 435–670 s across runs, and this PR's own attempts ran it in 670 s, then 451 s. That spread is runner load, not code. `plugin-approvals` reaches shard 14 here only because it is one of `@objectstack/lint`'s 10 reverse dependents. It ran 425–622 s, the longest item in the bin.\n\n## Owed\n- [ ] The two tests above assert behaviour behind a fixed timeout that runner load reaches: a 37 s earlier test sets up the 10 s hook in the same file; 5092 ms against 5000 ms. Make each one's time budget match its measured cost under CI load, or cut the cost, rather than re-running. Read the per-package durations first.\n- [ ] Runner loss: record only. No action unless it recurs.\n\nRe-check: the two test files at the lines above; `scripts/ci/plan-test-core-shards.mjs` for the bin.\nDedupe: `\"Test Core\" shard timeout` → 15, no anchor; `approval-reconciler-37767` → 0 issue cards; `organization-invitation-resend-team-placement` → 0; `\"lost communication\"` → 0."
+}

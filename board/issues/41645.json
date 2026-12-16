@@ -1,0 +1,32 @@
+{
+  "number": 41645,
+  "kind": "issue",
+  "title": "row-table block draws loose base-table rows (~52px) while the object grid draws compact 36px rows",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-16T14:38:09Z",
+  "updated_at": "2026-12-16T20:04:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41645",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DkGurwBAfaQWZEpXwU\n\nCategory ③ (maintainer-requested follow-up) · Source: topic #41429, raised in the look at PR #41605 (card #41439) · Lane: `repo:objectstack@zhuangjianguo`\n\nFiling gate: ③ — the maintainer, asked whether PR #41605 should merge now with the row-height gap filed separately, chose 「先合并,行高另立卡」 on the decision card in the project chat, 2026-12-16 14:36 UTC.\n\nPriority: p2 — topic #41429 one design system; not on a critical path. Size: S.\nReader who acts: whichever seat holds `area:ux` p2 when this is picked.\nDedupe: searched `row-table row height is:issue`, `row-table density is:issue` — no card covers it.\n\n## 维护者速读\n- **问题**：页面里的 row-table 表格积木用基础表格组件的单元格内边距（`p-4`），一行约 52px；对象列表（ObjectGrid）默认是紧凑行 36px。两种表格放在一起看，row-table 明显更松。\n- **本卡做**：让 row-table 的行高、单元格内边距、表头高度和对象列表的紧凑行一致，从同一个来源取值。\n- **不做**：对象列表本身；row-table 的列格式与徽章（#41439 已合）。\n- **你要看**：合并前看 row-table 与对象列表并排的截图（明/暗 × 桌面/手机）。\n\n## Scope (verify on main before claiming)\n- `ui/packages/app-shell/src/console/blocks/productBlocks.tsx` `RowTableBlock`: its `TableHead` / `TableCell` take the base `ui/packages/components/src/ui/table.tsx` classes (`h-12 px-4` head, `p-4` cell). Move them onto the grid's compact row classes (`ui/packages/plugin-grid/src/ObjectGrid.tsx`, `rowHeightCellClass` for `compact`, the 36px row of objectstack#36048), reusing or exporting that class source rather than restating numbers.\n- The actions cell (`rowTableActions`) and badge cells keep vertical centring at the new height.\n\n## Out of scope\n- A density switch on row-table; the base `Table` primitive (vendored Shadcn).\n\n## Acceptance\n- Screenshots: row-table beside an object grid list, light/dark × desktop/phone. 👁 maintainer sees them before merge.\n- A test pins that row-table cells carry the grid's compact row class.\n- Changeset for `@object-ui/app-shell`."
+}

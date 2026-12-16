@@ -1,0 +1,34 @@
+{
+  "number": 41648,
+  "kind": "issue",
+  "title": "Queue flake: MarketplacePackagePage.installProgress-41380 \"installed, taking effect → live\" reads the served timeout before the pending note on a loaded shard",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-16T14:56:40Z",
+  "updated_at": "2026-12-16T17:47:00Z",
+  "closed_at": "2026-12-16T16:26:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41648",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzh2ua5ZyvGvGnMaTvi\n\nIf-never-done: queue — any merge-queue group whose Test UI shard is slow enough ejects on this test, so unrelated PRs bounce.\n\n## What happened\n- Merge-queue CI run 49820639529, job `Test UI (11/16)` (153506338491), for PR #41591. That PR changes 34 files and none under `console/marketplace`.\n- Failing case: `packages/app-shell/src/console/marketplace/__tests__/MarketplacePackagePage.installProgress-41380.test.tsx` › \"an install into another environment waits for its served reading (objectstack#41380)\" › \"installed, taking effect → live\".\n- `:185` waits with `findByTestId('install-served-status')`. `:186` then asserts `«marketplace.install.servedPending»` once, with no retry. The note already read `«marketplace.install.servedTimeout»«marketplace.install.checkAgain»`.\n- The shard ran 929 s, with setup at 414 s. The served-reading window seems to run on real time, so on a loaded shard it ends before the first assertion.\n\n## Fix direction\n- The test came from PR #41463 (#41380). Drive the served-reading window with fake timers, or with an injected clock or timeout, so the pending state is read before the window can end.\n- Never skip, quarantine, or just raise the budget.\n- Check the other `installProgress-41380` cases for the same find-then-assert-once pattern.\n\nSource: fleet (seat reading of a queue ejection). Seen once so far."
+}

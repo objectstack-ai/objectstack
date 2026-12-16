@@ -1,0 +1,35 @@
+{
+  "number": 41654,
+  "kind": "pull_request",
+  "title": "test(app-shell): drive the served-install wait on a virtual clock (#41648)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T15:39:02Z",
+  "updated_at": "2026-12-16T16:26:36Z",
+  "closed_at": "2026-12-16T16:26:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-16T16:26:34Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41654",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBBmM4buo5WqccZ7U8V6H47x)_\nFixes #41648\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感：只改市场安装进度的一个测试文件，产品代码不动。\n- 为什么做：合并队列里这个测试在机器繁忙时偶发失败，把无关的合并请求踢出队列。\n- 出错会怎样：最坏只是这个测试本身再失败，不影响任何用户，可直接撤回。\n- 要你做什么：无。\n\n## What changes\nOne test file, test-only: `MarketplacePackagePage.installProgress-41380.test.tsx`.\n\n- The `waitForServedInstallation` mock kept the real wait but shrank it to `intervalMs: 10, capMs: 60` on **wall time**. On a loaded Test UI shard (queue run 49820639529, Test UI 11/16, 929 s shard) the 60 ms bound expired before \"installed, taking effect -> live\" read its one-time pending assertion, so the note already read servedTimeout + checkAgain.\n- The mock now passes the wait's existing `now`/`sleep` seams a **virtual clock** (`vi.hoisted`, reset in `beforeEach`): `sleep(ms)` advances it by `ms` and yields one real macrotask so React renders between reads; `now()` reads it. The bound now counts reads (seven per wait), never wall time.\n- `adapterServing` takes an optional `holdFrom`: reads from that index on wait on a gate that `open()` releases. In \"taking effect -> live\" the third (settling) read is held until the test has asserted `servedPending`, then opened. A held read does not advance the virtual clock, so the bound cannot expire while gated.\n- Every existing assertion stays. No skip, quarantine, retry, or timeout/budget change. No production code change.\n\nSibling cases, each checked for the same find-then-assert-once read and for wall-time dependence:\n- elapsed hint: finds `install-elapsed` then asserts once, but the install request is held (`holdInstall`) until the test releases it, and `t` echoes the key, so the text cannot move under it. Its 1 s ticker never reaches the asserted text. Safe.\n- failed: first read settles `failed`; read through `waitFor`, final state stable. Safe.\n- bound expires / checkAgain: waits for `timeout` through `waitFor`; the timeout state is stable until the click. Was on the 60 ms wall bound, now on the virtual one (seven reads, deterministic). Safe, and now load-independent.\n- both CONTROLs: first read is `unreadable` (or no adapter), the page shows success at once and stays; `findByText` + absence check on a stable state. Safe.\n- picker: `waitFor` live, then `waitFor` the note gone; stable states only. Safe.\n\n## Tests\n<details><summary>20 repeated runs of the file at 84e4d1c0: 20/20 green</summary>\n\n`pnpm exec vitest run --root ../.. --maxWorkers=2 packages/app-shell/src/console/marketplace/__tests__/MarketplacePackagePage.installProgress-41380.test.tsx`, looped 20 times:\n\n```\nrun 1 exit=0  Tests 7 passed (7)\n...\nrun 20 exit=0  Tests 7 passed (7)\nLOOP pass=20 fail=0\n```\n</details>\n\n<details><summary>Load ablation: old test red at :186 with the CI signature, new test green</summary>\n\nThe same load injection applied to both files (reverted, never committed): each SDK read takes 40 ms of wall time (slow shard) and the test stalls 200 ms before `findByTestId` (starved test thread).\n\n- OLD file: `x installed, taking effect -> live` at `:186`, Expected `servedPending`, Received `servedTimeout` + `checkAgain` (the queue failure exactly). `Tests 1 failed | 6 passed (7)`.\n- NEW file: `Tests 7 passed (7)`.\n- NEW file with the gate removed (clock only): red at the pending assertion with Received `servedLive`, so the clock closes the timeout race and the gate closes the settle race; both are needed.\n</details>\n\n<details><summary>Type check</summary>\n\n`pnpm type-check` in `ui/packages/app-shell` (both `tsc --noEmit` and `tsc -p tsconfig.test.json`; `--listFiles` shows the test project reads this file): exit 0, 0 errors.\n</details>\n\n## Acceptance notes\n- Test-only change in a private package (`@object-ui/app-shell`, `private: true`; test files are outside its `files[]`): nothing publishes, so no changeset and `skip-changeset`.\n\n## Verification\nFiles to read first: the `waitForServedInstallation` mock (virtual clock) and `adapterServing` (gate), then the \"taking effect -> live\" case.\n\nTwo-minute check: run the vitest command above; expect `Tests 7 passed (7)`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzfRMtXYwcvqcMFd9XT\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzfRMtXYwcvqcMFd9XT -->\n"
+}

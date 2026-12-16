@@ -1,0 +1,33 @@
+{
+  "number": 41672,
+  "kind": "pull_request",
+  "title": "test(app-shell): say what the two-environment install case picks (ux sweep r8)",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T18:38:49Z",
+  "updated_at": "2026-12-16T20:02:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41672",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBBmM4buo5WqccZ7U8V6H47x)_\nRefs #39768\nClause-②: yes (widening) — `@object-ui/plugin-form` gains root exports `BODY_TABLE_ROW_ERROR_ATTR`, `BODY_TABLE_ERROR_ATTR`; `@object-ui/plugin-detail` gains root export `BODY_TABLE_ERROR_SELECTOR` (L1 R1 7783944354)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:界面和行为都不变,只是把明细表报错标记的名字公开出来,并加了一条测试把两处名字钉在一起。\n- 属于每周界面体验小修清扫,替上一轮评审指出的一处两包之间靠同名字符串约定的接缝收口。\n- 出错时最坏是保存被拒后页面停在一个看不到错误的标签页上;这条改动本身可直接撤回。\n- 无。\n\n## What changes\n\nSweep run 8 (claim 7780305035, amendment 7781716149) ships two rows:\n\n| Row | Source | Shipped here |\n|:---|:---|:---|\n| 1 | PR #41463 L2 N5 (record 7734052677) | yes: the installProgress-41380 fixture comment no longer says \"the first is picked on open\"; it says one listed environment is picked on open, and with two none is, so the two-environment case picks Staging, then Production. Comment only. |\n| 2 | PR #41652 L1 seam (record 7776833846), option A | yes: `@object-ui/plugin-form` exports `BODY_TABLE_ROW_ERROR_ATTR` / `BODY_TABLE_ERROR_ATTR` and `RecordBodyTableEditor` draws its refused-save reasons by those names; `@object-ui/plugin-detail` exports `BODY_TABLE_ERROR_SELECTOR` from its root (no new dependency between the two); a new app-shell test pins the selector to the two names. Attribute values and the selector string are unchanged. |\n\nNot in this PR: the #39041 spinner half is a read-only reading (amendment 7781716149), reported to the seat; no edit here.\n\n## Tests\n\n<details><summary>pin test, plugin-form and plugin-detail suites</summary>\n\n```\nvitest run packages/app-shell/src/bodyTableErrorMarks.pin.test.tsx packages/plugin-form/ packages/plugin-detail/\n Test Files  712 passed (plugin-form + plugin-detail) | 1 skipped; pin file failed on its first run (node env, no document)\n-> pin renamed to .test.tsx (DOM project), re-run alone:\n Test Files  1 passed (1)\n      Tests  2 passed (2)\nos-verify-lock: VERDICT command-exit 0\n```\n</details>\n\n<details><summary>ablation: one-sided rename turns the pin red</summary>\n\n`BODY_TABLE_ERROR_ATTR` renamed to `data-body-table-failure` in plugin-form only, plugin-detail left alone:\n\n```\nExpected: \"[data-body-table-row-error], [data-body-table-failure]\"\nReceived: \"[data-body-table-row-error], [data-body-table-error]\"\n Test Files  1 failed (1)\n      Tests  2 failed (2)\nos-verify-lock: VERDICT command-exit 1\n```\nReverted; the tree is the pushed head.\n</details>\n\n<details><summary>type-check, measured after building the app-shell closure</summary>\n\n`turbo run build --filter=@object-ui/app-shell^...`: 73 tasks successful (51 cached). Then `type-check` (src and tsconfig.test.json) for plugin-form, plugin-detail and app-shell: exit 0 each, 0 `error TS`. The pin file is in app-shell's test program (`--listFilesOnly` counts it).\n</details>\n\n## Acceptance notes\n\n- Changeset `.changeset/39768-body-table-error-marks.md`: patch for `@object-ui/plugin-form` and `@object-ui/plugin-detail` (both gain an export), so `skip-changeset` no longer applies.\n- plugin-form's root is `src/index.tsx` (the dispatch said `index.ts`); the re-export went there.\n\n## Verification\n\nRead first: the two exported constants and the two render sites in `RecordBodyTableEditor.tsx`, then `bodyTableErrorMarks.pin.test.tsx`.\nTwo-minute check: `cd ui && pnpm exec vitest run packages/app-shell/src/bodyTableErrorMarks.pin.test.tsx`; expect 2 passed.\n\n<details><summary>dispatch-gates derived families, run on 01137b25</summary>\n\n39 derived, 39 run, all exit 0 (check:query-options-erasure re-run past a 280 s per-command cut; ui scripts vitest: 174 files passed, 2 skipped). Reconciliation: 39 run, 0 NOT-MEASURED (derived zero, every line carries its exit code), 0 UNRUN.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzfRMtXYwcvqcMFd9XT\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzfRMtXYwcvqcMFd9XT -->\n"
+}

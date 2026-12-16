@@ -13,20 +13,18 @@
   "labels": [
     "area:ux",
     "finding",
-    "pm:dispatched",
+    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T06:10:43Z",
-  "updated_at": "2026-12-16T04:21:18Z",
+  "updated_at": "2026-12-16T17:26:25Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 16,
+  "comments": 17,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41400",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFiling gate: **③ maintainer direct order** · Source: the maintainer, 2026-12-15 06:07Z, in this account's fleet project, on a screenshot of a hotcrm account record page whose first right-side tab is 「描述」, verbatim: 「后来增加了一些场景，文本字段好像自动变成标签页了, 感觉反而很奇怪，这种还是应该以主动声明为准。」 and 「那我如果需要放到标签页的字段，一个分组，是不是也可以借用现有的功能。」. The seat answered yes: put the field in its own group and declare that group in `fieldTabs`.\n\nThis reverses the platform rule of #40473 (closed 2026-12-09, the maintainer's 「A 平台规则」 that day). Under that rule, each long-text field gets its own right-side tab, first and open by default.\n\n## Change\n1. Remove the derived long-text field tabs from the synthesized record page: `ui/packages/plugin-detail/src/synth/longTextFieldTabs.ts` and its callers. A long-text field draws in its group like any other field.\n2. A field becomes a record-page tab only through `ObjectSchema.fieldTabs`. The author gives the field its own `fieldGroups` entry, then declares `fieldTabs: [{ key, groups: [thatGroup] }]`. No new key.\n3. Every app this repo ships, and hotcrm, that relied on the derived tab and wants it kept declares it. Otherwise the page changes silently. Read each shipped object with a markdown / richtext / html field and decide case by case: the knowledge article body keeps a tab (declared); the account description returns to its group.\n4. The ADR note that carried #40473 gets an amendment. The objectstack-ui skill's record-page rule drops the derived tab and teaches the declaration. Tests that pin the derived tab (`longTextFieldTabs-40473.test.ts` and related) are retired or inverted.\n\nDone when: an object with a markdown field and no `fieldTabs` draws that field in its group, with no extra tab. The same object with the field's group in `fieldTabs` draws it as a tab after the overview. Shipped apps' pages are unchanged where a tab was wanted.\n\nRelated: #40473, #37802 (fieldTabs), ADR-0085.\n\nBlocked-by: #41075\n"

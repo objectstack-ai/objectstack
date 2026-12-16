@@ -1,0 +1,36 @@
+{
+  "number": 41661,
+  "kind": "issue",
+  "title": "Setup nav: nav_marketplace_browse has no requiredPermissions, so auditors and department admins see Apps & AI",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-16T16:35:41Z",
+  "updated_at": "2026-12-16T19:03:25Z",
+  "closed_at": "2026-12-16T19:02:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41661",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nSource: fleet — Live E2E run on PR #41659 (card #41584), out of that card's scope.\n\n## What is wrong\n\nThe Setup navigation entry `nav_marketplace_browse`, contributed by `packages/cloud-connection/src/marketplace-ui.ts`, declares no `requiredPermissions`. Users without marketplace rights, like the auditor and department-admin fixtures, therefore see the Apps & AI group. The nightly Live E2E rows in `setup-nav-39060` that assert those personas' menus are red on main.\n\n## Done when\n\nThe entry declares the permission that its target page already requires, the personas' menus match the Live E2E expectation, and the existing pin tests in `packages/cloud-connection` cover the gate.\n\nIf-never-done: low-privilege admins are offered a menu that leads to a page they can't use, and a nightly suite stays red.\nRe-check: `git grep -n \"nav_marketplace_browse\" -- packages`"
+}

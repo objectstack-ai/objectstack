@@ -1,0 +1,37 @@
+{
+  "number": 41657,
+  "kind": "pull_request",
+  "title": "fix(cli): os generate view names the translation key of the view label it adds",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T15:51:34Z",
+  "updated_at": "2026-12-16T17:23:20Z",
+  "closed_at": "2026-12-16T17:23:18Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-16T17:23:18Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41657",
+  "body": "Refs #39767 (sweep row #41639)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在声明了多种语言的项目里运行生成视图命令后，命令会直接列出新视图标题缺少的翻译键和应写入的文件，与生成对象命令的提示一致。\n- 为什么做：构建检查与命令行的本周扫尾卡中的一行；此前生成视图只给一句笼统提示，翻译检查随后报红却不知道缺哪个键。\n- 出错会怎样：最坏只是提示里多列或少列一个键，不写任何文件，不影响运行；可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- `os generate view` now prints the translation note `os generate object` prints, narrowed to the label key of the list view it just wrote: `objects.OBJECT._views.default.label` for `os g view OBJECT` (the container's default `list`), `objects.OBJECT._views.VIEW.label` for `os g view VIEW --object OBJECT` (a named `listViews` entry). Keys the object, or a view it already shipped, were missing before the command ran are not repeated.\n- `objectTranslationNotes` / `reportObjectTranslationNote` (`packages/cli/src/utils/scaffold-translation-note.ts`) take an optional list of view keys; without it they behave exactly as before. No second module.\n- The view's own-name rule moved into one helper, `viewOwnName`, shared by the view template and the new call, so the key the note names and the key the template writes cannot drift apart.\n- Note only: nothing is written to a translation bundle (the ruling `generate-locale-hint.ts` follows). The generic locale line still follows the note, unchanged.\n\nRead first, by risk:\n1. `packages/cli/src/commands/generate.ts`, the new `type === 'view'` block after the object note: the view key (`viewOwnName(...) ?? 'default'`) must match what the template writes.\n2. `packages/cli/src/utils/scaffold-translation-note.ts`, the `wanted` filter and the view headline.\n3. `packages/cli/src/utils/scaffold-translation-note.test.ts`, the new `os g view` describe.\n\n## Tests\n\n<details><summary>Unit: the note helper (7 pass) and the generate suites (306 pass), at f43ba369</summary>\n\n```\npnpm --filter @objectstack/cli exec vitest run --project unit --maxWorkers=2 src/utils/scaffold-translation-note.test.ts test/generate-\n Test Files  10 passed (10)\n      Tests  306 passed (306)\npnpm --filter @objectstack/cli typecheck   -> exit 0 (tsc --noEmit covers the edited test file: it reported a fixture typing error before the fix)\n```\nNew cases: the default `list` and a named `listViews` entry each name only their own label key, in an object that also lacks its own keys and those of a view it ships (`listViews.mine`); the strict check reports that key; unfiltered, the same stack names everything; an already-translated view label gets no note.\n</details>\n\n<details><summary>Ablation (filter removed, then restored; restore proven by blob == HEAD and an empty git diff HEAD)</summary>\n\nReplacing the view-key filter with the bare object prefix turns the three new view cases red (each now also names the object's keys and `_views.mine.label`); the four object cases stay green.\n</details>\n\n<details><summary>Live run: os g object / os g view in-process, zh-Hans + en project</summary>\n\n```\n=== os g view ticket\n  ⚠ zh-Hans has no translation of the acme_ticket list view label yet: its tab and title show the en label there\n    Add these keys to each one's bundle in the stack's `translations`:\n      objects.acme_ticket._views.default.label\n=== os g view open_cases --object case\n  ⚠ zh-Hans has no translation of the acme_case list view label yet: its tab and title show the en label there\n    Add these keys to each one's bundle in the stack's `translations`:\n      objects.acme_case._views.open_cases.label\n```\nWith the new call ablated (base behaviour), both view runs print only the generic locale line: the premise reproduced.\n</details>\n\n<details><summary>Local gates</summary>\n\n`dispatch-gates --ran`: 78 derived families accounted for, 70 run green, 8 NOT MEASURED locally and left to CI: `check:i18n`, `check:i18n-coverage`, `check:i18n-walk-parity`, `check:dual-build-cjs-loads` (build prerequisite not met, exit 3); `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt` (killed by a 200 s local cap, exit 124); `check-plugin-teardown-shape --self-test` (shallow clone cannot reach its pinned control commit, exit 3). The CLI integration layer is declared to CI.\n</details>\n\n## Acceptance notes\n\n- The view note says \"list view label\" because the scaffold writes exactly one list view; it names the key, so a reader never has to infer it.\n- The object note's prefix already covered `_views` keys of the object's own `listViews`; that behaviour is unchanged.\n\n## Verification\n\nIn a project with `i18n: { sourceLocale: 'en', supportedLocales: ['zh-Hans', 'en'] }` and an object `ticket`: `os g view ticket` prints a warning naming `objects.PREFIX_ticket._views.default.label` and the translation file, then the generic locale line.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzH7iVRXaYxswSsjo67k)_\n"
+}
