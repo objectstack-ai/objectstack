@@ -355,7 +355,9 @@ export function barredClasses(card, { comments = [], events = null, refs = null,
   }
   if (hasLabel(card, 'dependencies') || DEPENDENCY_TITLE.test(title)) add('dependency-upgrade', 'a dependency upgrade');
   const parked = namesOf(card?.labels).filter((n) => PARKED_STATE_LABELS.some((p) => labelKey(p) === labelKey(n)));
-  if (hasBlockedByLine(body) || parked.length) add('blocked-behind-pr', `blocked behind other work (${[hasBlockedByLine(body) ? ['a `Blocked-by:` line', ...blockedByTargets(body).map((r) => `${r.repo ?? ''}#${r.number}`)].join(' ') : null, ...parked.map((p) => `\`${p}\``)].filter(Boolean).join(', ')})`);
+  // The shared key is case-sensitive; this bar is not: a lowercase `blocked-by:` line still bars a fold.
+  const blockedBody = String(body ?? '').replace(/blocked-by/gi, 'Blocked-by');
+  if (hasBlockedByLine(blockedBody) || parked.length) add('blocked-behind-pr', `blocked behind other work (${[hasBlockedByLine(blockedBody) ? ['a `Blocked-by:` line', ...blockedByTargets(blockedBody).map((r) => `${r.repo ?? ''}#${r.number}`)].join(' ') : null, ...parked.map((p) => `\`${p}\``)].filter(Boolean).join(', ')})`);
   const grade = gradeOf(card);
   if (grade === null) add('ungraded', 'it carries no `priority:*` grade — the sweep takes p2 and p3, graded');
   else if (typeof grade === 'object') add('ungraded', `it carries two grades (${grade.many.join(', ')})`);
@@ -935,7 +937,7 @@ export async function selfTest() {
     t('an ADR title is rule text', classes({ title: 'ADR-0087: amend the window' }), ['adr-or-rule-text']);
     t('a governed path in the body is rule text', classes({ body: `${SIG}\nEdit .claude/skills/pm-dispatch/SKILL.md line 3.` }), ['adr-or-rule-text']);
     t('a dependency bump', classes({ title: 'chore(deps): bump zod to 4.1' }), ['dependency-upgrade']);
-    t('a Blocked-by: line, its colon ASCII or full-width (U+FF1A, the shared check-half-states key), read with its targets', [classes({ body: `${SIG}\nBlocked-by: #9\n` }), barredClasses({ ...base, body: `${SIG}\nBlocked-by\uFF1A#9, objectstack-ai/objectui#12\n` }, ctx({ events: fleetEvents(base.labels) })).map((b) => b.why)], [['blocked-behind-pr'], ['blocked behind other work (a `Blocked-by:` line #9 objectstack-ai/objectui#12)']]);
+    t('a Blocked-by: line, its colon ASCII or full-width (U+FF1A, the shared check-half-states key), its key in any case, read with its targets', [classes({ body: `${SIG}\nBlocked-by: #9\n` }), classes({ body: `${SIG}\n- **blocked-by:** #9\n` }), barredClasses({ ...base, body: `${SIG}\nBlocked-by\uFF1A#9, objectstack-ai/objectui#12\n` }, ctx({ events: fleetEvents(base.labels) })).map((b) => b.why)], [['blocked-behind-pr'], ['blocked-behind-pr'], ['blocked behind other work (a `Blocked-by:` line #9 objectstack-ai/objectui#12)']]);
     t('p1', classes({ labels: [{ name: 'priority:p1' }] }), ['p1']);
     t('ungraded', classes({ labels: [] }), ['ungraded']);
     t('wrong data', classes({ title: 'export writes wrong data for a null date' }), ['wrong-data']);
