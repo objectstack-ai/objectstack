@@ -63,6 +63,7 @@ import { metadataFileName } from '../utils/metadata-file-name.js';
 import { namespacedItemName, readProjectNamespace, type ProjectNamespace } from '../utils/project-namespace.js';
 import { reportGenerateLocaleHint } from '../utils/generate-locale-hint.js';
 import { reportObjectPermissionNote } from '../utils/scaffold-permission-note.js';
+import { reportObjectTranslationNote } from '../utils/scaffold-translation-note.js';
 import { findEmissionParseFailures } from '../utils/emitted-source-parses.js';
 import {
   barrelExportsBinding,
@@ -2369,6 +2370,7 @@ async function runMetadataGeneration(
     }
     if (type === 'object') {
       reportObjectPermissionNote(itemName, project.kind === 'loaded' ? project.config : undefined);
+      if (reach.kind === 'loaded') await reportObjectTranslationNote(itemName, reach.configPath);
     }
     reportGenerateLocaleHint(project.kind === 'loaded' ? project.config : undefined);
 }
