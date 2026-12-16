@@ -529,7 +529,11 @@ describe('an org admin who may manage members but not author metadata (no manage
 describe('reading', () => {
   it("says a refused read in the server's words, never as an empty list, and reads again on retry", async () => {
     readRefusal = Object.assign(new Error('You may not read user positions'), { httpStatus: 403 });
-    render(<MembersTab position={{ name: 'sales_mgr' }} />);
+    render(
+      <PageDouble>
+        <MembersTab position={{ name: 'sales_mgr' }} />
+      </PageDouble>,
+    );
     expect(await screen.findByTestId('position-members-read-failed')).toHaveTextContent('You may not read user positions');
     expect(screen.queryByTestId('position-members-empty')).toBeNull();
     readRefusal = null;
