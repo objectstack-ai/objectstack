@@ -213,6 +213,43 @@ describe('[#41280] the permission-set list', () => {
   });
 });
 
+describe('[#41588] a count only a platform grant makes is said to be one', () => {
+  // The server counts a platform grant in `_holderCount` and never in `_directHolderCount`.
+  const SYSTEM: ServedPermissionSetUsage[] = [
+    { name: 'admin_full', label: '管理员 — 完全访问', _packageId: 'com.objectstack.identity', _usedByPositions: [], _holderCount: 1, _directHolderCount: 0 },
+    { name: 'exception_only', label: '例外集', _packageId: ORG, _usedByPositions: [], _holderCount: 2, _directHolderCount: 2 },
+  ];
+  const people = (name: string) => within(rowOf(name)).getAllByTestId('permission-set-people')[0];
+
+  it('a set no position uses, with no personal exception and a holder, reads 「N（系统授予）」', () => {
+    data = served({ sets: [...SETS, ...SYSTEM] });
+    mount();
+    expect(people('admin_full')).toHaveTextContent(/^1（系统授予）$/);
+    expect(within(rowOf('admin_full')).getAllByTestId('permission-set-system-grant')[0]).toHaveAttribute('title', ZH['people.systemGrantTitle']);
+  });
+
+  it('in English it reads "N (system grant)"', () => {
+    held.locale = 'en';
+    data = served({ sets: [...SETS, ...SYSTEM] });
+    mount();
+    expect(people('admin_full')).toHaveTextContent(/^1 \(system grant\)$/);
+  });
+
+  it('CONTROL — rows a position or an exception explains, or with no served exception count, are unchanged', () => {
+    data = served({ sets: [...SETS, ...SYSTEM] });
+    mount();
+    expect(people('south_export')).toHaveTextContent(/^3$/);
+    expect(people('crm_sales_user')).toHaveTextContent(/^6/);
+    expect(people('exception_only')).toHaveTextContent(/^2/);
+    expect(people('draft_only')).toHaveTextContent('—');
+    // No exception count served: nothing says the platform granted it.
+    expect(people('platform_admin')).toHaveTextContent(/^1$/);
+    for (const name of ['south_export', 'crm_sales_user', 'exception_only', 'draft_only', 'platform_admin']) {
+      expect(within(rowOf(name)).queryByTestId('permission-set-system-grant')).toBeNull();
+    }
+  });
+});
+
 describe('[#41280] an app\'s set is read-only, with New similar', () => {
   it('says who maintains it, offers 新建相似 and no 编辑, and every control is disabled', () => {
     mount('/crm_sales_user/objects');
