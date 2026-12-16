@@ -100,34 +100,48 @@
  * write. See {@link findCrossFieldClassRefusal}.
  */
 
-import type { FilterCondition } from '@objectstack/spec/data';
-// [#20355] The cross-field comparison class, defined once in the spec (#20347)
-// and read by every judge of a column-to-column comparison: driver-sql's read,
-// the authoring door in `@objectstack/lint`, and this evaluator's write check.
-import {
-  crossFieldComparisonVerdict,
-  type CrossFieldColumnVerdict,
-  type CrossFieldComparisonFieldMeta,
-  type CrossFieldComparisonVerdict,
+import type {
+  CrossFieldColumnVerdict,
+  CrossFieldComparisonFieldMeta,
+  CrossFieldComparisonVerdict,
+  FilterCondition,
 } from '@objectstack/spec/data';
-// [#6520] `asciiCaseInsensitiveContains` is `$icontains`' fold, defined once in
-// the spec and shared by every JS evaluation face — so a `check` evaluated here
-// and the same predicate compiled to SQL by `read-scope-sql.ts` fold the same
-// domain.
-import { utcInstantMs, asciiCaseInsensitiveContains } from '@objectstack/spec/data';
-// [#7536] `$like`/`$ilike`'s pattern language, likewise defined once in the
-// spec: this face evaluates the pattern in JS, `driver-sql` compiles the same
-// one to `LIKE`/`GLOB`, and a translation written twice would agree on the day
-// it was typed and never again.
-import { matchesLikePattern } from '@objectstack/spec/data';
-// [#20444] `$empty`'s value-level half — the spec's one definition of what a
-// stored value counts as empty for a face that reads no field declaration.
-import { isEmptyFilterValue } from '@objectstack/spec/data';
-// The JSON-stored population — the declared columns on which `$contains` asks
-// MEMBERSHIP — from the spec's value-shape classes, the same two every typed
-// face's population is built from. See {@link containsAsksMembership}.
-import { STRUCTURED_JSON_TYPES, isMultiValueField } from '@objectstack/spec/data';
-import { StandardErrorCode } from '@objectstack/spec/api';
+import type { StandardErrorCode } from '@objectstack/spec/api';
+// Every spec value below is read through the zod-free `browser-safe` entry,
+// which serves the same objects as their home subpaths without the schema graph
+// a browser's first load would otherwise carry (#40029).
+import {
+  // [#20355] The cross-field comparison class, defined once in the spec
+  // (#20347) and read by every judge of a column-to-column comparison:
+  // driver-sql's read, the authoring door in `@objectstack/lint`, and this
+  // evaluator's write check.
+  crossFieldComparisonVerdict,
+  // [#6520] `asciiCaseInsensitiveContains` is `$icontains`' fold, defined once
+  // in the spec and shared by every JS evaluation face — so a `check` evaluated
+  // here and the same predicate compiled to SQL by `read-scope-sql.ts` fold the
+  // same domain.
+  asciiCaseInsensitiveContains,
+  utcInstantMs,
+  // [#7536] `$like`/`$ilike`'s pattern language, likewise defined once in the
+  // spec: this face evaluates the pattern in JS, `driver-sql` compiles the same
+  // one to `LIKE`/`GLOB`, and a translation written twice would agree on the
+  // day it was typed and never again.
+  matchesLikePattern,
+  // [#20444] `$empty`'s value-level half — the spec's one definition of what a
+  // stored value counts as empty for a face that reads no field declaration.
+  isEmptyFilterValue,
+  // The JSON-stored population — the declared columns on which `$contains`
+  // asks MEMBERSHIP — from the spec's value-shape classes, the same two every
+  // typed face's population is built from. See {@link containsAsksMembership}.
+  STRUCTURED_JSON_TYPES,
+  isMultiValueField,
+} from '@objectstack/spec/browser-safe';
+
+/**
+ * The ADR-0112 code every filter refusal here carries. Typed by the spec's
+ * `StandardErrorCode`, so a code outside that vocabulary does not compile.
+ */
+const INVALID_FILTER: StandardErrorCode = 'INVALID_FILTER';
 
 /**
  * [#5240] `{ field: {} }` — a field constrained by ZERO operators — is REFUSED,
@@ -164,7 +178,7 @@ function emptyFieldConstraintError(field: string, path: string): Error {
       `EVERY row) while refusing it at the top level, and driver-memory / this evaluator ` +
       `answered "matches nothing".`,
   ) as Error & { code?: string; status?: number };
-  err.code = StandardErrorCode.enum.INVALID_FILTER;
+  err.code = INVALID_FILTER;
   err.status = 400;
   return err;
 }
@@ -230,7 +244,7 @@ function arrayComparandError(): Error {
       'key, or a json or multiple field, and rewrite it with "in" (for example ' +
       '"!(record.status in [\'closed\', \'archived\'])").',
   ) as Error & { code?: string; status?: number };
-  err.code = StandardErrorCode.enum.INVALID_FILTER;
+  err.code = INVALID_FILTER;
   err.status = 400;
   return err;
 }
@@ -544,7 +558,7 @@ function crossFieldClassError(refusal: CrossFieldClassRefusal): Error {
       'columns and operator are withheld, as the caller may not have written the policy; the server log ' +
       'names them.',
   ) as Error & { code?: string; status?: number };
-  err.code = StandardErrorCode.enum.INVALID_FILTER;
+  err.code = INVALID_FILTER;
   err.status = 400;
   Object.defineProperty(err, CROSS_FIELD_CLASS_REFUSAL, { value: refusal, enumerable: false });
   return err;

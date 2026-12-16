@@ -24,15 +24,18 @@ import type { Environment } from '@marcbachmann/cel-js';
 import type { EvalContext, EvalOptionLabels, EvalPermissions, EvalSystemPermissions, EvalWorkCalendars } from './types';
 import { rmbUpper } from './rmb-upper';
 import { registerWorkingDayFunctions } from './working-day';
-import { createEvalUser, type EvalUser } from '@objectstack/spec';
-// The verb vocabulary lives on the SECURITY subpath, where the permission
+import type { EvalUser } from '@objectstack/spec';
+// The verb vocabulary is declared on the SECURITY subpath, where the permission
 // contract it is seeded from lives — not on the root barrel, which exports a
-// curated authoring surface and no domain tables.
+// curated authoring surface and no domain tables. It is read through the
+// zod-free `browser-safe` entry, which serves the same objects without the
+// schema graph a browser's first load would otherwise carry (#40029).
 import {
+  createEvalUser,
   objectPermissionGrants,
   resolveObjectPermissionVerb,
   OBJECT_PERMISSION_VERB_NAMES,
-} from '@objectstack/spec/security';
+} from '@objectstack/spec/browser-safe';
 
 /**
  * Calendar-day parts (y/m/d) of an instant *as seen in a timezone*
