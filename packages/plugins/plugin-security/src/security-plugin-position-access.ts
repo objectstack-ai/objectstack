@@ -30,7 +30,16 @@
  *    default record visibility widens from. So `null` here reads "the
  *    object's default decides", which is what a holder gets;
  *  - the attribution: `PermissionEvaluator.checkObjectPermission` per set, the
- *    per-set verdict `explain` lists as its grant sources.
+ *    per-set verdict `explain` lists as its grant sources;
+ *  - the field reads (#41447): the three states `explain`'s field layer
+ *    reports — hidden, served masked, readable — from the compositions it
+ *    reads them from, with no caller context: the binary mask
+ *    (`PermissionEvaluator.getFieldPermissions` with
+ *    `foldFieldRequiredPermissions`), the read path's masking rules
+ *    (`computeReadPartialMaskRules`) and the same-record computed-field fold
+ *    (`foldComputedFieldReads`); see {@link fieldReadsOf};
+ *  - the capabilities (#41447): `PermissionEvaluator.getSystemPermissions`,
+ *    the union a holder's `requiredPermissions` gates are judged against.
  *
  * No holder is read or counted, and no grant row: the description is the
  * position's, not a person's.
@@ -72,8 +81,10 @@ import type {
   AccessOverview,
   AccessOverviewObject,
   AccessOverviewPosition,
+  PositionCapabilityAccess,
   PositionObjectAccess,
   PositionObjectAccessEntry,
+  PositionObjectAccessField,
   PositionObjectAccessSet,
   PositionObjectAccessSetVia,
 } from '@objectstack/spec/contracts';
@@ -81,6 +92,13 @@ import { objectPermissionGrants, type EffectiveObjectPermission, type Permission
 import type { SecurityPlugin } from './security-plugin.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
 import { PermissionDeniedError } from './errors.js';
+import {
+  computePartialMaskRules,
+  computeQueryGuardFieldPerms,
+  computeReadPartialMaskRules,
+  foldFieldRequiredPermissions,
+} from './security-plugin-object-inputs.js';
+import { computedFieldsNotServedWhole, foldComputedFieldReads } from './field-masker.js';
 
 /**
  * The `SecurityPlugin` members this module reads — every one of them, and no
@@ -210,7 +228,8 @@ export async function describeObjectAccessOfSets(
     const allowExport = grants('allowExport');
     const allowTransfer = grants('allowTransfer');
     if (!allowRead && !allowCreate && !allowEdit && !allowDelete && !allowExport && !allowTransfer) continue;
-    const { isPrivate } = await this.getObjectSecurityMeta(object);
+    const meta = await this.getObjectSecurityMeta(object);
+    const { isPrivate } = meta;
     const evaluator = this.permissionEvaluator;
     const grantedBy = sets
       .filter((set) => ['find', 'insert', 'update', 'delete', 'transfer'].some(
@@ -230,9 +249,89 @@ export async function describeObjectAccessOfSets(
         ? (evaluator.getDeclaredScope('write', object, [...sets], { isPrivate }) ?? null)
         : null,
       grantedBy,
+      fields: fieldReadsOf.call(this, object, sets, meta),
     });
   }
   return entries;
+}
+
+/**
+ * [#41447] One object's field reads for `sets`, as `explain`'s field layer
+ * (`fls`) reports them for a principal holding exactly these sets, from the
+ * same compositions, never a second derivation:
+ *
+ *  - the binary mask: the evaluator's field merge (`getFieldPermissions`,
+ *    row-blind: no row is held, so a row-conditioned entry reads as its lock)
+ *    with the per-field capability requirements folded in
+ *    (`foldFieldRequiredPermissions`) — explain's `getFieldMask`;
+ *  - the masking rules the read path serves (`computeReadPartialMaskRules`,
+ *    over the raw evaluator map, so a rule never softens an explicit deny) —
+ *    explain's `getPartialMaskRules`;
+ *  - the computed fields withheld for reading a hidden or masked field on the
+ *    same record (`foldComputedFieldReads`) — explain's
+ *    `getComputedFieldsWithheld` without its reference hops, which read the
+ *    caller's grants on other objects: a position has no caller, so a
+ *    computed field withheld only through a reference is not reported here;
+ *  - the write side: explain's edit channel, the mask's `editable` and the
+ *    computed fields not served whole (`computedFieldsNotServedWhole` over
+ *    `computeQueryGuardFieldPerms`), again without reference hops.
+ *
+ * A field is listed when any of these names it; sorted by field name. A field
+ * none names is absent: it follows the object grant.
+ */
+function fieldReadsOf(
+  this: Pick<PositionAccessHost, 'permissionEvaluator'>,
+  object: string,
+  sets: readonly PermissionSet[],
+  meta: Awaited<ReturnType<PositionAccessHost['getObjectSecurityMeta']>>,
+): PositionObjectAccessField[] {
+  const held = [...sets];
+  const required = meta.fieldRequiredPermissions ?? {};
+  // The plugin's own methods are these bodies over its evaluator; the host
+  // below is that wiring, with the position's evaluator.
+  const evaluator = this.permissionEvaluator;
+  const host = {
+    permissionEvaluator: evaluator,
+    computePartialMaskRules: (...a: Parameters<typeof computePartialMaskRules>) =>
+      computePartialMaskRules.call({ permissionEvaluator: evaluator }, ...a),
+    foldFieldRequiredPermissions: (...a: Parameters<typeof foldFieldRequiredPermissions>) =>
+      foldFieldRequiredPermissions.call({ permissionEvaluator: evaluator }, ...a),
+  };
+  const basePerms = evaluator.getFieldPermissions(object, held);
+  const mask = host.foldFieldRequiredPermissions(basePerms, required, held);
+  const secMeta = { ...meta, fieldRequiredPermissions: required, fieldMaskingRules: meta.fieldMaskingRules ?? {} };
+  const partialRules = computeReadPartialMaskRules.call(host, secMeta, held, null, basePerms, null);
+  const { withheld } = foldComputedFieldReads(mask, meta.computedFieldInputs, Object.keys(partialRules), []);
+  const notWhole = computedFieldsNotServedWhole(
+    meta.computedFieldInputs,
+    computeQueryGuardFieldPerms.call(host, object, secMeta, held, null, []),
+  );
+  const names = new Set([...Object.keys(mask), ...Object.keys(partialRules), ...withheld]);
+  return [...names].sort().map((field) => ({
+    field,
+    read: withheld.has(field)
+      ? 'hidden'
+      : field in partialRules
+        ? 'masked'
+        : mask[field]?.readable === false ? 'hidden' : 'readable',
+    editable: mask[field]?.editable !== false && !notWhole.has(field),
+  }));
+}
+
+/**
+ * [#41447] The capabilities `sets` grant together — the evaluator's union
+ * (`getSystemPermissions`), in the order the sets first name them — each with
+ * the sets that carry it, asked of the evaluator one set at a time.
+ */
+export function describeCapabilitiesOfSets(
+  this: Pick<PositionAccessHost, 'permissionEvaluator'>,
+  sets: readonly PermissionSet[],
+): PositionCapabilityAccess[] {
+  const evaluator = this.permissionEvaluator;
+  return [...evaluator.getSystemPermissions([...sets])].map((name) => ({
+    name,
+    grantedBy: sets.filter((set) => evaluator.getSystemPermissions([set]).has(name)).map((set) => set.name),
+  }));
 }
 
 /**
@@ -278,7 +377,8 @@ export async function describePositionObjectAccess(
     : await resolvePositionPrincipalSets.call(this, name, options?.includeEveryone === true, context);
   const permissionSets: PositionObjectAccessSet[] = sets.map(({ set, via }) => ({ name: set.name, via }));
   const objects = await describeObjectAccessOfSets.call(this, sets.map((s) => s.set));
-  return { position: name, includesEveryone, permissionSets, objects };
+  const capabilities = describeCapabilitiesOfSets.call(this, sets.map((s) => s.set));
+  return { position: name, includesEveryone, permissionSets, objects, capabilities };
 }
 
 /** The `platform_admin` built-in identity: may always access everything, said once, not per object. */
