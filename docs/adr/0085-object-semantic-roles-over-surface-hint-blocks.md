@@ -232,6 +232,36 @@ Keys that merely hide/re-arrange correct information (`hideRelatedTab`, `showRef
 > [#41418](https://github.com/objectstack-ai/objectstack/pull/41418). The 2026-12-01 note is left
 > as written; read its list of refusals with this note.
 
+> **Note (2026-12-16, [#41400](https://github.com/objectstack-ai/objectstack/issues/41400), the
+> maintainer's words on that card, 2026-12-15).** This note records a withdrawal. It amends no
+> sentence of this record, because no note here carried the rule it withdraws. That rule is
+> [#40473](https://github.com/objectstack-ai/objectstack/issues/40473), the maintainer's platform
+> rule of 2026-12-09, shipped in 19.0.0: on the standard record page each `markdown`, `richtext` or
+> `html` field left its field group and was drawn in a tab of its own, which the rule put first
+> and open by default. The tab was derived from the field's type; no key declared it. The
+> maintainer on #41400 (06:07Z), on a screenshot of a record page whose first tab was such a field,
+> verbatim:
+> 「后来增加了一些场景，文本字段好像自动变成标签页了, 感觉反而很奇怪，这种还是应该以主动声明为准。」
+> The derived tab is withdrawn. A long-text field (`markdown`, `richtext`, `html`) is drawn like
+> any other field, in its field group, and it gets a record-page tab only where the object's
+> `fieldTabs` names its group. An author who wants the tab gives the field a `fieldGroups` entry of
+> its own and names that group in `fieldTabs`, as the starter app's help article does
+> (`examples/app-starter/src/objects/article.object.ts`); the tab is then a field tab as the
+> 2026-12-01 note describes one, right after the overview and titled by its group. No key is added:
+> `fieldTabs` is the key the 2026-11-27 note rules, and the derived tab was never a key. A stored
+> address that names a withdrawn tab (`field:FIELD`) opens no tab of its own: a narrow page opens
+> the overview, and a page that pins the overview opens the first tab beside it. A stored page that
+> carries such a tab is drawn as written, not in columns
+> (`ui/packages/plugin-detail/src/synth/recordPageColumns.ts#recordPageColumnOfTab` answers no
+> column for it). The last clause of the maintainer's sentence is the principle
+> [ADR-0035](./0035-config-driven-master-detail.md)'s note of 2026-12-15 on #41409 cites for the
+> order of related lists. Placement:
+> `ui/packages/plugin-detail/src/synth/buildDefaultPageSchema.ts#fieldTabPlacement`. Pinned in
+> `ui/packages/plugin-detail/src/synth/__tests__/longTextFieldTabs-41400.test.ts` and
+> `ui/packages/plugin-detail/src/__tests__/RecordPageColumns.longTextTabs-41400.test.tsx`. Built by
+> [#41519](https://github.com/objectstack-ai/objectstack/pull/41519). The notes above are left as
+> written.
+
 ### 3. Deletions (all evidenced zero-author)
 
 - **`detail` block removed from `ObjectSchema`** — all three typed keys. `renderViaSchema` retires *together with* the legacy monolith renderer path in objectui (separate execution PR; the key is only that path's steering wheel, deleting it alone saves nothing). `hideReferenceRail`/`hideRelatedTab` are removed outright (the former is a proven no-op for spec authors; the latter's raison d'être — overriding rail/tab dedup — died with the rail).
