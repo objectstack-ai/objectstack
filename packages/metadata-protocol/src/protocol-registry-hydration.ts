@@ -519,22 +519,6 @@ function declinedStrangerRow(
     return host.declinesStoredRow(type, name, { type, package_id: bound, metadata: data } as never);
 }
 
-/**
- * [#34402 R2, seat L2 7701777582 S3] Retire every copy of an own item's row
- * that an earlier state registered (by name, or in its package's overlay
- * slot), for a type whose own item is not registered: the registry then holds
- * what a restart holds. Answers `true`, the hydrator's "handled" for a row it
- * does not register.
- */
-function retireOwnItemCopies(registry: any, type: string, canonicalType: string, name: string, ownPackage: string, member: string | undefined): true {
-    const stale = registry.getItem?.(type, name, undefined, member);
-    if (isTenantAuthored(stale) && (stale as { _packageId?: unknown })._packageId === ownPackage) {
-        registry.removeOverlayEntry?.(type, name, member);
-    }
-    registry.removePackageOverlaySlots?.(canonicalType, name, member, (id: string) => id === ownPackage);
-    return true;
-}
-
 export class ProtocolRegistryHydrationFacet {
     /**
      * Mirror an object-type overlay write into the in-memory engine
@@ -1132,16 +1116,6 @@ export class ProtocolRegistryHydrationFacet {
         // it would wear that other package's envelope. Its reads answer it from
         // its row. ⛔ Those three types, and [#29613] page, app, dataset, doc, book and [#30062] mapping.
         if (declinesBorrowedEnvelope(canonicalType, options.packageId, artifact)) return true;
-        // [#34402 R2, seat L2 7701777582 S3] …and an own item of those types
-        // is not registered either, as on `main`, where it met the shipper's
-        // envelope above. Its reads answer it from its row (R1). Registered,
-        // it stood in the overlay tier the legacy `getItem` reads before the
-        // caller's composite (#41194), so a lookup naming the shipper answered
-        // the own item's body. A copy of it registered before a package
-        // shipped the name (the write-through of its save: by name, or in its
-        // package's slot for a slotted type) is retired, so the registry holds
-        // what a restart holds.
-        if (ownItem && BORROWED_ENVELOPE_DECLINED_TYPES.has(canonicalType)) return retireOwnItemCopies(registry, type, canonicalType, rowName, boundPackageOf(options.packageId)!, bundleMemberOf(type, data));
         // [#32692, ADR-0150 D4] …and for the types {@link judgesRowHolder}
         // names, a row naming a package that holds no item of the name, while
         // two or more other packages hold it, wears no holder's envelope
