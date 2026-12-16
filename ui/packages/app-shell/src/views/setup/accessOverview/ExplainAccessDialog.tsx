@@ -243,11 +243,10 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
     return [...byApp.entries()];
   }, [objects]);
 
+  // A question missing its person or its object is not asked; the pick hint stands in for any answer.
+  const asking = open && Boolean(adapter) && Boolean(personId) && Boolean(objectName);
   React.useEffect(() => {
-    if (!open || !adapter || !personId || !objectName) {
-      setAnswer({ state: 'idle' });
-      return;
-    }
+    if (!open || !adapter || !personId || !objectName) return;
     let live = true;
     setAnswer({ state: 'checking' });
     adapter
@@ -266,7 +265,9 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
   }, [open, adapter, personId, objectName, operation, recordId]);
 
   let result: React.ReactNode;
-  if (answer.state === 'checking') {
+  if (!asking || answer.state === 'idle') {
+    result = <p className="text-sm text-muted-foreground" data-testid="explain-access-pick">{c('explain.pick')}</p>;
+  } else if (answer.state === 'checking') {
     result = <p className="text-sm text-muted-foreground" data-testid="explain-access-checking">{c('explain.checking')}</p>;
   } else if (answer.state === 'failed' || answer.state === 'forbidden') {
     result = (
@@ -274,7 +275,7 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
         {answer.state === 'forbidden' ? c('explain.forbidden') : c('explain.failed', { reason: answer.reason })}
       </p>
     );
-  } else if (answer.state === 'answered') {
+  } else {
     const said = explainAnswerOf(answer.decision, {
       c,
       // The inputs the answer was asked for: any change starts a new question first.
@@ -304,8 +305,6 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
         ))}
       </div>
     );
-  } else {
-    result = <p className="text-sm text-muted-foreground" data-testid="explain-access-pick">{c('explain.pick')}</p>;
   }
 
   return (
