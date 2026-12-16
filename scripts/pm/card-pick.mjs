@@ -63,9 +63,10 @@
  *   3. a card's comment thread, only for a card the order reaches, in rank order — every one with `--why`, and only
  *      until `--limit` picks without it (the rest are counted as not reached);
  *   4. each `Blocked-by:` target's row, cross-repo included (`blockerTargetKey`), once per run;
- *   5. a card's sub-issue parent — when its row names one (`parent_issue_url`), when the row does not say, or when a
- *      fleet card's thread carries no triage audit (`h74NeedsParentRead`) — ONE read per parent per run, shared by
- *      the triage-audit exemption and the parent's lane.
+ *   5. a card's sub-issue parent — when its row names one (`parent_issue_url`; the platform omits the key on a
+ *      parentless row, measured on the listing and the single-issue row alike, and `GET …/parent` answers that row
+ *      404), or when a fleet card's thread carries no triage audit (`h74NeedsParentRead`) — ONE read per parent per
+ *      run, shared by the triage-audit exemption and the parent's lane.
  *
  * Every reader is borrowed, never re-spelled: `check-half-states.mjs` owns the `Blocked-by:` line, the target row,
  * the claim and release markers, the seat signature, the fleet reading, the grade ladder, H67's age order and H74's
@@ -343,9 +344,8 @@ export function parentLaneReason(parent, childNumber, seat) {
   return seat && seatNameId(seat.lane, seat.seat) === id ? null : `parent #${parent.number} lane ${id}`;
 }
 
-/** The parent a row names (`parent_issue_url`): `OWNER/REPO#N`, `null` for none, `undefined` when the row does not say. Pure. */
+/** The parent a row names (`parent_issue_url`, a key the platform omits on a parentless row): `OWNER/REPO#N`, or null. Pure. */
 export function parentKeyOf(issue) {
-  if (!issue || !Object.hasOwn(issue, 'parent_issue_url')) return undefined;
   const m = /\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)$/.exec(String(issue.parent_issue_url ?? ''));
   return m ? `${m[1]}#${m[2]}` : null;
 }
@@ -416,7 +416,7 @@ export async function pick({ repo, items, seat, limit = DEFAULT_LIMIT, why = fal
   const { ranked } = rankCards(placed);
   const rowOf = new Map(rows.map((r) => [r.issue.number, r]));
   const targetCache = new Map();
-  // One sub-issue parent read per parent per run, keyed by the parent the row names; a row that does not say is read.
+  // One sub-issue parent read per parent per run, keyed by the parent the row names (H74's read of a row naming none is uncached).
   const parentCache = new Map();
   const readParent = (issue) => {
     const key = parentKeyOf(issue);
@@ -1005,14 +1005,15 @@ async function selfTestBody() {
     const bare = card(['area:build', 'priority:p2'], { parent_issue_url: url(712) });
     const plain = card(['area:build', 'priority:p2'], { parent_issue_url: url(713) });
     const orphan = card(['area:build', 'priority:p2'], { parent_issue_url: null });
-    const all = [other, sibling, mine, bare, plain, orphan];
+    const keyless = card(['area:build', 'priority:p2']);
+    const all = [other, sibling, mine, bare, plain, orphan, keyless];
     const parents = { [other.number]: tracked(710, body(STEVE)), [sibling.number]: tracked(710, body(STEVE)), [mine.number]: tracked(711, body('repo:objectstack@os-bill')), [bare.number]: tracked(712, body(null)), [plain.number]: tracked(713, body(STEVE), ['area:build']) };
     const asked = [];
     const base = fixtureGet({ issues: all, comments: Object.fromEntries(all.map((c) => [c.number, [{ body: AUDIT }]])), parents }, REPO);
     const r = await run(null, { order: 'area:build', seat: 'repo:objectstack@os-bill', get: (p) => (asked.push(p), base(p)) });
     const why = (c) => r.others.find((o) => o.issue.number === c.number)?.reasons.join('; ') ?? 'PICKED';
-    t('⭐ the walk: another seat\'s parent lane holds both its children; the own lane, no lane and a non-tracking parent are picks', [why(other), why(sibling), why(mine), why(bare), why(plain), why(orphan), r.complete], [`parent #710 lane ${STEVE}`, `parent #710 lane ${STEVE}`, 'PICKED', 'PICKED', 'PICKED', 'PICKED', true]);
-    t('⭐ each parent is read ONCE per run, and a row that names no parent buys no read', [r.reads.parents, asked.filter((p) => p.endsWith('/parent')).length, asked.includes(`/repos/${REPO}/issues/${orphan.number}/parent`)], [4, 4, false]);
+    t('⭐ the walk: another seat\'s parent lane holds both its children; the own lane, no lane and a non-tracking parent are picks', [why(other), why(sibling), why(mine), why(bare), why(plain), why(orphan), why(keyless), r.complete], [`parent #710 lane ${STEVE}`, `parent #710 lane ${STEVE}`, 'PICKED', 'PICKED', 'PICKED', 'PICKED', 'PICKED', true]);
+    t('⭐ each parent is read ONCE per run, and a row that names no parent (a null, or the key omitted as the platform omits it) buys no read', [r.reads.parents, asked.filter((p) => p.endsWith('/parent')).length, [orphan, keyless].some((c) => asked.includes(`/repos/${REPO}/issues/${c.number}/parent`))], [4, 4, false]);
     const dark = card(['area:build', 'priority:p2'], { parent_issue_url: url(714) });
     const d = await run({ issues: [dark], comments: { [dark.number]: [{ body: AUDIT }] }, parents: { [dark.number]: null } }, { order: 'area:build', why: false });
     t('⭐ an unreadable parent of an audited card holds it, named, and makes the run INCOMPLETE — never a pick', [d.picks.length, d.complete, nums(d.held), d.held[0]?.reasons], [0, false, [dark.number], ['sub-issue parent unreadable — its lane unjudged, held']]);
