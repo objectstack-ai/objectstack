@@ -473,11 +473,21 @@ export interface ApprovalMessagingSurface {
   registerBuiltinTemplates?(templates: readonly ApprovalBuiltinTemplate[]): void;
   /**
    * [#34730] The channel mounted under `id` right now
-   * (`MessagingService.getChannel`), or `undefined`. Read to ask for `slack`
-   * only while the composition mounts it. Optional — a messaging service
-   * without it is never asked for `slack`.
+   * (`MessagingService.getChannel`), or `undefined`. [#41627] No longer read:
+   * the chat channels a request goes to are {@link getChatChannels}'s. Kept
+   * so a surface that spells it still matches this type.
    */
   getChannel?(id: string): unknown;
+  /**
+   * [#41627] The ids of the chat channels mounted right now
+   * (`MessagingService.getChatChannels`: each channel that declares
+   * `kind: 'chat'` on `MessagingChannel`). An `approval.requested` notice also
+   * goes to each of them, so no vendor channel id is written here; a recipient
+   * a chat channel cannot reach (no link) is skipped there, not failed.
+   * Optional — a messaging service without it is asked for no chat channel:
+   * the request goes to the inbox and by e-mail only.
+   */
+  getChatChannels?(): readonly string[];
 }
 
 /** [#30509] One code-declared notification template, as the messaging service takes it. */

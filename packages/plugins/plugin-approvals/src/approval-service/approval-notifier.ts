@@ -197,16 +197,15 @@ export class ApprovalNotifier {
           severity: 'info', ...event, payload, keyedText: part.keyedText, audience: part.audience,
           // [#30509] The approval lifecycle's own notices also go by e-mail;
           // every other approval topic stays inbox-only. Preferences filter as
-          // for any channel. [#34730] A request also goes by Slack DM to an
-          // approver who connected Slack (anyone else is skipped, not failed),
-          // asked only while the composition mounts the channel: without
-          // connector-slack, asking would log a refusal on every request.
+          // for any channel. [#34730, #41627] A request also goes to every chat
+          // channel the composition mounts (`chatChannels`), each reaching an
+          // approver who linked their account there (anyone else is skipped,
+          // not failed).
           ...(EMAILED_APPROVAL_TOPICS.has(event.topic)
             ? {
               channels: [
                 ...APPROVAL_EMAIL_CHANNELS,
-                ...(event.topic === 'approval.requested'
-                  && this.messaging.getChannel?.('slack') ? ['slack'] : []),
+                ...(event.topic === 'approval.requested' ? this.chatChannels() : []),
               ],
             }
             : {}),
@@ -222,6 +221,36 @@ export class ApprovalNotifier {
       }
     }
     return notified;
+  }
+  /**
+   * [#41627] The chat channels an `approval.requested` notice also goes to:
+   * the ids the messaging service lists as mounted chat channels right now
+   * (`getChatChannels`, each channel's own `kind: 'chat'` declaration), so this
+   * module names no vendor. Read per send, never kept: a chat channel whose
+   * transport arrives after boot is asked from the next request on. Only
+   * MOUNTED ones are listed, so a composition without a chat channel asks for
+   * none and no refusal is logged on every request.
+   *
+   * A messaging service without the reader, or one whose reader throws or
+   * answers no list, is asked for no chat channel: the request still goes to
+   * the inbox and by e-mail. An id already on the e-mail list is not repeated.
+   */
+  private chatChannels(): string[] {
+    let listed: unknown;
+    try {
+      listed = this.messaging?.getChatChannels?.();
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] chat channel list unreadable; notifying by inbox and e-mail only', {
+        error: err?.message ?? String(err),
+      });
+      return [];
+    }
+    if (!Array.isArray(listed)) return [];
+    const chat: string[] = [];
+    for (const id of listed) {
+      if (typeof id === 'string' && id && !APPROVAL_EMAIL_CHANNELS.includes(id) && !chat.includes(id)) chat.push(id);
+    }
+    return chat;
   }
   /**
    * [#40628] Warn, once per service, when an approval e-mail is about to carry

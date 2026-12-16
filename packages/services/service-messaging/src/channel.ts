@@ -154,10 +154,40 @@ export interface MessagingChannelContext {
     };
 }
 
+/**
+ * [#41627] The kinds a channel can declare itself ({@link MessagingChannel.kind}).
+ * One today: `'chat'`, a channel that reaches a person's own account in a chat
+ * product.
+ */
+export type MessagingChannelKind = 'chat';
+
 /** The seam a channel implements. See file header for the division of labour. */
 export interface MessagingChannel {
     /** Stable id: `inbox` | `email` | `webhook` | `push` | `slack` | … */
     readonly id: string;
+
+    /**
+     * Optional: what kind of channel this is, declared by the channel itself.
+     *
+     * `'chat'` — the channel delivers to a person's own account in a chat
+     * product (a direct message to a user the person linked), not to an
+     * address of the deployment. The `slack` channel declares it, and so does
+     * any chat channel a package adds: a caller that sends to "every chat
+     * channel the deployment mounts" reads the declaration through
+     * `MessagingService.getChatChannels()` and so never writes a list of
+     * vendor channel ids. Today that caller is the approval notifier: an
+     * `approval.requested` notice also goes to every mounted chat channel
+     * (`@objectstack/plugin-approvals`).
+     *
+     * OPTIONAL, and absence means NOT a chat channel: a channel that never
+     * heard of this member is asked for exactly what it was asked for before,
+     * and nothing reads it per delivery. Declaring it is the whole opt-in;
+     * whether a given recipient can be reached on the channel is still
+     * {@link reachableRecipients}'s answer (a person with no link is skipped,
+     * not failed), and whether the tenant can send at all is
+     * {@link isAvailable}'s.
+     */
+    readonly kind?: MessagingChannelKind;
 
     /**
      * Perform a single delivery attempt. The service has already fanned out per

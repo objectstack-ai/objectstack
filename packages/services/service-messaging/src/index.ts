@@ -169,6 +169,9 @@ export type {
     // [#34730 step 2] The optional per-recipient reach query: a recipient a
     // channel cannot reach is skipped before any delivery row.
     RecipientReachQuery,
+    // [#41627] The optional self-declared kind: `'chat'` lists the channel in
+    // `MessagingService.getChatChannels()`.
+    MessagingChannelKind,
 } from './channel.js';
 export { CHANNEL_UNAVAILABLE_REASONS } from './channel.js';
 
