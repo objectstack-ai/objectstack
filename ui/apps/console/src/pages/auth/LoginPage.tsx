@@ -92,6 +92,7 @@ import {
 import { AuthLayout } from './AuthLayout';
 import { AuthFooter, readLegalLinks } from './AuthFooter';
 import { followOauthAuthorize } from './followAuthorize';
+import { useOauthPromptLogin, withoutPromptLogin } from './oauthPromptLogin';
 import { handoffMarkQuery, useHandoffRedirect } from './handoffRedirect';
 import {
   accessDeniedExits,
@@ -150,16 +151,25 @@ export function LoginPage() {
   // after sign-in, and whether the signed-in session is too old for it, in
   // which case the form shows instead (see `./handoffRedirect`).
   const handoff = useHandoffRedirect(redirect, { user, session, isLoading });
+  // An OAuth hand-off with `prompt=login`: the client asked for a fresh
+  // sign-in, so a session older than its signed request shows the form
+  // instead of being replayed (see `./oauthPromptLogin`).
+  const promptLogin = useOauthPromptLogin(typeof window === 'undefined' ? '' : window.location.search, {
+    user,
+    session,
+    isLoading,
+  });
   // objectstack#40898 — a password sign-in the form has not let go of yet: it
   // is reading whether an administrator's forced password change is pending,
   // or asking for the new password with the one just typed. The form stays up
   // and every exit below waits, since leaving would drop that password.
   const [formSignInStep, setFormSignInStep] = useState<LoginFormSignInStep>(null);
   const changingPassword = formSignInStep === 'changing-password';
-  // Nobody signed in, or a session the hand-off would refuse, or a sign-in
-  // the form still holds: either way this page is talking to someone who has
-  // to sign in.
-  const signInNeeded = !user || handoff.holdForSignIn || formSignInStep !== null;
+  // Nobody signed in, or a session the hand-off would refuse, or a session
+  // older than a `prompt=login` request, or a sign-in the form still holds:
+  // either way this page is talking to someone who has to sign in.
+  const signInNeeded =
+    !user || handoff.holdForSignIn || promptLogin.holdForSignIn || formSignInStep !== null;
 
   // The public auth config and where its read stands (objectui#11806):
   // `loading` until `getAuthConfig()` settles, `failed` once it rejected — the
@@ -335,11 +345,13 @@ export function LoginPage() {
     //    that knows the pick was made here, and a write sent beside it races
     //    the unload. Without a pick nothing is sent and nothing waits. A failed
     //    save does not hold the sign-in: the pick still applies on this device.
-    //    A session the hand-off would refuse is not a sign-in yet: skipped.
+    //    A session the hand-off would refuse, or one older than a
+    //    `prompt=login` request, is not a sign-in yet: skipped.
     if (signInPickSaveRef.current === 'saving') return;
     if (
       signInPickSaveRef.current === 'idle' &&
       !handoff.holdForSignIn &&
+      !promptLogin.holdForSignIn &&
       hasSignInLanguagePick()
     ) {
       signInPickSaveRef.current = 'saving';
@@ -359,9 +371,14 @@ export function LoginPage() {
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
       if (sp.has('client_id') && sp.has('redirect_uri')) {
+        // A `prompt=login` request waits for a session newer than it, then
+        // is replayed with `login` satisfied and taken out.
+        if (promptLogin.holdForSignIn) return;
         if (!ssoHandoffStartedRef.current) {
           ssoHandoffStartedRef.current = true;
-          followOauthAuthorize(window.location.search);
+          followOauthAuthorize(
+            promptLogin.asks ? withoutPromptLogin(window.location.search) : window.location.search,
+          );
         }
         return;
       }
@@ -426,6 +443,8 @@ export function LoginPage() {
     switchOrganization,
     handoff.target,
     handoff.holdForSignIn,
+    promptLogin.asks,
+    promptLogin.holdForSignIn,
     signInPickSaved,
     callbackError,
     formSignInStep,

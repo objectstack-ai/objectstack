@@ -1275,6 +1275,32 @@ export interface ToolExecutionContext {
         permissions?: string[];
     };
     /**
+     * What KIND of principal {@link actor} is: a person (`'human'`), an
+     * agent (`'agent'`) and the rest of the ADR-0090 D10 taxonomy, in the
+     * same words and value set as `ExecutionContext.principalKind`. An AI
+     * service account (ADR-0151) acting for itself is `'agent'` with no
+     * {@link onBehalfOf}; an agent acting for a person is `'agent'` with
+     * {@link onBehalfOf} naming that person.
+     *
+     * A producer that sets {@link actor} from an `ExecutionContext` writes
+     * this member beside it, for a person too: on this context the kind is
+     * stated, never inferred from its absence. A consumer that decides
+     * anything by who is acting — a rule that holds for a person and not
+     * for an agent acting for itself (ADR-0151 D3) — reads it here and does
+     * not re-derive it from {@link actor}'s id. Absent with an actor present
+     * means the producer did not say; a consumer whose rule depends on the
+     * kind treats that as unknown, never as a person.
+     */
+    principalKind?: ExecutionContext['principalKind'];
+    /**
+     * The person (or other principal) an agent {@link actor} acts for — the
+     * ADR-0090 D10 delegation link, in the same words and shape as
+     * `ExecutionContext.onBehalfOf`. Written by the same producer, on the
+     * same branch, as {@link principalKind}; absent when the actor acts for
+     * itself.
+     */
+    onBehalfOf?: ExecutionContext['onBehalfOf'];
+    /**
      * Explicit, deliberate elevation: run tool handlers with a
      * system-level (RLS-bypassing) `ExecutionContext` — the same
      * convention as `IDataEngine` / `IKnowledgeService`
