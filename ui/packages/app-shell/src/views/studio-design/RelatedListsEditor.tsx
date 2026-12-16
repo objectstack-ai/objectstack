@@ -315,8 +315,8 @@ export function RelatedListsEditor({
               <span className="flex min-w-0 items-center gap-1">
                 <span className="min-w-0 flex-1 truncate">
                   {t('engine.studio.settings.relatedListsRemainder', locale)}
-                  <span className="ml-1 font-mono text-[10px] text-muted-foreground">{entry}</span>
-                  <span className="ml-1 text-[10px] text-muted-foreground">{t('engine.studio.settings.relatedListsRemainderHint', locale)}</span>
+                  <span className="ml-1 font-mono text-3xs text-muted-foreground">{entry}</span>
+                  <span className="ml-1 text-3xs text-muted-foreground">{t('engine.studio.settings.relatedListsRemainderHint', locale)}</span>
                 </span>
               </span>
             );
