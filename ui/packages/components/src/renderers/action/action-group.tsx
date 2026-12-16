@@ -21,7 +21,10 @@ import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema, ActionLocation } from '@object-ui/types';
 import { actionRendersAt } from '@object-ui/types';
-import { PageComponentActionLocationSchema } from '@objectstack/spec/ui';
+// The plain `as const` array the spec builds `PageComponentActionLocationSchema`
+// from (`z.enum(PAGE_COMPONENT_ACTION_LOCATIONS)`), so the input's option list
+// is the enum's own values without loading the schema graph (#40029).
+import { PAGE_COMPONENT_ACTION_LOCATIONS } from '@objectstack/spec/browser-safe';
 import { useAction } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { Button } from '../../ui';
@@ -552,7 +555,7 @@ ComponentRegistry.register('group', ActionGroupRenderer, {
       // The spec's set for a page component's actions, not every action
       // location: `selection` places a DECLARED action on a grid's selection
       // bar, and a group member runs once with no selection (objectstack#36496).
-      enum: [...PageComponentActionLocationSchema.options],
+      enum: [...PAGE_COMPONENT_ACTION_LOCATIONS],
       description:
         'Render only the members whose `locations` include this location — any action location but `selection`, which places a declared action on a grid\'s selection bar. Omit to render every member',
     },

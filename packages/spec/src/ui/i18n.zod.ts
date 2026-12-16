@@ -53,6 +53,7 @@ import { z } from 'zod';
 
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
+import { INLINE_LOCALE_KEY } from './inline-locale-map';
 
 /**
  * Display-label and ARIA-label primitives shared by every `ui/` shape.
@@ -74,7 +75,9 @@ import { strictObject } from '../shared/strict-object';
  */
 
 /**
- * The key face of an inline locale map: a BCP-47-shaped language tag (`en`,
+ * The key face of an inline locale map ({@link INLINE_LOCALE_KEY}, declared in
+ * the zod-free `./inline-locale-map` since #40029 so a browser's first load can
+ * test a map without the schema graph): a BCP-47-shaped language tag (`en`,
  * `zh`, `zh-CN`, `pt-BR`, `zh-Hans-CN`), plus the literal `default`, which the
  * renderer's `pickLocalized` reads as the untagged fallback entry.
  *
@@ -110,7 +113,6 @@ import { strictObject } from '../shared/strict-object';
  * like" tags — it is exactly the two spellings #5055 retired, nothing else:
  * `deu`, `fra`, or any other real three-letter subtag still parses.
  */
-const INLINE_LOCALE_KEY = /^(?!(?:key|defaultValue)$)(default|[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*)$/;
 
 /**
  * The emitted type of an inline locale map — hand-tied, because the key regex
@@ -225,6 +227,11 @@ export const InlineLocaleMapSchema: z.ZodType<
   ),
   z.string(),
 ).describe('Inline locale map: BCP-47 tag → translated string'));
+
+// [#40029] The key grammar above lives in the zod-free `./inline-locale-map`, beside the
+// schema-free test of a whole map that `@objectstack/spec/browser-safe` serves; this schema
+// is built from the same regex, and `inline-locale-map.test.ts` pins the two verdicts equal.
+export { matchesInlineLocaleMap } from './inline-locale-map';
 
 /**
  * I18n Label Schema

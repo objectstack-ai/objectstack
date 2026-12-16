@@ -97,6 +97,13 @@ describe('@objectstack/spec/browser-safe', () => {
     expect(Api.StandardErrorCode.enum.INVALID_FILTER).toBe('INVALID_FILTER');
   });
 
+  it('a moved default is the value its schema supplies: one declaration, read by the parse', () => {
+    // `dateRange.defaultRange`: an authored date range that names no preset parses to the constant.
+    expect(Ui.DashboardSchema.shape.dateRange.parse({})?.defaultRange).toBe(BrowserSafe.DASHBOARD_DATE_RANGE_DEFAULT_RANGE);
+    expect(Ui.DashboardSchema.shape.dateRange.parse({ field: 'signed_at' })?.defaultRange).toBe('this_month');
+    expect(Ui.DATE_RANGE_DEFAULT_RANGES).toContain(BrowserSafe.DASHBOARD_DATE_RANGE_DEFAULT_RANGE);
+  });
+
   it('the moved view filter-operator vocabulary still answers through ./ui unchanged', () => {
     expect(Ui.normalizeFilterOperator('notIn')).toBe('not_in');
     expect(Ui.normalizeFilterOperator('constructor')).toBe('constructor');

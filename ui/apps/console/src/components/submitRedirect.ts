@@ -62,14 +62,12 @@
  *    client against these same schemas and surfaces their issue messages
  *    (`views/metadata-admin/clientValidation.ts`), so "ask the spec at the
  *    consumer" is the established pattern rather than a new one here.
- *  - the bundle cost is nil, measured: `@objectstack/spec` is already in the
- *    console's `vendor-objectstack` chunk (`vite.config.ts` names it a manual
- *    chunk group) because app-shell — a core console dependency — imports
- *    `@objectstack/spec/ui` at runtime in several modules. This import adds a
- *    reference to a module the bundle already carries. That is also why it is a
- *    static import rather than the lazy one `clientValidation` uses: there is
- *    no chunk to defer, and making it lazy would only force this function to be
- *    async on the submit path.
+ *  - the schema is loaded on demand, the way `clientValidation` loads its own:
+ *    a static import of `@objectstack/spec/ui` puts that subpath's whole schema
+ *    graph on the console's first load (#40029), and this verdict is only ever
+ *    asked after a submit's write has been awaited, so awaiting the schema
+ *    module too (`../specUiSchemas`, reached only through `import()`) costs the
+ *    submit path one chunk load on its first redirect and nothing after.
  *
  * ## Why the accepted value is an in-app route
  *
@@ -95,7 +93,8 @@
  * the session left behind.
  */
 
-import { FormViewSchema } from '@objectstack/spec/ui';
+type SpecUiSchemas = typeof import('../specUiSchemas');
+const loadSpecUiSchemas = (): Promise<SpecUiSchemas> => import('../specUiSchemas');
 
 /**
  * The one interpolation the ruled `url` accepts, as a capture of the field
@@ -151,7 +150,8 @@ export type SubmitRedirectUrlVerdict = { ok: true; url: string } | SubmitRedirec
  * value the contract allows?" — so only that value is submitted for judgement,
  * and only issues on that value's path are read back.
  */
-export function checkSubmitRedirectUrl(url: string): SubmitRedirectUrlVerdict {
+export async function checkSubmitRedirectUrl(url: string): Promise<SubmitRedirectUrlVerdict> {
+  const { FormViewSchema } = await loadSpecUiSchemas();
   const parsed = FormViewSchema.safeParse({ submitBehavior: { kind: 'redirect', url } });
 
   if (!parsed.success) {
@@ -231,11 +231,11 @@ function urlValue(value: unknown): string {
  * pins both halves — the emitted string re-parses green, AND the escaped value is
  * present in it.
  */
-export function resolveSubmitRedirect(
+export async function resolveSubmitRedirect(
   url: string,
   record: Record<string, unknown>,
-): SubmitRedirectVerdict {
-  const verdict = checkSubmitRedirectUrl(url);
+): Promise<SubmitRedirectVerdict> {
+  const verdict = await checkSubmitRedirectUrl(url);
   if (!verdict.ok) return verdict;
 
   const path = verdict.url.replace(RECORD_TOKEN_RE, (_token, field: string) =>

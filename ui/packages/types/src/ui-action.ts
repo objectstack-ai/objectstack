@@ -53,7 +53,11 @@ import type { FieldType as SpecFieldType } from '@objectstack/spec/data';
  * would erase them to `undefined` at runtime.
  */
 export type { ActionLocation } from '@objectstack/spec/ui';
-export { ACTION_LOCATIONS, ActionLocationSchema } from '@objectstack/spec/ui';
+// The array is the same object `@objectstack/spec/ui` serves, read through the
+// zod-free entry so this module's eager readers do not need the schema graph
+// for it (#40029). The schema itself has no zod-free home.
+export { ACTION_LOCATIONS } from '@objectstack/spec/browser-safe';
+export { ActionLocationSchema } from '@objectstack/spec/ui';
 
 /**
  * The surfaces `record` covers: an action that acts on one record is drawn on

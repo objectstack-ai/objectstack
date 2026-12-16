@@ -12,10 +12,10 @@ import type { Dataset } from '@objectstack/spec/ui';
 // objectui#11013 — a VALUE import: the keys `listViews` carries off a stored
 // ViewItem record are the spec's own record of the console's round-trip keys,
 // read off the pin rather than hand-listed (see `VIEW_ITEM_ROUND_TRIP_KEYS`).
-import { VIEW_CONSOLE_ROUND_TRIP_KEYS } from '@objectstack/spec/ui';
+import { VIEW_CONSOLE_ROUND_TRIP_KEYS } from '@objectstack/spec/browser-safe';
 // The spec's one test for a view filter list's any-of group element
 // (`{ or: [rule, ...] }`), read here rather than restated.
-import { isViewFilterOrGroup } from '@objectstack/spec/ui';
+import { isViewFilterOrGroup } from '@objectstack/spec/browser-safe';
 // #4934 — a VALUE import, not a type one: the write-warning boundary parses the
 // wire's `reason` against the enum the spec itself declares, so the accept set
 // is read off the pin instead of hand-copied here (a hand copy is the drift
