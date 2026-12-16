@@ -206,7 +206,8 @@ export const AiAgentRunWriteOutcomeSchema = lazySchema(() => z.enum(['written', 
  * it wrote. It carries **no reply and no record content** (ADR-0164 point 7: a
  * run record is not a second read path); the reply is read in the field it was
  * written to, under that field's permissions, and only the run route's own
- * answer hands it to the person who ran it. *
+ * answer hands it to the person who ran it.
+ *
  * A background run (ADR-0165) is recorded the same way: `trigger` says which
  * save started it, `startedBy` is the agent's AI service account (D4), and a
  * run a check stopped is `skipped` with its `skipReason`. `chainRootRunId`

@@ -57,6 +57,8 @@ export function setupUserRecordPath(userId: string): string {
 
 interface FindingDataSource {
   find(object: string, params: Record<string, unknown>): Promise<unknown>;
+  /** The grouped door (`POST /data/:object/query`); absent on a source without it. */
+  queryGroupHeaders?(object: string, query: Record<string, unknown>): Promise<unknown>;
 }
 
 function rowsOf(res: unknown): Record<string, unknown>[] {
@@ -64,10 +66,49 @@ function rowsOf(res: unknown): Record<string, unknown>[] {
   return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
 }
 
+/** The column the grouped count read answers each account's count under. */
+const GRANT_COUNT_ALIAS = 'count';
+
+/**
+ * Each account's direct permission-set count, counted in the database: one
+ * grouped read of `sys_user_permission_set` by `user_id` (AGENTS.md Prime
+ * Directive 5 — the count is never made in the browser). Only an answer that
+ * is whole says "none" for an account it does not name. When the door cut the
+ * groups (`hasMore` on the answer), an account it does not name has no count
+ * at all, never a zero: the count sits beside the account an administrator is
+ * choosing, where a missing grant is the failure that matters. `null` when the
+ * source has no grouped door or the answer is not a list of rows.
+ */
+export async function countAgentAccountGrants(
+  dataSource: FindingDataSource,
+  ids: readonly string[],
+): Promise<Map<string, number> | null> {
+  if (ids.length === 0 || typeof dataSource.queryGroupHeaders !== 'function') return null;
+  const answer = await dataSource.queryGroupHeaders('sys_user_permission_set', {
+    where: { user_id: { $in: [...ids] } },
+    groupBy: ['user_id'],
+    aggregations: [{ function: 'count', alias: GRANT_COUNT_ALIAS }],
+  });
+  if (!Array.isArray(answer)) return null;
+  const asked = new Set(ids);
+  const counts = new Map<string, number>();
+  for (const row of answer as unknown[]) {
+    if (!row || typeof row !== 'object') continue;
+    const key = (row as Record<string, unknown>).user_id;
+    if (key === null || key === undefined || !asked.has(String(key))) continue;
+    const raw = (row as Record<string, unknown>)[GRANT_COUNT_ALIAS];
+    const value = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw;
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 0) counts.set(String(key), value);
+  }
+  const cut = (answer as { hasMore?: unknown }).hasMore === true;
+  if (!cut) for (const id of ids) if (!counts.has(id)) counts.set(id, 0);
+  return counts;
+}
+
 /**
  * The organization's AI service accounts, through the console's data source:
  * `sys_user` rows with `principal_kind = 'agent'`, and their direct permission
- * set assignments counted in one more read.
+ * set assignments counted in the database ({@link countAgentAccountGrants}).
  */
 export function listAgentAccountsFrom(dataSource: FindingDataSource): ListAgentAccounts {
   return async () => {
@@ -79,31 +120,22 @@ export function listAgentAccountsFrom(dataSource: FindingDataSource): ListAgentA
         $top: 200,
       }),
     );
-    const ids = accounts.map((a) => String(a.id));
-    const counts = new Map<string, number>();
-    let counted = false;
-    if (ids.length > 0) {
-      try {
-        const grants = rowsOf(
-          await dataSource.find('sys_user_permission_set', {
-            $filter: { user_id: { $in: ids } },
-            $select: ['user_id'],
-            $top: 2000,
-          }),
-        );
-        for (const g of grants) counts.set(String(g.user_id), (counts.get(String(g.user_id)) ?? 0) + 1);
-        counted = true;
-      } catch {
-        // The count is a hint in the list; without it the accounts are still offered.
-      }
+    let counts: Map<string, number> | null = null;
+    try {
+      counts = await countAgentAccountGrants(dataSource, accounts.map((a) => String(a.id)));
+    } catch {
+      // The count is a hint in the list; without it the accounts are still offered, with no count shown.
     }
-    return accounts.map((a) => ({
-      id: String(a.id),
-      name: String(a.name ?? a.email ?? a.id),
-      ...(typeof a.email === 'string' && a.email ? { email: a.email } : {}),
-      ...(counted ? { permissionSetCount: counts.get(String(a.id)) ?? 0 } : {}),
-      suspended: a.banned === true,
-    }));
+    return accounts.map((a) => {
+      const count = counts?.get(String(a.id));
+      return {
+        id: String(a.id),
+        name: String(a.name ?? a.email ?? a.id),
+        ...(typeof a.email === 'string' && a.email ? { email: a.email } : {}),
+        ...(count !== undefined ? { permissionSetCount: count } : {}),
+        suspended: a.banned === true,
+      };
+    });
   };
 }
 

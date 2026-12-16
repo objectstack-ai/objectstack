@@ -22,7 +22,7 @@ import {
   triggerDraftChange,
   type AgentBackgroundPanelProps,
 } from './AgentBackgroundPanel';
-import type { AgentAccountOption } from './AgentBackgroundBindDialog';
+import { listAgentAccountsFrom, type AgentAccountOption } from './AgentBackgroundBindDialog';
 import { fetchAgentBackground, isBackgroundIdle, type AgentBackgroundState } from './agent-run-api';
 
 afterEach(() => {
@@ -382,5 +382,54 @@ describe('#40917 the trigger as the definition holds it', () => {
     expect(triggerDraftChange({ on: 'create' }, { on: 'create', condition: 'x' })).toBe('condition');
     expect(triggerDraftChange({ on: 'create' }, { on: 'update', condition: 'x' })).toBe('both');
     expect(triggerDraftChange({ on: 'create', condition: 'x' }, { on: 'create', condition: 'x' })).toBeNull();
+  });
+});
+
+describe('the bind dialog account list counts grants in the database', () => {
+  const ACCOUNTS = [
+    { id: 'usr_a', name: 'Alpha AI', email: 'a@acme.test', banned: false },
+    { id: 'usr_b', name: 'Beta AI', banned: true },
+    { id: 'usr_c', name: 'Gamma AI' },
+  ];
+
+  function source(answer: unknown) {
+    const find = vi.fn(async () => ({ data: ACCOUNTS }));
+    const queryGroupHeaders = vi.fn(async () => answer);
+    return { find, queryGroupHeaders };
+  }
+
+  it('asks one grouped count by user_id, never the assignment rows', async () => {
+    const ds = source([{ user_id: 'usr_a', count: 2 }, { user_id: 'usr_b', count: '1' }]);
+    const list = await listAgentAccountsFrom(ds)();
+    expect(ds.find).toHaveBeenCalledTimes(1);
+    expect(ds.find).toHaveBeenCalledWith('sys_user', expect.objectContaining({ $filter: { principal_kind: 'agent' } }));
+    expect(ds.queryGroupHeaders).toHaveBeenCalledWith('sys_user_permission_set', {
+      where: { user_id: { $in: ['usr_a', 'usr_b', 'usr_c'] } },
+      groupBy: ['user_id'],
+      aggregations: [{ function: 'count', alias: 'count' }],
+    });
+    expect(list.map((a) => [a.id, a.permissionSetCount, a.suspended])).toEqual([
+      ['usr_a', 2, false],
+      ['usr_b', 1, true],
+      ['usr_c', 0, false],
+    ]);
+  });
+
+  it('a cut answer gives no count, never zero, to an account it does not name', async () => {
+    const cut = Object.assign([{ user_id: 'usr_a', count: 3 }], { hasMore: true });
+    const list = await listAgentAccountsFrom(source(cut))();
+    expect(list.map((a) => a.permissionSetCount)).toEqual([3, undefined, undefined]);
+  });
+
+  it('a refused count read still offers the accounts, with no count', async () => {
+    const ds = { find: vi.fn(async () => ({ data: ACCOUNTS })), queryGroupHeaders: vi.fn(async () => { throw new Error('403'); }) };
+    const list = await listAgentAccountsFrom(ds)();
+    expect(list).toHaveLength(3);
+    expect(list.every((a) => a.permissionSetCount === undefined)).toBe(true);
+  });
+
+  it('a source with no grouped door shows no count', async () => {
+    const list = await listAgentAccountsFrom({ find: vi.fn(async () => ({ data: ACCOUNTS })) })();
+    expect(list.every((a) => a.permissionSetCount === undefined)).toBe(true);
   });
 });

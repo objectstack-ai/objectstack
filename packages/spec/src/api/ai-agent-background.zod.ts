@@ -88,7 +88,10 @@ export const AiAgentBackgroundAccountSchema = lazySchema(() => z.object({
  * The agent's background switch (ADR-0165 D3, "Two switches"). It stops
  * background runs only; the test panel runs either way, and slice 1's disable
  * switch, which stops every entry, is a separate stored value that neither
- * writes the other. A save made while it is off is not run later.
+ * writes the other. A save made while it is off is not run later. A switch
+ * that has never been changed is off (`enabled: false`, no `changedBy`): an
+ * agent starts running in the background only when an administrator turns it
+ * on.
  */
 export const AiAgentBackgroundSwitchSchema = lazySchema(() => z.object({
   enabled: z.boolean().describe('true: background runs start when the trigger fires; false: none start'),
@@ -224,7 +227,10 @@ export const AiAgentBackgroundUpdateRequestSchema = lazySchema(() => z.strictObj
  * SERVICE_UNAVAILABLE, and the dispatcher's ROUTE_NOT_FOUND for a service
  * that predates the routes). No code is registered for these routes; a
  * refusal is told apart by `details.reason`. An unknown agent, and a platform
- * agent (`ask`, `build`), answer 404 RESOURCE_NOT_FOUND with no reason.
+ * agent (`ask`, `build`), answer 404 RESOURCE_NOT_FOUND with no reason. A
+ * limiter or gateway in front of the service can still answer a code outside
+ * this set (RATE_LIMIT_EXCEEDED, TIMEOUT); a client shows any code it does not
+ * know as a generic failure rather than refusing the body.
  */
 export const AiAgentBackgroundErrorCodeSchema = lazySchema(() => z.union([StandardErrorCode.extract([
   'UNAUTHENTICATED',
