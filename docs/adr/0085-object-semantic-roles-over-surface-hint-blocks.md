@@ -233,14 +233,14 @@ Keys that merely hide/re-arrange correct information (`hideRelatedTab`, `showRef
 > as written; read its list of refusals with this note.
 
 > **Note (2026-12-16, [#41400](https://github.com/objectstack-ai/objectstack/issues/41400), the
-> maintainer's words on that card, 2026-12-15).** This note records a withdrawal. It amends no
+> maintainer's words as that card records them, 2026-12-15).** This note records a withdrawal. It amends no
 > sentence of this record, because no note here carried the rule it withdraws. That rule is
 > [#40473](https://github.com/objectstack-ai/objectstack/issues/40473), the maintainer's platform
 > rule of 2026-12-09, shipped in 19.0.0: on the standard record page each `markdown`, `richtext` or
 > `html` field left its field group and was drawn in a tab of its own, which the rule put first
 > and open by default. The tab was derived from the field's type; no key declared it. The
-> maintainer on #41400 (06:07Z), on a screenshot of a record page whose first tab was such a field,
-> verbatim:
+> maintainer's words as #41400 records them (06:07Z), on a screenshot of a record page whose first
+> tab was such a field, verbatim:
 > 「后来增加了一些场景，文本字段好像自动变成标签页了, 感觉反而很奇怪，这种还是应该以主动声明为准。」
 > The derived tab is withdrawn. A long-text field (`markdown`, `richtext`, `html`) is drawn like
 > any other field, in its field group, and it gets a record-page tab only where the object's
