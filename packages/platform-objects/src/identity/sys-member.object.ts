@@ -75,9 +75,8 @@ export const SysMember = ObjectSchema.create({
       // `kind: 'full'` record page that authors its own `page:tabs` strip,
       // drawn as authored with no synthesized strip, so the strip is exactly
       // Members / Invitations / Teams, Members at index 0.
-      // It is NOT the `Field.relatedList: 'primary'` prominence key: no object
-      // under `identity/` declares that key, and on a full page one would not
-      // move this page if it did. Looking for the tab order in
+      // It is NOT a parent object's `relatedLists` or `fieldGroups` placement:
+      // on a full page neither would move this page. Looking for the tab order in
       // this directory finds nothing; it lives one directory over (#16270).
       // Declaration order is render order — the related-list toolbar bridge
       // maps the child object's `list` actions in array order

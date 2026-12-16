@@ -18,10 +18,12 @@ import { test, expect } from '@playwright/test';
  *   - stageField:false → NO stage tag despite a `status` field named to bait
  *                      the heuristic
  *   - related-heavy  → related lists surface by prominence (ADR-0085), in the
- *                      one-column stack tier (objectstack#27524): a
- *                      `relatedList: 'primary'` list is a body table in the
- *                      details (objectstack#27055, Target 8) and takes no tab;
- *                      the rest are tabs of the tab row (objectstack#35595);
+ *                      one-column stack tier (objectstack#27524): a list
+ *                      a field group of the account places is a body table
+ *                      in the details (objectstack#27055, Target 8;
+ *                      objectstack#41413) and, with no `relatedLists`
+ *                      declared, keeps its tab too; the rest are tabs of
+ *                      the tab row (objectstack#35595);
  *                      the 概览 tab's rail that summarized them is retired
  *                      (objectstack#35890), so the case opens the Contacts tab
  *
@@ -215,14 +217,15 @@ test('related-heavy: body tables, the tab row and the rail on Contoso', async ({
   await expect(page.locator('[data-record-tab="overview"]')).toHaveAttribute('aria-selected', 'true');
 
   // Related lists surface by prominence (ADR-0085), as record page v3 draws
-  // them (objectstack#27055, Target 8): Invoices and Projects are
-  // `relatedList: 'primary'` (CORE relationships), so each is a body table in
-  // the details, with its rows read at open, and takes no tab of its own; the
-  // rest of Contoso's lists (Contacts and the Field Zoo lookups) are tabs.
-  // CONTROL for the absence below: an ordinary list's tab is drawn under the
-  // same `OBJECT.FIELD` id, so a renamed id scheme reds here, not silently.
+  // them (objectstack#27055, Target 8): the account's field groups `invoices`
+  // and `projects` place Invoices and Projects (objectstack#41413: where a
+  // child's table sits is the parent's layout), so each is a body table in
+  // the details, with its rows read at open. The account declares no
+  // `relatedLists`, so a group-placed table keeps its tab as well; the rest of
+  // Contoso's lists (Contacts and the Field Zoo lookups) are tabs only.
   await expect(page.locator('[data-record-tab="showcase_contact.account"]')).toHaveCount(1);
-  await expect(page.locator('[data-record-tab^="showcase_invoice."], [data-record-tab^="showcase_project."]')).toHaveCount(0);
+  await expect(page.locator('[data-record-tab="showcase_invoice.account"]')).toHaveCount(1);
+  await expect(page.locator('[data-record-tab="showcase_project.account"]')).toHaveCount(1);
   const details = page.locator('[data-record-column="details"]');
   const invoicesTable = details
     .getByRole('table')
