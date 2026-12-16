@@ -1,6 +1,6 @@
 # ADR-0164: A customer builds agents in its own package — authored by an administrator, never overridden, run from the Studio test panel as the current user; the platform writes the reply to the declared fields of one record
 
-**Status**: Proposed (2026-12-11) — draft. `docs/adr/**` is a Tier H governed surface: the maintainer's merge is the acceptance act, and the record is in force from that merge. Until then every decision below is a proposal.
+**Status**: Proposed (2026-12-11) — draft. `docs/adr/**` is a Tier H governed surface: the maintainer's merge is the acceptance act, and the record is in force from that merge. Until then every decision below is a proposal. **Amended 2026-12-16** by card [#41534](https://github.com/objectstack-ai/objectstack/issues/41534): [D6](#d6) gains a dated Note (a run writes a declared set of up to five fields), and the title, TL;DR item 7, the Context sentence, the D5 bullet, the D6 heading, point 6, the #40907 row and the Consequences line are reworded to match it. The Note is decided, not yet built: card [#41535](https://github.com/objectstack-ai/objectstack/issues/41535) and objectstack-ai/cloud#5805 build it.
 - **Date**: 2026-12-11
 - **Card**: [#40901](https://github.com/objectstack-ai/objectstack/issues/40901) (p2, `area:ai`), the first card of slice 1 of topic [objectstack-ai/cloud#5023](https://github.com/objectstack-ai/cloud/issues/5023), customer-built agents.
 - **Decided by**: the maintainer, 2026-12-11, on topic objectstack-ai/cloud#5023, verbatim and untranslated as card #40901 records the words: 「都同意」 at 14:39Z, on the plan for slices 0 to 2 (the card gives the record as comment 7623946130 of that topic), and the assignment of slice 1 at 14:49Z, quoted in [Provenance](#provenance). The ruling of 2026-11-27 on page buttons stands and is quoted where it binds ([D4](#d4)).
@@ -144,15 +144,17 @@ The card's outcome for slice 1, verbatim: 「管理员在自己的软件包里�
 
 - **One target, declared on the agent.** `writeBack` names one object and one field (card #40902). Publish refuses a target that does not exist or is not a text field (text, textarea or markdown) and says why (card #40902, item 2). A target that cannot be honoured is refused where it is authored and not discovered at the first run (ADR-0078).
 - **The platform writes.** When the model has replied, the run door writes the reply into that field of the record the run was given. The model is handed no tool that writes. A run writes one field of one record, or nothing. Text hidden in a record can change what the reply says. It cannot change where the reply is written, and it cannot touch anything else.
-  > **Note (2026-12-15, #41534).** This replaces "one object and one field", "not a text field" and "A run writes one field of one record, or nothing" above.
+  > **Note (2026-12-16, #41534).** This replaces "one object and one field", "not a text field" and "A run writes one field of one record, or nothing" above.
   > - A declared set of targets. `writeBack` names one object and at most five of its fields, each of type
-  >   text, textarea, markdown, number, boolean or single-value select. Publish refuses a select that is
-  >   multi-value or that declares no inline options, and a number that declares no min and max.
+  >   text, textarea, markdown, number, boolean or single-value select. Once built, publish refuses a select that is
+  >   multi-value or that declares no inline options, and a number that does not declare both a min and a max.
   >   A select target may narrow the values a run may write.
   > - The platform writes. The model answers with one value per declared field and is handed no tool that
   >   writes. A run writes the declared fields of one record in one write, or nothing: a value the field or
   >   the narrowing refuses fails the run and nothing is written. A text value longer than the field's
-  >   maxLength is cut to fit, as before; no other value is altered.
+  >   maxLength is cut to fit, which this Note decides; no other value is altered.
+  > - Who builds it. Card #41535 (spec, lint, trigger, panel) and objectstack-ai/cloud#5805 (runtime).
+  >   Until they merge, `main` still refuses all but the three text types.
   > - What record content can do. Text hidden in a record can choose any value the definition allows. It
   >   cannot add a field, write a value outside the allowed set, or touch another record.
 - **Through the ordinary write path, as the person.** By [D5](#d5) the write is the person's own. Field permissions, validation rules and hooks apply to it as to any write of theirs. A refused write is a failed run, and the panel shows the refusal. Nothing is bypassed to make a run succeed.
@@ -219,6 +221,7 @@ Slice 1, in this repository. Cards #40902, #40903 and #40904 wait on this record
 | [#40905](https://github.com/objectstack-ai/objectstack/issues/40905) | The contract of the run route and the runs route; the test panel and the runs list in Studio. |
 | [#40906](https://github.com/objectstack-ai/objectstack/issues/40906) | Retiring `access` and `permissions` from the agent schema under ADR-0087. |
 | [#40907](https://github.com/objectstack-ai/objectstack/issues/40907) | The security checklist: a tool outside the read-only set, a write outside the declared fields, instructions injected through record content, a field the runner cannot read, a run after disabling, a run by someone who is not an administrator. |
+| [#41535](https://github.com/objectstack-ai/objectstack/issues/41535) | The [D6](#d6) Note of 2026-12-16 (card #41534): `writeBack` as a set of up to five fields, the publish refusals, the lint rule, the trigger and the test panel. The runtime write is objectstack-ai/cloud#5805. |
 
 In `objectstack-ai/cloud`, as the cards above name them and not read by this lane: the implementation of the run route and the runs route, the write-back included (cloud#5687, cloud#5688), the change that keeps a customer agent out of the chat catalog (cloud#5683), the two reads card #40906 waits for (cloud#5682, cloud#5690), and the acceptance script for the whole slice (cloud#5691).
 
