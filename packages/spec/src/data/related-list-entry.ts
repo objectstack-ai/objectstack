@@ -144,15 +144,54 @@ export interface ObjectExtensionRelatedListEntryObject extends RelatedListEntryO
 }
 
 /**
+ * [#41411] The bare `relatedLists` entry `'*'`: "the remaining lists here, in
+ * default order". It names no list of its own. Every related list the page
+ * would show with NO `relatedLists` that no other entry names is drawn at its
+ * position, in that default order (registration order, #41409), each as it
+ * is drawn there: a group-placed `master_detail` table keeps its tab, a list
+ * another package brings and does not place lands here. A built-in tab no
+ * entry names keeps the position it has with no `relatedLists` (after the
+ * related lists; attachments drawn where the object enables files). A record
+ * pointer list (#40888) still shows only where an entry names it.
+ *
+ * So `['*']` draws the page an absent `relatedLists` draws (except a list
+ * another package places with its extension's `place` entry, which a declared
+ * list applies: right before `'*'` when unanchored, with the entry's `label`
+ * / `columns`), and
+ * `[{ list: 'a', label: 'X' }, '*']` titles `a` and puts it first without
+ * hiding a list, also one added later. It is written at most once, only as
+ * the bare string, and only in an object's own `relatedLists`: a field
+ * group's `relatedList`, an extension's `place` anchor and the paired
+ * `.custom` package's `relatedLists` do not take it.
+ */
+export const RELATED_LISTS_REMAINDER = '*' as const;
+
+/** Is this `relatedLists` entry the remainder entry `'*'` ({@link RELATED_LISTS_REMAINDER})? */
+export function isRelatedListsRemainder(entry: unknown): entry is typeof RELATED_LISTS_REMAINDER {
+  return entry === RELATED_LISTS_REMAINDER;
+}
+
+/**
+ * [#41411] The index of the remainder entry `'*'` in a declared
+ * `relatedLists`, or `-1` when it has none (or is not a list). The first one
+ * counts: the parse refuses a second.
+ */
+export function relatedListsRemainderIndex(relatedLists: unknown): number {
+  return Array.isArray(relatedLists) ? relatedLists.findIndex(isRelatedListsRemainder) : -1;
+}
+
+/**
  * The name one `relatedLists` entry gives: the bare string itself, or the
  * object form's `list`. `undefined` for anything else (a value the parse
- * refuses; a reader of a stored row places nothing for it).
+ * refuses; a reader of a stored row places nothing for it), and for the
+ * remainder entry `'*'` ({@link RELATED_LISTS_REMAINDER}), which names no
+ * list: read it with {@link relatedListsRemainderIndex}.
  */
 export function relatedListEntryName(entry: unknown): string | undefined {
-  if (typeof entry === 'string') return entry;
+  if (typeof entry === 'string') return isRelatedListsRemainder(entry) ? undefined : entry;
   if (typeof entry === 'object' && entry !== null && !Array.isArray(entry)) {
     const list = (entry as { list?: unknown }).list;
-    if (typeof list === 'string') return list;
+    if (typeof list === 'string' && !isRelatedListsRemainder(list)) return list;
   }
   return undefined;
 }

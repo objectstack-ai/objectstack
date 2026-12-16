@@ -67,6 +67,7 @@ import {
   OBJECT_ACTION_LAYOUT_SCOPES,
   extensionArrangementKeys,
   relatedListEntryHidden,
+  isRelatedListsRemainder,
   relatedListEntryName,
   relatedListNameCovers,
 } from '@objectstack/spec/data';
@@ -298,7 +299,11 @@ export function applyCustomArrangement(
     }
     // The tab list steps 1–2 gave: declared (non-empty), or the automatic one.
     const before = Array.isArray(record.relatedLists) ? record.relatedLists : [];
+    // [#41411] The owner's `'*'` (the remaining lists) is carried too: the
+    // lists it shows are the owner's, and the arrangement hides any of them
+    // by name (`hidden`), as it does a named one.
     const carried = before.filter((entry) => {
+      if (isRelatedListsRemainder(entry)) return true;
       const name = relatedListEntryName(entry);
       return name !== undefined && name !== '' && !named.some((written) => relatedListNameCovers(written, name));
     });

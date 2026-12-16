@@ -117,6 +117,8 @@ describe('ObjectSettingsPanel — relatedLists is the record page tab list (obje
     const options = within(await screen.findByRole('listbox')).getAllByRole('option').map((o) => o.textContent);
     expect(options).toEqual([
       t('engine.studio.settings.relatedListsAdd', 'en-US'),
+      // objectstack#41411 — the remaining lists, while not listed.
+      'Remaining lists (*)',
       'Attachments (sys_attachment)',
       'Approvals (sys_approval_request)',
       'Activity (sys_activity)',

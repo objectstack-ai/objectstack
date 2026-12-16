@@ -186,6 +186,15 @@ export const zhCN: TranslationData = {
     },
   },
 
+  // The package-name overlay Setup's installed-apps list and Studio's package
+  // switcher draw (`TranslationData.packages`). The workbench: same word as
+  // `apps.workbench.label`. Tasks and Notes: this bundle's sys_task and sys_note
+  // plural labels, joined as the language says "X and Y".
+  packages: {
+    'com.objectstack.workbench': { name: '工作台' },
+    'com.objectstack.platform-objects.work': { name: '任务和备忘' },
+  },
+
   dashboards: {
     system_overview: {
       label: '系统概览',

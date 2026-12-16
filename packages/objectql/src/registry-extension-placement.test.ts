@@ -166,6 +166,21 @@ describe('#35901 — a child list of the extension\'s package lands among the ta
     expect(served(reg).relatedLists).toEqual(['crm_contact', 'acme_contract', 'sys_approval_request', 'sys_activity']);
   });
 
+  it('[#41411] with no anchor, where the owner\'s list holds \'*\': right before it, first among the remaining lists', () => {
+    const reg = withVendor(vendorAccount({ relatedLists: ['crm_contact', '*', 'sys_activity'] }));
+    extend(reg, [{ list: 'acme_contract' }]);
+    expect(served(reg).relatedLists).toEqual(['crm_contact', 'acme_contract', '*', 'sys_activity']);
+  });
+
+  it('[#41411] an anchor the list lacks lands at \'*\' too; control: without \'*\' it is the end', () => {
+    const star = withVendor(vendorAccount({ relatedLists: ['*', 'crm_contact'] }));
+    extend(star, [{ list: 'acme_contract', after: 'crm_missing' }]);
+    expect(served(star).relatedLists).toEqual(['acme_contract', '*', 'crm_contact']);
+    const plain = withVendor(vendorAccount({ relatedLists: ['crm_contact'] }));
+    extend(plain, [{ list: 'acme_contract', after: 'crm_missing' }]);
+    expect(served(plain).relatedLists).toEqual(['crm_contact', 'acme_contract']);
+  });
+
   it('the owner already naming the list keeps the owner\'s position', () => {
     const reg = withVendor(vendorAccount({ relatedLists: ['acme_contract', 'crm_contact', 'crm_opportunity'] }));
     extend(reg, [{ list: 'acme_contract', after: 'crm_opportunity' }]);
