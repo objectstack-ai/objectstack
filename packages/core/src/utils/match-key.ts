@@ -1,0 +1,218 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import { isMultiValueField, STRUCTURED_JSON_TYPES } from '@objectstack/spec/data';
+import { isMatchKeySets } from '@objectstack/spec/api';
+import { isFederatedObject, resolveTenantFieldName } from '../security/tenant-field.js';
+
+/**
+ * match-key — how a write that names its record by FIELD VALUES finds it.
+ *
+ * Two doors take a `matchFields` key: the bulk import (`runImport`, the
+ * `POST /data/:object/import` route and the import-job worker) and the batch
+ * upsert (`POST /data/:object/batch`, `operation: 'upsert'`, #41614 ruling
+ * 7777750322). They match by ONE implementation, this module: which key set a
+ * row is matched by, what the lookup filters on (the key plus the caller's
+ * organization), how many records it may find, which rows of one request
+ * share a key, and which fields can never be a key. Each door keeps only what
+ * is its own: the import coerces cells before it asks and renders its row
+ * sentences; the batch reads its rows' `data` as sent and answers per row in
+ * the batch envelope.
+ *
+ * ⛔ The lookup is the CALLER's read. Neither door asks it under a system
+ * context: {@link findExisting} takes the door's reader, and both doors read
+ * with the caller's own context (the batch, in its atomic mode, with the
+ * transaction's), so RLS, sharing, field-level security and the organization
+ * wall all apply. A record the caller cannot read is a record that is not
+ * there, as on every write door (ruling 5985885287 on #21771); a key field the
+ * caller cannot read is refused by the engine's field-predicate guard and the
+ * row fails, which is the door's catch, not this module's business.
+ */
+
+/** The ordered key sets a `matchFields` value names: one set is the one-element case. */
+export function matchKeySetsOf(matchFields: string[] | string[][]): string[][] {
+  return isMatchKeySets(matchFields) ? matchFields : [matchFields as string[]];
+}
+
+/**
+ * The key set a row is matched by: the first set whose fields are all
+ * non-blank on the row (`undefined`, `null` and `''` are blank), and only that
+ * set — a miss on it is a miss, not a reason to try the next. `undefined`
+ * when every set has a blank field.
+ */
+export function keySetOf(
+  keySets: readonly string[][],
+  data: Readonly<Record<string, unknown>>,
+): string[] | undefined {
+  return keySets.find((set) => set.every((f) => {
+    const v = data[f];
+    return !(v === undefined || v === null || v === '');
+  }));
+}
+
+/**
+ * The column a match lookup scopes by, and the organization it scopes to;
+ * `null` when the lookup is the key alone. Read off the TARGET's declaration
+ * and the caller's context.
+ *
+ * Why: the record a key names is the one in the organization a created row
+ * would be stamped with, the context's `tenantId` (the engine's write target
+ * in every posture). The key's unique index leads with that column, and under
+ * the `single` posture the engine adds no tenant scope to a read (ADR-0131
+ * D11), so a lookup on the key alone scanned the table once per row. Scoped,
+ * it is one index probe.
+ *
+ * The column is the engine's own answer, read off the target's declaration:
+ * a federated object (`isFederatedObject`) has none the platform may scope by,
+ * and otherwise `resolveTenantFieldName` decides (`tenancy.enabled: false`,
+ * then a declared `tenancy.tenantField`, then `organization_id`). Both are the
+ * engine's bindings, which live in this package for exactly this asker.
+ *
+ * ⛔ The scope only ever narrows the lookup, never widens it: no organization
+ * in the context or no declaration to read, and the lookup is the key alone.
+ * A NULL tenant value is matched by nothing here: NULL is not an owner
+ * (ADR-0131 D1), so it is not the caller's organization.
+ */
+export function matchScopeOf(
+  declaration: unknown,
+  context: { tenantId?: unknown } | undefined,
+): { field: string; organization: string } | null {
+  const tenantId = context?.tenantId;
+  if (typeof tenantId !== 'string' || tenantId === '') return null;
+  if (!declaration || typeof declaration !== 'object' || isFederatedObject(declaration)) return null;
+  const field = resolveTenantFieldName(declaration);
+  return field ? { field, organization: tenantId } : null;
+}
+
+/** What {@link findExisting} answers for one row. */
+export type MatchVerdict = Record<string, any> | 'blank' | 'none' | 'ambiguous';
+
+/**
+ * Locate the existing record a row names by its key: the row's key set
+ * ({@link keySetOf}), its values, and the scope ({@link matchScopeOf}) — a key
+ * set that names the tenant column keeps the row's own value. At most two
+ * records are asked for. Answers the record, or a sentinel: `'blank'` (every
+ * key set has a blank field), `'none'` (no record the caller can read
+ * matches), `'ambiguous'` (more than one does — too risky to update); and the
+ * key set the row was matched by (`[]` when blank).
+ *
+ * `read` is the door's own read, run as the caller (see the module header):
+ * it receives the filter and the limit and answers the records it found.
+ */
+export async function findExisting(args: {
+  keySets: readonly string[][];
+  data: Readonly<Record<string, unknown>>;
+  scope: { field: string; organization: string } | null;
+  read: (where: Record<string, unknown>, limit: number) => Promise<readonly Record<string, any>[]>;
+}): Promise<{ match: MatchVerdict; keySet: string[] }> {
+  const { keySets, data, scope, read } = args;
+  const keySet = keySetOf(keySets, data);
+  if (!keySet) return { match: 'blank', keySet: [] };
+  const filter: Record<string, unknown> = {};
+  if (scope && !keySet.includes(scope.field)) filter[scope.field] = scope.organization;
+  for (const f of keySet) filter[f] = data[f];
+  const recs = await read(filter, 2);
+  if (recs.length === 0) return { match: 'none', keySet };
+  if (recs.length > 1) return { match: 'ambiguous', keySet };
+  return { match: recs[0]!, keySet };
+}
+
+/**
+ * [#26133] The rows of one request that share a match key, each mapped to the
+ * (1-based) row numbers carrying that key and the key set it was read by.
+ * Asked once, before any row is written: every row of a shared key then fails
+ * with `DUPLICATE_MATCH_KEY` and none of them is written. Writing one of them
+ * would leave the rest to update it (a silent merge that hides which row was
+ * right) or, for a key no stored record carries yet, to create a second
+ * record that every later run answers `AMBIGUOUS_MATCH` for. Judged the same
+ * on every object, a unique index over the key included: the duplicate is a
+ * fact about the request, and no copy of the engine's uniqueness rules is
+ * kept here.
+ *
+ * A key is the key set a row is matched by ({@link keySetOf}) plus the values
+ * of its fields, as the door will query with them: the import hands its
+ * COERCED cells, the batch its rows' `data`. A row handed as `undefined` (its
+ * key columns failed coercion) or blank on every key set has no key here; its
+ * own row report answers for it.
+ */
+export function rowsSharingKey(
+  keyedRows: ReadonlyArray<Readonly<Record<string, unknown>> | undefined>,
+  keySets: readonly string[][],
+): Map<number, { rowNos: number[]; keySet: string[] }> {
+  const shared = new Map<number, { rowNos: number[]; keySet: string[] }>();
+  const byKey = new Map<string, { at: number[]; keySet: string[] }>();
+  for (let i = 0; i < keyedRows.length; i++) {
+    const data = keyedRows[i];
+    if (!data) continue;
+    const keySet = keySetOf(keySets, data);
+    if (!keySet) continue;
+    const key = JSON.stringify([keySets.indexOf(keySet), keySet.map((f) => data[f])]);
+    const group = byKey.get(key);
+    if (group) group.at.push(i); else byKey.set(key, { at: [i], keySet });
+  }
+  for (const { at, keySet } of byKey.values()) {
+    if (at.length < 2) continue;
+    const rowNos = at.map((i) => i + 1);
+    for (const i of at) shared.set(i, { rowNos, keySet });
+  }
+  return shared;
+}
+
+/** The slice of a field declaration {@link multiValueMatchKeyRefusal} reads. */
+export interface MatchKeyFieldMeta {
+  type?: string;
+  multiple?: boolean;
+}
+
+/**
+ * [#27465] The refusal of a match key naming a field that holds a list or a
+ * structured value, or `undefined` when every named field can be a key.
+ *
+ * A match key is an equality per field, and such a field has no one value to
+ * compare: a `multiple: true` lookup cell coerces to an id ARRAY, which the
+ * SQL driver refuses to bind for an implicit `$eq`, so every row of the import
+ * failed on a raw driver message; and exact array or object equality would be
+ * order- and serialization-sensitive even where a backend could evaluate it.
+ * The population is the one stored as a JSON column, asked of the spec, never
+ * re-spelled: `isMultiValueField` (a multi-capable type flagged `multiple:
+ * true`, or an inherently multi option type: `multiselect`, `checkboxes`,
+ * `tags`) and `STRUCTURED_JSON_TYPES` (`json`, `address`, `location`, …). A
+ * single-value file field is a scalar id and stays a legal key. A name the
+ * map does not carry is judged by nobody, as cell coercion passes it through.
+ *
+ * One rule, three callers: the import door refuses the request with it
+ * (`prepareImportRequest`, `400 INVALID_REQUEST`, this `message`) before any
+ * row; `runImport` fails every row on its `fields` for a caller that reaches
+ * the runner without that door (the connector pull writes a mapping's
+ * `upsertKey` straight through), before any row is read or written; and the
+ * batch upsert refuses the request with it (`400 INVALID_REQUEST`) before any
+ * row. `keyedBy` names what the door read the key from.
+ */
+export function multiValueMatchKeyRefusal(
+  matchFields: string[] | string[][],
+  metaMap: ReadonlyMap<string, MatchKeyFieldMeta>,
+  keyedBy = 'matchFields',
+): { fields: string[]; message: string } | undefined {
+  const fields: string[] = [];
+  const named: string[] = [];
+  for (const f of new Set<string>((matchFields as Array<string | string[]>).flat())) {
+    const meta = metaMap.get(f);
+    if (typeof meta?.type !== 'string') continue;
+    const multiple = meta.multiple === true;
+    if (STRUCTURED_JSON_TYPES.has(meta.type)) {
+      named.push(`"${f}" (${meta.type})`);
+    } else if (isMultiValueField({ type: meta.type, multiple })) {
+      named.push(`"${f}" (${meta.type}${multiple ? ', multiple: true' : ''})`);
+    } else {
+      continue;
+    }
+    fields.push(f);
+  }
+  if (fields.length === 0) return undefined;
+  const one = fields.length === 1;
+  return {
+    fields,
+    message: `${keyedBy} names ${named.join(', ')}, which ${one ? 'holds' : 'hold'} a list or a structured value, `
+      + `so ${one ? 'it' : 'they'} cannot identify a record: a match key compares one value per field. `
+      + 'Match on single-value fields (a code, a name, an email) instead.',
+  };
+}
