@@ -56,7 +56,7 @@ A `slotted` record page has no `tabs` slot — see [Record Page](./record-page.m
 | `object-chart`       | Embedded chart |
 | `badge`              | Status chip: `label` + `tone` (`neutral`/`info`/`success`/`warning`/`danger`) |
 | `alert`              | Callout: `title`, `description`, `severity` (`info`/`warning`/`error`/`success`); not `variant` |
-| `row-table`          | Rows of a `dataSource`; a column's `format: 'badge'` + `tones: { active: 'success' }` chips each value (unnamed = `neutral`; `enum` = labels) |
+| `row-table`          | `rows` of a `dataSource`; a column's `format: 'badge'` + `tones: { active: 'success' }` chips each value (unnamed = `neutral`; `enum` = labels) |
 
 > **Variable substitution** — `{first_name}`, `{current_user.first_name}`,
 > `{current_quarter_start}` etc. resolve from the page's `variables` block,
@@ -139,8 +139,8 @@ by what the page needs:
 `source` is the source-of-truth in both source tiers; `regions` is ignored. A
 `kind:'html'`/`'react'` page with no `source` fails the build (ADR-0078).
 `kind:'jsx'` is retired: the parse refuses it and names `kind:'html'`.
-The frame draws the page's `label` as its one `<h1>` above the source (ADR-0167):
-the source's headings start at `<h2>`.
+On a column `type` (`home`/`app`/`utility`; unset = `record`) the frame draws the `label`
+as the one `<h1>` above the source (ADR-0167): the source's headings start at `<h2>`.
 
 #### `kind:'html'` — constrained JSX, parsed (safe by construction)
 
@@ -182,8 +182,8 @@ The source is real React executed at render by the runtime. The injected scope a
   public block gets one, beyond the core set the contract below documents;
   `<Block type="…" …/>` is the escape hatch for any other registered type.
   **Not the `record:*` family** (`<RecordDetails>`, `<RecordRelatedList>`, `<RecordPath>`,
-  …): they render from a **record page**'s context, which a react page never mounts, so
-  `os validate` rejects them (`react-block-needs-record-context`), by tag and via
+  …): they read a **record page**'s context, which a react page never mounts, so
+  `os validate` rejects them (`react-block-needs-record-context`), by tag or
   `<Block type="record:…">`. Use `<ListView data={{ provider: 'object', object:
   '<child>' }} filters={['<lookup>', '=', parentId]}>` for a related list,
   `<ObjectForm mode="view" recordId={…}>` for a field panel, plain JSX over
@@ -250,7 +250,7 @@ Rules:
   `var(--text-muted)` / `var(--brand)` / `var(--brand-foreground)` /
   `var(--hairline)`, or `hsl(var(--primary))` etc. (theme tokens track light/dark).
 - **Font sizes are the scale** `var(--font-size-3xl|2xl|base|sm|xs|2xs)` (30/24/16/14/12/11px);
-  a status colour is `hsl(var(--TONE-subtle))` / `-subtle-foreground`, never its hex.
+  a status colour is `hsl(var(--TONE-subtle))` / `-subtle-foreground`, never a hex.
 - **Responsive lives in the breakpoint maps** — `large` (base, desktop-first),
   then `medium` / `small` / `xsmall` as `max-width` overrides. **Never** author
   `md:`-style variant classes.
@@ -289,9 +289,9 @@ const card: PageComponent = {
 **In the source tiers (`kind:'html'` / `kind:'react'`) the same rule holds — no
 Tailwind `className` — but the primitive differs:**
 
-- **`kind:'html'`** — lay out with the registered components' structured props
+- **`kind:'html'`** — lay out with the components' structured props
   (`<flex direction="col" gap={6}>`, `<grid columns={4}>`) and add CSS with a **`style`
-  object written as JSON**: `style={{"padding":"var(--space-6)","color":"hsl(var(--foreground))"}}`.
+  object written as JSON**: `style={{"padding":"var(--space-6)"}}`.
   A JS-style object (`{{padding: 40}}`) is a deferred expression and will NOT apply.
 - **`kind:'react'`** — it's real React, so style with an ordinary inline
   **`style={{}}`** object using `hsl(var(--token))` theme colors:

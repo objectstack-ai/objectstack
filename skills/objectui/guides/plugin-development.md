@@ -218,12 +218,12 @@ export function MyWidget({
   bind,
   ...props
 }: MyWidgetProps) {
-  // Get data from schema's `bind` path
+  // Data from schema's `bind` path
   const data = useDataScope(bind);
 
   return (
     <div className={cn('rounded-lg border p-4', className)}>
-      {title && <h3 className="text-lg font-semibold mb-4">{title}</h3>}
+      {title && <h3 className="text-base font-semibold mb-4">{title}</h3>}
       {/* Widget rendering logic */}
     </div>
   );
