@@ -121,7 +121,7 @@ export interface UnchangedWriteCleanupDeps {
   getContext: () => Promise<{ adapter: UnchangedWriteAdapter; deleteUserSessions: (userId: string) => Promise<unknown> }>;
   /** The directory's lifecycle callback (`AuthManager#reconcileScimUserLifecycle`). */
   reconcile: (state: SCIMIdentityState, context: SCIMTransactionContext) => Promise<void>;
-  logger?: { error?: (msg: string, meta?: unknown) => void };
+  logger?: { error?: (msg: string, meta?: unknown) => void; warn: (msg: string, meta?: unknown) => void };
 }
 
 /** What one judgement did. */
@@ -221,5 +221,6 @@ function reportFailed(
   const message = unchangedWriteCleanupFailedMessage(target, userId, error);
   const meta = { object: 'sys_user', scimUserId: target.scimUserId, connectionId: target.connectionId };
   if (typeof logger?.error === 'function') logger.error(message, meta);
+  else if (logger) logger.warn(message, meta);
   else console.error(message, meta);
 }
