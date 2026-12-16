@@ -659,6 +659,8 @@ const workspaceAliases: Record<string, string> = {
 // entry the way the dev server does.
 const OPTIMIZE_DEPS_INCLUDE = [
   '@objectstack/spec',
+  // The zod-free entry most first-load spec readers import (#40029).
+  '@objectstack/spec/browser-safe',
   '@objectstack/spec/data',
   '@objectstack/spec/system',
   '@objectstack/spec/ui',
