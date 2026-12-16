@@ -262,6 +262,35 @@ Keys that merely hide/re-arrange correct information (`hideRelatedTab`, `showRef
 > [#41519](https://github.com/objectstack-ai/objectstack/pull/41519). The notes above are left as
 > written.
 
+> **Note (2026-12-16, [#41411](https://github.com/objectstack-ai/objectstack/issues/41411), under the
+> layout topic [#41407](https://github.com/objectstack-ai/objectstack/issues/41407), ruling record
+> [`7732150933`](https://github.com/objectstack-ai/objectstack/issues/41407#issuecomment-7732150933)
+> of 2026-12-15, questions 1 and 3).** The 2026-11-20 note's tab list gains one entry that names no
+> list. A declared `relatedLists` may hold the bare `'*'` once, meaning "the remaining lists here".
+> Every list the page shows when `relatedLists` is absent and no other entry names is drawn at
+> `'*'`, in registration order (stack package order, then each package's `objects` order), as it
+> is drawn with the key absent. A built-in tab no entry names keeps the place it has with the key
+> absent. So `[{ list, label }, '*']` titles and orders one list on the parent without hiding the
+> others, also a list a child adds later. The key still passes both admission tests as the
+> 2026-10-28 note reads them: `'*'` declares that the rest of the object's relationships show, in
+> the order the stack gives them, and names no page. What `'*'` does not draw: a record pointer
+> list still shows only where an entry names it, `relatedList: false` on the child's foreign key
+> (`lookup` or `master_detail`) still hides a list (ruling question 1), and a list the paired
+> `.custom` arrangement hides stays hidden. Where the owner's list holds `'*'`, a list another
+> package brings no longer goes to the end of the tabs as the 2026-11-22 note says. Unplaced, it
+> is drawn at `'*'` with the remaining lists, because the owner does not name it; this half is
+> #41411's own change, not a maintainer ruling. Placed with no anchor, or an anchor nobody has, it
+> goes right before `'*'`, first among the remaining lists; this half is the seat's ruling on the
+> contract review of [#41510](https://github.com/objectstack-ai/objectstack/pull/41510) (record
+> [`7768085241`](https://github.com/objectstack-ai/objectstack/pull/41510#issuecomment-7768085241),
+> S1), not a maintainer ruling. `'*'` is refused
+> anywhere one list is named: as `{ list: '*' }`, a field group's `relatedList`, an extension's
+> `place` anchor, or in a `.custom` package's `relatedLists`; a second `'*'` is refused at its
+> index. No key is added. Spec: `packages/spec/src/data/related-list-entry.ts#RELATED_LISTS_REMAINDER`;
+> order: `ui/packages/app-shell/src/utils/deriveRelatedLists.ts#resolveRelatedListOrder`.
+> Built by [#41510](https://github.com/objectstack-ai/objectstack/pull/41510). The notes above
+> are left as written.
+
 ### 3. Deletions (all evidenced zero-author)
 
 - **`detail` block removed from `ObjectSchema`** — all three typed keys. `renderViaSchema` retires *together with* the legacy monolith renderer path in objectui (separate execution PR; the key is only that path's steering wheel, deleting it alone saves nothing). `hideReferenceRail`/`hideRelatedTab` are removed outright (the former is a proven no-op for spec authors; the latter's raison d'être — overriding rail/tab dedup — died with the rail).
