@@ -274,11 +274,16 @@ Keys that merely hide/re-arrange correct information (`hideRelatedTab`, `showRef
 > others, also a list a child adds later. The key still passes both admission tests as the
 > 2026-10-28 note reads them: `'*'` declares that the rest of the object's relationships show, in
 > the order the stack gives them, and names no page. What `'*'` does not draw: a record pointer
-> list still shows only where an entry names it, and `relatedList: false` on the child's foreign
-> key (`lookup` or `master_detail`) still hides a list (ruling question 1). Where the owner's list holds `'*'`, a list another
-> package brings no longer goes to the end of the tabs as the 2026-11-22 note says: unplaced, it
-> is drawn at `'*'` with the remaining lists; placed with no anchor, or an anchor the owner does
-> not have, it goes right before `'*'`, first among the remaining lists. `'*'` is refused
+> list still shows only where an entry names it, `relatedList: false` on the child's foreign key
+> (`lookup` or `master_detail`) still hides a list (ruling question 1), and a list the paired
+> `.custom` arrangement hides stays hidden. Where the owner's list holds `'*'`, a list another
+> package brings no longer goes to the end of the tabs as the 2026-11-22 note says. Unplaced, it
+> is drawn at `'*'` with the remaining lists, because the owner does not name it; this half is
+> #41411's own change, not a maintainer ruling. Placed with no anchor, or an anchor nobody has, it
+> goes right before `'*'`, first among the remaining lists; this half is the seat's ruling on the
+> contract review of [#41510](https://github.com/objectstack-ai/objectstack/pull/41510) (record
+> [`7768085241`](https://github.com/objectstack-ai/objectstack/pull/41510#issuecomment-7768085241),
+> S1), not a maintainer ruling. `'*'` is refused
 > anywhere one list is named: as `{ list: '*' }`, a field group's `relatedList`, an extension's
 > `place` anchor, or in a `.custom` package's `relatedLists`; a second `'*'` is refused at its
 > index. No key is added. Spec: `packages/spec/src/data/related-list-entry.ts#RELATED_LISTS_REMAINDER`;
