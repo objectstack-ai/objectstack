@@ -106,7 +106,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { ElementApiDataSourceSchema, type ElementApiDataSource } from '@objectstack/spec/ui';
+import type { ElementApiDataSource } from '@objectstack/spec/ui';
 import { useSpecUiRenderSchemasWhen, type SpecUiRenderSchemas } from '../useSpecUiRenderSchemas.js';
 import { SchemaRendererContext, type ApiFetch } from '../context/SchemaRendererContext.js';
 import { isConfigBag } from '../utils/configBag.js';
@@ -143,26 +143,23 @@ export function isElementApiDataSourceShape(value: unknown): boolean {
   return isConfigBag(value) && value.provider === 'api';
 }
 
-/**
- * Judge a node's `dataSource` as an API binding: `absent` when it is not one,
- * `refused` with the spec's message when the spec refuses it, otherwise the
- * parsed binding.
- */
-export function judgeElementApiDataSource(value: unknown): ElementApiDataSourceVerdict {
-  return judgeElementApiDataSourceWith({ ElementApiDataSourceSchema }, value);
-}
-
-/** What {@link judgeElementApiDataSource} answers. */
+/** What {@link judgeElementApiDataSourceWith} answers. */
 export type ElementApiDataSourceVerdict =
   | { status: 'absent' }
   | { status: 'refused'; error: string }
   | { status: 'parsed'; config: ElementApiDataSource };
 
 /**
- * {@link judgeElementApiDataSource}, with the schema handed in: the form a
- * render uses, reading the schema through `useSpecUiRenderSchemas` so the
- * spec's schema graph stays off the first load (#40029). Same verdict, same
- * schema.
+ * Judge a node's `dataSource` as an API binding: `absent` when it is not one,
+ * `refused` with the spec's message when the spec refuses it, otherwise the
+ * parsed binding.
+ *
+ * The schema is handed in, loaded on demand (`useSpecUiRenderSchemas` in a
+ * render, `await loadSpecUiRenderSchemas()` elsewhere), so the spec's schema
+ * graph stays off the first load (#40029). This replaces
+ * `judgeElementApiDataSource(value)`, which read the schema through a static
+ * import: that import alone kept the whole `@objectstack/spec/ui` graph on the
+ * console's first load, though nothing called it.
  */
 export function judgeElementApiDataSourceWith(
   schemas: Pick<SpecUiRenderSchemas, 'ElementApiDataSourceSchema'>,
