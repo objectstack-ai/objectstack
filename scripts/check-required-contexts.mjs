@@ -494,7 +494,8 @@ export const REQUIRED_CONTEXTS = [
       '24-hour queue reading 6707277208 met the step-3 threshold (zero flakes); this row is the repo half and merges ' +
       'first, the ruleset entry is the maintainer\'s, the same day (#9325)',
     carries:
-      'the sharded dogfood matrix, `Dogfood Regression Gate (k/3)`, read through the aggregate by check:shard-attestation, ' +
+      'the sharded dogfood matrix, `Dogfood Regression Gate (k/N)` with N the `dogfood` job\'s own matrix size ' +
+      '(ci-shard-matrix.mjs, never spelled here), read through the aggregate by check:shard-attestation, ' +
       'and the `Dogfood Verify CLI` leg, which its `if:` skips on merge_group and pull_request',
   },
   {
@@ -2024,7 +2025,8 @@ async function selfTest() {
     'growing a suffix on the bare `Test UI` name ⇒ red, naming the aggregate job and the required context',
   );
   // The third (#30461): `Dogfood Regression Gate` is the bare name of
-  // `dogfood-gate`, back in the registry, and its shards are `… (k/3)`.
+  // `dogfood-gate`, back in the registry, and its shards are `… (k/N)`, N
+  // the `dogfood` matrix's own size, read from ci.yml (ci-shard-matrix.mjs).
   const renamedDogfood = fixture('rename Dogfood Regression Gate', 'ci.yml', (s) =>
     s.replace('    name: Dogfood Regression Gate\n', '    name: Dogfood Regression Gate (aggregate)\n'),
   );
