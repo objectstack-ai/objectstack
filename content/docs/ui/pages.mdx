@@ -373,7 +373,14 @@ and Edit forms still show the child's grid at that group; the record page draws 
 in the tab instead of **Details**, and the child's own related-list tab merges into it, so the
 child has one tab, which carries its count when the tab holds that one table. In the record's
 Edit state the table is edited in that tab, and its edited lines are kept when the reader opens
-another tab before saving; the page keeps its layout until Save or Cancel. Once every such table sits in a tab, the wide page pins **Details**
+another tab before saving. When Save is refused and nothing on screen shows a reason, the page
+opens the first tab that holds one: **Details**, then the field tabs in order, for a field the
+refusal names or a line of a table drawn there. Opening a table's ⤢ while editing shows that table
+where it is edited, its tab or **Details**, and the tab row marks that tab. The page keeps its
+layout until Save or Cancel: a page that began editing with **Details** pinned beside the tabs
+keeps both columns when the window narrows, even below the width that pins them, and lays itself
+out again after Save or Cancel. Nothing on the page says so; moving the editors to the narrow
+layout would drop their unsaved lines. Once every such table sits in a tab, the wide page pins **Details**
 beside the tabs again:
 
 ```ts
