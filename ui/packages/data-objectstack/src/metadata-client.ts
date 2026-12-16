@@ -306,12 +306,14 @@ export type MetadataListAnswer<T = unknown> = { items: T[] } & Pick<GetMetaItems
  */
 function readRegistrations(
   raw: unknown,
-  { FlowRegistrationSchema }: SpecApiSchemas,
+  schemas: SpecApiSchemas | undefined,
 ): Record<string, FlowRegistration> | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const out: Record<string, FlowRegistration> = {};
+  // No schemas means the map has no entries to parse (see `hasEntries`).
+  if (!schemas) return out;
   for (const [name, verdict] of Object.entries(raw as Record<string, unknown>)) {
-    const parsed = FlowRegistrationSchema.safeParse(verdict);
+    const parsed = schemas.FlowRegistrationSchema.safeParse(verdict);
     if (parsed.success) out[name] = parsed.data;
   }
   return out;
@@ -326,15 +328,26 @@ function readRegistrations(
  */
 function readChangedAt(
   raw: unknown,
-  { GetMetaItemsResponseSchema }: SpecApiSchemas,
+  schemas: SpecApiSchemas | undefined,
 ): Record<string, string> | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const out: Record<string, string> = {};
+  // No schemas means the map has no entries to parse (see `hasEntries`).
+  if (!schemas) return out;
   for (const [name, at] of Object.entries(raw as Record<string, unknown>)) {
     if (typeof at !== 'string') continue;
-    if (GetMetaItemsResponseSchema.safeParse({ type: 'list', items: [], changedAt: { [name]: at } }).success) out[name] = at;
+    if (schemas.GetMetaItemsResponseSchema.safeParse({ type: 'list', items: [], changedAt: { [name]: at } }).success) out[name] = at;
   }
   return out;
+}
+
+/**
+ * Whether a list answer's `registrations` or `changedAt` map has entries, the
+ * only thing in a list answer the spec schemas judge (#40029). A list without
+ * them never waits for the schema chunk.
+ */
+function hasEntries(raw: unknown): boolean {
+  return !!raw && typeof raw === 'object' && !Array.isArray(raw) && Object.keys(raw).length > 0;
 }
 
 /**
@@ -1280,11 +1293,26 @@ export class MetadataClient {
       const data = await res.json();
       if (Array.isArray(data)) return { items: data as T[] };
       if (data && Array.isArray((data as { items?: unknown[] }).items)) {
-        const schemas = await loadSpecApiSchemas();
-        const registrations = readRegistrations((data as { registrations?: unknown }).registrations, schemas);
-        const changedAt = readChangedAt((data as { changedAt?: unknown }).changedAt, schemas);
+        const items = (data as { items: T[] }).items;
+        const rawRegistrations = (data as { registrations?: unknown }).registrations;
+        const rawChangedAt = (data as { changedAt?: unknown }).changedAt;
+        // The schemas load only when there is an entry to judge (#40029). If
+        // they cannot load, the list still answers with its items: an entry
+        // this client cannot judge is already treated as absent (an unjudged
+        // flow, an item with no change time), so both maps are left out.
+        let schemas: SpecApiSchemas | undefined;
+        if (hasEntries(rawRegistrations) || hasEntries(rawChangedAt)) {
+          try {
+            schemas = await loadSpecApiSchemas();
+          } catch (error) {
+            console.warn('[MetadataClient] could not load the list answer schemas; registrations and changedAt are left out:', error);
+            return { items };
+          }
+        }
+        const registrations = readRegistrations(rawRegistrations, schemas);
+        const changedAt = readChangedAt(rawChangedAt, schemas);
         return {
-          items: (data as { items: T[] }).items,
+          items,
           ...(registrations ? { registrations } : {}),
           ...(changedAt ? { changedAt } : {}),
         };
