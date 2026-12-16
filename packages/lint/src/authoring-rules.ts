@@ -1683,14 +1683,28 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   },
   // ADR-0065 — a styled node's responsiveStyles must be scopable (needs an
   // `id`), name real CSS properties + design tokens, and carry a `large` base.
+  // [#41438] Also the scale (ADR-0167 D6): an off-scale `fontSize` and a
+  // status token's raw hex, warnings here; `{ strict: true }` makes them
+  // errors for a caller judging first-party pages only, never on this registry.
+  //
+  // [#41438] On the runtime door for `page` writes, so an AI author saving a
+  // page draft over MCP reads these findings in the save's verdict, not only
+  // at `os validate`. RUNTIME_NEEDS_FULL_SNAPSHOT never held: the rule reads
+  // `stack.pages` and nothing else (`recordsOf(stack.pages)`, then each page's
+  // own regions and nodes), and locates every finding on the page it judges,
+  // so a `page` write's per-write snapshot (`pages: [...siblings, item]`)
+  // is its whole input and a sibling's finding cancels in the differential.
+  // Measured before crossing on the shipped corpus (examples, the showcase,
+  // every `*.page.ts` under packages): 0 `error` findings, so no shipped
+  // page's next save is refused; the warnings are counted in the pull request for #41438.
   {
     name: 'validateResponsiveStyles',
     tier: 'gating',
     input: 'parsed',
     commands: ALL,
     source: 'packages/lint/src/validate-responsive-styles.ts',
-    surfaces: CLI_ONLY,
-    surfaceReason: RUNTIME_NEEDS_FULL_SNAPSHOT,
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['page'],
     run: (stack) => validateResponsiveStyles(stack),
   },
   // ADR-0080 — a `kind:'html'` page's `source` is parsed (never executed) and
