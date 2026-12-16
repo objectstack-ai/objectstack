@@ -1597,25 +1597,24 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
    * everywhere; a child that exists nowhere is refused at `defineStack` (save a
    * platform-prefixed name, left to the runtime) and by a metadata write that
    * names no package, and a write into a package stores it, placing nothing.
-   * It names a list a group may place only (`isGroupPlaceableRelationship`,
-   * #27478, as amended by #35597 and #35889): an inbound FK declaring
-   * `relatedList: 'primary'` (the group positions that body table), or a
-   * `master_detail` FK that declares no `relatedList` (a tab by default; the
-   * group makes it a body table at this position in the record page and its
-   * edit state, and the parent's entry form inlines it at the same position;
-   * a form whose sections name no field group keeps it below its fields,
-   * #35889). A group
-   * naming a side card, or a list its FK hides with `relatedList: false`,
-   * draws nothing at the group, so it is refused wherever the child's fields
-   * are known: at `defineStack` and at the runtime metadata write door
-   * (`related-list-group-not-body`), naming each FK and the remedy (mark it
-   * `relatedList: 'primary'`, name only the body table as `object.field`, or
-   * remove the group's `relatedList`).
-   * Body tables no group places keep the record page's default position.
+   * It names a list a group may place (`isGroupPlaceableRelationship`,
+   * #27478, as amended by #35889 and #41413): any inbound `lookup` or
+   * `master_detail` FK that does not declare `relatedList: false`. The group
+   * makes it a body table at this position in the record page and its edit
+   * state, and the parent's entry form inlines it at the same position (a
+   * form whose sections name no field group keeps it below its fields,
+   * #35889). Where a child's table sits is the parent's declaration, never
+   * the FK's (#41407). A group naming a list its FK suppresses with
+   * `relatedList: false` draws nothing at the group, so it is refused
+   * wherever the child's fields are known: at `defineStack` and at the
+   * runtime metadata write door (`related-list-group-not-body`), naming each
+   * FK and the remedy (remove `relatedList: false` from it, name only a
+   * placeable list as `object.field`, or remove the group's `relatedList`).
+   * A list no group places is a tab.
    */
   relatedList: z.string().regex(RELATED_LIST_ENTRY_PATTERN, {
     error: relatedListNameError('A field group\'s relatedList is a child object name (e.g. "task") or object.field (e.g. "event.related_to"), in snake_case'),
-  }).optional().describe('Places a related list\'s body table at this position in the record\'s details column instead of a section of fields: names one inbound relationship, as a relatedLists entry does (child object, or object.field when that child has more than one relationship to this object). A group with relatedList holds no fields: a field that names it as its group is refused, and so is a fields list on it. The name is judged as a relatedLists entry is: refused when its child is in the stack with no inbound lookup / master_detail field, or exists nowhere (by os validate / os build, which leave a sys_ / cloud_ / ai_ name to the runtime, and by a metadata write that names no package); a write into a package stores it, and the record page places nothing for it. It names a body table only (a FK declaring relatedList: \'primary\', or a master_detail FK that declares no relatedList, which is a tab unless a group places it; placed, it is drawn here, and the parent\'s entry form inlines it here too, or below its fields when the form\'s sections name no field group): a group naming a side card or a list hidden by relatedList: false draws nothing, so it is refused where the child\'s fields are known (os validate / os build and the metadata write door), naming the FK and the remedy (set relatedList: \'primary\' on it, name only the body table as object.field when a bare child name also names a side card, or remove the group\'s relatedList).').meta({ title: 'Related List' }),
+  }).optional().describe('Places a related list\'s body table at this position in the record\'s details column instead of a section of fields: names one inbound relationship, as a relatedLists entry does (child object, or object.field when that child has more than one relationship to this object). A group with relatedList holds no fields: a field that names it as its group is refused, and so is a fields list on it. The name is judged as a relatedLists entry is: refused when its child is in the stack with no inbound lookup / master_detail field, or exists nowhere (by os validate / os build, which leave a sys_ / cloud_ / ai_ name to the runtime, and by a metadata write that names no package); a write into a package stores it, and the record page places nothing for it. Any lookup or master_detail list may be placed, and placed it is a body table: drawn here, and the parent\'s entry form inlines it here too, or below its fields when the form\'s sections name no field group; a list no group places is a tab. Where a child\'s table sits is the parent\'s declaration, never the FK\'s. A group naming a list its FK suppresses with relatedList: false draws nothing, so it is refused where the child\'s fields are known (os validate / os build and the metadata write door), naming the FK and the remedy (remove relatedList: false from it, name only a placeable list as object.field when a bare child name also names a suppressed one, or remove the group\'s relatedList).').meta({ title: 'Related List' }),
 
   /**
    * [#41374] How many blank lines the related list this group places starts
