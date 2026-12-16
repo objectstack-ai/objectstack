@@ -1,0 +1,30 @@
+{
+  "number": 41640,
+  "kind": "issue",
+  "title": "tool-record door: accept the binding the caller expects and refuse when it changed",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-16T13:57:28Z",
+  "updated_at": "2026-12-16T14:15:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41640",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFiled by the cloud seat from the L2 of cloud PR #5840 (merged 9f6c0ff7), note N1.\n\n**Problem.** cloud#5840 holds an AI tool-record approval to the binding the person was shown: on approval the cloud reads the record again and refuses (409 stale) if the binding changed, then calls `dispatchToolRecord`. The door reads the record a second time on its own. Between the two reads a rebind can still slip through (a small TOCTOU window).\n\n**Ask.** Let `ToolRecordCallRequest` carry an optional `expectedBinding` ({type, objectName?, name, input}). When present, the door compares it to the binding it resolved and answers a typed refusal (409, `details.reason: 'binding_changed'`) instead of running. No change when absent.\n\n**Done when.** A door test rebinds a record between the caller's read and the call and gets the refusal; cloud then passes the shown binding and drops its own second read."
+}

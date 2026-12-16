@@ -1,0 +1,29 @@
+{
+  "number": 41635,
+  "kind": "issue",
+  "title": "Docs: a read-only hook condition on a named object may read `record.ast` / `record.options` (follow-up of PR #41631)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:blocked"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T13:16:19Z",
+  "updated_at": "2026-12-16T13:16:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41635",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\n## What\n\nPR #41631 (card #41007) accepts `record.ast` / `record.options` in the condition of a hook whose every event is a read event (`beforeFind` / `afterFind`) on a named object, not only on `object: '*'`. Its PR body declares `Metadata-protocol: added` and `Skills-docs: follow-up owed`; this card is that follow-up.\n\nTwo sentences turn false once it merges:\n- `skills/objectstack-data/references/data-hooks.md`, the `beforeFind` / `afterFind` paragraph: \"validation accepts them on `object: '*'`, not on a named object\".\n- `content/docs/automation/hooks.mdx`, the condition gate section: \"on a named object they read them as unknown fields\".\n\n## Done when\n\n- Both sentences state the shipped rule (read-only hooks: request reads accepted on any target; a hook mixing read and write events keeps the field verdict), checked against `main` after #41631 merges.\n- The `skills/**` change is a governed (Tier H) PR; the skill's evals exercise the named-object case if an eval covers hook conditions.\n\nBlocked-by: #41631"
+}

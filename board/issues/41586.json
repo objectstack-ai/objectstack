@@ -1,0 +1,36 @@
+{
+  "number": 41586,
+  "kind": "pull_request",
+  "title": "test(service-messaging): a 60 s budget for the file-database describes that timed out on a stalled CI disk",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "baozhoutao"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T09:31:13Z",
+  "updated_at": "2026-12-16T10:18:17Z",
+  "closed_at": "2026-12-16T10:18:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-16T10:18:15Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41586",
+  "body": "Fixes #41576\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n用户无感:只改两份消息偏好的集成测试的等待上限,产品行为前后不变。\n为什么做:每四小时的全量测试在主干上变红,原因是测试机磁盘一时卡顿,不是代码变慢。\n出错会怎样:最坏只是这两份测试在磁盘更慢时照样超时,不影响任何用户;本改动可直接撤回。\n要你做什么:无。\n\n## What changes\n\nThe two files are the only ones in `@objectstack/service-messaging` that boot a real better-sqlite3 **file** database. Each affected describe now runs under one named budget, `FILE_DATABASE_BUDGET_MS = 60_000`, declared once per file with its measured basis beside it:\n\n- `preference-digest-three-states.integration.test.ts`: all three describes (every case there boots a file database).\n- `preference-rows-paged-read-35136.integration.test.ts`: the `on a real SqlDriver database` describe only. The in-memory doubles above it keep the default.\n\nNo assertion, case, fixture or retry changed. Precedent: the per-describe budget for plugin-approvals (#41511).\n\n**Root cause: the runner's disk stalled. The code did not get slower.**\n\n1. **Boot time is the same at both ends of the range.** One `boot()` (the digest file's own boot sequence on a file DB, N=15, interleaved A/B/A/B under the verify lock on the same box): median 14.3 / 14.0 ms at `3e77fecbf` (last green) and 15.3 / 13.0 ms at the red tree. Within the closure the tests load, the range changes only `packages/spec` and `packages/formula`. The base `c8cc0ae94` differs from `8892398e3` by no path under `packages/`. So there was nothing to bisect.\n2. **The red shard was not generally loaded.** I compared 241 files that shard 10/14 ran in both the green run (49715022697) and the red run (49749441430). The median red/green duration ratio is **0.78**: the red shard ran faster overall. There are two outliers: `preference-digest-three-states` at **44.3x** (3.0 s to 132.9 s) and `preference-rows-paged-read-35136` at **10.2x** (0.7 s to 7.5 s). The next highest file is 2.7x.\n3. **These are the only two file-backed databases in the package.** Every other SqlDriver test in it uses `:memory:`. Each case commits through fsync (about 15 calls a case, counted with strace) inside the synchronous binding. A stalled fsync therefore blocks the event loop, which is why the red cases report durations of 6.4 to 60 s against a 5 s timeout: the timer cannot fire during the stall.\n4. **Reproduced by injecting fsync latency** (`strace -e inject=fsync,fdatasync:delay_exit=…`) into the run of these two files plus a memory-backed control (`preference-user-reference`, 13 tests):\n\n| injected fsync latency | digest + paged-read file-DB cases | memory-DB control |\n|:--|:--|:--|\n| none | 9 + 1 pass, 45–443 ms | 13 pass |\n| 20 ms | 9 + 1 pass, 311–768 ms | 13 pass, unchanged |\n| 500 ms, **without** budget | **10 failed**, all `Test timed out in 5000ms`, durations 5.1–10.6 s, the red shape | 13 pass |\n| 500 ms, **with** budget | 9 + 1 pass, 6.1–8.7 s | 13 pass |\n\n5. **History.** Over 11 green scheduled runs, the digest file took 2.2–4.6 s and the paged-read file 0.3–1.3 s. The slowest single case was 2.17 s.\n\nCPU load alone does not produce this. Locally, 8 busy loops on 4 cores slowed the same cases about 3x (max 1.1 s), and an `oflag=dsync` dd storm did not move them on this box's disk.\n\n## Tests\n\n- `OS_TEST_TIERS=queue pnpm --filter @objectstack/service-messaging test` at `0994b9c87`: **95 files / 1295 tests passed** (Duration 91.85s), under the verify lock, VERDICT command-exit 0.\n- `pnpm --filter @objectstack/service-messaging typecheck` at `0994b9c87`: exit 0. `tsc --listFiles` includes both edited test files.\n- Ablation: at 500 ms injected fsync latency, the tree without the budget goes red (10 timeouts) and the tree with it goes green (26/26). Readings are in the table above.\n\n<details><summary>Derived local gates (dispatch-gates at 0994b9c87): 54 exit 0, 5 NOT MEASURED</summary>\n\n`node scripts/pm/dispatch-gates.mjs --repo objectstack-ai/objectstack --ran …` printed: `59 derived famil(ies) accounted for — 54 run, 5 NOT-MEASURED`.\n\nNOT MEASURED, left to CI:\n- `pnpm check:dual-build-cjs-loads`, `pnpm check:i18n`: exit 3 PREREQUISITE NOT MET. Both need every package built, and only the service-messaging closure is built here.\n- `pnpm check:query-options-erasure`, `pnpm check:slot-lookup`, `pnpm check:type-check-debt`: stopped by my 150 s per-gate timeout on a shared 4-core box (exit 124). These are repo-wide scans.\n\nEvery other derived command exited 0. Among them: `check:test-source-alias`, `check:cross-package-test-inputs`, `check:nul-bytes`, `check:issue-citations`, `check:doc-authoring`, `check:type-check-coverage`, `check:engine-double-contract` and `check:published-files`.\n</details>\n\n## Acceptance notes\n\n- `skip-changeset`: the package ships `files: [dist, README.md, CHANGELOG.md]`, and test files never reach `dist`.\n- The budget is a ceiling, not a cure. A disk stall long enough to push a case past 60 s still fails loudly. 60 s is about 5.7x the worst clean red reading (10.6 s, the first case of the digest file). The later red readings (up to 60.3 s) are contaminated: after the first timeout, the earlier case's in-flight writes overlapped the next case, and `afterEach` removed their directory (`Cannot open database because the directory does not exist` in the job log).\n- Another option, not taken because the order names a budget: keep the real file but place it on tmpfs (`/dev/shm` where present). That removes the dependence on the disk and keeps the reopen-across-boots premise the digest cases need.\n\n## Verification\n\nFiles to read first:\n1. `packages/services/service-messaging/src/preference-digest-three-states.integration.test.ts`: the `FILE_DATABASE_BUDGET_MS` declaration and its basis.\n2. `packages/services/service-messaging/src/preference-rows-paged-read-35136.integration.test.ts`: the same, for the one real-driver describe.\n\nTwo-minute check: `cd packages/services/service-messaging && OS_TEST_TIERS=queue pnpm exec vitest run src/preference-digest-three-states.integration.test.ts src/preference-rows-paged-read-35136.integration.test.ts`. Expect `Test Files 2 passed`, `Tests 13 passed`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01RKKVngFfp7HBk6JUUr5vfN)_\n"
+}

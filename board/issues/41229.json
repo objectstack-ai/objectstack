@@ -2,8 +2,8 @@
   "number": 41229,
   "kind": "issue",
   "title": "Studio: a disabled \"New similar\" hides its reason in a title nobody can see",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,24 @@
   "labels": [
     "area:ux",
     "finding",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "zhuangjianguo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T06:25:15Z",
-  "updated_at": "2026-12-14T08:04:11Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-16T11:43:34Z",
+  "closed_at": "2026-12-16T11:43:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41229",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFiling gate: ① product defect with a named location · Source: fleet (zone ost-B, out-of-scope finding from the PR #41224 screenshot pass for #41209, measured live as a `studio.access`-only reader).\n\n## What happens\n\nAs a reader who may not author flows (or permission sets), open a flow's ⋯ menu or a permission set's ⋯ menu in Studio: \"New similar\" (\"Save as new\") is drawn disabled, and the reason it is disabled is only the item's `title` attribute. The `DropdownMenuItem` carries `data-[disabled]:pointer-events-none`, so a disabled item never receives hover and the title never shows; on a touch device there is no hover at all. The reader sees a greyed item with no explanation.\n\nSites:\n- `ui/packages/app-shell/src/views/studio-design/FlowItemMoreMenu.tsx` ~L213-214 (`disabled={… newSimilar.blocked !== null}` + `title={newSimilar.blocked ?? …}`)\n- `ui/packages/app-shell/src/views/studio-design/StudioPermissionSetPage.tsx` ~L336-337 (`disabled={newSimilarBlocked !== null || …}` + `title={newSimilarBlocked ?? …}`)\n\nThe full-page permission set designer already shows the same reason as visible text, so the pattern exists.\n\n## Expected\n\nWhen \"New similar\" is disabled, its reason is visible without hover (inline secondary text in the item, or the same visible-text treatment the full-page designer uses).\n\nDone when: both sites show the blocked reason as visible text when disabled, with a pin that the reason renders for a reader who may not author."

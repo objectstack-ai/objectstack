@@ -1,0 +1,40 @@
+{
+  "number": 41582,
+  "kind": "pull_request",
+  "title": "fix(objectql)!: a state machine without initialStates refuses emptying a set state; publish check requires initialStates for a clearable state",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "protocol:data",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T09:26:53Z",
+  "updated_at": "2026-12-16T11:28:14Z",
+  "closed_at": "2026-12-16T11:28:12Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-16T11:28:12Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41582",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67x3FwkAWQVp1fmAHR7gsaXF4)_\n\nClause-②: yes (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: follow-up owed — skills/objectstack-automation/references/state-machines-and-approvals.md, skills/objectstack-data/rules/validation.md\n\n## 维护者速读\n\n- 应用用户：在状态机没有声明初始状态的对象上，以前能把已设的状态清空，现在服务端会拒绝；作者发布这样的状态机时也会被提示补上初始状态。\n- 属于状态机规则加固，替依赖状态机约束记录流转的应用作者把这条规则补完整。\n- 若有应用确实需要清空状态，清空会被拒，作者补声明初始状态即可恢复；撤回本改动即恢复原行为。\n- 请按人合档审阅。\n\n## What changes\n\nA `state_machine` validation rule that declares no `initialStates` (or an empty list) now keeps a set state set:\n\n- **Engine** (`checkStateMachine`, every engine write path that judges state machines: update by id, and bulk / by-where update per row): an update that turns a non-empty state empty (`null`, `''`, or a present `undefined`) is refused with `VALIDATION_FAILED` / 400 and the field code `invalid_transition` (`constraint: { from, to: '' }`), even where the transitions list `''` as a target, and whatever the stored state. A row whose state is already empty can still be set. Elevated callers are judged the same as any caller. A machine that declares `initialStates` is unchanged. Seed replay and the system historical import stay exempt (the exemption is upstream of the rule and untouched).\n- **Publish check** (`state-machine-no-initial-states`, `packages/lint`): also refuses a machine without `initialStates` whose transitions list `''` as a target, whatever its `events`, an update-only machine included. An update-only machine with no `''` target still passes; insert machines are unchanged. The stale docblock and the rule explanation are corrected.\n- **Spec / docs**: the `initialStates` describe text, the generated reference page, `content/docs/protocol/objectql/state-machine.mdx` enforcement bullets, and an upgrade-guide entry `state-machine-clear-needs-initial-states`.\n- One changeset (`minor` on objectql, lint and spec, as `Metadata-protocol: narrowed` requires, with the BREAKING banner and the FROM → TO mapping).\n\n## Tests\n\n- `packages/objectql/src/engine-state-machine-stored-state.test.ts`: real engine over a store-backed driver, both doors. New pins: a clear written as `null` or `''` from a state whose transitions list `''` is refused for a normal and an elevated caller; a clear from a state the transitions do not describe is refused. Controls: a state written onto an already empty one lands; the seed-replay and historical-import flags still skip the machine; the existing suite for a machine WITH `initialStates` (listed clear lands, then the entry is judged) is unchanged and green.\n- **Fixture corrected in place:** the control \"a clear the machine lists lands\" (machine without `initialStates`) flips by design; it is now the pin above.\n- `packages/objectql/src/validation/rule-validator.test.ts`: unit pins for `null`, `''`, present `undefined`, an empty `initialStates` list and an undescribed prior state; controls for a machine with `initialStates` and for an already-empty state.\n- `packages/lint/src/validate-inert-object-declarations.test.ts`: update-only machine with a `''` target and no `initialStates` refused (also with `events: []` and `initialStates: []`); update-only without `''` passes; a machine with `initialStates` and a `''` target passes whatever its events; the runtime publish gate raises it on an `object` write.\n- Red on main, green on head: 11 objectql tests and 2 lint tests fail against the main source of the two changed files and pass on head; every control passes on both.\n\n## Acceptance notes\n\n- Repo census: apps and examples listing `''` as a transition target without `initialStates`: 0 in this repository and 0 in hotcrm. The published skills teach `paused: ['open', '']` without naming `initialStates`; that sentence is owed in its own PR (see `Skills-docs:`).\n- Follow-up, not in this PR: the Studio state-machine editor has a \"May be cleared\" checkbox but no `initialStates` input, so an author who ticks it on a machine without `initialStates` is told at publish and fixes it outside that panel.\n\n## Verification\n\nRead first: `packages/objectql/src/validation/rule-validator.ts` (`checkStateMachine`), `packages/lint/src/validate-inert-object-declarations.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/objectql exec vitest run src/engine-state-machine-stored-state.test.ts` — expect all green.\n\n<details><summary>Local derived gates at c9d8ad93: 126 derived, 124 run (all exit 0), 2 NOT-MEASURED</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --ran`: 126 derived families accounted for, 124 run, 2 NOT-MEASURED, 0 UNRUN.\n- NOT-MEASURED: `check:dts-closure` and `check:dual-build-cjs-loads` need a full `pnpm build`; CI `Lint & Repo Gates` is green at c9d8ad93.\n- Three gates first refused on local prerequisites (shallow clone fixture commit; `@objectstack/mcp` and `@objectstack/client-react` not built) and were re-run after the fetch and builds: `check-plugin-teardown-shape.mjs --self-test`, the cli `migrate-meta-engine-guidance` test and `check:skill-examples`, all exit 0.\n- Gates ran under `NODE_OPTIONS=--max-old-space-size=8192`.\n- Package suites at c9d8ad93: `@objectstack/objectql` 660 files / 15,090 tests pass; `@objectstack/lint` 276 files / 10,914 tests pass; `@objectstack/spec` `src/migrations` 270 pass; `typecheck` for objectql, lint and spec exit 0.\n- PR CI at c9d8ad93: 69 success, 16 skipped, 0 failed.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01J8VVAmsvJwuRJ85PurqvFC)_\n\n<!-- signed: security@huangyiirene · huangyiirene · session_01J8VVAmsvJwuRJ85PurqvFC -->\n"
+}

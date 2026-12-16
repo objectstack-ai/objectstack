@@ -1,0 +1,30 @@
+{
+  "number": 41600,
+  "kind": "issue",
+  "title": "Console first-run checklist: the first-run checklist lists invitations the viewer may not list",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-16T10:39:07Z",
+  "updated_at": "2026-12-16T11:15:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41600",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFound while fixing cloud#5809 (PR cloud#5813), measured on a local stack at pin b9bcc375: the seed platform administrator made a plain member of an organization, that organization active. Topic: cloud#5744.\n\n**Seen:** on every console page, for that account, `GET /api/v1/auth/organization/list-invitations?organizationId=<Beta>`\nanswers 403 (caught; nothing drawn). A plain member sends nothing; an owner gets 200.\n\n**Where:** `ui/apps/console/src/pages/settings/firstRunChecklistState.tsx:233-240` (\"Only an\nadministrator's checklist asks who else is here\"): it runs when the viewer holds the checklist's\ncapabilities, which a platform administrator holds in every organization, but `list-invitations` is\njudged by better-auth on the member's role in the organization (`invitation:create`).\n\n**Ask:** ask the invitation question only when the active member's role may list invitations\n(`orgCapabilities.ts` already has the predicate), or read it through a door that answers \"may not\" without\na 403. Console noise only; p3."
+}

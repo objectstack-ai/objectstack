@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "finding",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T09:22:03Z",
-  "updated_at": "2026-12-15T10:15:44Z",
+  "updated_at": "2026-12-16T10:53:04Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41447",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFiling gate: **③ maintainer direct order** · Source: the maintainer, 2026-12-14 13:31Z, this account's fleet project, on epic #41276: 「开专区处理」 (positions-centred access admin; phase 2 gated on his acceptance of phase 1). This records a gap L1-d found while reviewing PR #41442 so it is graded, not lost.\nPart of: #41276 · Follow-up of: #41279\n\n## Problem\nThe mockup's 能做什么 tab (evidence/positions-access-redesign @ 51e1b941ab, positions-v6.html) shows two more parts that #41279's scope list does not include:\n- a 字段 column: per object, which fields the position can read or edit;\n- a 系统功能 list: the capabilities the position's permission sets grant.\n\nPR #41442 ships the tab without them, which is in scope. Phase-1 acceptance should not read them as missing work, but the mockup still promises them.\n\n## Change\nAdd both to the 能做什么 tab, read from the same per-position computation as #41442 (Steve's ruling ① on #41282, 7726794534). Read-only. No change to authorization evaluation.\n\n## Done when\nThe tab shows field access and capabilities for a position, matching the mockup at desktop and phone widths, in zh and en.\n\nGrade: for the maintainer (phase 1 or phase 2). Size: M."

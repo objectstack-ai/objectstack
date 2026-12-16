@@ -1,0 +1,31 @@
+{
+  "number": 41633,
+  "kind": "issue",
+  "title": "控制台 AI 积分界面：余额、本月已用、按来源、每次运行成本（objectstack-ai/cloud#5023）",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "hotlong",
+    "id": 50353452,
+    "type": "User"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-16T13:03:51Z",
+  "updated_at": "2026-12-16T13:15:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41633",
+  "body": "定级：p2（维护者直派；类型 Feature，area:ai）。父专题 objectstack-ai/cloud#5023。\n\n## 背景\n\n2026-12-16 维护者裁定托管 AI 改用积分：1,000 积分 = US$1 的模型成本，按月发放，一个组织一个余额，取消个人份和团队池（决策记录见 objectstack-ai/cloud#5023）。服务端由 objectstack-ai/cloud#5832 切换，用量接口随之改变。\n\n前端现状（objectstack main）：\n\n- `ui/packages/app-shell/src/hooks/useAiUsage.ts` 把 `GET /api/v1/ai/usage` 解析成比例：`pool.fraction`、`resetKind`、`resetsAt`、`upgrade`、`topUp`（66-81 行），以及个人份和团队池两档（95 行起）。没有任何数字。\n- `ui/packages/app-shell/src/layout/AiUsageIndicator.tsx` 按比例画环。\n- `ui/packages/plugin-chatbot/src/chat/composerNotices.tsx` 和 `ChatbotEnhanced.tsx` 的额度提示按周额度写。\n- `ui/packages/app-shell/src/views/metadata-admin/previews/AgentRunsPanel.tsx` 的运行记录没有成本。\n\n## 方案\n\n1. `useAiUsage`：解析新的积分字段（余额、包含积分剩余、充值余额、本月已用、下次发放时间）。旧服务端不发这些字段时按现在的比例显示，不报错。删除两档（`tiers`）的解析和「正在使用团队共享额度」提示。\n2. `AiUsageIndicator`：显示积分余额和本月已用，悬停显示下次发放日期和充值余额。到 0 时按 `upgrade` / `topUp` 给升级或充值按钮，沿用现有判断。\n3. 用量明细：一个面板按来源列出本月用量（对话、agent 运行、后台、批量、测试），以及联网搜索的次数和积分。数据由服务端给，前端不自己汇总。\n4. 运行记录：`AgentRunsPanel` 每行显示这次运行花的积分。\n5. 对话框提示（`composerNotices.tsx`、`ChatbotEnhanced.tsx` 的额度分支）：文案改为积分口径，回合因积分用完而收尾时（服务端 `turnEnd` 为 `credit_exhausted`）显示固定提示和充值或升级按钮。文案由服务端给的仍用服务端的。\n6. 四个语言的文案键一并更新。不显示 token 数，不显示模型型号。\n7. 私有部署和没有接账本的环境：服务端不发积分字段，这些界面不出现，与今天一致。\n\n## 不做\n\n- 云首页、订阅页、定价页（objectstack-ai/cloud#5834）。\n- 充值的结账流程（跳到云端的充值入口）。\n- 自动充值设置（objectstack-ai/cloud#5835）。\n- fiveHour 分支的清理（#41621）。\n\n## 验收\n\n1. 组件测试：服务端给积分字段时，指示器显示余额和本月已用；不给时按比例显示，行为与现在相同。\n2. 余额为 0：付费显示充值按钮，Free 显示升级按钮，没有按钮错配（`upgrade:false, topUp:true` 不出现「升级」）。\n3. 用量明细各来源之和等于本月已用。\n4. 运行记录每行有积分数；一个因积分用完而失败的运行显示固定原因，不显示记录内容。\n5. `git grep -n -E \"usingTeamPool|团队共享额度\" -- ui` 无命中（changelog 除外）。\n6. 四个语言的文案键齐全，现有测试通过。\n\n## 依赖\n\n- Blocked-by：objectstack-ai/cloud#5832（用量接口的新字段）、#41621（先删 fiveHour 分支，同改这三个文件）。\n- 每次运行的积分数需要服务端在运行记录里给出，字段由 objectstack-ai/cloud#5832 的 PR 确定；运行记录的字段若要进 spec，另立 spec 卡。\n- 合并后要等云端的 `.objectstack-sha` 跟上才对客户可见。\n\n## 规模\n\nM，约 4 天。\n\n## 待维护者定\n\n1. 对话里要不要显示每个回合花的积分。裁定只说到每次运行的成本。建议：先不做，等客户问起再加（放在现有的回合信息里，不新增常驻元素）。\n"
+}

@@ -12,18 +12,18 @@
   },
   "labels": [
     "area:ai",
-    "pm:blocked",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T21:23:41Z",
-  "updated_at": "2026-12-15T22:18:38Z",
+  "updated_at": "2026-12-16T13:55:01Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41535",
   "body": "## 背景\n\n#41534 修订 ADR-0164 D6：一次运行可写一条记录的最多 5 个字段，类型 text、textarea、markdown、number、boolean、单值 select。本卡是规范、契约、lint、触发器和面板这一半。运行时见 objectstack-ai/cloud#5805。父专题 objectstack-ai/cloud#5023。\n\n现状：`writeBack` 是 strictObject，只有 `object` 和单个 `field`（`packages/spec/src/ai/agent.zod.ts`）；测试钉死类型恰为三种；运行记录 `AiAgentRunSchema.field` 是单个字符串；lint 规则名 `agent-write-back-field-not-text`；记录触发器 `agentTriggerBindingOf` 读不到 `writeBack.field` 就不绑定。\n\n## 方案\n\n1. `writeBack` 仍是一个 strictObject：`object` 必填，`field`（旧）和 `fields`（新）都可选且恰好其一，不做 union（`agent-description-write-back.test.ts` 用 `.unwrap().shape` 对齐表单行）。`fields` 是 1 到 5 项的 `{ field, allowedValues? }`。`AGENT_WRITE_BACK_FIELD_TYPES` 放开到六种。导出归一化函数（单字段读成一项的列表），lint、触发器、面板和 cloud 都用它。\n2. `validate-agent-write-back.ts` 的发布门新增拒绝：多于 5 个字段；重复字段；`multiple: true` 的 select；用 `picklist` 而非内联 options 的 select；没同时声明 min 和 max 的 number；`allowedValues` 不是 options 的子集，或用在非 select 字段上。原规则 id 保留，新拒绝用新 id。\n3. `packages/triggers/trigger-record-change/src/agent-record-trigger.ts`：`agentTriggerBindingOf` 认 `fields`，绑定带字段集合；`changedBeyondWriteBack` 排除全部写回字段。排在 PR #41520 之后或 rebase（同一个文件）。\n4. 表单（`agent.metadata-form.ts`）：写回一节改成对象加字段 repeater（`field-ref` 加允许值），文案去掉“text”。连带重新生成翻译文件。\n5. 契约（`packages/spec/src/api/ai-agent-run.zod.ts`）只做加法：`AiAgentRunSchema` 保留 `field`（首个字段），加 `fields: string[]`；运行回答保留 `reply`，加 `values`（按字段的值）。`values` 只回给运行的人，不入库（ADR-0164 第 7 点）。\n6. 测试面板：有 `values` 时按字段显示新值，否则照旧显示 `reply`。写入警告列出全部字段。\n7. 更新平台测试清单项 `ai.customer-agent-write-back-one-field`（`docs/qa/platform-checklist/areas/ai.json`）：select 和 number 不再是“应被拒”，补上新的拒绝情形。\n8. liveness 账本（`packages/spec/liveness/agent.json`）、api-surface、文档（`content/docs/ai/agents.mdx`）跟着改。\n\n## 不做\n\n- 运行时（结构化输出、校验、写入）和注入回归项，在 objectstack-ai/cloud#5805。\n- 多值 select、lookup、关联记录、引用共享 picklist 的 select。\n- “流程起始条件读写回字段”的发布警告：发布门的快照在 agent 写入时不带 flows（`packages/lint/src/runtime-gate.ts`），要扩快照，另议。\n- 面板显示“当前值”，以及运行列表链到审计行：后置。\n\n## 验收\n\n- 旧的单字段 `{ object, field }` 定义解析和发布照常，现有测试不改断言即通过（类型常量那一条除外）。\n- 以下各发一次，发布被拒且原因可读：6 个字段、重复字段、多值 select、引用 picklist 的 select、缺 min 或 max 的 number、允许值越界。\n- 多字段 agent 带触发器：触发器能绑定；只改写回字段集合内的字段不触发，改集合外的字段触发。\n- 面板中英文案齐全；dryRun 按字段显示新值。\n- liveness 账本、快照测试、翻译生成检查通过。\n\n## 依赖\n\n- 合并前需 #41534（ADR 修订）已合并，可并行开发。\n- 排在 PR #41520 之后（同改 `agent-record-trigger.ts`）。\n- 本卡合并后，cloud 下一次挪 `.objectstack-sha` 必须同时换用归一化函数，这次挪动归 objectstack-ai/cloud#5805。\n\n## 规模\n\nM。\n"

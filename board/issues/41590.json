@@ -1,0 +1,33 @@
+{
+  "number": 41590,
+  "kind": "issue",
+  "title": "fix(auth): an OIDC authorize request with prompt=login reaches the sign-in page even when the live session is the wrong account (D5.1 gate + console /login)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-16T09:46:51Z",
+  "updated_at": "2026-12-16T12:29:53Z",
+  "closed_at": "2026-12-16T12:29:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41590",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nClaimed by repo:cloud@hotlong as an exception (maintainer, 2026-12-16 09:45Z: 「例外接手」); built in the cloud#5771 dev thread. Related: objectstack#40667 (waits on this), cloud#5771 (cloud half).\n\nFiling gate: ① product defect with a named location. Grade: p2 (same as objectstack#40667 / #35163; cloud#5771 is the cloud half and is blocked on this).\n\n## 维护者速读\n- 是什么：环境用 `prompt=login` 重新走云端登录时，云端要真的给出登录表单让人换账号。现在两处框架代码让它做不到。\n- 为什么：objectstack#40667（错账号登录后重走登录）依赖它；不修，错账号的人被原样拒回环境，永远换不了账号。\n- 要你做什么：无。\n\n## Defect (both reproduced on cloud main, pin b9bcc375, `apps/cloud/test/oidc-prompt-login-flow.test.ts` on branch claude/project-thread-90b4nb)\n1. `packages/plugins/plugin-auth/src/auth-manager-before-hook.ts` (D5.1, `path === '/oauth2/authorize' && oidcAuthorizeGate`): the host gate judges the AUTHENTICATED subject before better-auth's oauth-provider reads `prompt`. With `prompt=login` and a session of the wrong account, the gate answers `access_denied` / `not_member` back to the environment, and the person never reaches the sign-in page. (Member session + prompt=login already lands on `/_console/login` with the signed request — oauth-provider 1.7.29 `authorizeEndpoint` redirects to `loginPage` on `prompt` ∋ login whatever the session.)\n2. `ui/apps/console/src/pages/auth/LoginPage.tsx` step 1 (OAuth hand-off): any signed-in `user` makes the page call `followOauthAuthorize(window.location.search)` at once. With `prompt=login` still in that search, authorize sends the browser back to `/login` → the page replays again → endless loop; the form never shows.\n\n## Expected\n- [ ] D5.1 hook: a request whose `prompt` tokens include `login` is not judged (fall through). Safe because oauth-provider issues no code on that pass; the gate still judges the pass that issues one (the replay / the after-sign-in continuation both re-dispatch `/oauth2/authorize` through the hooks with `prompt=login` removed).\n- [ ] Console /login: when the hand-off search carries `prompt` ∋ login, show the sign-in form unless the session is fresher than the signed request (`session.createdAt >= ba_iat`, the same rule as oauth-provider's `isSessionFreshForSignedQuery`); once fresh (form sign-in, or a social/SSO round trip that comes back to this page), replay the hand-off with `login` removed from `prompt` (drop `prompt` if empty). No `prompt` → today's silent hand-back unchanged. SAML untouched.\n- [ ] Tests: plugin-auth hook test (wrong-account + prompt=login → falls through; without prompt → still refused); console LoginPage test (stale session + prompt=login → form; fresh session → one replay without prompt=login; no prompt → immediate replay).\n\n## Cloud follow-up\ncloud#5771 lands `apps/cloud/test/oidc-prompt-login-flow.test.ts` (member/stranger × prompt/no-prompt + replay after fresh sign-in) with the pin that carries this."
+}

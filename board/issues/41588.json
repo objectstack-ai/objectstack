@@ -1,0 +1,32 @@
+{
+  "number": 41588,
+  "kind": "issue",
+  "title": "Setup permission sets: explain system-granted head counts; visible selection in the personal-exception picker",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-16T09:32:24Z",
+  "updated_at": "2026-12-16T12:30:30Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41588",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nCategory ③ (maintainer-directed) · Source: topic #41276 (phase-1 acceptance, findings 7, 10)\n\n## 维护者速读\n- **问题**：\n  - 权限集列表里「管理员 — 完全访问」显示「未使用」，人数却是 1，看起来矛盾。这是平台给管理员的系统授予，按 #41281 的设计计入人数。\n  - 个人例外选人时，选中的人几乎看不出被选中。\n- **本卡做**：这种行人数标「N（系统授予）」；选中项加明显高亮和勾。\n\n## Phase-1 boundary\n- UI only, except where this card says otherwise. ⛔ No change to authorization evaluation, the security catalog, write gates, cold-boot seals, metadata types or override classification.\n\n## Where this came from\nThe maintainer accepted phase 1 in a running console on 2026-12-16 (showcase example app, fresh database, dev admin, origin/main `c8cc0ae94f`) and directed: 「用fable 分析后立卡交给 steve」. Root causes below come from a Fable read of the merged code, spot-checked by the filing seat.\n\n## Root cause\n- PR #41487 keeps platform grants in `holderCount` and excludes them from `directHolderCount` (`packages/core/src/security/resolve-authz-context.ts:2133-2156`, rule in `packages/spec/src/security/system-grant.ts`). `SetPeople` (`ui/packages/app-shell/src/views/setup/permission-sets/PermissionSetsListPage.tsx:55-75`) shows the bare number.\n- Picker: `exceptions/PersonalExceptionsSection.tsx:662-665` marks selection with `bg-muted font-medium`, close to hover's `bg-muted/50`.\n\n## Scope\n1. In `SetPeople`, when a set has no position, zero exceptions and holders > 0, show 「N（系统授予）」 / \"N (system grant)\". Other rows unchanged.\n2. Selected picker option: `bg-primary/10` plus a check icon (or a leading accent bar). Keyboard handling and `aria-selected` unchanged.\n\n## Acceptance\n- 管理员 — 完全访问 on a fresh showcase reads 「1（系统授予）」; sets used by positions are unchanged.\n- The selected person in the exception picker is obvious at a glance, in light and dark themes.\n- zh-CN and en copy both present.\n\n## Files\n`ui/packages/app-shell/src/views/setup/permission-sets/PermissionSetsListPage.tsx`, `permissionSetsCopy.ts`, `exceptions/PersonalExceptionsSection.tsx` and tests. (`PermissionSetPage.tsx` belongs to the header card; not touched here.)"
+}

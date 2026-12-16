@@ -1,0 +1,29 @@
+{
+  "number": 41644,
+  "kind": "issue",
+  "title": "card-pick: a sub-issue of a tracking parent another seat holds is listed as a pick for every seat",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T14:13:51Z",
+  "updated_at": "2026-12-16T14:13:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41644",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH7iVRXaYxswSsjo67k\n\nFiling gate: ① product defect with a named location (PM tooling) · Source: fleet\nIf-never-done: fleet-efficiency — a seat claims a topic child that belongs to another seat's lane, then has to release it; three zones of one seat skipped or mis-took such cards on 2026-12-16.\n\n## What happens\n- `scripts/pm/card-pick.mjs --order area:build` (origin/main, 2026-12-16 11:57Z) ranked #41589 first for seat `repo:objectstack@os-yushun`. #41589 is a sub-issue of the tracking parent #41276, whose header and milestone table name `Lane: repo:objectstack@os-steve`, and os-steve's seat post #34584 lists `epic #41276` in its title.\n- card-pick reads a card's sub-issue parent only for the triage-audit check (`h74NeedsParentRead`, around L425-436). It never compares the parent's lane with the calling seat, so the pick is listed for every seat whose `--order` names the area.\n- `label-write.mjs`'s zone-scope check also passed the claim (Scope-match `area:build priority:p2`).\n- Result: oy-build claimed #41589 (comment 7773518099) and released it (7773563525). Sibling zones oy-ux and oy-ai had gone the other way, skipping free `area:*` cards as \"routed\" because a comment named a seat.\n\n## Governing text\n- `references/seat-lifecycle.md` 〈Epic 子树车道〉: 「子专题 = 维护者开的父单 + 里程碑表 + 负责车道」; 「子卡一律 `sub_issue_add` 挂父单、住车道队列」.\n- `references/execution-duties.md` 认领: 「占卡只认 assignee 与未释放的 `Claim:`;交接评论、点名接手席位都不占卡」. The two lines read alone point opposite ways for a topic child. Nothing in 认领 points to the subtree rule.\n\n## Owed\n- [ ] card-pick: for a candidate with a sub-issue parent that is a `tracking` / `pm:epic` card, read the parent's lane (header `Lane:` line, or the milestone-table row) and, when it names another seat, list the card as not a pick (`parent #N lane <seat>`). Read the parent once per run.\n- [ ] One cross-reference line in `execution-duties.md` 认领 pointing to 〈Epic 子树车道〉, so the \"only assignee and Claim hold a card\" reading carries its exception (governed text: a separate domain:skills PR if triage prefers).\n\nRe-check: `node scripts/pm/card-pick.mjs --order area:build --why | grep 41589`\nDedupe: `card-pick parent lane` → 21 hits, none on this; `card-pick sub-issue tracking` → 4 (seat posts only)."
+}

@@ -1,0 +1,32 @@
+{
+  "number": 41583,
+  "kind": "issue",
+  "title": "Setup access overview: \"check a person's access\" is a plain-language dialog, not the developer explain drawer",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-16T09:28:24Z",
+  "updated_at": "2026-12-16T14:02:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41583",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nCategory ③ (maintainer-directed) · Source: topic #41276 (phase-1 acceptance, finding 1) · Follow-up of #41282\n\n## 维护者速读\n- **问题**：访问总览的「查某个人能否访问」打开的是 Studio 原来的开发者解释抽屉：对象要手填 API 名（如 `crm_quote`），结果是英文句子，还引用 ADR-0090 D5、OWD、评估管线。效果图（改动 81）要的是白话弹窗。\n- **本卡做**：新的弹窗（人 / 对象 / 操作下拉 + 可选记录），一句白话回答能不能、来自哪个岗位→权限集、能碰哪些记录；explain 接口只加只读输出字段。「按岗位查看」下拉里同名岗位带来源。访问总览页头不被展开侧边栏按钮压住。\n- **不做**：Studio 的解释抽屉保持不变。\n\n## Phase-1 boundary\n- UI only, except where this card says otherwise. ⛔ No change to authorization evaluation, the security catalog, write gates, cold-boot seals, metadata types or override classification.\n\n## Where this came from\nThe maintainer accepted phase 1 in a running console on 2026-12-16 (showcase example app, fresh database, dev admin, origin/main `c8cc0ae94f`) and directed: 「用fable 分析后立卡交给 steve」. Root causes below come from a Fable read of the merged code, spot-checked by the filing seat.\n\n## Maintainer ruling (2026-12-16, this session)\nQuestion: may phase 1 add read-only OUTPUT fields to the explain response so the dialog can say which records? Answer chosen: 「允许加只读字段」. Authorization paths stay untouched; only values the engine already computes are surfaced.\n\n## Root cause\n- `ui/packages/app-shell/src/views/setup/accessOverview/AccessOverviewPage.tsx:323` mounts `AccessExplainPanel` directly. PR #41509's Acceptance notes record this as a deliberate deviation from the mockup.\n- `packages/spec/src/security/explain.zod.ts` / `packages/plugins/plugin-security/src/explain-engine.ts`:\n  - `allowed`, `layers[].layer`, `layers[].verdict` are structured: enough for 能 / 不能 and a per-layer Chinese reason.\n  - Source chain: `object_crud` contributors carry `via` as a string built by `viaOf` (~3239–3252: `position:<name>`, `direct grant`, `additive baseline (ADR-0090 D5)`, …). Semi-structured.\n  - Which records: record depth `scope` and the OWD model only appear inside English `detail` of the `depth` / `owd_baseline` layers (~3609–3655). No structured field.\n\n## Scope\n1. Server (read-only output only):\n   - `depth` layer: add optional `scope`;\n   - `owd_baseline` layer: add optional `owd { model, effect }`;\n   - contributor: add optional structured `source { kind: 'position' | 'direct' | 'baseline' | 'external_baseline', position? }` next to the existing `via` string.\n   - Regenerate the api-surface baselines. A test pins that `allowed` and every existing field are unchanged for the same inputs.\n2. UI: new `ExplainAccessDialog` in `views/setup/accessOverview/`.\n   - Person picker, object picker by label (with app hint), operation, optional record.\n   - Calls the same `/api/v1/security/explain`.\n   - Renders the mockup's sentences: 「能修改。」 / 「来自：岗位「X」 → 权限集「Y」。」 / 「能修改哪些记录：…」; 「不能…」 with a Chinese reason mapped from `layer` + `verdict`.\n   - No ADR ids, no OWD, no English sentences.\n3. 「按岗位查看」 dropdown (`AccessOverviewPage.tsx:311-318`): when two positions share a label, append the source (`usePositionSourceOf`).\n4. Header: render the shell sidebar-expand slot (`useShellSidebarExpandSlot()`) on the page's first row so the collapsed-sidebar toggle no longer covers the title (`AccessOverviewPage.tsx:272-276`). Precedent: `RecordDetailView.tsx:680`.\n\n## Acceptance\n- Dialog matches mockup screenshot `setup-19-explain-access.png` (evidence branch `evidence/positions-access-redesign` at `51e1b941ab`; deep link `#phase=1&go=ao&modal={\"k\":\"explain\"}`).\n- The object picker never shows an API name. The answer never shows an ADR id, OWD or an English sentence.\n- For three seed cases (allowed via a position; allowed via a personal exception; denied), the dialog's 能/不能 and source equal the server's explain for the same inputs (test pins them).\n- Explain changes are additive optional fields only; existing explain tests pass unchanged; api-surface baselines regenerated.\n- Duplicate position labels in 按岗位查看 are distinguishable.\n- Sidebar collapsed, 800 and 1280 wide: title fully visible.\n- zh-CN and en copy both present.\n\n## Files\n- `ui/packages/app-shell/src/views/setup/accessOverview/` (new `ExplainAccessDialog.tsx`, `AccessOverviewPage.tsx`, `accessOverviewCopy.ts`, tests)\n- `packages/spec/src/security/explain.zod.ts`, `packages/plugins/plugin-security/src/explain-engine.ts`, api-surface baselines"
+}

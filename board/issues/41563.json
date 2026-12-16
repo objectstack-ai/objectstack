@@ -2,8 +2,8 @@
   "number": 41563,
   "kind": "issue",
   "title": "docs(ai/agents.mdx): the \"No chain bound yet\" bullet is false since the D6 chain bound shipped (#40915)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,23 @@
   },
   "labels": [
     "area:ai",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T03:26:42Z",
-  "updated_at": "2026-12-16T04:15:02Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-16T13:05:47Z",
+  "closed_at": "2026-12-16T13:05:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41563",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzh2ua5ZyvGvGnMaTvi\n\nSource: fleet — found while building #41531 (draft PR #41562, os-dev-report 7758058072), the skills twin of this page.\n\n## What is wrong\n\n`content/docs/ai/agents.mdx` l.488–490 on `main` says: \"**No chain bound yet.** Nothing yet stops one agent's answer from starting another agent, or a chain of runs from growing: the bounds ADR-0165 D6 decides (the same agent, a cap on the chain, a rate) are not built.\" PR #41520 (`2f0afd354cc5`, card #40915) shipped the same-agent bound and the cap (5 runs), and a decision that names a person ends the chain; the rate is the host's (☁️). The published page tells a reader the opposite of what the tree does.\n\n## Done when\n\nThe bullet states what is built (same agent never restarted by its own write; cap of 5 runs; a person's named decision ends the chain, an API key keeps it) and what is left to the host (cross-record spread, rate), in the same words as #41531's skills sentence once that merges. Send-back and recall stay untaught until #41533 is ruled.\n\nIf-never-done: shipped-text — the docs page says the chain bound is not built while `main` enforces it.\nRe-check: `git grep -n \"No chain bound yet\" -- content/docs/ai/agents.mdx`"

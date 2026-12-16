@@ -2,8 +2,8 @@
   "number": 41500,
   "kind": "issue",
   "title": "docs(actions): the 'ai' posture table names no status for the two exposure refusals (now 403 PERMISSION_DENIED), and a runtime test comment still says 400",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ai",
     "finding",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T14:37:43Z",
-  "updated_at": "2026-12-15T15:17:50Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-16T14:11:57Z",
+  "closed_at": "2026-12-16T13:26:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41500",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmR2YbKCcYkazniZbpu\n\nFinding (class a, public entry plus a test comment). It is the L1 review's two follow-up nits on PR #41494 (#41371): https://github.com/objectstack-ai/objectstack/pull/41494#issuecomment-7737911493.\n\n**What changed.** PR #41494 (ruling C, 7723524502 on #41371) moved the two `ai`-posture exposure refusals of `dispatchAction` from **400** `VALIDATION_ERROR` to **403** `PERMISSION_DENIED`. These are the `sys_*` action without its own `ai.exposed`, and an action without `ai.exposed: true`. Two texts were not updated with it:\n\n1. **Docs.** In `content/docs/ui/actions.mdx`, the posture table's `'ai'` row (around l.984) lists those two refusals with no status. Every other refusal in that row names its status and code (409 `RESOURCE_CONFLICT`, 428 `ACTION_CONFIRMATION_REQUIRED`, 400 for a client-side action). A host author reading the table can't tell what the exposure refusal answers, and could guess the old 400.\n2. **Test comment.** In `packages/runtime/src/http-dispatcher.test.ts`, the case `run_action refuses a UI-only (modal) action` (around l.4666) has a comment saying the never-exposed modal is refused by the `ai.exposed` gate \"(still a 400, nothing ran)\". It now answers 403. The assertion checks only the sentence, so it stays green, but the comment misleads the next reader.\n\n**Done when.** The `'ai'` row of the posture table names **403** `PERMISSION_DENIED` for both exposure refusals. The test comment says 403, and the test also asserts status 403 and code `PERMISSION_DENIED` if the bridge's rejection carries them.\n\nIf-never-done: agent-facing — a host author building an in-product AI tool on `dispatchAction` reads no status for the exposure refusal and may branch on the old 400.\n\nRelated: #41371, #41494."

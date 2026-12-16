@@ -1,0 +1,34 @@
+{
+  "number": 41639,
+  "kind": "issue",
+  "title": "`os generate view` names no translation key for the view label it adds: in a zh-Hans project `i18n:check` goes red with only the generic hint",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T13:46:22Z",
+  "updated_at": "2026-12-16T13:47:06Z",
+  "closed_at": "2026-12-16T13:47:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41639",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH7iVRXaYxswSsjo67k\n\nFiling gate: ① product defect, reproduced · Source: fleet\nIf-never-done: customer-visible — in a project with a non-`en` locale, `os generate view OBJECT` adds `objects.OBJECT._views.default.label` with no translation, and its output names neither the key nor the file; `i18n:check` goes red.\n\nFound during PR #41634 (card #41053, `os generate object` now prints the missing keys and file); L1-a verdict 7772782620 judged it owes a card. Same mechanism as #41053, one command over.\n\nreach: the #41053 walkthrough (zh-Hans + en Starter) recorded `objects.acme_crm_ticket._views.default.label` as one of the five `i18n:check` errors after `os generate view ticket`; `os generate view` still prints only the generic locale line from `packages/cli/src/utils/generate-locale-hint.ts` (PR #41634 Acceptance notes).\n\n## Work item\n- [ ] After `os generate view`, print the same note `os generate object` prints after PR #41634 (`packages/cli/src/utils/scaffold-translation-note.ts`), filtered to the view label key.\n\nRe-check: `grep -n \"objectTranslationNotes\" packages/cli/src/commands/generate.ts`\nDedupe: `is:issue is:open generate view translation` → 0.\nGrade: priority:p3 · area:build · Bug · size XS — a sweep row."
+}

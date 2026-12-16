@@ -1,0 +1,33 @@
+{
+  "number": 41605,
+  "kind": "pull_request",
+  "title": "feat(ui): row-table badge column maps values to tones",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T10:47:21Z",
+  "updated_at": "2026-12-16T12:39:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41605",
+  "body": "Fixes #41439\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: follow-up #41441\n\n## 维护者速读\n- 用户能看到什么变化：页面作者在行表格积木里把某一列设成徽标格式，每个值就画成灰、蓝、绿、黄、红之一的状态徽标（明暗两套），比如邀请记录的状态列；其他表格一处不变。\n- 为什么做：统一界面规范专题的一张卡，让表格里的状态列不再手拼颜色，沿用上一张卡定下的徽标语气。\n- 出错会怎样：只影响写了徽标格式的列，颜色或文字不对时能直接撤回本改动；元数据里写了五种以外的语气会在保存时被拒并说明原因。\n- 要你做什么：无。\n\n## What changes\n\n- **`row-table` columns gain `format: 'badge'`** (`productBlocks.tsx`). The cell is a `Badge` with the `tone` prop PR #41529 added (ADR-0167 D5), so the colours are the status pair tokens in both themes; nothing new is styled here.\n- **`tones: { value: tone }`** picks each value's colour from exactly `neutral` / `info` / `success` / `warning` / `danger`. A value the map does not name, or a column with no `tones`, draws `neutral`.\n- **Label** comes from the column's optional `enum` map (string or inline translation map), as for `format: 'enum'`; a value the map does not name is drawn as written. A missing, `null` or empty value draws \"—\" and no chip.\n- **Refusals.** The zod column schema (`product-blocks.zod.ts`) refuses a tone outside the five words (`error` included), and `tones` on a column that is not `badge`. It also accepts `enum` on a `badge` column, where it was enum-only before. The block's own reader refuses a non-map `tones` or an unknown tone word with the error panel, the same way it already refuses an unknown `format`.\n- TS mirror (`product-blocks.ts`) and the registry's `columns` input description updated. `sdui.manifest.json` does not list the app-shell blocks, so regenerating it (`node scripts/gen-sdui-manifest-node.mjs`) left it unchanged.\n- Changeset: `@object-ui/types` and `@object-ui/app-shell` minor.\n\n## Tests\n\n- New top-level `describe('row-table badge column (#41439)')` in `rowTable-31856.test.tsx` (5 cases: tone and enum label, unknown value as written in neutral, no maps at all, \"—\" with no chip, refused tone panel). Also a new describe in `product-block-arms-12197.test.ts` (3 cases: accepts, each of the five tones accepted and any other word refused at `tones.a`, `tones` off-badge refused as a `custom` issue at `tones`).\n- Ablation: with the two source files restored to `0814ebe3bb`, all 8 new cases fail (6 + 3 across two runs; the zod refusal cases were tightened until they fail without the change). With the change, all pass.\n\n<details><summary>Focused runs</summary>\n\n- `cd ui && pnpm exec vitest run rowTable-31856, productBlocks-12197, productBlocks-namespace-13301, product-block-arms-12197, zod-mirror-parity`: Test Files 5 passed (5), Tests 154 passed (154)\n- Re-run of `product-block-arms-12197` after tightening: Tests 43 passed (43)\n- `pnpm --filter @object-ui/types --filter @object-ui/app-shell run type-check`: exit 0\n- `dispatch-gates --commands` (40 families, incl. `pnpm --dir ui exec vitest run scripts/`: 173 files passed): all exit 0. `--ran` reconciliation: 40 derived, 40 run, 0 NOT-MEASURED (a derived zero).\n\n</details>\n\n## Screenshots\n\nPlaywright Chromium, deviceScaleFactor 2, console `index.css`, the real `SchemaRenderer` with the real `row-table` and `hero` blocks. The page is a temporary Vite entry under `ui/apps/console`, deleted before commit. It shows five invitation rows: Email (text), Status (badge: accepted success, pending info, expired warning, revoked danger, and an unmapped `bounced` drawn neutral, as written), Role (text) and Sent (datetime). A hero status chip above is the neighbour for comparison.\n\nSaved under `/mnt/project-files/pm/uispec/rowtable-41439/`:\n- `rowtable-badge-desktop-light.png`: 1280px, light\n- `rowtable-badge-desktop-dark.png`: 1280px, dark\n- `rowtable-badge-phone-light.png`: 390px, light\n- `rowtable-badge-phone-dark.png`: 390px, dark\n\nComputed in the browser on every shot: each chip is 12px / 16px / 500, and its background and text are the tone tokens (light success `rgb(220,252,231)`/`rgb(22,101,52)`, dark `rgb(20,52,35)`/`rgb(139,233,175)`, and so on). No page errors. Document scrollWidth equals viewport width at both widths.\n\nQuality lines: ① the table is in a bordered section: pass. ② no actions on this surface: n/a. ③ the list is a table: pass. ④ status is a badge: pass. ⑤ the desktop is a centred column with no large empty band: pass. ⑥ against the neighbour hero chip: same size, weight, pill and token pair: pass. On a phone the four-column table scrolls sideways inside its section (Sent is off to the right). That is the table's existing behaviour and unchanged here.\n\n## Acceptance notes\n\n- **Key name.** The card says \"a column maps value → tone\" and does not name the key. This PR uses `tones` (plural, a map) next to the existing `enum` label map. ADR-0167 D5 names a single-colour input `tone`; a per-value map is a different shape, so it takes the plural. If the maintainer wants another spelling, it is a one-line rename before merge.\n- `enum` on a badge column is optional. A badge column with neither map draws neutral chips of the raw values.\n- Skills docs follow in #41441 (the skills follow-up card for this topic).\n\n## Verification\n\nRead first, by risk:\n1. `ui/packages/types/src/zod/product-blocks.zod.ts`: the `tones` key and the widened `enum` refine.\n2. `ui/packages/app-shell/src/console/blocks/productBlocks.tsx`: `readRowTable` tone checks, `rowTableTone`, `RowTableBadgeCell`.\n3. `ui/packages/app-shell/src/console/blocks/__tests__/rowTable-31856.test.tsx`: the new describe.\n\nTwo-minute check: `cd ui && pnpm exec vitest run packages/app-shell/src/console/blocks/__tests__/rowTable-31856.test.tsx -t 'badge column'`. Expect 5 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DkGurwBAfaQWZEpXwU\n"
+}

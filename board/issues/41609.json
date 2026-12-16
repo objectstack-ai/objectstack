@@ -1,0 +1,37 @@
+{
+  "number": 41609,
+  "kind": "pull_request",
+  "title": "fix(lint): credit the derived row form of a grid with authored inlineColumns",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T11:05:21Z",
+  "updated_at": "2026-12-16T12:18:43Z",
+  "closed_at": "2026-12-16T12:18:41Z",
+  "closed_by": {
+    "login": "os-steve",
+    "id": 317605050,
+    "type": "User"
+  },
+  "merged_at": "2026-12-16T12:18:41Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41609",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9E6jJKn79oX7rsZ7gMqfV1G)_\n\nFixes #41581\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:作者在运行 `os lint` 时,带自定义列的明细表里、只在\"逐行展开表单\"中显示的子字段,不再被误报为\"哪里都没显示\"。\n- 属于明细表布局专题;替编写对象元数据的作者消除一条误报警告。\n- 出错时只会多报或少报一条字段未使用的提示,不影响运行时与数据;可直接撤回。\n- 无\n\n## What changes\n\n`packages/lint/src/validate-field-consumers.ts`, `walkObject`: a placed relationship with authored `inlineColumns` whose form factor resolves to the grid (`inlineEdit: 'grid'`, or anything but `'form'`, which the renderer reads as the grid default) now credits the child's derived row-form fields as drawn (`display`) when `isInlineRowFormOffered({ inlineMode: 'grid', formFields: deriveInlineRowFormFields(child, { relationshipField }), columns: inlineColumns })` is true. This is the same pair of lists objectui's `attachInlineSubforms` (#41566) hands the renderer and the same predicate the renderer asks (#41575). The branch reuses `creditDerivedRowForm` unchanged; no rule is restated.\n\nUnchanged: no `inlineColumns`, or an empty list (the renderer and `hasAuthoredColumns` both read `[]` as no authored columns), still takes the derived-grid branch. A declared `inlineEdit: 'form'` with authored columns still credits only the columns (the provider attaches no derived list there; the boundary pin stays).\n\nDocblocks updated: the file header's row-form bullet, `creditDerivedRowForm` (it can now be fed authored columns, where the predicate does decide), and the new branch's comment.\n\nFixture triage (four existing pins moved because the row form now draws fields they used as controls):\n- `[#20929]`: the control `line.memo` is now `hidden: true` (no derivation draws it), so it stays the \"nothing draws it\" control; what those pins assert (the child is the declaring object) is unchanged.\n- `[#20951]` site 2, \"authored `inlineColumns` replaces the derivation\": split. With `inlineEdit: 'form'` only the named column is credited (as before); with `inlineEdit: 'grid'` the row form credits the rest (new).\n- `[#21091]` position 1, the join-key pin with authored columns: expected verdicts are now `ALL_DRAWN`; the key assertion is unchanged.\n\n## Tests\n\nNew `position 2b` describe in the `[#21091]` block:\n- authored-columns grid (`inlineEdit: 'grid'`, `inlineEdit: true`, and no `inlineEdit` placed by the parent's group) with a row-form field outside the columns: credited;\n- columns equal to the row form by name, in reverse order: `isInlineRowFormOffered` is false and nothing beyond the columns is credited; control with one column fewer: offered and the dropped field credited;\n- default derived grid (also with `inlineColumns: []`): unchanged;\n- declared `inlineEdit: 'form'`: unchanged.\n\n<details><summary>Readings at bdb848fe7e</summary>\n\n- `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-field-consumers.test.ts`: `Tests  218 passed (218)`\n- `pnpm --filter @objectstack/lint test`: `Test Files  276 passed (276)`, `Tests  10915 passed | 5 skipped (10920)`\n- `pnpm --filter @objectstack/lint typecheck`: exit 0 (`check:test-typecheck: OK`)\n- `pnpm --filter @objectstack/lint build`: exit 0\n- Ablation (`scripts/ablation-replace.mjs`, the new branch's condition replaced by `false`, test imports `src` directly so no build leg): `Tests  6 failed | 212 passed (218)`, the six being the new/changed grid pins; restored, blob equal to HEAD and `git diff HEAD` empty.\n- Gates: `node scripts/pm/dispatch-gates.mjs --commands` derived 67 families at `bdb848fe7e`; 65 exit 0; `pnpm check:dual-build-cjs-loads` and `pnpm check:lean-entry-closure` NOT MEASURED (exit 3, PREREQUISITE NOT MET: they load built entry points of packages this diff does not touch; CI builds them). `--ran` reconciliation: `67 derived famil(ies) accounted for — 65 run, 2 NOT-MEASURED`.\n\n</details>\n\n## Acceptance notes\n\n- If-never-done (from the card): authors get a false \"field not shown anywhere\" warning for fields that the row form does show.\n- The boundary pin stays: an authored grid with `inlineEdit: 'form'` opens the child's default object form with no field list, which this rule still does not credit.\n- Out of scope, noted only: the `MetadataProvider.inlineColumnsRowForm-41561` test docblock and ADR-0035's dated note are L2 7765351028's N1 and N2, not touched here.\n\n## Verification\n\nRead first (by risk):\n1. `packages/lint/src/validate-field-consumers.ts`, the new `else if (formFactorOf(field.inlineEdit) !== 'form')` branch in `walkObject`: the mode resolution must match `resolveInlineMode` (`'form'` only for `'form'`).\n2. `packages/lint/src/validate-field-consumers.test.ts`, `position 2b`.\n3. The three triaged fixtures above.\n\nTwo-minute check: `pnpm --filter @objectstack/lint exec vitest run src/validate-field-consumers.test.ts` prints `218 passed`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPcf7n2BxF64fQjVko)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPcf7n2BxF64fQjVko -->\n"
+}

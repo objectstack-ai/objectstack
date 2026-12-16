@@ -1,0 +1,31 @@
+{
+  "number": 41642,
+  "kind": "issue",
+  "title": "Access explain: client type lacks export, and personal exceptions show no grant end date",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-16T14:04:34Z",
+  "updated_at": "2026-12-16T14:14:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41642",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nSource: fleet — mockup departures on PR #41641 (card #41583, epic #41276 phase-1 acceptance), and the dev's out-of-scope finding there. Zone ost-A shipped the dialog without these two, because the data isn't served.\n\n## What is wrong\n\n1. The \"check a person's access\" dialog (mockup item 81) has a 导出 action, but the client-side explain type carries no export operation, so the dialog can't offer it.\n2. The mockup shows an end date on each 个人例外 (personal exception) row. The explain answer doesn't carry the grant's end date, though grants can have one (see #41508).\n\n## Done when\n\nThe explain answer serves the export operation and each direct grant's end date, the client type reads both, and the dialog shows them as the mockup does. Pinned on both sides.\n\nIf-never-done: admins can't see when a person's exception expires, and can't use the export the mockup promises.\nRe-check: `git grep -n \"explain\" -- packages/client/src ui/packages/app-shell/src/views/setup`"
+}

@@ -1,0 +1,39 @@
+{
+  "number": 41612,
+  "kind": "pull_request",
+  "title": "fix(mcp)!: the MCP delete tools refuse an AI service account acting on nobody's behalf",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T11:25:03Z",
+  "updated_at": "2026-12-16T13:41:53Z",
+  "closed_at": "2026-12-16T13:41:50Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-16T13:41:50Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41612",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67xFu7nv3DYhgzM3x8pJkv8QW)_\n\nThe MCP `delete_record` and `delete_records` tools refuse an AI service account acting on nobody's behalf, whatever the call sends. No card: a maintainer-decided order.\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 以 AI 服务账号自身身份（不代表任何人）连接 MCP 的 AI，调用删除单条或批量删除工具时一律被拒绝、什么都不删，即使它自己带上确认；人本人、代人操作的 AI、以及 REST 删除都不变。\n- 把 AI 服务账号「不能替自己确认」这条既有规则延伸到 MCP 的两个删除工具（维护者 12 月 16 日的决定）。\n- 碰到的只有用 AI 服务账号密钥做无人值守删除的任务：它们收到明确的拒绝，数据不动；撤销本 PR 即恢复原样。\n- 请审批合并（含受管的 ADR 文件和破坏性变更，需维护者审批）。\n\n## What changes\n\n- **The rule.** Both MCP delete tools ask who the call runs as before anything else (`packages/mcp/src/delete-caller-gate.ts`). An AI service account acting for itself (`principalKind: 'agent'`, no `onBehalfOf`) is refused with `run_action`'s refusal for such an account: `428 ACTION_CONFIRMATION_REQUIRED`, `details.reason: 'service_account'`, nothing read or deleted, `confirm: true` or not. The message prescribes no retry.\n- **Unchanged:** a person and an agent acting for a person keep the `confirm: true` gate exactly as before; REST `DELETE /api/v1/data/...` is outside both gates, for the account too.\n- **The principal fact, from both bridges.** `McpDataBridge` gains the optional `callerPrincipal()` (type `McpCallerPrincipal`, exported), read from the context the host admitted, never from the request: the runtime's HTTP bridge (`packages/runtime/src/domains/mcp.ts`) and the stdio bridge (`packages/mcp/src/stdio-data-bridge.ts`) supply it.\n- **Decision 1, a bridge that cannot supply the fact:** fails closed for the two delete tools only. No `callerPrincipal`, or an `undefined` answer, refuses every call to either tool `501 NOT_IMPLEMENTED` with nothing read or deleted; every other tool is unaffected. A throw from the member (a revoked stdio key) is answered as that bridge's error, as today.\n- **Decision 2, the `delete_records` preview:** not served to such an account. Its call is refused before the selection is read, with no `preview`: the preview exists for a person to approve a confirmed call, which this caller cannot make.\n- **Text:** both tool descriptions carry one sentence stating the rule (`DELETE_AI_SERVICE_ACCOUNT_REFUSED`), as do the served `SKILL.md` and the Console's mirror of it; `content/docs/ai/connect-mcp.mdx` states it; the `ActionConfirmationRequiredDetails` docblock in `@objectstack/spec/contracts` no longer says the delete gate never sets `reason`; an add-only dated note on ADR-0011 records the decision its **Bounds** line waited for.\n- `mcp-http-tools.ts` is over 1,000 lines, so the gate lives in the new sibling module and the tools file only calls it.\n- Changeset: `patch` on `@objectstack/mcp`, `@objectstack/runtime`, `@objectstack/spec`, `@object-ui/console`, with the BREAKING banner and `adr-0087: not-required (no-migration-prescription)`.\n\n## Tests\n\n- `packages/mcp/src/mcp-delete-records.test.ts`, new describe (11 cases): the account is refused on both tools, confirmed and unconfirmed, over the per-request HTTP server and over the long-lived server stdio serves; nothing read or deleted, no preview. Controls: a person and a delegated agent keep today's gate (refused without the member, preview on the bulk tool, deleted with it). A bridge that omits the member or answers `undefined` fails closed on both tools while a read tool still answers. Both descriptions and the served skill carry the sentence.\n- `packages/mcp/src/__tests__/stdio-agent-account.test.ts` (+2): through the real stdio key admission, an account key's bridge answers `{ principalKind: 'agent' }`, a person's `{ principalKind: 'human' }`.\n- `packages/runtime/src/domains/mcp-delete-caller-principal.test.ts` (5): the runtime's real HTTP bridge under the real tool layer; the projection agrees with `isAiServiceAccountCaller`; the account's confirmed calls never reach the protocol; a person's and a delegated agent's confirmed `delete_record` reach `deleteData`.\n- `packages/qa/dogfood/test/mcp-delete-record-confirmation.dogfood.test.ts` (+3): on the booted showcase, a registered account key holding a delete grant on its own notes is refused by both tools with `confirm: true` over the live `/api/v1/mcp` route and its record stays; the same key's REST `DELETE` deletes it.\n- Fake bridges in seven existing mcp test files now name a person as their caller; the `tools/list` weight ceiling rises 39,300 → 39,510 (39,271 bytes before, 39,503 after; the two descriptions' sentence is the whole delta); the write-response tripwire and the stdio member ledger classify `callerPrincipal`.\n\n<details><summary>Ablation and runs</summary>\n\n- Ablation (the gate's account verdict replaced by \"proceed\", via `scripts/ablation-replace.mjs`, restored to the HEAD blob): mcp 6 of 11 new cases red, runtime 2 of 5 red; every control and fail-closed case stayed green. On the live dogfood stack (mutation proven in `dist/` by `ablation-dist-preflight`, then restored and proven absent): 2 of 3 new cases red, the REST control green.\n- `@objectstack/mcp` full suite: 89 files, 1,706 passed, exit 0.\n- `@objectstack/runtime`: 708 files, 17,882 passed, 35 skipped, exit 0.\n- dogfood file on head: 7 of 7 passed.\n- `pnpm --filter <pkg> run typecheck`: mcp, runtime, dogfood, spec, exit 0 each.\n- Derived gate families (`dispatch-gates.mjs --commands`, 126 commands): 126 of 126 exit 0. Five needed a prerequisite first and were re-run: `check:skill-examples` and `check:dual-build-cjs-loads` after building client-react, studio and scenarios; `check:query-options-erasure` and `ui` `vitest run scripts/` with a longer timeout (the latter at 2 workers); `check-plugin-teardown-shape --self-test` after fetching its pinned fixture commit.\n\n</details>\n\n## Acceptance notes\n\n- Census of in-repo callers that delete over MCP as an AI service account (examples, scenario cards, dogfood, hotcrm): 0 outside this PR's own dogfood case.\n- Title carries `!`: the seat adds `needs:dogfood-battery`.\n\n## Verification\n\nTwo minutes: `pnpm --filter @objectstack/mcp exec vitest run src/mcp-delete-records.test.ts -t \"AI service account\"` — 11 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01J8VVAjUcYKmd2e9uiHnJWM)_\n"
+}

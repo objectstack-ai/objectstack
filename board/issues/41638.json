@@ -1,0 +1,30 @@
+{
+  "number": 41638,
+  "kind": "issue",
+  "title": "tool-record door: a record bound to a script action of an environment-authored package answers 404 \"Action … not found\" (the action door runs it)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-16T13:40:04Z",
+  "updated_at": "2026-12-16T14:14:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41638",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFiled by the cloud seat from the L2 of cloud PR #5840 (cloud#5604), finding S1. Cloud accepts the limit for now (it fails closed); cloud wires nothing new once this lands beyond a pin move.\n\nMeasured at pin b9bcc375 on cloud's hosted rig\n(`packages/objectos-runtime/src/assistant-api-action-door.e2e.test.ts`, cloud\nPR for #5604): package `com.acme.notes4351` installed through\n`protocol.installPackage` (namespace `mz`), object `mz_note` with script\naction `ping_note` (`body: { language: 'js', source: … }`, `ai.exposed`),\npublished through `saveMetaItem` + `publishPackageDrafts`. A tool record of\nthat package bound to `{ type: 'action', objectName: 'mz_note', name:\n'ping_note' }`:\n\n- `dispatchAction` (host kernel + environment) runs `ping_note`: 200, one\n  invocation row;\n- `dispatchToolRecord` (host kernel + environment, or the environment's own\n  kernel) for the record answers `404 RESOURCE_NOT_FOUND \"Action 'ping_note'\n  on object 'mz_note' not found\"`. The same for a confirmed call of a gated\n  script action after approval.\n\nA record bound to a same-origin `api` action of the same package runs (200).\n\nLikely cause (read, not proven): `forwardAction` passes\n`declaration.packageId` from the merged listing (the stored row's\n`_packageId`), and `executeRegisteredAction` then asks the engine for that\npackage's handler (`executeAction(obj, key, ctx, { packageId })`), while the\nbody handler of a stored (authored) action is registered without that package;\nthe action door's `resolveRouteActionDeclaration` resolves a coordinate the\nhandler is registered under.\n\nDone when: a record bound to an authored package's script action runs through\n`dispatchToolRecord` as `dispatchAction` runs the action; a test in\n`tool-record-door` with a stored script action."
+}

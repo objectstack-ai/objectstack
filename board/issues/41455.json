@@ -13,18 +13,18 @@
   "labels": [
     "area:ai",
     "finding",
-    "pm:blocked",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T09:55:58Z",
-  "updated_at": "2026-12-15T10:15:50Z",
+  "updated_at": "2026-12-16T13:56:08Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41455",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmTTLQZUCz7ZpknTgG4\n\n## Problem\n\nPR #41423 (#41386, ruling 7720512413: 「元数据明确写了合计的才合计」) removes the derived running total of the master-detail inline grid. A totals line, and the Subtotal / Tax / Total stack, is drawn only where it is declared: `inlineAmountField` on the child's relationship field, or `amountField` on a master-detail entry. Two published skills sentences become false once it merges (L1 7730745416):\n\n- `skills/objectstack-data/rules/relationships.md` (~:227) calls `inlineAmountField` an \"optional override\". It is now the only way a master-detail grid gets a total.\n- `skills/objectstack-ui/rules/list-views.md` (~:396-398) says the live Subtotal → Tax → Total stack is \"derived from the DATA MODEL\". It is drawn only where declared.\n\n## Ask\n\nRestate both sentences to the ruled rule, and show `inlineAmountField` in the relationship example where a total is wanted.\n\n## Done when\n\n- Both skills say a total is drawn only where declared, with no derived column.\n- The skills gates (token ratchet, examples, refs) are green.\n- It lands after #41423 merges.\n\n## Routing\n\n- Business reason: an author following the skills ships an order-lines grid and expects a total that no longer appears.\n- Related: #41386, PR #41423, ADR PR #41443, #41075. `skills/**` is governed."

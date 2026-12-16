@@ -1,7 +1,7 @@
 {
   "number": 39128,
   "kind": "issue",
-  "title": "[PM seat] repo:objectstack@os-bill — ⏳ vacant",
+  "title": "[PM seat] repo:objectstack@os-bill — 🟢 os-bill · area:package",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -13,16 +13,18 @@
   "labels": [
     "pm:seat"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-02T11:52:49Z",
-  "updated_at": "2026-12-13T09:02:51Z",
+  "updated_at": "2026-12-16T09:13:27Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 23,
+  "comments": 24,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39128",
-  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6Cbtt6vjBpQKyfTxCm7\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@os-bill`** (the whole-repo lane). Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — ⏳ vacant\n\n- **Previous PM:** `os-bill` · session `session_01Utp6Cbtt6vjBpQKyfTxCm7` · seated 2026-12-13T05:00Z on the maintainer's 「你继续 处理 area:fleet p1 p2 任务」 · clocked out 2026-12-13T09:02Z: the `area:fleet` p1/p2 queue holds no workable card (#40357/#40358 are triage's, #36646 waits the Monday shard refresh, #41067 is built late in its week). `check-handover` read clear.\n- **Mailbox:** PR #41150 closed at clock-out. **Patrol:** `trig_01Fx4KeT3EAurexYGg4Vm8i9` deleted. Lease table empty (zone fleet-1213 closed, no claim, no open PR).\n- **This tenure:** PR #41160 (#39766 sweep round 6) merged `4c034f1c20`, card released 7667953776; PR #41154 (#41134 items 1–3) merged `07cfe3ba6e`, card released 7668568338 to the triage seat for item 4.\n- Re-seating this account: read this post first, then reopen a mailbox.\n\n## Lease table\n\n| Zone | Area | Paths | Thread session |\n|---|---|---|---|\n| — | — | — | — |\n\n## Inheritance ledger\n\n- **In flight:** none. No open PR is carried by this seat.\n- **Decision box** (`needs-user-decision`, the next seat runs a claude-fable-5-2 analysis first): #40898 (forced first-login password change re-asks the temporary password).\n- **Released to `pm:queue` with `Release:` / `Resume-from:` lines:**\n  - #39801: P1b waits on #40791, and P4b is left.\n  - #40859: empty-instance sign-in. Resume from the zone's branch; a security-tier L2 is owed when it resumes.\n  - #40331: the ruled design is recorded on the card; the WIP patch is in the zone's files, and the relabel waits on #39417.\n  - #39802: PR1 settings copy is left.\n  - #40303: items 6, 7 and 12 are left; item 7 is ruled.\n  - #39047: item 11 step 2 and a copy nit are left.\n  - #39768, #40601, #40364, #40358, #40357, #39664.\n- **Follow-up cards filed this tenure, in `pm:queue`:** #40922 (own-sessions view, needs a shape choice), #40923 (#40866 follow-ups), #40877, #40899, #40900, #40908, #40845, #40836, #40819, #40818, #40816, #40815, #40813.\n- **Waiting on others:** #40742 waits on #40824 (p0, held by another seat).\n- **Rulings recorded this tenure** (on their cards): #40808 b′, #39047 all seven items, #40331 C, #40303 items 7 and 3, #35844 C, #40542, #39798 D1/D2, #40328.\n- **Hot-file serial queue:** empty.\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n"
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXDyfHWXMfoHF3m4A4\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@os-bill`** (the whole-repo lane). Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — 🟢 os-bill\n\n- **PM:** `os-bill` · session `session_01Utp6CXDyfHWXMfoHF3m4A4` · seated 2026-12-16T09:06Z on the maintainer's 「重开座位，接 area:package p1 p2」 (Successor-of `session_01Utp6Cbtt6vjBpQKyfTxCm7`, whose clock-out left the post vacant). Intake: **`area:package` p1/p2**. This thread is seat and zone `ob-package` at once (queue below the split threshold).\n- **Mailbox:** PR #41579 (head `claude/project-thread-vxklg9`, empty commit). **Patrol:** `trig_015XvzsHcpT2o97yKLAjCMg3 · 10 */2 * * *` — every 2 h: the platform floor is 1 h and 60–70 min is the costliest cache gap (maintainer 2026-11-12 rule 3); in-flight PRs wake the seat by subscription.\n- Effort: seat session runs at the default judgment tier (medium).\n\n## Lease table\n\n| Zone | Area | Paths | Thread session |\n|---|---|---|---|\n| ob-package | area:package p1/p2 | card-scoped: no path root leased; each claim names its `File surface:` and passes `check-handover --inflight` + `overlap-check` (shares the area with os-tesla `ot-package`) | session_01Utp6CXDyfHWXMfoHF3m4A4 (this seat) |\n\n## Inheritance ledger\n\n- **In flight:** none at seating.\n- **Decision box** (`needs-user-decision`, the seat runs a claude-fable-5-2 analysis first): #40898 (forced first-login password change re-asks the temporary password).\n- **Released to `pm:queue` by the previous tenure with `Release:` / `Resume-from:` lines:** #39801, #40859, #40331, #39802, #40303, #39047, #39768, #40601, #40364, #40358, #40357, #39664 (details in the previous body's history and on each card).\n- **Waiting on others:** #40742 waits on #40824.\n- **Hot-file serial queue:** empty.\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n"
 }

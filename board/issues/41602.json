@@ -1,0 +1,30 @@
+{
+  "number": 41602,
+  "kind": "issue",
+  "title": "No one-button notice: a confirm dialog's title is the action label and it always draws 取消",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-16T10:40:38Z",
+  "updated_at": "2026-12-16T11:15:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41602",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFound on the cloud#5744 staging walk (build f1c60011), read at pin b9bcc375; the cloud page cannot express it in metadata, so cloud#5799 records the gap and does not work around it. Requested for this seat by the maintainer via director#1 (cloud#5744 comment 7766073741).\n\n**Where:** `ActionRunner.confirmOptions` sets `title` AND `confirmText` from `action.label`;\n`ActionConfirmDialog.tsx:65-78` always draws `AlertDialogCancel` beside the confirm button.\n\n**Seen:** cloud 我的组织 「创建组织」 at the account's limit is a `url` action with `confirmText` (the reason,\nshown before any input) and label 「知道了」 (`organization-switch.page.ts` `CREATE_REFUSED.contact_support`).\nThe dialog is titled 「知道了」 with two buttons, 「取消」 and 「知道了」.\n\n**Ask:** an action may declare a notice that is only acknowledged: its own title (for example\n`confirmTitle`, translated like `confirmText`) and one button (for example `acknowledgeOnly: true`, the\nbutton labelled by `submitText`/the label, no cancel).\n\n**Acceptance:** cloud can draw 「创建组织」 as the title, the sentence, and one 「知道了」."
+}

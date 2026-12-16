@@ -1,0 +1,31 @@
+{
+  "number": 41620,
+  "kind": "issue",
+  "title": "relatedLists '*': anchors to remainder-only lists read as missing; Studio draws '*' as a bare chip",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-16T11:52:42Z",
+  "updated_at": "2026-12-16T12:15:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41620",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nSource: fleet — nits N1 and N2 of contract review 7768085241 on PR #41510 (card #41411, layout topic #41407).\n\n## What is wrong\n\n1. When an object-extension place entry anchors (`after` / `before`) on a related list that the owner draws only through the `'*'` remainder entry, the anchor reads as missing. The extension list then lands at the `'*'` position (the seat ruled foreign unanchored lists go before `'*'`) instead of beside the list it names.\n2. In the metadata-admin widgets (`RelatedListNameEntries` in `widgets.tsx`), the `'*'` entry renders as a bare `*` chip, with no \"Remaining lists\" label, so authors can't tell what it means.\n\n## Done when\n\nAn anchor naming a remainder-drawn list resolves next to that list (runtime and objectql fold agree, pinned). The Studio entry editor labels `'*'` in words, in every shipped locale.\n\nIf-never-done: extension authors who anchor on a list the owner never named explicitly see their list jump to the remainder position, and Studio shows an unexplained `*`.\nRe-check: `git grep -n \"'\\*'\" -- ui/packages/plugin-detail/src packages/objectql/src`"
+}

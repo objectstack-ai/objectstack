@@ -1,0 +1,32 @@
+{
+  "number": 41617,
+  "kind": "pull_request",
+  "title": "fix(ui): record page banner draws severities in the alert block's status colours",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T11:47:30Z",
+  "updated_at": "2026-12-16T12:13:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41617",
+  "body": "Fixes #41553\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：记录页顶部横幅（四种提示级别）改成和页面提示条同一套状态色，明暗主题、桌面与手机都一致；去掉彩色描边，保留各级别图标。\n- 为什么做：属于「统一设计系统」专题，横幅原来用原始调色板，与提示条颜色不一致，深色主题下差异最明显。\n- 出错会怎样：最坏是横幅颜色显示不对，内容、按钮和关闭功能不受影响，回退这一个改动即可恢复原样。\n- 要你做什么：合并前看下方明暗 × 桌面手机的前后对比截图。\n\n## What changes\n- `ui/packages/plugin-detail/src/renderers/record-alert.tsx`: the `record:alert` banner no longer carries its own raw palette classes (blue / amber / emerald / destructive, with `dark:` variants and coloured borders). It reads the alert block's severity map and passes `variant={null}`, exactly as the `alert` block does (ADR-0167 D5), so a banner and a block with the same `severity` draw the same F1 status pair (`error` in `danger`). The per-severity icon stays; the map already colours it with the pair's foreground. The local table keeps only the icon per severity. The banner also carries `data-severity`, as the block does.\n- `ui/packages/components/src/renderers/data-display/alert.tsx`: `SEVERITY_CLASSES` is exported; `ui/packages/components/src/index.ts` re-exports it from the package root as `ALERT_SEVERITY_CLASSES` (one line; the package publishes only its root entry). The root name is prefixed because the package root holds many renderers' exports and a bare `SEVERITY_CLASSES` there would not say whose severities they are.\n- Border: transparent, following the block. In the screenshots below the filled tone keeps a clear edge against the record page background in both themes, so no outline was added back.\n- `ui/scripts/ui-style-baseline.json`: the ratchet entry for `record-alert.tsx` (16 raw status colours) is removed by `node scripts/ui-style-ratchet.mjs --shrink`; it was the only entry the shrink touched.\n- Changeset: `@object-ui/plugin-detail` and `@object-ui/components`, patch.\n\nFiles to read first, by risk:\n1. `ui/packages/plugin-detail/src/renderers/record-alert.tsx`: the `Alert` element (variant null, shared map) and the trimmed `SEVERITY_STYLES` table.\n2. `ui/packages/components/src/index.ts`: the one new root export.\n3. `ui/packages/plugin-detail/src/renderers/__tests__/record-alert.test.tsx`: the new per-severity pin.\n\n## Tests\n<details><summary>Focused suites, head 4bf319eabb</summary>\n\n- `npx vitest run --root ui --maxWorkers=2 packages/plugin-detail/src/renderers/__tests__/record-alert packages/components/src/__tests__/alert-severity`: 10 files, 92 tests passed (exit 0).\n- New pin in `record-alert.test.tsx`, one case per severity: the banner's classes contain every class of the block's map entry, the literal tone pair (`bg-TONE-subtle`, `text-TONE-subtle-foreground`, the icon colour class, `border-transparent`; `error` checked as `danger`), no raw blue/amber/emerald/destructive class, `variant` handed down as null, and `data-severity` set.\n- The two old `toMatch(/amber/)` pins (`record-alert.test.tsx`, `record-alert.degenerateProperties.test.tsx`) now assert `bg-warning-subtle` + `text-warning-subtle-foreground`; the first also asserts no `amber`.\n- Reverse check: with `record-alert.tsx` restored to the base commit (tests at head), 6 tests went red (the 4 new per-severity cases + the 2 updated warning pins), 29 passed; the file was restored to HEAD after and its hash matched the HEAD blob.\n- `type-check` (`tsc --noEmit && tsc -p tsconfig.test.json`) in `@object-ui/components` and `@object-ui/plugin-detail`: exit 0, after building the dependency closure (`--filter '@object-ui/plugin-detail^...'`).\n- `pnpm --dir ui exec vitest run scripts/` (includes the ui-style ratchet gate): 173 files passed, 2 skipped; 5233 tests passed (exit 0).\n- NOT MEASURED: the full `@object-ui/plugin-detail` package suite, which did not finish inside the 10-minute cap on the shared box. CI's Test UI runs it.\n</details>\n\n## Screenshots\nBefore and after, the real `RecordAlertRenderer` beside the real `alert` block at the four severities, rendered through the Console's Vite dev server (a scratch page, not committed), DSF 2. Files: project files `pm/uispec/banner-41553/`.\n- `before-desktop-1280-light.png`, `after-desktop-1280-light.png`: desktop 1280, light.\n- `before-desktop-1280-dark.png`, `after-desktop-1280-dark.png`: desktop 1280, dark. Before: near-black banner with a coloured outline beside a filled block. After: the same fill as the block.\n- `before-phone-390-light.png`, `after-phone-390-light.png`: phone 390, light, banner and block stacked per severity.\n- `before-phone-390-dark.png`, `after-phone-390-dark.png`: phone 390, dark.\n\nUI quality self-check: ① each notice sits in its own filled box, pass; ② no actions in these states, not applicable; ③ not a list, not applicable; ④ severity reads from tone and icon, pass; ⑤ no large empty area at desktop width beyond the page below the notices, pass; ⑥ matches the neighbouring alert block, which is the point of the card, pass. The Opus look check the card asks for is the seat's to link here.\n\n## Acceptance notes\n- The banner stays a few pixels taller than the block, and its text wraps earlier on phone. That comes from the banner's own layout (right padding kept for the dismiss button, the body paragraph wrapper), not from colour. The card scopes layout out, so it is unchanged.\n- `Clause-②`: the claim says `no`; this body says `yes (widening)` because the diff adds a public export to `@object-ui/components`. The seat confirms.\n\n## Verification\nTwo-minute check: `cd ui && npx vitest run --root . packages/plugin-detail/src/renderers/__tests__/record-alert.test.tsx`. You should see every case pass, including four `draws severity … in the alert block's … status pair` cases.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DkGurwBAfaQWZEpXwU\n"
+}

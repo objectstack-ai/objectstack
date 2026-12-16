@@ -1,0 +1,36 @@
+{
+  "number": 41623,
+  "kind": "pull_request",
+  "title": "docs(ai/agents): the chain-bound bullet states what ADR-0165 D6 built",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T12:25:40Z",
+  "updated_at": "2026-12-16T13:05:02Z",
+  "closed_at": "2026-12-16T13:04:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-16T13:04:59Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41623",
+  "body": "Fixes #41563\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 读 AI 智能体文档页的开发者,在\"记录变更时运行智能体\"一节看到的说法由\"连锁运行尚无上限\"改为\"已有上限\":同一智能体不会被自己的写回再次触发,一条连锁最多五次运行。\n- 属于智能体记录触发器的文档收尾,替读文档的人纠正一句与平台实际行为相反的话,并与技能包里已合并的同一句保持一致。\n- 只改文档文字,若措辞有误,读者只会读到不准确的说明,不影响任何运行行为,可直接撤回。\n- 无\n\n## What changes\n\n`content/docs/ai/agents.mdx`, section \"Running an agent when a record changes\": the bullet **No chain bound yet** claimed the ADR-0165 D6 bounds were not built. Main enforces them, so the bullet now reads **A chain of runs is bounded** and states, in the same words as the merged skills twin (`skills/objectstack-ai/references/agents.md`, PR #41562):\n\n- built: a run's own write (directly or through a hook, flow or approval step) never restarts that agent; another agent may run, up to five runs per chain; a stopped save is handed to the deployment's background runner as a refusal; a decision that names a person (signed-in session or action link) ends the chain, one by API key keeps it; per-edit cost of two agents answering each other is up to ten runs (two chains of five).\n- left to the deployment: a chain that spreads across records, the per-record rate, any budget.\n\nWording deltas from the skills sentence: \"the host\" reads \"the deployment's background runner\" / \"the deployment's\" (the vocabulary this page already uses), and the skills-only cloud glyph is dropped. Send-back and recall are not taught (that ruling is still open).\n\nSweep: no other sentence on the page claims the bound is unbuilt (`git grep -n -i \"not built|no chain|not yet\"` leaves only the unrelated switch-off callout).\n\n## Tests\n\nNumbers checked against the tree, not the card: `AGENT_CHAIN_MAX_RUNS = 5` (`packages/spec/src/contracts/agent-run-dispatcher.ts`); \"one edit is ten runs and two refusals by the cap\" (`packages/triggers/trigger-record-change/src/agent-record-trigger.test.ts`); session / action link ends the chain, API key keeps it (`packages/core/src/security/agent-chain.test.ts`). Docs-only diff: no code test owed.\n\n## Acceptance notes\n\nNone.\n\n## Verification\n\nRead first: `content/docs/ai/agents.mdx` around the \"A chain of runs is bounded\" bullet (the only hunk).\n\nTwo-minute check: `git grep -n \"No chain bound yet\" -- content/docs/ai/agents.mdx` returns nothing; the new bullet matches the skills sentence.\n\n<details><summary>Local gates at f65f046c</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 46 families; all 46 ran and exited 0 (four first exited 3 on missing builds of lint / formula / client-react, then 0 after building them). `--ran` reconciliation: 46 derived, 46 run, 0 NOT-MEASURED, 0 UNRUN. Docs-only, no published package touched: `skip-changeset`.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHA8qx4y6MqPfha3rWb\n"
+}

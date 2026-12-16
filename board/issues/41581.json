@@ -1,0 +1,36 @@
+{
+  "number": 41581,
+  "kind": "issue",
+  "title": "Lint undercounts the row-form fields of a grid with authored inlineColumns",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "finding",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-16T09:17:26Z",
+  "updated_at": "2026-12-16T12:19:39Z",
+  "closed_at": "2026-12-16T12:18:43Z",
+  "closed_by": {
+    "login": "os-steve",
+    "id": 317605050,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41581",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nSource: fleet — nit N3 of contract review 7765351028 on PR #41575 (card #41570, layout topic #41407).\n\n## What is wrong\n\nSince #41566, a grid with authored `inlineColumns` keeps a row form for the child fields that are not in its columns, and #41575 offers that form by name. The field-consumer lint (`validate-field-consumers.ts`, near l.1340) still counts only the columns as the grid's consumers, so a child field reachable only through the row form reads as unconsumed.\n\n## Done when\n\nThe lint counts the row-form fields of a grid with authored `inlineColumns` the same way the runtime offers them, pinned with one case for the authored-columns grid and one for the default grid.\n\nIf-never-done: authors get a false \"field not shown anywhere\" warning for fields that the row form does show.\nRe-check: `git grep -n \"inlineColumns\" -- packages/*/src/**/validate-field-consumers.ts`"
+}

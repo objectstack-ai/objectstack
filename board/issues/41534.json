@@ -2,8 +2,8 @@
   "number": 41534,
   "kind": "issue",
   "title": "ADR-0164 D6 修订：一次运行可写一条记录的最多 5 个字段（cloud#5023）",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "hotlong",
@@ -12,18 +12,23 @@
   },
   "labels": [
     "area:ai",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-15T21:23:29Z",
-  "updated_at": "2026-12-15T22:18:35Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-16T11:40:28Z",
+  "closed_at": "2026-12-16T11:28:13Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41534",
   "body": "## 背景\n\nADR-0164 D6 规定“A run writes one field of one record, or nothing”，写回类型限 text、textarea、markdown。需求排第一的线索打分、分类要写选项和数字，单个文本字段做不了。父专题 objectstack-ai/cloud#5023。\n\n主防线在多字段下不变：平台写，模型不拿写工具，写入目标在发布时固定。新增风险只有一个：记录里的文字能让 agent 在允许的值里替攻击者选一个，而选项、数字、布尔会驱动流程分支。\n\n## 方案\n\n在 `docs/adr/0164-customer-agents.md` 的 D6 两条原句（第 145、146 行）之后加一条带日期的 Note（照第 167 行的做法）。这两条原句不动，Note 声明取代它们：\n\n```\n> **Note (2026-12-15, #41534).** This replaces \"one object and one field\", \"not a text field\" and \"A run writes one field of one record, or nothing\" above.\n> - A declared set of targets. `writeBack` names one object and at most five of its fields, each of type\n>   text, textarea, markdown, number, boolean or single-value select. Publish refuses a select that is\n>   multi-value or that declares no inline options, and a number that declares no min and max.\n>   A select target may narrow the values a run may write.\n> - The platform writes. The model answers with one value per declared field and is handed no tool that\n>   writes. A run writes the declared fields of one record in one write, or nothing: a value the field or\n>   the narrowing refuses fails the run and nothing is written. A text value longer than the field's\n>   maxLength is cut to fit, as before; no other value is altered.\n> - What record content can do. Text hidden in a record can choose any value the definition allows. It\n>   cannot add a field, write a value outside the allowed set, or touch another record.\n```\n\n连带改字（只改单字段措辞，不改含义）：\n- ADR-0164：标题、TL;DR 第 7 条（第 53 行）、第 66 行“one field out”、第 134 行、D6 小标题（第 141 行）、第 185 行“one text field”、第 210 行、第 229 行“one declared field”。\n- 第 186 行（第 7 点）不变：运行记录不存值。\n- ADR-0165：D2 第 5 条（第 86 行）“something other than the write-back field changed”改成“写回字段集合之外有变化”；TL;DR 第 2 条（第 25 行）和 D6（第 210 行）的同一句跟着改。否则 agent 写多个字段会重新触发自己。\n\n引用共享 `picklist` 的 select 第一版拒绝，只收内联 options：共享选项表在 agent 发布后还能改，允许值会在没人重新发布的情况下变宽。\n\n安全论证的口径：注入测试是概率性的，只作回归，不写进安全论证。防线是允许值的范围。\n\n## 不做\n\n- 写关联记录、多条记录、多值 select、lookup。\n- 给模型写工具。\n\n## 验收\n\n- ADR-0164 D6 下有带日期的 Note，第 145、146 行原句未动。\n- 上列各处不再出现“one field”“one text field”“one named field”。\n- ADR-0165 第 25、86、210 行已改成字段集合。\n- 本卡只改文档，规范和运行时在 #41535 和 objectstack-ai/cloud#5805。\n\n## 依赖\n\n- 受治理文件，由 Jack 手合。\n- 后续：#41535（规范与面板），objectstack-ai/cloud#5805（运行时）。\n\n## 规模\n\nS。\n"
