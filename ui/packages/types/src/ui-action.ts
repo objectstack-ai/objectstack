@@ -28,7 +28,9 @@ import type {
   ActionParamSchema as SpecActionParamSchema,
   ActionType as SpecActionType,
 } from '@objectstack/spec/ui';
-import { FieldType as SpecFieldTypeEnum } from '@objectstack/spec/data';
+// `FieldType` is `z.enum(FIELD_TYPES)`; the list is read from its zod-free home
+// so this first-load module does not reach the `data` schema graph (#40029).
+import { FIELD_TYPES } from '@objectstack/spec/browser-safe';
 import type { FieldType as SpecFieldType } from '@objectstack/spec/data';
 
 // ============================================================================
@@ -510,10 +512,10 @@ export type ActionParamFieldType = SpecFieldType;
  * the alias above with a restated literal union (which is exactly how the 16-member
  * fork got there). This array is what the guard in
  * `__tests__/spec-derived-unions.test.ts` pins by identity against
- * `FieldType.options`, so a hand-listed copy fails. It is also the list a
+ * `FIELD_TYPES`, the array `FieldType` is built from, so a hand-listed copy fails. It is also the list a
  * param-type dropdown should render.
  */
-export const ACTION_PARAM_FIELD_TYPES = SpecFieldTypeEnum.options;
+export const ACTION_PARAM_FIELD_TYPES = FIELD_TYPES;
 
 /**
  * Param-only `type` spellings objectui still resolves that the spec's
