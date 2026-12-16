@@ -5,7 +5,8 @@ import type { QueryAST, SortNode, AggregationNode, DroppedFieldsEvent } from '@o
 // zod-free `./browser-safe` entry, each the same object its home subpath
 // serves: a value import from `/api`, `/data` or `/kernel` puts that whole
 // schema graph and zod on the first load of every browser app built on this
-// SDK. The realtime event schemas load on demand (`realtime-api.ts`).
+// SDK. The realtime event schemas are the one static `/api` value import left
+// (`realtime-api.ts` says why).
 import { WELL_KNOWN_CAPABILITY_KEYS, isFilterAST } from '@objectstack/spec/browser-safe';
 import type {
   BatchUpdateRequest,

@@ -143,9 +143,15 @@ export function useServedOverride(
       const shipped = layered.code != null ? 'base' : layered.overlay != null ? 'environment' : 'none';
       const declared = await declaredOverrideOf(layered.overlay, base);
       return declared ? { declaration: declared, state: 'active', shipped } : { declaration: null, state: null, shipped };
-    })().then((served) => {
-      if (!cancelled) setAnswer({ key, served });
-    });
+    })().then(
+      (served) => {
+        if (!cancelled) setAnswer({ key, served });
+      },
+      // The override schema loads on demand (#40029). If that load fails, keep
+      // the last answer rather than claim "no override"; the loader resets, so
+      // the next re-read of this item tries again.
+      () => undefined,
+    );
     return () => {
       cancelled = true;
     };
