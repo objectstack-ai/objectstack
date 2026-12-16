@@ -36,7 +36,7 @@ import * as React from 'react';
 import { Link, useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { ListView, conditionCandidatesOf, conditionOptionsOf, useLookupValueNames } from '@object-ui/plugin-list';
 import { relatedCreateSeedOf } from '@object-ui/plugin-detail/core';
-import { useNavigationOverlay, useRowPredicate } from '@object-ui/react';
+import { useNavigationOverlay, useRowPredicate, useSpecUiRenderSchemas } from '@object-ui/react';
 import {
   Button,
   Empty,
@@ -344,6 +344,9 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   const { objectLabel, objectPluralLabel, fieldLabel, translateOptions } = useObjectLabel();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  // The spec schemas the list state a URL carries is judged by, loaded on
+  // demand (#40029): a cold first visit suspends until they have loaded.
+  const listUrlSchemas = useSpecUiRenderSchemas();
   const perms = usePermissions();
   const { can } = perms;
   const { canRead } = useFieldPermissions(objectName ?? '');
@@ -435,7 +438,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
       const acceptField: ListUrlFieldGate = (field: string) =>
         !!objectDef.fields?.[field]
         && (!perms.isLoaded || perms.checkField(objectDef.name, field, 'read'));
-      const state = parseListStateParams(searchParams, acceptField);
+      const state = parseListStateParams(searchParams, acceptField, listUrlSchemas);
       const carried = addressPanelFilterConditionCount(searchParams);
       const refusedPanelFilter = carried > 0 && (state.filters?.conditions.length ?? 0) < carried;
       if (refusedPanelFilter) delete state.filters;

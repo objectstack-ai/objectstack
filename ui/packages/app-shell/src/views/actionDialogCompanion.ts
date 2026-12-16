@@ -31,10 +31,14 @@
  * A stored action reaches the console UNPARSED, so the declaration is judged
  * again here with the spec's own `ActionSchema` ({@link judgeActionPreflight})
  * before the dialog sends anything: a block the spec refuses is drawn as a
- * refusal and never read.
+ * refusal and never read. The schema is loaded on demand (`../specUiSchemas`,
+ * reached only through `import()`, #40029): both handlers build the dialog
+ * inside an async step, so the judgement waits for the schema there, and the
+ * dialog opens with the verdict already made, as before.
  */
 
-import { ActionSchema } from '@objectstack/spec/ui';
+type SpecUiSchemas = typeof import('../specUiSchemas.js');
+const loadSpecUiSchemas = (): Promise<SpecUiSchemas> => import('../specUiSchemas.js');
 import type { ActionDef, ActionParamDef, PreflightReadFiller } from '@object-ui/core';
 
 /** The platform object whose ban action carries the assigned-work companion. */
@@ -82,10 +86,11 @@ export type ParamDialogCompanion = UserAssignedWorkCompanion | PreflightCompanio
  * count: the probe is not the action, and the spec judges the rest of it
  * elsewhere.
  */
-export function judgeActionPreflight(
+export async function judgeActionPreflight(
   preflight: unknown,
   params: readonly ActionParamDef[],
-): PreflightCompanion['judged'] {
+): Promise<PreflightCompanion['judged']> {
+  const { ActionSchema } = await loadSpecUiSchemas();
   const probe = {
     name: 'preflight_probe',
     label: 'Preflight probe',
@@ -126,9 +131,11 @@ export function judgeActionPreflight(
  * action's `preflight` block with the params and filler the runner handed the
  * handler. An action that declares `preflight` gets the declared kind, judged,
  * with any host chrome beside it; otherwise the host chrome alone. `undefined` when the action
- * carries neither, or when the ban's row names no record to describe.
+ * carries neither, or when the ban's row names no record to describe. Async
+ * because the declared kind's verdict waits for the schema; a call with no
+ * declared block loads nothing.
  */
-export function resolveParamDialogCompanion(
+export async function resolveParamDialogCompanion(
   objectName: string | undefined,
   actionName: string | undefined,
   row: Record<string, unknown> | undefined,
@@ -140,13 +147,13 @@ export function resolveParamDialogCompanion(
     /** The runner's `read.url` filler. */
     interpolateRead?: PreflightReadFiller;
   },
-): ParamDialogCompanion | undefined {
+): Promise<ParamDialogCompanion | undefined> {
   const hostChrome = resolveHostChrome(objectName, actionName, row);
   const preflight = declared?.preflight;
   if (preflight === undefined || preflight === null) return hostChrome;
   return {
     kind: 'preflight',
-    judged: judgeActionPreflight(preflight, declared?.params ?? []),
+    judged: await judgeActionPreflight(preflight, declared?.params ?? []),
     ...(declared?.interpolateRead ? { interpolateRead: declared.interpolateRead } : {}),
     ...(hostChrome ? { hostChrome } : {}),
   };

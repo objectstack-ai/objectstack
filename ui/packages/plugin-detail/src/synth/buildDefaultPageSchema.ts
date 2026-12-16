@@ -24,7 +24,7 @@
  */
 
 import { deriveFieldGroupLayout, isRecordPageBuiltinTab, readRelatedListsArrangement, relatedListEntryName, relatedListsRemainderIndex, type RecordPageBuiltinTab } from '@objectstack/spec/data';
-import { RECORD_HIGHLIGHTS_MAX } from '@objectstack/spec/ui';
+import { RECORD_HIGHLIGHTS_MAX } from '@objectstack/spec/browser-safe';
 import type { SelectOptionKind, ServiceObject } from '@objectstack/spec/data';
 import { detectStatusField } from '@object-ui/types';
 import { resolveNameField } from '@object-ui/core';

@@ -82,7 +82,6 @@ import {
   OBJECTUI_LOCAL_ACTION_TYPES,
   OBJECTUI_LOCAL_PARAM_FIELD_TYPES,
   ACTION_LOCATIONS,
-  ActionLocationSchema,
   ACTION_PARAM_FIELD_TYPES,
 } from '../ui-action';
 import type { ChartType } from '../data-display';
@@ -486,17 +485,18 @@ describe('unions derived from a spec vocabulary stay derived (#2944)', () => {
     expect(forked.filter((v) => !spec.includes(v))).toEqual([]);
   });
 
-  it('ACTION_LOCATIONS / ActionLocationSchema ARE the spec\'s, by reference (#4074)', () => {
+  it('ACTION_LOCATIONS IS the spec\'s, by reference (#4074)', () => {
     // The doc comment claimed "re-export" while the code re-declared a parallel
     // union + `as const` tuple + `z.enum`. Identity is the only check that tells
     // a re-export from a faithful copy — a copy passes any value comparison.
     expect(ACTION_LOCATIONS).toBe(SpecACTION_LOCATIONS);
-    expect(ActionLocationSchema).toBe(SpecActionLocationSchema);
-    // #2561 decision (a) drops spec/ui's `…Schema` names from this package, but
-    // these two are explicitly kept — so they must still be defined VALUES, not
-    // type-erased to undefined.
-    expect(ActionLocationSchema).toBeDefined();
-    expect(optionsOf(ActionLocationSchema, 'ActionLocationSchema')).toContain('record_page');
+    // `ActionLocationSchema` is no longer re-exported here (objectstack#40029
+    // batch 10, ruling 7768968688): it is read from `@objectstack/spec/ui`, and
+    // it still accepts every location the array names.
+    for (const location of ACTION_LOCATIONS) {
+      expect(SpecActionLocationSchema.safeParse(location).success).toBe(true);
+    }
+    expect(optionsOf(SpecActionLocationSchema, 'ActionLocationSchema')).toContain('record_page');
   });
 
   it('the spec still accepts every ActionComponent value (#4074)', () => {

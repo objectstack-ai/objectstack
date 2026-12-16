@@ -26,7 +26,12 @@
  * @module
  */
 
-import { findAiChatNavEntry, readAiChatPageCopy } from '../ai/appAskPageModel.js';
+import {
+  aiChatEntryDeclaresCopy,
+  findAiChatNavEntry,
+  readAiChatPageCopy,
+  type AiChatPageCopySchemas,
+} from '../ai/appAskPageModel.js';
 import { isWorkbenchTaskOverdue, type WorkbenchTasksReading } from './WorkbenchTaskColumn.js';
 
 /** The most chips the box offers. */
@@ -103,8 +108,21 @@ export function workbenchAskSuggestions(state: WorkbenchAskState, t: Translate):
  * An app with no such entry, or one whose `params` the spec refuses, declares
  * none (`readAiChatPageCopy`).
  */
-export function appDeclaredAskQuestions(apps: readonly unknown[]): string[] {
-  return apps.flatMap((app) => declaredQuestionsOf(app));
+export function appDeclaredAskQuestions(
+  apps: readonly unknown[],
+  schemas: AiChatPageCopySchemas | undefined,
+): string[] {
+  return apps.flatMap((app) => declaredQuestionsOf(app, schemas));
+}
+
+/**
+ * Does any of the given apps' `ai:chat` entries declare `params`, so that
+ * {@link appDeclaredAskQuestions} needs the schema? A render reads the schema
+ * through `useSpecUiRenderSchemasWhen` with this answer, so a workbench whose
+ * apps declare no copy never waits for it (#40029).
+ */
+export function appsDeclareAskCopy(apps: readonly unknown[]): boolean {
+  return apps.some((app) => aiChatEntryDeclaresCopy(findAiChatNavEntry(app)));
 }
 
 /**
@@ -114,11 +132,11 @@ export function appDeclaredAskQuestions(apps: readonly unknown[]): string[] {
  */
 const declaredByApp = new WeakMap<object, readonly string[]>();
 
-function declaredQuestionsOf(app: unknown): readonly string[] {
+function declaredQuestionsOf(app: unknown, schemas: AiChatPageCopySchemas | undefined): readonly string[] {
   if (!app || typeof app !== 'object') return [];
   const held = declaredByApp.get(app);
   if (held) return held;
-  const questions = readAiChatPageCopy(findAiChatNavEntry(app)).suggestions;
+  const questions = readAiChatPageCopy(findAiChatNavEntry(app), schemas).suggestions;
   declaredByApp.set(app, questions);
   return questions;
 }

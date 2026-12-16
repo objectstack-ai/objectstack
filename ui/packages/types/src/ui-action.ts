@@ -39,21 +39,26 @@ import type { FieldType as SpecFieldType } from '@objectstack/spec/data';
  * Action placement locations — re-exported from `@objectstack/spec/ui`.
  *
  * Single source of truth lives in `@objectstack/spec/ui` as
- * `ACTION_LOCATIONS` + `ActionLocationSchema` + `ActionLocation`. These are now
- * literally those three values rather than a restatement of them (objectstack-ai/objectstack#4074): the
+ * `ACTION_LOCATIONS` + `ActionLocationSchema` + `ActionLocation`. The array and
+ * the type here are literally those values rather than a restatement of them (objectstack-ai/objectstack#4074): the
  * comment claimed "re-export" while the code re-*declared* a parallel union,
  * `as const` tuple, and `z.enum`. To add a new location, edit
  * `packages/spec/src/ui/action.zod.ts` — every layer (spec, core, types,
  * Studio designer dropdowns) picks up the new value automatically.
  *
- * `ACTION_LOCATIONS` / `ActionLocationSchema` stay **value** exports: #2561
- * decision (a) drops spec/ui's `…Schema` names from this package's surface, but
- * these two are explicitly kept (asserted in `spec-ui-schema-reexports.test.ts`),
- * so they are re-exported as values — not inside an `export type` block, which
- * would erase them to `undefined` at runtime.
+ * `ACTION_LOCATIONS` stays a **value** export (asserted in
+ * `spec-ui-schema-reexports.test.ts`), so it is re-exported as a value — not
+ * inside an `export type` block, which would erase it to `undefined` at runtime.
+ * `ActionLocationSchema` is no longer re-exported here (objectstack#40029 batch
+ * 10, ruling 7768968688; it overrides #2561 decision (a) for that one name):
+ * nothing read it through this package, yet the re-export alone kept the whole
+ * `@objectstack/spec/ui` graph on the console's first load. Import it from
+ * `@objectstack/spec/ui`.
  */
 export type { ActionLocation } from '@objectstack/spec/ui';
-export { ActionLocationSchema } from '@objectstack/spec/ui';
+// The array is the same object `@objectstack/spec/ui` serves, read through the
+// zod-free entry so this module's eager readers do not need the schema graph
+// for it (#40029).
 export { ACTION_LOCATIONS } from '@objectstack/spec/browser-safe';
 
 /**

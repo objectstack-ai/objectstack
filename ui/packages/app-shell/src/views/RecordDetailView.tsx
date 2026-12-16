@@ -1501,7 +1501,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // handlers on this seam cannot drift apart from each other, and so a reader
   // added here later has the key declared rather than reaching for a cast.
   const paramCollectionHandler = useCallback((params: ActionParamDef[], action?: ConsoleActionDispatch, interpolate?: (text: string) => string, run?: Parameters<ParamCollectionHandler>[3], interpolateRead?: Parameters<ParamCollectionHandler>[4], notices?: Parameters<ParamCollectionHandler>[5]) => {
-    return new Promise<Record<string, any> | null>((resolve) => {
+    // Async inside, as `useConsoleActionRuntime`'s handler is: a declared
+    // `preflight` block is judged by a schema loaded on demand (#40029), and
+    // the dialog opens with that verdict made.
+    return new Promise<Record<string, any> | null>((resolve) => { void (async () => {
       // Related-list row actions retarget a CHILD object (e.g. sys_member rows
       // on an org record page) and stash the clicked row under
       // `params._rowRecord` — resolve field-backed params against the
@@ -1585,7 +1588,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // over, its URL filled by the runner's `interpolateRead`.
         // Its `fields` row labels read the bundle's
         // `…preflight.fields.PATH` strings first (objectstack#31937).
-        companion: resolveParamDialogCompanion(objForI18n, action?.name, row, {
+        companion: await resolveParamDialogCompanion(objForI18n, action?.name, row, {
           preflight: action?.preflight
             ? actionPreflight(objForI18n, action?.name, action.preflight)
             : action?.preflight,
@@ -1593,7 +1596,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           interpolateRead,
         }),
       });
-    });
+    })(); });
   }, [objectName, objectDef, objects, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionNoticeText, actionPreflight, language]);
 
   // Global undo/redo (Ctrl+Z), backed by the dataSource — the success toast's

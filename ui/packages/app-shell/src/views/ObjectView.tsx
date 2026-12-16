@@ -78,7 +78,7 @@ import { useObjectActions } from '../hooks/useObjectActions.js';
 import { useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { useAuth, useWorkspaceAdminStatus } from '@object-ui/auth';
-import { ActionProvider, useActionTextLocalizer, RelatedRecordActionsProvider, notifyDataChanged, usePredicateScope } from '@object-ui/react';
+import { ActionProvider, useActionTextLocalizer, RelatedRecordActionsProvider, notifyDataChanged, usePredicateScope, useSpecUiRenderSchemas } from '@object-ui/react';
 import { toast } from 'sonner';
 import { useConsoleActionRuntime } from '../hooks/useConsoleActionRuntime.js';
 import {
@@ -841,6 +841,9 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     };
     // objectstack#25992 slice 8: the list's toolbar state in the URL (seed, write-back,
     // "Reset view") moved to `./objectViewListUrlState.ts`.
+    // The spec schemas the list state a URL carries is judged by, loaded on
+    // demand (#40029): a cold first visit suspends until they have loaded.
+    const listUrlSchemas = useSpecUiRenderSchemas();
     const {
         listIdentityKey,
         listSeedRef,
@@ -853,6 +856,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         readPanelFilters,
         listPage,
     } = useObjectViewListUrlState({
+        listUrlSchemas,
         objectName,
         objectDef,
         activeView,
@@ -881,7 +885,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         const built = buildPersonalViewConfig(objectDef.name, activeView, {
             // The panel's group is the one the list shows (an emptied panel
             // included), not the address's copy of it.
-            url: { ...parseListStateParams(searchParams, acceptListField), filters: readPanelFilters() },
+            url: { ...parseListStateParams(searchParams, acceptListField, listUrlSchemas), filters: readPanelFilters() },
             preference: draftPreferenceOf(activeView.id),
             panelFilters: viewPanelFilters,
             summaries: listDraft.draft.summaries,
@@ -1003,7 +1007,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         if (!activeView || !sharedViewStaging.stageable) return;
         const pref = draftPreferenceOf(activeView.id);
         const laid = layListStateOverView(activeView, {
-            url: { ...parseListStateParams(searchParams, acceptListField), filters: readPanelFilters() },
+            url: { ...parseListStateParams(searchParams, acceptListField, listUrlSchemas), filters: readPanelFilters() },
             preference: pref ? { ...pref, rowHeight: undefined } : undefined,
             panelFilters: viewPanelFilters,
             summaries: listDraft.draft.summaries,
@@ -1115,7 +1119,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             activeView,
             { type: listDraft.draft.viewType ?? String((activeView as any).type ?? 'grid') },
             {
-                url: { ...parseListStateParams(searchParams, acceptListField), filters: readPanelFilters() },
+                url: { ...parseListStateParams(searchParams, acceptListField, listUrlSchemas), filters: readPanelFilters() },
                 preference: draftPreferenceOf(activeView.id),
                 panelFilters: viewPanelFilters,
                 summaries: listDraft.draft.summaries,
@@ -1277,7 +1281,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         create: {
             activeView,
             readListState: () => ({
-                url: { ...parseListStateParams(searchParams, acceptListField), filters: readPanelFilters() },
+                url: { ...parseListStateParams(searchParams, acceptListField, listUrlSchemas), filters: readPanelFilters() },
                 preference: draftPreferenceOf(activeView?.id),
                 panelFilters: viewPanelFilters,
                 summaries: listDraft.draft.summaries,

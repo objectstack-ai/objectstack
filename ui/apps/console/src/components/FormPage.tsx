@@ -3147,7 +3147,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           // `{{record.id}}` token cannot resolve one way here and another there.
           const written = unwrapTransportEnvelope(result)?.record;
           const writtenId = editingId ?? readCreatedRecordId(result);
-          const verdict = resolveSubmitRedirect(behavior.url, {
+          const verdict = await resolveSubmitRedirect(behavior.url, {
             // `payload`, not `values` — "the values as SUBMITTED" is what this
             // scope has always claimed to be, and since objectui#5883 the two
             // differ: a key the submit deliberately withheld is not part of the

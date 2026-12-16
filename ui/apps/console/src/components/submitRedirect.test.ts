@@ -130,18 +130,18 @@ const OUT_OF_CONTRACT: Array<[label: string, url: string]> = [
  */
 
 describe('the shape verdict is the contract’s, for every family', () => {
-  it.each(IN_CONTRACT)('accepts %j, and so does the schema', (url) => {
+  it.each(IN_CONTRACT)('accepts %j, and so does the schema', async (url) => {
     expect(specAccepts(url)).toBe(true);
-    expect(resolveSubmitRedirect(url, {}).ok).toBe(true);
+    expect((await resolveSubmitRedirect(url, {})).ok).toBe(true);
   });
 
-  it.each(OUT_OF_CONTRACT)('refuses %s', (_label, url) => {
+  it.each(OUT_OF_CONTRACT)('refuses %s', async (_label, url) => {
     // Direction first: the contract itself rejects this value. A fixture that
     // the schema accepted would make the refusal below this module's private
     // opinion, which is the thing these tests exist to rule out.
     expect(specAccepts(url)).toBe(false);
 
-    const verdict = resolveSubmitRedirect(url, { id: 'r1' });
+    const verdict = await resolveSubmitRedirect(url, { id: 'r1' });
     expect(verdict.ok).toBe(false);
     if (verdict.ok) return;
     // Refusals are quotable: the author gets the spec's own prescription, which
@@ -153,8 +153,8 @@ describe('the shape verdict is the contract’s, for every family', () => {
     expect(verdict.refusal.length).toBeGreaterThan(40);
   });
 
-  it('points an absolute destination at the surface that IS declared for one', () => {
-    const verdict = resolveSubmitRedirect('https://example.com/thanks', {});
+  it('points an absolute destination at the surface that IS declared for one', async () => {
+    const verdict = await resolveSubmitRedirect('https://example.com/thanks', {});
     expect(verdict.ok).toBe(false);
     if (verdict.ok) return;
     expect(verdict.refusal).toContain('RELATIVE');
@@ -164,21 +164,21 @@ describe('the shape verdict is the contract’s, for every family', () => {
 });
 
 describe('interpolation — the consumer’s half of the ruling', () => {
-  it('substitutes a declared field from the record just written', () => {
-    expect(resolveSubmitRedirect('/thanks?ref={{record.id}}', { id: 'task-42' })).toEqual({
+  it('substitutes a declared field from the record just written', async () => {
+    expect(await resolveSubmitRedirect('/thanks?ref={{record.id}}', { id: 'task-42' })).toEqual({
       ok: true,
       path: '/thanks?ref=task-42',
     });
   });
 
-  it('substitutes every occurrence, not just the first', () => {
+  it('substitutes every occurrence, not just the first', async () => {
     expect(
-      resolveSubmitRedirect('/r/{{record.id}}/x/{{record.id}}', { id: '7' }),
+      await resolveSubmitRedirect('/r/{{record.id}}/x/{{record.id}}', { id: '7' }),
     ).toEqual({ ok: true, path: '/r/7/x/7' });
   });
 
-  it('renders numbers and booleans, which JSON records legitimately carry', () => {
-    expect(resolveSubmitRedirect('/t?n={{record.n}}&b={{record.b}}', { n: 42, b: true })).toEqual({
+  it('renders numbers and booleans, which JSON records legitimately carry', async () => {
+    expect(await resolveSubmitRedirect('/t?n={{record.n}}&b={{record.b}}', { n: 42, b: true })).toEqual({
       ok: true,
       path: '/t?n=42&b=true',
     });
@@ -191,30 +191,30 @@ describe('interpolation — the consumer’s half of the ruling', () => {
    * reference-integrity family holds. Emptying is the honest answer here;
    * refusing would be this renderer overreaching on the schema's behalf.
    */
-  it('leaves an absent or null value empty rather than refusing', () => {
-    expect(resolveSubmitRedirect('/t?ref={{record.note}}', { note: null })).toEqual({
+  it('leaves an absent or null value empty rather than refusing', async () => {
+    expect(await resolveSubmitRedirect('/t?ref={{record.note}}', { note: null })).toEqual({
       ok: true,
       path: '/t?ref=',
     });
-    expect(resolveSubmitRedirect('/t?ref={{record.missing}}', {})).toEqual({
-      ok: true,
-      path: '/t?ref=',
-    });
-  });
-
-  it('leaves a non-scalar empty — a flat token has no object form to write', () => {
-    expect(resolveSubmitRedirect('/t?ref={{record.owner}}', { owner: { id: 'u1' } })).toEqual({
+    expect(await resolveSubmitRedirect('/t?ref={{record.missing}}', {})).toEqual({
       ok: true,
       path: '/t?ref=',
     });
   });
 
-  it('escapes the value: a token is a value, never new path structure', () => {
-    expect(resolveSubmitRedirect('/t/{{record.slug}}/done', { slug: 'a/b' })).toEqual({
+  it('leaves a non-scalar empty — a flat token has no object form to write', async () => {
+    expect(await resolveSubmitRedirect('/t?ref={{record.owner}}', { owner: { id: 'u1' } })).toEqual({
+      ok: true,
+      path: '/t?ref=',
+    });
+  });
+
+  it('escapes the value: a token is a value, never new path structure', async () => {
+    expect(await resolveSubmitRedirect('/t/{{record.slug}}/done', { slug: 'a/b' })).toEqual({
       ok: true,
       path: '/t/a%2Fb/done',
     });
-    expect(resolveSubmitRedirect('/t?q={{record.q}}', { q: 'a b&c=d' })).toEqual({
+    expect(await resolveSubmitRedirect('/t?q={{record.q}}', { q: 'a b&c=d' })).toEqual({
       ok: true,
       path: '/t?q=a%20b%26c%3Dd',
     });
@@ -235,8 +235,8 @@ describe('interpolation — the consumer’s half of the ruling', () => {
     ['whitespace', ' leading space'],
     ['a control character', '\u0001'],
     ['a brace pair that looks like a token', '{{record.id}}'],
-  ])('emits a path the contract still accepts, with %s in the record', (_label, hostile) => {
-    const verdict = resolveSubmitRedirect('/t/{{record.slug}}?ref={{record.slug}}', {
+  ])('emits a path the contract still accepts, with %s in the record', async (_label, hostile) => {
+    const verdict = await resolveSubmitRedirect('/t/{{record.slug}}?ref={{record.slug}}', {
       slug: hostile,
     });
     expect(verdict.ok).toBe(true);
@@ -247,9 +247,9 @@ describe('interpolation — the consumer’s half of the ruling', () => {
     expect(verdict.path).toContain(encodeURIComponent(hostile));
   });
 
-  it('never emits an unresolved interpolation', () => {
+  it('never emits an unresolved interpolation', async () => {
     for (const url of IN_CONTRACT) {
-      const verdict = resolveSubmitRedirect(url, { id: 'x', slug: 's', status: 'open' });
+      const verdict = await resolveSubmitRedirect(url, { id: 'x', slug: 's', status: 'open' });
       expect(verdict.ok).toBe(true);
       if (!verdict.ok) continue;
       expect(verdict.path).not.toContain('{');
@@ -270,25 +270,25 @@ describe('interpolation — the consumer’s half of the ruling', () => {
  * while passing every value comparison until the spec moved.
  */
 describe('the authoring door asks the same question (#4990)', () => {
-  it.each(IN_CONTRACT)('accepts %j, handing back the value the schema accepted', (url) => {
-    expect(checkSubmitRedirectUrl(url)).toEqual({ ok: true, url });
+  it.each(IN_CONTRACT)('accepts %j, handing back the value the schema accepted', async (url) => {
+    expect(await checkSubmitRedirectUrl(url)).toEqual({ ok: true, url });
   });
 
-  it.each(OUT_OF_CONTRACT)('refuses %s with the spec’s own prescription', (_label, url) => {
+  it.each(OUT_OF_CONTRACT)('refuses %s with the spec’s own prescription', async (_label, url) => {
     // Direction first: the contract itself rejects this value, so the refusal
     // below is the contract's and not this module's private opinion.
     expect(specAccepts(url)).toBe(false);
 
-    const verdict = checkSubmitRedirectUrl(url);
+    const verdict = await checkSubmitRedirectUrl(url);
     expect(verdict.ok).toBe(false);
     if (verdict.ok) return;
     expect(verdict.refusal).toBe(specRefusalMessage(url));
   });
 
-  it('never disagrees with the renderer about a value', () => {
+  it('never disagrees with the renderer about a value', async () => {
     for (const url of [...IN_CONTRACT, ...OUT_OF_CONTRACT.map(([, u]) => u)]) {
-      const door = checkSubmitRedirectUrl(url);
-      const renderer = resolveSubmitRedirect(url, { id: 'x', slug: 's', status: 'open' });
+      const door = await checkSubmitRedirectUrl(url);
+      const renderer = await resolveSubmitRedirect(url, { id: 'x', slug: 's', status: 'open' });
       expect(door.ok).toBe(renderer.ok);
       if (!door.ok && !renderer.ok) expect(door.refusal).toBe(renderer.refusal);
     }
