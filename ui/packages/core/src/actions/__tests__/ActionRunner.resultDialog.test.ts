@@ -379,4 +379,38 @@ describe('ActionRunner.onResultDialogOpen — the request has answered, acknowle
     await run;
     expect(released).not.toHaveBeenCalled();
   });
+
+  // The param-collected path (Setup › API keys asks for a name and an expiry
+  // before the request): the runner writes the collected values onto the def
+  // in place, so the listener keyed by that def still fires. Both ways a
+  // collection hands its values back are read: returned from the handler, and
+  // through the handler-driven session's `run` (objectui#13161).
+  it.each(['returned', 'session run'] as const)(
+    'fires for a param-collected dispatch of the same def (values %s)',
+    async (mode) => {
+      const seen = vi.fn();
+      runner.registerHandler('collected', (def) => { seen(def.params); return { success: true, data: { secret: 'abc' } }; });
+      const action: ActionDef = {
+        type: 'collected',
+        actionParams: [{ name: 'name', label: 'Name', type: 'text', required: true }],
+        resultDialog: { title: 'Save this', fields: [{ path: 'secret' }] },
+      };
+      runner.setParamCollectionHandler(async (_params, _action, _interpolate, run) => {
+        if (mode === 'returned') return { name: 'ci' };
+        await run!({ name: 'ci' });
+        return { name: 'ci' };
+      });
+      const opened = vi.fn();
+      runner.onResultDialogOpen(action, opened);
+
+      const run = runner.execute(action);
+      await vi.waitFor(() => expect(resultDialog).toHaveBeenCalledTimes(1));
+      // Positive control: the values were collected and dispatched.
+      expect(seen).toHaveBeenCalledWith(expect.objectContaining({ name: 'ci' }));
+      expect(opened).toHaveBeenCalledTimes(1);
+      acknowledge();
+      await run;
+      expect(opened).toHaveBeenCalledTimes(1);
+    },
+  );
 });

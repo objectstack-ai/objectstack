@@ -13,7 +13,7 @@
  * Each menu item triggers the corresponding action via ActionRunner.
  */
 
-import React, { forwardRef, useCallback, useMemo, useState } from 'react';
+import React, { forwardRef, useCallback, useMemo, useRef, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
@@ -265,6 +265,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
 
     const { execute: runnerExecute, runner } = useAction();
     const [loading, setLoading] = useState(false);
+    const inFlight = useRef(false);
     const moreActionsLabel = useMoreActionsLabel();
 
     // The row bound the three canonical ways — see `usePredicateRecordContext`.
@@ -284,6 +285,11 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
     // `fromAddress`: the auto-trigger's open-only mode — see action-button.tsx.
     const handleExecute = useCallback(
       async (action: UIActionSchema, fromAddress = false) => {
+        // The ref, not the trigger's `disabled`, guards a second run: the face
+        // ends when the request answers, while the run lasts until its result
+        // dialog is acknowledged and its chain has run (see action-button.tsx).
+        if (inFlight.current) return;
+        inFlight.current = true;
         setLoading(true);
         try {
           // UI-local escape hatch: direct callback, bypass ActionEngine
@@ -390,6 +396,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
             objectName: (action as any).objectName,
           });
         } finally {
+          inFlight.current = false;
           setLoading(false);
         }
       },

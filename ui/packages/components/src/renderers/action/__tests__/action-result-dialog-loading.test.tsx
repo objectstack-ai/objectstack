@@ -28,6 +28,12 @@
  * `action:menu` is fired by opening its dropdown on `pointerdown` and clicking
  * the item, as `action-objectName-onClick-4202.test.tsx` does; its busy face is
  * the trigger's.
+ *
+ * With the face no longer busy, nothing on the face stops a second press, so
+ * each surface keeps its own in-flight guard for the whole run. The re-entry
+ * rows press again while the run is still in flight and read that nothing was
+ * dispatched a second time; once the run has settled, a press dispatches again
+ * (the guard is released, not stuck).
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -89,6 +95,16 @@ async function mountAndFire(kind: Surface, decl: Record<string, unknown>, provid
   return trigger;
 }
 
+/** Press the surface again: the button, or the menu member (the dropdown stays open, `onSelect` prevents its close). */
+async function pressAgain(kind: Surface) {
+  if (kind !== 'action:menu') {
+    fireEvent.click(screen.getByRole('button', { name: LABEL }));
+    return;
+  }
+  const menu = await screen.findByRole('menu');
+  fireEvent.click(within(menu).getByRole('menuitem', { name: LABEL }));
+}
+
 const isBusy = (face: HTMLElement) =>
   (face as HTMLButtonElement).disabled || face.querySelector('.animate-spin') !== null;
 
@@ -140,5 +156,29 @@ describe('the busy face ends when the request answers, not when its result dialo
     await act(async () => { answer({ success: true }); });
     await waitFor(() => expect(isBusy(face)).toBe(false));
     expect(resultDialog).not.toHaveBeenCalled();
+  });
+
+  it.each(SURFACES)('%s — a second press while the run is in flight does not dispatch again', async (kind) => {
+    const face = await mountAndFire(
+      kind,
+      declaration({ resultDialog: { title: 'Key created', fields: [{ path: 'key' }] } }),
+      providerProps(),
+    );
+
+    // The run is in flight: the request answered, the result dialog is open
+    // (its handler's promise is pending, so the runner's post-dialog tail and
+    // the settle of `execute` are still ahead), and the face is not busy.
+    await waitFor(() => expect(resultDialog).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(isBusy(face)).toBe(false));
+
+    await pressAgain(kind);
+    await act(async () => {});
+    expect(script, `${kind} dispatched again while its run was in flight`).toHaveBeenCalledTimes(1);
+    expect(resultDialog).toHaveBeenCalledTimes(1);
+
+    // Released, not stuck: once acknowledged and settled, a press runs again.
+    await act(async () => { acknowledge(); });
+    await pressAgain(kind);
+    await waitFor(() => expect(script).toHaveBeenCalledTimes(2));
   });
 });
