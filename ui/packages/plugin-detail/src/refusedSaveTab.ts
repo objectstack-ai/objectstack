@@ -16,6 +16,12 @@ import type { RecordPageFieldTab } from './synth/recordPageColumns';
  * about: `@object-ui/plugin-form`'s `RecordBodyTableEditor` lists each reason
  * under its table with one of these. The host places the reasons
  * (`RecordEditStateController`); this package only reads where they landed.
+ *
+ * The two attribute names are plugin-form's exported `BODY_TABLE_ROW_ERROR_ATTR`
+ * and `BODY_TABLE_ERROR_ATTR`, spelled out here because this package does not
+ * depend on `@object-ui/plugin-form`. `@object-ui/app-shell`'s
+ * `bodyTableErrorMarks.pin.test.tsx`, which sees both packages, ties this
+ * selector to those constants, so a rename on one side alone fails there.
  */
 export const BODY_TABLE_ERROR_SELECTOR = '[data-body-table-row-error], [data-body-table-error]';
 
