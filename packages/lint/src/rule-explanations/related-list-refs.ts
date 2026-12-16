@@ -110,7 +110,8 @@ export const EXTENSION_PLACEMENT_ANCHOR_MISSING_EXPLANATION: RuleExplanation = {
   paragraphs: [
     "A placement's `after` / `before` names a tab, group or group member of the extended object. One the " +
       'object does not have (and no extension of it in the stack places) puts the item at the end of the tabs ' +
-      '(before the approvals and activity-stream tabs), of the groups, or of the group. A field placed in a ' +
+      '(before the approvals and activity-stream tabs; right before the bare entry `*`, first among the ' +
+      'remaining lists, when its relatedLists holds one), of the groups, or of the group. A field placed in a ' +
       'group the object does not have shows among the ungrouped fields.',
     'A warning: the item still shows. Name an anchor the object has, or drop the anchor to place the item at ' +
       'the end on purpose.',
