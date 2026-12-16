@@ -274,8 +274,8 @@ Keys that merely hide/re-arrange correct information (`hideRelatedTab`, `showRef
 > others, also a list a child adds later. The key still passes both admission tests as the
 > 2026-10-28 note reads them: `'*'` declares that the rest of the object's relationships show, in
 > the order the stack gives them, and names no page. What `'*'` does not draw: a record pointer
-> list still shows only where an entry names it, and `relatedList: false` on the child's lookup
-> still hides a list (ruling question 1). Where the owner's list holds `'*'`, a list another
+> list still shows only where an entry names it, and `relatedList: false` on the child's foreign
+> key (`lookup` or `master_detail`) still hides a list (ruling question 1). Where the owner's list holds `'*'`, a list another
 > package brings no longer goes to the end of the tabs as the 2026-11-22 note says: unplaced, it
 > is drawn at `'*'` with the remaining lists; placed with no anchor, or an anchor the owner does
 > not have, it goes right before `'*'`, first among the remaining lists. `'*'` is refused
