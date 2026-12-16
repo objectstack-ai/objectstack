@@ -44,7 +44,7 @@ import {
   type DeploymentAcceptance,
 } from './suggested-audience-bindings.js';
 import { refuseAgentCeilingInBaselineOptions } from './agent-ceiling-grant-refusal.js';
-import { refuseSecurityWithoutSharing } from './sharing-floor.js';
+import { refuseSecurityWithoutSharing, refuseWithheldBootPhaseHooks } from './sharing-floor.js';
 import { RLSCompiler, RLS_DENY_FILTER, policyDeclaresClause } from './rls-compiler.js';
 import {
   andComposeLayers,
@@ -1761,6 +1761,13 @@ export class SecurityPlugin implements Plugin {
 
   async init(ctx: PluginContext): Promise<void> {
     ctx.logger.info('Initializing Security Plugin...');
+
+    // A kernel that composes this plugin boots only if it dispatches its
+    // boot-phase hooks: the sharing floor is judged in one of them, and the
+    // sharing service installs in another (`sharing-floor.ts`). Refused here,
+    // before anything is registered: a throw from `init()` fails the boot
+    // whatever the kernel's other options are.
+    refuseWithheldBootPhaseHooks(ctx);
 
     // Register security services
     ctx.registerService('security.permissions', this.permissionEvaluator);

@@ -45,6 +45,7 @@ import { MEMBERSHIP_ROLE_EXTERNAL } from '@objectstack/spec/identity';
 import { WRITE_ACCESS_LEVELS, normalizeAccessLevel } from './access-level.js';
 import { primaryRecordReadArms, type PrimaryRecordArmEngine } from './primary-record-read-arm.js';
 import { hasPhantomOwnerAnchor, isFederatedObject } from './federated-phantom-anchors.js';
+import { DEFAULT_BYPASS_OBJECTS, ownedObjectBypassDisregardedNotice } from './bypass-objects.js';
 import {
   deleteRowsForDeletedRecords,
   sweepOrphanedRowsByRecordExistence,
@@ -670,7 +671,11 @@ export interface SharingApprovalReadProbe {
 
 export interface SharingServiceOptions {
   engine: SharingEngine;
-  /** Object names that bypass sharing — typically platform internals. */
+  /**
+   * Further object names that bypass record sharing, beside the platform's own
+   * ({@link DEFAULT_BYPASS_OBJECTS}). An entry bypasses only an object with no
+   * owner field; on an owned object it removes nothing (`bypass-objects.ts`).
+   */
   bypassObjects?: string[];
   /**
    * [ADR-0057] Late-bound lookup for the enterprise hierarchy-scope resolver
@@ -758,7 +763,12 @@ type OwnerOrBypassVerdict =
  */
 export class SharingService implements ISharingService {
   private readonly engine: SharingEngine;
-  private readonly bypassObjects: Set<string>;
+  /** The platform's own bypass entries ({@link DEFAULT_BYPASS_OBJECTS}). */
+  private readonly defaultBypassObjects: ReadonlySet<string>;
+  /** The author's further entries; each bypasses only an object with no owner ({@link bypasses}). */
+  private readonly authorBypassObjects: ReadonlySet<string>;
+  /** Owned objects whose author bypass entry has been reported disregarded, once each. */
+  private readonly ownedBypassNotified = new Set<string>();
   private readonly hierarchyResolver?: () => IHierarchyScopeResolver | null | undefined;
   private readonly securityService?: () => SharingSecurityProbe | null | undefined;
   private readonly tenancy?: () => SharingTenancyProbe | null | undefined;
@@ -815,14 +825,43 @@ export class SharingService implements ISharingService {
     this.ownershipQueues = options.ownershipQueues;
     this.approvals = options.approvals;
     this.logger = options.logger;
-    this.bypassObjects = new Set([
-      'sys_record_share',
-      'sys_user',
-      'sys_organization',
-      'sys_member',
-      'sys_user_permission_set',
-      ...(options.bypassObjects ?? []),
-    ]);
+    this.defaultBypassObjects = new Set(DEFAULT_BYPASS_OBJECTS);
+    this.authorBypassObjects = new Set(
+      (options.bypassObjects ?? []).filter((name) => !this.defaultBypassObjects.has(name)),
+    );
+  }
+
+  /**
+   * Does record sharing skip `object`? A platform entry always; an author
+   * entry only while the object's registered schema resolves and carries no
+   * owner field, judged on every call (`bypass-objects.ts`).
+   */
+  private bypasses(object: string): boolean {
+    if (this.defaultBypassObjects.has(object)) return true;
+    if (!this.authorBypassObjects.has(object)) return false;
+    const schema = typeof this.engine.getSchema === 'function' ? this.engine.getSchema(object) : undefined;
+    if (!schema) return false;
+    if (!hasOwnerField(schema)) return true;
+    if (!this.ownedBypassNotified.has(object)) {
+      this.ownedBypassNotified.add(object);
+      this.logger?.warn?.(ownedObjectBypassDisregardedNotice(object), { object });
+    }
+    return false;
+  }
+
+  /**
+   * The author bypass entries that name a registered object with an owner
+   * field, sorted: the instrument of the sharing plugin's boot refusal
+   * (`bypass-objects.ts`).
+   */
+  ownedAuthorBypassEntries(): string[] {
+    if (typeof this.engine.getSchema !== 'function') return [];
+    const owned: string[] = [];
+    for (const object of this.authorBypassObjects) {
+      const schema = this.engine.getSchema(object);
+      if (schema && hasOwnerField(schema)) owned.push(object);
+    }
+    return owned.sort();
   }
 
   /**
@@ -1250,7 +1289,7 @@ export class SharingService implements ISharingService {
     context: ExecutionContext,
   ): SharingWriteVerdict | null {
     if (context?.isSystem) return 'allow';
-    if (this.bypassObjects.has(object)) return 'abstain';
+    if (this.bypasses(object)) return 'abstain';
     return null;
   }
 
@@ -2142,7 +2181,7 @@ export class SharingService implements ISharingService {
   async inertShareGrantHolders(objects: readonly string[]): Promise<Array<{ object: string; reason: string }>> {
     const holders: Array<{ object: string; reason: string }> = [];
     for (const object of objects) {
-      if (this.bypassObjects.has(object)) continue;
+      if (this.bypasses(object)) continue;
       const schema = this.engine.getSchema?.(object);
       if (!schema || !hasOwnerField(schema) || hasPhantomOwnerAnchor(schema)) continue;
       if ((schema?.sharingModel ?? schema?.security?.sharingModel) === 'controlled_by_parent') continue;
@@ -2211,7 +2250,7 @@ export class SharingService implements ISharingService {
    * phantom anchor) ignores the population: no gate reads a row there for anyone.
    */
   private inertGrantReason(object: string, recipient?: RecipientStanding): string | null {
-    if (this.bypassObjects.has(object)) {
+    if (this.bypasses(object)) {
       return `'${object}' bypasses record sharing; a share row on it would never be consulted`;
     }
     if (typeof this.engine.getSchema !== 'function') return null;
@@ -2416,7 +2455,7 @@ export class SharingService implements ISharingService {
 
   /** [#30621] How to make `object` one a sharing rule applies to, per D7 arm. */
   private sharingRuleObjectRemedy(object: string): string {
-    if (this.bypassObjects.has(object)) {
+    if (this.bypasses(object)) {
       return 'Record sharing cannot be turned on for this platform object; author the rule on an object that uses record sharing.';
     }
     const schema = typeof this.engine.getSchema === 'function' ? this.engine.getSchema(object) : undefined;
@@ -2508,7 +2547,7 @@ export class SharingService implements ISharingService {
    */
   private assertSharingEnforced(object: string): void {
     if (
-      !this.bypassObjects.has(object)
+      !this.bypasses(object)
       && typeof this.engine.getSchema === 'function'
       && !this.engine.getSchema(object)
     ) {
@@ -3216,7 +3255,7 @@ export class SharingService implements ISharingService {
 
   private shouldBypass(object: string, context: ExecutionContext): boolean {
     if (context?.isSystem) return true;
-    if (this.bypassObjects.has(object)) return true;
+    if (this.bypasses(object)) return true;
     return false;
   }
 }
