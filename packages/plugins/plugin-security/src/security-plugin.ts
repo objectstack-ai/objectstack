@@ -1839,41 +1839,21 @@ export class SecurityPlugin implements Plugin {
       // can resolve them by name when SecurityPlugin middleware queries
       // `metadata.list('permissions')`.
       permissions: this.bootstrapPermissionSets,
-      // [ADR-0146 D1] No catalog entries: Setup carries no metadata catalog.
-      // Positions, capabilities and permission sets are listed in Studio's
-      // "All metadata" area (`/studio/~all/metadata`), where a position or a
-      // permission set is switched on and off on its own page (a capability
-      // has no switch), and an old Setup link to them redirects there. Setup
-      // keeps the people pages below (D7).
-      navigationContributions: [
-        {
-          // [ADR-0146 D7] The two ASSIGNMENT pages — who holds a position, and
-          // which users carry a permission set. The console binds each
-          // `componentRef` to its page (app-shell `builtinComponents`), and the
-          // pages read and write this plugin's assignment rows, so the entries
-          // live and die with this plugin. Gate: none of their own — the Setup
-          // app's `setup.access` and the ungated group anchor decide who sees them (ADR-0146 D7: the scope of
-          // `setup.access` and the delegated-administrator gate), and the writes
-          // the pages make keep their own server-side gates (the ADR-0090 D12
-          // delegated-admin gate among them).
-          //
-          // [#39058, epic #39050] They sit in Access & Sharing, after
-          // platform-objects' Positions and Permissions (100) and before
-          // plugin-sharing's Sharing Rules (200): the epic's table lists
-          // Position Members and Permission Set Grants there. The group is
-          // named directly, and it is not the one the retired
-          // `group_people_org` id reaches through `renamedFrom` (Users &
-          // Organization). Both groups are ungated, so who sees the two
-          // entries does not change.
-          app: 'setup',
-          group: 'group_access_sharing',
-          priority: 150,
-          items: [
-            { id: 'nav_position_holders', type: 'component', label: 'Position Members', keywords: ['Position Holders'], componentRef: 'security:position-holders', icon: 'user-check' },
-            { id: 'nav_permission_set_assignment', type: 'component', label: 'Permission Set Grants', keywords: ['Permission Set Assignment'], componentRef: 'security:permission-set-assignment', icon: 'key-round' },
-          ],
-        },
-      ],
+      // [ADR-0146 D1] No catalog entries: Setup carries no metadata catalog
+      // contributed from here. Positions and permission sets are Setup's own
+      // pages below the access directory, whose entries `@objectstack/
+      // platform-objects` contributes; capabilities are listed in Studio's
+      // "All metadata" area (`/studio/~all/metadata`) and on a permission set's
+      // system-functions tab.
+      //
+      // [objectstack#41584] No assignment entries either. The two ADR-0146 D7
+      // pages — who holds a position (`security:position-holders`), which
+      // users carry a permission set (`security:permission-set-assignment`) —
+      // left the navigation for everyone: who holds a position is that
+      // position's Members tab, and who carries a set is the set's Usage tab,
+      // where a personal grant asks for an expiry and a reason. The console
+      // keeps both refs bound, so a stored link still opens and is sent on to
+      // the tab, carrying its selection.
     });
 
     // [ADR-0131 D2, ADR-0090 D5] The six built-in positions and the `everyone`

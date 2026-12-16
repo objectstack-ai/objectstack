@@ -108,6 +108,16 @@
 //                           #39050, ruling D2); a person decides in the
 //                           approvals app. The declaring side is pinned in
 //                           plugin-approvals' `nav-contribution.test.ts`.
+//   nav_access_directory    Setup › Access & Sharing's directory hub (the four
+//   nav_position_holders    tiles), Position Members and Permission Set
+//   nav_permission_set_     Grants (objectstack#41584, epic #41276): the group
+//     assignment            opens Positions and Permission Sets directly
+//                           (`nav_access_positions`, `nav_access_permission_sets`);
+//                           who holds a position is its Members tab, who
+//                           carries a set its Usage tab. The pages' addresses
+//                           still open and redirect there. The last two were
+//                           plugin-security's; the declaring side is pinned in
+//                           its `people-org-assignment-nav-contribution.test.ts`.
 //
 // ---------------------------------------------------------------------------
 // What to do when this test goes red
@@ -140,6 +150,10 @@ const LOCALES = { en, 'zh-CN': zhCN, 'ja-JP': jaJP, 'es-ES': esES, 'zh-Hant': zh
 
 /** Removed Setup nav ids. Delete a line here only together with its nav item. */
 const DEAD_SETUP_NAV_IDS = [
+  // The directory hub and the two assignment entries left the Access & Sharing
+  // group (objectstack#41584); their addresses redirect to the pages that
+  // replaced them.
+  'nav_access_directory',
   'nav_accounts',
   'nav_approval_processes',
   // The approvals inbox left Setup's navigation (epic #39050, ruling D2): the
@@ -155,7 +169,9 @@ const DEAD_SETUP_NAV_IDS = [
   'nav_metadata',
   'nav_packaged_actions',
   'nav_packaged_automation',
+  'nav_permission_set_assignment',
   'nav_permission_sets',
+  'nav_position_holders',
   'nav_positions',
   // The "All Settings" entry left the navigation (epic #39050, #39057); its
   // address still opens the settings hub.
