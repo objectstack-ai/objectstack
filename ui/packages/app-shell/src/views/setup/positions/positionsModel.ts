@@ -20,14 +20,16 @@
  */
 
 import { EVERYONE_POSITION, GUEST_POSITION } from '@objectstack/spec/identity';
+import { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '@objectstack/spec/browser-safe';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
 
 /**
  * ADR-0146 D3 as amended 2026-12-09 (ruling records 7541385016, 7549422592):
  * the deployment's one organization customization package, shown as
- * 「组织定制」, where Setup's create of a position lands without the ask.
+ * 「组织定制」, where Setup's create of a position lands without the ask. The
+ * id is the spec's constant, re-exported here for this view's siblings.
  */
-export const ORGANIZATION_CUSTOMIZATION_PACKAGE_ID = 'com.objectstack.organization-customization';
+export { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID };
 
 /** The prefix of the platform's own packages. */
 const PLATFORM_PACKAGE_PREFIX = 'com.objectstack.';
