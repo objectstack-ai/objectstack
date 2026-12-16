@@ -42,13 +42,14 @@ export default defineAgent({
   `requires` lists `triggers` (and `automation` for a `condition`).
 - **A chain of runs is bounded.** What a run writes, directly or through a
   hook, flow or approval step, does not start that agent again. It may start
-  another, up to five runs in a chain; a save a bound stops hands the
-  host a refusal. A decision that names a person (signed-in session or action
-  link) ends the chain, so the count restarts; one by API key keeps it. Two
-  agents whose triggers include updates of one object still answer each other
-  up to that cap on each edit, and no bound here stops a chain that spreads
-  across records (the rate on one record and any budget are the host's ☁️):
-  give each a `condition` the other's answer leaves false.
+  another, up to five runs in a chain; a save that a bound stops is handed to
+  the host as a refusal. A decision that names a person (signed-in session or
+  action link) ends the chain, so the count restarts; one by API key keeps it.
+  The cap is per chain, and a person's edit starts a chain for each agent it
+  triggers: two agents whose triggers include updates of one object answer
+  each other for up to ten runs on each edit. No bound here stops a chain that
+  spreads across records (the rate on one record and any budget are the
+  host's ☁️). Give each agent a `condition` the other's answer leaves false.
 - **`skills`** take `ask`-surface skills (`surface` `'ask'` or `'both'`); a name
   no skill carries is refused at publish and at install.
 - **Refused on a package's agent**, at build, publish and install
