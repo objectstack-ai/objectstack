@@ -1713,6 +1713,48 @@ describe('an anonymous write carries no file (#25694, ruling C at every anonymou
       return err.fields[0].message as string;
     }
 
+    /** Shaped like the served i18n service: every locale's bundle, the fallback, the authored language. */
+    const i18nOver = (bundle: Record<string, any>) => ({
+      getLocales: () => Object.keys(bundle),
+      getTranslations: (locale: string) => bundle[locale] ?? {},
+      getFallbackLocale: () => 'en',
+      getDefaultLocale: () => 'en',
+    });
+
+    async function translatedRefusalFor(bundle: Record<string, any>, locale: string) {
+      const engine = fakeEngine({ registry: LABELLED, files: [file()] });
+      installFileReferenceHooks(engine, () => fakeStorage(), silentLogger(), vi.fn(async () => true), () => i18nOver(bundle));
+      const err = await refusedBy(write(engine, 'insert', { image: 'file_a' }, 'p1', {
+        session: guestSession, context: { ...GUEST, locale },
+      }));
+      const answered = resolveThrownHttpError(err);
+      expect({ status: answered.status, code: answered.code }).toEqual({ status: 400, code: 'VALIDATION_FAILED' });
+      return err.fields[0] as { field: string; label: string; message: string };
+    }
+
+    it('a zh-CN caller with a zh-CN bundle reads the translated label inside the zh-CN sentence', async () => {
+      const refusal = await translatedRefusalFor({
+        en: { objects: { product: { label: 'Product' } } },
+        'zh-CN': { objects: { product: { label: '产品', fields: { image: { label: '照片' } } } } },
+      }, 'zh-CN');
+      expect(refusal.field).toBe('image');
+      expect(refusal.label).toBe('照片');
+      expect(refusal.message).toBe(renderValidationMessage(
+        { messageKey: 'anonymous_write_file_refused', label: '照片', field: 'image', params: {} },
+        { locale: 'zh-CN' },
+      ));
+      expect(refusal.message).not.toContain('Photo');
+    });
+
+    it('CONTROL: a bundle with no label for the field leaves the authored label', async () => {
+      const refusal = await translatedRefusalFor({
+        en: { objects: { product: { label: 'Product' } } },
+        'zh-CN': { objects: { product: { label: '产品' } } },
+      }, 'zh-CN');
+      expect(refusal.label).toBe('Photo');
+      expect(refusal.message).toBe(sentence('zh-CN'));
+    });
+
     it('a zh-CN caller reads the zh-CN sentence', async () => {
       const message = await refusalFor({ ...GUEST, locale: 'zh-CN' });
       expect(message).toBe(sentence('zh-CN'));
