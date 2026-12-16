@@ -130,7 +130,8 @@ function authorizeRequestClientIds(ctx: any): string[] {
 
 /**
  * The parameters the OAuth provider reads for this `/oauth2/authorize` pass,
- * picked the way `@better-auth/oauth-provider` picks them: the form body of a
+ * picked the way `@better-auth/oauth-provider` 1.7.29 picks them
+ * (`getAuthorizationRequestParameters`): the form body of a
  * `POST` that arrives at the endpoint itself (no `authorizeSettings`, so the
  * provider's own default `{ isAuthorize: true }`), and the query on every other
  * pass — a `GET`, and each pass the provider re-dispatches after a sign-in or

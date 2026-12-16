@@ -683,6 +683,15 @@ describe('a /oauth2/authorize with prompt=login is sent to the sign-in page befo
     expect(await codeIn(res)).toBeNull();
   });
 
+  it('a form POST whose body says prompt=login is judged when its query names a client without prompt=login', async () => {
+    const rig = await arrange();
+    const clientId = await rig.register(ENV_CALLBACK, 'web');
+    const res = await rig.authorizeForm({ client_id: clientId }, { ...codeRequest(clientId, ENV_CALLBACK), prompt: 'login' }, NAVIGATION);
+
+    expect(rig.gate.calls).toEqual([{ userId: rig.userId, clientId }]);
+    expect(await codeIn(res)).toBeNull();
+  });
+
   it('a request that also names a request_uri is judged: its parameters are not the ones read here', async () => {
     const { rig, clientId, res } = await promptRequest({ prompt: 'login', request_uri: 'urn:ietf:params:oauth:request_uri:x' });
 
