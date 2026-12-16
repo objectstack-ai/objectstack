@@ -203,6 +203,14 @@ export {
   type CustomizationPackageIdRefusal,
 } from '../kernel/customization-package';
 export {
+  ORGANIZATION_CUSTOMIZATION_METADATA_TYPES,
+  ORGANIZATION_CUSTOMIZATION_NAMESPACE,
+  ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+  ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME,
+  isOrganizationCustomizationMetadataType,
+  isOrganizationCustomizationPackage,
+} from '../kernel/organization-customization-package';
+export {
   FIELD_SUMMARY_WITHOUT_OPERATIONS,
   checkFieldCompleteness,
   type CompletenessFinding,
