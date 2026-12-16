@@ -358,7 +358,7 @@ function RunsTable({
   const th = 'px-3 py-2.5 text-left text-xs font-medium text-muted-foreground';
   return (
     <div className="overflow-x-auto rounded-xl border bg-card">
-      <table className="w-full min-w-[760px] border-separate border-spacing-0 text-[13px]" data-testid="agent-runs-table">
+      <table className="w-full min-w-[680px] border-separate border-spacing-0 text-[13px]" data-testid="agent-runs-table">
         <thead>
           <tr>
             <th scope="col" className={th}>{tr('engine.agentRun.runs.col.status', locale)}</th>
@@ -454,11 +454,11 @@ function RecentRuns({
               >
                 {versionText(run, locale)} · {writeText(run, locale)}
               </div>
-              {detailed && (
-                <div className="mt-0.5 text-xs text-muted-foreground">
-                  {subjectText(run)} · {durationText(run, locale)}
-                </div>
-              )}
+              {detailed && (() => {
+                // A skipped run that ran as nobody has neither half: no line of bare dashes.
+                const meta = [subjectText(run), durationText(run, locale)].filter((part) => part !== '—');
+                return meta.length > 0 ? <div className="mt-0.5 text-xs text-muted-foreground">{meta.join(' · ')}</div> : null;
+              })()}
               {detailed && reason && (
                 <div
                   className={cn(
