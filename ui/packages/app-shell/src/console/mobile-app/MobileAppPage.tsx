@@ -25,7 +25,7 @@ import {
   CardContent,
 } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { PageHeader } from '../../layout/PageHeader.js';
+import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import { mobileConnectTarget, PUBLIC_ADDRESS_SETTING, type MobileConnectTarget } from './mobileConnect.js';
 
 /** An address the remedy shows as the shape `OS_AUTH_URL` takes. */
@@ -53,13 +53,16 @@ export function MobileAppPage() {
   }, [getAuthConfig]);
 
   return (
-    <div data-testid="mobile-app-page">
-      <PageHeader
-        title={t('mobileApp.title')}
-        subtitle={t('mobileApp.subtitle')}
-        icon={<Smartphone className="h-5 w-5" aria-hidden="true" />}
-      />
-      <div className="flex flex-col gap-4 p-4 sm:p-6 max-w-2xl">
+    // ADR-0167 D1 (objectstack#41436): a settings page is a column page, its
+    // title the one `h1` in a centred 720px column (a form); the bar names it.
+    <ConsoleColumnPage
+      title={t('mobileApp.title')}
+      subtitle={t('mobileApp.subtitle')}
+      icon={<Smartphone className="h-5 w-5" aria-hidden="true" />}
+      width={720}
+      bodyClassName="flex flex-col gap-4"
+      data-testid="mobile-app-page"
+    >
         {load.state === 'loading' ? (
           <p className="text-sm text-muted-foreground">{t('common.loading')}</p>
         ) : load.state === 'failed' ? (
@@ -82,8 +85,7 @@ export function MobileAppPage() {
             </AlertDescription>
           </Alert>
         )}
-      </div>
-    </div>
+    </ConsoleColumnPage>
   );
 }
 

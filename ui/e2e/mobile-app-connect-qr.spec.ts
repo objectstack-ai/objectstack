@@ -53,12 +53,14 @@ const source = (rel: string) => path.join(REPO_ROOT, rel);
 
 const PAGE = source('packages/app-shell/src/console/mobile-app/MobileAppPage.tsx');
 const PAGE_HEADER = source('packages/app-shell/src/layout/PageHeader.tsx');
+// The page draws inside the settings column frame (objectstack#41436).
+const COLUMN_PAGE = source('packages/app-shell/src/layout/ColumnPage.tsx');
 const EN_PACK = source('packages/i18n/src/locales/en.ts');
 const UI = (name: string) => source(`packages/components/src/ui/${name}.tsx`);
 const UTILS = source('packages/components/src/lib/utils.tsx');
 
 /** The source files whose class strings the page draws with. */
-const STYLED_SOURCES = [PAGE, PAGE_HEADER, UI('alert'), UI('button'), UI('card')];
+const STYLED_SOURCES = [PAGE, PAGE_HEADER, COLUMN_PAGE, UI('alert'), UI('button'), UI('card')];
 
 const STUB_AUTH = '\0mobile-app-qr:auth';
 const STUB_I18N = '\0mobile-app-qr:i18n';
