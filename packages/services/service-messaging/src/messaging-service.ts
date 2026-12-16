@@ -738,6 +738,21 @@ export class MessagingService {
     }
 
     /**
+     * [#41627] The ids of the channels mounted RIGHT NOW that declare
+     * themselves chat channels ({@link MessagingChannel.kind} `'chat'`), in
+     * {@link getRegisteredChannels}'s order. Read per call like it: a lazy
+     * provider that answers nothing is not listed, so a chat channel whose
+     * transport is absent is never asked for (and no "not registered" refusal
+     * is logged per emit). Empty when no chat channel is mounted.
+     *
+     * The reader that sends to every chat channel without naming a vendor:
+     * the approval notifier asks for these on `approval.requested`.
+     */
+    getChatChannels(): string[] {
+        return this.getRegisteredChannels().filter((id) => this.getChannel(id)?.kind === 'chat');
+    }
+
+    /**
      * Every channel id this service knows, and whether it is mounted right now:
      * the channels registered directly, then each lazy provider (#18050), read
      * per call like {@link getRegisteredChannels}. A provider whose transport is
