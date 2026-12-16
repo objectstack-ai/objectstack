@@ -479,7 +479,7 @@ describe('[#41342] a deactivation the host accepts as deferred', () => {
     expect(res.status).toBe(200);
     expect(res.body).not.toHaveProperty('outcome');
     expect(res.body.data).toMatchObject({ host: { notified: true } });
-    expect(res.body.data.host).not.toHaveProperty('deferred');
+    expect(res.body.data?.host).not.toHaveProperty('deferred');
     const metadata = auditMetadata(engine.audits);
     expect(metadata).toMatchObject({ hostNotified: true });
     expect(metadata).not.toHaveProperty('hostDeferred');
