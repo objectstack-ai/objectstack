@@ -586,6 +586,11 @@ export type AdminAuditDecisions =
        */
       event: 'user.admin_banned' | 'user.admin_unbanned';
       hostNotified: boolean;
+      /**
+       * [#41342] The host accepted the deactivation but delivers it to the
+       * organization later; present only on such a ban.
+       */
+      hostDeferred?: true;
     }
   | {
       event: 'user.admin_password_set';
