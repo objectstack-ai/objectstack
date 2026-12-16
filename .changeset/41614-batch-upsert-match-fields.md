@@ -3,6 +3,8 @@
 '@objectstack/core': minor
 '@objectstack/metadata-protocol': minor
 '@objectstack/skills': patch
+'@objectstack/plugin-security': patch
+'@objectstack/rest': patch
 ---
 
 feat(data)!: batch upsert matches rows by the request's `matchFields`; the unread `records[].externalId` is retired
@@ -21,3 +23,5 @@ What `matchFields` does. A batch `upsert` with `matchFields` (the import door's 
 `MatchFieldsSchema` (and its type `MatchFields`) is exported from `@objectstack/spec/api`; `ImportRequestSchema.matchFields` reads the same schema, unchanged in shape.
 
 `@objectstack/skills`: `objectstack-api`'s derived-`upsert` sentence now names `/batch` `upsert` keyed by `matchFields`, where it said to query by the external ID and then create or update.
+
+`@objectstack/plugin-security` and `@objectstack/rest`: tests only. `plugin-security` gains the batch upsert's permission, row-level and field-level pins on a real engine; `rest`'s canonical-query pin follows the import's lookup, now built by the shared match rule. Nothing they ship changes.
