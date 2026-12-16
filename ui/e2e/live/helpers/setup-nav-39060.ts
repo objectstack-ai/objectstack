@@ -197,8 +197,11 @@ export const ROLES = {
     groups: ALL_GROUPS,
     sees: {
       'Users & Organization': ['Company Information', 'Users', 'Invitations', 'Teams', 'Business Units'],
-      // Ruling 7363954462 (permission sets: option A): five entries.
+      // Ruling 7363954462 (permission sets: option A): five entries, after the
+      // access overview, which leads the group behind the same `studio.access`
+      // gate as the directory (`nav_access_overview`, objectstack#41282).
       'Access & Sharing': [
+        'Access Overview',
         'Positions and Permissions',
         'Position Members',
         'Permission Set Grants',
