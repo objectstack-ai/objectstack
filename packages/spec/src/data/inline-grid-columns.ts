@@ -82,12 +82,13 @@
  * `relationshipField` and `exclude`, the derived grid's columns are always a
  * subset of the derived form's fields.
  *
- * The form is not always offered ({@link isInlineRowFormOffered}). Measured in
- * the same pin's `MasterDetailForm.tsx`, it is offered when it adds something:
- * always when the collection's form factor is `form` (the row form IS the
- * editor there), and otherwise only when the form has more fields than the
- * grid has columns. A thin grid whose columns already cover every field shows
- * no expand control.
+ * The form is not always offered ({@link isInlineRowFormOffered}). It is
+ * offered when it adds something: always when the collection's form factor is
+ * `form` (the row form IS the editor there), and otherwise only when the form
+ * draws a field, by name, that no grid column draws. A thin grid whose columns
+ * already cover every form field shows no expand control. Counting is not
+ * enough: a grid column the form leaves out (a computed one, say) can make
+ * the counts equal while a form field is still missing from the grid.
  *
  * ## The line-position field ({@link deriveInlineGridSortField})
  *
@@ -341,18 +342,41 @@ export function deriveInlineGridSortField(def: unknown): string | undefined {
 }
 
 /**
+ * The field name a grid column or row-form entry stands for: a bare string is
+ * the name, an object is read by its `name` key (the name-keyed
+ * `InlineGridColumnSchema` spelling). Anything else names no field.
+ */
+function entryName(entry: unknown): string | undefined {
+  const name = typeof entry === 'string' ? entry : prop(entry, 'name');
+  return typeof name === 'string' && name.length > 0 ? name : undefined;
+}
+
+/**
  * Whether an inline child collection offers its per-row expand form: always
- * when its form factor is `form`, else only when the form has more fields
- * than the grid has columns.
+ * when its form factor is `form`, else only when the form draws a field the
+ * grid does not — some row-form field whose name no column carries.
  *
  * `inlineMode` is the collection's RESOLVED form factor (`grid` / `form`), as
  * the renderer resolved it. `formFields` and `columns` are the lists the
- * collection draws, authored or derived; only their lengths are read.
+ * collection draws, authored or derived. Each entry of either list is read as
+ * a field name: a string is the name, an object is read by its `name` key; an
+ * entry that names no field is skipped. The comparison is by name, never by
+ * count — a column the form leaves out (a computed one) does not stand in for
+ * a form field the grid lacks.
  */
 export function isInlineRowFormOffered(opts: {
   inlineMode?: 'grid' | 'form';
   formFields?: readonly unknown[];
   columns?: readonly unknown[];
 }): boolean {
-  return opts.inlineMode === 'form' || (opts.formFields?.length ?? 0) > (opts.columns?.length ?? 0);
+  if (opts.inlineMode === 'form') return true;
+  const drawn = new Set<string>();
+  for (const column of opts.columns ?? []) {
+    const name = entryName(column);
+    if (name !== undefined) drawn.add(name);
+  }
+  return (opts.formFields ?? []).some((field) => {
+    const name = entryName(field);
+    return name !== undefined && !drawn.has(name);
+  });
 }

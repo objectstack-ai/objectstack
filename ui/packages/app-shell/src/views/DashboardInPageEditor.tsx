@@ -66,7 +66,7 @@ import {
   type DashboardSaveTargetDoors,
 } from './runtime-metadata-persistence.js';
 import { inPlacePinFor, publishedPinAt } from './inPlacePublishPin.js';
-import type { DraftPin } from './metadata-admin/draftVersionGuard.js';
+import { type DraftPin, loadDraftPinSchemas } from './metadata-admin/draftVersionGuard.js';
 import { useStudioEntryGateRead } from '../hooks/useStudioDesignGate.js';
 import {
   designModeChangedElsewhere,
@@ -174,7 +174,7 @@ export async function openDashboardForEdit(
     let layers = at ? await client.layered('dashboard', name, at) : null;
     // objectstack#39372 — the read at the address the commit publishes to is
     // the published row the edit is composed over; a pair not listed yet holds none.
-    const publishPin = at ? publishedPinAt(layers) : ({ ifNoneMatch: '*' } as const);
+    const publishPin = at ? publishedPinAt(await loadDraftPinSchemas(), layers) : ({ ifNoneMatch: '*' } as const);
     let doc = authoredDoc(layers);
     if (!doc && target.kind === 'customization') {
       layers = await client.layered('dashboard', name, { packageId: target.base });

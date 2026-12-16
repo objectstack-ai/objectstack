@@ -72,6 +72,7 @@ import {
   readDraftForSave,
   useDraftSaveGuard,
   type DraftPin,
+  loadDraftPinSchemas,
 } from '../metadata-admin/DraftConflictDialog.js';
 import { publishSavedItem, useStudioSaveEntry, type StudioSaveResult } from './studioSaveBar.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
@@ -303,6 +304,8 @@ export function usePairObjectActions(
         const layers = await Promise.all(
           listed.map((name) => client.layered<Record<string, unknown>>('action', name, { packageId: readAt })),
         );
+        // Loaded before the cancel check, so a cancelled load installs nothing (objectstack#40029).
+        const pinSchemas = await loadDraftPinSchemas();
         if (cancelled) return;
         listed.forEach((name, i) => {
           const row = byName.get(name)!;
@@ -330,7 +333,7 @@ export function usePairObjectActions(
           recordRead('action', name, readAt, pin);
           // objectstack#36726 — the row's publish, to the published action the same layers served.
           const at = listed.indexOf(name);
-          recordPublished('action', name, readAt, at < 0 ? null : publishedPinOf(layers[at]));
+          recordPublished('action', name, readAt, at < 0 ? null : publishedPinOf(pinSchemas, layers[at]));
         }
         setError(null);
       } catch (e) {

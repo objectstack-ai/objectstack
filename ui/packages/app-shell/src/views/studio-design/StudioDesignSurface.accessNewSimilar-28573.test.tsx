@@ -383,6 +383,31 @@ describe('objectstack#28573 — New similar on a read-only base permission set',
 });
 
 /**
+ * objectstack-ai/objectstack#41229 — a disabled item takes no hover, so the
+ * reason in its `title` never shows: a reader who may not author permission
+ * sets reads it as text under the item, which names it as its description.
+ */
+describe('objectstack#41229 — New similar on a permission set: a disabled item says why without hover', () => {
+  it('a studio.access reader reads the capability sentence under the disabled item', async () => {
+    canAuthor = 'entry';
+    render(
+      <StudioEntryPermissionsProvider value={['studio.access']}>
+        <MemoryRouter initialEntries={[`/studio/${BASE_PKG}/metadata/permission/${BASE_SET}?package=${BASE_PKG}`]}>
+          <Routes>
+            <Route path="/studio/:packageId/metadata/permission/:name" element={<StudioAccessRoute />} />
+          </Routes>
+        </MemoryRouter>
+      </StudioEntryPermissionsProvider>,
+    );
+    const item = await newSimilar();
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    const reason = within(screen.getByRole('menu')).getByText(en('engine.edit.capabilityReadOnly'));
+    expect(reason).toBeVisible();
+    expect(item).toHaveAttribute('aria-describedby', reason.id);
+  });
+});
+
+/**
  * objectstack#29727 — the door names its notice by a code, one per landing
  * (`PERMISSION_SET_CLONE_ENVIRONMENT_WIDE`, `_IN_PACKAGE`,
  * `_IN_CREATED_PACKAGE`), and the package the sentence names is `data.package`.

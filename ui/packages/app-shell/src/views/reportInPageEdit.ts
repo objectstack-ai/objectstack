@@ -55,7 +55,7 @@ import {
   type InPlaceSaveTargetDoors,
 } from './runtime-metadata-persistence.js';
 import { inPlacePinFor, inPlacePublishAddress, publishedPinAt } from './inPlacePublishPin.js';
-import type { DraftPin } from './metadata-admin/draftVersionGuard.js';
+import { type DraftPin, loadDraftPinSchemas } from './metadata-admin/draftVersionGuard.js';
 import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import {
   designModeChangedElsewhere,
@@ -162,7 +162,7 @@ export async function openReportForEdit(
     // to, read at the address it publishes to: the served package (or none),
     // the pair the list names, nothing yet where no pair is listed.
     const publishAt = inPlacePublishAddress(target);
-    const publishPin = !publishAt ? ({ ifNoneMatch: '*' } as const) : publishedPinAt(pairAt ? pairLayers : layers);
+    const publishPin = !publishAt ? ({ ifNoneMatch: '*' } as const) : publishedPinAt(await loadDraftPinSchemas(), pairAt ? pairLayers : layers);
     return { kind: 'ready', target, body, published, publishPin };
   } catch (err) {
     return { kind: 'refused', reason: 'load-failed', detail: formatMetadataError(err) };

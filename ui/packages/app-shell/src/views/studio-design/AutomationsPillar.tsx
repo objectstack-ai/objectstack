@@ -81,7 +81,7 @@ import {
   useRegisteredMetadataInspectorTypes,
 } from '../metadata-admin/inspector-registry.js';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
-import { isPublishConflictKeptEditing, readDraftForSave, useDraftSaveGuard } from '../metadata-admin/DraftConflictDialog.js';
+import { isPublishConflictKeptEditing, readDraftForSave, useDraftSaveGuard, loadDraftPinSchemas } from '../metadata-admin/DraftConflictDialog.js';
 import {
   DraftVerdictContext,
   draftEnvelopeDiagnostics,
@@ -589,7 +589,7 @@ export function AutomationsPillar({
             (err: unknown) => ({ ok: false as const, err }),
           );
         if (cancelled) return;
-        const publishedAt = layAtReadAt.ok ? publishedPinOfLayers(layAtReadAt.lay) : null;
+        const publishedAt = layAtReadAt.ok ? publishedPinOfLayers(await loadDraftPinSchemas(), layAtReadAt.lay) : null;
         const draftRead = await readDraftForSave<Record<string, unknown>>(client, 'flow', openFlow.name, readAt);
         if (cancelled) return;
         // objectstack#29148 — a flow draft the server refused to read is no

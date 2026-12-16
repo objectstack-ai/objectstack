@@ -764,8 +764,8 @@ function placingGroupInitialRows(fieldGroups: unknown, child: string, field: str
  * `deriveFormFields` reads). The renderer keeps an authored entry's own
  * `formFields` and derives none for it, so without them
  * `isInlineRowFormOffered` answered false under the grid default. It offers
- * the row form when the child has more row-form fields than the grid has
- * columns (a count comparison). A declared `'form'` gets no `formFields`, so
+ * the row form when any of the child's row-form fields is missing from the
+ * grid's columns, compared by field name. A declared `'form'` gets no `formFields`, so
  * its row editor stays the child's full ObjectForm.
  */
 export function attachInlineSubforms(objects: any[]): any[] {
@@ -812,8 +812,8 @@ export function attachInlineSubforms(objects: any[]): any[] {
         // objectstack#41561 — authored columns stay exactly as authored. In
         // 'grid' mode the entry also carries the child's row-form fields,
         // which the renderer derives for no authored entry, so the row form
-        // is offered when the child has more row-form fields than the grid
-        // has columns (`isInlineRowFormOffered` compares the two counts). A
+        // is offered when any row-form field is missing from the grid's
+        // columns (`isInlineRowFormOffered` compares them by field name). A
         // declared 'form' gets none: its row editor stays the child's full
         // ObjectForm, as before.
         ...(Array.isArray(d.inlineColumns)
