@@ -156,9 +156,13 @@
       "@object-ui/plugin-dashboard": ["./packages/plugin-dashboard"],
       "@object-ui/plugin-grid": ["./packages/plugin-grid"],
       // `vitest.setup.spec-ui-render-schemas.ts` starts `@object-ui/react`'s
-      // first-render schema load (objectstack#40029): the same BUILT-package
+      // first-render schema load (objectstack#40029) through the loader's own
+      // module, not the package entry (that file says why). It is not an
+      // exported subpath -- vitest.config.mts's `@object-ui/react` alias
+      // reaches it at run time -- so the key is the exact specifier and the
+      // target is that module's emitted declaration: the same BUILT-package
       // dependency as the four above, the same ci.yml ordering.
-      "@object-ui/react": ["./packages/react"],
+      "@object-ui/react/useSpecUiRenderSchemas": ["./packages/react/dist/useSpecUiRenderSchemas"],
       "@object-ui/i18n/*": ["./packages/i18n/dist/*"]
     }
   },
