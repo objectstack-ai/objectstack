@@ -5692,6 +5692,25 @@ export function blockerResolutionFromRow(target, row) {
 }
 
 /**
+ * The THIRD target state as a resolution row (#4690): a target the resolver
+ * could not read. Exported beside `blockerResolutionFromRow` so every resolver
+ * of `Blocked-by:` targets — the sweep's and `blocked-liveness.mjs`'s — builds
+ * the same row, never a restated one.
+ *
+ * `repoReadable` is the disambiguating repo probe (#11218): `true` / `false` /
+ * `null` (the probe itself failed), and `undefined` for a LOCAL target, which
+ * takes no probe — so a renderer can tell "not asked" from "asked, and the
+ * asking failed".
+ *
+ * @param {{ key: string, repo: string, number: number, local: boolean }} target
+ * @param {string} detail — `HTTP <status>`, or `unreadable` when no status was answered.
+ * @param {boolean|null|undefined} repoReadable
+ */
+export function blockerUnresolvedResolution(target, detail, repoReadable) {
+  return { ...target, state: 'unresolved', closedAt: null, detail, repoReadable };
+}
+
+/**
  * How many targets a row names before it counts the rest — the same render
  * budget `BLOCKING_DEPENDENT_LIST_CAP` keeps, for the same reason (the
  * markdown renderer writes into a body with a hard cap and a fold). Every
@@ -5710,7 +5729,7 @@ export const H19_TARGET_LIST_CAP = 5;
  * `repoReadable === undefined` (no probe taken, e.g. a LOCAL target) renders
  * exactly as it always did.
  */
-function namedTargets(rows) {
+export function namedTargets(rows) {
   const shown = rows.slice(0, H19_TARGET_LIST_CAP);
   const named = shown
     .map((r) => {
@@ -5735,6 +5754,60 @@ function namedTargets(rows) {
     .join(', ');
   const more = rows.length > shown.length ? ` +${rows.length - shown.length} more` : '';
   return `${named}${more}`;
+}
+
+/**
+ * H19's partition of one card's resolutions — the buckets `h19BlockOutlivedBlocker`
+ * judges, exported so a reader that asks a NARROWER question of the same
+ * resolutions (`blocked-liveness.mjs`: is EVERY judged target closed?) reads
+ * H19's own carrier split rather than restating it. Pure; the rules for each
+ * bucket are the ones stated on `h19BlockOutlivedBlocker` below, and that
+ * function takes its buckets from here.
+ *
+ *   judgedFrom            'body' when the body carries a `Blocked-by:` line, else 'comments'
+ *   closed                judged, closed, and not a PR that closed unmerged — can FOUND a row
+ *   unmerged              judged PR targets that closed UNMERGED (#27925) — withhold
+ *   superseded            closed, reachable only through the comment archive — hygiene, founds nothing
+ *   unresolved            judged and unreadable — founds the UNJUDGED row
+ *   supersededUnreadable  unreadable, archive-only — withholds, founds nothing (#18379)
+ *   open                  open, EITHER channel — can only withhold (#11747)
+ *
+ * @param {object} issue
+ * @param {object[]} resolutions
+ * @param {string} [ownerRepo]
+ */
+export function h19JudgedSets(issue, resolutions, ownerRepo = OWNER_REPO) {
+  const rows = resolutions ?? [];
+  // The carrier split — the same keys H28 reads, so a target the union
+  // resolved and a target the split recognises are always the same set.
+  const bodyKeys = blockerChannelKeys(issue?.body, issue, ownerRepo);
+  const judgedFrom = bodyKeys.size > 0 ? 'body' : 'comments';
+  const carries = (r) => judgedFrom === 'comments' || bodyKeys.has(r.key);
+  // ⭐ FOUNDING is the judged set's privilege, and BOTH founding states are
+  // taken over it (#18379). A CLOSED target founds the expiry row and an
+  // UNRESOLVED one founds the UNJUDGED row; both sentences are VERDICTS ABOUT
+  // THIS CARD, so both may only be founded on the set this card's
+  // authoritative carrier names. A target reachable only through the comment
+  // archive beside a body set is a spent line either way — closed, it is
+  // hygiene; unreadable, it is hygiene nobody can even read — and neither can
+  // MAKE a finding.
+  //
+  // An OPEN target is the one reading that says the wait may still be RUNNING,
+  // and that evidence is never discarded by carrier (#11747's re-park parks the
+  // LIVE blocker in a comment while the body still names the spent one): it is
+  // counted whichever channel carries it and can only ever WITHHOLD a row.
+  //
+  // A PR target that closed UNMERGED (#27925) never landed its fix, so its close
+  // is not the event the line waits for: it founds nothing and, carried by the
+  // judged set, withholds a full discharge. Outside the judged set it is the
+  // same spent archive line as any other superseded close.
+  const closed = rows.filter((r) => r.state === 'closed' && r.unmerged !== true && carries(r));
+  const unmerged = rows.filter((r) => r.state === 'closed' && r.unmerged === true && carries(r));
+  const superseded = rows.filter((r) => r.state === 'closed' && !carries(r));
+  const unresolved = rows.filter((r) => r.state === 'unresolved' && carries(r));
+  const supersededUnreadable = rows.filter((r) => r.state === 'unresolved' && !carries(r));
+  const open = rows.filter((r) => r.state === 'open');
+  return { judgedFrom, closed, unmerged, superseded, unresolved, supersededUnreadable, open };
 }
 
 /**
@@ -5939,35 +6012,8 @@ export function h19BlockOutlivedBlocker(issue, resolutions, ownerRepo = OWNER_RE
   if (!needsBlockerLiveness(issue)) return null;
   const rows = resolutions ?? [];
   if (rows.length === 0) return null;
-  // The carrier split — the same keys H28 reads, so a target the union
-  // resolved and a target the split recognises are always the same set.
-  const bodyKeys = blockerChannelKeys(issue?.body, issue, ownerRepo);
-  const judgedFrom = bodyKeys.size > 0 ? 'body' : 'comments';
-  const carries = (r) => judgedFrom === 'comments' || bodyKeys.has(r.key);
-  // ⭐ FOUNDING is the judged set's privilege, and BOTH founding states are
-  // taken over it (#18379). A CLOSED target founds the expiry row and an
-  // UNRESOLVED one founds the UNJUDGED row; both sentences are VERDICTS ABOUT
-  // THIS CARD, so both may only be founded on the set this card's
-  // authoritative carrier names. A target reachable only through the comment
-  // archive beside a body set is a spent line either way — closed, it is
-  // hygiene; unreadable, it is hygiene nobody can even read — and neither can
-  // MAKE a finding.
-  //
-  // An OPEN target is the one reading that says the wait may still be RUNNING,
-  // and that evidence is never discarded by carrier (#11747's re-park parks the
-  // LIVE blocker in a comment while the body still names the spent one): it is
-  // counted whichever channel carries it and can only ever WITHHOLD a row.
-  //
-  // A PR target that closed UNMERGED (#27925) never landed its fix, so its close
-  // is not the event the line waits for: it founds nothing and, carried by the
-  // judged set, withholds a full discharge. Outside the judged set it is the
-  // same spent archive line as any other superseded close.
-  const closed = rows.filter((r) => r.state === 'closed' && r.unmerged !== true && carries(r));
-  const unmerged = rows.filter((r) => r.state === 'closed' && r.unmerged === true && carries(r));
-  const superseded = rows.filter((r) => r.state === 'closed' && !carries(r));
-  const unresolved = rows.filter((r) => r.state === 'unresolved' && carries(r));
-  const supersededUnreadable = rows.filter((r) => r.state === 'unresolved' && !carries(r));
-  const open = rows.filter((r) => r.state === 'open');
+  const { judgedFrom, closed, unmerged, superseded, unresolved, supersededUnreadable, open } =
+    h19JudgedSets(issue, rows, ownerRepo);
   if (closed.length === 0 && unresolved.length === 0) return null;
   const judgedCount = closed.length + open.length + unresolved.length + unmerged.length;
   const carrier =
@@ -26671,18 +26717,16 @@ async function sweepInto(findings, seen, seenPrs, seenMerged, seenUnscoped, seen
         // possible HEALTHY reading here and must not kill a sweep whose other
         // items are already gathered. The #4690 duty is discharged louder
         // instead: every unresolved target fires its own card's row.
-        resolved = {
-          ...target,
-          state: 'unresolved',
-          closedAt: null,
-          detail: err?.status ? `HTTP ${err.status}` : 'unreadable',
+        resolved = blockerUnresolvedResolution(
+          target,
+          err?.status ? `HTTP ${err.status}` : 'unreadable',
           // LOCAL targets get no probe: the swept repo's readability is already
           // settled by the pre-sweep transport prerequisite, and a local 404 is
           // unambiguous (the number is not on this board). `undefined` — not
           // `null` — so the renderer can tell "not asked" from "asked, and the
           // asking failed".
-          repoReadable: target.local ? undefined : await probeRepoReadable(target.repo),
-        };
+          target.local ? undefined : await probeRepoReadable(target.repo),
+        );
       }
     }
     blockerCache.set(target.key, resolved);
