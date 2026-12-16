@@ -46,10 +46,8 @@ data: { provider: 'value', items: [...] }
 ### Columns
 
 ```typescript
-// Field names only
 columns: ['subject', 'status', 'priority', 'owner_id', 'due_date']
 
-// Per-column settings
 columns: [
   { field: 'subject', link: true, width: 300 },
   { field: 'status',  width: 120, align: 'center' },
@@ -377,28 +375,30 @@ export const WebToLead = defineForm({
 
 ## Master-Detail Forms (parent + child line items)
 
-To let users enter a record **together with its child line items** and save
-them **atomically**, prefer, in order:
+To enter a record **with its child line items** and save them
+**atomically**, prefer, in order:
 
 1. **A parent field group naming the child.** In the DATA
-   MODEL, the parent declares `fieldGroups: [{ key: 'lines', label: 'Lines',
+   MODEL: `fieldGroups: [{ key: 'lines', label: 'Lines',
    relatedList: 'invoice_line' }]` (`initialRows: N`: New opens on N blank
-   lines). Its standard New/Edit forms then draw the children there and save
-   them in one `/api/v1/batch`. A parent or child declaring `enable.apiMethods` must list
-   `'bulk'`, or that save is refused. `inlineEdit` only picks how rows are
-   edited, `'grid'` / `'form'` or left out:
+   lines, grid only). The parent's standard New/Edit forms then draw the children
+   there and save them in one `/api/v1/batch`. A parent or child declaring
+   `enable.apiMethods` must list `'bulk'`, or that save is refused; a child
+   without it also gets no Add and no bulk delete on its related tab, batch
+   writes too. `inlineEdit` only picks how rows are edited, `'grid'` / `'form'`
+   or left out:
    **objectstack-data → Relationships → Inline Editing**.
 
-2. **`object-master-detail-form` page block.** Use a page only
-   for free-form layouts: `details: [{ childObject }]`.
+2. **`object-master-detail-form` page block.** Only for
+   free-form layouts: `details: [{ childObject }]`.
 
 **Line-item grid behaviors (`grid` mode).** Computed columns, catalog
 typeahead auto-fill and persisted drag-reorder are derived from the DATA
 MODEL (Inline Editing, above). A totals line and the Subtotal → Tax → Total
 stack are drawn only where declared, never derived: the child's relationship
-field's `inlineAmountField`, or that page block entry's `amountField`. Three
-things are authored on this side: a trailing **ghost** row always exists, so never add an
-"Add line" button to the grid (typing in the ghost materialises a row; an
+field's `inlineAmountField`, or that page block entry's `amountField`. Authored
+on this side: a trailing **ghost** row always exists, so never add an
+"Add line" button (typing in the ghost materialises a row; an
 untouched one is never persisted; a record-header action that inserts a priced
 line is [Actions](./actions.md)); `autofill: false` opts one column out of the typeahead copy;
 and that page block's `taxRateField` overrides which parent field drives the totals.

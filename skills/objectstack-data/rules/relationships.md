@@ -211,7 +211,7 @@ which clients are meant to see, acknowledged — a note:
 Where a child's table sits is the parent's layout, never a key on the child's field.
 The parent's standard create/edit form enters a `master_detail` child's rows where **a
 field group of the parent names that child** (`relatedList`): the group draws
-the child's table at its place in the record's details and in the parent's
+the child's table at its place in the record's details and in the
 entry form (below the form's fields when its sections name no field group),
 and parent + children save in **one atomic transaction**. A parent or child
 declaring `enable.apiMethods` must list `'bulk'`, or that save is refused `405 OBJECT_API_METHOD_NOT_ALLOWED`.
@@ -222,8 +222,8 @@ fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line', 
 fieldTabs: [{ key: 'lines', groups: ['lines'] }],  // when asked
 ```
 
-- `initialRows` (a whole number, when asked): the New form alone opens with that
-  many blank lines on child defaults; untouched ones are not saved.
+- `initialRows` (a whole number, when asked; grid only): the New form alone opens
+  with that many blank lines on child defaults; untouched ones are not saved.
 - The table keeps its tab unless `relatedLists` omits it or a field tab names
   the group and draws it there, so the record page keeps details | tabs.
 
