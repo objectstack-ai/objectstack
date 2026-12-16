@@ -35,13 +35,16 @@ describe('BatchRecordSchema', () => {
     expect(record.data).toEqual({ name: 'Updated Name', status: 'active' });
   });
 
-  it('should accept record with external ID for upsert', () => {
-    const record = BatchRecordSchema.parse({
-      data: { name: 'New Record' },
-      externalId: 'ext_123',
-    });
-
-    expect(record.externalId).toBe('ext_123');
+  it('[#41614] refuses the retired `externalId` with its prescription, which names `matchFields`', () => {
+    // Declared "External ID for upsert matching" and never read: the upsert
+    // arm matched by `id` alone. Tombstoned so a caller still sending it is
+    // told where the key went (the request-level `matchFields`).
+    const result = BatchRecordSchema.safeParse({ data: { erp_ref: 'ERP-1' }, externalId: 'ERP-1' });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0]?.path).toEqual(['externalId']);
+      expect(result.error.issues[0]?.message).toMatch(/externalId.*removed.*never read.*matchFields/s);
+    }
   });
 
   it('should accept minimal record', () => {
@@ -403,5 +406,59 @@ describe('BatchApiContracts', () => {
 
     const parsedInput = BatchApiContracts.updateMany.input.parse(input);
     expect(parsedInput.records).toHaveLength(1);
+  });
+});
+
+describe('[#41614] BatchUpdateRequestSchema.matchFields', () => {
+  it('accepts one key set and ordered key sets on an upsert', () => {
+    for (const matchFields of [['erp_ref'], [['erp_ref'], ['country', 'registration_no']]]) {
+      const parsed = BatchUpdateRequestSchema.safeParse({
+        operation: 'upsert',
+        matchFields,
+        records: [{ data: { erp_ref: 'ERP-1', country: 'CN', registration_no: 'R1' } }],
+      });
+      expect(parsed.success).toBe(true);
+      if (parsed.success) expect(parsed.data.matchFields).toEqual(matchFields);
+    }
+  });
+
+  it('is the import\'s own key shape: an empty key set inside the ordered form is refused', () => {
+    expect(BatchUpdateRequestSchema.safeParse({ operation: 'upsert', matchFields: [[]], records: [] }).success).toBe(false);
+    expect(BatchUpdateRequestSchema.safeParse({ operation: 'upsert', matchFields: 'erp_ref', records: [] }).success).toBe(false);
+  });
+
+  it('refuses a key that names no field at all', () => {
+    const parsed = BatchUpdateRequestSchema.safeParse({ operation: 'upsert', matchFields: [], records: [] });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) expect(parsed.error.issues.map((i) => i.path)).toEqual([['matchFields']]);
+  });
+
+  it.each(['create', 'update', 'delete'] as const)('refuses matchFields on operation %s instead of ignoring it', (operation) => {
+    const parsed = BatchUpdateRequestSchema.safeParse({ operation, matchFields: ['erp_ref'], records: [{ id: '1', data: {} }] });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      expect(parsed.error.issues).toHaveLength(1);
+      expect(parsed.error.issues[0]?.path).toEqual(['matchFields']);
+      expect(parsed.error.issues[0]?.message).toMatch(/upsert/);
+    }
+  });
+
+  it('refuses a row that carries `id` beside matchFields, naming the row', () => {
+    const parsed = BatchUpdateRequestSchema.safeParse({
+      operation: 'upsert',
+      matchFields: ['erp_ref'],
+      records: [{ data: { erp_ref: 'A' } }, { id: 'r2', data: { erp_ref: 'B' } }],
+    });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) expect(parsed.error.issues.map((i) => i.path)).toEqual([['records', 1, 'id']]);
+  });
+
+  it('leaves the by-id upsert untouched when matchFields is absent', () => {
+    const parsed = BatchUpdateRequestSchema.safeParse({
+      operation: 'upsert',
+      records: [{ id: 'r1', data: { name: 'A' } }, { data: { name: 'B' } }],
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data).not.toHaveProperty('matchFields');
   });
 });

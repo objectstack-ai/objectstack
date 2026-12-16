@@ -1,0 +1,235 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#41614, ruling 7777750322] The batch upsert that names its records by FIELD
+ * VALUES: `POST /data/:object/batch` with `operation: 'upsert'` and a
+ * request-level `matchFields`.
+ *
+ * The match is the import's own (`@objectstack/core` `match-key.ts`): the
+ * same key sets, the same choice of key set per row, the same organization
+ * scope, the same two-record lookup, the same request-wide duplicate-key
+ * rule and the same refusal of a list or structured key field. Two rules are
+ * the batch's own (ruling record 7787639223, pin (h)), stricter than the
+ * import's: every key set must be declared unique on the object (a unique
+ * field, or a unique index over exactly those fields), refused before any
+ * row otherwise, so a retried integration cannot create duplicates; and a
+ * row blank on every key set fails `BLANK_MATCH_KEY` and is never created,
+ * where an import with one key set creates it. This module
+ * holds only what the batch door adds around it, and decides only WHICH ARM a
+ * row takes; the writes stay `runBatchDataRows`'s, so a row matched by field
+ * is written exactly as a row matched by `id` is (the same `engine.insert` /
+ * `engine.update` calls, listeners and response rows).
+ *
+ * Permissions (analysis 7775922063, the ruling's must-haves):
+ *
+ *  - The lookup is the caller's read: `engine.find` under the loop's context,
+ *    which in the atomic arm is the transaction's, so a later row sees an
+ *    earlier row's uncommitted create. RLS, sharing, field-level security and
+ *    the organization wall all apply; there is no system-context probe. A
+ *    record the caller cannot read is not a match, so that row takes the
+ *    create arm and meets whatever a plain create meets (on a unique key, the
+ *    plain create's duplicate refusal and nothing more). A key field the
+ *    caller cannot read or sees masked is refused by the engine's
+ *    field-predicate guard; the refusal fails the row and nothing is written.
+ *  - Matching needs object-level read (ruling record 7787619400, E1): a
+ *    caller without it is refused on every row and nothing is created. This
+ *    arm deliberately does not consult `callerMayReadObject`, the by-id arm's
+ *    "an unreadable row is absent, so insert" rule (ruling 5985885287): that
+ *    rule hides whether one RECORD exists, while an object-level refusal turns
+ *    on the caller's grants alone and reveals nothing about the data.
+ *  - Create and edit stay judged by `engine.insert` / `engine.update`; the arm
+ *    is chosen before any write and there is no fallback from one to the
+ *    other.
+ *  - The response row is the write's result; the looked-up record is used for
+ *    its id alone and never returned.
+ *
+ * Lives beside `protocol-batch-data.ts` rather than inside it: that file is
+ * over 1,000 lines, so a new concern goes into a sibling module and the loop
+ * only calls it.
+ */
+
+import {
+    findExisting, keySetOf, matchKeySetsOf, matchRowRefusal, matchScopeOf, multiValueMatchKeyRefusal,
+    rowsSharingKey, type MatchKeyFieldMeta,
+} from '@objectstack/core';
+import type { BatchUpdateRequest } from '@objectstack/spec/api';
+import { isUniqueDeclared } from '@objectstack/spec/data';
+import { renderValidationMessage } from '@objectstack/spec/system';
+
+/** What a matchFields upsert decides once per request, before any row runs. */
+export interface MatchFieldsUpsertPlan {
+    /** The ordered key sets `matchFields` names (one set is the one-element case). */
+    keySets: string[][];
+    /** Rows of this request that share a key, by request index: none of them is written. */
+    sharing: Map<number, { rowNos: number[]; keySet: string[] }>;
+    /** A field's label, or its API name where it has none — the names a row sentence speaks. */
+    fieldLabel: (field: string) => string;
+}
+
+function invalidRequest(message: string): Error {
+    return Object.assign(new Error(message), { code: 'INVALID_REQUEST', status: 400 });
+}
+
+function declaredFields(batchSchema: any): Record<string, any> | undefined {
+    const fields = batchSchema?.fields;
+    return fields && typeof fields === 'object' ? fields as Record<string, any> : undefined;
+}
+
+/**
+ * [#41614 (h), ruling record 7787639223] Does the object declare this key set
+ * unique, so at most one record carries a given key? Yes for one field whose
+ * `unique` declares a constraint (`isUniqueDeclared`), for an `autonumber`
+ * that leaves `unique` unset (unique per organization by the spec's contract),
+ * for the primary key, and for any set that a unique declared index covers
+ * exactly (same fields, in any order). A unique index over MORE fields does
+ * not make a subset unique, and one over fewer does not either: the key the
+ * row is matched by must be the constraint's own.
+ */
+function isUniqueKeySet(keySet: readonly string[], fields: Record<string, any>, indexes: unknown): boolean {
+    if (keySet.length === 1) {
+        const def = fields[keySet[0]!];
+        if (isUniqueDeclared(def?.unique) || def?.primaryKey === true) return true;
+        if (def?.type === 'autonumber' && def?.unique === undefined) return true;
+    }
+    const wanted = new Set(keySet);
+    return Array.isArray(indexes) && indexes.some((index: any) =>
+        isUniqueDeclared(index?.unique)
+        && Array.isArray(index?.fields)
+        && new Set(index.fields).size === wanted.size
+        && index.fields.every((f: unknown) => typeof f === 'string' && wanted.has(f)));
+}
+
+/**
+ * The request-level half: refuse a `matchFields` the door would ignore or
+ * could only answer wrongly, before any row is read or written, then plan the
+ * rows. `undefined` when the request sends no `matchFields` — the by-id upsert,
+ * unchanged.
+ *
+ * Refused with `400 INVALID_REQUEST`: `matchFields` on any operation but
+ * `upsert`; a key that names no field; a field the object does not declare
+ * (a filter on an unknown column is not a key); a field holding a list or a
+ * structured value (the import's refusal, word for word); a key set the
+ * object does not declare unique ({@link isUniqueKeySet}). The REST door's
+ * schema refuses the first two already; an in-process caller meets them here.
+ */
+export function planMatchFieldsUpsert(args: {
+    object: string;
+    operation: BatchUpdateRequest['operation'];
+    matchFields: BatchUpdateRequest['matchFields'];
+    records: BatchUpdateRequest['records'];
+    batchSchema: any;
+}): MatchFieldsUpsertPlan | undefined {
+    const { object, operation, matchFields, records, batchSchema } = args;
+    if (matchFields === undefined) return undefined;
+    if (operation !== 'upsert') {
+        throw invalidRequest(`matchFields applies to operation 'upsert' only; '${String(operation)}' on '${object}' matches records by id.`);
+    }
+    if (!Array.isArray(matchFields) || (matchFields as Array<string | string[]>).flat().length === 0) {
+        throw invalidRequest('matchFields names no field: name at least one field of the object that identifies a record.');
+    }
+    const keySets = matchKeySetsOf(matchFields);
+    const fields = declaredFields(batchSchema);
+    if (fields) {
+        const unknown = [...new Set(keySets.flat())].filter((f) => !Object.prototype.hasOwnProperty.call(fields, f));
+        if (unknown.length > 0) {
+            throw invalidRequest(
+                `matchFields names ${unknown.map((f) => `"${f}"`).join(', ')}, which '${object}' does not declare: `
+                + 'a match key is made of the object\'s own fields.',
+            );
+        }
+    }
+    if (fields) {
+        const notUnique = keySets.filter((set) => !isUniqueKeySet(set, fields, batchSchema?.indexes));
+        if (notUnique.length > 0) {
+            throw invalidRequest(
+                `matchFields ${notUnique.map((set) => `[${set.map((f) => `"${f}"`).join(', ')}]`).join(', ')} `
+                + `${notUnique.length === 1 ? 'is' : 'are'} not declared unique on '${object}': a match key must be a field `
+                + 'declared unique, or the exact field set of a unique index, so that a retried row updates its record '
+                + 'instead of creating a second one.',
+            );
+        }
+    }
+    const metaMap = new Map<string, MatchKeyFieldMeta>(
+        Object.entries(fields ?? {}).map(([name, def]) => [name, { type: def?.type, multiple: def?.multiple }]),
+    );
+    const refused = multiValueMatchKeyRefusal(matchFields, metaMap);
+    if (refused) throw invalidRequest(refused.message);
+    const fieldLabel = (f: string): string => {
+        const label = fields?.[f]?.label;
+        return typeof label === 'string' && label.trim() ? label.trim() : f;
+    };
+    return {
+        keySets,
+        sharing: rowsSharingKey(records.map((r) => r?.data ?? undefined), keySets),
+        fieldLabel,
+    };
+}
+
+/**
+ * The row-level half: which arm this row takes — `{ updateId }` for the one
+ * record the caller can read that the row's key matches, `{ create: true }`
+ * when there is none — or a thrown row refusal, before anything is written.
+ * `context` is the loop's (the transaction's, in the atomic arm).
+ */
+export async function matchFieldsUpsertArm(args: {
+    engine: any;
+    object: string;
+    record: BatchUpdateRequest['records'][number];
+    index: number;
+    plan: MatchFieldsUpsertPlan;
+    batchSchema: any;
+    context: any;
+}): Promise<{ updateId: string } | { create: true }> {
+    const { engine, object, record, index, plan, batchSchema, context } = args;
+    if (record.id !== undefined) {
+        throw Object.assign(
+            new Error('A row of a matchFields upsert is matched by its matchFields values: drop its `id`, or send the batch without matchFields to match by id.'),
+            { code: 'VALIDATION_FAILED', status: 400 },
+        );
+    }
+    const shared = plan.sharing.get(index);
+    if (shared) {
+        throw matchRowRefusal(
+            'DUPLICATE_MATCH_KEY',
+            `Rows ${shared.rowNos.join(', ')} of this batch have the same match key (${shared.keySet.map(plan.fieldLabel).join(' + ')}), `
+            + 'so none of them was written: send one row per key.',
+        );
+    }
+    const data = (record.data ?? {}) as Record<string, unknown>;
+    const locale = typeof context?.locale === 'string' ? context.locale : undefined;
+    const { match, keySet } = await findExisting({
+        keySets: plan.keySets,
+        data,
+        scope: keySetOf(plan.keySets, data) ? matchScopeOf(batchSchema, context) : null,
+        read: async (where, limit) => {
+            const options: Record<string, unknown> = { where, limit };
+            if (context !== undefined) options.context = context;
+            const found = await engine.find(object, options);
+            return Array.isArray(found) ? found : [];
+        },
+    });
+    if (match === 'blank') {
+        // Ruling record 7787639223 (h): a row blank on every key set is a row
+        // error and is never created — the batch's own rule; an import with
+        // one key set creates such a row.
+        throw matchRowRefusal('BLANK_MATCH_KEY', renderValidationMessage(
+            {
+                messageKey: 'import_blank_match_key',
+                label: plan.keySets.map((set) => set.map(plan.fieldLabel).join(' + ')).join('; '),
+                field: plan.keySets.map((set) => set.join(' + ')).join('; '),
+            },
+            { locale },
+        ));
+    }
+    if (match === 'ambiguous') {
+        throw matchRowRefusal('AMBIGUOUS_MATCH', renderValidationMessage(
+            { messageKey: 'import_ambiguous_match', label: keySet.map(plan.fieldLabel).join(' + '), field: keySet.join(' + ') },
+            { locale },
+        ));
+    }
+    // A key set is declared unique (refused in the plan otherwise, ruling
+    // record 7787639223), so 'ambiguous' above is only reachable on data that
+    // predates the declaration or on a caller whose read spans organizations.
+    if (match === 'none') return { create: true };
+    return { updateId: String(match.id) };
+}

@@ -508,7 +508,10 @@ describe('[#16638] §1 the three sites import-runner.ts names are canonical, and
     it('the three literals are there, canonical, and carry the required `object`', () => {
         // [#33523] The reference lookup's `where` also carries the row's master scope (canonical keys only).
         expect(IMPORT_RUNNER).toContain('query: { object: referenceObject, where: { [f]: display, ...(scope ?? {}) }, limit: 2 },');
-        expect(IMPORT_RUNNER).toContain('query: { object: objectName, where: filter, limit: 2 },');
+        // [#41614] The match lookup's filter and its limit of 2 are built by the
+        // shared match rule (`match-key.ts#findExisting`), which hands them to
+        // this file's reader; the literal here stays canonical.
+        expect(IMPORT_RUNNER).toContain('query: { object: objectName, where, limit },');
         expect(IMPORT_RUNNER).toContain('query: { object: objectName, where: { id: { $in: ids } }, limit: ids.length },');
     });
 

@@ -140,6 +140,7 @@ export * from './utils/import-field-meta.js';
 export * from './utils/import-coerce.js';
 export * from './utils/import-mapping.js';
 export * from './utils/import-runner.js';
+export * from './utils/match-key.js';
 
 // Export the shared write-response `internal: true` strip (#7823, #8497) — the
 // ONE helper every write mouth that answers an external caller runs its
