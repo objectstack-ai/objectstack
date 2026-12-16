@@ -37,6 +37,14 @@
  * page keeps one header shape.
  *   [icon] Name [kind]                             [actions...]
  *
+ * Column posture — a metadata column page (`utility`, `home`, `app`) passes
+ * `posture="column"` (ADR-0167 D3, objectstack#41435): the same 44px bar,
+ * whose name is LOCATION, plain text and never a heading, because the page's
+ * one `h1` is the title the page renderer draws in the column. No subtitle:
+ * the description is drawn under that title. It outranks Setup's posture, so
+ * a metadata page opened inside Setup still has exactly one `h1`.
+ *   [icon] Name                                    [actions...] | [group]
+ *
  * The fold — in every posture (objectui#12705), a page may also pass
  * `foldedActions`: its primary action and its `⋯` menu holding the rest. When
  * the header is too narrow for `actions` and its text, it draws that instead,
@@ -209,8 +217,12 @@ export interface ConsolePageHeaderProps {
   /**
    * `'list'` — the object list page's 44px bar (objectstack#35548). Absent ⇒
    * the one-row header above. Ignored inside the Setup app.
+   *
+   * `'column'` — a metadata column page's 44px bar (ADR-0167 D3): the name
+   * as plain text, not a heading, and no subtitle. Drawn inside the Setup app
+   * too, so the page keeps one `h1`.
    */
-  posture?: 'list';
+  posture?: 'list' | 'column';
   /** Additional className applied to the outer container. */
   className?: string;
   /** Optional data-testid for E2E selectors. */
@@ -251,9 +263,13 @@ export function PageHeader({
   const accent = accentColor || 'hsl(var(--primary))';
   const style = { '--page-header-accent': accent } as React.CSSProperties;
   // objectui#12606 — Setup's posture: the description under the title.
-  const setup = useInSetupApp();
+  const inSetup = useInSetupApp();
+  // ADR-0167 D3 — a column page's bar; it outranks Setup's posture, which
+  // would draw a second `h1` above the column's.
+  const column = posture === 'column';
+  const setup = inSetup && !column;
   // objectstack#35548 — the list page's 44px bar; Setup's posture outranks it.
-  const list = posture === 'list' && !setup;
+  const list = (posture === 'list' && !setup) || column;
 
   // objectui#12705 — the actions fold before the text is cut.
   const canFold = foldedActions != null && foldedActions !== false;
@@ -320,7 +336,7 @@ export function PageHeader({
         className,
       )}
       data-testid={testId ?? 'page-header'}
-      data-posture={setup ? 'setup' : list ? 'list' : 'row'}
+      data-posture={column ? 'column' : setup ? 'setup' : list ? 'list' : 'row'}
       data-compact={compact ? 'true' : undefined}
     >
       {/* Accent hairline — a 2px gradient strip that fades to transparent at
@@ -348,9 +364,21 @@ export function PageHeader({
                 {icon}
               </span>
             ))}
-            <h1 className="min-w-0 max-w-full shrink-0 truncate text-sm font-medium leading-5 text-foreground">
-              {title}
-            </h1>
+            {column ? (
+              // Location, not a heading: the column holds the page's `h1`.
+              // Muted, regular weight: a location line under which the
+              // column's 24px title is the page's name (aesthetic review).
+              <span
+                className="min-w-0 max-w-full shrink-0 truncate text-sm leading-5 text-muted-foreground"
+                data-testid="page-header-name"
+              >
+                {title}
+              </span>
+            ) : (
+              <h1 className="min-w-0 max-w-full shrink-0 truncate text-sm font-medium leading-5 text-foreground">
+                {title}
+              </h1>
+            )}
             {badge}
           </div>
           {trailing}
