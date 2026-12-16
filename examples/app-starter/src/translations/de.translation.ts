@@ -110,6 +110,7 @@ export const de: TranslationData = {
       },
       _sections: {
         basic: { label: 'Artikel' },
+        content: { label: 'Inhalt' },
       },
     },
   },

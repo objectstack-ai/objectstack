@@ -95,7 +95,7 @@ const PROSE_LEADING: Record<string, [number, number]> = {
 
 /** Ruled light status pairs (topic #41429): background, text. */
 const LIGHT_PAIRS: Record<(typeof TONES)[number], [string, string]> = {
-  neutral: ['#f1f1f5', '#475569'],
+  neutral: ['#e5e5ec', '#475569'],
   success: ['#dcfce7', '#166534'],
   warning: ['#fef3c7', '#92400e'],
   danger: ['#fee2e2', '#b91c1c'],

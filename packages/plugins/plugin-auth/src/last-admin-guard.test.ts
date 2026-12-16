@@ -2462,3 +2462,188 @@ describe('[#41508] a future end date on the last platform administrator\'s grant
     expect([...(await resolveAdminUserIds(unguarded as never, { standing: 'platform-admins' }))]).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// [#41522] Every standing door is judged at the future instants its write leaves
+//
+// The block above judges a write that moves a grant's validity window at every
+// later instant some `admin_full_access` grant enters or leaves its window. The
+// same later instants matter to EVERY write that changes standing: a write that
+// is legal now, because a survivor stands now, can still be the write that
+// leaves nobody once the survivor's own window closes. So every standing door
+// reads its own population at each of those instants, with and without the
+// write, and refuses only where the write is what empties it.
+//
+// Only `Date` is faked, as in the block above.
+// ---------------------------------------------------------------------------
+
+describe('[#41522] every standing door judges the last-admin rule at the future instants its write leaves', () => {
+  const DAY = 86_400_000;
+  const NOW = Date.UTC(2027, 0, 15, 12, 0, 0);
+  const at = (days: number) => new Date(NOW + days * DAY).toISOString();
+  let engine: ObjectQL;
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    engine = await boot();
+    await seedAdminPermissionSet(engine);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const revoke = (grantId: string) =>
+    engine.delete('sys_user_permission_set', { where: { id: grantId }, ...SYSTEM });
+  const editGrant = (grantId: string, patch: Record<string, unknown>) =>
+    engine.update('sys_user_permission_set', { id: grantId, ...patch }, SYSTEM);
+  const refusedOn = (object: string) => ({ code: 'PERMISSION_DENIED', status: 403, object });
+
+  /** A platform administrator with no end date, and one whose grant ends on day 2. */
+  const seedOpenAndLapsing = async () => {
+    await seedUser(engine, 'usr_open', { platformAdmin: true });
+    await seedUser(engine, 'usr_lapsing', { platformAdmin: true, grant: { valid_until: at(2) } });
+  };
+
+  const platformAdminsAt = async (instant: number): Promise<string[]> => {
+    vi.setSystemTime(instant);
+    return [...(await resolveAdminUserIds(engine as never, { standing: 'platform-admins' }))].sort();
+  };
+
+  // -- refuse side -----------------------------------------------------------
+
+  it('refuses a grant removal whose surviving platform administrators all lapse later', async () => {
+    await seedOpenAndLapsing();
+
+    await expect(revoke('ups_usr_open')).rejects.toMatchObject(refusedOn('sys_user_permission_set'));
+    expect(await rowExists(engine, 'sys_user_permission_set', 'ups_usr_open')).toBe(true);
+    expect(await platformAdminsAt(NOW + 3 * DAY)).toEqual(['usr_open']);
+  });
+
+  it('refuses a predicate grant removal whose surviving platform administrators all lapse later', async () => {
+    await seedOpenAndLapsing();
+
+    await expect(
+      engine.delete('sys_user_permission_set', { where: { user_id: 'usr_open' }, multi: true, ...SYSTEM }),
+    ).rejects.toMatchObject(refusedOn('sys_user_permission_set'));
+    expect(await rowExists(engine, 'sys_user_permission_set', 'ups_usr_open')).toBe(true);
+  });
+
+  it('refuses a grant moved to another permission set, organization or banned holder when the survivors all lapse later', async () => {
+    await seedOpenAndLapsing();
+    await seedUser(engine, 'usr_banned', { banned: true });
+
+    for (const patch of [
+      { permission_set: 'member_default' },
+      { organization_id: ORG },
+      { user_id: 'usr_banned' },
+    ]) {
+      await expect(editGrant('ups_usr_open', patch)).rejects.toMatchObject(refusedOn('sys_user_permission_set'));
+    }
+    const row = await engine.findOne('sys_user_permission_set', { where: { id: 'ups_usr_open' } }, SYSTEM);
+    expect(row).toMatchObject({ permission_set: ADMIN_FULL_ACCESS, organization_id: DEFAULT_ORG, user_id: 'usr_open' });
+  });
+
+  it('refuses a ban whose surviving administrators all lapse later', async () => {
+    await seedOpenAndLapsing();
+
+    await expect(ban(engine, 'usr_open')).rejects.toMatchObject(refusedOn('sys_user'));
+    expect(await bannedFlag(engine, 'usr_open')).toBeFalsy();
+  });
+
+  it('refuses a user removal whose surviving administrators all lapse later', async () => {
+    await seedOpenAndLapsing();
+
+    await expect(removeUser(engine, 'usr_open')).rejects.toMatchObject(refusedOn('sys_user'));
+    expect(await userExists(engine, 'usr_open')).toBe(true);
+  });
+
+  it('refuses a membership removal or downgrade whose surviving administrators all lapse later', async () => {
+    await seedUser(engine, 'usr_owner', { role: 'owner' });
+    await seedUser(engine, 'usr_lapsing', { platformAdmin: true, grant: { valid_until: at(2) } });
+
+    await expect(
+      engine.delete('sys_member', { where: { id: 'mem_usr_owner' }, ...SYSTEM }),
+    ).rejects.toMatchObject(refusedOn('sys_member'));
+    await expect(
+      engine.update('sys_member', { id: 'mem_usr_owner', role: 'member' }, SYSTEM),
+    ).rejects.toMatchObject(refusedOn('sys_member'));
+    expect(await rowExists(engine, 'sys_member', 'mem_usr_owner')).toBe(true);
+  });
+
+  it('refuses the removal of the open-ended administrator after an end date was admitted on the other one', async () => {
+    await seedUser(engine, 'usr_first', { platformAdmin: true });
+    await seedUser(engine, 'usr_second', { platformAdmin: true });
+
+    // Legal: an open-ended administrator stands beside it.
+    await expect(editGrant('ups_usr_first', { valid_until: at(2) })).resolves.toBeTruthy();
+    // Removing that open-ended administrator now leaves nobody once day 2 arrives.
+    await expect(revoke('ups_usr_second')).rejects.toThrow(at(2));
+    await expect(ban(engine, 'usr_second')).rejects.toThrow(at(2));
+    expect(await rowExists(engine, 'sys_user_permission_set', 'ups_usr_second')).toBe(true);
+  });
+
+  it('refuses a write that takes away standing which only begins later, when it is all that would be left', async () => {
+    await seedUser(engine, 'usr_lapsing', { platformAdmin: true, grant: { valid_until: at(2) } });
+    await seedUser(engine, 'usr_later', { platformAdmin: true, grant: { valid_from: at(1) } });
+
+    await expect(ban(engine, 'usr_later')).rejects.toThrow(at(2));
+    await expect(revoke('ups_usr_later')).rejects.toThrow(at(2));
+  });
+
+  it('the refusal names the date from which nobody is left, the rule, and how to make the write legal', async () => {
+    await seedOpenAndLapsing();
+
+    const refused = revoke('ups_usr_open');
+    await expect(refused).rejects.toThrow(at(2));
+    await expect(revoke('ups_usr_open')).rejects.toThrow(/ADR-0135 D5\.2/);
+    await expect(revoke('ups_usr_open')).rejects.toThrow(/usr_open/);
+    await expect(revoke('ups_usr_open')).rejects.toThrow(/no end date/);
+    await expect(ban(engine, 'usr_open')).rejects.toThrow(at(2));
+    await expect(ban(engine, 'usr_open')).rejects.toThrow(/ADR-0135 D5\.2/);
+  });
+
+  // -- allow side ------------------------------------------------------------
+
+  it('admits the same writes while an open-ended survivor stands', async () => {
+    await seedOpenAndLapsing();
+    await seedUser(engine, 'usr_third', { platformAdmin: true });
+
+    await expect(revoke('ups_usr_open')).resolves.toBeDefined();
+    await expect(ban(engine, 'usr_lapsing')).resolves.toBeTruthy();
+    expect(await platformAdminsAt(NOW + 3 * DAY)).toEqual(['usr_third']);
+  });
+
+  it('admits a write that does not cause the lapse: the survivors lapse later with or without it', async () => {
+    // Both end; the removed one ends first, so at the survivor's date nobody
+    // stands either way.
+    await seedUser(engine, 'usr_first', { platformAdmin: true, grant: { valid_until: at(1) } });
+    await seedUser(engine, 'usr_second', { platformAdmin: true, grant: { valid_until: at(2) } });
+    await seedUser(engine, 'usr_plain');
+
+    await expect(ban(engine, 'usr_plain')).resolves.toBeTruthy();
+    await expect(revoke('ups_usr_first')).resolves.toBeDefined();
+  });
+
+  it('judges each door by its own population: an organization owner admits the ban, not the grant removal', async () => {
+    await seedOpenAndLapsing();
+    await seedUser(engine, 'usr_owner', { role: 'owner' });
+
+    await expect(revoke('ups_usr_open')).rejects.toMatchObject(refusedOn('sys_user_permission_set'));
+    await expect(ban(engine, 'usr_open')).resolves.toBeTruthy();
+  });
+
+  // -- the window keys' second spelling --------------------------------------
+
+  it('a camel-case window key never reaches the verdict: the engine refuses it as an undeclared field', async () => {
+    await seedUser(engine, 'usr_platform', { platformAdmin: true, grant: { valid_until: at(5) } });
+
+    for (const patch of [{ validUntil: at(1) }, { validFrom: at(6) }]) {
+      await expect(editGrant('ups_usr_platform', patch)).rejects.toMatchObject({ code: 'INVALID_FIELD', status: 400 });
+    }
+    const row = await engine.findOne('sys_user_permission_set', { where: { id: 'ups_usr_platform' } }, SYSTEM);
+    expect(row?.valid_until).toBe(at(5));
+    expect(row?.valid_from).toBeFalsy();
+  });
+});

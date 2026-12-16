@@ -52,7 +52,7 @@ metadata:
   `order_to_cash`、`travel_expense`),⛔ 不凭记忆列。只跑 `--modes ask --template F`:不搭建、不评 Build、不 iterate。
   `F` 是该卡入库的已验证构建 `docs/qa/scenarios/builds/ID.json`(卡库 README〈Verified builds〉),命名空间与卡不符的
   会被跳过,所以一卡一条命令(`--only ID`);同一份构建跨轮复用,换了构建(只经 PR),Reading 点名这一变量。
-- **问数日轮的节奏**:每天一轮 `--ask-repeats 1`,每周一轮 `--ask-repeats 5`;操作回合不重复,只跑一次(README〈Repeats〉)。
+- **问数日轮的节奏**:每周一轮 `--ask-repeats 5`;操作回合不重复,只跑一次(README〈Repeats〉)。
 - **问数日轮的开跑条件**:日轮在 #34911(ask 模式遇 `422 UNMANAGED_INSTALL_UNCOPYABLE` 改走托管安装)与 #34882
   (`asked-back` 不把候选个数、单写的年份算作数字)都合并之后开跑;开跑前查一次两者已合并,未合并就不开跑。
   缘由:非托管安装拒收带 `capability` 项的包(`capability` 是 `allowRuntimeCreate: false`),#34687 线程实测
@@ -90,7 +90,7 @@ metadata:
   - 冲着某一类题改的,那一类另报合并计数(如 20 回合错 6、30 回合错 4),措辞照上面三条。
 - **卡写「连续 N 轮达标」**照同一条读:在同一棵树上跑过的**每一轮**都达标才算达成,轮数不少于 N、合计 ≥15 次,不足就补轮。
   这棵树有一轮不达标 ⇒ 凭分数未达成,⛔ 不靠重跑把它数过去;加轮还是换树交派这张卡的席位。换了树,之前的轮不接着数。
-- **问数日轮**:日轮一次重复,只报计数与趋势;排名次看周轮的 5 次。日轮比前一天、周轮比上一周
+- **问数日轮**:每周一轮 5 次重复,排名次、比上一周
   (`summary` 也拒把 `--ask-repeats` 不同的运行并表)。
 - 每次重复都进记录:没跑完的照实写 `not measured` 与原因(README 的超时、`error_max_turns` 等),
   ⛔ 不静默重跑顶替,⛔ 不剔除离群值;重跑了就写重跑了。
@@ -120,7 +120,7 @@ nohup pnpm --filter @objectstack/scenarios run-scenarios \
 OUT=/abs/path/eval-runs/DATE-ask/haiku-medium/travel_expense && mkdir -p "$OUT"
 nohup pnpm --filter @objectstack/scenarios run-scenarios \
   --only travel_expense --modes ask --template "$(git rev-parse --show-toplevel)/docs/qa/scenarios/builds/travel_expense.json" \
-  --ask-model haiku --ask-effort medium --ask-repeats 1 --create-version VERSION \
+  --ask-model haiku --ask-effort medium --ask-repeats 5 --create-version VERSION \
   --out "$OUT" --record "$OUT/run.rec.json" > "$OUT/run.log" 2>&1 &
 ```
 
@@ -147,7 +147,7 @@ nohup pnpm --filter @objectstack/scenarios run-scenarios \
   - `## Findings filed from this run` —— 每条发现一行,写去向(§6);无则写 `none`。安全线索那一行只写
     `security-findings.md` §4 的固定一句,别无其它。
   - `## Records` —— 产物放在哪(路径),说明留在仓库树外、可回放。
-- **问数日轮的记录**:标题 SCOPE 写 `daily ask round` 或 `weekly ask round`。`## Environment` 必带 runner sha(记录的
+- **问数日轮的记录**:标题 SCOPE 写 `weekly ask round`。`## Environment` 必带 runner sha(记录的
   `env.framework`)、包来源(`env.packagesLine`)、构建的文件名与 sha256(记录的 `template`)、问答回合的技能
   (`driver.askSkills` 的名字与 sha256,关则写 `none`)与每配置实际服务的模型(`Run · model`);`## Results` 加
   `Run · datasets` 一列,从计分卡抄(`summary` 还没有这一列)。
