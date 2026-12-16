@@ -5,7 +5,7 @@
 > (not runnable in an installed app). Names come from `@objectstack/spec`.
 
 Read this before adding an object, a field or a flow. `list_objects` over MCP
-hides system objects, so look here.
+hides most system objects.
 
 ## Platform objects an app would otherwise build
 
@@ -39,8 +39,8 @@ a seed) without declaring it.
 
 | Object | Mounted by | What you would otherwise build | How the app reaches it |
 |:--|:--|:--|:--|
-| `sys_task` | every boot | a task or to-do object | a `type: 'object'` navigation entry with `objectName` = `requiresObject` = `sys_task`. Platform-set `completed_at`. Optional pointer `object_name` + `record_id`, both or none. Views `by_due_date` (default), `assigned_to_me`, `created_by_me`, `all`. Private to creator and assignee; `member_default` grants read, create, edit; owner deletes `DELETE /api/v1/work/tasks/ID`; data API |
-| `sys_note` | every boot | a notes object | as `sys_task` for `sys_note`: title, rich-text body, pointer. Views `mine`, `all`. Private to its creator, who deletes `DELETE /api/v1/work/notes/ID`; data API |
+| `sys_task` | every boot | a task or to-do object | a `type: 'object'` navigation entry with `objectName` = `requiresObject` = `sys_task`. Platform-set `completed_at`. Optional pointer `object_name` + `record_id`, both or none. Views `by_due_date` (default), `assigned_to_me`, `created_by_me`, `all`. Private to creator, assignee and readers of the pointed record; `member_default` grants read, create, edit; owner deletes `DELETE /api/v1/work/tasks/ID`; data API. The AI read tools (list, describe, query, get, aggregate) serve it under the caller's own access; the raw pointer never resolves past the caller's read. An agent writes through actions declared `ai.exposed` |
+| `sys_note` | every boot | a notes object | as `sys_task` for `sys_note`, AI reads included: title, rich-text body. Views `mine`, `all`. Private to its creator and readers of the pointed record; the creator deletes `DELETE /api/v1/work/notes/ID`; data API |
 
 ### Notifications and mail
 
