@@ -105,6 +105,7 @@ export { provisionPrimary, type ProvisionPrimaryOptions } from '../data/display-
 export { DROPPED_FIELDS_REASONS } from '../data/dropped-fields-reasons';
 export { FEED_FILTER_MODES, FEED_ITEM_TYPES } from '../data/feed-vocabulary';
 export { BASE_FIELD_DISPLAY_WHITELIST, EXTENSION_FIELD_SUFFIX, isExtensionFieldName } from '../data/field-customization';
+export { FIELD_DECLARED_KEYS } from '../data/field-declared-keys';
 export {
   FIELD_GROUP_SYSTEM_FIELDS,
   deriveFieldGroupLayout,
@@ -121,6 +122,7 @@ export {
 } from '../data/field-plain-text';
 export { resolveFieldScale } from '../data/field-scale';
 export { FIELD_TYPES } from '../data/field-types';
+export { FILE_REFERENCE_ID_PATTERN, isFileRefusedValueShape } from '../data/field-value-shapes';
 export {
   BOOLEAN_VALUE_TYPES,
   CALENDAR_DATE_TYPES,
