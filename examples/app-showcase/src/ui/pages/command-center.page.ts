@@ -152,7 +152,7 @@ export const CommandCenterPage = definePage({
                 responsiveStyles: { large: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px', padding: '2px 0 2px' } },
                 properties: {
                   children: [
-                    { id: 'cc_title', type: 'element:text', responsiveStyles: { large: { fontSize: '27px', fontWeight: '800', letterSpacing: '0.4em', color: 'hsl(var(--foreground))', textShadow: '0 0 26px hsl(192 86% 46% / 0.45)' }, small: { fontSize: '18px', letterSpacing: '0.16em' } }, properties: { content: '交 付 运 营 数 据 大 屏' } },
+                    { id: 'cc_title', type: 'element:text', responsiveStyles: { large: { fontSize: 'var(--font-size-3xl)', fontWeight: '800', letterSpacing: '0.4em', color: 'hsl(var(--foreground))', textShadow: '0 0 26px hsl(192 86% 46% / 0.45)' }, small: { fontSize: 'var(--font-size-base)', letterSpacing: '0.16em' } }, properties: { content: '交 付 运 营 数 据 大 屏' } },
                     { id: 'cc_subtitle', type: 'element:text', responsiveStyles: { large: { fontSize: '11px', fontWeight: '600', letterSpacing: '0.36em', color: 'hsl(var(--muted-foreground))' } }, properties: { content: 'DELIVERY OPERATIONS · COMMAND CENTER' } },
                     { id: 'cc_rule', type: 'flex', responsiveStyles: { large: { width: 'min(640px, 60%)', height: '1px', marginTop: '4px', background: 'linear-gradient(90deg, transparent, hsl(192 86% 46% / 0.55), transparent)' } }, properties: { children: [] } },
                   ],
