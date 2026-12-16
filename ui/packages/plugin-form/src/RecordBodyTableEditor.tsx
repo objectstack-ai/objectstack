@@ -55,6 +55,16 @@ import { schemaDefaultValues } from './schemaDefaults';
 import { currencyFieldDefsOf, followedColumnCurrencies, parentCurrencyFieldsOf } from './parentCurrencyColumns';
 import { useFormChromeTranslation } from './formChrome';
 
+/**
+ * The marks this editor draws on each reason listed under its table: a line's
+ * reason carries {@link BODY_TABLE_ROW_ERROR_ATTR} (the line's position), a
+ * reason about the whole table {@link BODY_TABLE_ERROR_ATTR}. `@object-ui/plugin-detail`
+ * finds the reasons a refused save left by these names (its
+ * `BODY_TABLE_ERROR_SELECTOR`); a test in `@object-ui/app-shell` pins the two together.
+ */
+export const BODY_TABLE_ROW_ERROR_ATTR = 'data-body-table-row-error';
+export const BODY_TABLE_ERROR_ATTR = 'data-body-table-error';
+
 /** One reason the server gave about one line of a body table. */
 export interface BodyTableRowError {
   /** The line's position in the table as drawn, from 0. */
@@ -440,7 +450,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
           className={cn('space-y-0.5 rounded-md border border-destructive/20 bg-destructive/10 px-2 py-1 text-xs text-destructive')}
         >
           {(rowErrors ?? []).map((e, i) => (
-            <li key={`row-${i}`} data-body-table-row-error={e.row}>
+            <li key={`row-${i}`} {...{ [BODY_TABLE_ROW_ERROR_ATTR]: e.row }}>
               <span className="font-medium">
                 {t('detail.bodyTableRow', { row: e.row + 1 })}
                 {e.field ? ` · ${labelOf(e.field)}` : ''}
@@ -450,7 +460,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
             </li>
           ))}
           {(tableErrors ?? []).map((message, i) => (
-            <li key={`table-${i}`} data-body-table-error="">{message}</li>
+            <li key={`table-${i}`} {...{ [BODY_TABLE_ERROR_ATTR]: '' }}>{message}</li>
           ))}
         </ul>
       )}

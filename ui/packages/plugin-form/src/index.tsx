@@ -76,6 +76,8 @@ export {
   RecordEditSessionContext,
   buildRecordEditBatch,
   attributeRecordEditRefusal,
+  BODY_TABLE_ROW_ERROR_ATTR,
+  BODY_TABLE_ERROR_ATTR,
 } from './RecordBodyTableEditor';
 export type {
   RecordBodyTableEditorProps,
