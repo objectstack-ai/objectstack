@@ -215,7 +215,9 @@ This schema accepts one of the following structures:
 | **kernelTier** | `Enum<'layer_0_tenant' \| 'layer_1_business'>` | optional | ADR-0095 kernel layer: layer_0_tenant = the always-first org wall; layer_1_business = business RLS/sharing/ownership. |
 | **verdict** | `Enum<'grants' \| 'denies' \| 'narrows' \| 'widens' \| 'neutral' \| 'not_applicable'>` | ✅ |  |
 | **detail** | `string` | ✅ |  |
-| **contributors** | `{ kind: Enum<'permission_set' \| 'position' \| 'system'>; name: string; via?: string; state?: Enum<'active' \| 'expired' \| 'deactivated'> }[]` | optional (default: `[]`) |  |
+| **contributors** | `{ kind: Enum<'permission_set' \| 'position' \| 'system'>; name: string; via?: string; state?: Enum<'active' \| 'expired' \| 'deactivated'>; … }[]` | optional (default: `[]`) |  |
+| **scope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'org'>` | optional | depth layer only: the effective record depth (own, own_and_reports, unit, unit_and_below, org) the detail names; present when the depth axis applies, meaningful only when the operation is allowed. |
+| **owd** | `{ model: Enum<'private' \| 'public_read' \| 'public_read_write' \| 'controlled_by_parent'> \| null; effect: Enum<'private' \| 'read' \| 'public'> }` | optional | owd_baseline layer only: the declared org-wide default (null when none of the canonical four is declared) and the baseline effect this principal meets for this operation — private, read or public. |
 | **fieldChannels** | `{ field: string; read?: object; edit?: object }[]` | optional | fls layer only: per field, the channel that cast the winning read and edit vote — own_row, other_set_row (re-opens a field another held set hides), view_all_fields (read axis only) or default (no held set names the field) — with the voting set names. |
 | **record** | `{ outcome: Enum<'admitted' \| 'excluded' \| 'not_evaluated'>; rowFilter?: any; matchesRecord?: boolean; rules?: object[]; … }` | optional | Row-level determination for the specific record under explanation; set only for record-grained requests. |
 

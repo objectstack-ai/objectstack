@@ -1,0 +1,234 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#41583 — "check a person's access" answers in plain words, read
+ * from the explain report's structured fields:
+ *
+ *  1. for the three seed cases — allowed through a position, allowed through
+ *     a personal exception, denied — the dialog's 能 / 不能 and its source are
+ *     the engine's answer for the same inputs: `explainSeedCases.fixture.json`
+ *     is a byte-identical copy of `@objectstack/plugin-security`'s
+ *     `explain-readonly-output-fields.seed.json`, which that package's test
+ *     holds equal to what its explain engine answers; the two change together;
+ *  2. the answer never names an ADR, the OWD, or says an English sentence in
+ *     a Chinese session; the English session has English words;
+ *  3. the object picker offers labels under their app, never an API name;
+ *  4. picking a person and an object asks the server and draws its answer;
+ *     a 403 says the caller may not check other people.
+ */
+
+import '@testing-library/jest-dom/vitest';
+import * as React from 'react';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ExplainDecision } from '@objectstack/spec/security';
+import { accessOverviewCopy, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
+import { fill } from '../positions/positionsCopy.js';
+
+// Seeded from this file (the DOM environment's `URL` is not node's, so no `new URL(rel, import.meta.url)`).
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SEED = JSON.parse(readFileSync(join(HERE, 'explainSeedCases.fixture.json'), 'utf8')) as Record<
+  'position' | 'exception' | 'denied',
+  ExplainDecision
+>;
+
+const held = vi.hoisted(() => {
+  const explain = vi.fn();
+  const find = vi.fn();
+  const adapter = { find, getClient: () => ({ security: { explain } }) };
+  return { explain, find, adapter, locale: 'zh-CN' };
+});
+
+vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataLocale: () => held.locale,
+}));
+vi.mock('@object-ui/react', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAdapter: () => held.adapter,
+  useMetadata: () => ({ objects: [] }),
+}));
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAuth: () => ({ user: { id: 'u_admin' }, activeOrganization: null }),
+}));
+
+import { ExplainAccessDialog, explainAnswerOf, type ExplainObjectOption } from './ExplainAccessDialog';
+
+const POSITIONS: Record<string, string> = { sales_rep: '销售代表', everyone: '全体成员' };
+const SETS: Record<string, string> = { crm_sales_user: 'CRM 销售用户', deal_desk: '交易审批台', member_default: '成员基础权限' };
+const positionLabel = (name: string) => POSITIONS[name] ?? name;
+const setLabel = (name: string) => SETS[name] ?? name;
+
+function copy(locale: string) {
+  const table = accessOverviewCopy(locale);
+  return (key: AccessOverviewCopyKey, values?: Record<string, string | number>) => (values ? fill(table[key], values) : table[key]);
+}
+
+const wording = (locale: string) => ({
+  c: copy(locale),
+  person: '王芳',
+  objectLabel: '商机',
+  operation: 'update' as const,
+  positionLabel,
+  setLabel,
+});
+
+describe('[#41583] the answer is the engine\'s, in plain words', () => {
+  it('allowed through a position: 能修改, from the position → the set, and which records', () => {
+    expect(explainAnswerOf(SEED.position, wording('zh-CN'))).toEqual({
+      allowed: true,
+      headline: '能修改。',
+      lines: [
+        '来自：岗位「销售代表」 → 权限集「CRM 销售用户」。',
+        '能修改哪些记录：本人及下属负责的，加上默认可见的。共享规则可能再放宽，选一条具体记录可以查到底。',
+      ],
+    });
+  });
+
+  it('allowed through a personal exception: the source says so', () => {
+    expect(explainAnswerOf(SEED.exception, wording('zh-CN'))).toEqual({
+      allowed: true,
+      headline: '能修改。',
+      lines: [
+        '来自：个人例外 → 权限集「交易审批台」。',
+        '能修改哪些记录：本人负责的，加上默认可见的。共享规则可能再放宽，选一条具体记录可以查到底。',
+      ],
+    });
+  });
+
+  it('denied: 不能修改, with the reason the refusing layer gives', () => {
+    const said = explainAnswerOf(SEED.denied, wording('zh-CN'));
+    expect(said.allowed).toBe(false);
+    expect(said.headline).toBe('不能修改。');
+    expect(said.lines).toEqual([
+      '王芳 没有岗位，个人例外里也没有任何权限集给了「商机」的修改。要放开，给这个人一个含这项权限的岗位。',
+    ]);
+  });
+
+  it('a denial names the person\'s positions when they hold some', () => {
+    const d: ExplainDecision = { ...SEED.denied, principal: { ...SEED.denied.principal, positions: ['sales_rep', 'everyone'] } };
+    expect(explainAnswerOf(d, wording('zh-CN')).lines[0]).toBe(
+      '王芳 的岗位（销售代表、全体成员）和个人例外里，没有任何权限集给了「商机」的修改。要放开，把含这项权限的权限集加到这个人的岗位上。',
+    );
+  });
+
+  it('no ADR id, no OWD, no English sentence in a Chinese session', () => {
+    for (const d of Object.values(SEED)) {
+      const said = explainAnswerOf(d, wording('zh-CN'));
+      const text = [said.headline, ...said.lines].join('\n');
+      expect(text).not.toMatch(/ADR|OWD/);
+      // Only the set label the test gave in Latin letters may appear.
+      expect(text.replace(/CRM/g, '')).not.toMatch(/[A-Za-z]{2,}/);
+    }
+  });
+
+  it('the English session words the same answer in English', () => {
+    expect(explainAnswerOf(SEED.position, wording('en'))).toEqual({
+      allowed: true,
+      headline: 'Can edit.',
+      lines: [
+        'From: position "销售代表" → permission set "CRM 销售用户".',
+        'Which records they can edit: the ones they and their reports own, plus the ones visible by default. Sharing rules may open more; choose a specific record to check it all the way down.',
+      ],
+    });
+    expect(explainAnswerOf(SEED.denied, wording('en')).headline).toBe('Cannot edit.');
+  });
+
+  it('a record the server cannot find says so, and an admin is answered by their posture', () => {
+    const missing: ExplainDecision = { ...SEED.position, record: { recordId: 'r1', visible: false } };
+    expect(explainAnswerOf(missing, wording('zh-CN'))).toEqual({
+      allowed: false,
+      headline: '不能修改这条记录。',
+      lines: ['找不到这条记录，或你无权查看它。'],
+    });
+    const admin: ExplainDecision = {
+      ...SEED.position,
+      principal: { ...SEED.position.principal, posture: 'TENANT_ADMIN' },
+      layers: SEED.position.layers.map((l) => (l.layer === 'object_crud' ? { ...l, contributors: [] } : l)),
+    };
+    expect(explainAnswerOf(admin, wording('zh-CN')).lines[0]).toBe('来自：管理员身份，管理员始终可以访问。');
+  });
+});
+
+const OBJECTS: ExplainObjectOption[] = [
+  { name: 'crm_opportunity', label: '商机', app: 'HotCRM' },
+  { name: 'crm_account', label: '客户', app: 'HotCRM' },
+  { name: 'sys_attachment', label: '附件', app: '平台' },
+];
+
+function renderDialog() {
+  return render(
+    <ExplainAccessDialog open onOpenChange={() => {}} objects={OBJECTS} positionLabel={positionLabel} setLabel={setLabel} />,
+  );
+}
+
+beforeEach(() => {
+  held.locale = 'zh-CN';
+  held.explain.mockReset();
+  held.find.mockReset();
+  held.find.mockResolvedValue({
+    data: [
+      { id: 'u_wang', name: '王芳', email: 'wang@example.com' },
+      { id: 'u_admin', name: '管理员', email: 'admin@example.com' },
+    ],
+  });
+});
+afterEach(cleanup);
+
+describe('[#41583] the dialog', () => {
+  it('offers objects by label under their app, never an API name', async () => {
+    renderDialog();
+    const select = screen.getByTestId('explain-access-object') as HTMLSelectElement;
+    const texts = [...select.querySelectorAll('option')].map((o) => o.textContent);
+    expect(texts).toEqual(['选择对象…', '商机', '客户', '附件']);
+    expect([...select.querySelectorAll('optgroup')].map((g) => g.getAttribute('label'))).toEqual(['HotCRM', '平台']);
+    expect(select.textContent).not.toMatch(/crm_|sys_/);
+  });
+
+  it('asks the server for the picked person, object and operation, and draws its answer', async () => {
+    held.explain.mockResolvedValue(SEED.position);
+    renderDialog();
+    const person = (await screen.findByRole('option', { name: '王芳' })).closest('select')!;
+    fireEvent.change(person, { target: { value: 'u_wang' } });
+    fireEvent.change(screen.getByTestId('explain-access-object'), { target: { value: 'crm_opportunity' } });
+    const answer = await screen.findByTestId('explain-access-answer');
+    expect(held.explain).toHaveBeenLastCalledWith({ object: 'crm_opportunity', operation: 'update', userId: 'u_wang' });
+    expect(answer).toHaveAttribute('data-allowed', 'true');
+    expect(within(answer).getByTestId('explain-access-headline')).toHaveTextContent('能修改。');
+    expect(within(answer).getAllByTestId('explain-access-line')[0]).toHaveTextContent('来自：岗位「销售代表」 → 权限集「CRM 销售用户」。');
+  });
+
+  it('a record id asks about that record', async () => {
+    held.explain.mockResolvedValue({ ...SEED.position, record: { recordId: 'r9', visible: true, decidedBy: 'sharing' } });
+    renderDialog();
+    await screen.findByRole('option', { name: '王芳' });
+    fireEvent.change(screen.getByTestId('explain-access-person'), { target: { value: 'u_wang' } });
+    fireEvent.change(screen.getByTestId('explain-access-object'), { target: { value: 'crm_opportunity' } });
+    const record = screen.getByTestId('explain-access-record');
+    fireEvent.change(record, { target: { value: 'r9' } });
+    fireEvent.keyDown(record, { key: 'Enter' });
+    expect(await screen.findByText('能修改这条记录。')).toBeInTheDocument();
+    expect(held.explain).toHaveBeenLastCalledWith({ object: 'crm_opportunity', operation: 'update', userId: 'u_wang', recordId: 'r9' });
+  });
+
+  it('a 403 says the caller may not check other people', async () => {
+    held.explain.mockRejectedValue(Object.assign(new Error('Forbidden'), { httpStatus: 403 }));
+    renderDialog();
+    await screen.findByRole('option', { name: '王芳' });
+    fireEvent.change(screen.getByTestId('explain-access-person'), { target: { value: 'u_wang' } });
+    fireEvent.change(screen.getByTestId('explain-access-object'), { target: { value: 'crm_opportunity' } });
+    expect(await screen.findByTestId('explain-access-failed')).toHaveTextContent('你无权查看其他人的访问权限。');
+  });
+
+  it('starts on the caller, and asks nothing until an object is picked', async () => {
+    renderDialog();
+    await screen.findByRole('option', { name: '王芳' });
+    expect((screen.getByTestId('explain-access-person') as HTMLSelectElement).value).toBe('u_admin');
+    expect(screen.getByTestId('explain-access-pick')).toHaveTextContent('选好人员和对象，这里会回答能不能。');
+    expect(held.explain).not.toHaveBeenCalled();
+  });
+});

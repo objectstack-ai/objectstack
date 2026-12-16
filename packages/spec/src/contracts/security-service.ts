@@ -230,6 +230,57 @@ export interface PositionObjectAccessEntry {
    * verdict — the attribution `explain` reports — in that list's order.
    */
   grantedBy: string[];
+  /**
+   * [#41447] The object's fields a holder of these sets is not simply served
+   * by the object grant, sorted by field name. Each field's read state is the
+   * one `explain`'s field layer reports for a principal holding exactly these
+   * sets, read from the same compositions:
+   *
+   *  - the binary mask: the permission evaluator's field merge
+   *    (`getFieldPermissions`, row-blind, so a row-conditioned entry reads as
+   *    its lock) with the object's per-field capability requirements folded in;
+   *  - the masking rules the read path serves: a field with a `maskingRule`
+   *    whose unmask gate (`requiredPermissions`) the sets do not satisfy, or
+   *    that has no gate, is served masked — unless a set explicitly denies
+   *    reading it, which keeps it hidden;
+   *  - computed fields that read a hidden or masked field ON THE SAME RECORD,
+   *    which are withheld (hidden).
+   *
+   * Not reported: a computed field withheld only for what it reads through a
+   * reference. That depends on the reader's grants on the other object, which
+   * a position alone does not fix; `explain` reports it for a named user.
+   *
+   * A field none of these names is absent: it follows the object grant.
+   */
+  fields: PositionObjectAccessField[];
+}
+
+/** One field in {@link PositionObjectAccessEntry.fields}. */
+export interface PositionObjectAccessField {
+  /** The field's machine name, as the sets and the object name it. */
+  field: string;
+  /**
+   * What a holder reads: `readable` (the value), `masked` (the key with its
+   * value replaced by the field's masking rule) or `hidden` (no key).
+   */
+  read: 'readable' | 'masked' | 'hidden';
+  /**
+   * Whether a holder may write the field, as the field gate judges a write: the
+   * mask's `editable`, and not a computed field the holder is not served whole.
+   * A write also needs the object's create or edit verb: this never grants one.
+   */
+  editable: boolean;
+}
+
+/** One capability in {@link PositionObjectAccess.capabilities}. */
+export interface PositionCapabilityAccess {
+  /** The capability's name (`systemPermissions`). */
+  name: string;
+  /**
+   * The sets in {@link PositionObjectAccess.permissionSets} that carry it, in
+   * that list's order.
+   */
+  grantedBy: string[];
 }
 
 /** Return shape of {@link ISecurityService.describePositionObjectAccess}. */
@@ -254,6 +305,13 @@ export interface PositionObjectAccess {
    * is not listed.
    */
   objects: PositionObjectAccessEntry[];
+  /**
+   * [#41447] The capabilities the sets grant together: the union of their
+   * `systemPermissions` the permission evaluator reads for a caller holding
+   * them (`getSystemPermissions`), each once, in the order the sets first
+   * name them.
+   */
+  capabilities: PositionCapabilityAccess[];
 }
 
 /** One position in {@link AccessOverview.positions}. */
@@ -1198,8 +1256,9 @@ export interface ISecurityService {
    * through the ONE effective object-permission merge
    * ({@link getEffectiveObjectPermissions}' map, same schema source), and the
    * record depth and the per-set attribution are the permission evaluator's
-   * own readings. Nothing here is a second copy of a rule, and nothing reads
-   * or counts a holder.
+   * own readings, as are each object's field read states and the capabilities
+   * the sets grant (#41447). Nothing here is a second copy of a rule, and nothing
+   * reads or counts a holder.
    *
    * Admits only a holder of `studio.access` — the capability the Setup
    * access pages ask — or a system caller, and refuses anyone else before
