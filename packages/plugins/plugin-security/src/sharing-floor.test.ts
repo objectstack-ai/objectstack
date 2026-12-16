@@ -24,8 +24,8 @@
  *  - the refusal holds on a LiteKernel as on an ObjectKernel;
  *  - only an enforcing service counts, and the engine's shape never lets a
  *    kernel without one pass;
- *  - a kernel that composes SecurityPlugin starts only if it dispatches its
- *    boot-phase hooks;
+ *  - a kernel that composes SecurityPlugin boots only if it dispatches its
+ *    boot-phase hooks, whatever its other options;
  *  - an author `bypassObjects` entry never removes row scoping from an object
  *    that has an owner, private or not, registered at boot (the boot is
  *    refused) or later (its rows stay scoped); the platform's own entries and
@@ -201,11 +201,13 @@ async function boot(opts: {
   objects: unknown[];
   extra?: Plugin[];
   bootPhaseHooks?: boolean;
+  rollbackOnFailure?: boolean;
 }): Promise<{ kernel: ObjectKernel; err: unknown }> {
   const kernel = new ObjectKernel({
     logger: { level: 'silent' },
     gracefulShutdown: false,
     ...(opts.bootPhaseHooks === undefined ? {} : { bootPhaseHooks: opts.bootPhaseHooks }),
+    ...(opts.rollbackOnFailure === undefined ? {} : { rollbackOnFailure: opts.rollbackOnFailure }),
   } as never);
   kernels.push(kernel);
   await kernel.use(sqliteDriverPlugin());
@@ -484,15 +486,11 @@ async function registerLate(kernel: ObjectKernel, objects: unknown[]): Promise<v
   await kernel.getService<ObjectQL>('objectql').syncSchemas();
 }
 
-/** The rollback wraps a refused `start()`; the refusal is its cause. */
-const startRefusal = (err: unknown): unknown => (err as { cause?: unknown } | undefined)?.cause;
-
-describe('a kernel that composes SecurityPlugin starts only if it dispatches its boot-phase hooks', () => {
+describe('a kernel that composes SecurityPlugin boots only if it dispatches its boot-phase hooks', () => {
   it('refuses a kernel built with bootPhaseHooks: false, sharing service mounted, naming the fix', async () => {
     const { kernel, err } = await boot({ objects: [PRIVATE_OBJECT], extra: [sharing()], bootPhaseHooks: false });
 
-    expect(err).toBeInstanceOf(Error);
-    expect(startRefusal(err)).toBeInstanceOf(SecurityWithoutBootPhaseHooksError);
+    expect(err).toBeInstanceOf(SecurityWithoutBootPhaseHooksError);
     expect((err as Error).message).toContain('bootPhaseHooks: false');
     expect(kernel.getState()).toBe('stopped');
   });
@@ -500,7 +498,19 @@ describe('a kernel that composes SecurityPlugin starts only if it dispatches its
   it('refuses a kernel built with bootPhaseHooks: false and no sharing service', async () => {
     const { kernel, err } = await boot({ objects: [], bootPhaseHooks: false });
 
-    expect(startRefusal(err)).toBeInstanceOf(SecurityWithoutBootPhaseHooksError);
+    expect(err).toBeInstanceOf(SecurityWithoutBootPhaseHooksError);
+    expect(kernel.getState()).toBe('stopped');
+  });
+
+  it('refuses a kernel built with bootPhaseHooks: false whatever its other options: rollbackOnFailure: false too', async () => {
+    const { kernel, err } = await boot({
+      objects: [PRIVATE_OBJECT],
+      extra: [sharing()],
+      bootPhaseHooks: false,
+      rollbackOnFailure: false,
+    });
+
+    expect(err).toBeInstanceOf(SecurityWithoutBootPhaseHooksError);
     expect(kernel.getState()).toBe('stopped');
   });
 

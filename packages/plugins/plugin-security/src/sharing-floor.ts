@@ -30,15 +30,18 @@
  *   `kernel:listening` opens any socket.
  * - **Only on a kernel that starts this plugin.** A boot that composes it for
  *   its declarations alone (`os migrate`, which suppresses `start()`) serves no
- *   member and is not judged.
+ *   member and is not judged by the floor (the boot-phase-hook refusal below
+ *   is asked in `init()`, so it holds for that boot too).
  * - **Never on a kernel that withholds its boot-phase hooks.** Such a kernel
  *   (`ObjectKernelConfig.bootPhaseHooks: false`) fires neither `kernel:ready`,
  *   where the sharing service installs its middleware, nor
- *   `kernel:bootstrapped`, where this floor judges. So this plugin refuses to
- *   start on it ({@link refuseWithheldBootPhaseHooks}): a kernel that composes
- *   SecurityPlugin boots only if it dispatches its boot-phase hooks. The
- *   kernel's own `dispatchesBootPhaseHooks()` is asked, in `start()`; the
- *   option is fixed at construction, so the answer cannot change later.
+ *   `kernel:bootstrapped`, where this floor judges. So this plugin refuses
+ *   such a kernel ({@link refuseWithheldBootPhaseHooks}): a kernel that
+ *   composes SecurityPlugin boots only if it dispatches its boot-phase hooks.
+ *   The kernel's own `dispatchesBootPhaseHooks()` is asked at the head of
+ *   `init()`, where a throw fails the boot whatever the kernel's other
+ *   options are (`rollbackOnFailure: false` softens only a `start()` failure);
+ *   the option is fixed at construction, so the answer cannot change later.
  * - **Not on the objects.** No object registry is read: the rule holds for a
  *   kernel that registers no object at all, and an engine whose registry
  *   cannot be read is judged by the same one question.
@@ -93,13 +96,13 @@ export function refuseSecurityWithoutSharing(ctx: PluginContext): void {
 }
 
 /**
- * The start refusal for a kernel that composes SecurityPlugin and does not
+ * The boot refusal for a kernel that composes SecurityPlugin and does not
  * dispatch its boot-phase hooks.
  */
 export class SecurityWithoutBootPhaseHooksError extends Error {
   constructor() {
     super(
-      'SecurityPlugin cannot start: a kernel that composes SecurityPlugin boots only if it dispatches its '
+      'SecurityPlugin cannot boot: a kernel that composes SecurityPlugin boots only if it dispatches its '
         + 'boot-phase hooks (kernel:ready, kernel:bootstrapped), and this kernel withholds them. The '
         + 'record-sharing service installs in those hooks and the sharing floor is judged there. Remove '
         + '`bootPhaseHooks: false` from this kernel\'s configuration, or do not compose SecurityPlugin on it.',
@@ -109,7 +112,7 @@ export class SecurityWithoutBootPhaseHooksError extends Error {
 }
 
 /**
- * Run at the head of SecurityPlugin's `start()`: throws
+ * Run at the head of SecurityPlugin's `init()`: throws
  * {@link SecurityWithoutBootPhaseHooksError} when the kernel this plugin runs
  * on does not answer `true` from `dispatchesBootPhaseHooks()` (an answer of
  * `false`, or a kernel with no such reader). Every kernel the platform ships
