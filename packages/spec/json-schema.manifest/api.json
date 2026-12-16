@@ -197,6 +197,8 @@
     "api/EnhancedApiError",
     "api/EnsureCustomizationPackageRequest",
     "api/EnsureCustomizationPackageResponse",
+    "api/EnsureOrganizationCustomizationPackageRequest",
+    "api/EnsureOrganizationCustomizationPackageResponse",
     "api/EnvironmentType",
     "api/ErrorCategory",
     "api/ErrorCode",

@@ -22,7 +22,13 @@
  * `ImportUnmanagedPackageResponseSchema` (ADR-0131 D6) declare a protocol verb
  * no route serves yet, and `EnsureCustomizationPackageRequestSchema` /
  * `EnsureCustomizationPackageResponseSchema` (ADR-0146 D3) declare the ensure
- * door of a base's paired `.custom` package — see their own docblocks.
+ * door of a base's paired `.custom` package — see their own docblocks. A third
+ * pair, `EnsureOrganizationCustomizationPackageRequestSchema` /
+ * `EnsureOrganizationCustomizationPackageResponseSchema` (ADR-0146 D3, as
+ * amended 2026-12-09), declares the contract of the organization customization
+ * package's ensure door AHEAD of its producer: no protocol verb or route
+ * serves it yet, and the producer that will parse its request arrives in a
+ * later slice of the card that declared it.
  *
  * `packages.publish`'s contract is NOT here: its producer
  * (`MetadataManager.publishPackage`) already has an exact published schema,
@@ -45,6 +51,10 @@ import { MetadataLockSchema } from '../kernel/metadata-protection.zod';
 import { ManifestSchema } from '../kernel/manifest.zod';
 import { RuntimeAuthoringIssueSchema } from './protocol.zod';
 import { CUSTOM_ARRANGEMENT_KEYS } from '../data/field-customization';
+import {
+  ORGANIZATION_CUSTOMIZATION_NAMESPACE,
+  ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+} from '../kernel/organization-customization-package';
 
 // Ruling 5A — the `/api` re-export of the one existing declaration. The
 // schema (and its type) stay declared in `system/metadata-persistence.zod.ts`
@@ -842,6 +852,67 @@ export const EnsureCustomizationPackageResponseSchema = lazySchema(() => z.objec
   ),
 }));
 
+/**
+ * The request of `ensureOrganizationCustomizationPackage` — the ONE creation
+ * path of the deployment's organization customization package (ADR-0146 D3 as
+ * amended 2026-12-09, merge question 20). The pairs' door is asked with a base
+ * and this package has none, so it has a door of its own with the same
+ * contract: it creates the package on the first ask and answers it after, and
+ * writes nothing else.
+ *
+ * Declared AHEAD of its producer: no protocol verb or route serves it yet.
+ * The contract it states is that the producer (`@objectstack/metadata-protocol`)
+ * parses its request through it, like `EnsureCustomizationPackageRequestSchema`,
+ * so any key is refused rather than ignored, and that `POST
+ * /api/v1/packages/ensure-organization-customization` reads no body, no query
+ * and no path parameter — the path segment is a literal, never a package id
+ * (an id has at least one dot). The actor is never stated here: creating the
+ * package records none, as every package install does.
+ *
+ * Everything the package is made of is a FIXED CONSTANT of the spec, never
+ * requested: its id, its namespace, its name and the two types it takes
+ * (`@objectstack/spec/kernel` `ORGANIZATION_CUSTOMIZATION_*`). A request that
+ * could name them would be a second spelling of the package.
+ */
+export const EnsureOrganizationCustomizationPackageRequestSchema = lazySchema(() => z.object({}).strict().describe(
+  'Request of the organization customization package\'s ensure door. It takes no input: the package\'s id, '
+  + 'namespace, name and the two types it takes are fixed constants of the spec, never requested. Any key is '
+  + 'refused.',
+));
+
+/**
+ * The answer of `ensureOrganizationCustomizationPackage`, and the `data` of
+ * `POST /api/v1/packages/ensure-organization-customization` (`201` when it
+ * created the package, `200` when the package was already there).
+ *
+ * The contract its producer is held to, once one serves it: every refusal is
+ * a thrown ADR-0112 error raised before anything is written, so a returned
+ * answer always names a package that exists. An existing package is returned
+ * UNCHANGED — never rewritten, never adopted: one that does not declare
+ * {@link ORGANIZATION_CUSTOMIZATION_NAMESPACE} is refused, and so is the ask
+ * when another package owns that namespace.
+ */
+export const EnsureOrganizationCustomizationPackageResponseSchema = lazySchema(() => z.object({
+  packageId: z.literal(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID).describe(
+    'The organization customization package: `com.objectstack.organization-customization`, one per deployment and '
+    + 'never one per organization.',
+  ),
+  namespace: z.literal(ORGANIZATION_CUSTOMIZATION_NAMESPACE).describe(
+    'Its namespace, `org_customization`, declared by its manifest and never derived from its id. An install of this '
+    + 'id is admitted only with it.',
+  ),
+  created: z.boolean().describe(
+    'True when this call created the package; false when it was already installed and was returned unchanged.',
+  ),
+  writable: z.boolean().describe(
+    'Whether the package is writable — the verdict the package read doors serve as `writable`. A created package '
+    + 'is writable: Setup\'s creates of positions and permission sets save into it.',
+  ),
+}).describe(
+  'Answer of the organization customization package\'s ensure door: 201 when this call created it, 200 when it was '
+  + 'already installed.',
+));
+
 export type DiscardPackageDraftsResponse = z.input<typeof DiscardPackageDraftsResponseSchema>;
 /** Post-parse shape of {@link DiscardPackageDraftsResponse} — defaults applied, transforms run (ADR-0122). */
 export type DiscardPackageDraftsResponseParsed = z.infer<typeof DiscardPackageDraftsResponseSchema>;
@@ -896,3 +967,9 @@ export type EnsureCustomizationPackageRequestParsed = z.infer<typeof EnsureCusto
 export type EnsureCustomizationPackageResponse = z.input<typeof EnsureCustomizationPackageResponseSchema>;
 /** Post-parse shape of {@link EnsureCustomizationPackageResponse} — defaults applied, transforms run (ADR-0122). */
 export type EnsureCustomizationPackageResponseParsed = z.infer<typeof EnsureCustomizationPackageResponseSchema>;
+export type EnsureOrganizationCustomizationPackageRequest = z.input<typeof EnsureOrganizationCustomizationPackageRequestSchema>;
+/** Post-parse shape of {@link EnsureOrganizationCustomizationPackageRequest} — defaults applied, transforms run (ADR-0122). */
+export type EnsureOrganizationCustomizationPackageRequestParsed = z.infer<typeof EnsureOrganizationCustomizationPackageRequestSchema>;
+export type EnsureOrganizationCustomizationPackageResponse = z.input<typeof EnsureOrganizationCustomizationPackageResponseSchema>;
+/** Post-parse shape of {@link EnsureOrganizationCustomizationPackageResponse} — defaults applied, transforms run (ADR-0122). */
+export type EnsureOrganizationCustomizationPackageResponseParsed = z.infer<typeof EnsureOrganizationCustomizationPackageResponseSchema>;

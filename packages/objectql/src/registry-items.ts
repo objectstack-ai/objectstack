@@ -41,7 +41,7 @@ import { declaredSecurityCatalogNames } from './security-catalog-namespace.js';
 import { declaredBareNames, isBareNameRegistryType } from './bare-name-one-holder.js';
 import {
   collectBundle, entriesOfMember, isStoredActionRow, overlaySlotEntriesOf, packageBodySlot, packagelessActionOwnerKey,
-  packagelessActionSlotEntriesOf, packagelessActionSlotKey, parseOverlaySlotKey,
+  packagelessActionSlotEntriesOf, packagelessActionSlotKey, parseOverlaySlotKey, storedRowPackageOf,
 } from './registry-top-level.js';
 import type { ObjectContributor } from './registry-top-level.js';
 import type { SchemaRegistry } from './registry.js';
@@ -66,6 +66,7 @@ export interface ItemsHost {
   noteSecurityCatalogClaim: SchemaRegistry['noteSecurityCatalogClaim'];
   openPackageBody: SchemaRegistry['openPackageBody'];
   orderedOverlayTier: SchemaRegistry['orderedOverlayTier'];
+  overlaySlotBinding: SchemaRegistry['overlaySlotBinding'];
   readonly packageBodyExtensions: SchemaRegistry['packageBodyExtensions'];
   readonly packageBodyItems: SchemaRegistry['packageBodyItems'];
   readonly restorePoint: SchemaRegistry['restorePoint'];
@@ -377,7 +378,7 @@ export class ItemsFacet {
   }
 
   /** The body of `SchemaRegistry#getItem`; the method's docblock there is its contract. */
-  static getItem<T>(this: Pick<ItemsHost, 'getObject' | 'metadata' | 'orderedOverlayTier'>, type: string, name: string, currentPackageId?: string, member?: string): T | undefined {
+  static getItem<T>(this: Pick<ItemsHost, 'getObject' | 'metadata' | 'orderedOverlayTier' | 'overlaySlotBinding'>, type: string, name: string, currentPackageId?: string, member?: string): T | undefined {
     // Special handling for 'object' and 'objects' types - use objectContributors
     if (type === 'object' || type === 'objects') {
       return this.getObject(name) as unknown as T | undefined;
@@ -399,11 +400,22 @@ export class ItemsFacet {
     // all still answers its first member, as it always did. A named `member`
     // answers that member, in the same tier order, or nothing.
     const disc = ITEM_KEY_DISCRIMINATORS[type];
+    // [#41194] A stored row that is not the named package's own (another
+    // package's item, or a customization of another package's item) answers
+    // AFTER the named package's composite, never before it: ADR-0048 §3.3, a
+    // read carrying its package id cannot mis-resolve, and ruling 7666203447
+    // on #34402 (an unrelated package's row of the name is that package's own
+    // item). The named package's own stored rows (its customizations, a pair
+    // row bound to it, its own item) still answer first, and with no composite
+    // of the named package every tier reads as it did.
+    const isOwnRow = (entry: { key: string; item: unknown }): boolean => currentPackageId !== undefined
+      && (this.overlaySlotBinding(type, entry.item, name, collection) === currentPackageId
+        || storedRowPackageOf(entry) === currentPackageId);
     // [#33127] The package overlay slots join the overlay tier, after the bare slot.
     if (disc) {
       const { bare, local, other } = collectBundle(collection, name, disc, currentPackageId);
       const overlays = this.orderedOverlayTier(type, collection, name, overlaySlotEntriesOf(collection, name, disc), currentPackageId);
-      const tiers = [...bare, ...overlays, ...local, ...other];
+      const tiers = [...bare, ...overlays.filter(isOwnRow), ...local, ...overlays.filter((entry) => !isOwnRow(entry)), ...other];
       if (member !== undefined) return (entriesOfMember(tiers, disc, member)[0]?.item as T) ?? undefined;
       return ((entriesOfMember(tiers, disc, disc.canonical)[0] ?? tiers[0])?.item as T) ?? undefined;
     }
@@ -422,14 +434,21 @@ export class ItemsFacet {
     // else in the holders' order ({@link orderedOverlayTier}), never in the
     // order the rows were registered. One stored row reads as it did in the
     // bare slot.
+    // [#41194] …unless it is another package's while the caller's package
+    // holds its own item of the name: then that item answers (prefer-local).
+    const local = currentPackageId ? collection.get(`${currentPackageId}:${name}`) : undefined;
     const overlays = overlaySlotEntriesOf(collection, name);
-    if (overlays.length > 0) return this.orderedOverlayTier(type, collection, name, overlays, currentPackageId)[0].item as T;
+    // The whole tier is partitioned, as in the bundle branch: an own row whose
+    // binding is no package (an unstamped row in its slot) does not sort first.
+    if (overlays.length > 0) {
+      const ordered = this.orderedOverlayTier(type, collection, name, overlays, currentPackageId);
+      const own = ordered.find(isOwnRow);
+      if (own) return own.item as T;
+      if (!local) return ordered[0].item as T;
+    }
 
     // Prefer-local: resolve within the caller's package first.
-    if (currentPackageId) {
-      const local = collection.get(`${currentPackageId}:${name}`);
-      if (local) return local as T;
-    }
+    if (local) return local as T;
 
     // Fallback: first composite key matching the bare name (legacy behaviour).
     for (const [key, item] of collection) {

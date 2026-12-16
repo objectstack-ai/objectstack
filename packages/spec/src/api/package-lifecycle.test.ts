@@ -23,11 +23,17 @@ import {
   PackagePublishResultSchema,
   EnsureCustomizationPackageRequestSchema,
   EnsureCustomizationPackageResponseSchema,
+  EnsureOrganizationCustomizationPackageRequestSchema,
+  EnsureOrganizationCustomizationPackageResponseSchema,
   GetPackageCustomizationsResponseSchema,
 } from './package-lifecycle.zod';
 import { PackagePublishResultSchema as SystemPackagePublishResultSchema } from '../system/metadata-persistence.zod';
 import { CONNECTOR_CREDENTIAL_MAP_PATHS, redactConnectorItem } from '../integration/connector-credential-redaction';
 import { InstalledPackageSourceSchema } from '../kernel/package-registry.zod';
+import {
+  ORGANIZATION_CUSTOMIZATION_NAMESPACE,
+  ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+} from '../kernel/organization-customization-package';
 import { CUSTOM_ARRANGEMENT_KEYS } from '../data/field-customization';
 
 describe('the ruled re-export of PackagePublishResultSchema into the `/api` namespace', () => {
@@ -752,5 +758,37 @@ describe('PackageExportManifestSchema declares the install-manifest keys an inst
     expect(dependencies.description).toContain('ADR-0141 D5');
     expect(dependencies.description).toContain('ADR-0146 D2');
     for (const d of [namespace.description, dependencies.description]) expect(d).not.toMatch(/#\d{3,}/);
+  });
+});
+
+describe('EnsureOrganizationCustomizationPackage schemas declare the organization customization package\'s ensure door (ADR-0146 D3, merge question 20)', () => {
+  const answer = {
+    packageId: ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+    namespace: ORGANIZATION_CUSTOMIZATION_NAMESPACE,
+    created: true,
+    writable: true,
+  };
+
+  it('the request takes no input and refuses any key', () => {
+    expect(EnsureOrganizationCustomizationPackageRequestSchema.safeParse({}).success).toBe(true);
+    for (const key of ['packageId', 'namespace', 'name', 'basePackageId']) {
+      const parsed = EnsureOrganizationCustomizationPackageRequestSchema.safeParse({ [key]: 'x' });
+      expect(parsed.success, key).toBe(false);
+      expect(parsed.error?.issues[0]?.code, key).toBe('unrecognized_keys');
+    }
+  });
+
+  it('the answer names the fixed package and requires every member', () => {
+    expect(EnsureOrganizationCustomizationPackageResponseSchema.safeParse(answer).success).toBe(true);
+    expect(EnsureOrganizationCustomizationPackageResponseSchema.safeParse({ ...answer, created: false, writable: true }).success).toBe(true);
+    for (const key of Object.keys(answer)) {
+      const { [key as keyof typeof answer]: _dropped, ...rest } = answer;
+      expect(EnsureOrganizationCustomizationPackageResponseSchema.safeParse(rest).success, key).toBe(false);
+    }
+  });
+
+  it('the answer refuses another package id or namespace', () => {
+    expect(EnsureOrganizationCustomizationPackageResponseSchema.safeParse({ ...answer, packageId: 'com.acme.crm.custom' }).success).toBe(false);
+    expect(EnsureOrganizationCustomizationPackageResponseSchema.safeParse({ ...answer, namespace: 'organization_customi' }).success).toBe(false);
   });
 });

@@ -6,7 +6,7 @@
  * that put a pull under the gate, the gate's place in the fold and its refusal line stay in `label-write.mjs`
  * (`landDogfoodGate`), which calls this file. `node scripts/pm/label-write.mjs --self-test` drives every landing
  * function below against its fake board; this file's own `--self-test` is the literal pin ("The literals stand in the
- * workflow" below) and nothing else.
+ * workflow" below) and the matrix pin ("The lane slices the battery as the queue does" below), and nothing else.
  *
  * ## The contract it reads (maintainer ruling 7269391948, letter D, 「云端流水线代跑」)
  *
@@ -15,8 +15,8 @@
  * literals below are that header's "What the door reads" table, and a rename there is a rename here, in one pull:
  *
  *   label    `needs:dogfood-battery` — the owning seat hangs it by hand on the head it means to land.
- *   check    `Dogfood battery (opt-in)` — the lane's aggregate job. `success` means all three shards ran on this head
- *            and each one attested that every step was green.
+ *   check    `Dogfood battery (opt-in)` — the lane's aggregate job. `success` means every shard of the lane's matrix
+ *            ran on this head and each one attested that every step was green.
  *
  * ## Two questions, both fail-closed
  *
@@ -43,14 +43,31 @@
  * (`contains(...labels.*.name, …)` and `github.event.label.name == …`; a job without the guard would also run on every
  * pull, which the opt-in ruling forbids) and in the workflow's `concurrency.group`; the check as the `name:` of exactly
  * one job; the workflow at its path. The self-test runs it on the live file (no drift) and on mutated copies of it
- * (each drift named). ⛔ It does not compare the shard steps with `ci.yml`'s `dogfood` job: those copies already differ
- * (shard count, the test command), and holding them equal needs a workflow edit.
+ * (each drift named). It does not compare the shard steps with `ci.yml`'s `dogfood` job; the next section pins the one
+ * part of that copy that has a single right answer.
+ *
+ * ## The lane slices the battery as the queue does (`--self-test`)
+ *
+ * The lane's shard steps are a copy of `ci.yml`'s `dogfood` job (the workflow header's "Drift"), and the part of the copy
+ * that went stale once is the slicing: the queue moved to four shards and the lane kept three, so each opt-in shard
+ * carried a third of the battery and reached its job cap. `dogfoodLaneMatrixDrift` holds it equal, both halves:
+ *
+ *   matrix   the lane's `shard` matrix equals the queue's `dogfood` matrix, both read through
+ *            `scripts/ci-shard-matrix.mjs` (the one reader of a shard matrix; no size is spelled in this file);
+ *   slice    each job hands the slice to the battery as `OS_TEST_SHARD="${{ matrix.shard }}/N"` with N its own matrix
+ *            size — a spelling the queue no longer uses is drift too, because the copy then slices differently;
+ *   count    every other spelling of N in the lane — the shard job's name, the credential's `--total` and artifact name,
+ *            the verdict's roster loop, its credential file names and its success line — is the matrix size. A verdict
+ *            whose roster is shorter than the matrix passes a battery with a shard it never counted.
+ *
+ * The self-test reads the live pair (no drift) and mutated copies of it, among them the lane put back to three shards.
  */
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { CI_WORKFLOW, readShardMatrix } from '../ci-shard-matrix.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
 
 /** The label that starts the lane on a pull (the workflow's two-limb guard reads this literal). */
@@ -216,6 +233,105 @@ export function readDogfoodLaneWorkflow(root = ROOT) {
 }
 
 // ---------------------------------------------------------------------------
+// The lane slices the battery as the queue does — see the header section of that name.
+// ---------------------------------------------------------------------------
+
+/** The lane's shard job, in `DOGFOOD_LANE_WORKFLOW`. */
+export const DOGFOOD_LANE_SHARD_JOB = 'shard';
+/** The queue's dogfood shard job, in `ci.yml`, whose matrix the lane copies. */
+export const DOGFOOD_QUEUE_SHARD_JOB = 'dogfood';
+
+/** The slice as both jobs spell it; group 1 is N. */
+const SLICE = /OS_TEST_SHARD="\$\{\{ matrix\.shard \}\}\/(\d+)"/g;
+
+/** `ci.yml`'s text at `root`, or null when the file is absent. */
+export function readQueueWorkflow(root = ROOT) {
+  const path = join(root, CI_WORKFLOW);
+  return existsSync(path) ? readFileSync(path, 'utf8') : null;
+}
+
+/**
+ * Whether the lane slices the battery as the queue does: the matrix, the slice, and every spelling of the shard count
+ * in the lane. `null` text is an absent file. Pure but for the `yaml` import (see `dogfoodLaneLiteralDrift`).
+ *
+ * @returns {Promise<{ lane: number|null, queue: number|null, drift: string[] }>} `drift` empty = the lane is the queue's slicing.
+ */
+export async function dogfoodLaneMatrixDrift(laneText, queueText) {
+  const drift = [];
+  const matrixOf = (text, job, source) => {
+    if (text === null) {
+      drift.push(`\`${source}\` is absent — the shard matrix of job \`${job}\` cannot be read`);
+      return null;
+    }
+    try {
+      return readShardMatrix(text, job, { source });
+    } catch (err) {
+      drift.push(String(err?.message ?? err));
+      return null;
+    }
+  };
+  const lane = matrixOf(laneText, DOGFOOD_LANE_SHARD_JOB, DOGFOOD_LANE_WORKFLOW);
+  const queue = matrixOf(queueText, DOGFOOD_QUEUE_SHARD_JOB, CI_WORKFLOW);
+  if (lane === null || queue === null) return { lane: lane?.total ?? null, queue: queue?.total ?? null, drift };
+
+  if (JSON.stringify(lane.values) !== JSON.stringify(queue.values)) {
+    drift.push(
+      `the lane's \`${DOGFOOD_LANE_SHARD_JOB}\` matrix is [${lane.values.join(', ')}] (${lane.total} shards) but \`${CI_WORKFLOW}\`'s ` +
+        `\`${DOGFOOD_QUEUE_SHARD_JOB}\` matrix is [${queue.values.join(', ')}] (${queue.total}) — each opt-in shard then runs a different ` +
+        `slice of the battery than a queue shard does; resize the lane's matrix and every spelling of its count to the queue's`,
+    );
+  }
+
+  const { parse } = await import('yaml');
+  const jobsOf = (text, source) => {
+    try {
+      const jobs = parse(text)?.jobs;
+      return jobs && typeof jobs === 'object' ? jobs : {};
+    } catch (err) {
+      drift.push(`\`${source}\` does not parse as YAML (${String(err?.message ?? err).split('\n')[0]})`);
+      return {};
+    }
+  };
+  const runOf = (job) => (Array.isArray(job?.steps) ? job.steps.map((st) => (typeof st?.run === 'string' ? st.run : '')).join('\n') : '');
+  const laneJobs = jobsOf(laneText, DOGFOOD_LANE_WORKFLOW);
+  const queueJobs = jobsOf(queueText, CI_WORKFLOW);
+
+  // Slice: each job spells it once or more, and with its own matrix size.
+  for (const [source, job, total] of [
+    [DOGFOOD_LANE_WORKFLOW, laneJobs[DOGFOOD_LANE_SHARD_JOB], lane.total],
+    [CI_WORKFLOW, queueJobs[DOGFOOD_QUEUE_SHARD_JOB], queue.total],
+  ]) {
+    const id = source === CI_WORKFLOW ? DOGFOOD_QUEUE_SHARD_JOB : DOGFOOD_LANE_SHARD_JOB;
+    const found = [...runOf(job).matchAll(SLICE)].map((m) => Number(m[1]));
+    if (found.length === 0) drift.push(`job \`${id}\` in \`${source}\` hands no \`OS_TEST_SHARD="\${{ matrix.shard }}/N"\` slice to the battery — the lane's copy of the slicing no longer matches the spelling both jobs used`);
+    for (const n of found) if (n !== total) drift.push(`job \`${id}\` in \`${source}\` slices \`OS_TEST_SHARD\` as k/${n}, but its matrix is ${total} shards`);
+  }
+
+  // Count: every other spelling of the lane's N.
+  const shardJob = laneJobs[DOGFOOD_LANE_SHARD_JOB] ?? {};
+  const verdictEntry = Object.entries(laneJobs).find(([, job]) => job?.name === DOGFOOD_LANE_CHECK);
+  const verdictRun = verdictEntry ? runOf(verdictEntry[1]) : '';
+  const uploads = (Array.isArray(shardJob.steps) ? shardJob.steps : []).map((st) => String(st?.with?.name ?? '')).filter((n) => n.startsWith('shard-attest-')).join('\n');
+  const places = [
+    ["the shard job's `name:`", String(shardJob.name ?? ''), /\$\{\{ matrix\.shard \}\}\/(\d+)/g],
+    ["the credential's `--total`", runOf(shardJob), /--total (\d+)/g],
+    ["the credential's artifact name", uploads, /-of-(\d+)$/gm],
+    ["the verdict's credential file names", verdictRun, /-of-(\d+)\.json/g],
+    ["the verdict's missing-shard spelling", verdictRun, /\$k\/(\d+)/g],
+    ["the verdict's success line", verdictRun, /(\d+) of \d+ shards/g, /\d+ of (\d+) shards/g],
+  ];
+  for (const [place, text, ...patterns] of places) {
+    const found = patterns.flatMap((re) => [...text.matchAll(re)].map((m) => Number(m[1])));
+    if (found.length === 0) drift.push(`${place} spells no shard count this pin can read — the spelling moved; extend the pin with it`);
+    for (const n of found) if (n !== lane.total) drift.push(`${place}: ${n} shards, but the lane's matrix is ${lane.total}`);
+  }
+  const loop = /for k in ([0-9 ]+); do/.exec(verdictRun);
+  if (!loop) drift.push("the verdict's roster spells no `for k in 1 … N; do` loop this pin can read — the spelling moved; extend the pin with it");
+  else if (loop[1].trim().split(/\s+/).join(',') !== lane.values.join(',')) drift.push(`the verdict counts the credentials of shards ${loop[1].trim()}, but the lane's matrix is [${lane.values.join(', ')}] — a longer roster never passes, a shorter one passes a shard it never counted`);
+  return { lane: lane.total, queue: queue.total, drift };
+}
+
+// ---------------------------------------------------------------------------
 // Self-test: `node scripts/pm/land-dogfood-lane.mjs --self-test`. Shape copied from
 // `scripts/check-agent-model-declared.mjs` (AGENTS.md, "Writing a `--self-test`"): a battery roster with floors, and
 // a handshake flag the dispatch refuses without.
@@ -228,8 +344,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'label pin': 3,
   'check pin': 2,
   'workflow pin': 3,
+  'matrix pin': 9,
 });
-const SELF_TEST_BATTERY_FLOOR = 4;
+const SELF_TEST_BATTERY_FLOOR = 5;
 
 async function selfTest() {
   let failed = 0;
@@ -263,6 +380,42 @@ async function selfTest() {
   t('workflow pin', '⭐ an absent workflow file is drift naming the path', (await dogfoodLaneLiteralDrift(null)).drift.some((d) => d.includes(`\`${DOGFOOD_LANE_WORKFLOW}\` is absent`)));
   t('workflow pin', 'a root with no workflow at the path reads as absent, never as an empty file', readDogfoodLaneWorkflow(join(ROOT, 'scripts')) === null);
   t('workflow pin', 'unparseable YAML and a file with no jobs are drift, never a pass', [(await dogfoodLaneLiteralDrift('jobs: [\n')).drift[0]?.includes('does not parse'), (await dogfoodLaneLiteralDrift('name: x\n')).drift[0]?.includes('declares no `jobs:`')].every(Boolean));
+
+  // ── matrix pin: the lane slices the battery as the queue does ───────────────
+  // No shard count is spelled here: N is read from the live ci.yml through scripts/ci-shard-matrix.mjs, and every
+  // mutation is built from it, so a resized queue matrix moves this battery with it.
+  const queueText = readQueueWorkflow() ?? '';
+  const liveMatrix = await dogfoodLaneMatrixDrift(live, readQueueWorkflow());
+  t('matrix pin', `⭐ the live lane slices the battery as the queue does: ${liveMatrix.lane} lane shard(s) against ${liveMatrix.queue} queue shard(s), no drift`, liveMatrix.lane !== null && liveMatrix.lane === liveMatrix.queue && liveMatrix.drift.length === 0, JSON.stringify(liveMatrix));
+  const N = liveMatrix.queue ?? 0;
+  const roster = (n) => Array.from({ length: n }, (_, i) => i + 1);
+  const list = (n) => `[${roster(n).join(', ')}]`;
+  // The lane with every spelling of its count moved to `n`: the state a resize of the lane alone leaves behind.
+  const laneAt = (n) =>
+    text
+      .replace(`shard: ${list(N)}`, `shard: ${list(n)}`)
+      .split(`\${{ matrix.shard }}/${N}`).join(`\${{ matrix.shard }}/${n}`)
+      .split(`--total ${N}`).join(`--total ${n}`)
+      .split(`-of-${N}`).join(`-of-${n}`)
+      .split(`$k/${N}`).join(`$k/${n}`)
+      .split(`${N} of ${N} shards`).join(`${n} of ${n} shards`)
+      .replace(`for k in ${roster(N).join(' ')}; do`, `for k in ${roster(n).join(' ')}; do`);
+  const matrixCase = async (label, laneCopy, queueCopy, want) => {
+    if (laneCopy === text && queueCopy === queueText) return t('matrix pin', label, false, 'the mutation changed neither workflow');
+    const { drift } = await dogfoodLaneMatrixDrift(laneCopy, queueCopy);
+    t('matrix pin', label, want.every((w) => drift.some((d) => d.includes(w))), JSON.stringify(drift));
+  };
+  const behind = laneAt(N - 1);
+  const behindRead = await dogfoodLaneMatrixDrift(behind, queueText);
+  t('matrix pin', `⭐ the lane put back one shard behind the queue (${N - 1} against ${N}, the drift this pin was written for), every other spelling moved with it, is drift naming the two matrices — and only that`, behindRead.drift.length === 1 && behindRead.drift[0].includes(`matrix is ${list(N - 1)} (${N - 1} shards) but`), JSON.stringify(behindRead.drift));
+  await matrixCase('only the lane\'s matrix put back, every other spelling left: the matrix and each stale spelling are named', text.replace(`shard: ${list(N)}`, `shard: ${list(N - 1)}`), queueText, [`matrix is ${list(N - 1)}`, `slices \`OS_TEST_SHARD\` as k/${N}, but its matrix is ${N - 1}`, `the verdict counts the credentials of shards ${roster(N).join(' ')}`]);
+  const queueAhead = queueText.replace(`shard: ${list(N)}`, `shard: ${list(N + 1)}`).replace(`OS_TEST_SHARD="\${{ matrix.shard }}/${N}"`, `OS_TEST_SHARD="\${{ matrix.shard }}/${N + 1}"`);
+  await matrixCase('the queue resized and the lane left behind is drift', text, queueAhead, [`matrix is ${list(N + 1)} (${N + 1})`]);
+  await matrixCase('the lane\'s slice alone off the matrix is drift naming the slice', text.replace(`OS_TEST_SHARD="\${{ matrix.shard }}/${N}"`, `OS_TEST_SHARD="\${{ matrix.shard }}/${N - 1}"`), queueText, [`slices \`OS_TEST_SHARD\` as k/${N - 1}`]);
+  await matrixCase('the credential\'s `--total` alone off the matrix is drift', text.replace(`--total ${N}`, `--total ${N - 1}`), queueText, [`\`--total\`: ${N - 1} shards`]);
+  await matrixCase('⭐ the verdict\'s roster alone one shard short is drift: it would pass a battery with a shard it never counted', text.replace(`for k in ${roster(N).join(' ')}; do`, `for k in ${roster(N - 1).join(' ')}; do`), queueText, [`counts the credentials of shards ${roster(N - 1).join(' ')}`]);
+  await matrixCase('the queue no longer spelling the slice as `OS_TEST_SHARD` is drift, never a silent pass', text, queueText.replace(`export OS_TEST_SHARD="\${{ matrix.shard }}/${N}"`, `export OS_DOGFOOD_SLICE="\${{ matrix.shard }}/${N}"`), [`job \`${DOGFOOD_QUEUE_SHARD_JOB}\` in \`${CI_WORKFLOW}\` hands no`]);
+  t('matrix pin', 'an absent ci.yml or lane workflow is drift naming the file, never a pass', [(await dogfoodLaneMatrixDrift(text, null)).drift.some((d) => d.includes(`\`${CI_WORKFLOW}\` is absent`)), (await dogfoodLaneMatrixDrift(null, queueText)).drift.some((d) => d.includes(`\`${DOGFOOD_LANE_WORKFLOW}\` is absent`))].every(Boolean));
 
   // The floor: every declared battery ran at least its pinned cases, and no case ran outside the roster.
   const declared = Object.keys(SELF_TEST_BATTERIES);

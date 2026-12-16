@@ -4,7 +4,7 @@
 #
 # A breaking change (a `!` title, or a `Clause-②:` line carrying the
 # `(narrowing)` arm) owes proof that the real-app regression suite still passes
-# on its own head BEFORE it queues. The three dogfood shards that are that suite
+# on its own head BEFORE it queues. The dogfood shards that are that suite
 # run only in `ci.yml`'s `dogfood` job, and that job skips `pull_request` (THE
 # TWO SPEEDS above its `jobs:`): a PR first meets the battery inside the merge
 # queue, where a red ejects it and rebuilds every entry behind it. Until now the
@@ -24,14 +24,14 @@
 #            per run, on the PR's head SHA (a `pull_request` run's check suite
 #            sits on `pull_request.head.sha`, not on the merge-preview commit).
 #
-# `success` there means all three shards ran on this head and each one attested
-# that every step was green. Any other conclusion, or no such check run on the
+# `success` there means every shard of the matrix ran on this head and each one
+# attested that every step was green. Any other conclusion, or no such check run on the
 # head, is NOT a proof. One head can carry several check runs of that name: every
 # `pull_request` event starts a run, and a run whose guard says no (an unlabelled
 # PR, or an unrelated label added later) publishes it as `skipped`. So the reader
 # asks "is there a `success` of this name on this head", never "what does the
-# newest one say". The three shard check runs
-# (`Dogfood battery shard (k/3, opt-in)`) are evidence for a human reader; the
+# newest one say". The four shard check runs
+# (`Dogfood battery shard (k/4, opt-in)`) are evidence for a human reader; the
 # door reads the one aggregate, so a shard-count change never moves its contract.
 # ⛔ Neither name is `Dogfood Regression Gate`: that literal is a required context
 # (`scripts/check-required-contexts.mjs`), and a check run here carrying it would
@@ -49,20 +49,35 @@
 #      (auto-detect), not the one ruled.
 #   ⛔ Never a required context, and no `merge_group:` trigger: a `merge_group`
 #      event carries no pull request, so the label cannot be read there, and the
-#      queue already runs the same three shards on every entry.
+#      queue already runs the same four shards on every entry (the matrix below
+#      is held equal to the queue's, see "Drift").
 #
 # When to apply the label: on a PR whose title carries `!` or whose body carries
 # `Clause-②:` with `(narrowing)`, once its head is the one the seat means to
 # land. Every later push to a labelled PR is another full run (cost below).
 #
-# Cost, measured on the 30 most recent green merge-queue runs of `ci.yml`
-# (2026-11-29T16:58Z to 2026-11-30T04:16Z, 90 shard jobs): a shard job takes
-# 18.8 min median, 25.8 max, so one labelled push costs about 59 runner-minutes
-# (61 billed, 75 at the slowest). The ruling's figure is about 8 % on that
-# runner: 12.5 breaking PRs a day against 164 queue builds a day, each queue
-# build running the same three shards, is 12.5 / 164 = 7.6 % more dogfood shard
-# jobs, at one labelled push per PR. An unlabelled PR costs nothing: its jobs
-# skip, and a skipped job bills no minutes.
+# Cost. The four shards are the queue's slicing (#36646, which moved the queue
+# from three shards to four and left this lane at three until #41677). On the
+# 30 most recent green merge-queue runs of `ci.yml` (runs 49816322561 to
+# 49874547101, 120 `Dogfood Regression Gate (k/4)` jobs) a queue shard job takes
+# 15.5 min median, 20.9 p90 and 22.9 max; its test step is 11.9 / 15.1 / 16.0,
+# and its closure build mostly replays from the remote cache (0.4 min median).
+# An opt-in shard cannot replay it: a `pull_request` run gets no remote-cache
+# credentials (see "Wiring decisions"), so each shard builds the closure
+# itself. On the 12 shard jobs of the four complete three-shard opt-in runs
+# before this change (runs 49832431176, 49854891695, 49869716387 and
+# 49876471419) that build step took 5.7 to 9.5 min and the test step 11.8 to
+# 19.9; the jobs took 18.5 to 30.3 min, and the slowest was cancelled at this
+# job's cap. A quarter of the battery instead of a third cuts each test step
+# by a quarter and leaves the build where it is, which projects an opt-in shard
+# job at about 23 min median and 25.4 at the slowest of those 12 (NOT yet
+# measured on a four-shard opt-in run), and one labelled push at about 82 to
+# 93 runner-minutes (74 to 83 measured on three shards: the fourth shard adds
+# one more closure build). The ruling's figure is about 8 % in shard jobs:
+# 12.5 breaking PRs a day against 164 queue builds a day, each queue build
+# running the same four shards, is 12.5 / 164 = 7.6 % more dogfood shard jobs,
+# at one labelled push per PR. An unlabelled PR costs nothing: its jobs skip,
+# and a skipped job bills no minutes.
 #
 # ## Wiring decisions (the `pack-smoke-optin.yml` ones, for the same reasons)
 #
@@ -79,8 +94,8 @@
 # every size label would start another run of an unchanged tree. `concurrency`
 # supersedes per PR at workflow level (an unrelated label's run gets a group of
 # its own) and again at job level, where the shard group carries the shard
-# number: the three legs of one matrix share a job id, and one group for all
-# three would cancel two of them.
+# number: the legs of one matrix share a job id, and one group for all of
+# them would cancel all but one.
 #
 # The checkout is the MERGE PREVIEW (no `ref:`), as on both precedents: the tree
 # `main` will contain once this head lands, the nearest thing to what the queue
@@ -92,8 +107,8 @@
 # The verdict COUNTS credentials, as `ci.yml`'s gates do since #6082: each shard
 # ends with `check-shard-attestation.mjs --emit` and an upload that carry no
 # `if:`, so they run only when every step before them passed. The aggregate
-# passes only when the matrix result is `success` AND all three credentials of
-# THIS run are present. Unlike `Dogfood Regression Gate` it does not pass a
+# passes only when the matrix result is `success` AND every credential the
+# matrix declares (one per shard, of THIS run) is present. Unlike `Dogfood Regression Gate` it does not pass a
 # cancelled or skipped matrix: that gate must publish a context on every PR,
 # this one is a proof, and a run that proved nothing must not read as one.
 #
@@ -103,9 +118,17 @@
 # the dogfood steps), and it is out of this lane's scope, so the steps below are
 # a COPY of its `dogfood` job: the closure build, the `OS_TEST_SHARD` slice, the
 # vitest worker cap, the stall guard, the completeness guard and the turbo cache
-# restore. Nothing holds the two equal. An edit to the queue's shard steps that
-# is not repeated here leaves this lane proving a different battery than the one
-# the queue runs, and it stays green while doing so. Left out on purpose: the
+# restore. One part of the copy is pinned: `node scripts/pm/land-dogfood-lane.mjs
+# --self-test` (in `pnpm check:pm-label-write`) holds the `shard` matrix below
+# equal to the `dogfood` job's matrix in `ci.yml`, read through
+# `scripts/ci-shard-matrix.mjs`, and holds every spelling of the shard count in
+# this file (the job name, the `OS_TEST_SHARD` slice, the credential's
+# `--total` and artifact name, the verdict's roster) equal to that matrix. So a
+# resized queue matrix reds that self-test until this lane moves with it.
+# Nothing else holds the two copies equal. An edit to the queue's other shard
+# steps that is not repeated here leaves this lane proving a different battery
+# than the one the queue runs, and it stays green while doing so. Left out on
+# purpose: the
 # queue-verdict seed-only path, the remote-cache lines, the cache save and prune
 # (a PR never writes the cache), and the test-leftovers report (report-only).
 
@@ -131,8 +154,9 @@ concurrency:
 
 jobs:
   shard:
-    # ~19 minutes per shard, three in parallel. Opt-in only -- see the header.
-    name: Dogfood battery shard (${{ matrix.shard }}/3, opt-in)
+    # Four in parallel, the queue's slicing; about 23 minutes each, projected
+    # ("Cost" in the header). Opt-in only -- see the header.
+    name: Dogfood battery shard (${{ matrix.shard }}/4, opt-in)
     if: >-
       contains(github.event.pull_request.labels.*.name, 'needs:dogfood-battery')
       && (github.event.action != 'labeled' || github.event.label.name == 'needs:dogfood-battery')
@@ -147,7 +171,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       # No `ref:` -- the MERGE PREVIEW (header, "Wiring decisions").
       - name: Checkout the merge preview
@@ -187,7 +211,7 @@ jobs:
         run: |
           export VITEST_MAX_WORKERS="$(node scripts/vitest-worker-cap.mjs)"
           mkdir -p "$RUNNER_TEMP/stall-reports"
-          export OS_TEST_SHARD="${{ matrix.shard }}/3"
+          export OS_TEST_SHARD="${{ matrix.shard }}/4"
           node scripts/run-with-stall-guard.mjs --log "$RUNNER_TEMP/dogfood.log" --stall-minutes 10 \
             --report-dir "$RUNNER_TEMP/stall-reports" -- \
             pnpm turbo run test --filter=@objectstack/dogfood --log-order=stream
@@ -218,13 +242,13 @@ jobs:
       - name: Attest this shard ran and passed
         run: |
           node scripts/check-shard-attestation.mjs --emit \
-            --job dogfood-optin --shard ${{ matrix.shard }} --total 3 \
+            --job dogfood-optin --shard ${{ matrix.shard }} --total 4 \
             --out "$RUNNER_TEMP/shard-attestation"
 
       - name: Publish this shard's attestation
         uses: actions/upload-artifact@v7
         with:
-          name: shard-attest-dogfood-optin-${{ matrix.shard }}-of-3
+          name: shard-attest-dogfood-optin-${{ matrix.shard }}-of-4
           path: ${{ runner.temp }}/shard-attestation/
           if-no-files-found: error
           retention-days: 7
@@ -253,9 +277,11 @@ jobs:
           path: ${{ runner.temp }}/shard-attestations
           merge-multiple: true
 
-      # Passes only on the matrix's `success` AND all three credentials of this
-      # run; a cancelled or skipped matrix is not a proof (header).
-      - name: Verify all three shards ran and passed on this head
+      # Passes only on the matrix's `success` AND one credential per shard of
+      # this run; a cancelled or skipped matrix is not a proof (header). The
+      # roster below is the `shard` matrix's, held equal to it by
+      # land-dogfood-lane.mjs --self-test (header, "Drift").
+      - name: Verify every shard ran and passed on this head
         env:
           OS_ATTEST_DIR: ${{ runner.temp }}/shard-attestations
           OS_SHARD_RESULT: ${{ needs.shard.result }}
@@ -263,12 +289,12 @@ jobs:
           OS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           missing=''
-          for k in 1 2 3; do
-            [ -f "$OS_ATTEST_DIR/dogfood-optin-$k-of-3.json" ] || missing="$missing $k/3"
+          for k in 1 2 3 4; do
+            [ -f "$OS_ATTEST_DIR/dogfood-optin-$k-of-4.json" ] || missing="$missing $k/4"
           done
           echo "head ${OS_HEAD_SHA}: shard matrix result '${OS_SHARD_RESULT}', attestation download '${OS_DOWNLOAD_OUTCOME}', missing credentials:${missing:- none}"
           if [ "$OS_SHARD_RESULT" != 'success' ] || [ -n "$missing" ]; then
             echo "::error::Dogfood battery NOT proven on ${OS_HEAD_SHA}: matrix '${OS_SHARD_RESULT}', missing credentials:${missing:- none}. Read the red shard's log; push a fix (or re-run the failed jobs) to prove the head again."
             exit 1
           fi
-          echo "Dogfood battery proven on ${OS_HEAD_SHA}: 3 of 3 shards ran and passed."
+          echo "Dogfood battery proven on ${OS_HEAD_SHA}: 4 of 4 shards ran and passed."
