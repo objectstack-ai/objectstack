@@ -2,13 +2,19 @@
 
 /**
  * AgentRunsPanel — the run history of a customer agent (card #40905, ADR-0164
- * D6), read from `GET /api/v1/ai/agents/:agentName/runs`. Two forms:
+ * D6; background runs, card #40917, ADR-0165), read from
+ * `GET /api/v1/ai/agents/:agentName/runs`. Two forms:
  *
  *   - `full` — the "Runs" tab: filter chips, refresh, one row per run (status,
- *     start, who ran it, record, version, what it wrote, duration); a failed
- *     row expands to the run record's failure sentence;
+ *     start, what started it, whose identity it ran as, record, version, what it
+ *     wrote, duration); a failed or skipped row carries its reason on a line of
+ *     its own, and a run a bound refused links to its chain's first run;
  *   - `recent` — the strip beside the test panel: the newest runs and a link to
  *     the full list.
+ *
+ * The chips are the route's own filters (`AiAgentRunsQuerySchema`): the host
+ * owns the selection and reads the route again on each change, so a chip never
+ * narrows only the rows already loaded.
  *
  * A run record carries no reply and no record content (ADR-0164 point 7), so
  * neither form shows any: a written reply is read in the record's own field.
@@ -17,40 +23,34 @@
  */
 
 import * as React from 'react';
-import { ChevronDown, ChevronRight, Loader2, RefreshCw } from 'lucide-react';
+import { Link2, Loader2, RefreshCw, X } from 'lucide-react';
 import { Button, EmptyDescription, cn } from '@object-ui/components';
 import { useDisplayLocale } from '@object-ui/i18n';
-import type { AiAgentRun } from '@objectstack/spec/api';
+import type { AiAgentRun, AiAgentRunSkipReason } from '@objectstack/spec/api';
+import { AGENT_CHAIN_MAX_RUNS } from '@objectstack/spec/contracts';
 import { t as tr, tFormat } from '../i18n.js';
-import { formatRunSeconds, type AgentRunsState } from './agent-run-api.js';
+import {
+  AGENT_RUNS_FILTERS,
+  formatRunSeconds,
+  type AgentRunsSelection,
+  type AgentRunsState,
+} from './agent-run-api.js';
 import { NotConfiguredNotice } from './AgentTestPanel.js';
 
-export type AgentRunsFilter = 'all' | 'written' | 'preview' | 'failed';
-
-/** Which runs a filter chip keeps. */
-export function filterAgentRuns(runs: readonly AiAgentRun[], filter: AgentRunsFilter): AiAgentRun[] {
-  switch (filter) {
-    case 'written':
-      return runs.filter((r) => r.writeBack === 'written');
-    case 'preview':
-      return runs.filter((r) => r.writeBack === 'preview');
-    case 'failed':
-      return runs.filter((r) => r.status === 'failed');
-    default:
-      return [...runs];
-  }
-}
+export type { AgentRunsFilter } from './agent-run-api.js';
 
 const STATUS_TONE: Record<AiAgentRun['status'], string> = {
-  succeeded: 'text-emerald-700 dark:text-emerald-400',
-  failed: 'text-rose-700 dark:text-rose-400',
+  succeeded: 'text-success-subtle-foreground',
+  failed: 'text-danger-subtle-foreground',
   running: 'text-sky-700 dark:text-sky-400',
+  skipped: 'text-warning-subtle-foreground',
 };
 
 const STATUS_KEY: Record<AiAgentRun['status'], string> = {
   succeeded: 'engine.agentRun.runs.status.succeeded',
   failed: 'engine.agentRun.runs.status.failed',
   running: 'engine.agentRun.runs.status.running',
+  skipped: 'engine.agentRun.runs.status.skipped',
 };
 
 const WRITE_KEY: Record<AiAgentRun['writeBack'], string> = {
@@ -60,11 +60,35 @@ const WRITE_KEY: Record<AiAgentRun['writeBack'], string> = {
   none: 'engine.agentRun.runs.write.none',
 };
 
+const TRIGGER_KEY: Record<NonNullable<AiAgentRun['trigger']>, string> = {
+  test_panel: 'engine.agentRun.runs.trigger.testPanel',
+  record_create: 'engine.agentRun.runs.trigger.recordCreate',
+  record_update: 'engine.agentRun.runs.trigger.recordUpdate',
+};
+
+/** The skip reasons a bound of ADR-0165 D6 gives: their rows link to the chain's first run. */
+const CHAIN_BOUNDS: ReadonlySet<AiAgentRunSkipReason> = new Set(['same_agent', 'chain_cap', 'rate']);
+
 function StatusBadge({ run, locale }: { run: AiAgentRun; locale?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-1.5 font-medium', STATUS_TONE[run.status])}>
       <span aria-hidden className="inline-block h-1.5 w-1.5 rounded-full bg-current" />
       {tr(STATUS_KEY[run.status], locale)}
+    </span>
+  );
+}
+
+/** What started a run: an absent `trigger` is a test-panel run (the contract's reading). */
+function TriggerBadge({ run, locale }: { run: AiAgentRun; locale?: string }) {
+  const trigger = run.trigger ?? 'test_panel';
+  return (
+    <span
+      className={cn(
+        'inline-flex whitespace-nowrap rounded-md px-2 py-0.5 text-xs',
+        trigger === 'test_panel' ? 'border text-muted-foreground' : 'bg-muted text-foreground',
+      )}
+    >
+      {tr(TRIGGER_KEY[trigger], locale)}
     </span>
   );
 }
@@ -76,11 +100,18 @@ function versionText(run: AiAgentRun, locale?: string): string {
     : tr('engine.agentRun.runs.version.published', locale);
 }
 
+/** A skipped run wrote nothing and took no time: both columns say so with a dash. */
 function writeText(run: AiAgentRun, locale?: string): string {
-  return tr(WRITE_KEY[run.writeBack], locale);
+  return run.status === 'skipped' ? '—' : tr(WRITE_KEY[run.writeBack], locale);
 }
 
-function fmtStart(iso: string, displayLocale: string): string {
+/** Whose identity the run ran as: a person in the test panel, the AI service account in the background. */
+function subjectText(run: AiAgentRun): string {
+  return run.startedBy ? run.startedBy.name || run.startedBy.id : '—';
+}
+
+/** A run's start, month-day hour:minute in the display locale. */
+export function formatRunStart(iso: string, displayLocale: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
     ? iso
@@ -88,13 +119,54 @@ function fmtStart(iso: string, displayLocale: string): string {
 }
 
 function durationText(run: AiAgentRun, locale?: string): string {
-  const seconds = formatRunSeconds(run.durationMs);
+  const seconds = run.status === 'skipped' ? null : formatRunSeconds(run.durationMs);
   return seconds ? tFormat('engine.agentRun.seconds', locale, { seconds }) : '—';
+}
+
+const SKIP_KEY: Record<AiAgentRunSkipReason, string> = {
+  no_account: 'engine.agentRun.skip.noAccount',
+  account_suspended: 'engine.agentRun.skip.accountSuspended',
+  account_retired: 'engine.agentRun.skip.accountRetired',
+  agent_disabled: 'engine.agentRun.skip.agentDisabled',
+  agent_inactive: 'engine.agentRun.skip.agentInactive',
+  agent_changed: 'engine.agentRun.skip.agentChanged',
+  paused: 'engine.agentRun.skip.paused',
+  record_not_readable: 'engine.agentRun.skip.recordNotReadable',
+  same_agent: 'engine.agentRun.skip.sameAgent',
+  chain_cap: 'engine.agentRun.skip.chainCap',
+  rate: 'engine.agentRun.skip.rate',
+  free_plan: 'engine.agentRun.skip.freePlan',
+  no_seat: 'engine.agentRun.skip.noSeat',
+  budget_exhausted: 'engine.agentRun.skip.budgetExhausted',
+  check_unavailable: 'engine.agentRun.skip.checkUnavailable',
+};
+
+/** Why a run was skipped, in words (the cap's number is the platform's constant). */
+export function skipReasonText(reason: AiAgentRunSkipReason, locale?: string): string {
+  return tFormat(SKIP_KEY[reason], locale, { count: String(AGENT_CHAIN_MAX_RUNS) });
+}
+
+/** The reason line under a failed or skipped run, or null. */
+function reasonOf(run: AiAgentRun, locale?: string): string | null {
+  if (run.status === 'skipped' && run.skipReason) return skipReasonText(run.skipReason, locale);
+  if (run.status === 'failed' && run.error?.message) return run.error.message;
+  return null;
+}
+
+/** The chain's first run, when a bound refused this run and it is another run. */
+function chainRootOf(run: AiAgentRun): string | null {
+  return run.status === 'skipped' && run.skipReason && CHAIN_BOUNDS.has(run.skipReason) && run.chainRootRunId && run.chainRootRunId !== run.id
+    ? run.chainRootRunId
+    : null;
 }
 
 export interface AgentRunsPanelProps {
   state: AgentRunsState;
   variant: 'full' | 'recent';
+  /** `full` only: what the list asks the route for. */
+  selection?: AgentRunsSelection;
+  /** `full` only: ask the route for another selection (a chip, or one agent chain). */
+  onSelectionChange?: (selection: AgentRunsSelection) => void;
   onRefresh?: () => void;
   onLoadMore?: () => void;
   /** `recent` only: open the full list. */
@@ -105,8 +177,20 @@ export interface AgentRunsPanelProps {
 /** How many runs the `recent` strip shows. */
 export const RECENT_RUNS_COUNT = 5;
 
-export function AgentRunsPanel({ state, variant, onRefresh, onLoadMore, onShowAll, locale }: AgentRunsPanelProps) {
-  const [filter, setFilter] = React.useState<AgentRunsFilter>('all');
+export function AgentRunsPanel({
+  state,
+  variant,
+  selection = { filter: 'all' },
+  onSelectionChange,
+  onRefresh,
+  onLoadMore,
+  onShowAll,
+  locale,
+}: AgentRunsPanelProps) {
+  const filtered = selection.filter !== 'all' || !!selection.chainRootRunId;
+  const openChain = onSelectionChange
+    ? (chainRootRunId: string) => onSelectionChange({ filter: 'all', chainRootRunId })
+    : undefined;
 
   const body = (() => {
     switch (state.status) {
@@ -137,7 +221,11 @@ export function AgentRunsPanel({ state, variant, onRefresh, onLoadMore, onShowAl
         break;
     }
     if (state.runs.length === 0) {
-      return (
+      return variant === 'full' && filtered ? (
+        <EmptyDescription className="text-xs" data-testid="agent-runs-filtered-empty">
+          {tr('engine.agentRun.runs.filteredEmpty', locale)}
+        </EmptyDescription>
+      ) : (
         <EmptyDescription className="text-xs" data-testid="agent-runs-empty">
           {tr('engine.agentRun.runs.empty', locale)}
         </EmptyDescription>
@@ -146,24 +234,15 @@ export function AgentRunsPanel({ state, variant, onRefresh, onLoadMore, onShowAl
     if (variant === 'recent') {
       return <RecentRuns runs={state.runs.slice(0, RECENT_RUNS_COUNT)} locale={locale} />;
     }
-    const shown = filterAgentRuns(state.runs, filter);
     return (
       <>
-        {shown.length === 0 ? (
-          <EmptyDescription className="text-xs" data-testid="agent-runs-filtered-empty">
-            {tr('engine.agentRun.runs.filteredEmpty', locale)}
-          </EmptyDescription>
-        ) : (
-          <>
-            {/* A seven-column table does not fit a phone: the same runs as stacked rows there. */}
-            <div className="hidden sm:block">
-              <RunsTable runs={shown} locale={locale} />
-            </div>
-            <div className="rounded-xl border bg-card px-4 sm:hidden">
-              <RecentRuns runs={shown} locale={locale} detailed />
-            </div>
-          </>
-        )}
+        {/* An eight-column table does not fit a phone: the same runs as stacked rows there. */}
+        <div className="hidden sm:block">
+          <RunsTable runs={state.runs} onOpenChain={openChain} locale={locale} />
+        </div>
+        <div className="rounded-xl border bg-card px-4 sm:hidden">
+          <RecentRuns runs={state.runs} onOpenChain={openChain} locale={locale} detailed />
+        </div>
         {state.nextCursor && (
           <div>
             <Button type="button" variant="outline" size="sm" onClick={onLoadMore} disabled={state.loadingMore}>
@@ -192,27 +271,46 @@ export function AgentRunsPanel({ state, variant, onRefresh, onLoadMore, onShowAl
     );
   }
 
-  const filters: AgentRunsFilter[] = ['all', 'written', 'preview', 'failed'];
   return (
     <div className="flex min-w-0 flex-col gap-3.5" data-testid="agent-runs-full">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="group" aria-label={tr('engine.agentRun.runs.filter.label', locale)} className="flex flex-wrap gap-2">
-          {filters.map((f) => (
-            <button
-              key={f}
-              type="button"
-              aria-pressed={filter === f}
-              onClick={() => setFilter(f)}
-              className={cn(
-                'h-8 rounded-full border px-3 text-xs transition-colors',
-                filter === f
-                  ? 'border-foreground bg-foreground text-background'
-                  : 'border-input bg-background hover:bg-muted/60',
-              )}
+          {AGENT_RUNS_FILTERS.map((f) => {
+            const pressed = selection.filter === f && !selection.chainRootRunId;
+            return (
+              <button
+                key={f}
+                type="button"
+                aria-pressed={pressed}
+                onClick={() => onSelectionChange?.({ filter: f })}
+                className={cn(
+                  'h-8 rounded-full border px-3 text-xs transition-colors',
+                  pressed
+                    ? 'border-foreground bg-foreground text-background'
+                    : 'border-input bg-background hover:bg-muted/60',
+                )}
+              >
+                {tr(`engine.agentRun.runs.filter.${f}`, locale)}
+              </button>
+            );
+          })}
+          {selection.chainRootRunId && (
+            <span
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-foreground bg-foreground pl-3 pr-1.5 text-xs text-background"
+              data-testid="agent-runs-chain-filter"
             >
-              {tr(`engine.agentRun.runs.filter.${f}`, locale)}
-            </button>
-          ))}
+              <Link2 aria-hidden className="h-3 w-3" />
+              {tFormat('engine.agentRun.runs.chainFilter', locale, { id: selection.chainRootRunId })}
+              <button
+                type="button"
+                onClick={() => onSelectionChange?.({ filter: 'all' })}
+                aria-label={tr('engine.agentRun.runs.chainFilterClear', locale)}
+                className="rounded-full p-0.5 hover:bg-background/20"
+              >
+                <X aria-hidden className="h-3 w-3" />
+              </button>
+            </span>
+          )}
         </div>
         <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={onRefresh}>
           <RefreshCw className={cn('h-3 w-3', state.status === 'loading' && 'animate-spin')} />
@@ -225,24 +323,47 @@ export function AgentRunsPanel({ state, variant, onRefresh, onLoadMore, onShowAl
   );
 }
 
-function RunsTable({ runs, locale }: { runs: AiAgentRun[]; locale?: string }) {
+function ChainLink({ rootRunId, onOpenChain, locale }: { rootRunId: string; onOpenChain?: (id: string) => void; locale?: string }) {
+  const label = tFormat('engine.agentRun.runs.chainRootRun', locale, { id: rootRunId });
+  return (
+    <>
+      {' · '}
+      {tr('engine.agentRun.runs.chainRoot', locale)}{' '}
+      {onOpenChain ? (
+        <button
+          type="button"
+          onClick={() => onOpenChain(rootRunId)}
+          className="text-primary hover:underline"
+          data-testid="agent-runs-chain-root"
+        >
+          {label}
+        </button>
+      ) : (
+        <span>{label}</span>
+      )}
+    </>
+  );
+}
+
+function RunsTable({
+  runs,
+  onOpenChain,
+  locale,
+}: {
+  runs: AiAgentRun[];
+  onOpenChain?: (id: string) => void;
+  locale?: string;
+}) {
   const displayLocale = useDisplayLocale();
-  const [open, setOpen] = React.useState<ReadonlySet<string>>(new Set());
-  const toggle = (id: string) =>
-    setOpen((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
   const th = 'px-3 py-2.5 text-left text-xs font-medium text-muted-foreground';
   return (
     <div className="overflow-x-auto rounded-xl border bg-card">
-      <table className="w-full min-w-[720px] border-separate border-spacing-0 text-[13px]" data-testid="agent-runs-table">
+      <table className="w-full min-w-[680px] border-separate border-spacing-0 text-[13px]" data-testid="agent-runs-table">
         <thead>
           <tr>
             <th scope="col" className={th}>{tr('engine.agentRun.runs.col.status', locale)}</th>
             <th scope="col" className={th}>{tr('engine.agentRun.runs.col.startedAt', locale)}</th>
+            <th scope="col" className={th}>{tr('engine.agentRun.runs.col.trigger', locale)}</th>
             <th scope="col" className={th}>{tr('engine.agentRun.runs.col.startedBy', locale)}</th>
             <th scope="col" className={th}>{tr('engine.agentRun.runs.col.record', locale)}</th>
             <th scope="col" className={th}>{tr('engine.agentRun.runs.col.version', locale)}</th>
@@ -252,34 +373,20 @@ function RunsTable({ runs, locale }: { runs: AiAgentRun[]; locale?: string }) {
         </thead>
         <tbody>
           {runs.map((run) => {
-            const expandable = run.status === 'failed' && !!run.error?.message;
-            const isOpen = open.has(run.id);
+            const reason = reasonOf(run, locale);
+            const chainRoot = chainRootOf(run);
             const td = 'border-t px-3 py-2.5 align-top';
             return (
               <React.Fragment key={run.id}>
                 <tr data-testid="agent-runs-row">
                   <td className={td}>
-                    {expandable ? (
-                      <button
-                        type="button"
-                        onClick={() => toggle(run.id)}
-                        aria-expanded={isOpen}
-                        aria-label={tr('engine.agentRun.runs.showReason', locale)}
-                        className="inline-flex items-center gap-1"
-                      >
-                        {isOpen ? (
-                          <ChevronDown aria-hidden className="h-3 w-3 text-muted-foreground" />
-                        ) : (
-                          <ChevronRight aria-hidden className="h-3 w-3 text-muted-foreground" />
-                        )}
-                        <StatusBadge run={run} locale={locale} />
-                      </button>
-                    ) : (
-                      <StatusBadge run={run} locale={locale} />
-                    )}
+                    <StatusBadge run={run} locale={locale} />
                   </td>
-                  <td className={cn(td, 'whitespace-nowrap text-muted-foreground')}>{fmtStart(run.startedAt, displayLocale)}</td>
-                  <td className={td}>{run.startedBy.name || run.startedBy.id}</td>
+                  <td className={cn(td, 'whitespace-nowrap text-muted-foreground')}>{formatRunStart(run.startedAt, displayLocale)}</td>
+                  <td className={td}>
+                    <TriggerBadge run={run} locale={locale} />
+                  </td>
+                  <td className={td}>{subjectText(run)}</td>
                   <td className={cn(td, 'font-mono text-xs')} title={`${run.object} · ${run.recordId}`}>
                     {run.recordId}
                   </td>
@@ -289,10 +396,19 @@ function RunsTable({ runs, locale }: { runs: AiAgentRun[]; locale?: string }) {
                   <td className={td}>{writeText(run, locale)}</td>
                   <td className={cn(td, 'whitespace-nowrap text-right text-muted-foreground')}>{durationText(run, locale)}</td>
                 </tr>
-                {expandable && isOpen && (
+                {reason && (
                   <tr data-testid="agent-runs-reason">
-                    <td colSpan={7} className="border-t bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-                      {tFormat('engine.agentRun.runs.reason', locale, { message: run.error?.message ?? '' })}
+                    {/* Under the row, from the start column on: the reason belongs to that row. */}
+                    <td className="px-3 pb-2.5" />
+                    <td
+                      colSpan={7}
+                      className={cn(
+                        'px-3 pb-2.5 text-xs',
+                        run.status === 'skipped' ? 'text-warning-subtle-foreground' : 'text-danger-subtle-foreground',
+                      )}
+                    >
+                      {tFormat('engine.agentRun.runs.reason', locale, { message: reason })}
+                      {chainRoot && <ChainLink rootRunId={chainRoot} onOpenChain={onOpenChain} locale={locale} />}
                     </td>
                   </tr>
                 )}
@@ -305,39 +421,60 @@ function RunsTable({ runs, locale }: { runs: AiAgentRun[]; locale?: string }) {
   );
 }
 
-function RecentRuns({ runs, locale, detailed = false }: { runs: AiAgentRun[]; locale?: string; detailed?: boolean }) {
+function RecentRuns({
+  runs,
+  onOpenChain,
+  locale,
+  detailed = false,
+}: {
+  runs: AiAgentRun[];
+  onOpenChain?: (id: string) => void;
+  locale?: string;
+  detailed?: boolean;
+}) {
   const displayLocale = useDisplayLocale();
   return (
     <ul className="divide-y" data-testid={detailed ? 'agent-runs-stacked-list' : 'agent-runs-recent-list'}>
-      {runs.map((run) => (
-        <li key={run.id} className="flex items-start justify-between gap-2 py-2.5 text-[13px]">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2">
-              <StatusBadge run={run} locale={locale} />
-              <span className="truncate font-mono text-xs">{run.recordId}</span>
-            </div>
-            <div
-              className={cn(
-                'mt-0.5 text-xs',
-                run.version === 'draft' ? 'text-violet-700 dark:text-violet-400' : 'text-muted-foreground',
+      {runs.map((run) => {
+        const reason = reasonOf(run, locale);
+        const chainRoot = chainRootOf(run);
+        return (
+          <li key={run.id} className="flex items-start justify-between gap-2 py-2.5 text-[13px]">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <StatusBadge run={run} locale={locale} />
+                <span className="truncate font-mono text-xs">{run.recordId}</span>
+                {detailed && <TriggerBadge run={run} locale={locale} />}
+              </div>
+              <div
+                className={cn(
+                  'mt-0.5 text-xs',
+                  run.version === 'draft' ? 'text-violet-700 dark:text-violet-400' : 'text-muted-foreground',
+                )}
+              >
+                {versionText(run, locale)} · {writeText(run, locale)}
+              </div>
+              {detailed && (() => {
+                // A skipped run that ran as nobody has neither half: no line of bare dashes.
+                const meta = [subjectText(run), durationText(run, locale)].filter((part) => part !== '—');
+                return meta.length > 0 ? <div className="mt-0.5 text-xs text-muted-foreground">{meta.join(' · ')}</div> : null;
+              })()}
+              {detailed && reason && (
+                <div
+                  className={cn(
+                    'mt-1 text-xs',
+                    run.status === 'skipped' ? 'text-warning-subtle-foreground' : 'text-danger-subtle-foreground',
+                  )}
+                >
+                  {tFormat('engine.agentRun.runs.reason', locale, { message: reason })}
+                  {chainRoot && <ChainLink rootRunId={chainRoot} onOpenChain={onOpenChain} locale={locale} />}
+                </div>
               )}
-            >
-              {versionText(run, locale)} · {writeText(run, locale)}
             </div>
-            {detailed && (
-              <div className="mt-0.5 text-xs text-muted-foreground">
-                {run.startedBy.name || run.startedBy.id} · {durationText(run, locale)}
-              </div>
-            )}
-            {detailed && run.status === 'failed' && run.error?.message && (
-              <div className="mt-1 text-xs text-rose-700 dark:text-rose-400">
-                {tFormat('engine.agentRun.runs.reason', locale, { message: run.error.message })}
-              </div>
-            )}
-          </div>
-          <span className="shrink-0 text-xs text-muted-foreground">{fmtStart(run.startedAt, displayLocale)}</span>
-        </li>
-      ))}
+            <span className="shrink-0 text-xs text-muted-foreground">{formatRunStart(run.startedAt, displayLocale)}</span>
+          </li>
+        );
+      })}
     </ul>
   );
 }

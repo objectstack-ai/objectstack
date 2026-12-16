@@ -117,7 +117,10 @@
  *     grid leaves out. Both the fields and the condition the form is offered
  *     under are the spec's; the hidden, system and computed fields stay
  *     uncredited. An authored `formFields` list is read against the child
- *     under the same condition ({@link creditAuthoredRowForm}).
+ *     under the same condition ({@link creditAuthoredRowForm}). [#41581] A
+ *     placed relationship's AUTHORED `inlineColumns` in the `grid` factor
+ *     (declared, or the default for anything but `form`) is offered the same
+ *     derived form, decided against the authored columns by name.
  *
  *     NOT credited: a row form opened with NO field list — an authored grid
  *     (`inlineColumns`, or an entry's authored `columns` and
@@ -979,6 +982,13 @@ function formFactorOf(v: unknown): 'grid' | 'form' | undefined {
  * field the grid does not draw. That is why an
  * undeclared `inlineMode` (the renderer's `'grid'` default for an absent
  * `inlineEdit`) is passed as `undefined` without changing the verdict.
+ *
+ * [#41581] The columns may also be AUTHORED: a placed relationship's
+ * `inlineColumns` in the `'grid'` factor, which objectui's
+ * `attachInlineSubforms` pairs with this same derived form list. There the
+ * predicate does decide — the form is offered exactly when a derived form
+ * field is missing from the authored columns by name — so that caller passes
+ * the resolved `'grid'` mode and the authored list, as the renderer does.
  */
 function creditDerivedRowForm(
   ledger: ConsumerLedger,
@@ -1343,6 +1353,20 @@ function walkObject(ledger: ConsumerLedger, obj: AnyRec, objectName: string, obj
         // else is the renderer's `'grid'` default, passed here as undefined.
         const rowForm = { inlineMode: formFactorOf(field.inlineEdit) };
         creditDerivedInlineGrid(ledger, objectName, fieldName, rowForm, 'objects', fieldPath);
+      } else if (formFactorOf(field.inlineEdit) !== 'form') {
+        // [#41581] An authored grid in the `'grid'` factor (declared, or the
+        // renderer's default for anything but `'form'`) still offers each row
+        // the DERIVED row form: objectui's `attachInlineSubforms` attaches
+        // `deriveInlineRowFormFields` to its entry as `formFields`, and the
+        // renderer asks `isInlineRowFormOffered` against the authored columns.
+        // So the same predicate decides here, fed the same two lists. A
+        // declared `'form'` gets no derived list from the provider: its row
+        // form opens with no field list, the boundary this rule leaves open.
+        const childFields = ledger.fieldMapByObject.get(objectName);
+        if (childFields !== undefined) {
+          const columns = field.inlineColumns as unknown[];
+          creditDerivedRowForm(ledger, objectName, childFields, fieldName, 'grid', columns, 'objects', fieldPath);
+        }
       }
     }
     for (const [key, value] of Object.entries(field)) {

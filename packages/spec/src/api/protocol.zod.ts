@@ -4856,6 +4856,8 @@ export const UpdateAiConversationRequestSchema = lazySchema(() => z.object({
 //
 // A customer-built agent's run routes (`/ai/agents/:agentName/run` and
 // `/ai/agents/:agentName/runs`, ADR-0164 D4) live in `./ai-agent-run.zod.ts`.
+// Its background routes (`/ai/agents/:agentName/background`, ADR-0165 D3/D4)
+// live in `./ai-agent-background.zod.ts`.
 
 /** What an agent can do, derived server-side from its surface. */
 export const AiAgentCapabilitiesSchema = lazySchema(() => z.object({

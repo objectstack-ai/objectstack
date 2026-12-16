@@ -31,11 +31,14 @@
  * read as a strong refusal while measuring nothing.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, within, cleanup } from '@testing-library/react';
 import { AgentPreview } from './AgentPreview';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const BASE = {
   name: 'sales_copilot',
@@ -86,6 +89,11 @@ function planningBody(): HTMLElement {
 }
 
 describe('AgentPreview: an empty rail collection announces itself in words', () => {
+  // A customer agent's page reads its background status on open (#40917): answered as an
+  // edition without background runs, so no render here reaches a real socket.
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: false, error: { code: 'NOT_IMPLEMENTED', message: 'no AI' } }), { status: 501 })));
+  });
   it('states the condition instead of drawing a bare em dash', () => {
     renderPreview(EMPTY_COLLECTION_DRAFT);
     const body = planningBody();

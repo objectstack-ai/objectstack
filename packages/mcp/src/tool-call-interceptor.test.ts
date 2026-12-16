@@ -34,6 +34,7 @@ import type { AIToolDefinition, ToolCallPart, ToolExecutionContext } from '@obje
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 
 import { MCPServerRuntime, setRuntimeStdioPrincipal } from './mcp-server-runtime.js';
+import { toolExecutionContextOf } from './tool-call-interceptor.js';
 import type { McpHttpCaller } from './mcp-server-runtime.js';
 import type { McpActionBridge, McpDataBridge } from './mcp-http-tools.js';
 import type { McpFileBridge } from './file-content.js';
@@ -672,8 +673,72 @@ describe('[#31605] bridgeTools passes the stdio principal as the execution conte
     for (const { call, context, arity } of registry.calls) {
       expect(arity).toBe(2);
       expect(call).toMatchObject({ type: 'tool-call', toolName: 'summarize_pipeline', input: { stage: 'open' } });
-      expect(context).toEqual({ actor: { id: 'usr_ops', positions: ['admin'], permissions: ['records:write'] } });
+      expect(context).toEqual({
+        actor: { id: 'usr_ops', positions: ['admin'], permissions: ['records:write'] },
+        principalKind: 'human',
+      });
     }
+  });
+
+  // Who is acting travels beside the actor, in ExecutionContext's own words,
+  // on every stdio call: the kind always, the delegation link when there is one.
+  const contextFor = async (ec: ExecutionContext): Promise<ToolExecutionContext | undefined> => {
+    const runtime = new MCPServerRuntime({ name: 'bridge-kind', version: '0.0.0' });
+    const registry = makeToolRegistry();
+    runtime.bridgeTools(registry);
+    setRuntimeStdioPrincipal(runtime, async () => ec);
+    const client = await connectLongLived(runtime);
+    try {
+      await stdioCall(client, 'summarize_pipeline', { stage: 'open' });
+    } finally {
+      await client.close();
+    }
+    expect(registry.calls).toHaveLength(1);
+    return registry.calls[0]!.context;
+  };
+
+  it('an AI service account\'s key: principalKind agent, and no onBehalfOf', async () => {
+    const context = await contextFor({
+      ...STDIO_EC,
+      userId: 'usr_ai_account',
+      principalKind: 'agent',
+    } as ExecutionContext);
+    expect(context).toEqual({
+      actor: { id: 'usr_ai_account', positions: ['admin'], permissions: ['records:write'] },
+      principalKind: 'agent',
+    });
+    expect(context).not.toHaveProperty('onBehalfOf');
+  });
+
+  it('an agent acting for a person: principalKind agent, and onBehalfOf naming the person', async () => {
+    const context = await contextFor({
+      ...STDIO_EC,
+      userId: 'usr_ops',
+      principalKind: 'agent',
+      onBehalfOf: { userId: 'usr_ops', principalKind: 'human' },
+    } as ExecutionContext);
+    expect(context).toEqual({
+      actor: { id: 'usr_ops', positions: ['admin'], permissions: ['records:write'] },
+      principalKind: 'agent',
+      onBehalfOf: { userId: 'usr_ops', principalKind: 'human' },
+    });
+  });
+
+  it('a kind the host left unset is not defaulted: the context carries no kind; no user, no actor and no kind', async () => {
+    const { principalKind: _unset, ...withoutKind } = STDIO_EC;
+    const context = await contextFor(withoutKind as ExecutionContext);
+    expect(context).toEqual({
+      actor: { id: 'usr_ops', positions: ['admin'], permissions: ['records:write'] },
+    });
+    expect(context).not.toHaveProperty('principalKind');
+    expect(toolExecutionContextOf({ userId: '', principalKind: 'agent' })).toEqual({});
+  });
+
+  it('the context holds no reference to the host\'s delegation object', () => {
+    const onBehalfOf = { userId: 'usr_ops', principalKind: 'human' as const };
+    const context = toolExecutionContextOf({ userId: 'usr_agent', principalKind: 'agent', onBehalfOf });
+    expect(context.onBehalfOf).toEqual(onBehalfOf);
+    expect(context.onBehalfOf).not.toBe(onBehalfOf);
   });
 });
 

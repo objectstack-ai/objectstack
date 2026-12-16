@@ -51,7 +51,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
  * either, and a copy of a predicate is the one thing that cannot be caught by
  * comparing values.
  */
-export { isAggregatedViewContainer } from '@objectstack/spec';
+export { isAggregatedViewContainer } from '@objectstack/spec/browser-safe';
 
 /**
  * Derive the display "type" of a view list row. Expanded ViewItems keep

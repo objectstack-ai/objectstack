@@ -45,9 +45,29 @@ describe('state-machine-no-initial-states', () => {
     expect(validateInertObjectDeclarations({ objects: [task({ status: STATUS }, [machine({ active: false })])] })).toEqual([]);
   });
 
-  it('is silent on an update-only machine with no `initialStates`: the engine never runs it on create', () => {
+  it('is silent on an update-only machine with no `initialStates` and no empty target: it never meets either case', () => {
     expect(validateInertObjectDeclarations({ objects: [task({ status: STATUS }, [machine({ events: ['update'] })])] })).toEqual([]);
     expect(validateInertObjectDeclarations({ objects: [task({ status: STATUS }, [machine({ events: [] })])] })).toEqual([]);
+  });
+
+  it('refuses an update-only machine that lists the empty value as a target without `initialStates`', () => {
+    const clearable = { transitions: { draft: ['approved'], approved: ['draft', ''] } };
+    for (const events of [['update'], []]) {
+      const findings = validateInertObjectDeclarations({ objects: [task({ status: STATUS }, [machine({ ...clearable, events })])] });
+      expect(findings.map((f) => [f.rule, f.path])).toEqual([[STATE_MACHINE_NO_INITIAL_STATES, 'objects[0].validations[0]']]);
+      expect(findings[0].hint).toContain("initialStates: ['draft']");
+    }
+    const empty = validateInertObjectDeclarations({
+      objects: [task({ status: STATUS }, [machine({ ...clearable, events: ['update'], initialStates: [] })])],
+    });
+    expect(empty.map((f) => f.rule)).toEqual([STATE_MACHINE_NO_INITIAL_STATES]);
+  });
+
+  it('passes a machine with an empty target once it declares `initialStates`, whatever its events', () => {
+    const clearable = { transitions: { draft: ['approved'], approved: ['draft', ''] }, initialStates: ['draft'] };
+    expect(validateInertObjectDeclarations({
+      objects: [task({ status: STATUS }, [machine({ ...clearable, events: ['update'] }), machine({ ...clearable, name: 'defaulted' })])],
+    })).toEqual([]);
   });
 
   it('still refuses a machine whose `events` name `insert`, or leave it to the default', () => {
@@ -83,6 +103,12 @@ describe('the runtime publish gate refuses an object write carrying the declarat
     const item = task({ status: STATUS }, [machine({ events: ['update'] })]);
     const verdict = runRuntimeAuthoringRules({ type: 'object', item });
     expect(verdict.errors.map((f) => f.rule)).not.toContain(STATE_MACHINE_NO_INITIAL_STATES);
+  });
+
+  it('raises it on an `object` write whose update-only machine lists the empty value as a target', () => {
+    const item = task({ status: STATUS }, [machine({ events: ['update'], transitions: { draft: ['approved'], approved: [''] } })]);
+    const verdict = runRuntimeAuthoringRules({ type: 'object', item });
+    expect(verdict.errors.map((f) => f.rule)).toContain(STATE_MACHINE_NO_INITIAL_STATES);
   });
 
   it('a required boolean is not refused: the form treats false as present', () => {

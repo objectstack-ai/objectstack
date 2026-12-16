@@ -99,6 +99,9 @@ export function mountSlackChannel(opts: SlackChannelWiring): MessagingChannel {
 
     return {
         id: SLACK_CHANNEL_ID,
+        // [#41627] A DM to the person's own Slack user: a chat channel, so a
+        // sender of "every chat channel" (the approval request) reaches it.
+        kind: 'chat',
 
         async isAvailable(_ctx: MessagingChannelContext, query: ChannelAvailabilityQuery): Promise<ChannelAvailability> {
             const account = query.organizationId ? await store.account(query.organizationId) : undefined;

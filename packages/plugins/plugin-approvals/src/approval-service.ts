@@ -55,7 +55,7 @@ import {
 } from './approval-service/decision-delegation.js';
 import { deciderCredentialOf, deciderCredentialOfJournal, withDeciderCredential } from './approval-service/decider-credential.js';
 import {
-  AGENT_CHAIN_ENDED_KEY, decisionEndsRequestChain, requestAgentChain, stampRequestAgentChain, withAgentChain,
+  AGENT_CHAIN_ENDED_KEY, decisionEndsRequestChain, requestAgentChain, sendBackChainEnd, stampRequestAgentChain, withAgentChain,
 } from './approval-service/agent-chain-carry.js';
 import { DecisionAdmissions } from './decision-admission.js';
 import type { IWorkCalendarService } from '@objectstack/spec/contracts';
@@ -5220,6 +5220,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       actorId: recordedActor(context), viaOverride: false, comment: input.comment,
     }, context);
 
+    // [ADR-0165 D6] A person's send-back (a signed-in session or an action
+    // link) ends the run's agent chain, as a decision does: a person who
+    // sends a draft back may start the agent that wrote it. Its writes on the
+    // record carry none, the request keeps that it ended, and the resume
+    // names the sender's credential (`chainEndedBy`, or past the revision
+    // limit the reject's own decider and credential). A key-admitted or
+    // unmarked send-back keeps it (`approval-service/agent-chain-carry.ts`).
+    const chainEndedBy = sendBackChainEnd(context);
+    const endsChain = chainEndedBy !== undefined && requestAgentChain(raw) !== undefined;
+    const agentChain = endsChain ? undefined : requestAgentChain(raw);
+    const chainEndedMark = endsChain
+      ? { node_config_json: JSON.stringify({ ...config, [AGENT_CHAIN_ENDED_KEY]: true }) }
+      : {};
+
     // Audit the revise intent first (audit-first, like decideNode) — on the
     // auto-reject path the trail then reads `revise → reject`, preserving
     // what the approver actually asked for.
@@ -5242,16 +5256,23 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         id: requestId, status: 'rejected', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
         // [ADR-0162 Execution item 8] A decision, so it leaves the mark.
         ...(stampOf(raw) !== undefined ? { unjudged_since: now } : {}),
+        ...chainEndedMark,
       }, { context: SYSTEM_CTX });
       await this.syncApproverIndex(requestId, [], org, now);
       if (config.approvalStatusField && !this.holdsBackDecision(raw, config.approvalStatusField)) {
         await this.mirrorStatusField(
           raw.object_name, raw.record_id, config.approvalStatusField, 'rejected',
-          actingUserId(context), org, requestAgentChain(raw), undefined, { request: raw, step: nodeId },
+          actingUserId(context), org, agentChain, undefined, { request: raw, step: nodeId },
         );
       }
       // [ADR-0019 amendment R1, #40399] The revision limit's reject is a reject.
-      const restore = await this.restoreAt({ request: raw, movedTest: true, actorId: actingUserId(context) ?? null }, requestAgentChain(raw));
+      const restore = await this.restoreAt({ request: raw, movedTest: true, actorId: actingUserId(context) ?? null }, agentChain);
+      // [ADR-0165 D6] A person's send-back past the limit reads as the reject
+      // it records: the sender is its decider, with the credential that
+      // admitted them, so the reject segment ends the chain as a decision's
+      // does. A key-admitted or unmarked one names no decider, as before.
+      const sender = chainEndedBy !== undefined ? actingUserId(context) : undefined;
+      const senderImpersonator = sender ? impersonatorOf(context) : undefined;
       let resumed = false;
       let resumeError: string | undefined;
       if (runId) {
@@ -5262,6 +5283,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             {
               branchLabel: APPROVAL_BRANCH_LABELS.reject,
               output: { decision: 'reject', autoRejected: true, requestId },
+              ...(sender ? { resumedBy: sender, deciderCredential: chainEndedBy } : {}),
+              ...(senderImpersonator ? { impersonatedBy: senderImpersonator } : {}),
             },
             'reject',
           );
@@ -5301,12 +5324,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.engine.update('sys_approval_request', {
       id: requestId, status: 'returned', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
       ...(sendBackHeld !== undefined ? { prior_values_json: sendBackHeld } : {}),
+      ...chainEndedMark,
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(requestId, [], org, now);
     if (config.approvalStatusField) {
       await this.mirrorStatusField(
         raw.object_name, raw.record_id, config.approvalStatusField, 'returned',
-        actingUserId(context), org, requestAgentChain(raw), undefined, { request: raw, step: nodeId },
+        actingUserId(context), org, agentChain, undefined, { request: raw, step: nodeId },
       );
     }
 
@@ -5320,6 +5344,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           {
             branchLabel: APPROVAL_BRANCH_LABELS.revise,
             output: { decision: 'revise', requestId },
+            // [ADR-0165 D6] No decider: the revise segment keeps the run's identity.
+            ...(chainEndedBy ? { chainEndedBy } : {}),
           },
           'revise',
         );
@@ -7065,6 +7091,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // [ADR-0165 D6] And the journalled credential, so the replay ends the agent chain as the decision did.
           ...(typeof signal.resumedBy === 'string' && signal.resumedBy && deciderCredentialOfJournal(signal.deciderCredential)
             ? { deciderCredential: signal.deciderCredential } : {}),
+          // [ADR-0165 D6] And a send-back's journalled credential, beside no decider.
+          ...(signal.resumedBy === undefined && deciderCredentialOfJournal(signal.chainEndedBy)
+            ? { chainEndedBy: signal.chainEndedBy } : {}),
         },
         signal.decision,
       );

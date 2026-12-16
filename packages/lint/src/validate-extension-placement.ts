@@ -16,7 +16,8 @@
  *    its place among the fields, its `after` / `before` not applied.
  *  - `extension-placement-anchor-missing`: the `after` / `before` names a tab,
  *    group or group member the extended object has not (nor any extension of
- *    it in this stack places), so the item goes to the end; or a field
+ *    it in this stack places), so the item goes to the end (a list goes
+ *    right before a bare `'*'` its relatedLists holds, #41411); or a field
  *    placement names a group the object has not, so the field shows
  *    ungrouped. `before` a trailing built-in tab the object leaves unlisted is
  *    the end of the tabs anyway, and is not named.
@@ -26,7 +27,7 @@
  * object extension parse's, not this rule's.
  */
 
-import { readFieldGroupMembership, relatedListEntryName } from '@objectstack/spec/data';
+import { readFieldGroupMembership, relatedListEntryName, relatedListsRemainderIndex } from '@objectstack/spec/data';
 import { recordsOf } from './object-graph.js';
 
 /** A placement the extended object declares no arrangement for. */
@@ -152,13 +153,13 @@ export function validateExtensionPlacement(stack: AnyRec): ExtensionPlacementFin
       const before = str(entry.before);
       const anchor = after ?? before;
       const anchorWord = after !== undefined ? 'after' : 'before';
-      const missing = (subject: string, kind: string, hint: string): void => {
+      const missing = (subject: string, kind: string, hint: string, goes = 'to the end'): void => {
         findings.push({
           severity: 'warning',
           rule: EXTENSION_PLACEMENT_ANCHOR_MISSING,
           where: `${who} › place`,
           path,
-          message: `${path} places ${subject} ${anchorWord} '${anchor}', but '${ext.target}' has no such ${kind}, so the item goes to the end.`,
+          message: `${path} places ${subject} ${anchorWord} '${anchor}', but '${ext.target}' has no such ${kind}, so the item goes ${goes}.`,
           hint,
         });
       };
@@ -191,7 +192,17 @@ export function validateExtensionPlacement(stack: AnyRec): ExtensionPlacementFin
         }
         if (anchor === undefined || tabNames.has(anchor) || placedLists.has(anchor)) return;
         if (before !== undefined && TRAILING_BUILTIN_TABS.has(before)) return;
-        missing(`list '${list}'`, 'tab in its relatedLists', `Name a relatedLists entry of '${ext.target}', or drop the anchor to place the list at the end of the tabs.`);
+        // #41411 — a declared list holding the bare '*' takes an unanchored (or
+        // mis-anchored) list right before '*', first among the remaining lists;
+        // a list drawn only through '*' is no anchor (it has no entry here).
+        const atRemainder = relatedListsRemainderIndex(tabs) !== -1;
+        const lands = atRemainder ? "right before '*', first among the remaining lists" : 'at the end of the tabs';
+        missing(
+          `list '${list}'`,
+          'tab in its relatedLists',
+          `Name a relatedLists entry of '${ext.target}', or drop the anchor to place the list ${lands}.`,
+          atRemainder ? "right before '*'" : undefined,
+        );
         return;
       }
       if (isRec(entry.group)) {

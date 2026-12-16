@@ -66,6 +66,8 @@ function benignBridge(): Bridge {
     async get(_object, id) { return { id }; },
     async create(object, data) { return { object, id: 'n1', record: data }; },
     async update(object, id, data) { return { object, id, record: data }; },
+    // [ADR-0151 D3 rule 3] A person: the delete tools' caller gate lets the call through.
+    async callerPrincipal() { return { principalKind: 'human' as const }; },
     async remove(object, id) { return { object, id, success: true }; },
     async aggregate() { return []; },
     async listActions() { return []; },

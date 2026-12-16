@@ -3327,7 +3327,7 @@
       "title": "An AI service account is suspended, resumed, re-owned, retired, and has a key revoked and restored, each by the right holder: the owner may suspend but not resume, retire ends the membership and revokes every key, an owner leaving the organization suspends the account, and an owner banned by an administrator suspends it too and cannot be named or resumed under",
       "since": "v18.4",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -3347,7 +3347,8 @@
         "as the administrator: POST …/revoke-key {\"keyId\": K1}; call a read with each key; as the owner POST …/restore-key {\"keyId\": K1}; then as the administrator",
         "as the administrator: remove the owner from the organization; read the account's ban fields; POST …/resume; then POST …/set-owner {\"userId\": ID, \"ownerId\": THIRD} and POST …/resume",
         "as the administrator: POST …/retire; call a read with each key; POST …/restore-key {\"keyId\": K2}; POST …/retire again; POST …/create-key",
-        "as a platform administrator: POST /api/v1/auth/admin/ban-user {\"userId\": THIRD}; read the account's ban fields; call a read with each key; POST …/resume; POST …/set-owner naming THIRD on a second account, and POST …/register with ownerId THIRD; then POST /api/v1/auth/admin/ban-user {\"userId\": ID, \"banExpiresIn\": 2} and {\"userId\": ID, \"banReason\": \"Rewritten\"}, the last one twice; read the account's ban fields; wait 5 seconds and call a read with each key; then POST /api/v1/auth/admin/unban-user {\"userId\": THIRD}; read the account's ban fields; POST /api/v1/auth/admin/unban-user {\"userId\": ID}; read the account's ban fields; POST …/resume"
+        "as a platform administrator: POST /api/v1/auth/admin/ban-user {\"userId\": THIRD}; read the account's ban fields; call a read with each key; POST …/resume; POST …/set-owner naming THIRD on a second account, and POST …/register with ownerId THIRD; then POST /api/v1/auth/admin/ban-user {\"userId\": ID, \"banExpiresIn\": 2} and {\"userId\": ID, \"banReason\": \"Rewritten\"}, the last one twice; read the account's ban fields; wait 5 seconds and call a read with each key; then POST /api/v1/auth/admin/unban-user {\"userId\": THIRD}; read the account's ban fields; POST /api/v1/auth/admin/unban-user {\"userId\": ID}; read the account's ban fields; POST …/resume",
+        "on a deployment upgraded from a release before the first-boot suspension of accounts whose owner is disabled: before the upgrade, give a fourth member FOURTH a second account and disable FOURTH by a direct write to sys_user (banned true, ban_reason \"Policy violation\", no expiry), as a row from before the doors suspended such accounts; call a read with that account's key; boot the release; read the account's ban fields, the server log and the sys_migration row adr-0151-service-account-disabled-owner-sweep; restart; POST …/resume; POST …/set-owner {\"userId\": ID2, \"ownerId\": THIRD} and POST …/resume; call a read with its key"
       ],
       "acceptance": [
         {
@@ -3379,6 +3380,12 @@
           "oracle": "api",
           "verify": "the ban answers data.revoked.serviceAccounts at least 1; the account's ban reason is the banned-owner reason (packages/plugins/plugin-auth/src/service-account-owner-leaves.ts#SERVICE_ACCOUNT_OWNER_BANNED_REASON) and both reads are refused; resume answers 409 RESOURCE_CONFLICT; set-owner and register naming THIRD answer 400 VALIDATION_FAILED at ownerId (packages/plugins/plugin-auth/src/service-account-doors.ts#isAccountableOwnerActive); the ban of the account's own row with banExpiresIn answers 400 INVALID_REQUEST, and without it answers 200 and writes the administrator's reason over the banned-owner reason, with no expiry (packages/plugins/plugin-auth/src/admin-ban-endpoints.ts#runAdminBanUser), and a second ban answers 200 with data.alreadySuspended and keeps that reason; any other write that lifts its ban fields answers 403 PERMISSION_DENIED (packages/plugins/plugin-auth/src/service-account-stop-guard.ts#judgeServiceAccountStopWrite); after the wait both reads are still refused; after the unban the ban reason is unchanged; the unban of the account's own row answers 409 RESOURCE_CONFLICT and leaves its ban fields unchanged (packages/plugins/plugin-auth/src/admin-ban-endpoints.ts#runAdminUnbanUser); and only then does resume answer 200",
           "evidence": "the ban answer, the ban fields before and after the unban, the two ban answers on the account's own row, and the five door answers"
+        },
+        {
+          "clause": "at the first boot on the release, an AI service account that still runs although its owner was disabled (or had left its organization) before is suspended once, with the reason the owner's state names, and listed in the log; a later boot does nothing; it is resumed after a new owner is named",
+          "oracle": "api",
+          "verify": "before the boot the read answers 200; after it the account's ban reason is the banned-owner reason (packages/plugins/plugin-auth/src/service-account-owner-leaves.ts#SERVICE_ACCOUNT_OWNER_BANNED_REASON), its read is refused, its key is not revoked, one server log line at warn names its id, and the sys_migration row exists (packages/plugins/plugin-auth/src/service-account-disabled-owner-sweep.ts#runOneTimeDisabledOwnerSweep); the restart changes nothing; resume answers 409 RESOURCE_CONFLICT, then set-owner and resume answer 200 and the read answers 200; the owner's OAuth applications and SCIM credentials are unchanged by the boot",
+          "evidence": "the read before and after, the ban fields, the log line, the ledger row, and the three door answers"
         }
       ],
       "negative": [
@@ -3387,7 +3394,8 @@
         "an account still running after its owner's ban, or resumed by the unban alone, is a FAIL: an account runs only while its owner's account is active",
         "an account whose own row an unban lifts is a FAIL: an AI service account is resumed only through the door that checks its owner",
         "an account whose stop a ban with an expiry, or any write but resume, lifts or lets lapse is a FAIL: an AI service account is resumed only through the door that checks its owner",
-        "an account an organization administrator resumes after a platform administrator banned its own row is a FAIL: that ban takes the suspension over, so only a platform administrator resumes it"
+        "an account an organization administrator resumes after a platform administrator banned its own row is a FAIL: that ban takes the suspension over, so only a platform administrator resumes it",
+        "an account still running after the first boot on the release although its owner was disabled before it, or suspended again by a later boot, is a FAIL: the sweep runs once and an account runs only while its owner's account is active"
       ],
       "traps": ["wrong-persona", "auth-state-leak", "cache-staleness"],
       "automated": {
@@ -3400,7 +3408,8 @@
         "packages/plugins/plugin-auth/src/service-account-owner-leaves.ts#suspendAccountsOfBannedOwner; packages/plugins/plugin-auth/src/service-account-doors.ts#isAccountableOwnerActive; packages/plugins/plugin-auth/src/admin-ban-endpoints.ts#runAdminBanUser",
         "packages/plugins/plugin-auth/src/auth-route-ledger.ts (the six lifecycle rows: who may call each and every refusal)",
         "docs/adr/0151-ai-service-account-a-headless-agent-is-a-registered-principal-of-its-own.md D6",
-        "#31981"
+        "#31981",
+        "packages/plugins/plugin-auth/src/service-account-disabled-owner-sweep.ts#runOneTimeDisabledOwnerSweep; packages/plugins/plugin-auth/src/service-account-timed-ban-heal.ts#ownerSuspensionReason"
       ],
       "history": [
         {
@@ -3426,6 +3435,12 @@
           "date": "2026-12-11",
           "change": "steps[4], acceptance[4] and two negatives gain the account's own row: the platform administrator's unban refuses it (409 RESOURCE_CONFLICT), the ban takes no expiry on it (400 INVALID_REQUEST), writes the administrator's reason over a stop the owner's ban wrote and keeps one that is already a platform administrator's, and no other write lifts it (403 PERMISSION_DENIED); an account is resumed only through the door that checks its owner (maintainer ruling 2026-11-21, option A, applied to every door). Read from source on branch claude/sec-sunhaolin-g5; no live run made",
           "ref": "claude/sec-sunhaolin-g5"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-16",
+          "change": "steps[5], acceptance[5] and a negative added: at the first boot on the release, an AI service account that still runs although its owner was disabled or had left its organization before is suspended once with the reason the owner's state names, listed in the log and recorded in the deployment ledger; OAuth applications and SCIM credentials are not swept (maintainer ruling 2026-12-16). Read from source on branch claude/project-thread-55sljf; no live run made",
+          "ref": "claude/project-thread-55sljf"
         }
       ]
     },

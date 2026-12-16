@@ -21,7 +21,8 @@
  *    insert, if the rule declares `initialStates`, the created value must be one
  *    of them (the FSM entry point, #3165); otherwise insert is a no-op. The
  *    same entry check judges an update that writes a state onto an empty
- *    stored state.
+ *    stored state. A machine that declares no `initialStates` has no entry
+ *    to judge, so it refuses an update that empties a set state.
  *  - `script` / `cross_field` — CEL predicates. If the predicate evaluates
  *    TRUE the rule is violated. These share the prior-record gap with
  *    `state_machine` (a PATCH carries only changed fields), so they are
@@ -286,7 +287,8 @@ interface StateMachineRule extends BaseRule {
   field: string;
   transitions: Record<string, string[]>;
   /** States a record may be CREATED in (#3165). When set, an insert whose state
-   *  field value is outside this list is rejected — the FSM entry point. */
+   *  field value is outside this list is rejected — the FSM entry point. When
+   *  absent or empty, an update may not empty a set state. */
   initialStates?: string[];
 }
 
@@ -1006,6 +1008,21 @@ interface ReadonlyWhenStripOptions {
    * not judge ({@link ReferentialClearExemption}). Omit on every other write.
    */
   referentialClear?: ReferentialClearExemption;
+  /**
+   * The master-detail header a REPOINT leaves, for {@link stripReadonlyWhenFields}
+   * (ADR-0058, #4889 addendum, as amended 2026-12-16): a `parent`-scoped lock
+   * is judged under the header the row leaves AND the header it lands on, and
+   * holds when it is TRUE under either. `undefined` when the write leaves no
+   * header (no repoint, or a row that hung off none); `null` when the header
+   * it leaves is unknown to the caller, which holds the lock as an unbound
+   * `parent` does. See {@link isReadonlyWhenLocked}.
+   */
+  leftParent?: ParentBinding;
+  /**
+   * The bulk twin of `leftParent`, per matched row, for
+   * {@link stripReadonlyWhenFieldsMulti}; the same three answers per row.
+   */
+  leftParentForRow?: (row: Record<string, unknown> | undefined) => ParentBinding;
 }
 
 /**
@@ -1170,7 +1187,7 @@ export function stripReadonlyWhenFields(
   const settled = settleOrRefuse(logger, () => settleReadonlyWhenDrops(
     readonlyWhenLockGroups(fields, judged),
     (dropped) => readonlyWhenBindings(withoutKeys(stored, dropped), previous, fields),
-    (name, view, warn) => isReadonlyWhenLocked(fields[name]!, view.merged, view.previous, name, { warn }, parent, fields),
+    (name, view, warn) => isReadonlyWhenLocked(fields[name]!, view.merged, view.previous, name, { warn }, parent, fields, options?.leftParent),
   ));
   return applyReadonlyWhenDrops(data, judged, settled, options?.only, logger, (name) =>
     `Field '${name}' is read-only (readonlyWhen) — ignoring incoming change`,
@@ -1624,8 +1641,36 @@ function applyReadonlyWhenDrops(
  * (ADR-0137 D2) and an unbound root on it holds the lock. The stored row does
  * not move with the settlement's drops ({@link settleReadonlyWhenDrops}), so a
  * key it locks is locked on every view the settlement asks about.
+ *
+ * ## Under the header a row leaves OR the header it lands on
+ *
+ * A master-detail REPOINT moves a row from one header to another in one
+ * write, so a `parent`-scoped lock has two headers to answer to (ADR-0058,
+ * #4889 addendum, as amended 2026-12-16). `parent` is the header the row lands
+ * on; `leftParent`, when the engine hands one, is the header it leaves. The
+ * lock holds when it is TRUE under either, each judged before or after the
+ * write as above. `undefined` judges the landing header alone (no repoint);
+ * `null` binds no header, which holds a `parent`-reading lock as an unbound
+ * root does: the header a row leaves that the caller cannot read is not
+ * waived. A predicate that does not read `parent` reaches the same verdict
+ * under both, so only `parent`-scoped locks move.
  */
 function isReadonlyWhenLocked(
+  def: ConditionalFieldDef,
+  merged: Record<string, unknown>,
+  previous: Record<string, unknown> | undefined,
+  name: string,
+  logger?: EvaluateRulesOptions['logger'],
+  parent?: ParentBinding,
+  fields?: Record<string, ConditionalFieldDef>,
+  leftParent?: ParentBinding,
+): boolean {
+  if (isReadonlyWhenLockedUnder(def, merged, previous, name, logger, parent, fields)) return true;
+  return leftParent !== undefined && isReadonlyWhenLockedUnder(def, merged, previous, name, logger, leftParent, fields);
+}
+
+/** One header's verdict for {@link isReadonlyWhenLocked}: before OR after the write. */
+function isReadonlyWhenLockedUnder(
   def: ConditionalFieldDef,
   merged: Record<string, unknown>,
   previous: Record<string, unknown> | undefined,
@@ -1936,6 +1981,7 @@ export function stripReadonlyWhenFieldsMulti(
               // the caller's, and its call pattern is not this change's business.
               parentForRow?.(row),
               fields,
+              options?.leftParentForRow?.(row),
             )
           ) {
             locked = true;
@@ -4226,9 +4272,13 @@ function evaluateRule(rule: BaseRule, ctx: RuleContext): FieldValidationError | 
  * way, so no sequence of writes leaves a state the machine would refuse to
  * leave in one write. A non-empty state written onto an EMPTY stored state is
  * an entry: when the rule declares `initialStates` it must be one of them, as
- * on insert (`invalid_initial_state`). Lenient where it cannot reason (no
- * prior record, unchanged value, or a prior state with no declared
- * transitions) so it never blocks legitimate or legacy data.
+ * on insert (`invalid_initial_state`). A machine that declares NO
+ * `initialStates` has no entry to judge that later write by, so it refuses
+ * emptying a set state at all (`invalid_transition`, `from → ''`), even where
+ * the transitions list `''` and whatever the prior state; a state already
+ * empty may still be set. Otherwise lenient where it cannot reason (no prior
+ * record, unchanged value, or a prior state with no declared transitions) so
+ * it never blocks legitimate or legacy data.
  *
  * On INSERT: if the rule declares `initialStates` (#3165), the state field's
  * (defaulted) value must be one of them — the FSM entry point, since a `select`
@@ -4311,37 +4361,43 @@ function checkStateMachine(
   // Clearing the field is itself a transition — to the empty value, spelled
   // `''` as a choice field's empty value is — and is judged like any other,
   // so no sequence of writes leaves a state the machine would refuse to leave
-  // in one write. A state meant to be clearable lists `''` among its targets.
+  // in one write. A state meant to be clearable lists `''` among its targets,
+  // on a machine that declares `initialStates` (see below).
   if (from === to) return null; // no change
   const cleared = isEmptyStateValue(to);
-
-  // The first state written onto an EMPTY stored state is an entry, on update
-  // as on insert: when the machine declares `initialStates`, it must be one of
-  // them. The transition check below still runs over it.
-  const initial = rule.initialStates;
-  if (isEmptyStateValue(from) && !cleared && Array.isArray(initial) && initial.length > 0
-    && !initial.includes(String(to))) {
-    return fallback('invalid_initial_state', { allowed: initial.join(', ') }, String(to));
-  }
-
   const fromKey = String(from);
-  const allowed = rule.transitions[fromKey];
-  // Prior state not described by the FSM (legacy / external write) — cannot
-  // reason about its legal targets, so don't block.
-  if (!Array.isArray(allowed)) return null;
-
   const toKey = cleared ? '' : String(to);
-  if (!allowed.includes(toKey)) {
-    // `constraint` carries the raw option values a client acts on; the
-    // built-in sentence names the same two states the way the user sees them.
-    return fallback('invalid_transition', { from: fromKey, to: toKey }, undefined, () => {
+  // `constraint` carries the raw option values a client acts on; the
+  // built-in sentence names the same two states the way the user sees them.
+  const refuseTransition = (): FieldValidationError =>
+    fallback('invalid_transition', { from: fromKey, to: toKey }, undefined, () => {
       const def = ctx?.fields?.[rule.field];
       return {
         from: resolveOptionLabel(rule.field, def, fromKey, ctx?.messages),
         to: resolveOptionLabel(rule.field, def, toKey, ctx?.messages),
       };
     });
+
+  // The first state written onto an EMPTY stored state is an entry, on update
+  // as on insert: when the machine declares `initialStates`, it must be one of
+  // them. The transition check below still runs over it.
+  const initial = Array.isArray(rule.initialStates) ? rule.initialStates : [];
+  const declaresEntry = initial.length > 0;
+  if (isEmptyStateValue(from) && !cleared && declaresEntry && !initial.includes(String(to))) {
+    return fallback('invalid_initial_state', { allowed: initial.join(', ') }, String(to));
   }
+  // A machine with no `initialStates` cannot judge the state a later write
+  // puts onto an empty one, so it never lets a set state be emptied: the
+  // refusal holds even where the transitions list `''`, and whatever the prior
+  // state. A clearable state is declared together with `initialStates`.
+  if (cleared && !declaresEntry && !isEmptyStateValue(from)) return refuseTransition();
+
+  const allowed = rule.transitions[fromKey];
+  // Prior state not described by the FSM (legacy / external write) — cannot
+  // reason about its legal targets, so don't block.
+  if (!Array.isArray(allowed)) return null;
+
+  if (!allowed.includes(toKey)) return refuseTransition();
   return null;
 }
 

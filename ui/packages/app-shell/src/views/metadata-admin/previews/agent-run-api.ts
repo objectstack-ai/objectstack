@@ -7,6 +7,11 @@
  *   POST /api/v1/ai/agents/:agentName/run   → runAgent()
  *   GET  /api/v1/ai/agents/:agentName/runs  → fetchAgentRuns() / useAgentRuns()
  *
+ * and of its background routes (`ai-agent-background.zod.ts`, ADR-0165 D3/D4/D6):
+ *
+ *   GET  /api/v1/ai/agents/:agentName/background → fetchAgentBackground() / useAgentBackground()
+ *   PUT  /api/v1/ai/agents/:agentName/background → updateAgentBackground()
+ *
  * Each call answers one of five outcomes, so the panels never read a status
  * code themselves:
  *
@@ -33,22 +38,28 @@
 
 import * as React from 'react';
 import {
+  AiAgentBackgroundErrorSchema,
+  AiAgentBackgroundSchema,
   AiAgentRunErrorSchema,
   AiAgentRunResponseSchema,
   AiAgentRunsResponseSchema,
+  type AiAgentBackground,
+  type AiAgentBackgroundError,
+  type AiAgentBackgroundUpdateRequest,
   type AiAgentRun,
   type AiAgentRunError,
   type AiAgentRunRequest,
   type AiAgentRunResponse,
+  type AiAgentRunsQuery,
   type AiAgentRunsResponse,
 } from '@objectstack/spec/api';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { apiBase } from '../../../utils/apiBase.js';
 
-export type AgentRunCallResult<T> =
+export type AgentRunCallResult<T, E = AiAgentRunError> =
   | { kind: 'ok'; data: T }
   | { kind: 'not_configured' }
-  | { kind: 'refused'; status: number; error: AiAgentRunError }
+  | { kind: 'refused'; status: number; error: E }
   | { kind: 'unknown'; status: number; message?: string }
   | { kind: 'offline' };
 
@@ -81,7 +92,11 @@ function agentPath(agentName: string): string {
   return `${apiBase()}/ai/agents/${encodeURIComponent(agentName)}`;
 }
 
-async function classify<T>(res: Response, dataSchema: ParseableSchema): Promise<AgentRunCallResult<T>> {
+async function classify<T, E = AiAgentRunError>(
+  res: Response,
+  dataSchema: ParseableSchema,
+  errorSchema: ParseableSchema = AiAgentRunErrorSchema,
+): Promise<AgentRunCallResult<T, E>> {
   const body = (await res.json().catch(() => null)) as
     | { success?: boolean; data?: T; error?: unknown }
     | null;
@@ -95,8 +110,8 @@ async function classify<T>(res: Response, dataSchema: ParseableSchema): Promise<
       : { kind: 'unknown', status: res.status };
   }
   if (body === null && res.ok) return { kind: 'offline' };
-  if (raw && REFUSAL_CODES.has(String(raw.code)) && AiAgentRunErrorSchema.safeParse(raw).success) {
-    return { kind: 'refused', status: res.status, error: raw as AiAgentRunError };
+  if (raw && REFUSAL_CODES.has(String(raw.code)) && errorSchema.safeParse(raw).success) {
+    return { kind: 'refused', status: res.status, error: raw as E };
   }
   const message = typeof raw?.message === 'string' && raw.message ? raw.message : undefined;
   return { kind: 'unknown', status: res.status, ...(message ? { message } : {}) };
@@ -122,15 +137,23 @@ export async function runAgent(
   }
 }
 
-/** `GET .../runs`: one page of the agent's runs, newest first. */
+/**
+ * `GET .../runs`: one page of the agent's runs, newest first. The filters are
+ * the route's own (the contract's closed `AiAgentRunsQuerySchema` set), applied
+ * by the server before paging, so a filtered list pages through matches only.
+ */
 export async function fetchAgentRuns(
   agentName: string,
-  query: { limit?: number; cursor?: string } = {},
+  query: AiAgentRunsQuery = {},
   signal?: AbortSignal,
 ): Promise<AgentRunCallResult<AiAgentRunsResponse>> {
   const params = new URLSearchParams();
   if (query.limit != null) params.set('limit', String(query.limit));
   if (query.cursor) params.set('cursor', query.cursor);
+  if (query.trigger) params.set('trigger', query.trigger);
+  if (query.status) params.set('status', query.status);
+  if (query.writeBack) params.set('writeBack', query.writeBack);
+  if (query.chainRootRunId) params.set('chainRootRunId', query.chainRootRunId);
   const qs = params.toString();
   try {
     const res = await authFetch(`${agentPath(agentName)}/runs${qs ? `?${qs}` : ''}`, {
@@ -146,6 +169,49 @@ export async function fetchAgentRuns(
 
 /** Page size of the runs list. */
 export const AGENT_RUNS_PAGE_SIZE = 50;
+
+/**
+ * The filter chips of the runs list, each one a server-side filter of the
+ * runs route (no chip narrows only the rows already loaded).
+ */
+export type AgentRunsFilter = 'all' | 'background' | 'test_panel' | 'written' | 'skipped' | 'failed';
+
+export const AGENT_RUNS_FILTERS: readonly AgentRunsFilter[] = ['all', 'background', 'test_panel', 'written', 'skipped', 'failed'];
+
+/** What the runs list asks the route for: a chip, and optionally one agent chain. */
+export interface AgentRunsSelection {
+  filter: AgentRunsFilter;
+  /** Keep only this agent's runs in the chain this run started (the 「接力起点」 link). */
+  chainRootRunId?: string;
+}
+
+/** The runs query a selection asks for (paging aside). */
+export function runsQueryFor(selection: AgentRunsSelection): AiAgentRunsQuery {
+  const query: AiAgentRunsQuery = {};
+  switch (selection.filter) {
+    case 'background':
+      query.trigger = 'background';
+      break;
+    case 'test_panel':
+      query.trigger = 'test_panel';
+      break;
+    case 'written':
+      query.writeBack = 'written';
+      break;
+    case 'skipped':
+      query.status = 'skipped';
+      break;
+    case 'failed':
+      query.status = 'failed';
+      break;
+    default:
+      break;
+  }
+  if (selection.chainRootRunId) query.chainRootRunId = selection.chainRootRunId;
+  return query;
+}
+
+const ALL_RUNS: AgentRunsSelection = { filter: 'all' };
 
 export type AgentRunsState =
   | { status: 'idle' }
@@ -164,8 +230,11 @@ export function useAgentRuns(
   agentName: string,
   enabled: boolean,
   reloadKey: number,
+  selection: AgentRunsSelection = ALL_RUNS,
 ): { state: AgentRunsState; loadMore: () => void } {
   const [state, setState] = React.useState<AgentRunsState>({ status: 'idle' });
+  // Keyed on the selection's primitives, never on the object's identity.
+  const { filter, chainRootRunId } = selection;
 
   React.useEffect(() => {
     if (!enabled || !agentName) return;
@@ -174,7 +243,11 @@ export function useAgentRuns(
     // Keep the rows on screen while a refresh is in flight.
     setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
     (async () => {
-      const result = await fetchAgentRuns(agentName, { limit: AGENT_RUNS_PAGE_SIZE }, controller.signal);
+      const result = await fetchAgentRuns(
+        agentName,
+        { ...runsQueryFor({ filter, chainRootRunId }), limit: AGENT_RUNS_PAGE_SIZE },
+        controller.signal,
+      );
       if (!alive) return;
       setState(toState(result));
     })();
@@ -182,14 +255,18 @@ export function useAgentRuns(
       alive = false;
       controller.abort();
     };
-  }, [agentName, enabled, reloadKey]);
+  }, [agentName, enabled, reloadKey, filter, chainRootRunId]);
 
   const cursor = state.status === 'ready' && !state.loadingMore ? state.nextCursor : undefined;
   const loadMore = React.useCallback(() => {
     if (!cursor) return;
     setState((prev) => (prev.status === 'ready' ? { ...prev, loadingMore: true } : prev));
     void (async () => {
-      const result = await fetchAgentRuns(agentName, { limit: AGENT_RUNS_PAGE_SIZE, cursor });
+      const result = await fetchAgentRuns(agentName, {
+        ...runsQueryFor({ filter, chainRootRunId }),
+        limit: AGENT_RUNS_PAGE_SIZE,
+        cursor,
+      });
       setState((prev) => {
         if (prev.status !== 'ready') return prev;
         if (result.kind !== 'ok') return { ...prev, loadingMore: false };
@@ -201,7 +278,7 @@ export function useAgentRuns(
         };
       });
     })();
-  }, [agentName, cursor]);
+  }, [agentName, cursor, filter, chainRootRunId]);
 
   return { state, loadMore };
 }
@@ -225,4 +302,103 @@ function toState(result: AgentRunCallResult<AiAgentRunsResponse>): AgentRunsStat
 export function formatRunSeconds(ms: number | undefined): string | null {
   if (ms == null) return null;
   return (ms / 1000).toFixed(1);
+}
+
+// ── The background routes ─────────────────────────────────────────────────
+
+/** `GET .../background`: the agent's background state as the host keeps it. */
+export async function fetchAgentBackground(
+  agentName: string,
+  signal?: AbortSignal,
+): Promise<AgentRunCallResult<AiAgentBackground, AiAgentBackgroundError>> {
+  try {
+    const res = await authFetch(`${agentPath(agentName)}/background`, {
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+    });
+    return await classify<AiAgentBackground, AiAgentBackgroundError>(res, AiAgentBackgroundSchema, AiAgentBackgroundErrorSchema);
+  } catch {
+    return { kind: 'offline' };
+  }
+}
+
+/**
+ * `PUT .../background`: bind an account, turn the switch, or both. A `refused`
+ * answer's `error` reads as the contract's `AiAgentBackgroundErrorSchema`.
+ */
+export async function updateAgentBackground(
+  agentName: string,
+  body: AiAgentBackgroundUpdateRequest,
+): Promise<AgentRunCallResult<AiAgentBackground, AiAgentBackgroundError>> {
+  try {
+    const res = await authFetch(`${agentPath(agentName)}/background`, {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return await classify<AiAgentBackground, AiAgentBackgroundError>(res, AiAgentBackgroundSchema, AiAgentBackgroundErrorSchema);
+  } catch {
+    return { kind: 'offline' };
+  }
+}
+
+export type AgentBackgroundState =
+  | { status: 'loading' }
+  | { status: 'ready'; data: AiAgentBackground }
+  | { status: 'not_configured' }
+  | { status: 'refused'; httpStatus: number; message?: string }
+  | { status: 'offline' };
+
+/** Whether the agent runs in the background now, as far as the panel knows. */
+export function isBackgroundIdle(state: AgentBackgroundState): boolean {
+  return state.status === 'not_configured' || (state.status === 'ready' && !!state.data.notRunningReason);
+}
+
+/**
+ * The agent's background state, read when `enabled` first turns on and again
+ * on each `reloadKey` change. `replace` installs the answer a `PUT` returned,
+ * which is the same shape, without a second read.
+ */
+export function useAgentBackground(
+  agentName: string,
+  enabled: boolean,
+  reloadKey: number,
+): { state: AgentBackgroundState; replace: (data: AiAgentBackground) => void } {
+  const [state, setState] = React.useState<AgentBackgroundState>({ status: 'loading' });
+
+  React.useEffect(() => {
+    if (!enabled || !agentName) return;
+    const controller = new AbortController();
+    let alive = true;
+    setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
+    (async () => {
+      const result = await fetchAgentBackground(agentName, controller.signal);
+      if (!alive) return;
+      setState(toBackgroundState(result));
+    })();
+    return () => {
+      alive = false;
+      controller.abort();
+    };
+  }, [agentName, enabled, reloadKey]);
+
+  const replace = React.useCallback((data: AiAgentBackground) => setState({ status: 'ready', data }), []);
+  return { state, replace };
+}
+
+function toBackgroundState(result: AgentRunCallResult<AiAgentBackground, AiAgentBackgroundError>): AgentBackgroundState {
+  switch (result.kind) {
+    case 'ok':
+      return { status: 'ready', data: result.data };
+    case 'not_configured':
+      return { status: 'not_configured' };
+    case 'refused':
+      return { status: 'refused', httpStatus: result.status, message: result.error.message || undefined };
+    case 'unknown':
+      return { status: 'refused', httpStatus: result.status, message: result.message };
+    default:
+      return { status: 'offline' };
+  }
 }

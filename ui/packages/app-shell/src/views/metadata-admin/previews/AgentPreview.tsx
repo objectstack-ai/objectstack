@@ -45,6 +45,16 @@
  * and only as a preview, and nothing calls the model until the button is
  * pressed. The tabs' runs read (`useAgentRuns`) starts when one of them first
  * opens, never on the summary.
+ *
+ * A fourth tab, "Background" (card #40917, ADR-0165, ruling 7765022360 option
+ * A), comes after Runs under the same gate: the AI service account the
+ * agent's background runs run as, the background switch, why it is not
+ * running, and the PUBLISHED trigger (the preview's `baseline`) with a mark
+ * when the draft changed it. Its status read (`useAgentBackground`) starts
+ * with the tabs, so the tab label can say 「未运行」 in words while the agent
+ * is idle; it is a read of stored state and calls no model. Who may change the
+ * binding and the switch is the route's answer (`canChange`), never derived
+ * here.
  */
 
 import * as React from 'react';
@@ -69,7 +79,8 @@ import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
 import { AgentTestPanel, type AgentWriteBack } from './AgentTestPanel.js';
 import { AgentRunsPanel } from './AgentRunsPanel.js';
-import { useAgentRuns } from './agent-run-api.js';
+import { AgentBackgroundPanel, readAgentTrigger } from './AgentBackgroundPanel.js';
+import { isBackgroundIdle, useAgentBackground, useAgentRuns, type AgentRunsSelection } from './agent-run-api.js';
 
 interface ModelConfig {
   model?: string;
@@ -130,14 +141,18 @@ function readWriteBack(value: unknown): AgentWriteBack | undefined {
   return typeof object === 'string' && object && typeof field === 'string' && field ? { object, field } : undefined;
 }
 
-type AgentTab = 'overview' | 'test' | 'runs';
+type AgentTab = 'overview' | 'test' | 'runs' | 'background';
 
-export function AgentPreview({ name, draft, locale }: MetadataPreviewProps) {
+const ALL_RUNS: AgentRunsSelection = { filter: 'all' };
+
+export function AgentPreview({ name, draft, baseline, locale }: MetadataPreviewProps) {
   const canAuthor = useCanAuthorMetadata();
   const [tab, setTab] = React.useState<AgentTab>('overview');
   // The runs read starts when a run tab first opens and stays live after.
   const [runsWanted, setRunsWanted] = React.useState(false);
   const [runsReload, setRunsReload] = React.useState(0);
+  const [runsSelection, setRunsSelection] = React.useState<AgentRunsSelection>(ALL_RUNS);
+  const [backgroundReload, setBackgroundReload] = React.useState(0);
   const d = draft as Record<string, unknown>;
   const agentName = String(d.name ?? name ?? '');
   const label = String(d.label ?? agentName);
@@ -155,7 +170,19 @@ export function AgentPreview({ name, draft, locale }: MetadataPreviewProps) {
   // The run surface needs a saved agent (`name` is empty in create mode), a
   // customer agent, and an administrator the run routes admit.
   const runTabs = !!name && !!agentName && !platform && canAuthor;
-  const { state: runsState, loadMore } = useAgentRuns(agentName, runTabs && runsWanted, runsReload);
+  const { state: runsState, loadMore } = useAgentRuns(agentName, runTabs && runsWanted, runsReload, runsSelection);
+  const { state: backgroundState, replace: setBackground } = useAgentBackground(agentName, runTabs, backgroundReload);
+  const backgroundIdle = isBackgroundIdle(backgroundState);
+  // A background run uses the PUBLISHED definition (ADR-0165 D2); the draft is compared against it.
+  const published = baseline as Record<string, unknown> | undefined;
+  const publishedTrigger = published ? readAgentTrigger(published.trigger) : undefined;
+  const draftTrigger = readAgentTrigger(d.trigger);
+  const publishedWriteBack = published ? readWriteBack(published.writeBack) : undefined;
+  const showRuns = (selection: AgentRunsSelection) => {
+    setRunsSelection(selection);
+    setRunsWanted(true);
+    setTab('runs');
+  };
 
   if (!agentName && !instructions && skills.length === 0) {
     return (
@@ -176,15 +203,33 @@ export function AgentPreview({ name, draft, locale }: MetadataPreviewProps) {
             value={tab}
             onValueChange={(v) => {
               setTab(v as AgentTab);
-              if (v !== 'overview') setRunsWanted(true);
+              if (v === 'test' || v === 'runs') setRunsWanted(true);
+              // The test tab's recent strip reads the same list: it shows every run.
+              if (v === 'test' && runsSelection !== ALL_RUNS) setRunsSelection(ALL_RUNS);
+              // Opening the tab reads the status again, so it is current when looked at.
+              if (v === 'background' && backgroundState.status !== 'loading') setBackgroundReload((k) => k + 1);
             }}
             className="flex flex-col"
           >
-            <TabsList aria-label={tr('engine.agentRun.tabsLabel', locale)} className="mx-3 mt-3 self-start">
-              <TabsTrigger value="overview">{tr('engine.agentRun.tab.overview', locale)}</TabsTrigger>
-              <TabsTrigger value="test">{tr('engine.agentRun.tab.test', locale)}</TabsTrigger>
-              <TabsTrigger value="runs">{tr('engine.agentRun.tab.runs', locale)}</TabsTrigger>
-            </TabsList>
+            {/* Four tabs do not fit a phone's row with the idle label: the list scrolls sideways there. */}
+            <div className="mx-3 mt-3 max-w-[calc(100%-1.5rem)] self-start overflow-x-auto">
+              <TabsList aria-label={tr('engine.agentRun.tabsLabel', locale)}>
+                <TabsTrigger value="overview">{tr('engine.agentRun.tab.overview', locale)}</TabsTrigger>
+                <TabsTrigger value="test">{tr('engine.agentRun.tab.test', locale)}</TabsTrigger>
+                <TabsTrigger value="runs">{tr('engine.agentRun.tab.runs', locale)}</TabsTrigger>
+                <TabsTrigger value="background" className="gap-1.5">
+                  {tr('engine.agentBackground.tab', locale)}
+                  {backgroundIdle && (
+                    <span
+                      className="rounded-full border border-warning/40 bg-warning-subtle px-1.5 text-2xs font-normal leading-4 text-warning-subtle-foreground"
+                      data-testid="agent-background-tab-idle"
+                    >
+                      {tr('engine.agentBackground.tabIdle', locale)}
+                    </span>
+                  )}
+                </TabsTrigger>
+              </TabsList>
+            </div>
             <TabsContent value="overview" className="mt-0">{overview()}</TabsContent>
             <TabsContent value="test" className="mt-0 p-3">
               <div className="flex flex-wrap items-start gap-4">
@@ -214,8 +259,23 @@ export function AgentPreview({ name, draft, locale }: MetadataPreviewProps) {
               <AgentRunsPanel
                 state={runsState}
                 variant="full"
+                selection={runsSelection}
+                onSelectionChange={setRunsSelection}
                 onRefresh={() => setRunsReload((k) => k + 1)}
                 onLoadMore={loadMore}
+                locale={locale}
+              />
+            </TabsContent>
+            <TabsContent value="background" className="mt-0 p-3">
+              <AgentBackgroundPanel
+                agentName={agentName}
+                agentLabel={label}
+                writeBack={publishedWriteBack ?? writeBack}
+                publishedTrigger={publishedTrigger}
+                draftTrigger={draftTrigger}
+                state={backgroundState}
+                onChanged={setBackground}
+                onShowRuns={showRuns}
                 locale={locale}
               />
             </TabsContent>
