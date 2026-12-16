@@ -85,7 +85,7 @@ export const ASK_SKILL_DATA_LOOP: string = [
   '- `list_objects`, then `describe_object({ objectName })` on the object you will',
   '  read. Read its fields before you filter: a field with `options` is filtered',
   '  by the option\'s `value`, never its label.',
-  '- The user\'s tasks and notes: `sys_task`/`sys_note`.',
+  '- Tasks and notes, any owner: `sys_task`/`sys_note`.',
   '- Use `aggregate_records` for a count, sum, average or breakdown. Never page',
   '  through `query_records` to add numbers up yourself. For a top or bottom N,',
   '  pass `orderBy` (an aggregation alias or a group key) and `limit: N`.',
