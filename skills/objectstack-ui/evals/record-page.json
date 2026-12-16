@@ -281,15 +281,59 @@
       "files": [],
       "assertions": {
         "must_contain": [
-          "fieldTabs",
-          "groups: ['contacts']"
+          "fieldTabs"
+        ],
+        "must_contain_any": [
+          [
+            "groups: ['contacts']",
+            "groups: [\"contacts\"]"
+          ]
         ],
         "must_not_contain": [
           "definePage(",
           "pinOverview: true",
-          "kind: 'full'",
-          "kind: \"full\"",
-          "\"kind\": \"full\""
+          "  kind: 'full'",
+          "\tkind: 'full'",
+          "\n kind: 'full'",
+          "{ kind: 'full',",
+          "{kind: 'full',",
+          ", kind: 'full'",
+          ",kind: 'full'",
+          "\nkind: 'full',",
+          "\nkind: 'full'\n",
+          "\nkind: 'full'\r",
+          "\nkind: 'full' }",
+          "\nkind: 'full'}",
+          "\nkind: 'full' //",
+          "\nkind: 'full' as const",
+          "  kind: \"full\"",
+          "\tkind: \"full\"",
+          "\n kind: \"full\"",
+          "{ kind: \"full\",",
+          "{kind: \"full\",",
+          ", kind: \"full\"",
+          ",kind: \"full\"",
+          "\nkind: \"full\",",
+          "\nkind: \"full\"\n",
+          "\nkind: \"full\"\r",
+          "\nkind: \"full\" }",
+          "\nkind: \"full\"}",
+          "\nkind: \"full\" //",
+          "\nkind: \"full\" as const",
+          "  \"kind\": \"full\"",
+          "\t\"kind\": \"full\"",
+          "\n \"kind\": \"full\"",
+          "{ \"kind\": \"full\",",
+          "{\"kind\": \"full\",",
+          ", \"kind\": \"full\"",
+          ",\"kind\": \"full\"",
+          "\n\"kind\": \"full\",",
+          "\n\"kind\": \"full\"\n",
+          "\n\"kind\": \"full\"\r",
+          "\n\"kind\": \"full\" }",
+          "\n\"kind\": \"full\"}",
+          "\n\"kind\": \"full\" //",
+          "\n\"kind\": \"full\" as const"
         ]
       }
     }

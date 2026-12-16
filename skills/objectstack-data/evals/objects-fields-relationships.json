@@ -755,7 +755,13 @@
         ],
         "must_not_contain": [
           "definePage(",
-          "defineForm("
+          "defineForm(",
+          "relatedList: 'order_line', inlineAmountField",
+          "relatedList: \"order_line\", inlineAmountField",
+          "\"relatedList\": \"order_line\", \"inlineAmountField\"",
+          "inlineAmountField: 'amount', relatedList",
+          "inlineAmountField: \"amount\", relatedList",
+          "\"inlineAmountField\": \"amount\", \"relatedList\""
         ]
       }
     },
@@ -770,7 +776,17 @@
         ],
         "must_not_contain": [
           "definePage(",
-          "beforeInsert"
+          "beforeInsert",
+          "masterDetail('sales_order', { initialRows",
+          "masterDetail(\"sales_order\", { initialRows",
+          "reference: 'sales_order', initialRows",
+          "reference: \"sales_order\", initialRows",
+          "\"reference\": \"sales_order\", \"initialRows\"",
+          "inlineEdit: 'grid', initialRows",
+          "inlineEdit: \"grid\", initialRows",
+          "\"inlineEdit\": \"grid\", \"initialRows\"",
+          "initialRows: 1, inlineEdit",
+          "\"initialRows\": 1, \"inlineEdit\""
         ]
       }
     }
