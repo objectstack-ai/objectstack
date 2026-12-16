@@ -58,7 +58,7 @@ export const zhHant: TranslationData = {
       description: '平台設定與管理',
       navigation: {
         group_users_org: { label: '使用者與組織', keywords: ['人員與組織'] },
-        group_access_sharing: { label: '權限與共用', keywords: ['存取控制'] },
+        group_access_sharing: { label: '訪問與共享', keywords: ['存取控制'] },
         group_apps_ai: { label: '應用程式與 AI', keywords: ['應用程式'] },
         group_routing_approvals: { label: '分派與審批', keywords: ['核准'] },
         group_audit_data: { label: '稽核與資料', keywords: ['診斷'] },
