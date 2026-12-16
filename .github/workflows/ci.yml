@@ -943,6 +943,11 @@ jobs:
               - 'packages/spec/src/shared/**'
               - 'packages/spec/src/system/**'
               - 'packages/spec/src/ui/**'
+              # [#40029] The zod-free browser entry. `@objectstack/formula`
+              # reads its spec helpers through it, so every live test that
+              # loads the formula engine (the driver-sql cross-field
+              # conformance file among them) loads this barrel too.
+              - 'packages/spec/src/browser-safe/**'
               # The manifest `metadata-core`'s artifact conversion reads.
               - 'packages/spec/package.json'
               # [#38528] What the live tests' vitest configs load before any
