@@ -1716,8 +1716,10 @@ export function lintDataModel(objects: any[]): LintIssue[] {
       // R16 — a placed child with long-text or JSON fields declares its form
       // factor. With no `inlineEdit` the parent's form draws its rows as the
       // editable grid, whatever the child's fields (objectstack#41410, ruling
-      // Q2 of 7732150933 on objectstack#41407: 「这种还是应该以主动声明为准」),
-      // so the author is asked to choose rather than left with a default
+      // Q2 of 7732150933 on objectstack#41407; the maintainer's 2026-12-15
+      // 06:07Z words on derived defaults, as objectstack#41400 records them:
+      // 「这种还是应该以主动声明为准」), so the author is asked to choose
+      // rather than left with a default
       // picked for them. Advice only: it changes nothing the runtime does. An
       // association is left to R6, which asks for no placement at all.
       if (

@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  deriveInlineRowFormFields,
   expandServedViewContainer,
   fieldGroupsPlaceRelationship,
   isGroupPlaceableRelationship,
@@ -753,8 +754,16 @@ function placingGroupInitialRows(fieldGroups: unknown, child: string, field: str
  * test that puts its table into the record page's body, so the record page,
  * its forms and the record page's edit state carry the same tables.
  * `inlineEdit` on the FK no longer pulls a child in by itself: it only picks
- * the form factor (`'grid'` / `'form'`; anything else lets the child's shape
- * decide).
+ * the form factor (`'grid'` / `'form'`; absent, or anything else, is
+ * `'grid'` — ruling Q2 of 7732150933 on objectstack#41407).
+ *
+ * objectstack#41561 — a relationship that authors `inlineColumns` keeps them
+ * as the grid's `columns`, exactly as authored, and its entry also carries the
+ * child's row-form fields (`@objectstack/spec`'s `deriveInlineRowFormFields`,
+ * the rule `deriveFormFields` reads). The renderer keeps an authored entry's
+ * own `formFields` and derives none for it, so without them
+ * `isInlineRowFormOffered` answered false under the grid default and a field
+ * outside the columns could not be entered from the parent form.
  */
 export function attachInlineSubforms(objects: any[]): any[] {
   if (!objects?.length) return objects;
@@ -770,6 +779,9 @@ export function attachInlineSubforms(objects: any[]): any[] {
     const entries: Array<[string, any]> = Array.isArray(fields)
       ? fields.map((f: any) => [f?.name, f])
       : Object.entries(fields);
+    // The child's field map, keyed by name whichever way `fields` is spelled:
+    // the row-form rule reads a map.
+    const fieldMap = Object.fromEntries(entries.filter(([name]) => !!name));
     for (const [fname, fdef] of entries) {
       const d: any = fdef;
       if (!fname || !d) continue;
@@ -789,10 +801,17 @@ export function attachInlineSubforms(objects: any[]): any[] {
         childObject: child.name,
         relationshipField: fname,
         // Resolve the inline-edit form factor (grid vs per-row form) from the
-        // declared value, falling back to the smart default by child shape.
+        // declared value; absent = 'grid' (ruling Q2 of 7732150933 on
+        // objectstack#41407). It is never inferred from the child's shape.
         inlineMode: resolveInlineMode(child, d.inlineEdit === 'grid' || d.inlineEdit === 'form' ? d.inlineEdit : undefined, { relationshipField: fname }),
         ...(d.inlineTitle ? { title: d.inlineTitle } : {}),
-        ...(Array.isArray(d.inlineColumns) ? { columns: d.inlineColumns } : {}),
+        // objectstack#41561 — authored columns stay exactly as authored; the
+        // entry also carries the child's row-form fields, which the renderer
+        // derives for no authored entry, so the row form is offered whenever
+        // it draws more fields than the columns.
+        ...(Array.isArray(d.inlineColumns)
+          ? { columns: d.inlineColumns, formFields: deriveInlineRowFormFields({ fields: fieldMap }, { relationshipField: fname }) }
+          : {}),
         ...(typeof d.inlineAmountField === 'string' ? { amountField: d.inlineAmountField } : {}),
         ...(initialRows !== undefined ? { initialRows } : {}),
       });
