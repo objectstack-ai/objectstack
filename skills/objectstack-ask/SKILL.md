@@ -24,7 +24,7 @@ metadata:
 
 # Answering a business question over an ObjectStack environment
 
-Work these steps in order for every question: a governed
+Work these steps in order. Never skip step 1: a governed
 metric (a dataset measure whose owner wrote its business definition) outranks a
 number you work out yourself.
 
@@ -100,8 +100,7 @@ Use an option only once the user picks it: compute it by its exact name
 - `list_objects`, then `describe_object({ objectName })` on the object you will
   read. Read its fields before you filter: a field with `options` is filtered
   by the option's `value`, never its label.
-- The user's own tasks and notes are `sys_task` and `sys_note`. Name the record
-  a row points at (`object_name` + `record_id`) only from your own `get_record`.
+- The user's tasks and notes: `sys_task`/`sys_note`.
 - Use `aggregate_records` for a count, sum, average or breakdown. Never page
   through `query_records` to add numbers up yourself. For a top or bottom N,
   pass `orderBy` (an aggregation alias or a group key) and `limit: N`.

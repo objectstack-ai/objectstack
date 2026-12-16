@@ -203,7 +203,13 @@ describe('pricing — the hand-written text is ratcheted, shrink-only', () => {
   //   6934 bytes -> ceil(6934 / 4) = 1734 (objectstack#40888: the `sys_task` row drops its
   //   restated field list "Title, status, due, assignee," and names its new default view,
   //   "`by_due_date` (default), "; net -6 bytes, lowered to the measurement)
-  const HAND_WRITTEN_CEILING_TOKENS = 1734;
+  //   7216 bytes -> ceil(7216 / 4) = 1804 (the PR that says the AI read tools serve `sys_task`
+  //   and `sys_note` and that a reader of the pointed record reads the row: 6934 on its base,
+  //   23 bytes of restatement cut first — the intro's ", so look here" repeats its own "Read
+  //   this before", the `sys_note` row's ", pointer" repeats "as `sys_task`" — then 305 added
+  //   on the two rows and the intro's "most "; raised by the measured remainder under the
+  //   ratchet header's standing ruling, 「A:先削重复,余额按实测提高」, record 6513306068)
+  const HAND_WRITTEN_CEILING_TOKENS = 1804;
 
   it('measures every hand-written string the page carries and nothing derived', () => {
     const page = renderPlatformCatalog();
