@@ -64,8 +64,8 @@ describe('the types Studio customizes (objectstack#28562)', () => {
 });
 
 describe('the declaration a document carries (objectstack#28562)', () => {
-  it('reads a declaration of this base', () => {
-    expect(declaredOverrideOf({ name: 'pipeline', overrides: { package: BASE, basedOn: '4.0.0' } }, BASE)).toEqual({
+  it('reads a declaration of this base', async () => {
+    expect(await declaredOverrideOf({ name: 'pipeline', overrides: { package: BASE, basedOn: '4.0.0' } }, BASE)).toEqual({
       package: BASE,
       basedOn: '4.0.0',
     });
@@ -76,15 +76,15 @@ describe('the declaration a document carries (objectstack#28562)', () => {
     ['a declaration of another base', { overrides: { package: 'com.example.other', basedOn: '1.0.0' } }],
     ['a declaration with no version', { overrides: { package: BASE } }],
     ['not a document', null],
-  ])('%s declares no override of the base', (_case, doc) => {
-    expect(declaredOverrideOf(doc, BASE)).toBeNull();
+  ])('%s declares no override of the base', async (_case, doc) => {
+    expect(await declaredOverrideOf(doc, BASE)).toBeNull();
   });
 });
 
 describe('the body a customization is written with (objectstack#28562)', () => {
-  it('drops the top-level `_` keys and declares the override of the base at its version', () => {
+  it('drops the top-level `_` keys and declares the override of the base at its version', async () => {
     const doc = { name: 'pipeline', label: 'Pipeline', widgets: [{ id: 'w1', _note: 'kept below the top' }], _packageId: BASE, _lock: 'full' };
-    expect(overrideDraftBody(doc, BASE, '4.0.0')).toStrictEqual({
+    expect(await overrideDraftBody(doc, BASE, '4.0.0')).toStrictEqual({
       name: 'pipeline',
       label: 'Pipeline',
       widgets: [{ id: 'w1', _note: 'kept below the top' }],
@@ -92,18 +92,18 @@ describe('the body a customization is written with (objectstack#28562)', () => {
     });
   });
 
-  it('keeps a declaration of the base the document already carries, its version included', () => {
+  it('keeps a declaration of the base the document already carries, its version included', async () => {
     const doc = { name: 'pipeline', overrides: { package: BASE, basedOn: '3.2.0' } };
-    expect(overrideDraftBody(doc, BASE, '4.0.0')?.overrides).toEqual({ package: BASE, basedOn: '3.2.0' });
+    expect((await overrideDraftBody(doc, BASE, '4.0.0'))?.overrides).toEqual({ package: BASE, basedOn: '3.2.0' });
   });
 
-  it('declares nothing it would have to guess: no version and no declaration is no body', () => {
-    expect(overrideDraftBody({ name: 'pipeline' }, BASE, null)).toBeNull();
+  it('declares nothing it would have to guess: no version and no declaration is no body', async () => {
+    expect(await overrideDraftBody({ name: 'pipeline' }, BASE, null)).toBeNull();
   });
 
-  it('with no version, a document that already declares the base is still written', () => {
+  it('with no version, a document that already declares the base is still written', async () => {
     const doc = { name: 'pipeline', overrides: { package: BASE, basedOn: '3.2.0' } };
-    expect(overrideDraftBody(doc, BASE, null)).toStrictEqual(doc);
+    expect(await overrideDraftBody(doc, BASE, null)).toStrictEqual(doc);
   });
 });
 

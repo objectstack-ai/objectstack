@@ -506,17 +506,17 @@ describe('dashboard in-page save (objectstack#36372)', () => {
     await expect(resolveDashboardEditTarget(null, doors({}))).resolves.toEqual({ kind: 'unbound' });
   });
 
-  it('the body drops the read\'s `_` keys, and into a pair declares the override of its base', () => {
+  it('the body drops the read\'s `_` keys, and into a pair declares the override of its base', async () => {
     const doc = { name: 'exec', label: 'Exec', widgets: [], _packageId: 'crm', _diagnostics: [] };
-    expect(dashboardSaveBody(doc, { kind: 'package', packageId: 'crm' })).toEqual({ name: 'exec', label: 'Exec', widgets: [] });
-    expect(dashboardSaveBody(doc, { kind: 'customization', packageId: 'crm.custom', base: 'crm', basedOn: '2.1.0' })).toEqual({
+    expect(await dashboardSaveBody(doc, { kind: 'package', packageId: 'crm' })).toEqual({ name: 'exec', label: 'Exec', widgets: [] });
+    expect(await dashboardSaveBody(doc, { kind: 'customization', packageId: 'crm.custom', base: 'crm', basedOn: '2.1.0' })).toEqual({
       name: 'exec',
       label: 'Exec',
       widgets: [],
       overrides: { package: 'crm', basedOn: '2.1.0' },
     });
     // No version to declare the override at, and none declared: nothing is guessed.
-    expect(dashboardSaveBody(doc, { kind: 'customization', packageId: 'crm.custom', base: 'crm', basedOn: null })).toBeNull();
+    expect(await dashboardSaveBody(doc, { kind: 'customization', packageId: 'crm.custom', base: 'crm', basedOn: null })).toBeNull();
   });
 
   it('stages and publishes the one item in the target package', async () => {

@@ -132,7 +132,7 @@ export function useServedOverride(
         const draft = await client
           .getDraft(itemType, itemName, { packageId: pair, ...memberScope })
           .catch(() => null);
-        const declared = declaredOverrideOf(extractDraftBody(draft), base);
+        const declared = await declaredOverrideOf(extractDraftBody(draft), base);
         if (declared) return { declaration: declared, state: 'draft', shipped: null };
       }
       if (itemUnpublished) return { declaration: null, state: null, shipped: 'none' };
@@ -141,7 +141,7 @@ export function useServedOverride(
         .catch(() => null);
       if (!layered) return NO_OVERRIDE;
       const shipped = layered.code != null ? 'base' : layered.overlay != null ? 'environment' : 'none';
-      const declared = declaredOverrideOf(layered.overlay, base);
+      const declared = await declaredOverrideOf(layered.overlay, base);
       return declared ? { declaration: declared, state: 'active', shipped } : { declaration: null, state: null, shipped };
     })().then((served) => {
       if (!cancelled) setAnswer({ key, served });

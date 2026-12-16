@@ -344,7 +344,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     const pair = await customization.ensure();
     if (!shippedByApp) return { packageId: pair, body };
     // A form the app ships is customized as a declared override, never edited in the app.
-    const declared = declaredOverrideOf(open?.base, customization.base) ? body : overrideDraftBody(body, customization.base, customization.basedOn);
+    const declared = (await declaredOverrideOf(open?.base, customization.base)) ? body : await overrideDraftBody(body, customization.base, customization.basedOn);
     if (!declared) throw new Error(t('engine.studio.publicForms.noVersion', locale));
     return { packageId: pair, body: declared };
   };
