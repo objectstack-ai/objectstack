@@ -33,6 +33,13 @@ import { bootShowcase } from './showcase-boot.js';
 
 const OBJECT = 'showcase_private_note';
 const GATED_ACTION = 'showcase_portfolio_snapshot';
+const SYS = { context: { isSystem: true } } as const;
+/** The account's one grant: its own notes, deletes included (no bit the agent ceiling clears). */
+const ACCOUNT_SET = {
+  name: 'mdcd_notes_bot',
+  label: 'Notes bot',
+  objects: { [OBJECT]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } },
+};
 const idOf = (b: any) => b?.id ?? b?.record?.id ?? b?.data?.id ?? b?.recordId;
 
 describe('MCP delete_record takes run_action\'s confirmation gate; REST DELETE stays outside it', () => {
@@ -70,14 +77,18 @@ describe('MCP delete_record takes run_action\'s confirmation gate; REST DELETE s
   const readStatus = async (id: string) => (await stack.apiAs(admin, 'GET', `/data/${OBJECT}/${id}`)).status;
 
   beforeAll(async () => {
-    const declared = showcaseStack as unknown as { actions?: any[] };
+    const declared = showcaseStack as unknown as { actions?: any[]; permissions?: any[] };
     const actions = (declared.actions ?? []).map((a) =>
       a?.name === GATED_ACTION ? { ...a, ai: { ...(a.ai ?? {}), requiresConfirmation: true } } : a,
     );
     expect(actions.some((a) => a?.name === GATED_ACTION && a.ai?.exposed === true), 'the fixture action moved').toBe(true);
     stack = await bootShowcase(
       { extraPlugins: [new MCPServerPlugin()] },
-      { ...(showcaseStack as unknown as Record<string, unknown>), actions },
+      {
+        ...(showcaseStack as unknown as Record<string, unknown>),
+        actions,
+        permissions: [...(declared.permissions ?? []), ACCOUNT_SET],
+      },
     );
     admin = await stack.signIn();
 
@@ -87,8 +98,11 @@ describe('MCP delete_record takes run_action\'s confirmation gate; REST DELETE s
     const registered = await stack.apiAs(admin, 'POST', '/auth/service-account/register', { name: 'Notes bot', ownerId: adminId });
     const registeredBody: any = await registered.json();
     expect(registered.status, JSON.stringify(registeredBody)).toBe(201);
+    const accountId = String(registeredBody.data.userId);
+    const ql: any = await stack.kernel.getServiceAsync('objectql');
+    await ql.insert('sys_user_permission_set', { user_id: accountId, permission_set: ACCOUNT_SET.name }, SYS);
     const minted = await stack.apiAs(admin, 'POST', '/auth/service-account/create-key', {
-      userId: String(registeredBody.data.userId),
+      userId: accountId,
       name: 'notes bot key',
     });
     const mintedBody: any = await minted.json();
