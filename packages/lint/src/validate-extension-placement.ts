@@ -12,8 +12,10 @@
  *    `relatedLists` (for a list placement) or no `fieldGroups` (for a group or
  *    field placement), so the placement is not applied (Sales ruling
  *    7073014077 on #35901, arm (a)): the list keeps the automatic tab order,
- *    with the entry's `label` / `columns` not applied either; the field keeps
- *    its place among the fields, its `after` / `before` not applied.
+ *    with the entry's `label` / `columns` not applied either (#41412: the
+ *    remedy named is the parent's own `relatedLists`, `['*']` keeping every
+ *    other list in the automatic order, never the child FK's keys); the field
+ *    keeps its place among the fields, its `after` / `before` not applied.
  *  - `extension-placement-anchor-missing`: the `after` / `before` names a tab,
  *    group or group member the extended object has not (nor any extension of
  *    it in this stack places), so the item goes to the end (a list goes
@@ -23,8 +25,9 @@
  *    the end of the tabs anyway, and is not named.
  *
  * Which items an extension may place at all (its own fields, a group key of
- * its own, a child list of its own package) is `defineStack`'s refusal and the
- * object extension parse's, not this rule's.
+ * its own, a child list of its own package or `child.field` for a lookup its
+ * own extension adds) is `defineStack`'s refusal and the object extension
+ * parse's, not this rule's.
  */
 
 import { readFieldGroupMembership, relatedListEntryName, relatedListsRemainderIndex } from '@objectstack/spec/data';
@@ -174,7 +177,7 @@ export function validateExtensionPlacement(stack: AnyRec): ExtensionPlacementFin
             `It applies once '${ext.target}' declares \`${key}\`.`,
           hint:
             key === 'relatedLists'
-              ? `Ask the owner of '${ext.target}' to declare relatedLists; to title the list and choose its columns on every parent, write relatedListTitle / relatedListColumns on your child object's lookup field.`
+              ? `Declare relatedLists on '${ext.target}' (ask its owner when it is not yours): ['*'] keeps every other list in the automatic order and places this one first among them, any label / columns this entry writes applied.`
               : `Ask the owner of '${ext.target}' to declare fieldGroups; until then your fields show after its own, in declaration order.`,
         });
       };

@@ -96,8 +96,9 @@ export const EXTENSION_PLACEMENT_NOT_APPLIED_EXPLANATION: RuleExplanation = {
       'it declares `relatedLists`, a group or field placement when it declares `fieldGroups`. Where it declares ' +
       'none, its automatic arrangement stays: the list shows in the automatic tab order and the field among the ' +
       'fields, after the object\'s own. Nothing is dropped.',
-    "A list entry's `label` and `columns` are not applied either. To title the list and choose its columns on " +
-      "every parent, write `relatedListTitle` / `relatedListColumns` on the child object's lookup field.",
+    "A list entry's `label` and `columns` are not applied either. They apply, with the position, once the " +
+      "extended object declares `relatedLists`: `['*']` keeps every other list in the automatic order and places " +
+      "this one first among them. Ask the extended object's owner to declare it when the object is not yours.",
     'A warning: the placement applies, unchanged, once the extended object declares its tab list or groups. ' +
       'This check sees the extended object only when it is in the same stack; the boot log names the same ' +
       'placement wherever the object comes from.',
