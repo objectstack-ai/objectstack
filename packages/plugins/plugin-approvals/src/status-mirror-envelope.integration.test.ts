@@ -45,7 +45,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { ObjectKernel, continueAgentChain, resolveUserAuthzGrants } from '@objectstack/core';
 import { ObjectQLPlugin, bindHooksToEngine, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
+import { AutomationServicePlugin, resolveRunDataContext, type AutomationEngine } from '@objectstack/service-automation';
 import { AgentRecordTrigger, RecordChangeTriggerPlugin, type AgentTriggerDataEngine } from '@objectstack/trigger-record-change';
 import { APPROVAL_BRANCH_LABELS, APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
 import { ApprovalService } from './approval-service.js';
@@ -694,5 +694,135 @@ describe('[ADR-0165 D6] the approval writes the record with its run\'s agent cha
     expect(verdict).toHaveLength(1);
     expect(restore).toHaveLength(1);
     expect([verdict[0].chain, restore[0].chain]).toEqual(keeps ? [chain, chain] : [undefined, undefined]);
+  }, 20000);
+  /**
+   * The gate again, with a send-back: the `revise` edge parks the run in the
+   * revise window, whose `resubmit` runs `in_revise` (the segment the
+   * send-back's resume persisted) back into the step; the `reject` edge runs
+   * `in_reject`, and `opened` runs before the step. Each probe records the run's data
+   * context, the one a write of that segment carries.
+   */
+  const reviseGate = (maxRevisions?: number) => ({
+    ...gate,
+    nodes: [
+      gate.nodes[0],
+      { id: 'opened', type: 'chain_probe', label: 'Opened' },
+      { ...gate.nodes[1], config: { ...gate.nodes[1].config, ...(maxRevisions !== undefined ? { maxRevisions } : {}) } },
+      { id: 'in_revise', type: 'chain_probe', label: 'In revise' },
+      { id: 'in_reject', type: 'chain_probe', label: 'In reject' },
+      { id: 'wait_revision', type: APPROVAL_REVISE_NODE_TYPE, label: 'Awaiting revision' },
+      gate.nodes[2],
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'opened' },
+      { id: 'e1b', source: 'opened', target: 'review' },
+      { id: 'e2', source: 'review', target: 'end', label: APPROVAL_BRANCH_LABELS.approve },
+      { id: 'e3', source: 'review', target: 'in_reject', label: APPROVAL_BRANCH_LABELS.reject },
+      { id: 'e3b', source: 'in_reject', target: 'end' },
+      { id: 'e4', source: 'review', target: 'wait_revision', label: APPROVAL_BRANCH_LABELS.revise },
+      { id: 'e5', source: 'wait_revision', target: 'in_revise', label: 'resubmit' },
+      { id: 'e6', source: 'in_revise', target: 'review', type: 'back' },
+    ],
+  });
+  let probed: Map<string, { userId: unknown; chain: unknown; hasChain: boolean }>;
+  const useReviseGate = (maxRevisions?: number) => {
+    probed = new Map();
+    automation.registerNodeExecutor({
+      type: 'chain_probe',
+      descriptor: { type: 'chain_probe', supportsPause: false },
+      async execute(node: any, _variables: any, context: any) {
+        const envelope = resolveRunDataContext(context) as any;
+        probed.set(node.id, { userId: context?.userId, chain: envelope?.agentChain, hasChain: envelope?.agentChain !== undefined });
+        return { success: true };
+      },
+    } as any);
+    automation.registerFlow(gate.name, reviseGate(maxRevisions) as any);
+  };
+
+  it.each([
+    ['a signed-in session', 'session' as const],
+    ['an action link', 'action_link' as const],
+  ])('a send-back by %s ends the chain on the `returned` mirror and in the revise segment, and the run keeps its identity: the drafting agent starts', async (_what, credential) => {
+    useReviseGate();
+    const id = `d_back_${credential}`;
+    const requestId = await openThroughTheAgent(id);
+    const chain = chainOf(id);
+    expect(probed.get('opened')?.chain, 'premise: the run carries the agent\'s chain').toEqual(chain);
+    const handedBefore = handedTo('triage', id).length;
+    const refusedBefore = refusedFor('triage', id).length;
+
+    const out = await restartedService().sendBack(requestId, { actorId: 'approver' } as any, decisionContext(credential));
+    expect(out).toMatchObject({ resumed: true });
+    await settle();
+
+    const returned = writesOf(id, 'approval_status').filter((w) => w.data.approval_status === 'returned');
+    expect(returned).toHaveLength(1);
+    expect(returned[0].chain, 'the `returned` mirror').toBeUndefined();
+    expect(refusedFor('triage', id).length, 'triage is not refused same_agent').toBe(refusedBefore);
+    expect(handedTo('triage', id).slice(handedBefore).map((m) => m.chain), 'triage starts a new chain').toEqual([undefined]);
+
+    // The submitter resubmits from the revise window: the segment the
+    // send-back persisted carries no chain, and keeps the run's identity.
+    await restartedService().resubmit(requestId, {} as any, asPerson('owner'));
+    await settle();
+    expect(probed.get('in_revise')?.hasChain, 'the revise segment').toBe(false);
+    expect(probed.get('in_revise')?.userId, 'the revise segment still runs as the run\'s user').toBe(probed.get('opened')?.userId);
+    const reopened = writesOf(id, 'approval_status').filter((w) => w.data.approval_status === 'pending');
+    expect(reopened.map((w) => w.chain), 'the resubmitted step\'s `pending` mirror carries none either').toEqual([chain, undefined]);
+  }, 20000);
+
+  it.each([
+    ['an API key', 'api_key' as const],
+    ['a context its door did not mark', undefined],
+  ])('a send-back by %s keeps the chain: the `returned` mirror carries it and the drafting agent is refused same_agent', async (_what, credential) => {
+    useReviseGate();
+    const id = `d_back_keep_${credential ?? 'none'}`;
+    const requestId = await openThroughTheAgent(id);
+    const chain = chainOf(id);
+    const refusedBefore = refusedFor('triage', id).length;
+
+    await restartedService().sendBack(requestId, { actorId: 'approver' } as any, decisionContext(credential));
+    await settle();
+
+    const returned = writesOf(id, 'approval_status').filter((w) => w.data.approval_status === 'returned');
+    expect(returned.map((w) => w.chain)).toEqual([chain]);
+    expect(refusedFor('triage', id).slice(refusedBefore).map((r) => [r.bound, r.chain])).toEqual([['same_agent', chain]]);
+    await restartedService().resubmit(requestId, {} as any, asPerson('owner'));
+    await settle();
+    expect(probed.get('in_revise')?.chain).toEqual(chain);
+  }, 20000);
+
+  it.each([
+    ['a signed-in session ends', 'session' as const, false],
+    ['an API key keeps', 'api_key' as const, true],
+  ])('at the revision limit, a send-back by %s the chain, as the reject it records', async (_what, credential, keeps) => {
+    useReviseGate(0);
+    const id = `d_limit_${credential}`;
+    const requestId = await openThroughTheAgent(id);
+    const chain = chainOf(id);
+
+    const out = await restartedService().sendBack(requestId, { actorId: 'approver' } as any, decisionContext(credential));
+    expect(out).toMatchObject({ autoRejected: true, resumed: true });
+    await settle();
+
+    const verdict = writesOf(id, 'approval_status').filter((w) => w.data.approval_status === 'rejected');
+    const restore = writesOf(id, 'priority').filter((w) => w.data.priority !== 'high');
+    expect(verdict).toHaveLength(1);
+    expect(restore).toHaveLength(1);
+    expect([verdict[0].chain, restore[0].chain, probed.get('in_reject')?.chain])
+      .toEqual(keeps ? [chain, chain, chain] : [undefined, undefined, undefined]);
+  }, 20000);
+
+  it('a recall is unchanged: the submitter\'s recall keeps the chain, whatever admitted them', async () => {
+    useReviseGate();
+    const id = 'd_recall';
+    const requestId = await openThroughTheAgent(id);
+    const chain = chainOf(id);
+
+    await restartedService().recall(requestId, { actorId: 'owner' } as any, withDeciderCredential(asPerson('owner'), 'session'));
+    await settle();
+
+    const recalled = writesOf(id, 'approval_status').filter((w) => w.data.approval_status === 'recalled');
+    expect(recalled.map((w) => w.chain)).toEqual([chain]);
   }, 20000);
 });
