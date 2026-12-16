@@ -298,6 +298,8 @@
     "src/data/filter-operator-vocabulary.ts",
     "src/data/filter-text-match.ts",
     "src/security/object-permission-verbs.ts",
+    "src/ui/dashboard-date-range-default.ts",
+    "src/ui/inline-locale-map.ts",
     "CHANGELOG.md",
     "api-surface",
     "spec-changes.json",
