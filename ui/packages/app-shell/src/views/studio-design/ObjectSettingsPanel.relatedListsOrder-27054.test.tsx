@@ -180,6 +180,8 @@ describe('ObjectSettingsPanel — relatedLists is an ordered list of the inbound
     const options = within(await screen.findByRole('listbox')).getAllByRole('option').map((o) => o.textContent);
     expect(options).toEqual([
       t('engine.studio.settings.relatedListsAdd', 'en-US'),
+      // objectstack#41411 — the remaining lists, while not listed.
+      'Remaining lists (*)',
       'Approvals (sys_approval_request)',
       'Activity (sys_activity)',
       'Note (note)',
