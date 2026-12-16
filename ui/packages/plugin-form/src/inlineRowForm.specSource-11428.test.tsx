@@ -99,7 +99,7 @@ const OBJECTS: Record<string, { name: string; fields: Record<string, Record<stri
   },
   // Fully derived: a `vector` field is no grid cell but a form field, so the
   // derived form (qty, embedding) is wider than the derived grid (qty), and
-  // the smart default stays `grid`.
+  // the form factor is the default `grid` (no `inlineEdit` declared).
   po_vec: {
     name: 'po_vec',
     fields: {
