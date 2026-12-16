@@ -81,7 +81,7 @@
  * `./field-source-label.ts`, whose header says what the stamp is and is not.
  */
 
-import { resolveMetadataFormLabels } from '@objectstack/spec/system';
+import { resolveMetadataFormLabels } from '@objectstack/spec/browser-safe';
 import type { TranslationBundle } from '@objectstack/spec/system';
 // The zh test from the import-free leaf, not `./i18n.ts`: the Pending changes
 // sheet reads this overlay from the console's eager graph (`preview/changeKeyLabels.ts`).

@@ -63,7 +63,7 @@ import {
   orderAccessItems,
   packagePositionsUsing,
 } from './studioAccessModel.js';
-import { saveSetDraft } from './studioAccessWrites.js';
+import { saveSetDraft, type StudioAccessType } from './studioAccessWrites.js';
 import { StudioAccessSetPage } from './StudioAccessSetPage.js';
 import { useStudioAccessSets, type StudioAccessSetsData } from './useStudioAccessSets.js';
 
@@ -112,6 +112,29 @@ function useDeclaredInCode(packageId: string): boolean {
   return code;
 }
 
+/** Why the open package's Access pages offer no write, or `null` when they do. */
+export function useStudioAccessReadOnly(packageId: string, readOnly: boolean): StudioAccessReadOnly {
+  const canAuthor = useCanAuthorMetadata();
+  const declaredInCode = useDeclaredInCode(packageId);
+  return readOnly ? (declaredInCode ? 'code' : 'installed') : canAuthor ? null : 'viewer';
+}
+
+/** Whether this deployment customized the package's item of `type` (an override in the base's pair). */
+export function useCustomizedIn(
+  type: StudioAccessType,
+  packageId: string,
+  customization: StudioBaseCustomization | null,
+): (name: string) => boolean {
+  return React.useCallback(
+    (name: string): boolean => {
+      const marks = customization?.marks;
+      if (!marks || marks.status !== 'read') return false;
+      return customizationMarkOf({ type, name, packageId }, marks.index) === 'customized';
+    },
+    [type, customization, packageId],
+  );
+}
+
 export function StudioAccessReadOnlyLine({ reason }: { reason: StudioAccessReadOnly }): React.ReactElement | null {
   const { c } = useStudioAccessCopy();
   const line = readOnlyLineOf(reason, c);
@@ -146,19 +169,10 @@ export function StudioAccessSetsSection({
   customization = null,
 }: StudioAccessSetsSectionProps): React.ReactElement {
   const data = useStudioAccessSets(packageId, publishNonce);
-  const canAuthor = useCanAuthorMetadata();
-  const declaredInCode = useDeclaredInCode(packageId);
+  const reason = useStudioAccessReadOnly(packageId, readOnly);
   const [searchParams] = useSearchParams();
   const open = searchParams.get(STUDIO_ACCESS_SET_PARAM);
-  const reason: StudioAccessReadOnly = readOnly ? (declaredInCode ? 'code' : 'installed') : canAuthor ? null : 'viewer';
-  const customizedIn = React.useCallback(
-    (name: string): boolean => {
-      const marks = customization?.marks;
-      if (!marks || marks.status !== 'read') return false;
-      return customizationMarkOf({ type: 'permission', name, packageId }, marks.index) === 'customized';
-    },
-    [customization, packageId],
-  );
+  const customizedIn = useCustomizedIn('permission', packageId, customization);
   if (open) {
     return (
       <StudioAccessSetPage
@@ -309,7 +323,8 @@ function StudioAccessSetsList({
         )}
       </div>
       {creating && (
-        <NewAccessSetDialog
+        <NewAccessItemDialog
+          type="permission"
           packageId={packageId}
           packageName={packageName}
           namespace={namespace}
@@ -327,8 +342,12 @@ function StudioAccessSetsList({
   );
 }
 
-/** 新建权限集 (mockup `newSet`): name, description, the system name folded away; saved as a draft of the package. */
-function NewAccessSetDialog({
+/**
+ * 新建权限集 / 新建岗位 (mockup `newSet`, `newPos`): name, description, the
+ * system name folded away; saved as a draft of the package.
+ */
+export function NewAccessItemDialog({
+  type,
   packageId,
   packageName,
   namespace,
@@ -336,6 +355,7 @@ function NewAccessSetDialog({
   onClose,
   onCreated,
 }: {
+  type: StudioAccessType;
   packageId: string;
   packageName: string;
   namespace: string | null;
@@ -345,6 +365,7 @@ function NewAccessSetDialog({
 }): React.ReactElement {
   const { c } = useStudioAccessCopy();
   const client = useMetadataClient();
+  const position = type === 'position';
   const [label, setLabel] = React.useState('');
   const [description, setDescription] = React.useState('');
   const [key, setKey] = React.useState('');
@@ -352,7 +373,8 @@ function NewAccessSetDialog({
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [random] = React.useState(() => Math.random());
-  const systemName = keyTouched ? key : accessSetSystemName(label, namespace, () => random);
+  const systemName = keyTouched ? key : accessSetSystemName(label, namespace, () => random, position ? 'position_' : 'permset_');
+  const isTaken = taken.has(systemName.trim());
 
   async function create() {
     const name = systemName.trim();
@@ -366,23 +388,25 @@ function NewAccessSetDialog({
     }
     setBusy(true);
     setError(null);
-    const body: Record<string, unknown> = { name, label: label.trim(), objects: {} };
+    const body: Record<string, unknown> = position
+      ? { name, label: label.trim(), permissionSets: [] }
+      : { name, label: label.trim(), objects: {} };
     if (description.trim()) body.description = description.trim();
-    const outcome = await saveSetDraft(client, { name, packageId, body, pin: null, create: true });
+    const outcome = await saveSetDraft(client, { name, packageId, body, pin: null, create: true, type });
     setBusy(false);
     if (outcome.kind === 'refused') {
       setError(c('save.failed', { reason: refusalSentence(outcome.error) }));
       return;
     }
-    toast.success(c('new.created', { label: label.trim() }));
+    toast.success(c(position ? 'pos.created' : 'new.created', { label: label.trim() }));
     await onCreated(name);
   }
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent className="sm:max-w-md" data-testid="studio-access-set-new-dialog">
+      <DialogContent className="sm:max-w-md" data-testid="studio-access-new-dialog" data-type={type}>
         <DialogHeader>
-          <DialogTitle>{c('new.title')}</DialogTitle>
+          <DialogTitle>{c(position ? 'pos.new' : 'new.title')}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1">
@@ -391,7 +415,7 @@ function NewAccessSetDialog({
               id="studio-access-new-label"
               autoFocus
               value={label}
-              placeholder={c('new.namePlaceholder')}
+              placeholder={c(position ? 'pos.namePlaceholder' : 'new.namePlaceholder')}
               onChange={(e) => setLabel(e.target.value)}
               data-testid="studio-access-new-label"
             />
@@ -420,7 +444,11 @@ function NewAccessSetDialog({
               data-testid="studio-access-new-key"
             />
           </details>
-          {taken.has(systemName) && <p className="text-xs text-destructive">{c('save.failed', { reason: systemName })}</p>}
+          {isTaken && (
+            <p className="text-xs text-destructive" data-testid="studio-access-new-taken">
+              {c('new.taken', { key: systemName.trim() })}
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">{c('new.where', { pkg: packageName })}</p>
           {error && (
             <p className="text-sm text-destructive" role="alert" data-testid="studio-access-new-error">
@@ -432,7 +460,7 @@ function NewAccessSetDialog({
           <Button variant="outline" size="sm" disabled={busy} onClick={onClose}>
             {c('new.cancel')}
           </Button>
-          <Button size="sm" disabled={busy || taken.has(systemName)} onClick={() => void create()} data-testid="studio-access-new-create">
+          <Button size="sm" disabled={busy || isTaken} onClick={() => void create()} data-testid="studio-access-new-create">
             {c('new.create')}
           </Button>
         </DialogFooter>

@@ -20,6 +20,11 @@
  * No i18n provider is mounted, so each call site renders its key (the sibling
  * `SettingsView.envelope` suite reads the empty state the same way). jsdom
  * applies no stylesheet, so structure is what is asserted.
+ *
+ * Since ADR-0167 D1 / D3 (objectstack#41436) the page is a column page: the
+ * header above is its 44px bar, whose name is plain text, and the page's one
+ * `h1` is the title first in the centred column (`ConsoleColumnPage`). The
+ * pins below are that frame's.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -60,37 +65,29 @@ function renderHub() {
   );
 }
 
-describe('Settings hub — the console page header (objectui#12553)', () => {
-  it('`page-header` holds the one h1, the subtitle in its row and an icon chip', async () => {
-    const { container } = renderHub();
-    await screen.findByText('Localization');
-    const header = screen.getByTestId('page-header');
+describe('Settings hub — a column page (objectui#12553, objectstack#41436)', () => {
+  it('the one h1 is first in the 960px column with the subtitle under it; the bar names the page', async () => {
+    const { container } = (await (async () => { const u = renderHub(); await screen.findByText('Localization'); return u; })());
+    const bar = screen.getByTestId('page-header');
+    expect(bar).toHaveAttribute('data-posture', 'column');
+    expect(within(bar).getByTestId('page-header-name')).toHaveTextContent('console.settingsHub.title');
+    expect(bar.querySelector('h1')).toBeNull();
+    expect(bar.querySelector('svg')).not.toBeNull();
 
     const h1s = container.querySelectorAll('h1');
     expect(h1s).toHaveLength(1);
-    expect(header.contains(h1s[0])).toBe(true);
     expect(h1s[0].textContent).toBe('console.settingsHub.title');
-
-    const line = within(header).getByText('console.settingsHub.subtitle');
-    expect(line.tagName).toBe('P');
-    expect(line.parentElement).toBe(h1s[0].parentElement);
-
-    expect(h1s[0].parentElement!.querySelector('svg')).not.toBeNull();
-
-    // The category heading is a section heading of the body, not a second header.
-    const h2 = container.querySelector('h2');
-    expect(h2).not.toBeNull();
-    expect(header.contains(h2)).toBe(false);
+    expect(h1s[0]).toHaveClass('page-title');
+    const block = h1s[0].closest('[data-page-title-block]') as HTMLElement;
+    expect(within(block).getByText('console.settingsHub.subtitle').tagName).toBe('P');
   });
 
-  it('the header spans the page above the padded body, not inside it', async () => {
-    renderHub();
-    await screen.findByText('Localization');
-    const header = screen.getByTestId('page-header');
-    const body = header.nextElementSibling as HTMLElement | null;
-    expect(body).not.toBeNull();
-    expect(body!.className.split(' ')).toEqual(expect.arrayContaining(['p-6', 'max-w-6xl']));
-    expect(header.closest('.max-w-6xl')).toBeNull();
-    expect(body!.contains(screen.getByText('Localization'))).toBe(true);
+  it('the bar spans the page above the column, and the body is in the column', async () => {
+    (await (async () => { const u = renderHub(); await screen.findByText('Localization'); return u; })());
+    const bar = screen.getByTestId('page-header');
+    expect(bar.closest('.max-w-240')).toBeNull();
+    const column = screen.getByRole('heading', { level: 1 }).closest('.max-w-240') as HTMLElement;
+    expect(column).not.toBeNull();
+    expect(column.contains(screen.getByText('Localization'))).toBe(true);
   });
 });

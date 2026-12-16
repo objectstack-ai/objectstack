@@ -130,13 +130,20 @@ describe('Setup → Datasources reads engine.datasource.* (objectui#13460)', () 
 });
 
 describe('Setup → Datasources draws the console page header (objectstack#39047)', () => {
-  it('the title, its description, refresh and New sit in the one page header', async () => {
+  // objectstack#41436 (ADR-0167 D1 / D3): a column page. The header is its
+  // 44px bar, naming the page and holding refresh and New; the title, the one
+  // `h1`, and its description sit first in the column.
+  it('the bar holds the name, refresh and New; the title and its description lead the column', async () => {
     serve([]);
     renderAt('zh');
     const header = await screen.findByTestId('page-header');
-    expect(within(header).getByRole('heading', { level: 1 })).toHaveTextContent(t('engine.datasource.title', ZH));
-    expect(within(header).getByText(t('engine.datasource.subtitle', ZH))).toBeTruthy();
+    expect(within(header).getByTestId('page-header-name')).toHaveTextContent(t('engine.datasource.title', ZH));
+    expect(within(header).queryByRole('heading')).toBeNull();
     expect(within(header).getByTestId('page-header-refresh')).toHaveAttribute('aria-label', t('engine.datasource.refresh', ZH));
     expect(within(within(header).getByTestId('page-header-actions')).getByRole('button', { name: t('engine.datasource.new', ZH) })).toBeTruthy();
+    const title = screen.getByRole('heading', { level: 1 });
+    expect(title).toHaveTextContent(t('engine.datasource.title', ZH));
+    const block = title.closest('[data-page-title-block]') as HTMLElement;
+    expect(within(block).getByText(t('engine.datasource.subtitle', ZH))).toBeTruthy();
   });
 });

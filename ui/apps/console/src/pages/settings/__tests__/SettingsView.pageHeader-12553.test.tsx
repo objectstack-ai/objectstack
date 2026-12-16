@@ -1,26 +1,24 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A settings namespace page is named by the console's one page header, the one
- * an object list, a dashboard and the Approvals Inbox draw (objectui#12553).
+ * A settings namespace page is a column page (ADR-0167 D1 / D3,
+ * objectstack#41436): the console's 44px bar names it, and its title — the
+ * page's one `h1` — sits first in the centred 720px column with the Beta
+ * badge beside it and the description, led by the "All settings" crumb
+ * (objectui#12606), under it.
  *
- * The page drew its own header block under its Back to settings button: the
- * manifest's icon, an `h1` with the Beta badge beside it, and the description
- * beneath. It now renders `ConsolePageHeader`, the console page header
- * `@object-ui/app-shell` exports: the icon chip, the title with its Beta badge
- * (the badge rides in the title node, as an object list's badge does), and the
- * description beside the title, in one row. Back to settings stays at the top
- * of the body. The page is its own route, a sibling of the hub's, so its `h1`
- * is a page header and not a section heading under the hub's.
+ * It was drawn by the console page header alone (objectui#12553), the title
+ * as that header's `h1`. The header is still the bar: its name is plain text,
+ * never a heading.
  *
- * What this file pins, through the real page and the real header:
- *   - `page-header` holds the page's one `h1` (the manifest's label, with the
- *     Beta badge through its unchanged `console.settingsHub.beta` key), the
- *     description in the title's row, and the manifest's icon in the chip;
+ * What this file pins, through the real page and the real frame:
+ *   - one `h1`, outside the bar, first in the 720px column, with the Beta
+ *     badge (its unchanged `console.settingsHub.beta` key) beside it and the
+ *     description under it; the bar names the page and carries the
+ *     manifest's icon;
  *   - a manifest with no icon and no description draws neither;
- *   - Back to settings sits in the body below the header and still opens the
- *     hub;
- *   - the header spans the page above the padded body, not inside it.
+ *   - "All settings" is the description's first crumb and opens the hub;
+ *   - the bar spans the page above the column, and the form is in the column.
  *
  * No i18n provider is mounted, so each chrome call site renders its key (the
  * sibling `SettingsView.envelope` suite reads it the same way). jsdom applies
@@ -94,70 +92,63 @@ function renderView(namespace: string) {
   );
 }
 
-describe('Settings namespace page — the console page header (objectui#12553)', () => {
-  it('`page-header` holds the one h1 with its Beta badge, the description in its row and the icon chip', async () => {
+describe('Settings namespace page — a column page (objectui#12553, objectstack#41436)', () => {
+  it('the one h1 is first in the column, with its Beta badge and the description; the bar names the page', async () => {
     const { container } = renderView('mail');
     await screen.findByDisplayValue('smtp.example.com');
-    const header = screen.getByTestId('page-header');
+    const bar = screen.getByTestId('page-header');
+    expect(bar).toHaveAttribute('data-posture', 'column');
+    expect(within(bar).getByTestId('page-header-name')).toHaveTextContent('Mail');
+    expect(bar.querySelector('h1')).toBeNull();
+    expect(bar.querySelector('svg')?.getAttribute('class')).toContain('lucide-database');
 
     const h1s = container.querySelectorAll('h1');
     expect(h1s).toHaveLength(1);
-    expect(header.contains(h1s[0])).toBe(true);
-    expect(within(h1s[0]).getByText('Mail')).toBeInTheDocument();
-    expect(within(h1s[0]).getByText('console.settingsHub.beta')).toBeInTheDocument();
-    // A space between the name and the badge, so the title reads as two words.
-    expect(h1s[0].textContent).toBe('Mail console.settingsHub.beta');
-
-    const line = within(header).getByText('Outbound email transport.');
-    expect(line.tagName).toBe('P');
-    expect(line.parentElement).toBe(h1s[0].parentElement);
-
-    expect(h1s[0].parentElement!.querySelector('svg')?.getAttribute('class')).toContain('lucide-database');
+    expect(h1s[0].textContent).toBe('Mail');
+    expect(h1s[0]).toHaveClass('page-title');
+    const block = h1s[0].closest('[data-page-title-block]') as HTMLElement;
+    expect(within(block).getByText('console.settingsHub.beta')).toBeInTheDocument();
+    expect(within(block).getByText('Outbound email transport.', { exact: false }).tagName).toBe('P');
+    expect(block.closest('.max-w-180')).not.toBeNull();
   });
 
-  it('a manifest with no icon and no description draws neither in the header', async () => {
+  it('a manifest with no icon and no description draws neither', async () => {
     payload = PLAIN;
     const { container } = renderView('plain');
     await screen.findByDisplayValue('smtp.example.com');
-    const header = screen.getByTestId('page-header');
+    const bar = screen.getByTestId('page-header');
+    expect(bar.querySelector('svg')).toBeNull();
 
     const h1s = container.querySelectorAll('h1');
     expect(h1s).toHaveLength(1);
-    expect(header.contains(h1s[0])).toBe(true);
     expect(h1s[0].textContent).toBe('Plain');
     // objectui#12606 — the description line holds the "All settings" crumb
-    // alone: no description text, and no icon chip (the only svg is the
-    // crumb's chevron).
-    const line = header.querySelector('p')!;
+    // alone: no description text.
+    const line = screen.getByTestId('column-page-description');
     expect(line.textContent).toBe('console.settingsView.backToHub');
-    expect(Array.from(header.querySelectorAll('svg')).every((svg) => line.contains(svg))).toBe(true);
   });
 
-  it('"All settings" is the header’s first crumb and opens the hub (objectui#12606)', async () => {
+  it('"All settings" is the description’s first crumb and opens the hub (objectui#12606)', async () => {
     renderView('mail');
     await screen.findByDisplayValue('smtp.example.com');
-    const header = screen.getByTestId('page-header');
     const back = screen.getByRole('button', { name: /console\.settingsView\.backToHub/ });
-    expect(header.contains(back)).toBe(true);
-    // First on the description line, before the description text.
-    const line = within(header).getByText('Outbound email transport.', { exact: false });
+    const line = screen.getByTestId('column-page-description');
     expect(line.contains(back)).toBe(true);
     expect(line.textContent!.indexOf('console.settingsView.backToHub')).toBe(0);
-    // Nothing of it is left in the body.
-    expect(header.nextElementSibling!.contains(back)).toBe(false);
+    expect(screen.getByTestId('page-header').contains(back)).toBe(false);
 
     fireEvent.click(back);
     expect(screen.getByText('settings hub route')).toBeInTheDocument();
   });
 
-  it('the header spans the page above the padded body, not inside it', async () => {
+  it('the bar spans the page above the 720px column, and the form is in the column', async () => {
     renderView('mail');
     await screen.findByDisplayValue('smtp.example.com');
-    const header = screen.getByTestId('page-header');
-    const body = header.nextElementSibling as HTMLElement | null;
-    expect(body).not.toBeNull();
-    expect(body!.className.split(' ')).toEqual(expect.arrayContaining(['p-6', 'max-w-3xl']));
-    expect(header.closest('.max-w-3xl')).toBeNull();
-    expect(body!.contains(screen.getByDisplayValue('smtp.example.com'))).toBe(true);
+    const bar = screen.getByTestId('page-header');
+    expect(bar.closest('.max-w-180')).toBeNull();
+    const column = screen.getByRole('heading', { level: 1 }).closest('.max-w-180') as HTMLElement;
+    expect(column).not.toBeNull();
+    expect(column.contains(screen.getByDisplayValue('smtp.example.com'))).toBe(true);
+    expect(screen.getByTestId('settings-view-page')).toHaveAttribute('data-page-column', '720');
   });
 });

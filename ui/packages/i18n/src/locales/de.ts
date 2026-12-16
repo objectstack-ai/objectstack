@@ -602,6 +602,7 @@ const de = {
       duplicateRow: "Zeile duplizieren",
       removeRow: "Zeile entfernen",
       columnHelp: "Hilfe",
+      untouchedHint: "Abgeblendete Zeilen werden erst gezählt und gespeichert, wenn Sie sie bearbeiten.",
     },
   },
   table: {

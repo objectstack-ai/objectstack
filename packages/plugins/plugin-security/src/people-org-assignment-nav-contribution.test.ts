@@ -146,8 +146,8 @@ describe('SecurityPlugin — Setup assignment entries (ADR-0146 D7)', () => {
     const nav = await renderedSetup(true);
     // Served under `group_access_sharing`, the group the contribution names (#39058).
     const children = groupChildren(nav, 'group_access_sharing');
-    // Control: platform-objects' base entry folds into the same group, first.
-    expect(children.map((i) => i.id)).toEqual(['nav_access_directory', POSITION_HOLDERS.id, PERMISSION_SET_ASSIGNMENT.id]);
+    // Control: platform-objects' base entries (the access overview, then Positions and Permissions) fold into the same group, first.
+    expect(children.map((i) => i.id)).toEqual(['nav_access_overview', 'nav_access_directory', POSITION_HOLDERS.id, PERMISSION_SET_ASSIGNMENT.id]);
     expect(children.find((i) => i.id === POSITION_HOLDERS.id)).toMatchObject(POSITION_HOLDERS);
     expect(children.find((i) => i.id === PERMISSION_SET_ASSIGNMENT.id)).toMatchObject(PERMISSION_SET_ASSIGNMENT);
     // Neither is left in Users & Organization.

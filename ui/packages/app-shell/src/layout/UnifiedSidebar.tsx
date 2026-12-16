@@ -66,7 +66,7 @@ import { useHomePath } from '../hooks/useHomePath.js';
 // names stopped colliding in objectui#4167): this is the spec's resolver (new in
 // @objectstack/spec 17.0.0-rc.6) for the INLINE per-locale map form of
 // `I18nLabel`, not for a translation-key ref.
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import { useObjectTranslation } from '@object-ui/i18n';
 // The served app label as given; the `{ns}.apps.{name}.label` bundle lookup
 // only for an app no server translated (objectstack#30311).

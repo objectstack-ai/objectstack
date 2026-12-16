@@ -30,7 +30,9 @@ import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
 
+import { Badge } from '@object-ui/components';
 import {
+  OptionBadge,
   SelectCellRenderer,
   getBadgeColorClasses,
   getBadgeHexAppearance,
@@ -252,19 +254,19 @@ describe('objectstack#36882 — appearance: dot is the declared colour, else gra
 });
 
 describe('objectui#5141 — every non-hex path is untouched', () => {
-  it('family names still resolve to their exact palette classes', () => {
+  it('family names still resolve to their exact classes (status families: the tone pair)', () => {
     expect(getBadgeColorClasses('green')).toBe(
-      'bg-green-50 text-green-700 border-green-200 dark:bg-green-950/40 dark:text-green-300 dark:border-green-900/60',
+      'border-transparent bg-success-subtle text-success-subtle-foreground',
     );
     expect(getBadgeColorClasses('red')).toBe(
-      'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900/60',
+      'border-transparent bg-danger-subtle text-danger-subtle-foreground',
     );
   });
 
   it('a value once read by a value table takes its colour from the declaration only', () => {
     // Declared: the family the author wrote.
-    expect(getBadgeColorClasses('green', '已完成')).toContain('bg-green-50');
-    expect(getBadgeColorClasses('red', '已取消')).toContain('bg-red-50');
+    expect(getBadgeColorClasses('green', '已完成')).toContain('bg-success-subtle');
+    expect(getBadgeColorClasses('red', '已取消')).toContain('bg-danger-subtle');
     // Undeclared: neutral, whatever the value says.
     expect(getBadgeColorClasses(undefined, '已完成')).toBe('bg-muted text-muted-foreground border-border');
     expect(getBadgeColorClasses(undefined, '已取消')).toBe('bg-muted text-muted-foreground border-border');
@@ -317,8 +319,75 @@ describe('objectui#5141 — every non-hex path is untouched', () => {
     render(<SelectCellRenderer value="open" field={field} />);
     const badge = screen.getByTitle('Open');
     expect(badge.getAttribute('style')).toBeFalsy();
-    expect(badge.className).toContain(
-      'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-900/60',
+    for (const cls of ['border-transparent', 'bg-info-subtle', 'text-info-subtle-foreground']) {
+      expect(badge.className.split(' ')).toContain(cls);
+    }
+    expect(badge.className).not.toMatch(/(^|\s)dark:/);
+  });
+});
+
+describe('objectstack#41537 — the five status families draw the badge tone pair', () => {
+  const STATUS: Array<[string, 'neutral' | 'info' | 'success' | 'warning' | 'danger']> = [
+    ['gray', 'neutral'],
+    ['blue', 'info'],
+    ['green', 'success'],
+    ['yellow', 'warning'],
+    ['red', 'danger'],
+  ];
+
+  it('an option badge in a status family has exactly the classes of a Badge given that tone, no border, no dark: variant', () => {
+    for (const [family, tone] of STATUS) {
+      const { unmount } = render(
+        <>
+          <OptionBadge label={`opt-${family}`} color={family} />
+          <Badge tone={tone} title={`tone-${tone}`}>x</Badge>
+        </>,
+      );
+      const option = screen.getByTitle(`opt-${family}`).className.split(' ');
+      const toneBadge = screen.getByTitle(`tone-${tone}`).className.split(' ');
+      expect(option.filter((c) => !['max-w-full', 'min-w-0'].includes(c)).sort()).toEqual([...toneBadge].sort());
+      expect(option).toContain('border-transparent');
+      expect(option.some((c) => c.startsWith('dark:'))).toBe(false);
+      expect(getBadgeColorClasses(family)).toBe(
+        `border-transparent bg-${tone}-subtle text-${tone}-subtle-foreground`,
+      );
+      unmount();
+    }
+  });
+
+  it('orange, indigo, purple, pink, an explicit hex and an undeclared colour keep their drawing', () => {
+    expect(getBadgeColorClasses('orange')).toBe(
+      'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-900/60',
     );
+    expect(getBadgeColorClasses('indigo')).toBe(
+      'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-900/60',
+    );
+    expect(getBadgeColorClasses('purple')).toBe(
+      'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-900/60',
+    );
+    expect(getBadgeColorClasses('pink')).toBe(
+      'bg-pink-50 text-pink-700 border-pink-200 dark:bg-pink-950/40 dark:text-pink-300 dark:border-pink-900/60',
+    );
+    expect(getBadgeColorClasses(undefined)).toBe('bg-muted text-muted-foreground border-border');
+
+    // Rendered: the outlined soft pill for a categorical family, the derived
+    // hex pill (custom properties) for a hex, the muted pill when undeclared.
+    render(
+      <>
+        <OptionBadge label="cat" color="purple" />
+        <OptionBadge label="hex" color="#0d9488" />
+        <OptionBadge label="none" />
+      </>,
+    );
+    const cat = screen.getByTitle('cat').className;
+    expect(cat).toContain('bg-purple-50 text-purple-700 border-purple-200');
+    expect(cat).not.toContain('border-transparent');
+    const hex = screen.getByTitle('hex');
+    expect(hex.className).toContain('bg-[color:var(--os-badge-bg)]');
+    expect(hex.className).not.toMatch(/subtle/);
+    expect(hex.getAttribute('style')).toContain('--os-badge-bg');
+    const none = screen.getByTitle('none').className;
+    expect(none).toContain('bg-muted text-muted-foreground border-border');
+    expect(none).not.toContain('border-transparent');
   });
 });

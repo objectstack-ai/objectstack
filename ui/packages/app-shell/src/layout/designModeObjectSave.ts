@@ -54,10 +54,10 @@
  */
 
 import * as React from 'react';
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
-import { draftReceiptVersion, isDraftVersionConflict, type DraftPin } from '../views/metadata-admin/draftVersionGuard.js';
+import { draftReceiptVersion, isDraftVersionConflict, type DraftPin, loadDraftPinSchemas } from '../views/metadata-admin/draftVersionGuard.js';
 import { authoredPublished, type AuthoredLayers } from '../views/metadata-admin/authoredObjectBuffer.js';
 import { saveObjectExtensionArrangement, type ExtensionArrangementPatch } from '../views/objectExtensionArrangementSave.js';
 import { recordTabsEntries } from '../views/recordTabsConfigModel.js';
@@ -324,10 +324,11 @@ export async function readObjectPublishPin(
     const manifests = await doors.listPackages();
     const listed = manifests.get(packageId);
     if (!listed) return null;
-    if (listed.writable) return publishedPinAt(await doors.client.layered('object', objectName, { packageId }));
+    const pinSchemas = await loadDraftPinSchemas();
+    if (listed.writable) return publishedPinAt(pinSchemas, await doors.client.layered('object', objectName, { packageId }));
     const pair = listedCustomizationPairOf(manifests as ReadonlyMap<string, ListedPackageManifest>, packageId);
     if (!pair) return { ifNoneMatch: '*' };
-    return publishedPinAt(await doors.client.layered(OBJECT_EXTENSION_TYPE, objectName, { packageId: pair }));
+    return publishedPinAt(pinSchemas, await doors.client.layered(OBJECT_EXTENSION_TYPE, objectName, { packageId: pair }));
   } catch {
     return null;
   }

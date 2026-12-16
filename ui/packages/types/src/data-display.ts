@@ -19,6 +19,7 @@ import type {
   ChartAxis as SpecChartAxis,
   ChartType as SpecChartType,
   I18nLabel,
+  RecordAlertProps as SpecRecordAlertProps,
   // The spec's report AUTHOR shape (`z.input` of `ReportSchema`; `spec-report.ts`
   // re-exports the same type as `SpecReportInput`), for `DrillDownConfig.report`.
   Report as SpecReportInput,
@@ -40,7 +41,18 @@ export interface AlertSchema extends BaseSchema {
    */
   description?: string;
   /**
-   * Alert variant
+   * How serious the notice is — the spec's alert severity words (the same
+   * set the record banner and an action's notices take), drawn in the status
+   * colour pairs by one fixed map: `info`, `success` and `warning` in their
+   * own tone, `error` in the `danger` tone (ADR-0167 D5). When set it alone
+   * picks the colours and `variant` is not read for them. The tone words
+   * `danger` and `neutral` are refused: no alias between the two sets.
+   */
+  severity?: NonNullable<SpecRecordAlertProps['severity']>;
+  /**
+   * Alert variant — the older colour input, kept so stored pages keep
+   * drawing as they do; it gains no value. Read only when `severity` is not
+   * set (ADR-0167 D5): a new page writes `severity`.
    * @default 'default'
    */
   variant?: 'default' | 'destructive';
@@ -179,6 +191,11 @@ export interface BadgeSchema extends BaseSchema {
    * @default 'default'
    */
   variant?: 'default' | 'secondary' | 'destructive' | 'outline';
+  /**
+   * The status colour pair the chip is drawn in (ADR-0167 D5). When set it
+   * decides the colours, and `variant` is not read for them.
+   */
+  tone?: 'neutral' | 'info' | 'success' | 'warning' | 'danger';
   /**
    * Badge icon
    */

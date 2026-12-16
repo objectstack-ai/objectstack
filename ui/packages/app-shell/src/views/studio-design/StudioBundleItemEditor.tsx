@@ -447,7 +447,7 @@ export function StudioBundleItemEditor({
             setError(plainRefusal(e));
             return;
           }
-          const declared = overrideDraftBody(draft, custom.base, custom.basedOn);
+          const declared = await overrideDraftBody(draft, custom.base, custom.basedOn);
           if (declared === null) {
             setError({ message: tFormat('engine.studio.customize.noVersion', locale, { package: custom.baseLabel }) });
             return;

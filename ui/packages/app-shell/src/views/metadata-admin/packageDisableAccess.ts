@@ -27,7 +27,7 @@
  * never `0`.
  */
 
-import { canonicalMetaUrlType } from '@objectstack/spec/shared';
+import { canonicalMetaUrlType } from '@objectstack/spec/browser-safe';
 import { positionsDistributing } from './AssignedUsersSection.js';
 import { holderPackageOf, holdersOfName, storedGrantHolders, type PermissionSetHolding } from './permission-set-holder.js';
 import { isGrantActive } from '../managedEnvironmentUsers.js';

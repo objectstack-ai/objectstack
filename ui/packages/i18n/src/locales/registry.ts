@@ -69,11 +69,8 @@
  * (`i18n-locale-<tag>`) so `scripts/check-eager-locale-catalogues.mjs` can
  * weigh them in the BUILT bundle rather than in this source file.
  */
-import {
-  PLATFORM_LOCALE_TAGS,
-  platformLocaleTagOf,
-  type PlatformLocaleTag,
-} from '@objectstack/spec/system';
+import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf } from '@objectstack/spec/browser-safe';
+import type { PlatformLocaleTag } from '@objectstack/spec/system';
 import en from './en.js';
 import type { TranslationKeys } from './en.js';
 

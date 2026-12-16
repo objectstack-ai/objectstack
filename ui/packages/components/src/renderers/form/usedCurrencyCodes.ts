@@ -35,8 +35,7 @@
  */
 
 import * as React from "react"
-import { compileListViewGroupQuery } from "@objectstack/spec/ui"
-import { isValueDomainMember } from "@objectstack/spec/shared"
+import { compileListViewGroupQuery, isValueDomainMember } from "@objectstack/spec/browser-safe"
 import type { DataSource } from "@object-ui/types"
 import { CURRENCY_CODE_VALUE_DOMAIN } from "../../custom/currency-code-picker"
 

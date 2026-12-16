@@ -624,6 +624,7 @@ const ar = {
       duplicateRow: "تكرار الصف",
       removeRow: "إزالة الصف",
       columnHelp: "المساعدة",
+      untouchedHint: "لا تُحتسب الأسطر الباهتة ولا تُحفظ حتى تقوم بتعديلها.",
     },
   },
   table: {

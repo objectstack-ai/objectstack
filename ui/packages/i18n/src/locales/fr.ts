@@ -606,6 +606,7 @@ const fr = {
       duplicateRow: "Dupliquer la ligne",
       removeRow: "Supprimer la ligne",
       columnHelp: "Aide",
+      untouchedHint: "Les lignes estompées ne sont ni comptées ni enregistrées tant que vous ne les modifiez pas.",
     },
   },
   table: {

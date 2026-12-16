@@ -34,7 +34,8 @@
  * ⛔ Deliberately NOT re-exported from the package barrel: it is shared by the
  * picker widgets in this directory, not published surface.
  */
-import { resolveSearchFieldResolution, type SearchFieldMeta } from '@objectstack/spec/data';
+import { resolveSearchFieldResolution } from '@objectstack/spec/browser-safe';
+import type { SearchFieldMeta } from '@objectstack/spec/data';
 
 export function objectResolvesSearch(objectSchema: unknown): boolean | undefined {
   if (!objectSchema || typeof objectSchema !== 'object') return undefined;

@@ -30,7 +30,6 @@ import { detectStatusField } from '@object-ui/types';
 import { resolveNameField } from '@object-ui/core';
 import { inferDetailColumns } from '../autoLayout';
 import { relatedListEntryNames } from './relatedListEntry';
-import { buildLongTextTabItems, longTextTabFieldOf, longTextTabFields } from './longTextFieldTabs';
 
 /** Minimal shape of an object definition we read here. We deliberately
  *  duck-type so this helper has zero hard dependency on a specific
@@ -1110,8 +1109,7 @@ export function bodyTablePlacement(
 
 /**
  * Sub-builder: the `page:tabs` node. Emits the 概览 tab (value `details`),
- * always first, then one tab per long-text field (`field:FIELD`,
- * objectstack#40473), the object's field tabs, one tab per ordinary related
+ * always first, then the object's field tabs, one tab per ordinary related
  * list, the Attachments tab,
  * the Approvals tab and the Timeline tab (the one stream, objectstack#27055:
  * field changes join it under its Changes filter, so there is no History
@@ -1236,17 +1234,15 @@ function synthTabs(
   // tab takes (the host draws the approval band and the meta line there).
   // Every group moved out leaves an overview of its tables and
   // an empty field body (`@objectstack/lint` warns of that declaration).
-  // objectstack#40473 — each long-text field (markdown / richtext / html) is
-  // drawn in a tab of its own (`longTextFieldTabs.ts`), so no field body
-  // draws it: the overview and the field tabs hide it, even where a group
-  // names it; the group keeps its other fields.
-  const longTextFields = longTextTabFields(def);
-  const longTextHidden = longTextFields.length > 0 ? longTextFields : undefined;
+  // objectstack#41400 — a long-text field (markdown / richtext / html) is
+  // drawn in its group like any other field: its type makes no tab. A field
+  // gets a tab of its own only where the object declares one, a `fieldTabs`
+  // entry naming the field's own group (above).
   // A field tab that takes only tables leaves every section where it was.
   const overviewChildren = !fieldTabs || !fieldTabs.tabs.some((tab) => tab.sections.length > 0)
-    ? bodyTablePlacement(def, options.sections, longTextHidden, bodies)
+    ? bodyTablePlacement(def, options.sections, undefined, bodies)
     : fieldTabs.overview.length > 0
-      ? bodyTablePlacement(def, fieldTabs.overview, longTextHidden, bodies)
+      ? bodyTablePlacement(def, fieldTabs.overview, undefined, bodies)
       : [componentNode('record:details', { sections: [] }), ...bodies];
   const items: any[] = [
     {
@@ -1255,8 +1251,6 @@ function synthTabs(
       children: overviewChildren,
     },
   ];
-  // objectstack#40473 — the long-text tabs lead, in field-definition order.
-  items.push(...buildLongTextTabItems(def));
   for (const tab of fieldTabs?.tabs ?? []) {
     // objectstack#41075 — the tab's body in its groups' order: each run of
     // field groups is one `record:details`, each placing group its table(s),
@@ -1264,7 +1258,7 @@ function synthTabs(
     const children: any[] = [];
     let run: Array<Record<string, any>> = [];
     const closeRun = () => {
-      if (run.length > 0) children.push(componentNode('record:details', { sections: run, hideFields: longTextHidden }));
+      if (run.length > 0) children.push(componentNode('record:details', { sections: run }));
       run = [];
     };
     for (const slot of tab.slots) {
@@ -1406,10 +1400,6 @@ function arrangeDeclaredTabs(
   const unlistedRelated = remainder !== -1 ? remainder : tail < names.length ? tail - 0.5 : unlisted;
   const rank = (tab: any): number | null => {
     const value = typeof tab?.value === 'string' ? tab.value : '';
-    // objectstack#40473 — a long-text field's tab is fixed at the front, as a
-    // field tab is (ruling 7535965032): no entry places it, and it leads
-    // every other tab, in field-definition order.
-    if (longTextTabFieldOf(value) !== undefined) return -2;
     // objectstack#37802 — a field tab is not a related list: no entry places
     // it, and it stays right after the overview, in declared order.
     if (value.startsWith(RECORD_PAGE_FIELD_TAB_PREFIX)) return -1;

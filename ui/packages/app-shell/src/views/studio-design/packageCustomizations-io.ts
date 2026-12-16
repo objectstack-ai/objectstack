@@ -25,11 +25,8 @@
  * without a request.
  */
 
-import {
-  GetPackageCustomizationsResponseSchema,
-  type GetPackageCustomizationsResponseParsed,
-} from '@objectstack/spec/api';
-import { isCustomizationPackage } from '@objectstack/spec/kernel';
+import type { GetPackageCustomizationsResponseParsed } from '@objectstack/spec/api';
+import { isCustomizationPackage } from '@objectstack/spec/browser-safe';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 
@@ -83,6 +80,8 @@ export async function fetchPackageCustomizations(baseId: string): Promise<Packag
     throw new Error(readEnvelopeFailureText(payload) ?? `HTTP ${res.status}`);
   }
   // The dispatcher envelope `{ success, data }`; the declaration is the `data`.
+  // #40029: the answer's schema loads with the answer, never on the first load.
+  const { GetPackageCustomizationsResponseSchema } = await import('../../specApiSchemas.js');
   const parsed = GetPackageCustomizationsResponseSchema.safeParse(payload?.data);
   if (!parsed.success) {
     throw new Error(`The customization read for '${baseId}' answered a body its declaration refuses.`);

@@ -17,7 +17,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ConsolePageHeader, DeveloperNamespaceGate } from '@object-ui/app-shell';
+import { ConsoleColumnPage, DeveloperNamespaceGate } from '@object-ui/app-shell';
 import { useObjectTranslation } from '@object-ui/i18n';
 import {
   Card,
@@ -144,19 +144,17 @@ function IntegrationsPageBody() {
   ];
 
   return (
-    <div>
-    {/* The console's one page header (objectui#12553), the one an object list,
-        a dashboard and the Approvals Inbox draw: icon chip, title, and the
-        subtitle beside the title from `sm` up, in one row across the page
-        above the padded body. Below `sm` the header hides the subtitle. */}
-    <ConsolePageHeader
+    // ADR-0167 D1 (objectstack#41436): a settings page is a column page, its
+    // title the one `h1` in a centred 720px column (a form); the bar names it.
+    <ConsoleColumnPage
       title={t('console.developer.integrations.title', { defaultValue: 'Integrations & APIs' })}
       subtitle={t('console.developer.integrations.subtitle', {
         defaultValue: 'Every object you build is instantly a REST API. Drive your app from code or an agent.',
       })}
       icon={<Plug className="h-4 w-4" />}
-    />
-    <div className="flex flex-col gap-6 p-4 sm:p-6">
+      width={720}
+      bodyClassName="flex flex-col gap-6"
+    >
       {/* Base URL */}
       <Card>
         <CardHeader className="pb-2">
@@ -293,7 +291,6 @@ function IntegrationsPageBody() {
           <pre className="overflow-x-auto rounded bg-muted p-3 font-mono text-xs leading-relaxed">{curl}</pre>
         </CardContent>
       </Card>
-    </div>
-    </div>
+    </ConsoleColumnPage>
   );
 }

@@ -21,12 +21,18 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 
+// The source under test reaches `import('@objectstack/lint')` and
+// `import('@objectstack/metadata-core')`: pay their loads at collection, never
+// inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+
 const state = vi.hoisted(() => {
   const metaList = vi.fn(async (_type: string) => [] as unknown[]);
   return { metaList, metadataClient: { list: metaList } };
 });
 
-vi.mock('@objectstack/spec/automation', async (importOriginal) => {
+vi.mock('@objectstack/spec/browser-safe', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   const sources = actual.APPROVER_VALUE_SOURCES as Record<string, unknown>;
   return {

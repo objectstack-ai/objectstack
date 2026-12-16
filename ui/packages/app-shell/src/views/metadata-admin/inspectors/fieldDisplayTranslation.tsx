@@ -38,7 +38,7 @@
  */
 
 import * as React from 'react';
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../../../assistant/assistantBus.js';
 import {
@@ -49,7 +49,7 @@ import {
   type AppMenuSaveDoors,
   type DeploymentLocales,
 } from '../../../layout/designModeMenuSave.js';
-import { draftReceiptVersion, isDraftVersionConflict } from '../draftVersionGuard.js';
+import { draftReceiptVersion, isDraftVersionConflict, loadDraftPinSchemas } from '../draftVersionGuard.js';
 import { t, tFormat, type SupportedLocale } from '../i18n.js';
 import { useStudioSaveEntry, type StudioSaveResult } from '../../studio-design/studioSaveBar.js';
 
@@ -163,7 +163,7 @@ export async function writeFieldTranslations(
   const layers = await doors.client.layered('translation', name, { packageId: target });
   const stored = holdsStoredApp(layers) ? storedItem(layers) : {};
   const body = { ...withFieldTranslations(stored, write.objectName, write.fields), name, locale: write.locale };
-  const pin = publishPinAt(layers);
+  const pin = publishPinAt(await loadDraftPinSchemas(), layers);
   let draftVersion: string | undefined;
   try {
     draftVersion = draftReceiptVersion(

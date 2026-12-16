@@ -66,7 +66,7 @@ import {
   type DashboardSaveTargetDoors,
 } from './runtime-metadata-persistence.js';
 import { inPlacePinFor, publishedPinAt } from './inPlacePublishPin.js';
-import type { DraftPin } from './metadata-admin/draftVersionGuard.js';
+import { type DraftPin, loadDraftPinSchemas } from './metadata-admin/draftVersionGuard.js';
 import { useStudioEntryGateRead } from '../hooks/useStudioDesignGate.js';
 import {
   designModeChangedElsewhere,
@@ -174,7 +174,7 @@ export async function openDashboardForEdit(
     let layers = at ? await client.layered('dashboard', name, at) : null;
     // objectstack#39372 — the read at the address the commit publishes to is
     // the published row the edit is composed over; a pair not listed yet holds none.
-    const publishPin = at ? publishedPinAt(layers) : ({ ifNoneMatch: '*' } as const);
+    const publishPin = at ? publishedPinAt(await loadDraftPinSchemas(), layers) : ({ ifNoneMatch: '*' } as const);
     let doc = authoredDoc(layers);
     if (!doc && target.kind === 'customization') {
       layers = await client.layered('dashboard', name, { packageId: target.base });
@@ -184,7 +184,7 @@ export async function openDashboardForEdit(
     // What the package ships, for the panels to restore an undone change from.
     const shipped = recordOf(layers?.code);
     // Studio's `noVersion`: no override declared yet, and no version to declare it at.
-    if (target.kind === 'customization' && dashboardSaveBody(doc, target) === null) {
+    if (target.kind === 'customization' && (await dashboardSaveBody(doc, target)) === null) {
       return { kind: 'refused', reason: 'no-version', detail: target.base };
     }
     return { kind: 'ready', target, doc, shipped, publishPin };
@@ -463,7 +463,7 @@ export async function commitStagedDashboard(
   staged: StagedDashboard,
   ctx: { client: DashboardEditClient; dataSource?: object | null; doors?: DashboardSaveTargetDoors; texts: DashboardCommitTexts },
 ): Promise<void> {
-  const body = dashboardSaveBody(staged.draft, staged.target);
+  const body = await dashboardSaveBody(staged.draft, staged.target);
   if (!body) throw new Error(ctx.texts.saveFailed);
   const target = await ensureDashboardSaveTarget(staged.target, ctx.doors);
   const outcome = await saveDashboardInPlace(name, body, target, {

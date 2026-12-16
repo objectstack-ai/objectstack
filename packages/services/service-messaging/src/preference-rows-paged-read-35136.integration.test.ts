@@ -169,6 +169,18 @@ const PREF = 'sys_notification_preference';
 const SYSTEM = { context: { isSystem: true } as ExecutionContext };
 const sys = (organization: string) => ({ context: { isSystem: true, tenantId: organization } as ExecutionContext });
 
+/**
+ * The budget of the real-driver case. It boots a better-sqlite3 FILE database
+ * and commits through fsync, about 15 calls (strace), inside the synchronous
+ * binding, so a stalled runner disk blocks the event loop and the 5 s default
+ * fires late or never. Measured: at most 1.3 s over 11 green scheduled CI
+ * runs; 7.5 s in run 49749441430, whose shard otherwise ran at a median 0.78x
+ * of the last green run; 500 ms injected per fsync reproduces the timeout and
+ * leaves the in-memory doubles above untouched. 60 s is the plugin-approvals
+ * per-describe precedent.
+ */
+const FILE_DATABASE_BUDGET_MS = 60_000;
+
 let dir: string | undefined;
 let ql: ObjectQL | undefined;
 
@@ -194,7 +206,7 @@ async function boot(): Promise<ObjectQL> {
     return engine;
 }
 
-describe('on a real SqlDriver database', () => {
+describe('on a real SqlDriver database', { timeout: FILE_DATABASE_BUDGET_MS }, () => {
     it('a recipient’s own mute and the organization default are found across pages; another organization’s row is not read', async () => {
         const engine = await boot();
         const users = ['u1', 'other1', 'other2', 'other3', 'other4', 'other5'];

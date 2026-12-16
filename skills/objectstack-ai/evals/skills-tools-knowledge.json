@@ -227,6 +227,28 @@
         "must_contain_any": [["delete", "Delete", "remove", "Remove"], ["permission set"], ["engines.protocol", "19.1.0"]],
         "must_not_contain": ["allowedUsers:", "audience:", "runAs:"]
       }
+    },
+    {
+      "id": 20,
+      "prompt": "Our helpdesk package's `helpdesk_ticket` object has `subject` (text), `details` (textarea), `status` (select: `new`, `open`, `escalated`, `closed`) and `ai_brief` (textarea). Build an agent `escalation_brief` that writes a three-line brief into `ai_brief` whenever an existing ticket's status changes to `escalated`, with nobody clicking anything, and that does not start again when someone edits the brief. Then say what this does on our self-hosted open-source server. None of the project's files are in this directory: write the files in your answer.",
+      "expected_output": "Writes a `defineAgent` named `escalation_brief` with a `label`, `instructions`, `writeBack: { object: 'helpdesk_ticket', field: 'ai_brief' }` and `trigger: { on: 'update', condition: \"previous.status != 'escalated' && record.status == 'escalated'\" }` (`on: 'write'` is also right when the condition guards `previous != null`, because `previous` is `null` on a create). Gives the trigger no object of its own: it watches the `writeBack` object, and a trigger with no `writeBack` is refused at build, publish and install. Adds nothing for the brief edit: an update that changed only the write-back field starts no run. Writes no flow, action or schedule to start the agent: none runs an agent. Says the open edition saves the trigger and runs nothing: a host (cloud / Enterprise) provides the runner, and the stack's `requires` lists `triggers` and, for the `condition`, `automation`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defineAgent", "escalation_brief", "writeBack", "previous.status"],
+        "must_contain_any": [["on: 'update'", "on: \"update\"", "\"on\": \"update\"", "on: 'write'", "on: \"write\"", "\"on\": \"write\""], ["runner", "host", "cloud", "Enterprise"]],
+        "must_not_contain": ["event: 'update'", "event: \"update\"", "\"event\": \"update\"", "triggerType: 'record-after-update'", "triggerType: \"record-after-update\"", "\"triggerType\": \"record-after-update\""]
+      }
+    },
+    {
+      "id": 21,
+      "prompt": "Two agents in our package watch `helpdesk_ticket`: `ticket_summary` writes `ai_summary` and `ticket_category` writes `ai_category`. Both declare `trigger: { on: 'write' }` with no condition. On our cloud environment one edit of a ticket by a support rep now sets off a long series of runs. Why, and what do we change on the agents? Also: the rep cannot read the ticket's `internal_notes` field. Does a triggered run read the ticket as that rep? None of the project's files are in this directory: answer from what is stated here.",
+      "expected_output": "Says each agent's answer is an update that changed a field other than the other agent's write-back field, so each answer starts the other agent: an update that changed nothing but an agent's own write-back field starts no run, and the chain's bounds stop only an agent's own write from starting it again and a chain past five runs. The cap is per chain and the rep's one edit starts a chain for each agent, so that edit costs up to ten runs, two chains of five, each ended by a refusal handed to the host, instead of running without end. Gives each trigger a `condition` the other agent's answer leaves false, for example a status transition read from `previous` and `record` on `on: 'update'`, or uses `on: 'create'` where one run per new ticket is meant; it invents no cap, rate or loop key on the agent: the cap is the platform's, not a key. Says a triggered run does not act as the rep who saved the record: it acts as the AI service account the host binds to the agent, with that account's grants, so whether it reads `internal_notes` is decided by that account's permission sets, and no key on the agent names a user to run as.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["condition"],
+        "must_contain_any": [["AI service account", "service account"], ["previous", "on: 'create'", "on: \"create\"", "\"on\": \"create\""]],
+        "must_not_contain": ["runAs:", "\"runAs\":", "maxRuns:", "\"maxRuns\":", "cooldown:", "\"cooldown\":"]
+      }
     }
   ]
 }

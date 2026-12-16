@@ -51,6 +51,7 @@ export const STUDIO_MENU_GROUP_ICONS: Readonly<
 export const STUDIO_MENU_ENTRY_LABEL_KEYS: Readonly<
   Record<Exclude<StudioMenuEntry["kind"], "type">, string>
 > = {
+  accessOverview: "engine.studio.menu.accessOverview",
   owd: "engine.studio.menu.owd",
   diagnostics: "engine.studio.menu.diagnostics",
   allTypes: "engine.studio.menu.allTypes",

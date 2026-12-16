@@ -3901,6 +3901,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.menu.collapse': 'Hide the menu',
   'engine.studio.menu.itemCount': '{count} items',
   'engine.studio.menu.owd': 'Default sharing',
+  'engine.studio.menu.accessOverview': 'Access overview',
   'engine.studio.menu.diagnostics': 'Diagnostics',
   'engine.studio.menu.environment': 'Positions and permissions',
   'engine.setup.accessDirectory.notAllowed': 'Opening this page needs the {capability} capability, the one App Studio asks.',

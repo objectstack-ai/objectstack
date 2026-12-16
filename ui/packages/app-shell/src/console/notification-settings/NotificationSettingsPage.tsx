@@ -77,7 +77,7 @@ import { getLazyFieldWidget } from '@object-ui/fields';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { SchemaRendererContext, useAdapter } from '@object-ui/react';
-import { PageHeader } from '../../layout/PageHeader.js';
+import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import {
   cellWrite,
   digestChoices,
@@ -197,19 +197,19 @@ export function NotificationSettingsPage() {
     [adapter, read, writeGranted],
   );
 
-  const header = (
-    <PageHeader
-      title={t('notificationSettings.title')}
-      subtitle={t('notificationSettings.subtitle')}
-      icon={<BellRing className="h-5 w-5" aria-hidden="true" />}
-    />
-  );
+  // ADR-0167 D1 / D3 (objectstack#41436) — a settings page is a column page:
+  // the frame draws the 44px bar and the page's `h1` in the centred column.
+  const frame = {
+    title: t('notificationSettings.title'),
+    subtitle: t('notificationSettings.subtitle'),
+    icon: <BellRing className="h-5 w-5" aria-hidden="true" />,
+    width: 960,
+  } as const;
 
   if (load.state !== 'read') {
     return (
-      <div data-testid="notification-settings-page">
-        {header}
-        <div className="p-4 sm:p-6">
+      <ConsoleColumnPage {...frame} data-testid="notification-settings-page">
+        <div>
           {load.state === 'loading' ? (
             <p className="text-sm text-muted-foreground" data-testid="notification-settings-loading">
               {t('notificationSettings.loading')}
@@ -220,7 +220,7 @@ export function NotificationSettingsPage() {
             </Alert>
           )}
         </div>
-      </div>
+      </ConsoleColumnPage>
     );
   }
 
@@ -247,9 +247,8 @@ export function NotificationSettingsPage() {
     topic.channels.find((c) => c.channel === channel);
 
   return (
-    <div data-testid="notification-settings-page">
-      {header}
-      <div className="space-y-6 p-4 sm:p-6">
+    <ConsoleColumnPage {...frame} data-testid="notification-settings-page">
+      <div className="space-y-6">
         {!writeGranted && (
           <Alert data-testid="notification-settings-read-only">
             <AlertDescription id={readOnlyReasonId}>{t('notificationSettings.readOnly')}</AlertDescription>
@@ -424,6 +423,6 @@ export function NotificationSettingsPage() {
 
         {apiFetch && prefs.channels.some((c) => c.channel === SLACK_CHANNEL) && <SlackLinkSection apiFetch={apiFetch} />}
       </div>
-    </div>
+    </ConsoleColumnPage>
   );
 }

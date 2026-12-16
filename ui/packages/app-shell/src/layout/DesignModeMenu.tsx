@@ -165,7 +165,7 @@ import {
 } from '@object-ui/layout';
 import type { NavigationItem } from '@object-ui/types';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { resolveI18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
 import { getIcon } from '../utils/getIcon.js';
 import { useMetadataClient } from '../views/metadata-admin/useMetadata.js';
 import { createTakenText } from '../views/runtimeCreateTaken.js';

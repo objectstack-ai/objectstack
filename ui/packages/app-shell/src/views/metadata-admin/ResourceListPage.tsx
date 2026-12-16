@@ -65,7 +65,7 @@ import { servedListColumns, valueAtPath, withExtraColumns, type ListColumns } fr
 import { buildPackageScopeOptions } from './package-scope.js';
 import { ENVIRONMENT_SCOPE_QUERY, isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
 import { useMetadataAreaHost } from './metadataAreaHost.js';
-import { customizationPackageId, isCustomizationPackage } from '@objectstack/spec/kernel';
+import { customizationPackageId, isCustomizationPackage } from '@objectstack/spec/browser-safe';
 import { CustomizationMark, usePackageCustomizations } from '../studio-design/CustomizationMark.js';
 import {
   customizationBaseOfRow,

@@ -57,7 +57,7 @@
  * (objectstack#37231), so only `lockSource: 'master'` refuses it.
  */
 import * as React from 'react';
-import { RECORD_LOCKS_MAX_RECORD_IDS } from '@objectstack/spec/api';
+import { RECORD_LOCKS_MAX_RECORD_IDS } from '@objectstack/spec/browser-safe';
 import {
   SchemaRendererContext,
   isRouteWithheld,

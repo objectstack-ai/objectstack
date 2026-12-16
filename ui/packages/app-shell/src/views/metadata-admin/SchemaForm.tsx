@@ -428,15 +428,102 @@ function repeaterItemSchema(
   schema: JsonSchema | undefined,
   value: unknown,
 ): JsonSchema {
-  if (!schema) return {};
+  const items = repeaterItemUnion(schema, value);
+  if (!items) return {};
+  const firstRow = Array.isArray(value) && value.length ? value[0] : undefined;
+  return (resolveUnionBranch(items, firstRow) ?? {}) as JsonSchema;
+}
+
+/**
+ * The repeater's item schema as DECLARED — the array branch's `items`, its own
+ * union (if any) left unresolved, so each row can resolve it for itself
+ * ({@link repeaterRowSchema}). `undefined` when the field declares no items.
+ */
+function repeaterItemUnion(
+  schema: JsonSchema | undefined,
+  value: unknown,
+): JsonSchema | undefined {
+  if (!schema) return undefined;
   const arrayBranch = resolveUnionBranch(
     schema,
     Array.isArray(value) ? value : [],
   );
   const items = arrayBranch?.items as JsonSchema | undefined;
-  if (!items || typeof items !== 'object') return {};
-  const firstRow = Array.isArray(value) && value.length ? value[0] : undefined;
-  return (resolveUnionBranch(items, firstRow) ?? {}) as JsonSchema;
+  return items && typeof items === 'object' ? items : undefined;
+}
+
+/** The one value a union member pins a key to (`const`, or a one-value `enum`). */
+function pinnedValue(node: unknown): { value: unknown } | undefined {
+  if (!node || typeof node !== 'object') return undefined;
+  const n = node as JsonSchema;
+  if ('const' in n) return { value: n.const };
+  if (Array.isArray(n.enum) && (n.enum as unknown[]).length === 1) return { value: (n.enum as unknown[])[0] };
+  return undefined;
+}
+
+/**
+ * The discriminator of a union item schema: the key every member pins to its
+ * own, distinct value (an app navigation item's `type`: `object` / `page` /
+ * `url` / …), with the values in declaration order. `undefined` when the item
+ * schema is no union, or no key tells its members apart.
+ */
+function unionDiscriminator(
+  items: JsonSchema | undefined,
+): { key: string; values: unknown[] } | undefined {
+  const members = items ? unionMembers(items) : undefined;
+  if (!members || members.length < 2) return undefined;
+  const firstProps = (members[0].properties ?? {}) as Record<string, unknown>;
+  for (const key of Object.keys(firstProps)) {
+    const values: unknown[] = [];
+    for (const m of members) {
+      const pin = pinnedValue((m.properties as Record<string, unknown> | undefined)?.[key]);
+      if (!pin || values.some((v) => v === pin.value)) break;
+      values.push(pin.value);
+    }
+    if (values.length === members.length) return { key, values };
+  }
+  return undefined;
+}
+
+/**
+ * The schema ONE repeater row renders against (objectstack#41504). A union item
+ * schema is resolved per row, never against the first row for all of them: a
+ * row whose discriminator names a member takes that member, any other row is
+ * scored as {@link resolveUnionBranch} scores it (an empty, new row lands on the
+ * first member). The discriminator's own control offers every member's value,
+ * so the row can be moved to another arm. A non-union item schema is returned
+ * as it is.
+ */
+function repeaterRowSchema(items: JsonSchema | undefined, row: unknown): JsonSchema {
+  if (!items) return {};
+  const members = unionMembers(items);
+  if (!members) return items;
+  const disc = unionDiscriminator(items);
+  const held =
+    disc && row != null && typeof row === 'object' && !Array.isArray(row)
+      ? (row as Record<string, unknown>)[disc.key]
+      : undefined;
+  const named = disc && held !== undefined
+    ? members.find((m) => pinnedValue((m.properties as Record<string, unknown>)[disc.key])?.value === held)
+    : undefined;
+  // A key held as `undefined` is no evidence: a new row carries every sub-field
+  // key of the member it was added from, unset.
+  const evidence =
+    row != null && typeof row === 'object' && !Array.isArray(row)
+      ? Object.fromEntries(Object.entries(row as Record<string, unknown>).filter(([, v]) => v !== undefined))
+      : row;
+  const resolved = (named
+    ? { ...items, ...named, oneOf: undefined, anyOf: undefined }
+    : resolveUnionBranch(items, evidence) ?? {}) as JsonSchema;
+  if (!disc) return resolved;
+  const props = (resolved.properties ?? {}) as Record<string, JsonSchema>;
+  const own = props[disc.key];
+  if (!own) return resolved;
+  const { const: _const, ...rest } = own;
+  return {
+    ...resolved,
+    properties: { ...props, [disc.key]: { ...rest, enum: disc.values } },
+  } as JsonSchema;
 }
 
 /**
@@ -1918,6 +2005,14 @@ function fieldHostId(path: string): string {
 
 /* ----- inner field row ---------------------------------------------------- */
 
+/**
+ * Set by a repeater row whose sub-fields were DERIVED from the item schema
+ * (objectstack#41504): every row drawn beneath it — the nested form of an
+ * object sub-field included — shows no schema description as help, only
+ * curated help.
+ */
+const NoSchemaHelpContext = React.createContext(false);
+
 function FieldRow({
   name,
   idPath,
@@ -1971,6 +2066,10 @@ function FieldRow({
 }) {
   const locale = useMetadataLocale();
   const hostScope = usePredicateScope();
+  // A derived repeater row's sub-fields (and what they nest) take no schema
+  // description as help: with no form declaring them it is the spec's
+  // `.describe()` prose, written for developers and English in every locale.
+  const helpFromSchema = !React.useContext(NoSchemaHelpContext);
   // `add10d8f9` — validation-display timing. `touched` flips on the first
   // focusout anywhere in this row (React's onBlur IS focusout, so it bubbles
   // out of every widget, including the composite ones that never emit a DOM
@@ -2004,7 +2103,7 @@ function FieldRow({
     prettify(name);
   const description =
     (fieldSpec?.helpText as string | undefined) ||
-    translateSchemaFieldHelp(name, schema?.description as string | undefined, locale);
+    translateSchemaFieldHelp(name, helpFromSchema ? (schema?.description as string | undefined) : undefined, locale);
   // This row's own path — its id, and the ancestor path every nested row this
   // field renders builds on (objectui#5062).
   const path = joinIdPath(idPath, name);
@@ -2394,14 +2493,17 @@ function FieldControl({
     // that object schema, so both the derived field list and `pickSubSchema`
     // (per-row controls) see real sub-schemas.
     const itemSchema = face.itemSchema;
+    const fieldsDeclared = Boolean(fieldSpec?.fields?.length);
     const fields =
-      fieldSpec?.fields?.length
-        ? fieldSpec.fields
+      fieldsDeclared
+        ? fieldSpec!.fields!
         : derivePropertyNames(itemSchema);
     return (
       <RepeaterField
         value={value}
         fields={fields}
+        fieldsDeclared={fieldsDeclared}
+        itemUnion={repeaterItemUnion(schema, value)}
         schema={{ ...schema, items: itemSchema }}
         readOnly={readOnly}
         widgetContext={widgetContext}
@@ -2477,7 +2579,7 @@ function FieldControl({
       // name is the outer field's, not theirs.
       <div className="rounded-md border border-border/40 bg-card/30 p-3" role="group" aria-labelledby={ariaLabelledBy}>
         <SchemaForm
-          schema={face.effective}
+          schema={unsetOptionalObject(value, required) ? { ...face.effective, required: undefined } : face.effective}
           value={(value as Record<string, unknown>) ?? {}}
           onChange={(v) => onChange(v)}
           issues={nestedIssues}
@@ -2496,6 +2598,7 @@ function FieldControl({
       <RepeaterField
         value={value}
         fields={derivePropertyNames(face.itemSchema)}
+        itemUnion={face.effective.items as JsonSchema | undefined}
         schema={{ ...face.effective, items: face.itemSchema }}
         readOnly={readOnly}
         widgetContext={widgetContext}
@@ -2854,6 +2957,19 @@ export function compositeWith(
   return next;
 }
 
+/**
+ * An OPTIONAL object field that holds nothing (objectstack#41504): absent, or
+ * an empty object. Its sub-fields are required only once the author fills the
+ * block in, so the nested form draws no required marker on them meanwhile — an
+ * empty navigation entry's Data Source block marking Provider / Read / Url `*`
+ * read as missing input on every row.
+ */
+function unsetOptionalObject(value: unknown, required: boolean | undefined): boolean {
+  if (required) return false;
+  if (isUnsetFieldValue(value)) return true;
+  return typeof value === 'object' && !Array.isArray(value) && Object.keys(value as object).length === 0;
+}
+
 /** True when an object node refuses `{}`: a required key whose property node carries no `default`. */
 export function emptyObjectRefused(schema: JsonSchema | undefined): boolean {
   const required = Array.isArray(schema?.required) ? (schema!.required as unknown[]) : [];
@@ -2960,6 +3076,8 @@ function RepeaterField({
   widget,
   ariaLabelledBy,
   idPath,
+  itemUnion,
+  fieldsDeclared,
   onChange,
 }: {
   value: unknown;
@@ -2980,12 +3098,67 @@ function RepeaterField({
    * id (objectui#5062).
    */
   idPath?: string;
+  /**
+   * The item schema as declared, its union unresolved
+   * ({@link repeaterItemUnion}). When it is a union each row resolves its own
+   * member ({@link repeaterRowSchema}); `schema.items` is only the first row's.
+   */
+  itemUnion?: JsonSchema;
+  /** `fields` was enumerated by the form, not derived from the item schema. */
+  fieldsDeclared?: boolean;
   onChange: (v: unknown) => void;
 }) {
   const locale = useMetadataLocale();
+  // The host shell's predicate scope, for each row's `visibleWhen` (above every
+  // early return below, so the hook order is stable).
+  const hostScope = usePredicateScope();
   const rows = Array.isArray(value) ? (value as Array<Record<string, unknown>>) : [];
   const specs = fields.map(normaliseField);
   const [openIdx, setOpenIdx] = React.useState<number | null>(null);
+  const unionRows = Boolean(itemUnion && unionMembers(itemUnion));
+  // The key that picks a union row's member (`type` on a navigation entry).
+  const disc = unionRows ? unionDiscriminator(itemUnion) : undefined;
+
+  /**
+   * What ONE row renders (objectstack#41504): its own item schema — the union
+   * member its own value selects, never the first row's — the sub-fields that
+   * member declares, and each sub-field's `visibleWhen` evaluated against THIS
+   * row's values. A derived sub-field takes its requirement from the row's
+   * schema (a required key with no `default`) and draws no schema description
+   * as help: that is the spec's developer prose, not author-facing help. A
+   * sub-field the form enumerated keeps its own `required` / `helpText`.
+   */
+  const rowView = (row: Record<string, unknown> | undefined) => {
+    const rowItems = (unionRows ? repeaterRowSchema(itemUnion, row) : (schema.items as JsonSchema | undefined)) ?? {};
+    const rowParent = { ...schema, items: rowItems } as JsonSchema;
+    const rowProps = (rowItems.properties ?? {}) as Record<string, JsonSchema>;
+    const rowRequired = Array.isArray(rowItems.required) ? (rowItems.required as string[]) : [];
+    const listed: FormFieldSpec[] = fieldsDeclared
+      ? specs.filter((s) => !unionRows || s.field in rowProps)
+      : derivePropertyNames(rowItems).map((f) => {
+          const node = rowProps[f];
+          const required = rowRequired.includes(f) && !(node && typeof node === 'object' && 'default' in node);
+          return required ? { field: f, required: true } : { field: f };
+        });
+    // The discriminator decides every other input the row shows, so it is
+    // drawn first rather than after the members' shared inputs.
+    const own = disc
+      ? [...listed.filter((s) => s.field === disc.key), ...listed.filter((s) => s.field !== disc.key)]
+      : listed;
+    const data = row ?? {};
+    const shown = own.flatMap((s) => {
+      const sub = pickSubSchema(rowParent, 'repeater', s.field);
+      const gate = rowGate(
+        fieldsDeclared ? readVisibility(s) : readVisibility(sub as { visibleWhen?: VisibilityPredicate }),
+        data,
+        hostScope,
+        data[s.field],
+        sub,
+      );
+      return gate === 'hidden' ? [] : [{ spec: s, sub, retained: gate === 'retained' }];
+    });
+    return { shown };
+  };
 
   // Default to card layout (one fieldset per row). `widget: 'grid'` opts
   // into compact inline-table layout for short, atomic sub-fields.
@@ -3008,8 +3181,24 @@ function RepeaterField({
   const cellId = (idx: number, field: string) => fieldHostId(joinIdPath(joinIdPath(idPath, idx), field));
   const columnHeaderId = (field: string) => `${fieldHostId(joinIdPath(idPath, field))}-col`;
 
+  /**
+   * Moving a union row to another member (its discriminator changed) keeps only
+   * the keys the NEW member declares: the old member's own keys (a page entry's
+   * `pageName` / `params`) are no longer drawn, so the row could not clear them,
+   * and a closed member refuses them at save. Switching back does not restore
+   * them.
+   */
   const update = (i: number, patch: Record<string, unknown>) => {
-    const next = rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r));
+    const next = rows.map((r, idx) => {
+      if (idx !== i) return r;
+      const merged = { ...r, ...patch };
+      const kind = disc && disc.key in patch ? patch[disc.key] : undefined;
+      // Only a value that names a member moves the row; anything else is merged.
+      if (!disc || kind === r?.[disc.key] || !disc.values.includes(kind)) return merged;
+      const member = repeaterRowSchema(itemUnion, { [disc.key]: kind });
+      const declared = (member.properties ?? {}) as Record<string, unknown>;
+      return Object.fromEntries(Object.entries(merged).filter(([k]) => k in declared));
+    });
     onChange(next);
   };
   const remove = (i: number) => onChange(rows.filter((_, idx) => idx !== i));
@@ -3134,10 +3323,17 @@ function RepeaterField({
                   {t('engine.repeater.empty', locale)}
                 </td></tr>
               )}
-              {rows.map((row, idx) => (
+              {rows.map((row, idx) => {
+                const cells = new Map(rowView(row).shown.map((c) => [c.spec.field, c]));
+                return (
                 <tr key={idx} className="border-t border-border/30 align-top">
-                  {specs.map((s) => {
-                    const sub = pickSubSchema(schema, 'repeater', s.field);
+                  {specs.map((col) => {
+                    // A column this row's member does not declare, or whose
+                    // `visibleWhen` is false for this row, is an empty cell.
+                    const cell = cells.get(col.field);
+                    if (!cell) return <td key={col.field} className="p-1.5" />;
+                    const { sub } = cell;
+                    const s = { ...col, required: col.required ?? cell.spec.required };
                     return (
                       <td key={s.field} className="p-1.5">
                         <FieldControl
@@ -3174,7 +3370,8 @@ function RepeaterField({
                     </td>
                   )}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -3197,8 +3394,12 @@ function RepeaterField({
       )}
       {rows.map((row, idx) => {
         const isOpen = openIdx === idx;
-        const summary = specs
-          .map((s) => row?.[s.field])
+        const { shown } = rowView(row);
+        // The discriminator leads the row but names no entry, so the summary
+        // skips it (a navigation row reads by its id, not by "page").
+        const summary = shown
+          .filter(({ spec }) => spec.field !== disc?.key)
+          .map(({ spec }) => row?.[spec.field])
           .find((v) => v != null && v !== '');
         return (
           <div key={idx} className="rounded-md border border-border/50 bg-muted/10">
@@ -3219,26 +3420,26 @@ function RepeaterField({
               )}
             </div>
             {isOpen && (
+              <NoSchemaHelpContext.Provider value={!fieldsDeclared}>
               <div className="p-3 space-y-3">
-                {specs.map((s) => {
-                  const sub = pickSubSchema(schema, 'repeater', s.field);
-                  return (
-                    <FieldRow
-                      key={s.field}
-                      name={s.field}
-                      idPath={joinIdPath(idPath, idx)}
-                      schema={sub}
-                      value={row?.[s.field]}
-                      required={Boolean(s.required)}
-                      readOnly={readOnly || s.readonly}
-                      fieldSpec={s}
-                      widgetContext={widgetContext}
-                      formData={row}
-                      onChange={(v) => update(idx, { [s.field]: v })}
-                    />
-                  );
-                })}
+                {shown.map(({ spec: s, sub, retained }) => (
+                  <FieldRow
+                    key={s.field}
+                    name={s.field}
+                    idPath={joinIdPath(idPath, idx)}
+                    schema={sub}
+                    value={row?.[s.field]}
+                    required={Boolean(s.required)}
+                    readOnly={readOnly || s.readonly}
+                    fieldSpec={s}
+                    widgetContext={widgetContext}
+                    formData={row}
+                    inactiveRetained={retained}
+                    onChange={(v) => update(idx, { [s.field]: v })}
+                  />
+                ))}
               </div>
+              </NoSchemaHelpContext.Provider>
             )}
           </div>
         );

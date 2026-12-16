@@ -7,7 +7,7 @@
  */
 
 import { errorCodeIs } from '@object-ui/types';
-import { EXTERNAL_ERROR_CODES } from '@objectstack/spec/shared';
+import { EXTERNAL_ERROR_CODES } from '@objectstack/spec/browser-safe';
 
 /**
  * True when the server refused a write because the object is read-only BY

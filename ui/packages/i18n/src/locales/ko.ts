@@ -602,6 +602,7 @@ const ko = {
       duplicateRow: "행 복제",
       removeRow: "행 삭제",
       columnHelp: "도움말",
+      untouchedHint: "흐리게 표시된 행은 편집하기 전까지 합계에 포함되지 않으며 저장되지도 않습니다.",
     },
   },
   table: {

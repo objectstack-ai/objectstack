@@ -256,6 +256,64 @@ export interface PositionObjectAccess {
   objects: PositionObjectAccessEntry[];
 }
 
+/** One position in {@link AccessOverview.positions}. */
+export interface AccessOverviewPosition {
+  /** The position's machine name. */
+  position: string;
+  /**
+   * How many people hold it in the organization, counted as
+   * {@link PositionGrantSummary.holderCount} is: `null` when the caller may not
+   * read the assignment rows, with no active organization, or when the read was
+   * truncated — never `0` for an unknown.
+   */
+  holderCount: number | null;
+}
+
+/** One object in {@link AccessOverview.objects}. */
+export interface AccessOverviewObject {
+  /** The object's machine name. */
+  object: string;
+  /**
+   * The positions in {@link AccessOverview.positions} whose holders may READ
+   * the object through that position alone — the objects
+   * {@link ISecurityService.describePositionObjectAccess} answers `allowRead`
+   * for, without `includeEveryone` — in that list's order.
+   */
+  positions: string[];
+  /**
+   * How many people read the object through a personal exception while
+   * holding none of {@link AccessOverviewObject.positions}. A personal
+   * exception is the grant {@link PermissionSetUsageSummary.directHolderCount}
+   * counts — a direct grant (ADR-0090 D6 `direct`) an administrator gave by
+   * hand, never one the platform maintains (`isSystemPermissionSetGrant`,
+   * objectstack#41281) — asked by the same one predicate in the same read, so
+   * a person reached only by a platform-maintained grant is in neither count
+   * and a person with a hand-given grant is in both. Members of the
+   * organization only; a platform administrator and an AI service account are
+   * not counted. `null` when the caller may not read the grant rows, with no
+   * active organization, or when a read came back at its limit — never `0`
+   * for an unknown.
+   */
+  exceptionHolderCount: number | null;
+}
+
+/** Return shape of {@link ISecurityService.describeAccessOverview}. */
+export interface AccessOverview {
+  /** The organization counted in: the caller's active one, `null` with none. */
+  organizationId: string | null;
+  /**
+   * Every position the overview lists, by name: the catalog's positions but
+   * `guest` (the anonymous principal) and `platform_admin` (who may always
+   * access everything, and is said so once rather than per object).
+   */
+  positions: AccessOverviewPosition[];
+  /**
+   * Every registered object whose package is enabled, plus any object a chip
+   * or an exception names, registered or not; by name.
+   */
+  objects: AccessOverviewObject[];
+}
+
 /**
  * How a permission set reaches a user, in {@link EffectivePermissionSet}. One
  * kind per channel through which the resolver enforcement uses
@@ -1147,8 +1205,8 @@ export interface ISecurityService {
    * access pages ask — or a system caller, and refuses anyone else before
    * reading anything (`PermissionDeniedError`, `403 PERMISSION_DENIED` at the
    * REST door); `setup.access` alone does not admit it. The answer lists
-   * every registered object the position reaches, including objects the
-   * caller's own registry read may withhold, so it is an access
+   * every object the position reaches, registered or not, including objects
+   * the caller's own registry read may withhold, so it is an access
    * administrator's read, not a catalog read. A name that names no position
    * is described like any other: no sets, no objects.
    *
@@ -1185,6 +1243,31 @@ export interface ISecurityService {
     permissionSets: readonly string[],
     context?: SecurityContext,
   ): Promise<PermissionSetUsageSummary[]>;
+
+  /**
+   * [#41282 ruling ①] The access overview: per object, which positions' holders
+   * may read it and how many other people read it through a grant of their
+   * own. Each position's objects are {@link describePositionObjectAccess}'s
+   * answer for it, computed by the same code, so a chip on the overview and
+   * the position page it opens cannot disagree.
+   *
+   * The counts disclose who holds what in the organization, so each is served
+   * only to a caller who may read the rows it counts (`sys_user_position` for
+   * holders, `sys_user_permission_set` for the exceptions); anyone else is told
+   * `null`. The overview itself admits exactly the callers
+   * {@link describePositionObjectAccess} admits — a holder of `studio.access`
+   * or a system caller — and refuses anyone else before reading anything
+   * (`403 PERMISSION_DENIED` at the REST door): it lists every object,
+   * registered or not, including objects the caller's own registry read may
+   * withhold.
+   *
+   * **THROWS on a read failure** — a grant or a count that could not be read is
+   * never reported as none or as `0`.
+   *
+   * **OPTIONAL, and absence is a defined state.** A consumer feature-detects
+   * and serves no overview at all, ⛔ never an empty one.
+   */
+  describeAccessOverview?(context?: SecurityContext): Promise<AccessOverview>;
 
   /**
    * [#3544] Whether `context` may EXPORT `object` — the user-level export axis

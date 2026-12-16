@@ -44,7 +44,7 @@
  * expression over one (`daysFromNow(record.amount + 1)`) is not.
  */
 
-import { NUMERIC_VALUE_TYPES } from '@objectstack/spec/data';
+import { NUMERIC_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 import { COMPREHENSION_MACRO_NAMES, type CelAstNode } from './cel-engine';
 import { rootMemberOf } from './relationship-traversal';
 import type { ExprSchemaHint, ExprValidationError } from './validate';

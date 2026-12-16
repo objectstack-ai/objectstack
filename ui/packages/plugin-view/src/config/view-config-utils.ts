@@ -11,7 +11,7 @@ import type { FilterBuilderOperator, FilterBuilderRowGroup, SortItem } from '@ob
 // the gate from its home in `@object-ui/core`, which `fields` re-exports
 // verbatim. One table, one dedupe set, no new package edge.
 import { builderRulesOfSpecFilter, isRetiredFieldType, reportRetiredFieldType } from '@object-ui/core';
-import { VIEW_FILTER_OPERATORS, VIEW_FILTER_OPERATOR_ALIASES } from '@objectstack/spec/ui';
+import { VIEW_FILTER_OPERATORS, VIEW_FILTER_OPERATOR_ALIASES } from '@objectstack/spec/browser-safe';
 import type { ViewFilterOperator } from '@objectstack/spec/ui';
 
 // ---------------------------------------------------------------------------

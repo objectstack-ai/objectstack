@@ -94,8 +94,11 @@
  * nothing to read.
  */
 
-import { anonymousFormIntakeSlug, formExplicitlyWithdraws } from '@objectstack/spec/ui';
-import { recordChangeTriggerHookEvents } from '@objectstack/spec/automation';
+import {
+  anonymousFormIntakeSlug,
+  formExplicitlyWithdraws,
+  recordChangeTriggerHookEvents,
+} from '@objectstack/spec/browser-safe';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { errorCodeIs } from '@object-ui/types';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
@@ -590,7 +593,7 @@ export async function switchPublicForm(
   if (target.kind === 'package') return saveAndPublishInPackage('form', row.name, switched, target.packageId, persist);
 
   // An installed app: this environment's customization, in the app's pair.
-  const declared = declaredOverrideOf(effective, target.base);
+  const declared = await declaredOverrideOf(effective, target.base);
   const override = declared ? effective : null;
   const base = isDoc(layers.code) ? layers.code : null;
   // The app ships the form switched off: no override re-opens it, so nothing is written.
@@ -609,7 +612,7 @@ export async function switchPublicForm(
       return 'restored';
     }
   }
-  const body = overrideDraftBody(switched, target.base, target.basedOn);
+  const body = await overrideDraftBody(switched, target.base, target.basedOn);
   if (body === null) throw new PublicFormSwitchRefusal('no-version', target.base);
   const saveTarget = await ensureDashboardSaveTarget(target, doors);
   if (saveTarget.kind !== 'customization') throw new PublicFormSwitchRefusal('no-package', target.base);

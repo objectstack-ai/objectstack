@@ -126,11 +126,10 @@ function Page() {
   });
 
   return (
-    <div style={{ display: 'flex', height: '100%', gap: 16, padding: 16 }}>
+    <div style={{ display: 'flex', height: '100%', gap: 16 }}>
       <div style={{ display: 'flex', width: '50%', flexDirection: 'column', gap: 12 }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: 18, fontWeight: 600, color: 'hsl(var(--foreground))' }}>Renewals Pipeline</h1>
-          <p style={{ marginTop: 2, fontSize: 14, color: 'hsl(var(--muted-foreground))' }}>Work the renewal book by lifecycle stage.</p>
+          <p style={{ margin: 0, fontSize: 14, color: 'hsl(var(--muted-foreground))' }}>Work the renewal book by lifecycle stage.</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           {STAGES.map((s) => (

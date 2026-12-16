@@ -120,7 +120,7 @@ const PAGES: Array<[string, Specifier[]]> = [
 describe('a settings action row draws its label once, on the button (objectui#12610)', () => {
   it.each(PAGES)('the %s page: every action label is on its button and nowhere else', async (namespace, specs) => {
     renderView(namespace, specs);
-    expect(await screen.findByText(`Page ${namespace}`)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: `Page ${namespace}` })).toBeInTheDocument();
 
     for (const spec of specs) {
       const label = spec.label as string;

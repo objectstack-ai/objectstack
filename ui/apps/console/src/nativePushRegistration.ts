@@ -41,7 +41,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ObjectStackClient } from '@objectstack/client';
-import { RegisterDeviceRequestSchema } from '@objectstack/spec/api';
 import { createAuthenticatedFetch, registerBeforeSignOut, useAuth } from '@object-ui/auth';
 import {
   NATIVE_PUSH_TOKEN_CHANGED_EVENT,
@@ -142,10 +141,12 @@ function platformOf(host: ObjectStackNative): 'ios' | 'android' | null {
  * reads the opaque `"null"`, and a host the spec's DNS-label pattern is
  * narrower than: an underscore (`http://my_svc:3000`) or a trailing dot
  * (`https://crm.example.com.`). The judge is the published request schema the
- * server parses the body with, so the two cannot disagree.
+ * server parses the body with, so the two cannot disagree; it loads on demand
+ * (#40029), as the registration it judges is sent after an await anyway.
  */
-export function registrationOrigin(location: Pick<Location, 'protocol' | 'origin'>): string | undefined {
+export async function registrationOrigin(location: Pick<Location, 'protocol' | 'origin'>): Promise<string | undefined> {
   if (location.protocol !== 'http:' && location.protocol !== 'https:') return undefined;
+  const { RegisterDeviceRequestSchema } = await import('./specApiSchemas');
   return RegisterDeviceRequestSchema.shape.origin.safeParse(location.origin).success ? location.origin : undefined;
 }
 
@@ -171,8 +172,8 @@ function syncRegistration(host: ObjectStackNative, userId: string, token: Native
     const record = readRecord();
     if (record && record.userId === userId && record.token === token.token && record.vendor === token.vendor) return;
     const deviceId = installIdOf(host) ?? (record?.userId === userId ? record.deviceId : undefined);
-    const origin = typeof window === 'undefined' ? undefined : registrationOrigin(window.location);
     try {
+      const origin = typeof window === 'undefined' ? undefined : await registrationOrigin(window.location);
       const answer = await pushClient().notifications.registerDevice({
         token: token.token,
         vendor: token.vendor,

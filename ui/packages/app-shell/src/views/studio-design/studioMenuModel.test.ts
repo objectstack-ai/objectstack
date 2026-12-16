@@ -79,7 +79,7 @@ describe('the menu groups (objectstack#36899, ADR-0084 amended)', () => {
       ui: ['type:view'],
       automation: ['type:flow'],
       system: ['diagnostics'],
-      security: ['type:permission', 'owd'],
+      security: ['accessOverview', 'type:permission', 'owd'],
       ai: ['type:agent'],
     });
     const entry = (key: string) => menu.flatMap((g) => g.entries).find((e) => e.key === key)!;
@@ -91,6 +91,8 @@ describe('the menu groups (objectstack#36899, ADR-0084 amended)', () => {
     expect(entry('diagnostics').to).toBe(`/studio/${PKG}/metadata/_diagnostics`);
     // objectstack#36905 — the overview's own route.
     expect(entry('owd').to).toBe(`/studio/${PKG}/owd`);
+    // objectstack#41283 — 访问总览, the Access group's first row, 常用.
+    expect(entry('accessOverview')).toMatchObject({ to: `/studio/${PKG}/access-overview`, tier: 'common' });
     // objectstack#37565 — no entry opens the cross-package leg's directory any more.
     expect(menu.flatMap((g) => g.entries).map((e) => e.kind)).not.toContain('environment');
     expect(menu.flatMap((g) => g.entries).some((e) => e.to.startsWith('/studio/~all/'))).toBe(false);
@@ -98,11 +100,12 @@ describe('the menu groups (objectstack#36899, ADR-0084 amended)', () => {
 
   // objectstack#37201 — rewritten on purpose: a group is drawn only where it holds an entry
   // (ADR-0084, amended 2026-11-25, §3.3). It was "a package draws all six groups, an empty one included".
+  // objectstack#41283 — rewritten on purpose: 访问总览 Access overview joins Access (常用, first).
   it('a package draws a group only where it holds an entry: with no type served, the groups of the entries that are not a type', () => {
     const menu = buildStudioMenu({ scope: studioMenuScope(PKG), types: [], counts: {} });
     expect(keysOf(menu)).toEqual({
       system: ['diagnostics'],
-      security: ['owd'],
+      security: ['accessOverview', 'owd'],
     });
   });
 
@@ -224,7 +227,7 @@ describe('the menu reads the placement table (objectstack#37201, ADR-0084 amende
       ui: ['type:app', 'type:page', 'type:dashboard', 'type:report', 'type:form', 'type:view', 'type:action'],
       automation: ['type:flow', 'type:job'],
       system: ['type:doc', 'type:book', 'type:email_template', 'diagnostics'],
-      security: ['type:permission', 'type:position', 'type:assignment_rule', 'owd'],
+      security: ['accessOverview', 'type:permission', 'type:position', 'type:assignment_rule', 'owd'],
       ai: ['type:agent', 'type:tool', 'type:skill'],
     });
   });
@@ -257,7 +260,7 @@ describe('the menu reads the placement table (objectstack#37201, ADR-0084 amende
       // objectstack#37087 — form is the last of 界面 UI's 常用 types, above the fold.
       ui: ['type:app', 'type:page', 'type:dashboard', 'type:report', 'type:form'],
       automation: ['type:flow'],
-      security: ['type:permission', 'type:position'],
+      security: ['accessOverview', 'type:permission', 'type:position'],
       ai: ['type:agent', 'type:tool', 'type:skill'],
     });
     // 平台 Platform holds no 常用 entry: its label is drawn inside the fold alone; AI holds no 高级 one here.
@@ -276,6 +279,7 @@ describe('the menu reads the placement table (objectstack#37201, ADR-0084 amende
       expect(e.key).toBe(`type:${e.type}`);
       // objectstack#41283 — on a package, 权限集 opens Access's own section.
       if (e.type === 'permission') expect(e.to).toBe(`/studio/${PKG}/access-sets`);
+      else if (e.type === 'position') expect(e.to).toBe(`/studio/${PKG}/access-positions`);
       else expect(e.to).toBe(`/studio/${PKG}/metadata/${e.type}?package=${PKG}`);
     }
   });
@@ -395,9 +399,11 @@ describe('the current entry (aria-current)', () => {
     expect(current(PKG, `/studio/${PKG}/bogus`)).toBeNull();
   });
 
-  it('Access\'s permission-set section, list and set alike, is the permission entry (objectstack#41283)', () => {
+  it('Access\'s permission-set and position sections are their types\' entries (objectstack#41283)', () => {
     expect(current(PKG, `/studio/${PKG}/access-sets`)).toBe('type:permission');
+    expect(current(PKG, `/studio/${PKG}/access-overview`)).toBe('accessOverview');
     expect(current(PKG, `/studio/${PKG}/access-sets?set=crm_rep&tab=admin`)).toBe('type:permission');
+    expect(current(PKG, `/studio/${PKG}/access-positions?position=crm_lead&tab=what`)).toBe('type:position');
   });
 
   // objectstack#37565 — rewritten on purpose: the leg's root redirects to Setup's directory, so no entry is it.

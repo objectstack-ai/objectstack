@@ -545,7 +545,7 @@ const APP_THEME_VARIABLES = `:root {
   --info-foreground: 0 0% 100%;
 
   /* Status pairs, light: a pale background and dark text */
-  --neutral-subtle: 240 16.7% 95.3%;
+  --neutral-subtle: 240 15.6% 91.2%;
   --neutral-subtle-foreground: 215.3 19.3% 34.5%;
   --info-subtle: 214.3 94.6% 92.7%;
   --info-subtle-foreground: 224.3 76.3% 48%;

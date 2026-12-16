@@ -278,15 +278,55 @@ describe('isInlineRowFormOffered', () => {
     expect(isInlineRowFormOffered({ inlineMode: 'form' })).toBe(true);
   });
 
-  it('in the `grid` factor, only when the form has more fields than the grid has columns', () => {
+  it('in the `grid` factor, only when some form field is missing from the columns, by name', () => {
     expect(isInlineRowFormOffered({ inlineMode: 'grid', formFields: ['a', 'b', 'c'], columns: [{ name: 'a' }, { name: 'b' }] })).toBe(true);
     expect(isInlineRowFormOffered({ inlineMode: 'grid', formFields: ['a', 'b'], columns: [{ name: 'a' }, { name: 'b' }] })).toBe(false);
+    expect(isInlineRowFormOffered({ inlineMode: 'grid', formFields: ['b', 'a'], columns: [{ name: 'a' }, { name: 'b' }] })).toBe(false);
     expect(isInlineRowFormOffered({ inlineMode: 'grid', formFields: ['a'], columns: [{ name: 'a' }, { name: 'b' }] })).toBe(false);
   });
 
-  it('with no form factor, the same count decides; an absent list counts as empty', () => {
+  it('equal counts do not hide a form field the grid lacks: a computed column stands in for no input', () => {
+    // The card's example: `total` is a computed column the row form leaves out,
+    // so three columns against three form fields still leave `notes` unentered.
+    expect(isInlineRowFormOffered({
+      inlineMode: 'grid',
+      formFields: ['qty', 'price', 'notes'],
+      columns: [{ name: 'qty' }, { name: 'price' }, { name: 'total' }],
+    })).toBe(true);
+    expect(isInlineRowFormOffered({
+      formFields: ['qty', 'price', 'notes'],
+      columns: [{ name: 'qty' }, { name: 'price' }, { name: 'total' }],
+    })).toBe(true);
+    // The same lists as the derivations hand them over, from one child.
+    const child = {
+      fields: {
+        order: { type: 'master_detail', reference: 'order' },
+        qty: { type: 'number' },
+        price: { type: 'currency' },
+        notes: { type: 'richtext' },
+        total: { type: 'formula', expression: 'qty * price' },
+      },
+    };
+    const formFields = deriveInlineRowFormFields(child, { relationshipField: 'order' });
+    expect(formFields).toEqual(['qty', 'price', 'notes']);
+    expect(isInlineRowFormOffered({ inlineMode: 'grid', formFields, columns: [{ name: 'qty' }, { name: 'price' }, { name: 'total' }] })).toBe(true);
+    // Fewer form fields than columns, one of them still missing from the grid.
+    expect(isInlineRowFormOffered({ inlineMode: 'grid', formFields: ['notes'], columns: [{ name: 'qty' }, { name: 'total' }] })).toBe(true);
+  });
+
+  it('reads a string entry as the name and an object entry by its `name`; an entry naming no field is skipped', () => {
+    expect(isInlineRowFormOffered({ formFields: ['a', 'b'], columns: ['a', 'b'] })).toBe(false);
+    expect(isInlineRowFormOffered({ formFields: [{ name: 'a' }, { name: 'b' }], columns: [{ name: 'a' }, 'b'] })).toBe(false);
+    expect(isInlineRowFormOffered({ formFields: [{ name: 'c' }], columns: ['a', 'b'] })).toBe(true);
+    expect(isInlineRowFormOffered({ formFields: [{ label: 'c' }, '', null, 7], columns: [] })).toBe(false);
+    // A column naming no field covers nothing.
+    expect(isInlineRowFormOffered({ formFields: ['a'], columns: [{ label: 'a' }, null] })).toBe(true);
+  });
+
+  it('with no form factor, the same name comparison decides; an absent list is empty', () => {
     expect(isInlineRowFormOffered({ formFields: ['a'], columns: [] })).toBe(true);
     expect(isInlineRowFormOffered({ formFields: ['a'] })).toBe(true);
+    expect(isInlineRowFormOffered({ formFields: ['a'], columns: [{ name: 'a' }] })).toBe(false);
     expect(isInlineRowFormOffered({ columns: [{ name: 'a' }] })).toBe(false);
     expect(isInlineRowFormOffered({})).toBe(false);
   });

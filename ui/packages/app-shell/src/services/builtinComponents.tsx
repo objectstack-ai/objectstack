@@ -24,7 +24,7 @@ import { CONNECTOR_CREDENTIALS_REF } from '../views/setup/connectorCredentials.j
 import { CONNECTOR_CONNECTIONS_REF } from '../views/setup/connectorConnections.js';
 import { PERMISSION_SET_ASSIGNMENT_REF, POSITION_HOLDERS_REF } from '../views/setup/peopleAssignments.js';
 import { RECYCLE_BIN_REF } from '../views/setup/recycleBin.js';
-import { ACCESS_DIRECTORY_REF } from '../views/setup/accessDirectoryRef.js';
+import { ACCESS_DIRECTORY_REF, ACCESS_OVERVIEW_REF } from '../views/setup/accessDirectoryRef.js';
 import { PUBLIC_FORMS_REF } from '../views/setup/publicFormsRef.js';
 import {
   isAggregatedViewContainer,
@@ -146,6 +146,9 @@ const PermissionSetAssignmentPage = lazyPage('permission set assignments', () =>
 );
 const AccessDirectoryPage = lazyPage('positions and permissions', () =>
   import('../views/setup/AccessDirectoryPage.js').then((m) => m.AccessDirectoryPage),
+);
+const AccessOverviewPage = lazyPage('access overview', () =>
+  import('../views/setup/accessOverview/AccessOverviewPage.js').then((m) => m.AccessOverviewPage),
 );
 const RecycleBinPage = lazyPage('recycle bin', () =>
   import('../views/setup/RecycleBinPage.js').then((m) => m.RecycleBinPage),
@@ -307,6 +310,18 @@ registerAppComponent({
   label: 'Positions and Permissions',
   source: '@object-ui/app-shell',
   component: AccessDirectoryPage,
+});
+
+/**
+ * Setup → Access & Sharing → Access Overview (objectstack#41282): per object,
+ * who can use it and who sees its records by default. The entry naming this
+ * ref is `@objectstack/platform-objects`' Setup navigation contribution.
+ */
+registerAppComponent({
+  ref: ACCESS_OVERVIEW_REF,
+  label: 'Access Overview',
+  source: '@object-ui/app-shell',
+  component: AccessOverviewPage,
 });
 
 /**

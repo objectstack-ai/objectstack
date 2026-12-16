@@ -20,6 +20,11 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { act, cleanup, render } from '@testing-library/react';
 import { useEffect, type ReactNode } from 'react';
 import { RegisterDeviceRequestSchema } from '@objectstack/spec/api';
+// The register request is judged by a schema module the registration loads with
+// `import()` (objectstack#40029). Importing it here loads it before any test, so
+// `settle()`'s fixed microtask flush measures the registration flow and not the
+// test runner's first, cold transform of that module.
+import '../specApiSchemas';
 import { AuthCtx, type AuthContextValue } from '../../../../packages/auth/src/AuthContext';
 import { useAuth } from '../../../../packages/auth/src/useAuth';
 import { resetBeforeSignOutForTests, runBeforeSignOut } from '../../../../packages/auth/src/beforeSignOut';
@@ -360,11 +365,11 @@ describe('unregistering the device this Console registered (objectstack#29042)',
 });
 
 describe('the origin a registration sends (objectstack#29042)', () => {
-  it('http and https send the page origin; an opaque origin sends none', () => {
-    expect(registrationOrigin({ protocol: 'https:', origin: 'https://crm.example.com' })).toBe('https://crm.example.com');
-    expect(registrationOrigin({ protocol: 'http:', origin: 'http://localhost:5180' })).toBe('http://localhost:5180');
-    expect(registrationOrigin({ protocol: 'about:', origin: 'null' })).toBeUndefined();
-    expect(registrationOrigin({ protocol: 'data:', origin: 'null' })).toBeUndefined();
+  it('http and https send the page origin; an opaque origin sends none', async () => {
+    await expect(registrationOrigin({ protocol: 'https:', origin: 'https://crm.example.com' })).resolves.toBe('https://crm.example.com');
+    await expect(registrationOrigin({ protocol: 'http:', origin: 'http://localhost:5180' })).resolves.toBe('http://localhost:5180');
+    await expect(registrationOrigin({ protocol: 'about:', origin: 'null' })).resolves.toBeUndefined();
+    await expect(registrationOrigin({ protocol: 'data:', origin: 'null' })).resolves.toBeUndefined();
   });
 });
 
@@ -374,11 +379,11 @@ describe('a host the origin pattern cannot carry still registers, with no origin
     (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL(pageUrl);
   });
 
-  it('an underscore host and a trailing-dot host send no origin; a normal host keeps its own', () => {
-    expect(registrationOrigin({ protocol: 'http:', origin: 'http://my_svc:3000' })).toBeUndefined();
-    expect(registrationOrigin({ protocol: 'https:', origin: 'https://crm.example.com.' })).toBeUndefined();
-    expect(registrationOrigin({ protocol: 'https:', origin: 'https://crm.example.com:8443' })).toBe('https://crm.example.com:8443');
-    expect(registrationOrigin({ protocol: 'http:', origin: 'http://10.0.0.7:3000' })).toBe('http://10.0.0.7:3000');
+  it('an underscore host and a trailing-dot host send no origin; a normal host keeps its own', async () => {
+    await expect(registrationOrigin({ protocol: 'http:', origin: 'http://my_svc:3000' })).resolves.toBeUndefined();
+    await expect(registrationOrigin({ protocol: 'https:', origin: 'https://crm.example.com.' })).resolves.toBeUndefined();
+    await expect(registrationOrigin({ protocol: 'https:', origin: 'https://crm.example.com:8443' })).resolves.toBe('https://crm.example.com:8443');
+    await expect(registrationOrigin({ protocol: 'http:', origin: 'http://10.0.0.7:3000' })).resolves.toBe('http://10.0.0.7:3000');
   });
 
   it.each([

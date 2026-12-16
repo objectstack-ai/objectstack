@@ -99,7 +99,7 @@ const OBJECTS: Record<string, { name: string; fields: Record<string, Record<stri
   },
   // Fully derived: a `vector` field is no grid cell but a form field, so the
   // derived form (qty, embedding) is wider than the derived grid (qty), and
-  // the smart default stays `grid`.
+  // the form factor is the default `grid` (no `inlineEdit` declared).
   po_vec: {
     name: 'po_vec',
     fields: {
@@ -181,23 +181,32 @@ describe('the per-row form reads the spec rule, not a copy of it (objectui#11428
     expect(deriveInlineRowFormFields).toHaveBeenCalledWith(schema, { relationshipField: 'po', exclude: ['price'] });
   });
 
-  it("deriveDetail's formFields and its smart default read the same answer, each arm the other's control", () => {
+  // objectstack#41410: the form factor is the declared one, else the grid, so
+  // it no longer reads the spec's form-field answer — a rich-text field in the
+  // row form leaves the grid, and the grid row still offers that form because
+  // the form draws the field the cells omit (`isInlineRowFormOffered`).
+  it("deriveDetail's formFields read the spec's answer, and its form factor reads none of it", () => {
     const schema = {
       name: 'po_memo',
       fields: {
         po: { type: 'master_detail', reference: 'po' },
         qty: { type: 'number' },
-        memo: { type: 'textarea' },
+        memo: { type: 'richtext' },
       },
     };
     const real = deriveDetail('po_memo', schema, 'po', { booleanLabel });
     expect(real.formFields).toStrictEqual(['qty', 'memo']);
-    expect(real.mode, 'a textarea in the form tips the smart default to `form`').toBe('form');
+    expect(real.columns.map((c) => c.name), 'the cells omit the rich-text field').toStrictEqual(['qty']);
+    expect(real.mode, 'a rich-text field in the form no longer tips the form factor').toBe('grid');
+    expect(
+      probe.realOffer({ inlineMode: real.mode, formFields: real.formFields, columns: real.columns }),
+      'the grid row still offers the full form, which draws the rich-text field',
+    ).toBe(true);
 
     vi.mocked(deriveInlineRowFormFields).mockReturnValue(['qty']);
     const stubbed = deriveDetail('po_memo', schema, 'po', { booleanLabel });
     expect(stubbed.formFields).toStrictEqual(['qty']);
-    expect(stubbed.mode, 'the spec dropped the textarea, so nothing tips it').toBe('grid');
+    expect(stubbed.mode).toBe('grid');
   });
 
   it('pass-through: each collection asks isInlineRowFormOffered with its resolved inlineMode, formFields and columns, and is offered the form as before', async () => {

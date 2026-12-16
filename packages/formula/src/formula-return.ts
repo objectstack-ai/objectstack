@@ -90,7 +90,8 @@
  * signature, not to the proof.
  */
 
-import { CurrencyConfigSchema, NUMERIC_VALUE_TYPES, type Field } from '@objectstack/spec/data';
+import { CurrencyConfigSchema, type Field } from '@objectstack/spec/data';
+import { NUMERIC_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 import { inferCelType, parseCelToAst, rewriteNullableTernary } from './cel-engine';
 import { inferExpressionType, type ExprInput } from './validate';
 

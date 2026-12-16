@@ -97,6 +97,7 @@ export const ar: TranslationData = {
         // the same case as the entry above; see `en.ts` (#31123).
         nav_scim_credentials: { label: 'بيانات اعتماد SCIM' },
         nav_api_keys: { label: 'مفاتيح API' },
+        nav_access_overview: { label: 'نظرة عامة على الوصول' },
         nav_access_directory: { label: 'المناصب والأذونات' },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left

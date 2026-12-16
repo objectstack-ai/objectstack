@@ -98,12 +98,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { DataSource, QueryParams } from '@object-ui/types';
 import type { FilterCondition } from '@objectstack/spec/data';
-import {
-  compileListViewGroupQuery,
-  compileListViewGroupRowsQuery,
-  type ListViewGroupHeaderRow,
-  type ListViewGroupQuerySource,
-} from '@objectstack/spec/ui';
+import { compileListViewGroupQuery, compileListViewGroupRowsQuery } from '@objectstack/spec/browser-safe';
+import type { ListViewGroupHeaderRow, ListViewGroupQuerySource } from '@objectstack/spec/ui';
 import { isExpandableFieldType, referencedRecordTitle } from '@object-ui/core';
 import { readLookupTargetDef } from './lookupGroupTargets';
 import { groupOrderByOf, serverSummaryOf, type GroupAggregationConfig, type UsableGroupingField } from './useGroupedData';

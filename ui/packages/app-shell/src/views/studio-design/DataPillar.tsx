@@ -26,7 +26,8 @@ import {
   readDraftChanges,
   type DraftChange,
 } from '@object-ui/data-objectstack';
-import { resolveI18nLabel, type I18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
+import type { I18nLabel } from '@objectstack/spec/ui';
 import { useStudioRightSlot } from './studioRightSlotState.js';
 import { TranslatedBeside, useTranslatedObjectLabel } from './translatedLabel.js';
 import { StudioInspector } from './StudioInspector.js';
@@ -107,7 +108,7 @@ import {
 } from '../metadata-admin/inspector-registry.js';
 import type { FormViewSpec } from '../metadata-admin/form-spec.js';
 import { useMetadataClient, useMetadataTypes } from '../metadata-admin/useMetadata.js';
-import { publishedPinOf, isPublishConflictKeptEditing, readDraftForSave, useDraftSaveGuard } from '../metadata-admin/DraftConflictDialog.js';
+import { publishedPinOf, isPublishConflictKeptEditing, readDraftForSave, useDraftSaveGuard, loadDraftPinSchemas } from '../metadata-admin/DraftConflictDialog.js';
 import {
   authoredObjectBuffer,
   authoredPublishedObject,
@@ -780,7 +781,9 @@ export function DataPillar({
         // to is answered it for a draft-only name too. The draft read stays
         // beside it for what only it carries: the version pin, the publish
         // verdict and the per-key provenance.
-        const [layRaw, draftRead] = await Promise.all([readLayers(), readDraft()]);
+        // The pin schemas load beside the reads, before the cancel check, so a
+        // load that is cancelled installs nothing (objectstack#40029).
+        const [layRaw, draftRead, pinSchemas] = await Promise.all([readLayers(), readDraft(), loadDraftPinSchemas()]);
         if (cancelled) return;
         // objectstack#29148 — an object draft the server refused to read is no
         // absence: no buffer is installed over it (see InterfacesPillar's leaf
@@ -841,7 +844,7 @@ export function DataPillar({
         // objectui#11773 — the next save is pinned to what the draft read served.
         recordObjRead('object', current.name, packageId, draftRead.pin);
         // objectstack#36601 — …and its publish to the published row the layers served.
-        recordObjPublished('object', current.name, packageId, publishedPinOf(layRaw));
+        recordObjPublished('object', current.name, packageId, publishedPinOf(pinSchemas, layRaw));
         // objectui#11272 — the buffer installed is clean, as every pillar's
         // is: an edit a period began while it was another object's is dropped
         // with it, never sent as this object's.
