@@ -20,6 +20,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { StrictAnyComponentSchema, safeValidateSchema } from '../zod/index.zod.js';
+import { RowTableColumnSchema } from '../zod/product-blocks.zod.js';
 
 const BINDING = { provider: 'api', read: { url: '/api/v1/cloud/home' }, path: 'data' };
 
@@ -181,15 +182,22 @@ describe('product-page block arms (objectui#12197)', () => {
       expect(safeValidateSchema(column({ format: 'badge' })).success).toBe(true);
     });
 
-    it('refuses a tone outside the five words, the alert severity `error` included', () => {
+    it('accepts each of the five tones and refuses any other word, the alert severity `error` included', () => {
+      const tones = (tone: string) => RowTableColumnSchema.safeParse({ path: 's', label: 'S', format: 'badge', tones: { a: tone } });
+      for (const tone of ['neutral', 'info', 'success', 'warning', 'danger']) expect(tones(tone).success, tone).toBe(true);
       for (const tone of ['error', 'destructive', 'green', '']) {
-        expect(safeValidateSchema(column({ format: 'badge', tones: { active: tone } })).success, tone).toBe(false);
+        const result = tones(tone);
+        expect(result.success, tone).toBe(false);
+        expect(result.error?.issues.map((issue) => issue.path.join('.')), tone).toEqual(['tones.a']);
       }
     });
 
-    it('refuses `tones` on a column that is not badge', () => {
-      expect(safeValidateSchema(column({ tones: { active: 'success' } })).success).toBe(false);
-      expect(safeValidateSchema(column({ format: 'enum', enum: { a: 'A' }, tones: { a: 'success' } })).success).toBe(false);
+    it('refuses `tones` on a column that is not badge, naming the key as read only there', () => {
+      for (const extra of [{}, { format: 'enum', enum: { a: 'A' } }]) {
+        const result = RowTableColumnSchema.safeParse({ path: 's', label: 'S', ...extra, tones: { a: 'success' } });
+        expect(result.success).toBe(false);
+        expect(result.error?.issues.map((issue) => [issue.code, issue.path.join('.')])).toEqual([['custom', 'tones']]);
+      }
     });
   });
 
