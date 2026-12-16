@@ -709,6 +709,22 @@ export class StorageServicePlugin implements Plugin {
           () => this.storage,
           ctx.logger,
           authorizeFileReference,
+          // [#41444] The i18n service, for the field label the anonymous-write
+          // refusal names in the caller's language and its `t`, the
+          // deployment's override of the refusal's sentence — resolved per
+          // refusal, as the not-visible refusal's translator above (ADR-0029
+          // D8: i18n may register after this plugin); none ⇒ the declared
+          // label in the catalog's sentence.
+          () => {
+            try {
+              const i18n = ctx.getService<II18nService>('i18n');
+              return i18n && typeof i18n.getLocales === 'function' && typeof i18n.getTranslations === 'function'
+                ? i18n
+                : undefined;
+            } catch {
+              return undefined;
+            }
+          },
         );
         // "Is anything still holding this tombstone?" for RECORD FILE-FIELD
         // HYDRATION (commit c3c72a4bc). The download path got this question in #10246;
