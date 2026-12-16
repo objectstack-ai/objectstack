@@ -366,6 +366,32 @@ describe('Automations — New similar on a flow (#28567)', () => {
 });
 
 /**
+ * objectstack-ai/objectstack#41229 — a disabled item takes no hover, so the
+ * reason in its `title` never shows: a reader who may not author flows reads
+ * it as text under the item, which names it as its description.
+ */
+describe('Automations — New similar: a disabled item says why without hover', () => {
+  it('a studio.access reader reads the capability sentence under the disabled item', async () => {
+    server.canAuthor = 'entry';
+    render(
+      <StudioEntryPermissionsProvider value={['studio.access']}>
+        <MemoryRouter initialEntries={[`/studio/${BASE}/metadata/flow/approval`]}>
+          <Routes>
+            <Route path="/studio/:pkg/metadata/flow/:name" element={<PackageRoute readOnlyIds={[BASE]} />} />
+          </Routes>
+        </MemoryRouter>
+      </StudioEntryPermissionsProvider>,
+    );
+    await openMenu();
+    const item = await screen.findByTestId('auto-item-new-similar');
+    expect(item).toHaveAttribute('data-disabled');
+    const reason = within(screen.getByRole('menu')).getByText(t('engine.edit.capabilityReadOnly', 'en'));
+    expect(reason).toBeVisible();
+    expect(item).toHaveAttribute('aria-describedby', reason.id);
+  });
+});
+
+/**
  * objectstack#29727 — the door names its sentence by a code (`data.noticeCode`,
  * `FLOW_CLONE_DISABLED_COPY`), so a zh screen shows the sentence in zh. The
  * wire `notice` stays the sentence for a code this console does not know, and
