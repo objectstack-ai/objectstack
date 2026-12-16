@@ -19,13 +19,17 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ExplainDecision } from '@objectstack/spec/security';
 import { accessOverviewCopy, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
 import { fill } from '../positions/positionsCopy.js';
 
-const SEED = JSON.parse(readFileSync(new URL('./explainSeedCases.fixture.json', import.meta.url), 'utf8')) as Record<
+// Seeded from this file (the DOM environment's `URL` is not node's, so no `new URL(rel, import.meta.url)`).
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SEED = JSON.parse(readFileSync(join(HERE, 'explainSeedCases.fixture.json'), 'utf8')) as Record<
   'position' | 'exception' | 'denied',
   ExplainDecision
 >;
