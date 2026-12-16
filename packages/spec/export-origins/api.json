@@ -1352,7 +1352,7 @@
     "VersioningConfigParsed": "src/api/versioning.zod.ts#VersioningConfigParsed (type)",
     "VersioningConfigSchema": "src/api/versioning.zod.ts#VersioningConfigSchema (const)",
     "VersioningStrategy": "src/api/versioning.zod.ts#VersioningStrategy (type)",
-    "WELL_KNOWN_CAPABILITY_KEYS": "src/api/discovery.zod.ts#WELL_KNOWN_CAPABILITY_KEYS (const)",
+    "WELL_KNOWN_CAPABILITY_KEYS": "src/api/well-known-capability-keys.ts#WELL_KNOWN_CAPABILITY_KEYS (const)",
     "WebSocketConfig": "src/api/websocket.zod.ts#WebSocketConfig (type)",
     "WebSocketConfigParsed": "src/api/websocket.zod.ts#WebSocketConfigParsed (type)",
     "WebSocketConfigSchema": "src/api/websocket.zod.ts#WebSocketConfigSchema (const)",

@@ -184,7 +184,7 @@ export async function openDashboardForEdit(
     // What the package ships, for the panels to restore an undone change from.
     const shipped = recordOf(layers?.code);
     // Studio's `noVersion`: no override declared yet, and no version to declare it at.
-    if (target.kind === 'customization' && dashboardSaveBody(doc, target) === null) {
+    if (target.kind === 'customization' && (await dashboardSaveBody(doc, target)) === null) {
       return { kind: 'refused', reason: 'no-version', detail: target.base };
     }
     return { kind: 'ready', target, doc, shipped, publishPin };
@@ -463,7 +463,7 @@ export async function commitStagedDashboard(
   staged: StagedDashboard,
   ctx: { client: DashboardEditClient; dataSource?: object | null; doors?: DashboardSaveTargetDoors; texts: DashboardCommitTexts },
 ): Promise<void> {
-  const body = dashboardSaveBody(staged.draft, staged.target);
+  const body = await dashboardSaveBody(staged.draft, staged.target);
   if (!body) throw new Error(ctx.texts.saveFailed);
   const target = await ensureDashboardSaveTarget(staged.target, ctx.doors);
   const outcome = await saveDashboardInPlace(name, body, target, {

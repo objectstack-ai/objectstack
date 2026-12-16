@@ -49,6 +49,7 @@ export * from './collection-item-owner-stamp';
 // and the paired `<base>.custom` package's identity rules and the closed
 // overridable-type list the doors read.
 export * from './override-declaration.zod';
+export * from './protection-field-keys';
 export * from './customization-package';
 // The read path's OWN annotations (`_diagnostics`, `_draft`) — the underscore
 // keys that, unlike the protection envelope above, must never survive back into

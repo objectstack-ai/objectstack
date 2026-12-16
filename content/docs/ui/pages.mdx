@@ -74,13 +74,20 @@ const homePage = {
 | Type | Description | Use Case |
 | :--- | :--- | :--- |
 | `record` | Tied to a specific object record | Custom detail pages |
-| `home` | Region page at the widest content width | Overviews and start pages |
-| `app` | Region page at app content width | Custom layouts |
-| `utility` | Region page at the narrowest content width, inline in the main column | Tools, settings, wizards |
+| `home` | Column region page | Overviews and start pages |
+| `app` | Column region page | Custom layouts |
+| `utility` | Column region page, inline in the main column | Tools, settings, wizards |
 | `list` | Record list/interface surface | Data-driven interface pages |
 
-`home`, `app` and `utility` render the same way — the page's regions, laid out by its
-`template` — and differ only in how wide the content runs. **A `home` page is not a landing
+`home`, `app` and `utility` render the same way, as **column pages** (ADR-0167): the page's
+title, description and regions, laid out by its `template`, sit in one centred column. The
+type does not choose the width; the blocks do. The column is 720px wide, or 960px when the
+page holds a table anywhere in its tree, a table in a hidden tab included. A `main` region
+declared `width: 'full'` is the one way out, and makes the page full-bleed. The page's
+`title` is the column's one `h1`, 24px semibold (20px below 768px), drawn first in the
+column; a titled `page:header` block takes its place. A source page (`kind: 'html'` or
+`'react'`) composes its own layout and keeps its type's width cap instead of the column.
+**A `home` page is not a landing
 declaration:** an app opens on its **first navigation item** (by `order`), so to make a page
 the one an app opens, put its navigation entry first; the root landing follows the app's own
 `isDefault`. A `utility` page is an ordinary inline page — there is no floating panel or

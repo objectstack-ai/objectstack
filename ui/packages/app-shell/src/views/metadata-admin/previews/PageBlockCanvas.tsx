@@ -22,6 +22,7 @@ import {
   cn,
   isPageRailRegion,
   pageBlockSpan,
+  pageColumnWidth,
   type PageBlockSpan,
   Popover,
   PopoverContent,
@@ -362,6 +363,11 @@ export function PageBlockCanvas({
   const readOnly = !onPatch;
   const { regions, shape } = React.useMemo(() => readRegions(draft), [draft]);
   const offer = React.useMemo(() => regionOffer(draft, regions), [draft, regions]);
+  // ADR-0167 D2 — the content column the page renderer draws this page in
+  // (720px, or 960px once it holds a table), read from the same table, so the
+  // designer's blocks sit at the width the page draws them; `null` keeps the
+  // designer's own width (a toolbar page, a full-width page).
+  const columnWidth = React.useMemo(() => pageColumnWidth(draft as never), [draft]);
 
   const selectedId = selection?.kind === 'block' ? String(selection.id) : null;
 
@@ -545,7 +551,13 @@ export function PageBlockCanvas({
 
   return (
     <div className="h-full overflow-auto bg-muted/20" onClick={handleBgClick}>
-      <div className="mx-auto max-w-3xl px-6 py-6 space-y-5" onClick={handleBgClick}>
+      <div
+        className={cn('mx-auto px-6 py-6 space-y-5', columnWidth === null && 'max-w-3xl')}
+        // The column's content box plus this wrapper's 24px on each side.
+        style={columnWidth === null ? undefined : { maxWidth: columnWidth + 48 }}
+        data-page-column={columnWidth ?? undefined}
+        onClick={handleBgClick}
+      >
         {regions.map((region, regionIdx) => (
           <RegionSection
             key={regionIdx}

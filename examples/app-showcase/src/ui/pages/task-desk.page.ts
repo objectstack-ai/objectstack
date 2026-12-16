@@ -27,11 +27,10 @@ function Page() {
   const afterWrite = () => { setEditId(null); setCreating(false); setReload((k) => k + 1); };
 
   return (
-    <div style={{ maxWidth: 1024, margin: '0 auto', padding: 32, display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
         <div>
-          <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.01em', color: 'hsl(var(--foreground))', margin: 0 }}>Task Desk</h1>
-          <p style={{ marginTop: 4, fontSize: 14, color: 'hsl(var(--muted-foreground))' }}>
+          <p style={{ margin: 0, fontSize: 14, color: 'hsl(var(--muted-foreground))' }}>
             Click a task's title to edit it in a <strong>drawer</strong>; create one in a <strong>modal</strong> — both render the platform's pre-styled <code>&lt;ObjectForm&gt;</code> overlay.
           </p>
         </div>

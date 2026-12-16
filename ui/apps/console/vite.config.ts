@@ -659,6 +659,8 @@ const workspaceAliases: Record<string, string> = {
 // entry the way the dev server does.
 const OPTIMIZE_DEPS_INCLUDE = [
   '@objectstack/spec',
+  // The zod-free entry most first-load spec readers import (#40029).
+  '@objectstack/spec/browser-safe',
   '@objectstack/spec/data',
   '@objectstack/spec/system',
   '@objectstack/spec/ui',
@@ -1691,7 +1693,7 @@ export default defineConfig({
             },
             {
               name: 'plugin-detail-core',
-              test: /[\\/]packages[\\/]plugin-detail[\\/]src[\\/](core|autoLayout|relatedListCompact|relatedListSort|relatedParentScope|queueClaim|ConcurrentUpdateDialog|useDetailTranslation|recordFieldAccess|useRecordEditable|useRelatedCounts|fieldChangeText|renderers[\\/](recordActivityFeed|fieldValuePlainText)|synth[\\/](relatedListEntry|relatedArrangement|buildDefaultPageSchema|longTextFieldTabs))\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-detail[\\/]src[\\/](core|autoLayout|relatedListCompact|relatedListSort|relatedParentScope|queueClaim|ConcurrentUpdateDialog|useDetailTranslation|recordFieldAccess|useRecordEditable|useRelatedCounts|fieldChangeText|renderers[\\/](recordActivityFeed|fieldValuePlainText)|synth[\\/](relatedListEntry|relatedArrangement|buildDefaultPageSchema))\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },

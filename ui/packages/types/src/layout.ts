@@ -1580,14 +1580,17 @@ export interface PageNodeSchema extends BaseSchema, Omit<SpecPage, (typeof PAGE_
    * {@link ContainerSchema}.
    *
    * `PageRenderer` takes its max-width class from {@link PageNodeSchema.pageType}
-   * through `getPageMaxWidth` and has no read for this key: through the real
+   * (the derived column or `getPageMaxWidth`) and has no read for this key: through the real
    * `SchemaRenderer` a page carrying `maxWidth: 'lg'` drew the same inner class
    * as the same page without it. `BaseSchema` is `.passthrough()`, so the value
    * was never refused, only KEPT.
    *
-   * The remedy is the two doors that already ship: {@link PageNodeSchema.pageType}
-   * sets the page's cap, and a narrower column is a `container` node in
-   * {@link PageNodeSchema.children} with its own `maxWidth`.
+   * The remedy is the doors that already ship: {@link PageNodeSchema.pageType}
+   * picks the width rule (a `utility`, `home` or `app` page draws a 720 / 960px
+   * column derived from its blocks, ADR-0167; a `record` or `list` page and a
+   * source page keep their type's cap), a `main` region declaring
+   * `width: 'full'` makes the page full width, and a narrower column is a
+   * `container` node in {@link PageNodeSchema.children} with its own `maxWidth`.
    *
    * `?: never` is the twin of `layout.zod.ts`'s `retirementTombstone` arm — the
    * pair is what `__tests__/zod-mirror-parity.test.ts` compares, and it is what

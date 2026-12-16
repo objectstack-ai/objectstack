@@ -29,7 +29,7 @@ import {
   GetPackageCustomizationsResponseSchema,
   type GetPackageCustomizationsResponseParsed,
 } from '@objectstack/spec/api';
-import { isCustomizationPackage } from '@objectstack/spec/kernel';
+import { isCustomizationPackage } from '@objectstack/spec/browser-safe';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 

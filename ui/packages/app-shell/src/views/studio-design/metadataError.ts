@@ -27,7 +27,7 @@ import {
 } from '@object-ui/data-objectstack';
 import { FlowSchema, resolveFlowTriggerKind } from '@objectstack/spec/automation';
 import { FieldSchema } from '@objectstack/spec/data';
-import { checkFieldCompleteness, FIELD_SUMMARY_WITHOUT_OPERATIONS } from '@objectstack/spec/kernel';
+import { checkFieldCompleteness, FIELD_SUMMARY_WITHOUT_OPERATIONS } from '@objectstack/spec/browser-safe';
 import {
   ActionSchema,
   DashboardSchema,
