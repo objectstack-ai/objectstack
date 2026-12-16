@@ -1887,6 +1887,7 @@ describe('GridField — an untouched line reads as not counted until its first e
     fireEvent.change(screen.getAllByLabelText('Description')[1], { target: { value: 'Hotel' } });
     rerender(<GridField value={onChange.mock.lastCall![0]} onChange={onChange} field={amountColumns} newRowValues={{ amount: 10 }} />);
     [first, second] = lineRows(container);
+    expect(mutedCells(first)).toHaveLength(0);
     expect(mutedCells(second)).toHaveLength(0);
     expect(screen.queryByTestId('line-items-untouched-hint')).toBeNull();
     expect(screen.getByTestId('line-items-total').textContent).toBe('20');
