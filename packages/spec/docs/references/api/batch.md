@@ -20,8 +20,8 @@ Industry alignment: Salesforce Bulk API, Microsoft Dynamics Bulk Operations
 ## TypeScript Usage
 
 ```typescript
-import { BatchConfigSchema, BatchOperationResultSchema, BatchOperationType, BatchOptionsSchema, BatchRecordSchema, BatchUpdateRequestSchema, BatchUpdateResponseSchema, CrossObjectBatchDroppedFieldsSchema, CrossObjectBatchOperationSchema, CrossObjectBatchRequestSchema, CrossObjectBatchResponseSchema, DeleteManyRequestSchema, UpdateManyRecordSchema, UpdateManyRequestSchema } from '@objectstack/spec/api';
-import type { BatchConfig, BatchOperationResult, BatchOperationType, BatchOptions, BatchRecord, BatchUpdateRequest, BatchUpdateResponse, CrossObjectBatchDroppedFields, CrossObjectBatchOperation, CrossObjectBatchRequest, CrossObjectBatchResponse, DeleteManyRequest, UpdateManyRecord, UpdateManyRequest } from '@objectstack/spec/api';
+import { BatchConfigSchema, BatchOperationResultSchema, BatchOperationType, BatchOptionsSchema, BatchRecordSchema, BatchUpdateRequestSchema, BatchUpdateResponseSchema, CrossObjectBatchDroppedFieldsSchema, CrossObjectBatchOperationSchema, CrossObjectBatchRequestSchema, CrossObjectBatchResponseSchema, DeleteManyRequestSchema, MatchFieldsSchema, UpdateManyRecordSchema, UpdateManyRequestSchema } from '@objectstack/spec/api';
+import type { BatchConfig, BatchOperationResult, BatchOperationType, BatchOptions, BatchRecord, BatchUpdateRequest, BatchUpdateResponse, CrossObjectBatchDroppedFields, CrossObjectBatchOperation, CrossObjectBatchRequest, CrossObjectBatchResponse, DeleteManyRequest, MatchFields, UpdateManyRecord, UpdateManyRequest } from '@objectstack/spec/api';
 
 // Validate data
 const result = BatchConfigSchema.parse(data);
@@ -125,7 +125,7 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | :--- | :--- | :--- | :--- |
 | **id** | `string` | optional | Record ID (required for update/delete) |
 | **data** | `Record<string, any>` | optional | Record data (required for create/update/upsert) |
-| **externalId** | `string` | optional | External ID for upsert matching |
+| **externalId** | `never` | optional | [REMOVED] `records[].externalId` was removed from the batch request in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — it was never read: an upsert row carrying it was matched by `id` alone, so a second send of the same key was refused as a duplicate instead of updating the record. Delete the key, and name the fields that identify the record once, on the request: `matchFields: ['erp_ref']` beside `operation: 'upsert'`, with each row carrying that field's value in its `data`. |
 
 
 ---
@@ -137,8 +137,9 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **operation** | `Enum<'create' \| 'update' \| 'upsert' \| 'delete'>` | ✅ | Type of batch operation |
-| **records** | `{ id?: string; data?: Record<string, any>; externalId?: string }[]` | ✅ | Array of records to process (server caps the count — see batch.maxBatchSize) |
+| **records** | `{ id?: string; data?: Record<string, any> }[]` | ✅ | Array of records to process (server caps the count — see batch.maxBatchSize) |
 | **options** | `{ atomic?: boolean; returnRecords?: boolean; continueOnError?: boolean }` | optional | Batch operation options |
+| **matchFields** | `string[] \| string[][]` | optional | Upsert only: the fields that identify an existing record, so a row is matched by its own values instead of by `id` (an ERP reference, an email, a code). The import's shape: one key set (`['erp_ref']`), or an ordered list of key sets (`[['erp_ref'], ['email']]`), where each row is matched by the first set whose fields are all non-blank in its `data`, and only by that set. The lookup runs as the caller: a record the caller cannot read is not a match, so that row is created (on a unique key it then gets the duplicate refusal a plain create gets), and a key field the caller cannot read fails the row. One match updates it, no match creates the row, two or more fail the row with `AMBIGUOUS_MATCH`; rows of one request that carry the same key all fail with `DUPLICATE_MATCH_KEY`, and a row blank on every key set fails with `BLANK_MATCH_KEY`. Only within the caller's organization. A key naming a field that holds a list or a structured value is refused with `400 INVALID_REQUEST` before any row. Refused with any other `operation`, and on a row that also carries `id`. Absent: upsert matches by `id`, as before. |
 
 ### Nested Shape: `BatchUpdateRequest.records[number]`
 
@@ -146,7 +147,7 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | :--- | :--- | :--- | :--- |
 | **id** | `string` | optional | Record ID (required for update/delete) |
 | **data** | `Record<string, any>` | optional | Record data (required for create/update/upsert) |
-| **externalId** | `string` | optional | External ID for upsert matching |
+| **externalId** | `never` | optional | [REMOVED] `records[].externalId` was removed from the batch request in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — it was never read: an upsert row carrying it was matched by `id` alone, so a second send of the same key was refused as a duplicate instead of updating the record. Delete the key, and name the fields that identify the record once, on the request: `matchFields: ['erp_ref']` beside `operation: 'upsert'`, with each row carrying that field's value in its `data`. |
 
 ### Nested Shape: `BatchUpdateRequest.options`
 
@@ -303,6 +304,27 @@ A cross-object batch strip event: dropped fields plus the operation index
 | **returnRecords** | `boolean` | optional (default: `false`) | If true, return full record data in response |
 | **continueOnError** | `boolean` | optional (default: `false`) | If true (and atomic=false), continue processing remaining records after errors. Default false: the first failure ENDS the run — records before it stay written (nothing is rolled back on this arm), and every record after it is reported `errors[0].code` NOT_ATTEMPTED rather than omitted, so `results` always covers all `total` records and `succeeded + failed === total`. |
 | **validateOnly** | `never` | optional | [REMOVED] `options.validateOnly` was removed from BatchOptions in @objectstack/spec 17.0.0. It was never implemented: the batch surfaces persisted regardless, so a "dry-run" would have silently executed. There is no dry-run today — drop the key. If you need to preview a batch without writing, open an issue so it can be designed (no-commit cascade / constraint semantics) and reintroduced as a flag that actually holds. |
+
+
+---
+
+## MatchFields
+
+### Union Options
+
+This schema accepts one of the following structures:
+
+#### Option 1
+
+Type: `string[]`
+
+---
+
+#### Option 2
+
+Type: `string[][]`
+
+---
 
 
 ---

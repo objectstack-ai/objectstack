@@ -324,6 +324,7 @@
     "api/MarkAllNotificationsReadResponse",
     "api/MarkNotificationsReadRequest",
     "api/MarkNotificationsReadResponse",
+    "api/MatchFields",
     "api/MePermissionsAnonymousResponse",
     "api/MePermissionsAuthenticatedResponse",
     "api/MePermissionsResponse",
