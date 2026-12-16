@@ -11,7 +11,7 @@
  * objectstack#41436): a Setup settings page draws the console page header as
  * its 44px bar, whose name is plain text, and the page's one `h1` first in a
  * centred 720px or 960px column, with the description under it. A phone
- * draws no bar; the page's actions sit beside the title there. Inside Setup
+ * draws no bar; the page's actions sit under the title there. Inside Setup
  * too, the frame wins over the header's Setup posture, which stays for
  * Setup's list pages.
  *
@@ -111,7 +111,7 @@ describe('the hand-built column page frame (objectstack#41436)', () => {
     expect(screen.getByTestId('frame')).toHaveAttribute('data-page-column', '960');
   });
 
-  it('a phone draws no bar; the actions sit beside the title (ADR-0167 D7)', () => {
+  it('a phone draws no bar; the actions sit in the title block, under the title (ADR-0167 D7)', () => {
     stubViewport(true);
     const { onRefresh } = mount();
     expect(screen.queryByTestId('page-header')).toBeNull();

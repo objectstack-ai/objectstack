@@ -925,7 +925,7 @@ export function SettingsView() {
         </Card>
       ) : null}
 
-      <div className="mt-6 divide-y" ref={fieldListRef}>
+      <div className="mt-6 divide-y first:mt-0" ref={fieldListRef}>
         {manifest.specifiers
           .filter((spec) => evalVisibility(spec.visible, liveValues))
           .map((spec, idx) => {

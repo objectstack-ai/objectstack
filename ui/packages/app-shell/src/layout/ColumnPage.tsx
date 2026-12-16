@@ -31,7 +31,8 @@
  *   `.page-title` stylesheet rule the page renderer uses. No page writes an
  *   `h1` of its own (ADR-0167 D3, "A hand-built column page").
  * - A phone draws no bar (ADR-0167 D7): the title is the page's only name,
- *   and the page's actions sit beside it.
+ *   and the page's actions sit in a row under its description, so the title
+ *   keeps the column's whole width.
  * - A record list is a toolbar page and does not use this frame: Setup's
  *   list pages keep the console page header's Setup posture (ADR-0167 D1).
  *
@@ -123,17 +124,15 @@ export function ColumnPage({
       <div className="w-full p-4 md:p-6">
         <div className={cn('mx-auto w-full space-y-6', width === 960 ? 'max-w-240' : 'max-w-180')}>
           <div className="space-y-1" data-page-title-block="">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-                {/* ADR-0167 D3 — the page's one `h1`, first in the column. */}
-                <h1 className="page-title min-w-0 break-words text-foreground">{title}</h1>
-                {badge}
-              </div>
-              {phone && (refresh || actions || foldedActions) ? (
-                <PhoneActions refresh={refresh} actions={foldedActions ?? actions} />
-              ) : null}
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              {/* ADR-0167 D3 — the page's one `h1`, first in the column. */}
+              <h1 className="page-title min-w-0 break-words text-foreground">{title}</h1>
+              {badge}
             </div>
             {description}
+            {phone && (refresh || actions || foldedActions) ? (
+              <PhoneActions refresh={refresh} actions={foldedActions ?? actions} />
+            ) : null}
           </div>
           <div className={bodyClassName}>{children}</div>
         </div>
@@ -144,9 +143,10 @@ export function ColumnPage({
 }
 
 /**
- * A phone draws no bar (ADR-0167 D7), so the page's actions sit beside its
- * title: the refresh icon, then the folded face when the page offers one (a
- * phone's column is too narrow for the unfolded one), else the actions.
+ * A phone draws no bar (ADR-0167 D7), so the page's actions sit in a row
+ * under its title and description: the refresh icon, then the folded face
+ * when the page offers one (a phone's column is too narrow for the unfolded
+ * one), else the actions.
  */
 function PhoneActions({
   refresh,
@@ -156,7 +156,7 @@ function PhoneActions({
   actions: React.ReactNode;
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-1.5" data-testid="column-page-actions">
+    <div className="flex flex-wrap items-center gap-1.5 pt-2" data-testid="column-page-actions">
       {refresh ? <PageHeaderRefresh refresh={refresh} /> : null}
       {actions}
     </div>
