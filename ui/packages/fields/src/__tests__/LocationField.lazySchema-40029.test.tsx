@@ -87,7 +87,27 @@ describe('LocationField before its schema has loaded (objectstack#40029)', () =>
     // accepted pair is emitted once.
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith({ lat: 30, lng: 120 });
-    expect(onInvalid.mock.calls.filter(([m]) => m != null)).toEqual([]);
+    expect(onInvalid.mock.calls.filter(([m]) => m != null && !/still loading/.test(m))).toEqual([]);
+    expect(onInvalid).toHaveBeenLastCalledWith(null);
+  });
+
+  it('holds the form as invalid while a typed pair waits to be judged, so no submit passes it', async () => {
+    const { open } = gatedSchemas();
+    const { LocationField } = await import('../widgets/LocationField');
+    const onChange = vi.fn();
+    const onInvalid = vi.fn();
+    render(<LocationField field={field} value={{ lat: 10, lng: 20 }} onChange={onChange} onInvalidInputChange={onInvalid} />);
+    fireEvent.change(latitudeBox(), { target: { value: '30, 120' } });
+    await settle();
+    // Waiting: the host holds an invalid-input verdict, which refuses submit
+    // the way a refused pair does, and the stored value has not moved.
+    expect(onInvalid).toHaveBeenLastCalledWith(expect.stringMatching(/still loading/));
+    expect(onChange).not.toHaveBeenCalled();
+    open();
+    await settle();
+    // Judged: the verdict is withdrawn and the pair is emitted.
+    expect(onInvalid).toHaveBeenLastCalledWith(null);
+    expect(onChange).toHaveBeenCalledWith({ lat: 30, lng: 120 });
   });
 });
 

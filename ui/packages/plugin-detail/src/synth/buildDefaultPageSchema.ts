@@ -23,9 +23,15 @@
  * the existing DetailView output.
  */
 
-import { deriveFieldGroupLayout, isRecordPageBuiltinTab, readRelatedListsArrangement, relatedListEntryName, relatedListsRemainderIndex, type RecordPageBuiltinTab } from '@objectstack/spec/data';
-import { RECORD_HIGHLIGHTS_MAX } from '@objectstack/spec/browser-safe';
-import type { SelectOptionKind, ServiceObject } from '@objectstack/spec/data';
+import {
+  RECORD_HIGHLIGHTS_MAX,
+  deriveFieldGroupLayout,
+  isRecordPageBuiltinTab,
+  readRelatedListsArrangement,
+  relatedListEntryName,
+  relatedListsRemainderIndex,
+} from '@objectstack/spec/browser-safe';
+import type { RecordPageBuiltinTab, SelectOptionKind, ServiceObject } from '@objectstack/spec/data';
 import { detectStatusField } from '@object-ui/types';
 import { resolveNameField } from '@object-ui/core';
 import { inferDetailColumns } from '../autoLayout';

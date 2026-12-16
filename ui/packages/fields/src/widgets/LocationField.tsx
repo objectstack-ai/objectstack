@@ -488,6 +488,10 @@ export function LocationField({
    * this card did not give it one.
    */
   const [refusalError, setRefusalError] = useState<string | null>(null);
+  // A typed pair waiting on the schema load to be judged (#40029). Reported to
+  // the host as invalid input until it is judged, so no submit can pass the
+  // previous value while the box shows a pair nobody has checked yet.
+  const [pendingCheck, setPendingCheck] = useState(false);
   // objectui#6755 — the two keyed arms below read their sentences from the
   // package's locale channel. Called with the other hooks, ABOVE the readonly
   // early return, so hook order is the same on both branches.
@@ -545,7 +549,12 @@ export function LocationField({
    * when the field turns readonly, and on unmount — the date picker's pattern
    * for the same channel.
    */
-  const invalidMessage = readonly ? null : refusalError;
+  const invalidMessage = readonly
+    ? null
+    : refusalError
+      ?? (pendingCheck
+        ? t('fields.location.refusedRange', { detail: 'the location rules are still loading' })
+        : null);
   const reportInvalid = useRef(onInvalidInputChange);
   useEffect(() => {
     reportInvalid.current = onInvalidInputChange;
@@ -580,6 +589,7 @@ export function LocationField({
   const applyDraft = (text: string) => {
     // Every edit supersedes a range verdict still waiting on the schema load.
     const edit = ++judged.current;
+    setPendingCheck(false);
     // The box keeps what was typed — including text about to be refused, which
     // is the only thing the diagnostic below can point at (objectui#6716).
     setDraft(text);
@@ -623,6 +633,7 @@ export function LocationField({
     // judged since (`judged`), so a stale verdict never overwrites a newer one.
     const settle = (schemas: SpecDataValueSchemas) => {
       if (judged.current !== edit) return;
+      setPendingCheck(false);
       if (isSpecAcceptedLocation(schemas, emitted)) {
         setRefusalError(null);
         onChange(emitted);
@@ -637,9 +648,11 @@ export function LocationField({
       settle(loaded);
       return;
     }
+    setPendingCheck(true);
     loadSpecDataValueSchemas().then(settle, () => {
       // The pair cannot be judged, so it is not emitted: refused, and said.
       if (judged.current !== edit) return;
+      setPendingCheck(false);
       setRefusalError(
         t('fields.location.refusedRange', { detail: 'the location rules could not be loaded; edit the value to try again' }),
       );
