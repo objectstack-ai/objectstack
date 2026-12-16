@@ -649,8 +649,10 @@ export type InlineMode = 'grid' | 'form';
  * form factor is never inferred from the child's shape: a smart default that
  * turned the grid into a per-row dialog once a child gained a long-text field
  * or a ninth field changed the parent's entry form behind the author's back
- * (objectstack#41410, ruling Q2 of 7732150933 on objectstack#41407:
- * 「这种还是应该以主动声明为准」). Under the default a long-text field stays
+ * (objectstack#41410, ruling Q2 of 7732150933 on objectstack#41407; the
+ * maintainer's 2026-12-15 06:07Z words on derived defaults, as
+ * objectstack#41400 records them: 「这种还是应该以主动声明为准」). Under the
+ * default a long-text field stays
  * editable: a `textarea` is a grid cell, and a grid row opens the child's full
  * form when that form draws fields the cells omit (rich text, JSON) — the
  * spec's `isInlineRowFormOffered` decides that, not this function. `os lint`
