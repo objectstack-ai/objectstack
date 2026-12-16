@@ -14,6 +14,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The form designer reaches `import('@objectstack/spec/kernel')`: pay its first
+// load at collection, not inside a test's clock.
+import '@objectstack/spec/kernel';
 import React from 'react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, within, cleanup } from '@testing-library/react';

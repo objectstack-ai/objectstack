@@ -1813,7 +1813,7 @@
       "source": [
         "#3358 §4 (evidence run captured exactly this trace)",
         "examples/app-showcase/src/data/seed/index.ts#Northwind (the 26-contact Northwind fixture, authored for objectui#2711)",
-        "examples/app-showcase/src/data/objects/invoice.object.ts#relatedList (relatedList declaration)",
+        "examples/app-showcase/src/data/objects/account.object.ts#fieldGroups (the 'invoices' group placing showcase_invoice.account, #41413)",
         "objectui: packages/app-shell/src/views/RecordDetailView.tsx (deriveRelatedLists canRead filter — object-level READ gate, objectui#2359)",
         "examples/app-showcase/src/security/permission-sets.ts#showcase_manager (showcase_manager child read vs showcase_contributor's omission); PENDING-GAPS §E3 / objectui#2565"
       ],
