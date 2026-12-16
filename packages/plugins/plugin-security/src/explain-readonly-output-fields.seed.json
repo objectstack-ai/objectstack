@@ -1,0 +1,309 @@
+{
+  "position": {
+    "allowed": true,
+    "object": "deal",
+    "operation": "update",
+    "principal": {
+      "userId": "u1",
+      "positions": [
+        "sales_rep"
+      ],
+      "permissionSets": [
+        "crm_sales_user",
+        "member_default"
+      ]
+    },
+    "layers": [
+      {
+        "layer": "principal",
+        "verdict": "neutral",
+        "detail": "Principal u1 holds position(s) [sales_rep] resolving to permission set(s) [crm_sales_user, member_default] (union-merged, most-permissive).",
+        "contributors": [
+          {
+            "kind": "position",
+            "name": "sales_rep"
+          },
+          {
+            "kind": "permission_set",
+            "name": "crm_sales_user",
+            "via": "position:sales_rep"
+          },
+          {
+            "kind": "permission_set",
+            "name": "member_default",
+            "via": "additive baseline (ADR-0090 D5)"
+          }
+        ]
+      },
+      {
+        "layer": "required_permissions",
+        "verdict": "not_applicable",
+        "detail": "'deal' declares no requiredPermissions for update.",
+        "contributors": []
+      },
+      {
+        "layer": "object_crud",
+        "verdict": "grants",
+        "detail": "update on 'deal' is granted by [crm_sales_user].",
+        "contributors": [
+          {
+            "kind": "permission_set",
+            "name": "crm_sales_user",
+            "via": "position:sales_rep",
+            "source": {
+              "kind": "position",
+              "position": "sales_rep"
+            }
+          }
+        ]
+      },
+      {
+        "layer": "fls",
+        "verdict": "not_applicable",
+        "detail": "No field-level masking applies.",
+        "contributors": [],
+        "fieldChannels": [
+          {
+            "field": "owner_id",
+            "read": {
+              "channel": "default"
+            },
+            "edit": {
+              "channel": "default"
+            }
+          }
+        ]
+      },
+      {
+        "layer": "owd_baseline",
+        "verdict": "narrows",
+        "detail": "Record baseline (OWD) is private: rows are owner-visible only; sharing can only WIDEN from here.",
+        "contributors": [],
+        "owd": {
+          "model": "private",
+          "effect": "private"
+        }
+      },
+      {
+        "layer": "depth",
+        "verdict": "widens",
+        "detail": "Effective write depth: 'own_and_reports' (ADR-0057 D1 — widest across granting sets; assignment BU anchors narrow which unit 'unit*' means, ADR-0090 Addendum).",
+        "contributors": [],
+        "scope": "own_and_reports"
+      },
+      {
+        "layer": "sharing",
+        "verdict": "widens",
+        "detail": "Record shares, sharing rules and team grants OR-in additional rows at query time (record-level; evaluate per record via the sharing service).",
+        "contributors": []
+      },
+      {
+        "layer": "vama_bypass",
+        "verdict": "not_applicable",
+        "detail": "No View/Modify All Data bypass.",
+        "contributors": []
+      },
+      {
+        "layer": "rls",
+        "verdict": "not_applicable",
+        "detail": "No RLS policy applies.",
+        "contributors": []
+      }
+    ]
+  },
+  "exception": {
+    "allowed": true,
+    "object": "deal",
+    "operation": "update",
+    "principal": {
+      "userId": "u2",
+      "positions": [],
+      "permissionSets": [
+        "deal_desk",
+        "member_default"
+      ]
+    },
+    "layers": [
+      {
+        "layer": "principal",
+        "verdict": "neutral",
+        "detail": "Principal u2 holds position(s) [none] resolving to permission set(s) [deal_desk, member_default] (union-merged, most-permissive).",
+        "contributors": [
+          {
+            "kind": "permission_set",
+            "name": "deal_desk",
+            "via": "direct grant"
+          },
+          {
+            "kind": "permission_set",
+            "name": "member_default",
+            "via": "additive baseline (ADR-0090 D5)"
+          }
+        ]
+      },
+      {
+        "layer": "required_permissions",
+        "verdict": "not_applicable",
+        "detail": "'deal' declares no requiredPermissions for update.",
+        "contributors": []
+      },
+      {
+        "layer": "object_crud",
+        "verdict": "grants",
+        "detail": "update on 'deal' is granted by [deal_desk].",
+        "contributors": [
+          {
+            "kind": "permission_set",
+            "name": "deal_desk",
+            "via": "direct grant",
+            "source": {
+              "kind": "direct"
+            }
+          }
+        ]
+      },
+      {
+        "layer": "fls",
+        "verdict": "not_applicable",
+        "detail": "No field-level masking applies.",
+        "contributors": [],
+        "fieldChannels": [
+          {
+            "field": "owner_id",
+            "read": {
+              "channel": "default"
+            },
+            "edit": {
+              "channel": "default"
+            }
+          }
+        ]
+      },
+      {
+        "layer": "owd_baseline",
+        "verdict": "narrows",
+        "detail": "Record baseline (OWD) is private: rows are owner-visible only; sharing can only WIDEN from here.",
+        "contributors": [],
+        "owd": {
+          "model": "private",
+          "effect": "private"
+        }
+      },
+      {
+        "layer": "depth",
+        "verdict": "neutral",
+        "detail": "Effective write depth: 'own' (ADR-0057 D1 — widest across granting sets; assignment BU anchors narrow which unit 'unit*' means, ADR-0090 Addendum).",
+        "contributors": [],
+        "scope": "own"
+      },
+      {
+        "layer": "sharing",
+        "verdict": "widens",
+        "detail": "Record shares, sharing rules and team grants OR-in additional rows at query time (record-level; evaluate per record via the sharing service).",
+        "contributors": []
+      },
+      {
+        "layer": "vama_bypass",
+        "verdict": "not_applicable",
+        "detail": "No View/Modify All Data bypass.",
+        "contributors": []
+      },
+      {
+        "layer": "rls",
+        "verdict": "not_applicable",
+        "detail": "No RLS policy applies.",
+        "contributors": []
+      }
+    ]
+  },
+  "denied": {
+    "allowed": false,
+    "object": "deal",
+    "operation": "update",
+    "principal": {
+      "userId": "u3",
+      "positions": [],
+      "permissionSets": [
+        "member_default"
+      ]
+    },
+    "layers": [
+      {
+        "layer": "principal",
+        "verdict": "neutral",
+        "detail": "Principal u3 holds position(s) [none] resolving to permission set(s) [member_default] (union-merged, most-permissive).",
+        "contributors": [
+          {
+            "kind": "permission_set",
+            "name": "member_default",
+            "via": "additive baseline (ADR-0090 D5)"
+          }
+        ]
+      },
+      {
+        "layer": "required_permissions",
+        "verdict": "not_applicable",
+        "detail": "'deal' declares no requiredPermissions for update.",
+        "contributors": []
+      },
+      {
+        "layer": "object_crud",
+        "verdict": "denies",
+        "detail": "No resolved permission set grants update on 'deal'.",
+        "contributors": []
+      },
+      {
+        "layer": "fls",
+        "verdict": "not_applicable",
+        "detail": "No field-level masking applies.",
+        "contributors": [],
+        "fieldChannels": [
+          {
+            "field": "owner_id",
+            "read": {
+              "channel": "default"
+            },
+            "edit": {
+              "channel": "default"
+            }
+          }
+        ]
+      },
+      {
+        "layer": "owd_baseline",
+        "verdict": "narrows",
+        "detail": "Record baseline (OWD) is private: rows are owner-visible only; sharing can only WIDEN from here.",
+        "contributors": [],
+        "owd": {
+          "model": "private",
+          "effect": "private"
+        }
+      },
+      {
+        "layer": "depth",
+        "verdict": "neutral",
+        "detail": "Effective write depth: 'own' (ADR-0057 D1 — widest across granting sets; assignment BU anchors narrow which unit 'unit*' means, ADR-0090 Addendum).",
+        "contributors": [],
+        "scope": "own"
+      },
+      {
+        "layer": "sharing",
+        "verdict": "widens",
+        "detail": "Record shares, sharing rules and team grants OR-in additional rows at query time (record-level; evaluate per record via the sharing service).",
+        "contributors": []
+      },
+      {
+        "layer": "vama_bypass",
+        "verdict": "not_applicable",
+        "detail": "No View/Modify All Data bypass.",
+        "contributors": []
+      },
+      {
+        "layer": "rls",
+        "verdict": "not_applicable",
+        "detail": "No RLS policy applies.",
+        "contributors": []
+      }
+    ]
+  }
+}

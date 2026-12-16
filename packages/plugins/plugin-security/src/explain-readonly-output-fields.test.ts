@@ -19,7 +19,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ExplainDecisionSchema, PermissionSetSchema } from '@objectstack/spec/security';
@@ -100,25 +100,17 @@ function withoutReadOnlyFields(decision: unknown): unknown {
 const layer = (d: { layers: Array<{ layer: string }> }, id: string) => d.layers.find((l) => l.layer === id) as any;
 
 /**
- * The three seed cases as the engine answers them, fields and all. The file
- * lives beside Setup's dialog, whose test draws these same decisions, so the
- * dialog's 能 / 不能 and source are read from exactly what the engine answers
- * for these inputs.
+ * The three seed cases as the engine answers them, fields and all. Setup's
+ * dialog test draws a byte-identical copy
+ * (`ui/packages/app-shell/src/views/setup/accessOverview/explainSeedCases.fixture.json`),
+ * so its 能 / 不能 and source are read from what the engine answers for these
+ * inputs; the two files change together.
  */
 const HERE = dirname(fileURLToPath(import.meta.url));
-function findUp(predicate: (dir: string) => boolean): string {
-  let dir = HERE;
-  for (;;) {
-    if (predicate(dir)) return dir;
-    const parent = dirname(dir);
-    if (parent === dir) throw new Error('reached the filesystem root without a match');
-    dir = parent;
-  }
-}
-const REPO = findUp((dir) => existsSync(join(dir, 'pnpm-workspace.yaml')));
-const SEED = JSON.parse(
-  readFileSync(join(REPO, 'ui/packages/app-shell/src/views/setup/accessOverview/explainSeedCases.fixture.json'), 'utf8'),
-) as Record<keyof typeof CASES, unknown>;
+const SEED = JSON.parse(readFileSync(join(HERE, 'explain-readonly-output-fields.seed.json'), 'utf8')) as Record<
+  keyof typeof CASES,
+  unknown
+>;
 
 describe('explain read-only output fields: every existing field is unchanged for the same inputs', () => {
   // With the read-only fields taken away, the decision is the seed's with

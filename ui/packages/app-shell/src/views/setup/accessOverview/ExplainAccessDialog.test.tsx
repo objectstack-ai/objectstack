@@ -7,8 +7,9 @@
  *  1. for the three seed cases — allowed through a position, allowed through
  *     a personal exception, denied — the dialog's 能 / 不能 and its source are
  *     the engine's answer for the same inputs: `explainSeedCases.fixture.json`
- *     is what `@objectstack/plugin-security`'s explain engine answers for them
- *     (its `explain-readonly-output-fields.test.ts` holds it equal);
+ *     is a byte-identical copy of `@objectstack/plugin-security`'s
+ *     `explain-readonly-output-fields.seed.json`, which that package's test
+ *     holds equal to what its explain engine answers; the two change together;
  *  2. the answer never names an ADR, the OWD, or says an English sentence in
  *     a Chinese session; the English session has English words;
  *  3. the object picker offers labels under their app, never an API name;
