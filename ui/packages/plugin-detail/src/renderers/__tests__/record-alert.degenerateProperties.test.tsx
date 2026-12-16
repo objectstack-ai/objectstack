@@ -183,7 +183,9 @@ describe('objectui#6790 — the named reads still resolve through the real rende
     render(<RecordAlertRenderer schema={{ properties: WELL_FORMED }} />);
     expect(screen.getByTestId('alert-title').textContent).toBe('Heads up');
     expect(screen.getByTestId('alert-body').textContent).toContain('Pay attention.');
-    expect(screen.getByTestId('alert').className).toMatch(/amber/);
+    expect(screen.getByTestId('alert').className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['bg-warning-subtle', 'text-warning-subtle-foreground']),
+    );
     expect(screen.getByTestId('alert-cta').textContent).toBe('Send again');
     expect(screen.getByLabelText('Dismiss')).toBeTruthy();
   });

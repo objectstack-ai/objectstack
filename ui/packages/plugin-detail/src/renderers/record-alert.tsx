@@ -87,7 +87,7 @@ import {
   usePredicateRecordContext,
   useActionEngine,
 } from '@object-ui/react';
-import { Alert, AlertTitle, AlertDescription, Button, cn, LazyIcon } from '@object-ui/components';
+import { Alert, AlertTitle, AlertDescription, ALERT_SEVERITY_CLASSES, Button, cn, LazyIcon } from '@object-ui/components';
 // The config bag this renderer reads — its own module so this file keeps
 // exporting components only; the reader's contract and its pin live there
 // (objectui#6790).
@@ -168,26 +168,17 @@ interface RecordAlertRendererProps {
   [k: string]: any;
 }
 
-// Severity → Tailwind classes + default icon. The shadcn Alert primitive
-// only ships `default`/`destructive` variants, so the other severities get
-// applied via composed utility classes — keeps the primitive untouched.
-const SEVERITY_STYLES: Record<Severity, { wrap: string; icon: string }> = {
-  info: {
-    wrap: 'border-blue-300/60 bg-blue-50 text-blue-900 dark:border-blue-700/40 dark:bg-blue-950/30 dark:text-blue-100 [&>svg]:text-blue-600 dark:[&>svg]:text-blue-300',
-    icon: 'Info',
-  },
-  warning: {
-    wrap: 'border-amber-300/60 bg-amber-50 text-amber-900 dark:border-amber-700/40 dark:bg-amber-950/30 dark:text-amber-100 [&>svg]:text-amber-600 dark:[&>svg]:text-amber-300',
-    icon: 'AlertTriangle',
-  },
-  error: {
-    wrap: 'border-destructive/60 bg-destructive/10 text-destructive dark:bg-destructive/20 [&>svg]:text-destructive',
-    icon: 'AlertCircle',
-  },
-  success: {
-    wrap: 'border-emerald-300/60 bg-emerald-50 text-emerald-900 dark:border-emerald-700/40 dark:bg-emerald-950/30 dark:text-emerald-100 [&>svg]:text-emerald-600 dark:[&>svg]:text-emerald-300',
-    icon: 'circle-check',
-  },
+// Severity → default icon. The colours are NOT drawn here: the banner reads
+// the alert block's own severity map (`ALERT_SEVERITY_CLASSES`, ADR-0167 D5:
+// each severity in one tone's F1 status pair, `error` in `danger`, border
+// transparent), so a `record:alert` and an `alert` block with the same
+// `severity` cannot drift apart. That map colours the icon too
+// (`[&>svg]:text-…-subtle-foreground`); only the glyph is the banner's own.
+const SEVERITY_STYLES: Record<Severity, { icon: string }> = {
+  info: { icon: 'Info' },
+  warning: { icon: 'AlertTriangle' },
+  error: { icon: 'AlertCircle' },
+  success: { icon: 'circle-check' },
 };
 
 export const RecordAlertRenderer: React.FC<RecordAlertRendererProps> = ({ schema = {}, className }) => {
@@ -330,8 +321,12 @@ export const RecordAlertRenderer: React.FC<RecordAlertRendererProps> = ({ schema
   };
 
   return (
+    // `variant={null}`: the pair alone picks the colours, exactly as in the
+    // alert block — no variant class or `default` fallback lands under it.
     <Alert
-      className={cn('relative pr-12', styles.wrap, className)}
+      variant={null}
+      className={cn('relative pr-12', ALERT_SEVERITY_CLASSES[severity], className)}
+      data-severity={severity}
       role={severity === 'error' ? 'alert' : 'status'}
       aria-live={severity === 'error' ? 'assertive' : 'polite'}
     >

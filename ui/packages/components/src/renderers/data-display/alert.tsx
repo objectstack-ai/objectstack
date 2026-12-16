@@ -27,8 +27,12 @@ type AlertSeverity = NonNullable<AlertSchema['severity']>;
  * (ui AGENTS.md #7): the renderer passes `variant: null` so no variant class
  * or default fallback lands under the pair, and the primitive's base classes
  * (border width, padding, radius) stay as they are.
+ *
+ * Exported (and re-exported from the package root) as the ONE source of the
+ * severity pairs: the record page banner (`record:alert` in plugin-detail)
+ * draws the same four words, so it reads this map instead of restating it.
  */
-const SEVERITY_CLASSES: Record<AlertSeverity, string> = {
+export const SEVERITY_CLASSES: Record<AlertSeverity, string> = {
   info: 'border-transparent bg-info-subtle text-info-subtle-foreground [&>svg]:text-info-subtle-foreground',
   success: 'border-transparent bg-success-subtle text-success-subtle-foreground [&>svg]:text-success-subtle-foreground',
   warning: 'border-transparent bg-warning-subtle text-warning-subtle-foreground [&>svg]:text-warning-subtle-foreground',
