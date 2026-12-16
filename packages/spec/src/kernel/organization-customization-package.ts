@@ -55,7 +55,9 @@ export const ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME = 'Organization customizati
  * The metadata types the package takes: positions and permission sets, and no
  * other type (ruling record 7541385016, choice A; merge question 18). By the
  * ADR's contract, which the type gate implements when it lands, a save, a
- * move-in or an install that brings any other type into it is refused.
+ * move-in or an install that brings any other type into it is refused. What
+ * a create offers is decided by the types the served package row says it
+ * takes (merge question 18), never by a client reading this constant.
  */
 export const ORGANIZATION_CUSTOMIZATION_METADATA_TYPES = Object.freeze(
   ['position', 'permission'] as const satisfies readonly MetadataType[],

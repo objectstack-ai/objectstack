@@ -18,16 +18,18 @@ through the `{ success, data }` envelope (`http-dispatcher.ts`), so each
 schema declares the `data` payload, envelope-free — the same convention as
 `PublishPackageDraftsResponseSchema` and its ledger row.
 
-Three pairs are the exception, each with a request half its producer PARSES
+Two pairs are the exception, each with a request half its producer PARSES
 rather than a transcription: `ImportUnmanagedPackageRequestSchema` /
 `ImportUnmanagedPackageResponseSchema` (ADR-0131 D6) declare a protocol verb
-no route serves yet, `EnsureCustomizationPackageRequestSchema` /
+no route serves yet, and `EnsureCustomizationPackageRequestSchema` /
 `EnsureCustomizationPackageResponseSchema` (ADR-0146 D3) declare the ensure
-door of a base's paired `.custom` package, and
-`EnsureOrganizationCustomizationPackageRequestSchema` /
+door of a base's paired `.custom` package — see their own docblocks. A third
+pair, `EnsureOrganizationCustomizationPackageRequestSchema` /
 `EnsureOrganizationCustomizationPackageResponseSchema` (ADR-0146 D3, as
-amended 2026-12-09) declare the ensure door of the deployment's one
-organization customization package — see their own docblocks.
+amended 2026-12-09), declares the contract of the organization customization
+package's ensure door AHEAD of its producer: no protocol verb or route
+serves it yet, and the producer that will parse its request arrives in a
+later slice of the card that declared it.
 
 `packages.publish`'s contract is NOT here: its producer
 (`MetadataManager.publishPackage`) already has an exact published schema,
