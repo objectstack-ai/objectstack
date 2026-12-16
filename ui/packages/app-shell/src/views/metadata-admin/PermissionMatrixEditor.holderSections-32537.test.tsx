@@ -20,6 +20,8 @@
  *    holder to pick from.
  */
 
+// The source under test reaches this lazily; pay its load during collection (check:test-source-alias).
+import '@objectstack/spec/kernel';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
