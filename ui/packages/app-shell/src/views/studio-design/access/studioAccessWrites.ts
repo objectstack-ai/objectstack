@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The writes Studio's Access group makes on a permission set
- * (objectstack#41283): a change is a DRAFT of the open package's set, and it
+ * The writes Studio's Access group makes on a permission set or a position
+ * (objectstack#41283): a change is a DRAFT of the open package's item, and it
  * takes effect when the package is published (the mockup's 「保存为草稿」,
  * 「发布后生效」). Studio's top bar publishes; nothing here publishes.
  *
@@ -28,7 +28,9 @@ import {
   type DraftPin,
 } from '../../metadata-admin/draftVersionGuard.js';
 
-const TYPE = 'permission';
+/** The Access group's two authored types: a permission set (the default) and a position. */
+export type StudioAccessType = 'permission' | 'position';
+const TYPE: StudioAccessType = 'permission';
 
 export type StudioSetRead =
   | { kind: 'read'; body: Record<string, unknown>; pin: DraftPin | null; fromDraft: boolean }
@@ -44,15 +46,16 @@ export async function readSetForDraft(
   client: Pick<MetadataClient, 'layered' | 'getDraft'>,
   name: string,
   packageId: string,
+  type: StudioAccessType = TYPE,
 ): Promise<StudioSetRead> {
   const [layered, draftRead] = await Promise.all([
-    client.layered(TYPE, name, { packageId }).catch(() => null),
-    readDraftForSave(client, TYPE, name, packageId),
+    client.layered(type, name, { packageId }).catch(() => null),
+    readDraftForSave(client, type, name, packageId),
   ]);
   if (draftRead.refused) return { kind: 'unreadable' };
   const settled = settleDraftRead(draftRead, layered, true);
   if (!settled) return { kind: 'unreadable' };
-  const buffer = authoredBuffer(TYPE, layered as AuthoredLayers | null, settled.answer ? (settled.answer as Record<string, unknown>) : null);
+  const buffer = authoredBuffer(type, layered as AuthoredLayers | null, settled.answer ? (settled.answer as Record<string, unknown>) : null);
   if (buffer.kind === 'unserved') return { kind: 'unreadable' };
   if (!buffer.fromDraft && Object.keys(buffer.body).length === 0) return { kind: 'missing' };
   return { kind: 'read', body: buffer.body, pin: settled.pin, fromDraft: buffer.fromDraft };
@@ -70,11 +73,18 @@ function pinOptions(pin: DraftPin | null): { ifMatch?: string; ifNoneMatch?: '*'
  */
 export async function saveSetDraft(
   client: Pick<MetadataClient, 'save'>,
-  target: { name: string; packageId: string; body: Record<string, unknown>; pin: DraftPin | null; create?: boolean },
+  target: {
+    name: string;
+    packageId: string;
+    body: Record<string, unknown>;
+    pin: DraftPin | null;
+    create?: boolean;
+    type?: StudioAccessType;
+  },
 ): Promise<StudioSetWriteOutcome> {
-  const { name, packageId, body, create = false } = target;
+  const { name, packageId, body, create = false, type = TYPE } = target;
   try {
-    const receipt = await client.save<unknown>(TYPE, name, body, {
+    const receipt = await client.save<unknown>(type, name, body, {
       mode: 'draft',
       packageId,
       surface: 'studio',
@@ -92,9 +102,10 @@ export async function discardSetDraft(
   client: Pick<MetadataClient, 'reset'>,
   name: string,
   packageId: string,
+  type: StudioAccessType = TYPE,
 ): Promise<StudioSetWriteOutcome> {
   try {
-    await client.reset(TYPE, name, { state: 'draft', packageId });
+    await client.reset(type, name, { state: 'draft', packageId });
     return { kind: 'saved', pin: null };
   } catch (error) {
     return { kind: 'refused', error };
