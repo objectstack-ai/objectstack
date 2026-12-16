@@ -77,4 +77,18 @@ describe('[ADR-0165 D6] decisionEndsAgentChain', () => {
     expect(decisionEndsAgentChain({ resumedBy: '', deciderCredential: 'session' })).toBe(false);
     expect(decisionEndsAgentChain(undefined)).toBe(false);
   });
+
+  it('a send-back that names no decider ends it on a session or an action link, and keeps it on a key or nothing', () => {
+    expect(decisionEndsAgentChain({ chainEndedBy: 'session' })).toBe(true);
+    expect(decisionEndsAgentChain({ chainEndedBy: 'action_link' })).toBe(true);
+    expect(decisionEndsAgentChain({ chainEndedBy: 'api_key' })).toBe(false);
+    expect(decisionEndsAgentChain({ chainEndedBy: 'cookie' })).toBe(false);
+    expect(decisionEndsAgentChain({})).toBe(false);
+    expect(decisionEndsAgentChain({ chainEndedBy: 'session', onBehalfOf: { userId: 'u2' } })).toBe(false);
+  });
+
+  it('beside a decider, `chainEndedBy` is not read: the decider\'s own credential says', () => {
+    expect(decisionEndsAgentChain({ resumedBy: 'u1', deciderCredential: 'api_key', chainEndedBy: 'session' })).toBe(false);
+    expect(decisionEndsAgentChain({ resumedBy: '', chainEndedBy: 'session' })).toBe(false);
+  });
 });

@@ -424,6 +424,13 @@ export interface StrandedContinuationSignal {
    * the original named none, and then the replay keeps the chain.
    */
   deciderCredential?: 'session' | 'action_link' | 'api_key';
+  /**
+   * [ADR-0165 D6] The credential the original resume named as
+   * `ResumeSignal.chainEndedBy` (a person's send-back, which names no
+   * decider), so a replay ends the run's agent chain as the send-back did.
+   * Absent when the original named none, and then the replay keeps the chain.
+   */
+  chainEndedBy?: 'session' | 'action_link' | 'api_key';
 }
 
 /**

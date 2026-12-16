@@ -33,7 +33,11 @@
  * credential for keeps it. An OAuth-delegated agent's decision keeps it
  * whatever is named, and so does every resume that names no decider at all —
  * an SLA auto-decision, a timer, a screen's continuation, an engine-built
- * continuation, a child's ending act carried to its parent. A decision inside
+ * continuation, a child's ending act carried to its parent — save one: a
+ * person's send-back for revision, which the owning service marks
+ * (`ResumeSignal.chainEndedBy`, a session or an action link) and which ends
+ * the chain without moving the run's identity (`chainEndedContext` in
+ * `run-resume.ts`); a key-admitted or unmarked send-back keeps it. A decision inside
  * a `subflow` child reaches its parent as the seam already carries a child's
  * decider: it does not move the parent's identity, so it does not end the
  * parent's chain either; the child's own later writes carry none.

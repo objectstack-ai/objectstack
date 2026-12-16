@@ -34,7 +34,10 @@
  * 7636830308 and 7640870663): a person's decision on a paused step ends the
  * chain, and nothing else does. The automation engine asks it of the signal
  * that resumes the step; the approvals service asks it of the same decision
- * for its own writes on the record, so the two never disagree.
+ * for its own writes on the record, so the two never disagree. A person who
+ * sends a draft back for revision may start the agent that wrote it, so a
+ * send-back that names no decider ends the chain on the same credentials
+ * (`ResumeSignal.chainEndedBy`), without moving the run's identity.
  */
 
 import type { DeciderCredential } from '@objectstack/spec/contracts';
@@ -107,6 +110,12 @@ export interface AgentChainDecision {
   readonly onBehalfOf?: unknown;
   /** The credential that admitted the decider (`ResumeSignal.deciderCredential`). */
   readonly deciderCredential?: unknown;
+  /**
+   * The credential that admitted a person whose act ends the chain without
+   * naming a decider, a send-back (`ResumeSignal.chainEndedBy`). Read only
+   * when {@link resumedBy} names no one.
+   */
+  readonly chainEndedBy?: unknown;
 }
 
 /** The credentials that admit a person's decision, which ends the run's chain. */
@@ -118,11 +127,14 @@ const PERSON_CREDENTIALS: ReadonlySet<unknown> = new Set<DeciderCredential>(['se
  * owning service named as a signed-in session or an action link, and that no
  * OAuth-delegated agent made. An API key, an unnamed credential, a delegated
  * decision and a decision that names no decider (an SLA auto-decision, a
- * timer, a continuation) all keep it.
+ * timer, a continuation) all keep it, unless it names no decider and
+ * `chainEndedBy` names a signed-in session or an action link: a person's
+ * send-back, which ends it and moves nothing else.
  */
 export function decisionEndsAgentChain(decided: AgentChainDecision | undefined): boolean {
   if (!decided) return false;
-  if (typeof decided.resumedBy !== 'string' || decided.resumedBy === '') return false;
   if (decided.onBehalfOf !== undefined && decided.onBehalfOf !== null) return false;
+  if (decided.resumedBy === undefined) return PERSON_CREDENTIALS.has(decided.chainEndedBy);
+  if (typeof decided.resumedBy !== 'string' || decided.resumedBy === '') return false;
   return PERSON_CREDENTIALS.has(decided.deciderCredential);
 }

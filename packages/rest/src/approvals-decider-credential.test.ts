@@ -110,3 +110,33 @@ describe('[ADR-0165 D6] the decision routes name the credential that admitted th
         expect(decide.mock.calls[0][2][APPROVAL_DECIDER_CREDENTIAL]).toBe('api_key');
     });
 });
+
+describe('[ADR-0165 D6] the send-back (revise) route marks its context as the decision routes do', () => {
+    for (const admittedBy of ['session', 'api_key'] as const) {
+        it(`a sender admitted by ${admittedBy} reaches sendBack() marked ${admittedBy}`, async () => {
+            const sendBack = vi.fn().mockResolvedValue({ resumed: true });
+            const rest = boot({ sendBack }, { userId: 'u1', positions: [], permissions: [], __admittedBy: admittedBy });
+            const answer = await drive(rest, 'POST', `${REQ}/revise`, { comment: 'redo' });
+            expect(answer.status).toBe(200);
+            const context = sendBack.mock.calls[0][2];
+            expect(context[APPROVAL_DECIDER_CREDENTIAL]).toBe(admittedBy);
+            expect(context.userId).toBe('u1');
+        });
+    }
+
+    it('unmarked when the resolver said nothing, and a body naming `chainEndedBy` or a credential changes nothing', async () => {
+        const sendBack = vi.fn().mockResolvedValue({ resumed: true });
+        const rest = boot({ sendBack }, { userId: 'u1', positions: [], permissions: [] });
+        await drive(rest, 'POST', `${REQ}/revise`, { chainEndedBy: 'session', deciderCredential: 'session' });
+        const [, input, context] = sendBack.mock.calls[0];
+        expect(APPROVAL_DECIDER_CREDENTIAL in context).toBe(false);
+        expect(Object.keys(input).sort()).toEqual(['actorId', 'comment']);
+    });
+
+    it('CONTROL: the resubmit route is not a decision door and stays unmarked', async () => {
+        const resubmit = vi.fn().mockResolvedValue({ resumed: true });
+        const rest = boot({ resubmit }, { userId: 'u1', positions: [], permissions: [], __admittedBy: 'session' });
+        await drive(rest, 'POST', `${REQ}/resubmit`);
+        expect(APPROVAL_DECIDER_CREDENTIAL in resubmit.mock.calls[0][2]).toBe(false);
+    });
+});

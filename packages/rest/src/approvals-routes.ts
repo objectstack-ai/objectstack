@@ -609,7 +609,8 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
     // API key, as the shared request resolver told this server
     // (`__admittedBy`, set from `onAdmission`), never read from the request.
     // The service names it beside the decider, and a session's decision ends
-    // the run's agent chain where a key's keeps it. A context that says
+    // the run's agent chain where a key's keeps it. The send-back (revise)
+    // route below marks its context the same way. A context that says
     // neither is handed on unmarked, and the chain is kept.
     const decisionContextOf = (context: unknown): any => {
         const base = (context ?? {}) as Record<string, unknown>;
@@ -726,10 +727,12 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
     };
     flowMoveRoute('revise', (svc, id, body, context) => {
         if (typeof svc.sendBack !== 'function') throw new Error('VALIDATION_FAILED: revise is not supported');
+        // [ADR-0165 D6] A send-back is marked as a decision is: a signed-in
+        // sender's ends the run's agent chain, a key's keeps it.
         return svc.sendBack(id, {
             actorId: body.actorId ?? body.actor_id ?? context?.userId,
             comment: body.comment,
-        }, context);
+        }, decisionContextOf(context));
     });
     flowMoveRoute('resubmit', (svc, id, body, context) => {
         if (typeof svc.resubmit !== 'function') throw new Error('VALIDATION_FAILED: resubmit is not supported');
