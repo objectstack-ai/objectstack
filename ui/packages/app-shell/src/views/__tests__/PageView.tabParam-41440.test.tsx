@@ -158,6 +158,14 @@ const go = async (to: string | number) => {
   await settle();
 };
 
+/** The strip that fell back is still the page's addressed strip: a switch writes the address. */
+const switchesAndWrites = async () => {
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Members' }));
+  await settle();
+  expect(selectedTab()).toEqual(['Members']);
+  expect(new URLSearchParams(currentLocation?.search).get('tab')).toBe('members');
+};
+
 beforeEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ data: [] }) })));
@@ -194,6 +202,7 @@ describe('objectstack#41440 — a column page keeps its current tab in the addre
     expect(screen.queryByRole('alert')).toBeNull();
     expect(consoleError).not.toHaveBeenCalled();
     consoleError.mockRestore();
+    await switchesAndWrites();
   });
 
   it('a tab the viewer cannot see opens the first visible tab, with no error', async () => {
@@ -203,6 +212,7 @@ describe('objectstack#41440 — a column page keeps its current tab in the addre
     expect(screen.queryByRole('tab', { name: 'Secret' })).toBeNull();
     expect(selectedTab()).toEqual(['General']);
     expect(screen.queryByRole('alert')).toBeNull();
+    await switchesAndWrites();
   });
 
   it('a switch writes ?tab=, replaces the entry and keeps its state, so Back leaves the page', async () => {
