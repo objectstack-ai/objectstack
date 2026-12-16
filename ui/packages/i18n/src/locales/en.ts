@@ -882,6 +882,7 @@ const en = {
       duplicateRow: 'Duplicate row',
       removeRow: 'Remove row',
       columnHelp: 'Help',
+      untouchedHint: 'Dimmed lines aren’t counted or saved until you edit them.',
     },
   },
   table: {

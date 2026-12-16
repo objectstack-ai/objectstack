@@ -615,6 +615,7 @@ const zh = {
       duplicateRow: '复制行',
       removeRow: '删除行',
       columnHelp: '帮助',
+      untouchedHint: '灰显的行在编辑前不计入合计，也不会保存。',
     },
   },
   table: {
