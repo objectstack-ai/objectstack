@@ -6,8 +6,10 @@ import type { IStorageService } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import {
   renderValidationMessage,
+  resolveBundleLocale,
   translateObject,
   type ObjectLike,
+  type RenderValidationMessageOptions,
   type ResolveOptions,
   type TranslationBundle,
 } from '@objectstack/spec/system';
@@ -301,12 +303,15 @@ interface FileFieldRefusal {
 }
 
 /**
- * [#41444] The i18n service, as far as a refusal's field labels read it: the
- * bundle `translateObject` translates with (every locale the service holds),
- * and the declared fallback and authored language. The storage plugin hands it
- * over resolved per refusal (ADR-0029 D8: i18n may register after storage).
+ * [#41444] The i18n service, as far as an anonymous-write refusal reads it:
+ * the bundle `translateObject` translates the field labels with (every locale
+ * the service holds), the declared fallback and authored language, and `t`,
+ * the deployment's override of the refusal's sentence
+ * (`validation.field.anonymous_write_file_refused`). The storage plugin hands
+ * it over resolved per refusal (ADR-0029 D8: i18n may register after storage).
  */
 export interface FileReferenceLabelI18n {
+  t?(key: string, locale: string, params?: Record<string, unknown>): string;
   getLocales(): string[];
   getTranslations(locale: string): unknown;
   getFallbackLocale?(): string | undefined;
@@ -332,13 +337,12 @@ function translatedFieldLabels(
   object: string,
   fields: string[],
   locale: string | undefined,
-  getI18n: FileReferenceLabelI18nResolver | undefined,
+  i18n: FileReferenceLabelI18n | undefined,
 ): Map<string, string> {
   const out = new Map<string, string>();
-  if (!locale || !getI18n || fields.length === 0) return out;
+  if (!locale || !i18n || fields.length === 0) return out;
   try {
-    const i18n = getI18n();
-    if (!i18n || typeof i18n.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') return out;
+    if (typeof i18n.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') return out;
     const bundle: Record<string, unknown> = {};
     for (const code of i18n.getLocales()) {
       const data = i18n.getTranslations(code);
@@ -373,6 +377,52 @@ function translatedFieldLabels(
     return new Map();
   }
   return out;
+}
+
+/** [#41444] The i18n service for one refusal; a resolver that throws reads as none. */
+function resolvedRefusalI18n(getI18n: FileReferenceLabelI18nResolver | undefined): FileReferenceLabelI18n | undefined {
+  if (!getI18n) return undefined;
+  try {
+    return getI18n() ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * [#41444] How the refusal's sentence is rendered, as the form door
+ * (`doorMessageOptions`) and the engine (`validationMessageContext`) render
+ * theirs: in the caller's locale negotiated against the service's
+ * `getLocales()` (`resolveBundleLocale`, the requested tag when nothing
+ * matches or the service throws), with the service's `t` as the deployment's
+ * override hook (`validation.field.anonymous_write_file_refused`). No `t`:
+ * the catalog alone. A `t` that throws is survived by `renderValidationMessage`
+ * itself, which then reads the catalog: a refusal never becomes a 500.
+ */
+function refusalMessageOptions(
+  locale: string | undefined,
+  i18n: FileReferenceLabelI18n | undefined,
+): RenderValidationMessageOptions {
+  let messageLocale = locale;
+  if (locale && i18n && typeof i18n.getLocales === 'function') {
+    try {
+      const available: unknown = i18n.getLocales();
+      if (Array.isArray(available) && available.length > 0) {
+        const offered: Record<string, true> = {};
+        for (const code of available) {
+          if (typeof code === 'string' && code.length > 0) offered[code] = true;
+        }
+        messageLocale = resolveBundleLocale(offered, locale) ?? locale;
+      }
+    } catch {
+      messageLocale = locale;
+    }
+  }
+  const t = i18n && typeof i18n.t === 'function' ? i18n.t : undefined;
+  return {
+    ...(messageLocale ? { locale: messageLocale } : {}),
+    ...(t ? { translate: (key: string, at: string) => t.call(i18n, key, at) } : {}),
+  };
 }
 
 /** A field's declared label, or its name when it declares none. */
@@ -508,7 +558,9 @@ function assertAnonymousWriteCarriesNoFile(
   if (refusedFields.length === 0) return;
   // [#41444] The label in the caller's language, as the engine names a field
   // it refuses (`resolveFieldLabel`); else the declared label, else the name.
-  const translatedLabels = translatedFieldLabels(engine, object, refusedFields, locale, getI18n);
+  const i18n = resolvedRefusalI18n(getI18n);
+  const translatedLabels = translatedFieldLabels(engine, object, refusedFields, locale, i18n);
+  const messageOptions = refusalMessageOptions(locale, i18n);
   const refused: FileFieldRefusal[] = [];
   for (const field of refusedFields) {
     const label = translatedLabels.get(field) ?? fieldLabelOf(engine, object, field);
@@ -516,11 +568,12 @@ function assertAnonymousWriteCarriesNoFile(
       field,
       code: 'invalid_value',
       // [#41444] Worded by the validation message catalog in the caller's
-      // locale, as the form door words its own file refusal; with no locale it
-      // reads the English sentence this hook always answered.
+      // locale, a deployment's override first, as the form door words its own
+      // file refusal; with no locale and no override it reads the English
+      // sentence this hook always answered.
       message: renderValidationMessage(
         { messageKey: 'anonymous_write_file_refused', label, field, params: {} },
-        locale ? { locale } : {},
+        messageOptions,
       ),
       label,
     });
@@ -1201,8 +1254,9 @@ export async function ownedBySlot(
  * gate and serves every file.
  *
  * [#41444] `getI18n` is the i18n service, read per refusal, for the field
- * label the anonymous-write refusal names in the caller's language. Absent,
- * or holding no translation: the label as the field declares it.
+ * label the anonymous-write refusal names in the caller's language and the
+ * deployment's override of its sentence. Absent, or holding no translation:
+ * the label as the field declares it, in the catalog's sentence.
  */
 export function installFileReferenceHooks(
   engine: FileReferenceEngine,
