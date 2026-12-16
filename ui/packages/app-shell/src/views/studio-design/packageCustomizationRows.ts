@@ -34,7 +34,8 @@
  * (ADR-0146 D6): a row says what changed and where, nothing more.
  */
 
-import { resolveI18nLabel, type I18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
+import type { I18nLabel } from '@objectstack/spec/ui';
 import type { PackageCustomizations } from './packageCustomizations-io.js';
 import { studioMetadataAreaPath } from './metadataArea.js';
 import { switchedOffActionPath, type ActionObjects } from './switchedOffActionTargets.js';

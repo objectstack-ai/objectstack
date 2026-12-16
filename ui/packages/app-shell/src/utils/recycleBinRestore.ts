@@ -14,7 +14,8 @@
  * honour.
  */
 
-import { objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
+import { objectPermissionGrants } from '@objectstack/spec/browser-safe';
+import type { EffectiveObjectPermission } from '@objectstack/spec/security';
 import type { RecycleBinRefusalLabels } from '@object-ui/core';
 
 type EffectiveObjects = Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined;

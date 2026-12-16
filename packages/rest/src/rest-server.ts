@@ -3720,10 +3720,12 @@ export class RestServer {
                 __environmentId: environmentId,
                 // Internal: which credential admitted this caller (`'api_key'` |
                 // `'session'`), as the shared resolver told this door through
-                // `onAdmission` above. An authorization input at ONE reader,
-                // `enforceApiAccess` (managing API keys is a signed-in-session
-                // act, `apiKeyManagementCredentialRefusal`); not an
-                // `ExecutionContext` field, nothing downstream branches on it.
+                // `onAdmission` above. Two readers: `enforceApiAccess`, where it
+                // is an authorization input (managing API keys is a
+                // signed-in-session act, `apiKeyManagementCredentialRefusal`),
+                // and the approval decision routes (`approvals-routes.ts`), which
+                // name it as the decision's credential (ADR-0165 D6) and never
+                // authorize by it. Not an `ExecutionContext` field.
                 __admittedBy: admittedBy,
             } as any;
 

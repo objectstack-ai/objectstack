@@ -20,7 +20,7 @@
  */
 
 import * as React from 'react';
-import { checkPageRecordPlacesComponent } from '@objectstack/spec/ui';
+import { checkPageRecordPlacesComponent } from '@objectstack/spec/browser-safe';
 import { registerMetadataResource, anchorByField } from './registry.js';
 
 /**

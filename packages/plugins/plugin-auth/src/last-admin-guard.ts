@@ -820,6 +820,65 @@ export const GRANT_STANDING_KEYS = [
   'validUntil',
 ] as const;
 
+/**
+ * [#41508] The grant columns that bound its ADR-0091 validity window — the
+ * subset of {@link GRANT_STANDING_KEYS} whose write can take standing away
+ * LATER rather than now. A payload touching one of them is judged again at
+ * every future instant the window can change the population at
+ * ({@link futureWindowBoundaries}).
+ */
+const GRANT_WINDOW_KEYS = ['valid_from', 'validFrom', 'valid_until', 'validUntil'] as const;
+
+/** The latest instant an ECMAScript `Date` can name, in epoch ms. */
+const LATEST_INSTANT_MS = 8.64e15;
+
+/**
+ * [#41508] The first instant after `nowMs` at which `window` — ONE bound of a
+ * grant's validity window — changes its `isGrantActive` verdict, or
+ * `undefined` when it never does.
+ *
+ * Located BY the predicate, never by parsing the bound here: a single bound is
+ * monotone in time (a `valid_from` flips inactive → active once, a
+ * `valid_until` active → inactive once), so a bisection over epoch
+ * milliseconds finds the exact flip with ADR-0091's one parser. The guard
+ * still invents no expiry semantics of its own — a bound that predicate cannot
+ * read never flips, exactly as it never resolves.
+ */
+function windowFlipInstant(window: Record<string, unknown>, nowMs: number): number | undefined {
+  const verdictNow = isGrantActive(window, nowMs);
+  if (isGrantActive(window, LATEST_INSTANT_MS) === verdictNow) return undefined;
+  // Invariant: the verdict at `lo` is the verdict now, the verdict at `hi` is not.
+  let lo = nowMs;
+  let hi = LATEST_INSTANT_MS;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (isGrantActive(window, mid) === verdictNow) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+
+/**
+ * [#41508] Every future instant at which some row of `rows` enters or leaves
+ * its validity window, ascending. The population those rows anchor is constant
+ * between two of them, so reading it AT each one reads every state the clock
+ * alone can move it to.
+ */
+function futureWindowBoundaries(rows: Iterable<Record<string, unknown>>, nowMs: number): number[] {
+  const instants = new Set<number>();
+  for (const row of rows) {
+    const bounds = [
+      { valid_from: row.valid_from ?? row.validFrom },
+      { valid_until: row.valid_until ?? row.validUntil },
+    ];
+    for (const bound of bounds) {
+      const flip = windowFlipInstant(bound, nowMs);
+      if (flip !== undefined) instants.add(flip);
+    }
+  }
+  return [...instants].sort((a, b) => a - b);
+}
+
 
 /**
  * [#11663 L2] Same, for `sys_user` — the FIFTH write shape, and the first one
@@ -1340,9 +1399,12 @@ function createStandingReader(engine: Pick<LastAdminGuardEngine, 'find'>, maxSca
     op: StandingReadOp,
     pending?: PendingStandingWrite,
     standing: AdminStanding = 'administrators',
+    // [#41508] The instant the grant windows are read at — now, unless a
+    // verdict asks what the population will be once a future date arrives.
+    atMs?: number,
   ): Promise<Set<string>> => {
     const ids = new Set<string>();
-    const now = Date.now();
+    const now = atMs ?? Date.now();
 
     // 1) Platform admins — in-window `admin_full_access` grants owned by the
     //    Default Organization (ADR-0131 D5), on a NON-WALLED posture only.
@@ -1903,11 +1965,48 @@ export function registerLastAdminGuard(
     op: GuardedOp,
     pending: PendingStandingWrite,
   ): Promise<void> => {
-    const before = await resolveAdminUserIds(op, undefined, 'platform-admins');
+    await refuseIfPlatformStandingEndsAt(op, pending);
+    // [#41508] A write that moves a grant's validity window can also end the
+    // standing LATER: a future `valid_until` on the last platform
+    // administrator's grant leaves them standing now, and once the date
+    // arrives no write happens at all — the grant just stops resolving. So
+    // the same verdict is read again at every future instant the window of
+    // an `admin_full_access` grant, as stored or as this write leaves it, can
+    // move the population at; between two of them it cannot change. Each
+    // instant compares the population with and without this write, so only
+    // the write that CAUSES the lapse is refused: one that extends or clears
+    // an end date already stored is no worse than the row it replaces.
+    // Bans are read as they stand now at every instant.
+    if (pending.table !== USER_PERMISSION_SET || !pending.patch) return;
+    if (!touchesAny(pending.patch, GRANT_WINDOW_KEYS)) return;
+    const grants = await scan(op, USER_PERMISSION_SET, {
+      where: { [GRANT_SET_NAME_FIELD]: ADMIN_FULL_ACCESS },
+    });
+    const windows = [
+      ...grants,
+      ...grants.map((row) => applyPending(row, pending, USER_PERMISSION_SET))
+        .filter((row): row is Record<string, unknown> => row !== undefined),
+    ];
+    for (const instant of futureWindowBoundaries(windows, Date.now())) {
+      await refuseIfPlatformStandingEndsAt(op, pending, instant);
+    }
+  };
+
+  /**
+   * {@link refuseIfPlatformStandingEnds} read at ONE instant: now when `atMs`
+   * is absent, else the population once that future instant arrives
+   * ([#41508]), with its own words, which name the date.
+   */
+  const refuseIfPlatformStandingEndsAt = async (
+    op: GuardedOp,
+    pending: PendingStandingWrite,
+    atMs?: number,
+  ): Promise<void> => {
+    const before = await resolveAdminUserIds(op, undefined, 'platform-admins', atMs);
     if (before.size === 0) return;
     const unbannedBefore = await resolveUnbannedAdmins(op, before);
     if (unbannedBefore.size === 0) return;
-    const after = await resolveAdminUserIds(op, pending, 'platform-admins');
+    const after = await resolveAdminUserIds(op, pending, 'platform-admins', atMs);
     const unbannedAfter: Set<string> =
       after.size > 0 ? await resolveUnbannedAdmins(op, after) : new Set<string>();
     if (unbannedAfter.size > 0) return;
@@ -1915,6 +2014,25 @@ export function registerLastAdminGuard(
     const losing = [...unbannedBefore];
     const words = OP_WORDS[op];
     const many = losing.length > 1;
+    if (atMs !== undefined) {
+      const when = new Date(atMs).toISOString();
+      logger?.warn(
+        `[LastAdminGuard] refused a ${words.noun} whose validity window would leave this system with ` +
+          `no unbanned platform administrator from ${when} (losing: ${losing.join(', ')})`,
+      );
+      throw refuse(
+        `Refusing this ${words.noun}: the validity window it writes would end, at ${when}, the ` +
+          `platform-administrator standing of ${losing.map((id) => `'${id}'`).join(', ')}, ` +
+          `${many ? 'who would then be the last platform administrators' : 'who would then be the last platform administrator'} ` +
+          'this system has that ' + (many ? 'are' : 'is') + ' not already banned. When that date arrives ' +
+          'no write happens, the grant just stops counting, and nobody is left who can grant ' +
+          `'${ADMIN_FULL_ACCESS}' back: an organization owner or admin can sign in but cannot assign ` +
+          `that set or enter Studio (${BREAK_GLASS_CITATION}). Leave the end date empty, or grant ` +
+          `another user the '${ADMIN_FULL_ACCESS}' permission set with no end date (or a later one), ` +
+          `or declare a platform owner in 'OS_PLATFORM_OWNER_EMAIL' (a verified address), first, then retry.`,
+        words.table,
+      );
+    }
     logger?.warn(
       `[LastAdminGuard] refused a ${words.noun} that would have left this system with no ` +
         `unbanned platform administrator (losing: ${losing.join(', ')})`,

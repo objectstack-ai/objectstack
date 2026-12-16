@@ -26,8 +26,15 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { AutomationEngine } from '@objectstack/service-automation';
-import { AGENT_RUN_DISPATCHER_SERVICE, type AgentRunDispatch, type IAgentRunDispatcher } from '@objectstack/spec/contracts';
-import { AgentRecordTrigger, agentTriggerBindingOf, changedBeyondWriteBack, type AgentTriggerDataEngine } from './agent-record-trigger.js';
+import {
+  AGENT_CHAIN_MAX_RUNS,
+  AGENT_RUN_DISPATCHER_SERVICE,
+  type AgentRunDispatch,
+  type AgentRunRefusal,
+  type IAgentRunDispatcher,
+} from '@objectstack/spec/contracts';
+import { continueAgentChain } from '@objectstack/core';
+import { AgentRecordTrigger, agentChainBoundOf, agentTriggerBindingOf, changedBeyondWriteBack, type AgentTriggerDataEngine } from './agent-record-trigger.js';
 import { RecordChangeTrigger } from './record-change-trigger.js';
 import { RecordChangeTriggerPlugin } from './plugin.js';
 
@@ -137,20 +144,28 @@ function makeLogger() {
   return { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 }
 
-function makeDispatcher(impl?: (m: AgentRunDispatch) => void | Promise<void>) {
+function makeDispatcher(impl?: (m: AgentRunDispatch) => void | Promise<void>, refuseImpl?: (r: AgentRunRefusal) => void | Promise<void>) {
   const sent: AgentRunDispatch[] = [];
+  const refused: AgentRunRefusal[] = [];
   const dispatcher: IAgentRunDispatcher = {
     dispatch: vi.fn(async (m: AgentRunDispatch) => {
       sent.push(m);
       if (impl) await impl(m);
     }),
+    refuse: vi.fn(async (r: AgentRunRefusal) => {
+      refused.push(r);
+      if (refuseImpl) await refuseImpl(r);
+    }),
   };
-  return { dispatcher, sent };
+  return { dispatcher, sent, refused };
 }
 
 async function rig(opts: {
   agent?: Record<string, unknown>;
   dispatch?: (m: AgentRunDispatch) => void | Promise<void>;
+  refuse?: (r: AgentRunRefusal) => void | Promise<void>;
+  /** Several agents to bind, in place of the one `agent`. */
+  agents?: Array<Record<string, unknown>>;
   activation?: boolean;
   /** The ticket's definition; `TICKET` by default. */
   object?: Record<string, unknown>;
@@ -169,14 +184,14 @@ async function rig(opts: {
   engine.registry.registerObject((opts.object ?? TICKET) as any, opts.pkg ?? 'test');
   if (opts.activation) engine.registry.registerObject(ACTIVATION as any, 'test');
   const logger = makeLogger();
-  const { dispatcher, sent } = makeDispatcher(opts.dispatch);
+  const { dispatcher, sent, refused } = makeDispatcher(opts.dispatch, opts.refuse);
   const automation = new AutomationEngine(logger as any);
   const roots = new RecordChangeTrigger(engine as unknown as AgentTriggerDataEngine, logger);
   const trigger = new AgentRecordTrigger(engine as unknown as AgentTriggerDataEngine, dispatcher, logger, {
     evaluator: () => automation,
     conditionRoots: (o, c, s) => roots.conditionRoots(o, c, s),
   });
-  trigger.sync([
+  trigger.sync(opts.agents ?? [
     opts.agent ?? {
       name: 'ticket_summary',
       label: 'Summary',
@@ -186,7 +201,7 @@ async function rig(opts: {
     },
   ]);
   const ctx = { userId: 'u1', tenantId: 'org_1' };
-  return { engine, logger, dispatcher, sent, trigger, ctx };
+  return { engine, logger, dispatcher, sent, refused, trigger, ctx };
 }
 
 describe('[ADR-0165 D3] a save hands the dispatcher one message, after it commits', () => {
@@ -559,4 +574,197 @@ describe('[ADR-0165 D3] the plugin binds only where a dispatcher is registered',
 
 beforeEach(() => {
   vi.restoreAllMocks();
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [ADR-0165 D6] The agent chain's bounds 1 and 2, asked last, in the hook
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** A write an agent run makes, as its host's envelope stamps it: `performedBy` and the chain, equal in run and agent. */
+function agentWrite(base: Record<string, unknown>, agentChain: Record<string, unknown>) {
+  return { ...base, performedBy: { agentId: agentChain.agentId, runId: agentChain.runId }, agentChain };
+}
+
+/** Settle until the hand-overs stop arriving: a host below writes again from inside a dispatch. */
+async function settleAll(r: { sent: unknown[]; refused: unknown[] }) {
+  let last = -1;
+  for (let i = 0; i < 40 && last !== r.sent.length + r.refused.length; i += 1) {
+    last = r.sent.length + r.refused.length;
+    await settle();
+  }
+}
+
+describe('[ADR-0165 D6] the agent chain: what a chained write hands over', () => {
+  it('a write another agent\'s run made hands over a message carrying its chain', async () => {
+    const r = await rig();
+    const chain = { rootRunId: 'run_0', runId: 'run_1', agentId: 'ticket_triage', length: 2 };
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: agentWrite(r.ctx, chain) } as any);
+    await settle();
+    expect(r.sent).toEqual([{ agent: 'ticket_summary', object: 'ticket', recordId: 't1', event: 'create', organizationId: 'org_1', chain }]);
+    expect(r.refused).toEqual([]);
+  });
+
+  it('a write no agent run led to hands over a message with no chain (CONTROL)', async () => {
+    const r = await rig();
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent).toHaveLength(1);
+    expect('chain' in r.sent[0]).toBe(false);
+    expect(r.refused).toEqual([]);
+  });
+
+  it('bound 1: a write whose nearest run ran this agent hands over a refusal by the same agent, in place of the message', async () => {
+    const r = await rig();
+    const chain = { rootRunId: 'run_0', runId: 'run_1', agentId: 'ticket_summary', length: 1 };
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: agentWrite(r.ctx, chain) } as any);
+    await settle();
+    expect(r.sent).toEqual([]);
+    expect(r.refused).toEqual([{
+      agent: 'ticket_summary', object: 'ticket', recordId: 't1', event: 'create', organizationId: 'org_1', chain, bound: 'same_agent',
+    }]);
+  });
+
+  it('bound 1 reads the nearest run only: A, then B, then A again is a hand-over back, and is handed over', async () => {
+    const r = await rig();
+    const chain = { rootRunId: 'run_a', runId: 'run_b', agentId: 'ticket_triage', length: 2 };
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: agentWrite(r.ctx, chain) } as any);
+    await settle();
+    expect(r.sent.map((m) => m.chain)).toEqual([chain]);
+    expect(r.refused).toEqual([]);
+  });
+
+  it(`bound 2: a chain that already holds ${AGENT_CHAIN_MAX_RUNS} runs hands over a refusal by the cap; one run short is handed over`, async () => {
+    const r = await rig();
+    const full = { rootRunId: 'run_0', runId: 'run_5', agentId: 'ticket_triage', length: AGENT_CHAIN_MAX_RUNS };
+    const short = { ...full, runId: 'run_4', length: AGENT_CHAIN_MAX_RUNS - 1 };
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: agentWrite(r.ctx, full) } as any);
+    await r.engine.insert('ticket', { id: 't2', title: 'B' }, { context: agentWrite(r.ctx, short) } as any);
+    await settle();
+    expect(r.refused.map((x) => [x.recordId, x.bound, x.chain.length])).toEqual([['t1', 'chain_cap', AGENT_CHAIN_MAX_RUNS]]);
+    expect(r.sent.map((m) => [m.recordId, m.chain?.length])).toEqual([['t2', AGENT_CHAIN_MAX_RUNS - 1]]);
+  });
+
+  it('a write that meets both bounds is refused by bound 1, asked first', () => {
+    const chain = { rootRunId: 'r0', runId: 'r5', agentId: 'a', length: AGENT_CHAIN_MAX_RUNS };
+    expect(agentChainBoundOf(chain, 'a')).toBe('same_agent');
+    expect(agentChainBoundOf(chain, 'b')).toBe('chain_cap');
+    expect(agentChainBoundOf({ ...chain, length: 1 }, 'b')).toBeUndefined();
+  });
+});
+
+describe('[ADR-0165 D2 line 7] a refusal is handed over only for a save that passed every other line, after the commit', () => {
+  const MINE = { rootRunId: 'run_0', runId: 'run_1', agentId: 'ticket_summary', length: 1 };
+
+  it('a condition that does not hold, an edit of the write-back field alone, and skipTriggers hand over no refusal', async () => {
+    const r = await rig({
+      agent: { name: 'ticket_summary', writeBack: { object: 'ticket', field: 'summary' }, trigger: { on: 'write', condition: "record.status == 'open'" } },
+    });
+    await r.engine.insert('ticket', { id: 't1', title: 'A', status: 'new' }, { context: agentWrite(r.ctx, MINE) } as any);
+    await r.engine.update('ticket', { status: 'open' }, { where: { id: 't1' }, context: { ...r.ctx, skipTriggers: true } } as any);
+    await r.engine.update('ticket', { summary: 'my answer' }, { where: { id: 't1' }, context: agentWrite(r.ctx, MINE) } as any);
+    await r.engine.update('ticket', { title: 'B' }, { where: { id: 't1' }, context: { ...agentWrite(r.ctx, MINE), skipTriggers: true } } as any);
+    await settle();
+    expect(r.refused).toEqual([]);
+    expect(r.sent).toEqual([]);
+    // CONTROL: the same agent's write that passes every other line is refused.
+    await r.engine.update('ticket', { title: 'C' }, { where: { id: 't1' }, context: agentWrite(r.ctx, MINE) } as any);
+    await settle();
+    expect(r.refused.map((x) => x.bound)).toEqual(['same_agent']);
+  });
+
+  it('a switched-off agent hands over no refusal either', async () => {
+    const r = await rig({ activation: true });
+    await r.engine.insert('sys_metadata_activation', { id: 'act1', metadata_type: 'agent', name: 'ticket_summary', active: false }, { context: { isSystem: true } } as any);
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: agentWrite(r.ctx, MINE) } as any);
+    await settle();
+    expect(r.refused).toEqual([]);
+    expect(r.sent).toEqual([]);
+  });
+
+  it('a rolled-back unit hands over no refusal; a committed one hands it over only once it commits', async () => {
+    const r = await rig();
+    await expect(r.engine.transaction(async () => {
+      await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: agentWrite(r.ctx, MINE) } as any);
+      throw new Error('undo');
+    })).rejects.toThrow('undo');
+    await settle();
+    expect(r.refused).toEqual([]);
+    let seenInsideUnit = -1;
+    await r.engine.transaction(async () => {
+      await r.engine.insert('ticket', { id: 't2', title: 'B' }, { context: agentWrite(r.ctx, MINE) } as any);
+      await settle();
+      seenInsideUnit = r.refused.length;
+    });
+    await settle();
+    expect(seenInsideUnit).toBe(0);
+    expect(r.refused.map((x) => x.recordId)).toEqual(['t2']);
+  });
+
+  it('a chain that is there and malformed hands nothing over, and is logged: it is never read as no chain', async () => {
+    const r = await rig();
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: { ...r.ctx, agentChain: { rootRunId: 'run_0', runId: 'run_1', agentId: 'x', length: 0 } } } as any);
+    await settle();
+    expect(r.sent).toEqual([]);
+    expect(r.refused).toEqual([]);
+    expect(r.logger.error).toHaveBeenCalledWith(expect.stringContaining('carried an agent chain that is not one'));
+  });
+
+  it('a dispatcher whose refuse throws: the save stands, and the unrecorded refusal is logged', async () => {
+    const r = await rig({ refuse: () => { throw new Error('run store down'); } });
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: agentWrite(r.ctx, MINE) } as any);
+    await settle();
+    expect(await r.engine.findOne('ticket', { where: { id: 't1' }, context: { isSystem: true } })).toMatchObject({ id: 't1' });
+    expect(r.logger.error).toHaveBeenCalledWith(expect.stringContaining('refusal (same_agent) was not recorded'));
+  });
+});
+
+describe('[ADR-0165 D6, "What follows"] two agents that watch each other stop at the cap', () => {
+  /**
+   * The host, as far as the chain goes: a dispatched run of `agent` writes its
+   * answer into its write-back field, on an envelope stamped as an agent run's
+   * — `performedBy` and the chain it continues (`continueAgentChain`, the rule
+   * the background entrance stamps by).
+   */
+  function host(r: () => { engine: ObjectQL; ctx: Record<string, unknown> }, fields: Record<string, string>) {
+    let n = 0;
+    return async (m: AgentRunDispatch) => {
+      n += 1;
+      const runId = `run_${n}`;
+      const agentChain = continueAgentChain(m.chain, { runId, agentId: m.agent });
+      await r().engine.update('ticket', { [fields[m.agent]]: `${m.agent} answer ${n}` }, {
+        where: { id: m.recordId },
+        context: { userId: 'u_bot', tenantId: 'org_1', performedBy: { agentId: m.agent, runId }, agentChain },
+      } as any);
+    };
+  }
+  const AGENT_A = { name: 'agent_a', writeBack: { object: 'ticket', field: 'summary' }, trigger: { on: 'write' } };
+  const AGENT_B = { name: 'agent_b', writeBack: { object: 'ticket', field: 'status' }, trigger: { on: 'update' } };
+  const FIELDS = { agent_a: 'summary', agent_b: 'status' };
+
+  it(`A ↔ B: ${AGENT_CHAIN_MAX_RUNS} runs, then one refusal by the cap, and nothing more`, async () => {
+    let rr!: Awaited<ReturnType<typeof rig>>;
+    // One host for every dispatch, so its run ids are unique.
+    const run = host(() => rr, FIELDS);
+    rr = await rig({ agents: [AGENT_A, AGENT_B], dispatch: run });
+    await rr.engine.insert('ticket', { id: 't1', title: 'A person\'s ticket' }, { context: rr.ctx } as any);
+    await settleAll(rr);
+    expect(rr.sent.map((m) => [m.agent, m.chain?.length ?? 0])).toEqual([
+      ['agent_a', 0], ['agent_b', 1], ['agent_a', 2], ['agent_b', 3], ['agent_a', 4],
+    ]);
+    expect(rr.refused.map((x) => [x.agent, x.bound, x.chain.length, x.chain.rootRunId])).toEqual([
+      ['agent_b', 'chain_cap', AGENT_CHAIN_MAX_RUNS, 'run_1'],
+    ]);
+  });
+
+  it('two agents with no condition on one object: one edit is ten runs and two refusals by the cap', async () => {
+    let rr!: Awaited<ReturnType<typeof rig>>;
+    const both = [AGENT_A, { ...AGENT_B, trigger: { on: 'write' } }];
+    const run = host(() => rr, FIELDS);
+    rr = await rig({ agents: both, dispatch: run });
+    await rr.engine.insert('ticket', { id: 't1', title: 'A' }, { context: { ...rr.ctx, skipTriggers: true } } as any);
+    await rr.engine.update('ticket', { title: 'edited by a person' }, { where: { id: 't1' }, context: rr.ctx } as any);
+    await settleAll(rr);
+    expect(rr.sent).toHaveLength(2 * AGENT_CHAIN_MAX_RUNS);
+    expect(rr.refused.map((x) => x.bound)).toEqual(['chain_cap', 'chain_cap']);
+  });
 });

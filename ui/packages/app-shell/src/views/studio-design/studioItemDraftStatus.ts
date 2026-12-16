@@ -40,7 +40,7 @@
  */
 
 import * as React from 'react';
-import { canonicalMetaUrlType } from '@objectstack/spec/shared';
+import { canonicalMetaUrlType } from '@objectstack/spec/browser-safe';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import type { StudioItemStatus } from './StudioItemHeader.js';
 

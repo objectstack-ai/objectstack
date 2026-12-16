@@ -73,7 +73,7 @@
  * @module
  */
 
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
 import { draftReceiptVersion, isDraftVersionConflict, publishedPinOf, type DraftPin } from '../views/metadata-admin/draftVersionGuard.js';
 import { overrideDraftBody } from '../views/studio-design/customizeOverride.js';

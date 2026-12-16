@@ -19,8 +19,8 @@
  */
 
 import type { HierarchyScope } from '@objectstack/spec/contracts';
-import { objectPermissionGrants, type ObjectAccessScope } from '@objectstack/spec/security';
-import { customizationBasePackageId } from '@objectstack/spec/kernel';
+import { objectPermissionGrants, customizationBasePackageId } from '@objectstack/spec/browser-safe';
+import type { ObjectAccessScope } from '@objectstack/spec/security';
 
 export interface ObjectPerm {
   allowCreate?: boolean;

@@ -61,6 +61,7 @@ export { STANDARD_ERROR_CODES } from '../api/standard-error-codes';
 export { APPROVER_VALUE_SOURCES } from '../automation/approver-value-sources';
 export { flowDecisionEdgeBranch, isFlowTechnicalNodeType, type FlowDecisionEdgeBranch } from '../automation/flow-altitude';
 export { flowScreenFieldOptionKey } from '../automation/flow-screen-option-key';
+export { recordChangeTriggerHookEvents } from '../automation/record-change-trigger-events';
 export { SCREEN_FIELD_RECORD_LINK_TYPE } from '../automation/screen-field-record-link-type';
 
 // ── data ────────────────────────────────────────────────────────────────────
@@ -82,13 +83,23 @@ export {
 export { isCurrentUserDefaultToken, isRuntimeDefaultToken } from '../data/default-value-tokens';
 export { DROPPED_FIELDS_REASONS } from '../data/dropped-fields-reasons';
 export { FEED_FILTER_MODES, FEED_ITEM_TYPES } from '../data/feed-vocabulary';
+export { BASE_FIELD_DISPLAY_WHITELIST, isExtensionFieldName } from '../data/field-customization';
 export { FIELD_GROUP_SYSTEM_FIELDS, deriveFieldGroupLayout, type FieldGroupSection } from '../data/field-group-layout';
+export { resolveFieldHistory } from '../data/field-history-default';
 export { resolveFieldScale } from '../data/field-scale';
 export { FIELD_TYPES } from '../data/field-types';
 export {
+  BOOLEAN_VALUE_TYPES,
+  CALENDAR_DATE_TYPES,
+  CLOCK_TIME_TYPES,
+  COMPUTED_VALUE_TYPES,
+  FILE_REFERENCE_TYPES,
+  INSTANT_TYPES,
   MULTI_OPTION_TYPES,
   NUMERIC_VALUE_TYPES,
   REFERENCE_VALUE_TYPES,
+  SINGLE_OPTION_TYPES,
+  STRING_VALUE_TYPES,
   STRUCTURED_JSON_TYPES,
   isFileIdToken,
   isMultiValueField,
@@ -97,6 +108,9 @@ export {
 // Type only, erased from the JS: `compileListViewGroupQuery` returns a query whose
 // `filter` is one (`check:entry-nameability`).
 export type { FilterCondition } from '../data/filter.zod';
+// Type only, erased from the JS: `compileListViewGroupRowsQuery` returns a query whose
+// declaration names one (`check:entry-nameability`).
+export type { QueryInput } from '../data/query.zod';
 export { canonicalAstOperator, isFilterAST, parseFilterAST } from '../data/filter-ast';
 export { ACCEPTED_FILTER_COMPARAND_TYPES_SENTENCE, isAcceptedFilterComparand } from '../data/filter-comparand-type';
 export { expandEmptyOperator, isEmptyFilterValue, type EmptyOperatorExpansion } from '../data/filter-empty-operator';
@@ -139,6 +153,7 @@ export { WORK_CALENDAR_MAINTENANCE_LEAD_DAYS } from '../data/work-calendar';
 // ── identity ────────────────────────────────────────────────────────────────
 export { createEvalUser } from '../identity/create-eval-user';
 export {
+  BUILTIN_MEMBERSHIP_ROLE_OPTIONS,
   BUILTIN_MEMBERSHIP_ROLES,
   MEMBERSHIP_ROLE_ADMIN,
   MEMBERSHIP_ROLE_DELEGATED_ADMIN,
@@ -151,10 +166,12 @@ export {
 export {
   customizationBasePackageId,
   customizationPackageId,
+  isCustomizationPackage,
   type CustomizationDerivation,
   type CustomizationPackageIdRefusal,
 } from '../kernel/customization-package';
 export { INSTALL_MODES } from '../kernel/install-modes';
+export { getMetadataCreateSeed } from '../kernel/metadata-create-seeds';
 export { stripReadDecorations } from '../kernel/metadata-read-decorations';
 export { deriveNamespaceFromPackageId, validateObjectNamespacePrefix } from '../kernel/namespace-prefix';
 
@@ -163,6 +180,7 @@ export { canonicalMetaUrlType } from '../meta-spelling/metadata-url-spelling';
 
 // ── security ────────────────────────────────────────────────────────────────
 export { objectPermissionGrants } from '../security/object-permission-grants';
+export { isPublicFormServedField } from '../security/public-form';
 
 // ── shared ──────────────────────────────────────────────────────────────────
 export { EXTERNAL_ERROR_CODES } from '../shared/external-errors';
@@ -182,14 +200,14 @@ export {
 // ── ui ──────────────────────────────────────────────────────────────────────
 export { ACTION_LOCATIONS, PAGE_COMPONENT_ACTION_LOCATIONS } from '../ui/action-locations';
 export { AI_CHAT_COMPONENT_REF } from '../ui/ai-chat-component-ref';
-export { anonymousFormIntakeSlug, publicFormSlug } from '../ui/anonymous-form-intake';
+export { anonymousFormIntakeSlug, formExplicitlyWithdraws, publicFormSlug } from '../ui/anonymous-form-intake';
 export { chartAggregateCategoryKey, chartAggregateValueKey } from '../ui/chart-aggregate';
 export { defaultRecordPageObject } from '../ui/default-record-page';
-export { expressionBindableTextKeysFor } from '../ui/expression-bindable-text-key-vocabulary';
+export { EXPRESSION_BINDABLE_TEXT_KEYS, expressionBindableTextKeysFor } from '../ui/expression-bindable-text-key-vocabulary';
 export { resolveI18nLabel } from '../ui/i18n-label-resolver';
 export { navigationTargetRefusal } from '../ui/navigation-target';
 export { checkPageRecordPlacesComponent } from '../ui/page-record-places-component';
-export { PAGE_TEMPLATE_SLOTS } from '../ui/page-template-slots';
+export { PAGE_TEMPLATE_OPEN_GRID, PAGE_TEMPLATE_SLOTS } from '../ui/page-template-slots';
 export { RECORD_HIGHLIGHTS_MAX } from '../ui/record-highlights-max';
 export {
   VIEW_FILTER_OPERATORS,
@@ -208,4 +226,11 @@ export {
   type ExpandedViewItem,
   type ServedViewItem,
 } from '../ui/view-container-expansion';
-export { compileListViewGroupQuery } from '../ui/view-grouping-query';
+export {
+  COLUMN_SUMMARY_AGGREGATION,
+  LIST_VIEW_GROUP_COUNT_ALIAS,
+  columnSummaryAlias,
+  columnSummaryNodeFunctions,
+  compileListViewGroupQuery,
+  compileListViewGroupRowsQuery,
+} from '../ui/view-grouping-query';

@@ -28,7 +28,8 @@ import {
   PopoverTrigger,
 } from '@object-ui/components';
 import { GripVertical, Plus } from 'lucide-react';
-import { PAGE_TEMPLATE_OPEN_GRID, PAGE_TEMPLATE_SLOTS, type PageTemplate } from '@objectstack/spec/ui';
+import { PAGE_TEMPLATE_OPEN_GRID, PAGE_TEMPLATE_SLOTS } from '@objectstack/spec/browser-safe';
+import type { PageTemplate } from '@objectstack/spec/ui';
 import type { MetadataSelection } from '../preview-registry.js';
 import {
   BLOCK_TYPE_META,

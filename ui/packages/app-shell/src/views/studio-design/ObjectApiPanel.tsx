@@ -41,8 +41,8 @@ import {
   STRING_VALUE_TYPES,
   isMultiValueField,
   referenceTargetOf,
-  type FieldType,
-} from '@objectstack/spec/data';
+} from '@objectstack/spec/browser-safe';
+import type { FieldType } from '@objectstack/spec/data';
 import type { ValueDomain } from '@objectstack/spec/shared';
 import { readFields } from '../metadata-admin/previews/object-fields-io.js';
 import { t, tFormat, useMetadataLocale } from '../metadata-admin/i18n.js';
